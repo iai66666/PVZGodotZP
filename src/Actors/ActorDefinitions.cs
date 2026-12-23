@@ -246,6 +246,10 @@ public sealed class ActorDefinition
     /// <summary>W4 4-1 Z_16 JACK_IN_THE_BOX_ZOMBIE contract (Zombie.cpp 499-522 / 2036-2083).
     /// Null for every other actor; the component never branches on actor/legacy/level ids.</summary>
     public JackInTheBoxDefinition? JackInTheBox { get; set; }
+    /// <summary>W4 P_27 CACTUS contract (Plant.cpp 434-436/605-610/733-819/946-998/
+    /// 1708-1750/2545-2582/3205-3418/3901-3905/4515-4538/4635-4647). Null for every other
+    /// actor; CactusComponent reads only this block and never branches on actor/legacy/level ids.</summary>
+    public CactusDefinition? Cactus { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -1508,6 +1512,62 @@ public sealed class ShootDefinition
     /// <summary>Absolute event ZIndex for the fire particle (original RENDER_LAYER_LAWN_MOWER row1, above projectiles).</summary>
     public int FireParticleZIndex { get; set; } = 45;
 
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// W4 P_27 CACTUS two-posture contract. Every number is original evidence from
+/// PvZ-Portable Plant.cpp: definition 76 (cost125/recharge750, SUBCLASS_SHOOTER, launch150);
+/// GetDamageRangeFlags 609-610 (PRIMARY=2 flying, SECONDARY=1 ground); FindTargetAndFire
+/// 743-775 (high state uses anim_shootinghigh, blend 20, 35 fps, mShootingCounter=23; low
+/// state uses the generic body anim_shooting with Cactus' 35-tick counter, line 811);
+/// UpdateShooter 946-998 (Cactus expiry calls PRIMARY only in HIGH / SECONDARY only in LOW);
+/// UpdateCactus 1708-1750 (LOW=30, RISING=31, HIGH=32, LOWERING=33; rise/lower rate is the
+/// reanimation definition FPS; idlehigh blend 20 with rate 0.0f keeps the previous rate;
+/// rise complete sets mLaunchCounter=1; rise cue FOLEY_PLANTGROW); UpdateShooting 3205-3418
+/// (low fires SECONDARY at counter==1, high fires PRIMARY; state-appropriate idle at clip
+/// end); Cactus reanim Cactus.json fps 12: anim_shooting 18f 20..37, anim_rise 15f 38..52,
+/// anim_idlehigh 15f 53..67, anim_shootinghigh 14f 68..81, anim_lower 13f 82..94.
+/// </summary>
+public sealed class CactusDefinition
+{
+    /// <summary>High-posture shot: Plant.cpp 771-775 HIGH branch anim_shootinghigh, PLAY_ONCE_AND_HOLD,
+    /// blend 20, 35 fps, mShootingCounter=23; origin mX+93, mY-50 (4635-4641); flags=2 (flying).</summary>
+    public ShootDefinition HighShoot { get; set; } = new();
+    /// <summary>Plant.cpp 609-610: WEAPON_SECONDARY (LOW) = 1 ground-only.</summary>
+    public int LowDamageRangeFlags { get; set; } = 1;
+    /// <summary>Plant.cpp 609-610: WEAPON_PRIMARY (HIGH) = 2 flying-only.</summary>
+    public int HighDamageRangeFlags { get; set; } = 2;
+    /// <summary>Plant.cpp GetPlantAttackRect 5187 default: Rect(mX+60, mY, BOARD_WIDTH=800, mHeight).</summary>
+    public float AttackOffsetX { get; set; } = 60f;
+    public float AttackWidth { get; set; } = 800f;
+    public string RiseAnimation { get; set; } = "anim_rise";
+    /// <summary>Cactus.json anim_rise frames 38..52 = 15.</summary>
+    public int RiseFrames { get; set; } = 15;
+    public string HighIdleAnimation { get; set; } = "anim_idlehigh";
+    /// <summary>Cactus.json anim_idlehigh frames 53..67 = 15; rate 0.0f in PlayBodyReanim keeps
+    /// the previous rate (the definition FPS set by anim_rise or by shot completion).</summary>
+    public int HighIdleFrames { get; set; } = 15;
+    public string LowerAnimation { get; set; } = "anim_lower";
+    /// <summary>Cactus.json anim_lower frames 82..94 = 13.</summary>
+    public int LowerFrames { get; set; } = 13;
+    /// <summary>Reanimation definition FPS (Cactus.json fps=12): PlayBodyReanim(..., aBodyReanim->mDefinition->mFPS)
+    /// at 1733/1747 and PlayIdleAnim(mDefinition->mFPS) at 3413/3380.</summary>
+    public float TransitionRateFps { get; set; } = 12f;
+    /// <summary>PlayBodyReanim(..., blend 20) at 1719/1733/1747 and PlayIdleAnim's PlayBodyReanim(...,20)
+    /// at 5225; also PlayBodyReanim high shot blend 20 (773).</summary>
+    public int BlendTicks { get; set; } = 20;
+    /// <summary>Plant.cpp 1748 FOLEY_PLANTGROW on entering RISING (AudioDirector cue "plantgrow").</summary>
+    public string RiseCue { get; set; } = "plantgrow";
+    public string LowIdleAnimation { get; set; } = "anim_idle";
+    /// <summary>UpdateShooter 951: mLaunchRate - Sexy::Rand(15).</summary>
+    public int LaunchResetJitter { get; set; } = 15;
+    /// <summary>ceil(RiseFrames * 100 / TransitionRateFps) = 125 for Cactus.json.</summary>
+    [JsonIgnore]
+    public int RiseTicks => Math.Max(1, (int)MathF.Ceiling(RiseFrames * 100f / MathF.Max(0.001f, TransitionRateFps)));
+    /// <summary>ceil(LowerFrames * 100 / TransitionRateFps) = 109 for Cactus.json.</summary>
+    [JsonIgnore]
+    public int LowerTicks => Math.Max(1, (int)MathF.Ceiling(LowerFrames * 100f / MathF.Max(0.001f, TransitionRateFps)));
     public string Evidence { get; set; } = string.Empty;
 }
 

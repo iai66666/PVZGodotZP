@@ -113,7 +113,7 @@ public class World3VehiclesR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
         Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(33).Definition, data));
-        Assert.Equal(32, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Equal(33, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class World3VehiclesR116Tests
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
         Assert.Equal(15, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W4 4-1 Z_16
-        Assert.Equal(26, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W4 4-1 P_25 P_26
+        Assert.Equal(27, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r144: + P_27 CACTUS (W4 4-1 P_25 P_26)
     }
 
     private sealed class BurnHost : NullActorHost

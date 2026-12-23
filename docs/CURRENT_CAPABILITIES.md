@@ -16,11 +16,11 @@
 
 ## 1. 关卡路由（实测）
 
-- 总计 **50** 关；**可路由 32**，待迁移 18。
-- 可路由：`1-1`–`4-2`（32 关）。
-- 待迁移：`4-3`–`5-10`（18 关）。
-- schema 分布：v2 × 17、v3 × 33。
-- `capabilities.levelScene` 声明：true × 32、false × 1、缺省 × 17。
+- 总计 **50** 关；**可路由 33**，待迁移 17。
+- 可路由：`1-1`–`4-2`（32 关）、`4-5`。
+- 待迁移：`4-3`–`4-4`（2 关）、`4-6`–`5-10`（15 关）。
+- schema 分布：v2 × 16、v3 × 34。
+- `capabilities.levelScene` 声明：true × 33、false × 1、缺省 × 16。
 - 特别说明：`5-10` 是 v3 且带 `completion.finishesAdventure` 元数据，但未通过路由（原因见逐关表）；元数据不等于可执行。
 
 ### 分区路由概览
@@ -30,7 +30,7 @@
 | 1 | day | 10 | 10 | v3 × 10 | true × 10 | — |
 | 2 | night | 10 | 10 | v3 × 10 | true × 10 | — |
 | 3 | pool | 10 | 10 | v3 × 10 | true × 10 | — |
-| 4 | fog | 10 | 2 | v2 × 8、v3 × 2 | true × 2、缺省 × 8 | `schemaVersion 2 is legacy; LevelScene needs v3+` × 8 |
+| 4 | fog/night | 10 | 3 | v2 × 7、v3 × 3 | true × 3、缺省 × 7 | `schemaVersion 2 is legacy; LevelScene needs v3+` × 7 |
 | 5 | roof | 10 | 0 | v2 × 9、v3 × 1 | false × 1、缺省 × 9 | `capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability` × 1<br>`schemaVersion 2 is legacy; LevelScene needs v3+` × 9 |
 
 <details><summary>逐关路由明细（50 行，点击展开）</summary>
@@ -71,7 +71,7 @@
 | 32 | `4-2` | fog | v3 | `adventure` | — | true | 是 | — |
 | 33 | `4-3` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 34 | `4-4` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
-| 35 | `4-5` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
+| 35 | `4-5` | night | v3 | `adventure` | `scary_potter` | true | 是 | — |
 | 36 | `4-6` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 37 | `4-7` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 38 | `4-8` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
@@ -94,20 +94,20 @@
 
 | 类别 | 定义总数 | implemented | dataOnly |
 | --- | ---: | ---: | ---: |
-| 植物 | 49 | 26 | 23 |
+| 植物 | 49 | 27 | 22 |
 | 僵尸 | 33 | 15 | 18 |
 
-**植物 implemented（26）**：`P_01` PEASHOOTER、`P_02` SUNFLOWER、`P_03` CHERRY_BOMB、`P_04` WALL_NUT、`P_05` POTATO_MINE、`P_06` SNOW_PEA、`P_07` CHOMPER、`P_08` REPEATER、`P_09` PUFF_SHROOM、`P_10` SUN_SHROOM、`P_11` FUME_SHROOM、`P_12` GRAVE_BUSTER、`P_13` HYPNO_SHROOM、`P_14` SCAREDY_SHROOM、`P_15` ICE_SHROOM、`P_16` DOOM_SHROOM、`P_17` LILY_PAD、`P_18` SQUASH、`P_19` THREEPEATER、`P_20` TANGLE_KELP、`P_21` JALAPENO、`P_22` SPIKEWEED、`P_23` TORCHWOOD、`P_24` TALL_NUT、`P_25` SEA_SHROOM、`P_26` PLANTERN
+**植物 implemented（27）**：`P_01` PEASHOOTER、`P_02` SUNFLOWER、`P_03` CHERRY_BOMB、`P_04` WALL_NUT、`P_05` POTATO_MINE、`P_06` SNOW_PEA、`P_07` CHOMPER、`P_08` REPEATER、`P_09` PUFF_SHROOM、`P_10` SUN_SHROOM、`P_11` FUME_SHROOM、`P_12` GRAVE_BUSTER、`P_13` HYPNO_SHROOM、`P_14` SCAREDY_SHROOM、`P_15` ICE_SHROOM、`P_16` DOOM_SHROOM、`P_17` LILY_PAD、`P_18` SQUASH、`P_19` THREEPEATER、`P_20` TANGLE_KELP、`P_21` JALAPENO、`P_22` SPIKEWEED、`P_23` TORCHWOOD、`P_24` TALL_NUT、`P_25` SEA_SHROOM、`P_26` PLANTERN、`P_27` CACTUS
 
 **僵尸 implemented（15）**：`Z_01` ZOMBIE、`Z_02` CONEHEAD_ZOMBIE、`Z_03` BUCKETHEAD_ZOMBIE、`Z_04` FLAG_ZOMBIE、`Z_05` POLE_VAULTING_ZOMBIE、`Z_06` NEWSPAPER_ZOMBIE、`Z_07` SCREEN_DOOR_ZOMBIE、`Z_08` FOOTBALL_ZOMBIE、`Z_09` DANCING_ZOMBIE、`Z_10` BACKUP_DANCER、`Z_12` SNORKEL_ZOMBIE、`Z_13` ZOMBONI、`Z_14` ZOMBIE_BOBSLED_TEAM、`Z_15` DOLPHIN_RIDER_ZOMBIE、`Z_16` JACK_IN_THE_BOX_ZOMBIE
 
-**dataOnly（不是可玩）**：植物 23 个：`P_27`、`P_28`、`P_29`、`P_30`、`P_31`、`P_32`、`P_33`、`P_34`、`P_35`、`P_36`、`P_37`、`P_38`、`P_39`、`P_40`、`P_41`、`P_42`、`P_43`、`P_44`、`P_45`、`P_46`、`P_47`、`P_48`、`P_49`；僵尸 18 个：`Z_11`、`Z_17`、`Z_18`、`Z_19`、`Z_20`、`Z_21`、`Z_22`、`Z_23`、`Z_24`、`Z_25`、`Z_26`、`Z_27`、`Z_28`、`Z_29`、`Z_30`、`Z_31`、`Z_32`、`Z_33`。
+**dataOnly（不是可玩）**：植物 22 个：`P_28`、`P_29`、`P_30`、`P_31`、`P_32`、`P_33`、`P_34`、`P_35`、`P_36`、`P_37`、`P_38`、`P_39`、`P_40`、`P_41`、`P_42`、`P_43`、`P_44`、`P_45`、`P_46`、`P_47`、`P_48`、`P_49`；僵尸 18 个：`Z_11`、`Z_17`、`Z_18`、`Z_19`、`Z_20`、`Z_21`、`Z_22`、`Z_23`、`Z_24`、`Z_25`、`Z_26`、`Z_27`、`Z_28`、`Z_29`、`Z_30`、`Z_31`、`Z_32`、`Z_33`。
 
 > `implemented` 是角色数据的实现状态，表示有数值/视觉/行为证据；不等于“已路由关卡的逐帧验收”，也不代表 `dataOnly` 可用。本表不推导每个已路由关卡实际出现哪些角色。
 
 ## 3. 功能与范围（登记表：`src/Data/GameData/capabilities.json`）
 
-登记表当前共 28 项：implemented × 24、partial × 1、pending × 1、outOfScope × 2。
+登记表当前共 29 项：implemented × 25、partial × 1、pending × 1、outOfScope × 2。
 
 ### 关卡流程
 
@@ -142,6 +142,7 @@
 | **帧率上限与实时FPS/TPS显示**<br>`fps_limit_and_stats_overlay` | `implemented` | 更多设置新增原石按钮“帧率与显示/FPS & Display”（位于r109快捷键按钮左侧，HotkeysButtonRect及既有布局不变；原版9slice背景、不可拖）。子页只有一个原石循环按钮，按钮文字显示当前值，点击按30→60→120→240→30循环；默认60，持久化video/max_fps，正常窗口启动即应用Engine.MaxFps；--headless/--fixed-fps/--max-fps不代管帧率，LevelScene/Intro10不再用硬编码60覆盖所选档。子页原版checkbox持久化video/show_perf_stats（默认关），开启后顶层CanvasLayer在所有场景/弹层真屏左下显示FPS:{n}/TPS:{n}（约250ms更新、1秒滑动窗）；菜单无模拟时采引擎物理tick，LevelScene按LevelRuntime.Advance真实执行的100Hz tick计TPS（正常≈100、速度循环第1档≈30（TimeScale 0.3）、第2档≈200（TimeScale 2.0）、第3档回≈100（r138）、暂停0、奖励≈100，不伪造）。CN用cn19、EN用原DwarvenTodcraft18GreenInset字形（内存去烘焙阴影）+1px黑描边，统一绿字无阴影；随ui语言切换，抵消canvas_items缩放贴可见屏幕左下，涵盖1280/1920/4:3。原版CN六套字库只有1543字符，均无捷/键/帧，无同风格完整原版字库，保留既有系统fallback，不引入外部字体。 | 源码/数据：[`src/Core/PerformancePreferences.cs`](../src/Core/PerformancePreferences.cs)<br>[`src/UI/PerformanceDisplay.cs`](../src/UI/PerformanceDisplay.cs)<br>[`src/UI/PerformanceStatsView.cs`](../src/UI/PerformanceStatsView.cs)<br>[`src/UI/PerformanceDisplay.tscn`](../src/UI/PerformanceDisplay.tscn)<br>[`src/UI/Menus/MoreSettingsPage.cs`](../src/UI/Menus/MoreSettingsPage.cs)<br>[`src/UI/Menus/MenuSettings.cs`](../src/UI/Menus/MenuSettings.cs)<br>[`src/Level/LevelRuntime.Advance.cs`](../src/Level/LevelRuntime.Advance.cs)<br>[`src/Level/LevelScene.cs`](../src/Level/LevelScene.cs)<br>[`src/Level/Intro10Scene.cs`](../src/Level/Intro10Scene.cs)<br>[`docs/PERFORMANCE_DISPLAY_R111.md`](PERFORMANCE_DISPLAY_R111.md)<br>测试/探针：[`tests/PVZGodotZP.Core.Tests/PerformancePreferencesR111Tests.cs`](../tests/PVZGodotZP.Core.Tests/PerformancePreferencesR111Tests.cs)<br>[`src/Dev/R111PerformanceDisplayProbe.cs`](../src/Dev/R111PerformanceDisplayProbe.cs)<br>[`src/Dev/R138SpeedHotkeysProbe.cs`](../src/Dev/R138SpeedHotkeysProbe.cs) |
 | **关卡体验优化 r113（时缓30TPS / 波次右入口淡入 / 戴夫宽屏左锚）**<br>`level_feel_r113` | `implemented` | ① Tab速度循环（r138 三态）：SlowModeTimeScale=0.3 的30 TPS档（固定100Hz模拟，渲染FPS照旧），第2次Tab TimeScale=2.0约200 TPS，第3次回1.0约100 TPS；暂停/模态挂起为1.0并冻结tick、保留所选档，恢复回0.3或2.0；离开Battle/重开/离开关卡重置1.0。② 仅16:9实际宽舞台（WsOffsetX>0）下，由 LevelRuntime.SpawnWave 波生成器从右侧入口生成的僵尸（含r109错峰staged在释放时起算）用30个100Hz sim tick从alpha0线性淡入到1（常速0.3s，时缓仍恰好30 tick≈1s）；纯呈现层，不改RNG/位置/出现tick/碰撞/命中/存档；头/护甲/旗帜companion/地表影子/冰与舞者sibling灯随整只淡入；4:3、预览、教程、whack、墓碑出土、召唤等其它生成无fade。③ 16:9下Dave头像/挂件层、所有对话气泡(含文字与点击提示)、Dave advice band文字与指针按战斗左HUD同一 O=max(0,(visibleX-800)/2) 左锚：统一 content x−O（4:3 O=0原坐标）；头像层从 root+O 移到逻辑屏幕x0，气泡回到逻辑285..565，advice文字回到原4:3屏幕中心区，指针命中已左锚的铲子/卡槽；居中模态（含Dave upsell对话框）保持原居中约定。 | 源码/数据：[`src/Actors/WaveSpawnFadeRules.cs`](../src/Actors/WaveSpawnFadeRules.cs)<br>[`src/Presentation/Actors/Actor.cs`](../src/Presentation/Actors/Actor.cs)<br>[`src/Presentation/Actors/ActorSprite.cs`](../src/Presentation/Actors/ActorSprite.cs)<br>[`src/Presentation/Actors/PlantZombieActors.cs`](../src/Presentation/Actors/PlantZombieActors.cs)<br>[`src/Presentation/Combat/GroundShadowLayer.cs`](../src/Presentation/Combat/GroundShadowLayer.cs)<br>[`src/Level/ActorSceneBridge.cs`](../src/Level/ActorSceneBridge.cs)<br>[`src/Level/ActorSceneContracts.cs`](../src/Level/ActorSceneContracts.cs)<br>[`src/Level/LevelRuntime.Waves.cs`](../src/Level/LevelRuntime.Waves.cs)<br>[`src/Level/LevelScene.Dave.cs`](../src/Level/LevelScene.Dave.cs)<br>[`src/Level/LevelScene.Widescreen.cs`](../src/Level/LevelScene.Widescreen.cs)<br>[`src/Level/LevelScene.SettingsR109.cs`](../src/Level/LevelScene.SettingsR109.cs)<br>[`docs/LEVEL_FEEL_R113.md`](LEVEL_FEEL_R113.md)<br>测试/探针：[`tests/PVZGodotZP.Core.Tests/WaveSpawnFadeRulesR113Tests.cs`](../tests/PVZGodotZP.Core.Tests/WaveSpawnFadeRulesR113Tests.cs)<br>[`src/Dev/R113LevelFeelProbe.cs`](../src/Dev/R113LevelFeelProbe.cs)<br>[`src/Dev/R138SpeedHotkeysProbe.cs`](../src/Dev/R138SpeedHotkeysProbe.cs) |
 | **爆炸屏幕抖动与爆炸闪屏（无障碍开关 r114）**<br>`explosion_accessibility_r114` | `implemented` | 更多设置→帧率与显示子页新增两个原版checkbox：屏幕抖动（默认开，video/screen_shake）与爆炸闪屏（默认开，video/explosion_flash），均持久化且即时生效、互相独立。屏幕抖动OFF时禁止一切屏幕抖动：新增的原版Board::ShakeBoard全画面偏移（仅当前已迁移的CherryBomb/DoomShroom/PotatoMine，原版(3,-4)/12tick/BOUNCE整数表；确定性哈希替代原版Rand(3)翻转，RNG/命中/伤害/存档/事件不变；Ice原版不震只闪）、既有HouseEntry reanim shake、既有Plant::Animate CherryBomb身体shake全部归零。爆炸闪屏OFF时不绘制Doom紫色(0.78,0.30,0.95→0.60,0.00,0.40,alpha1→0,50tick)与Ice蓝色(0.5,1.0,1.0,alpha0.5→0,30tick)真全屏闪屏（仅这两个原版PARTICLE_FULLSCREEN发射器；不再作为世界白quad绘制；颜色按用户指定紫/蓝，时长/淡出取原版粒子数据）。全画面层偏移含HUD/提示/光标/全屏fade，暂停/设置对话框不动；HD开/关与4:3/16:9一致。 | 源码/数据：[`src/Core/ScreenShakeRules.cs`](../src/Core/ScreenShakeRules.cs)<br>[`src/Core/ExplosionFlashRules.cs`](../src/Core/ExplosionFlashRules.cs)<br>[`src/Level/LevelRuntime.ScreenEffects.cs`](../src/Level/LevelRuntime.ScreenEffects.cs)<br>[`src/Level/LevelScene.cs`](../src/Level/LevelScene.cs)<br>[`src/Actors/NightPlantComponents.cs`](../src/Actors/NightPlantComponents.cs)<br>[`src/Actors/FuseExplosionComponent.cs`](../src/Actors/FuseExplosionComponent.cs)<br>[`src/Actors/ProximityMineComponent.cs`](../src/Actors/ProximityMineComponent.cs)<br>[`src/Actors/ParticleEffects.cs`](../src/Actors/ParticleEffects.cs)<br>[`src/UI/Menus/MenuSettings.cs`](../src/UI/Menus/MenuSettings.cs)<br>[`src/UI/Menus/MoreSettingsPage.cs`](../src/UI/Menus/MoreSettingsPage.cs)<br>[`src/Presentation/Actors/PlantZombieActors.cs`](../src/Presentation/Actors/PlantZombieActors.cs)<br>[`docs/EXPLOSION_ACCESSIBILITY_R114.md`](EXPLOSION_ACCESSIBILITY_R114.md)<br>测试/探针：[`tests/PVZGodotZP.Core.Tests/ExplosionAccessibilityR114Tests.cs`](../tests/PVZGodotZP.Core.Tests/ExplosionAccessibilityR114Tests.cs)<br>[`src/Dev/R114ExplosionAccessibilityProbe.cs`](../src/Dev/R114ExplosionAccessibilityProbe.cs) |
+| **4-5 Vasebreaker / Scary Potter（r141）**<br>`scary_potter_vasebreaker` | `implemented` | 4-5 mLevel35：scary_potter 数据模式，BACKGROUND_2_NIGHT rows5 无fog/无池/无普通波/无grave；3阶段 pot 15/20/25（禁用列6/5/4、LEAF伪装0/2/3，Challenge::ScaryPotterPopulate 精确加权顺序）；seedBank 数据1张 CHERRY_BOMB、mSunMoney0、种子槽永在Y=-87不显示；有铲子但不砸pot；普通点击→Hammer anim_open_pot 8帧@rate40=20tick + MALLETING锁；SEED→COIN_USABLE_SEED_PACKET（可点、手、0阳种下）；ZOMBIE→AddZombieInRow于pot x；Jack phaseCounter10/3x3连锁；stage clear 500/300/100、Dave2700/2800、2702/2801 Populate；最终 SPLIT_PEA 元数据奖励（本体未实现，不声明已实现）。 收尾：RAKE profile charge 传入/消费/写回、pot hover additive、usable packet fade alpha、AdventureFinished 30-wave replay（影响 pot RNG）；Plantern 透明看罐经来源证明 4-5 adventure 不可达未实现。 | 源码/数据：[`src/Core/VasebreakerRules.cs`](../src/Core/VasebreakerRules.cs)<br>[`src/Level/LevelRuntime.ScaryPotter.cs`](../src/Level/LevelRuntime.ScaryPotter.cs)<br>[`src/Level/LevelScene.ScaryPotter.cs`](../src/Level/LevelScene.ScaryPotter.cs)<br>[`src/Level/ActorSceneBridge.Vasebreaker.cs`](../src/Level/ActorSceneBridge.Vasebreaker.cs)<br>[`src/Data/Levels/4-5.json`](../src/Data/Levels/4-5.json)<br>[`docs/VASEBREAKER_R141.md`](VASEBREAKER_R141.md)<br>[`src/Simulation/WaveReplayRules.cs`](../src/Simulation/WaveReplayRules.cs)<br>测试/探针：[`tests/PVZGodotZP.Core.Tests/VasebreakerR141Tests.cs`](../tests/PVZGodotZP.Core.Tests/VasebreakerR141Tests.cs)<br>[`src/Dev/R146VasebreakerProbe.cs`](../src/Dev/R146VasebreakerProbe.cs) |
 
 ### 范围与边界
 

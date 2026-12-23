@@ -1,57 +1,170 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 35,
   "id": "4-5",
   "area": 4,
   "sub": 5,
   "type": "adventure",
-  "terrain": {
-    "kind": "fog",
-    "rows": 6
+  "capabilities": {
+    "levelScene": true
   },
-  "startingSun": 50,
+  "terrain": {
+    "kind": "night",
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "startingSun": 0,
   "coinDropEnabled": true,
   "seedBank": {
-    "mode": "chooser",
-    "capacity": 10,
-    "chooser": {
-      "required": 6,
-      "pool": [
-        "PEASHOOTER",
-        "SUNFLOWER",
-        "CHERRY_BOMB",
-        "WALL_NUT",
-        "POTATO_MINE",
-        "SNOW_PEA",
-        "CHOMPER",
-        "REPEATER",
-        "PUFF_SHROOM",
-        "SUN_SHROOM",
-        "FUME_SHROOM",
-        "GRAVE_BUSTER",
-        "HYPNO_SHROOM",
-        "SCAREDY_SHROOM",
-        "ICE_SHROOM",
-        "DOOM_SHROOM",
-        "LILY_PAD",
-        "SQUASH",
-        "THREEPEATER",
-        "TANGLE_KELP",
-        "JALAPENO",
-        "SPIKEWEED",
-        "TORCHWOOD",
-        "TALL_NUT",
-        "SEA_SHROOM",
-        "PLANTERN",
-        "CACTUS",
-        "BLOVER"
-      ]
-    }
+    "mode": "locked",
+    "capacity": 1,
+    "seeds": [
+      "CHERRY_BOMB"
+    ]
   },
   "allowedZombies": [
     "ZOMBIE",
     "CONEHEAD_ZOMBIE"
   ],
+  "isMinigame": true,
+  "minigameMode": "scary_potter",
+  "scaryPotter": {
+    "enabled": true,
+    "hammerReanim": "Hammer",
+    "hammerAnimation": "anim_open_pot",
+    "hammerAnimRate": 40,
+    "initialAdviceKey": "ADVICE_USE_SHOVEL_ON_POTS",
+    "destroyAdviceKey": "ADVICE_DESTROY_POTS_TO_FINISH_LEVEL",
+    "stages": [
+      {
+        "disabledColumns": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "leafDisguises": 0,
+        "pots": [
+          {
+            "kind": "seed",
+            "seedId": "PEASHOOTER",
+            "count": 5
+          },
+          {
+            "kind": "seed",
+            "seedId": "SQUASH",
+            "count": 5
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "ZOMBIE",
+            "count": 4
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "BUCKETHEAD_ZOMBIE",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "disabledColumns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "leafDisguises": 2,
+        "pots": [
+          {
+            "kind": "seed",
+            "seedId": "PEASHOOTER",
+            "count": 4
+          },
+          {
+            "kind": "seed",
+            "seedId": "SNOW_PEA",
+            "count": 5
+          },
+          {
+            "kind": "seed",
+            "seedId": "SQUASH",
+            "count": 4
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "ZOMBIE",
+            "count": 5
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "BUCKETHEAD_ZOMBIE",
+            "count": 1
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "FOOTBALL_ZOMBIE",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "disabledColumns": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "leafDisguises": 3,
+        "pots": [
+          {
+            "kind": "seed",
+            "seedId": "PEASHOOTER",
+            "count": 5
+          },
+          {
+            "kind": "seed",
+            "seedId": "SNOW_PEA",
+            "count": 5
+          },
+          {
+            "kind": "seed",
+            "seedId": "HYPNO_SHROOM",
+            "count": 5
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "ZOMBIE",
+            "count": 6
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "BUCKETHEAD_ZOMBIE",
+            "count": 2
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "DANCING_ZOMBIE",
+            "count": 1
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "JACK_IN_THE_BOX_ZOMBIE",
+            "count": 1
+          }
+        ]
+      }
+    ]
+  },
   "waves": {
     "mode": "points",
     "count": 20,
@@ -366,15 +479,118 @@
     }
   },
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "cerebrawl",
+    "loopOffsetSeconds": 0
   },
   "ui": {
     "label": "Level 4-5"
   },
   "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
-    "showShovel": true
+    "showShovel": true,
+    "seedBankSlots": 1
+  },
+  "background": {
+    "texture": "background2.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 8500,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": 0
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02"
+      ],
+      "capacity": 10,
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ]
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_HOUSE",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "crazy_dave",
+      "fromStart": true,
+      "loopOffsetSeconds": 0,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": -1,
+      "fadeOutTicks": 0
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550,
+    "mowerRows": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "readySetPlant": {
+    "enabled": false
+  },
+  "dave": {
+    "musicTrack": "crazy_dave",
+    "nonScrollingCutscene": true,
+    "variants": [
+      {
+        "id": "scary-potter-2500",
+        "startKey": 2500,
+        "hooks": []
+      }
+    ]
   },
   "nextLevel": "4-6",
   "reward": {

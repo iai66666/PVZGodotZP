@@ -66,6 +66,15 @@ public sealed partial class LevelRuntime
             PlantsPlaced = _plantsPlaced,
             WaveIndex = _waveIndex,
             SelectedCard = _selectedCard,
+            ScaryPotterStage = _scaryPotterStage,
+            ScaryPotterPots = ScaryPotterPotCount,
+            ScaryPotterNextStageCounter = _scaryPotterNextStageCounter,
+            ScaryPotterMalletState = _scaryPotterMalletState,
+            ScaryPotterMalletAge = _scaryPotterMalletAge + 1,
+            ScaryPotterUsableSeeds = _usableSeedPackets.Count,
+            ScaryPotterRakeChargesInitial = _scaryPotterRakeChargesAtStart,
+            ScaryPotterRakeCharges = _scaryPotterRakeCharges,
+            ScaryPotterRakeCount = _scaryPotterRakes.Count(r => r.IsAlive),
             SunCollectedCount = SunCollectedCount,
             CoinsCollected = _coinsCollected,
             LevelCoinsCollected = _levelCoinsCollected,
@@ -318,6 +327,28 @@ public sealed partial class LevelRuntime
                         $"sunBursts={_coinDropSunBurstCount}/{snapshot.CoinDropSunBurstCount} firstCoin={_droppedFirstCoin}/{snapshot.DroppedFirstCoin}";
                 return false;
             }
+            if (ScaryPotterActive)
+            {
+                if (_scaryPotterStage != snapshot.ScaryPotterStage ||
+                    ScaryPotterPotCount != snapshot.ScaryPotterPots ||
+                    _scaryPotterNextStageCounter != snapshot.ScaryPotterNextStageCounter ||
+                    _scaryPotterMalletState != snapshot.ScaryPotterMalletState ||
+                    _scaryPotterMalletAge + 1 != snapshot.ScaryPotterMalletAge ||
+                    _usableSeedPackets.Count != snapshot.ScaryPotterUsableSeeds ||
+                    _scaryPotterRakeChargesAtStart != snapshot.ScaryPotterRakeChargesInitial ||
+                    _scaryPotterRakeCharges != snapshot.ScaryPotterRakeCharges ||
+                    _scaryPotterRakes.Count(r => r.IsAlive) != snapshot.ScaryPotterRakeCount)
+                {
+                    error = "resume replay ScaryPotter state mismatch: " +
+                            $"stage={_scaryPotterStage}/{snapshot.ScaryPotterStage} pots={ScaryPotterPotCount}/{snapshot.ScaryPotterPots} " +
+                            $"counter={_scaryPotterNextStageCounter}/{snapshot.ScaryPotterNextStageCounter} " +
+                            $"mallet={_scaryPotterMalletState}/{snapshot.ScaryPotterMalletState}@{_scaryPotterMalletAge}/{snapshot.ScaryPotterMalletAge} " +
+                            $"usable={_usableSeedPackets.Count}/{snapshot.ScaryPotterUsableSeeds} " +
+                            $"rakeCharges={_scaryPotterRakeCharges}/{snapshot.ScaryPotterRakeCharges} " +
+                            $"rakeCount={_scaryPotterRakes.Count(r => r.IsAlive)}/{snapshot.ScaryPotterRakeCount}";
+                    return false;
+                }
+            }
             if (snapshot.Dave is { } daveCheck)
             {
                 var daveMismatch = DescribeDaveReplayMismatch(daveCheck);
@@ -463,9 +494,9 @@ public sealed partial class LevelRuntime
                     ok = SelectBattleCard(action.A) && _selectedCard == action.A;
                     break;
                 case "cancel":
-                    ok = _selectedCard >= 0 || _shovelSelected;
+                    ok = _selectedCard >= 0 || _shovelSelected || UsableSeedInHand;
                     if (ok) CancelBattleSelection();
-                    ok = ok && _selectedCard < 0 && !_shovelSelected;
+                    ok = ok && _selectedCard < 0 && !_shovelSelected && !UsableSeedInHand;
                     break;
                 case "plant":
                     ok = TryPlant(action.A, action.B, action.C);
@@ -484,6 +515,15 @@ public sealed partial class LevelRuntime
                     break;
                 case "award":
                     ok = CollectLevelAward();
+                    break;
+                case "pot":
+                    ok = ScaryPotterClickAt(new Vector2(action.X, action.Y));
+                    break;
+                case "useed":
+                    ok = TryCollectUsableSeedAt(new Vector2(action.X, action.Y));
+                    break;
+                case "uplant":
+                    ok = TryPlantUsableSeedAt(action.A, action.B);
                     break;
                 case "chooser":
                     ok = Phase == LevelPhase.Chooser && action.Items.Count > 0;

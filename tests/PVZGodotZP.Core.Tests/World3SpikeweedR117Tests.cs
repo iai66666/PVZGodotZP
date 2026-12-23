@@ -111,7 +111,7 @@ public class World3SpikeweedR117Tests
         }
         Assert.True(LevelSceneRoute.IsImplemented(def, data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(32, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(33, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         var issues = DataCrossValidator.Validate(data, Catalog, AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(data));
         Assert.True(issues.Count == 0, string.Join("\n", issues.Select(i => i.ToString())));
     }

@@ -91,7 +91,11 @@ public sealed partial class LevelRuntime
         _mowers.Clear();
         if (!_boardMode.UsesMowers)
             return;
-        foreach (var row in Plan.PlayableRows)
+        // r141: optional data mower rows. 4-5 mLevel35 has mowers on all 6 rows while only
+        // rows 0..4 are playable (Board.cpp 1628-1635). Empty = every playable row as before.
+        var mowerRows = Definition.Lawn?.MowerRows is { Count: > 0 } explicitRows
+            ? explicitRows : Plan.PlayableRows;
+        foreach (var row in mowerRows)
         {
             var waterRow = BoardGeometry.IsWaterRow(Plan.Terrain, row);
             // r118 LawnMowerInitialize (LawnMower.cpp:48-63): LAWNMOWER_POOL only when the row is

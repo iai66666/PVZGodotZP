@@ -82,7 +82,7 @@ public enum DamageRangeFlags
 /// </summary>
 public static class CombatEligibility
 {
-    public static bool EffectedByDamage(ActorPhase phase, bool mindControlled, DamageRangeFlags rangeFlags, bool sourceSubmerged = false)
+    public static bool EffectedByDamage(ActorPhase phase, bool mindControlled, DamageRangeFlags rangeFlags, bool sourceSubmerged = false, bool flying = false)
     {
         var onlyMindControlled = rangeFlags.HasFlag(DamageRangeFlags.OnlyMindControlled);
         if (onlyMindControlled ? !mindControlled : mindControlled)
@@ -102,12 +102,22 @@ public static class CombatEligibility
         // true for the 45-tick rise; it must remain reachable only by SUBMERGED-capable weapons.
         if (sourceSubmerged)
             return rangeFlags.HasFlag(DamageRangeFlags.Submerged);
+        // r144 / Zombie.cpp 8175-8180: a flying target is reached only by damage masks carrying
+        // DAMAGES_FLYING (bit 1). GROUND-only (1) / 9 / 13 / 77 etc. do not reach it. When the
+        // target is NOT flying, the original final line needs the GROUND bit; to keep every
+        // pre-existing legacy mask working exactly as before we only reject the non-ground
+        // masks that carry the FLYING bit (Cactus high PRIMARY=2 is the first such mask).
+        if (flying)
+            return rangeFlags.HasFlag(DamageRangeFlags.Flying);
+        if (rangeFlags.HasFlag(DamageRangeFlags.Flying) && !rangeFlags.HasFlag(DamageRangeFlags.Ground))
+            return false;
         return true;
     }
 
-    /// <summary>Original EffectedByDamage against a live actor, including Snorkel mInPool.</summary>
+    /// <summary>Original EffectedByDamage against a live actor, including Snorkel mInPool and the
+    /// generic IsFlying() input (r144: ActorInstance.Flying).</summary>
     public static bool EffectedByDamage(ActorInstance zombie, DamageRangeFlags rangeFlags) =>
-        EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage);
+        EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage, zombie.Flying);
 }
 /// <summary>
 /// Generic pixel-geometry area damage (original Board::KillAllZombiesInRadius): an inclusive

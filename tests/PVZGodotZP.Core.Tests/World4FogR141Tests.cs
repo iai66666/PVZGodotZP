@@ -509,6 +509,13 @@ public class World4FogR141Tests
         for (var index = 33; index <= 40; index++)
         {
             var level = data.GetLevel(index);
+            if (level.Id == "4-5")
+            {
+                // r141: 4-5 is now v3 ScaryPotter (night, no fog block): handled by its own tests.
+                Assert.Equal(3, level.Definition.SchemaVersion);
+                Assert.True(LevelSceneRoute.IsImplemented(level.Definition, data));
+                continue;
+            }
             var def = level.Definition;
             Assert.Equal(2, def.SchemaVersion);
             Assert.True(string.IsNullOrEmpty(def.Capabilities?.ToString()) || def.Capabilities?.LevelScene != true);

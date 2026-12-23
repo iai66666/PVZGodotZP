@@ -260,7 +260,8 @@ public sealed class SquashComponent : IActorComponent
     private bool TryFindTarget(ActorInstance actor, ActorContext context, out ActorInstance? target)
     {
         target = SquashTargetRules.FindTarget(actor, context.Host.ZombieInstances, _rangeFlags,
-            _attackOffsetX, _attackWidth, _nonEatingRange, _eatingRange, _vaultTargetShift);
+            _attackOffsetX, _attackWidth, _nonEatingRange, _eatingRange, _vaultTargetShift,
+            context.Host.IsScaryPotterLevel);
         return target is not null;
     }
 

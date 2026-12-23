@@ -37,7 +37,7 @@ public sealed partial class LevelRuntime
         }
         Tick++;
         // r118: MessageWidget::Update decrements a plain HINT_FAST label once per Board::Update.
-        if (BoardAdviceTicksRemaining > 0)
+        if (BoardAdviceTicksRemaining > 0 && !BoardAdviceSticky)
         {
             BoardAdviceTicksRemaining--;
             if (BoardAdviceTicksRemaining == 0)

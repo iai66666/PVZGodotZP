@@ -155,7 +155,7 @@ public sealed partial class LevelRuntime
             return false;
         // 铲子在光标中时 Board::MouseDown 走 MouseDownWithTool，不会直接抓卡；
         // 调用方（输入层）必须先走 CancelBattleSelection 的落铲分支。
-        if (_shovelSelected)
+        if (_shovelSelected || UsableSeedInHand)
             return false;
         var card = _battleCards[slot];
         // SeedPacket::CanPickUp/MouseDown: HasConveyorBeltSeedBank() bypasses the sun-price
@@ -189,10 +189,14 @@ public sealed partial class LevelRuntime
     /// </summary>
     public void CancelBattleSelection(bool playDropSound = true)
     {
-        if (_selectedCard < 0 && !_shovelSelected)
+        if (_selectedCard < 0 && !_shovelSelected && !UsableSeedInHand)
             return;
+        var hadUsableSeed = UsableSeedInHand;
         _selectedCard = -1;
         _shovelSelected = false;
+        // Board::RefreshSeedPacketFromCursor: a usable seed packet in hand is dropped back
+        // (Coin::DroppedUsableSeed) before ClearCursor.
+        if (hadUsableSeed) CancelUsableSeedSelection(playDrop: false);
         // r45: FOLEY_DROP (type 0x09, pitch 0, Rand(1)) -> shared board RNG; muted on replay.
         if (playDropSound) Audio.PlayCue("drop");
         LogResumeAction("cancel");
@@ -210,7 +214,7 @@ public sealed partial class LevelRuntime
         // r67: PickUpTool allows the intro when the 1-5 shovel tutorial is active
         // (CutScene::IsInShovelTutorial gate in the original).
         var introTutorial = Phase == LevelPhase.Intro && DaveShovelTutorialActive;
-        if ((Phase != LevelPhase.Battle && !introTutorial) || !ShovelAvailable || _selectedCard >= 0 || _shovelSelected)
+        if ((Phase != LevelPhase.Battle && !introTutorial) || !ShovelAvailable || _selectedCard >= 0 || _shovelSelected || UsableSeedInHand)
             return false;
         if (_houseEntryActive || _levelAwardCollecting)
             return false;
@@ -347,22 +351,26 @@ public sealed partial class LevelRuntime
     public string BoardAdviceKey { get; private set; } = string.Empty;
     public int BoardAdviceTicksRemaining { get; private set; }
     public int BoardAdviceShownCount { get; private set; }
+    /// <summary>r141 MESSAGE_STYLE_HINT_STAY: the advice persists until replaced/cleared.</summary>
+    public bool BoardAdviceSticky { get; private set; }
     public const int BoardAdviceDurationTicks = 500; // MessageWidget.cpp:135-142 HINT_FAST
 
-    public void ShowBoardAdvice(string key)
+    public void ShowBoardAdvice(string key, bool sticky = false)
     {
         if (string.IsNullOrEmpty(key))
             return;
         BoardAdviceKey = key;
-        BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
+        BoardAdviceSticky = sticky;
+        BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
-        GD.Print($"LEVEL board advice key={key} ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
+        GD.Print($"LEVEL board advice key={key} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
     }
 
     public void ClearBoardAdvice()
     {
         BoardAdviceKey = string.Empty;
         BoardAdviceTicksRemaining = 0;
+        BoardAdviceSticky = false;
     }
 
     /// <summary>r118: original Board::MouseDownWithPlant advice branch (Board.cpp:3639-3768)
@@ -418,19 +426,34 @@ public sealed partial class LevelRuntime
         // r80: same shared gate as SelectBattleCard, including sun already in bank flight.
         if (GetCardPickupResult(slot) != CardPickupResult.Ok)
             return false;
-        if (!IsPlantableTerrain(gridX, gridY) || string.IsNullOrEmpty(card.ActorId))
+        return CanPlantSeedAt(card.ActorId, gridX, gridY);
+    }
+
+    /// <summary>Generic Board::CanPlantAt predicate for a seed actor, shared by seed-bank cards
+    /// and r141 usable seed packets (CURSOR_TYPE_PLANT_FROM_USABLE_COIN). Terrain, grave,
+    /// crater, pot and two-layer occupancy rules are one implementation.</summary>
+    private bool CanPlantSeedAt(string actorId, int gridX, int gridY)
+    {
+        if (Phase != LevelPhase.Battle || string.IsNullOrEmpty(actorId))
+            return false;
+        if (!IsPlantableTerrain(gridX, gridY))
+            return false;
+        if (!Bridge.TryGetActorDefinition(actorId, out var actorDefinition))
             return false;
         // Generic Board::CanPlantAt grave rule: only cards whose actor data declares
         // placement.requiresGrave may go on a live gravestone; every other card is rejected
         // there. A grave-dependent card is rejected on empty cells. The grave itself is not
         // consumed here: the plant's own component clears it after its eat task completes.
         var hasGrave = HasGraveAt(gridX, gridY);
-        var requiresGrave = Bridge.TryGetActorDefinition(card.ActorId, out var actorDefinition) &&
-                            actorDefinition.Placement?.RequiresGrave == true;
+        var requiresGrave = actorDefinition.Placement?.RequiresGrave == true;
         if (requiresGrave != hasGrave)
             return false;
         // GOTY Board::CanPlantAt: GetCraterAt(theGridX,theGridY) -> PLANTING_NOT_ON_CRATER.
         if (HasCraterAt(gridX, gridY))
+            return false;
+        // Board.cpp 2791: GetScaryPotAt(gridX,gridY) -> PLANTING_NOT_HERE. A live pot blocks
+        // planting even for the free usable seed packet (which comes from another pot).
+        if (ScaryPotterHasPotAt(gridX, gridY))
             return false;
         var plantX = BoardGeometry.GridToPixelX(gridX);
         // r116 water-cell / two-layer occupancy. Placement flags are data (ActorPlacementDefinition):
@@ -438,8 +461,6 @@ public sealed partial class LevelRuntime
         //   requiresWater (TangleKelp...) : water only, empty cell only, occupies the top layer;
         //   every other plant             : water row needs a live base-layer plant under it;
         //                                   a land cell stays single-layer exactly as before.
-        // None of the old 20 levels is TerrainKind.Pool, so IsWaterRow is false there and the
-        // previous FindPlantSnapshotAt==null rule is unchanged: top == the only plant.
         var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         var requiresWater = actorDefinition.Placement?.RequiresWater == true;
         var isBase = actorDefinition.Placement?.IsAquaticBase == true;

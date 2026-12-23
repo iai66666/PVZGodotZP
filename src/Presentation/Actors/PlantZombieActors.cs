@@ -28,6 +28,11 @@ public sealed partial class PlantActor : Actor
     private int _squashVisualState = -1;
     private string _squashClipName = string.Empty;
     private float _squashShadowDeltaY = float.NaN;
+    // r144 Cactus P_27: state 30 LOW (ordinary idle), 31 RISING anim_rise once-hold, 32 HIGH
+    // anim_idlehigh loop, 33 LOWERING anim_lower once-hold; all tick-driven at the reanim
+    // definition FPS (Cactus.json fps=12) with PlayBodyReanim's StartBlend(20).
+    private int _cactusVisualState = -1;
+    private bool _cactusJustSwitched;
     // r41 Chomper stateAnimations: clip is selected on state change and advanced once per
     // 100Hz simulation tick (Reanimation::Update 0x471BC0 = rate*0.01/frameCount per tick).
     // Never re-Play on every SyncVisualFrame: REANIM_LOOP restarted to frame 0 each frame.
@@ -89,6 +94,8 @@ public sealed partial class PlantActor : Actor
         _squashVisualState = -1;
         _squashClipName = string.Empty;
         _squashShadowDeltaY = float.NaN;
+        _cactusVisualState = -1;
+        _cactusJustSwitched = false;
         _stateAnimationActive = false;
         _stateAnimationState = -1;
         _plantBaseSpritePosition = Sprite?.Position ?? Vector2.Zero;
@@ -247,6 +254,9 @@ public sealed partial class PlantActor : Actor
         // r116 3-7 P_22 SPIKEWEED: tick-driven anim_attack, then the rolled idle rate.
         if (State.Definition.FindComponent("spikeweed") is { } spikeweed && ApplySpikeweedVisual(spikeweed))
             return;
+        // r144 P_27 CACTUS: LOW idle / RISING / HIGH / LOWERING + two shot clips.
+        if (State.Definition.FindComponent("cactus") is { } cactus && ApplyCactusVisual(cactus))
+            return;
         if (ApplyStateAnimation())
             return;
         PlayPlantIdle();
@@ -338,6 +348,125 @@ public sealed partial class PlantActor : Actor
     /// <summary>r54 graveConsume: body sinks 0..eatingSinkOffsetY px while eating (GOTY Plant::Animate
     /// PvzpAnimateCurveFloat(400,0,mStateCountdown,0,30,CURVE_LINEAR)). Only the Sprite node is
     /// offset; State.X/Y and draw layers stay untouched. All other plants keep offset 0.</summary>
+    /// <summary>
+    /// r144 P_27 CACTUS presentation (Plant.cpp 1708-1750, 3205-3418, 5220-5231; Cactus.json fps12):
+    ///   LOW(30)      ordinary PlayPlantIdle (initial rolled body rate 10..15, overwritten to def
+    ///                 FPS 12 by PlayBodyReanim at rise start / PlayIdleAnim at shot clip end);
+    ///   RISING(31)   anim_rise  PLAY_ONCE_AND_HOLD @defFPS, StartBlend 20 on entry;
+    ///   HIGH(32)     anim_idlehigh LOOP @defFPS, StartBlend 20 on entry;
+    ///   LOWERING(33) anim_lower PLAY_ONCE_AND_HOLD @defFPS, StartBlend 20 on entry.
+    /// The simulation owns State/StateTimer/ShotActive/BodyAnimationRateFps. Source
+    /// UpdateShooting restores a state idle clip BEFORE UpdateCactus/UpdateShooter run again in
+    /// the same tick; CactusIdleSnapshotPending makes that intermediate StartBlend snapshot
+    /// (idle frame 0) the blend source for a same-tick state switch or new shot clip. Shot clips
+    /// (low anim_shooting 18f@35 counter35, high anim_shootinghigh 14f@35 counter23) are seeked
+    /// by Actor.SyncVisualFrame through ActorInstance.ActiveShoot and are never restarted here.
+    /// </summary>
+    private bool ApplyCactusVisual(ComponentDefinition component)
+    {
+        _ = component;
+        if (Sprite?.Body is not { } body || Sprite.BodyDefinition is not { } bodyDefinition ||
+            State.Definition.Cactus is not { } spec)
+            return false;
+        if (State.IsPreview)
+        {
+            _cactusVisualState = CactusComponent.StateLow;
+            return false;
+        }
+
+        var baseFps = MathF.Max(0.001f, bodyDefinition.Fps);
+        var rateFps = spec.TransitionRateFps > 0f ? spec.TransitionRateFps : baseFps;
+        var speed = rateFps / baseFps;
+        var state = State.State;
+
+        bool ConsumeIdleSnapshot()
+        {
+            if (!State.CactusIdleSnapshotPending)
+                return false;
+            State.CactusIdleSnapshotPending = false;
+            // UpdateShooting 3374-3387 (HIGH state: anim_idlehigh, then mAnimRate=def FPS),
+            // UpdateShooting 3411-3414 / UpdateCactus 1741 PlayIdleAnim (LOW: anim_idle),
+            // UpdateCactus 1719 (RISING->HIGH: anim_idlehigh), UpdateCactus 1741 (LOWERING->LOW).
+            var idleClip = state == CactusComponent.StateHigh || state == CactusComponent.StateLowering
+                ? spec.HighIdleAnimation
+                : spec.LowIdleAnimation;
+            body.StartBlend(spec.BlendTicks);
+            if (!Sprite.PlayBody(idleClip, true, speed, force: true))
+                return false;
+            body.SeekFramePosition(0f);
+            body.AutoAdvance = false;
+            _cactusJustSwitched = true;
+            return true;
+        }
+
+        if (State.ShotActive)
+        {
+            // FindTargetAndFire started a shot in this tick (possibly the same tick as a
+            // state transition). Consume any idle snapshot first so the shot clip's
+            // StartBlend(20) snapshots idle frame 0, exactly like the source's second call.
+            _ = ConsumeIdleSnapshot();
+            _cactusVisualState = state;
+            return true;
+        }
+
+        var snapshotApplied = ConsumeIdleSnapshot();
+        switch (state)
+        {
+            case CactusComponent.StateHigh:
+                if (_cactusVisualState != CactusComponent.StateHigh)
+                {
+                    if (!snapshotApplied)
+                    {
+                        body.StartBlend(spec.BlendTicks);
+                        if (Sprite.PlayBody(spec.HighIdleAnimation, true, speed, force: true))
+                        {
+                            body.SeekFramePosition(0f);
+                            _cactusJustSwitched = true;
+                        }
+                    }
+                }
+                else if (body.CurrentAnimation?.Name != spec.HighIdleAnimation)
+                {
+                    // Defensive only: some other path re-selected the body clip; restore HIGH idle.
+                    if (Sprite.PlayBody(spec.HighIdleAnimation, true, speed, force: true))
+                        body.SeekFramePosition(0f);
+                }
+                body.AutoAdvance = false;
+                if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+                _cactusVisualState = CactusComponent.StateHigh;
+                return true;
+            case CactusComponent.StateRising:
+            case CactusComponent.StateLowering:
+                if (_cactusVisualState != state)
+                {
+                    var clip = state == CactusComponent.StateRising ? spec.RiseAnimation : spec.LowerAnimation;
+                    // PlayBodyReanim(clip, PLAY_ONCE_AND_HOLD, 20, def FPS): StartBlend snapshots
+                    // the current pose first (after a shot-end snapshot that is idle frame 0).
+                    body.StartBlend(spec.BlendTicks);
+                    if (Sprite.PlayBody(clip, false, speed, force: true))
+                    {
+                        body.SeekFramePosition(0f);
+                        _cactusJustSwitched = true;
+                    }
+                }
+                body.AutoAdvance = false;
+                if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+                _cactusVisualState = state;
+                return true;
+            default:
+                // LOW: Plant::PlayIdleAnim(0.0f) at 1741 does StartBlend(20) then sets anim_idle;
+                // PlayPlantIdle (return false) performs the non-forced clip switch below using
+                // the simulation body rate (initial roll 10..15, or def FPS after first rise/shot).
+                if (_cactusVisualState != -1 && _cactusVisualState != CactusComponent.StateLow && !snapshotApplied)
+                {
+                    body.StartBlend(spec.BlendTicks);
+                    _cactusJustSwitched = true;
+                }
+                _cactusVisualState = CactusComponent.StateLow;
+                return false;
+        }
+    }
+
     private void ApplyPlantBodyOffset()
     {
         if (Sprite is null)
@@ -897,6 +1026,25 @@ public sealed partial class PlantActor : Actor
         {
             squashBody.Advance(0.01f);
             squashSprite.ApplyShadowStage(State.State, squashBody.SourceAnimTime);
+        }
+        // r144 Cactus: one Reanimation::Update per 100 Hz tick for the tick-driven posture clips
+        // (anim_rise / anim_idlehigh / anim_lower). The clip switch tick itself is skipped because
+        // original Reanimation::Update runs before Plant::Update; the clip set during that Plant
+        // update receives its first Advance on the following tick. The shot clip is seek-driven
+        // by Actor.SyncVisualFrame from ShotTick and is never also advanced here.
+        if (State.Definition.HasComponent("cactus") && !State.IsPreview && State.AiEnabled && State.IsAlive &&
+            Sprite is { Body: { } cactusBody })
+        {
+            if (_cactusJustSwitched)
+            {
+                _cactusJustSwitched = false;
+            }
+            else if (!State.ShotActive && _cactusVisualState is CactusComponent.StateRising
+                         or CactusComponent.StateHigh or CactusComponent.StateLowering)
+            {
+                cactusBody.Advance(0.01f);
+                Sprite.ApplyShadowStage(State.State, cactusBody.SourceAnimTime);
+            }
         }
         if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
             return;

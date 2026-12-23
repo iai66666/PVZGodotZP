@@ -196,7 +196,10 @@ public readonly record struct ActorSnapshot(
     /// <summary>Zombie.cpp 8466-8473 IsFireResistant (Zamboni/Catapult/Door/Ladder).</summary>
     bool FireResistant = false,
     /// <summary>r119: live mAltitude; Zombie::GetZombieRect top is State.Y - Altitude (mBodyY=-mAltitude).</summary>
-    float Altitude = 0f)
+    float Altitude = 0f,
+    /// <summary>r144: generic Zombie::IsFlying() input (ActorInstance.Flying). Cactus PRIMARY
+    /// flags=2 is the first user; no actor id / type name is consulted.</summary>
+    bool Flying = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;
@@ -205,7 +208,7 @@ public readonly record struct ActorSnapshot(
     public ZombieBodySpan Body => new(BodyLeft, BodyWidth);
     /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
     public bool EffectedByDamage(DamageRangeFlags rangeFlags) =>
-        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags, SourceSubmerged);
+        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags, SourceSubmerged, Flying);
 }
 
 /// <summary>r116 3-8 P_23 TORCHWOOD zone: one live torchwood plant's attack span, source row and

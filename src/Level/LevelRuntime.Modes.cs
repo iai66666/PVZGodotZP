@@ -120,6 +120,7 @@ public sealed partial class LevelRuntime
             "wallnut_bowling" => new WallnutBowlingMode(this),
             "whack_a_zombie" => new WhackAZombieMode(this),
             "little_trouble" => new LittleTroubleMode(this),
+            "scary_potter" => new ScaryPotterMode(this),
             _ => new AdventureMode(this),
         };
         GD.Print($"LEVEL mode board={_boardMode.Id} isMinigame={Plan.IsMinigame} " +
@@ -202,6 +203,28 @@ public sealed partial class LevelRuntime
         public bool UsesSeedChooser => false;
         public void InitializeBattle() { }
         public void Tick() { }
+        public bool IsCellAllowed(int gridX, int gridY) => true;
+        public bool CanUseCard(int slot, int gridX, int gridY) => _host.CanPlant(slot, gridX, gridY);
+        public bool TryUseCard(int slot, int gridX, int gridY) => _host.TryPlant(slot, gridX, gridY);
+    }
+
+    /// <summary>
+    /// r141 4-5 Scary Potter / Vasebreaker board (minigameMode=scary_potter + scaryPotter.enabled).
+    /// Fixed CHERRYBOMB packet lives in the hidden seed bank (mY stays -87 because mSunMoney is 0),
+    /// no chooser/sky sun/waves; pot/mallet/stage rules live in LevelRuntime.ScaryPotter.cs.
+    /// </summary>
+    private sealed class ScaryPotterMode : IBoardMode
+    {
+        private readonly LevelRuntime _host;
+        public ScaryPotterMode(LevelRuntime host) => _host = host;
+        public string Id => "scary_potter";
+        public bool UsesStandardSeedBankHud => false;
+        public bool UsesSunCounter => false;
+        public bool UsesSkySun => false;
+        public bool UsesMowers => true;
+        public bool UsesSeedChooser => false;
+        public void InitializeBattle() => _host.InitializeScaryPotterBattle();
+        public void Tick() => _host.TickScaryPotter();
         public bool IsCellAllowed(int gridX, int gridY) => true;
         public bool CanUseCard(int slot, int gridX, int gridY) => _host.CanPlant(slot, gridX, gridY);
         public bool TryUseCard(int slot, int gridX, int gridY) => _host.TryPlant(slot, gridX, gridY);

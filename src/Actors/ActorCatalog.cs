@@ -59,6 +59,7 @@ public sealed class ActorCatalog
         "tallNut",
         "jackInTheBox",
         "plantern",
+        "cactus",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -588,6 +589,17 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} jackInTheBox component requires a zombie with top-level jackInTheBox block.");
             if (component.Type.Equals("plantern", StringComparison.OrdinalIgnoreCase) && actor.Kind != ActorKind.Plant)
                 errors.Add($"{actor.Id} plantern component is plant-only.");
+            if (component.Type.Equals("cactus", StringComparison.OrdinalIgnoreCase))
+            {
+                if (actor.Kind != ActorKind.Plant || actor.Cactus is null)
+                    errors.Add($"{actor.Id} cactus component requires a plant with top-level cactus block.");
+                if (actor.Shoot is null)
+                    errors.Add($"{actor.Id} cactus requires ActorDefinition.Shoot as the low-posture shot.");
+                if (actor.Projectile is "" or "NONE" || !_projectiles.ContainsKey(actor.Projectile))
+                    errors.Add($"{actor.Id} cactus requires a known projectile id.");
+                if (actor.AttackInterval <= 0)
+                    errors.Add($"{actor.Id} cactus attackInterval must be > 0.");
+            }
 
             switch (component.Type.ToLowerInvariant())
             {
@@ -835,6 +847,10 @@ public sealed class ActorCatalog
             errors.Add($"{actor.Id} dancer data requires the dancer component.");
         if (actor.BackupDancer is not null && !seen.Contains("backupdancer"))
             errors.Add($"{actor.Id} backupDancer data requires the backupDancer component.");
+        if (actor.Cactus is not null && !seen.Contains("cactus"))
+            errors.Add($"{actor.Id} cactus data requires the cactus component.");
+        if (actor.HasComponent("cactus") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} cactus must also declare health.");
     }
 
     /// <summary>Data contract of the generic night-zombie phase components.</summary>
@@ -932,6 +948,42 @@ public sealed class ActorCatalog
         else if (actor.HasComponent("shooter") || actor.HasComponent("rowAreaAttack"))
         {
             errors.Add($"{actor.Id} shooter/rowAreaAttack must declare shoot animation/counter (no fixed-tick fallback).");
+        }
+
+        if (actor.Cactus is { } cactus)
+        {
+            // r144 Cactus high-posture shot (Plant.cpp 771-775) uses the same ShootDefinition
+            // contract as actor.Shoot, with the HIGH branch's own clip/counter/origin.
+            var high = cactus.HighShoot;
+            if (high is null)
+                errors.Add($"{actor.Id} cactus.highShoot is required.");
+            else
+            {
+                if (high.Layer != "body")
+                    errors.Add($"{actor.Id} cactus.highShoot.layer must be 'body'.");
+                if (high.Rate <= 0f)
+                    errors.Add($"{actor.Id} cactus.highShoot.rate must be > 0.");
+                if (high.Counter <= 1)
+                    errors.Add($"{actor.Id} cactus.highShoot.counter must be > 1 (Fire happens at counter==1).");
+                if (high.FrameCount <= 0 || high.EndFrame < high.StartFrame)
+                    errors.Add($"{actor.Id} cactus.highShoot frame range is invalid.");
+                if (high.FireFrame > high.FrameCount + 0.001f)
+                    errors.Add($"{actor.Id} cactus.highShoot FireFrame {high.FireFrame:F2} exceeds frameCount {high.FrameCount}.");
+                if (high.OriginX is null || high.OriginY is null)
+                    errors.Add($"{actor.Id} cactus.highShoot requires fixed originX/originY (Plant.cpp 4639-4640).");
+            }
+            if (actor.Shoot is { Layer: not "body" })
+                errors.Add($"{actor.Id} cactus.Shoot.layer must be 'body' (low posture body anim_shooting).");
+            if (cactus.LowDamageRangeFlags <= 0 || cactus.HighDamageRangeFlags <= 0 ||
+                cactus.LowDamageRangeFlags == cactus.HighDamageRangeFlags)
+                errors.Add($"{actor.Id} cactus damage range flags must be positive and distinct (1 ground low / 2 flying high).");
+            if (string.IsNullOrWhiteSpace(cactus.RiseAnimation) || string.IsNullOrWhiteSpace(cactus.HighIdleAnimation) ||
+                string.IsNullOrWhiteSpace(cactus.LowerAnimation) || string.IsNullOrWhiteSpace(cactus.LowIdleAnimation))
+                errors.Add($"{actor.Id} cactus rise/high-idle/lower/low-idle animation names must not be empty.");
+            if (cactus.RiseFrames <= 0 || cactus.HighIdleFrames <= 0 || cactus.LowerFrames <= 0 ||
+                cactus.TransitionRateFps <= 0f || cactus.BlendTicks < 0 || cactus.LaunchResetJitter <= 0 ||
+                !float.IsFinite(cactus.AttackOffsetX) || !float.IsFinite(cactus.AttackWidth) || cactus.AttackWidth <= 0f)
+                errors.Add($"{actor.Id} cactus transition frames/rate/blend/attack rect values are invalid.");
         }
 
         if (actor.Idle is { } idle)

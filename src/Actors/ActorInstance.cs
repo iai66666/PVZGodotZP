@@ -61,6 +61,13 @@ public sealed partial class ActorInstance
     // HitIceTrap 8392, UpdatePlaying 4617-4633). MindControlled persists until removal;
     // IceTrapTicks is the frozen countdown; both are reset by Initialize.
     public bool MindControlled { get; internal set; }
+    /// <summary>Original Zombie::IsFlying() <see cref="CombatEligibility"/> input (r144 generic
+    /// flying target flag support for Cactus P_27). True while the zombie currently is a
+    /// FLYING-class target (balloon FLYING / POPPING when that actor is implemented); false
+    /// for every ordinary zombie. CombatEligibility.EffectedByDamage uses this flag instead of
+    /// any actor name: FLYING (2) reaches it, GROUND-only (1) does not. Set by the owning
+    /// zombie phase component; reset by Initialize.</summary>
+    public bool Flying { get; set; }
     public int IceTrapTicks { get; set; }
     public bool Frozen => IceTrapTicks > 0;
     /// <summary>Set by phase components for states that cannot be frozen (vaulting, rising backup, etc.).</summary>
@@ -358,6 +365,20 @@ public sealed partial class ActorInstance
     /// <summary>Generation that owns the pending release; ReleaseShot clears ShotActive only
     /// when it still matches the current generation.</summary>
     public int PendingShotGeneration { get; set; }
+    /// <summary>r144 Cactus: effective ShootDefinition of the in-flight shot (null = the generic
+    /// ActorDefinition.Shoot). Set by CactusComponent at StartShot; read by Actor.SyncVisualFrame
+    /// (pending/active shot seek) and ActorSimulation.ReleaseShot (origin/muzzle).</summary>
+    public ShootDefinition? ActiveShoot { get; set; }
+    /// <summary>r144 Cactus: original Plant::Fire sets the projectile's mDamageRangeFlags from
+    /// GetDamageRangeFlags(thePlantWeapon). Null = use ProjectileDefinition.RangeFlags.</summary>
+    public DamageRangeFlags? ActiveShotRangeFlags { get; set; }
+    /// <summary>r144 Cactus: range flags captured at fire tick for the owed visual-bound release.</summary>
+    public DamageRangeFlags? PendingShotRangeFlags { get; set; }
+    /// <summary>r144 Cactus: source did a PlayBodyReanim idle restore (StartBlend 20) earlier in
+    /// this tick (UpdateShooting clip end / UpdateCactus rise or lower loop end). Presentation
+    /// consumes it once to snapshot the idle frame-0 pose even when a state switch or a new shot
+    /// starts in the same tick; cleared without any visual effect after consumption.</summary>
+    public bool CactusIdleSnapshotPending { get; set; }
 
     /// <summary>_ground gait cursor in source REANIM_LOOP frame-time units:
     /// mAnimTime * (FrameCount - 1), so WalkLocalFrame spans [0, FrameCount - 1) like
@@ -540,6 +561,11 @@ public sealed partial class ActorInstance
         PendingShotTick = 0;
         PendingShotFrame = 0f;
         PendingShotGeneration = 0;
+        ActiveShoot = null;
+        ActiveShotRangeFlags = null;
+        PendingShotRangeFlags = null;
+        CactusIdleSnapshotPending = false;
+        Flying = false;
         GaitDriven = false;
         WalkAnimation = definition.Walk?.Animation ?? string.Empty;
         WalkFrameCursor = 0f;

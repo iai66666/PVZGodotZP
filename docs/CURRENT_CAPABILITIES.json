@@ -10,8 +10,8 @@
   },
   "levels": {
     "total": 50,
-    "routedCount": 32,
-    "pendingCount": 18,
+    "routedCount": 33,
+    "pendingCount": 17,
     "routedIds": [
       "1-1",
       "1-2",
@@ -44,12 +44,12 @@
       "3-9",
       "3-10",
       "4-1",
-      "4-2"
+      "4-2",
+      "4-5"
     ],
     "pendingIds": [
       "4-3",
       "4-4",
-      "4-5",
       "4-6",
       "4-7",
       "4-8",
@@ -67,13 +67,13 @@
       "5-10"
     ],
     "schemaVersionCounts": {
-      "2": 17,
-      "3": 33
+      "2": 16,
+      "3": 34
     },
     "levelSceneDeclarations": {
-      "true": 32,
+      "true": 33,
       "false": 1,
-      "unspecified": 17
+      "unspecified": 16
     },
     "byArea": [
       {
@@ -130,21 +130,22 @@
       {
         "area": 4,
         "terrainKinds": [
-          "fog"
+          "fog",
+          "night"
         ],
         "total": 10,
-        "routed": 2,
+        "routed": 3,
         "schemaVersionCounts": {
-          "2": 8,
-          "3": 2
+          "2": 7,
+          "3": 3
         },
         "levelSceneDeclarations": {
-          "true": 2,
+          "true": 3,
           "false": 0,
-          "unspecified": 8
+          "unspecified": 7
         },
         "unsupportedReasons": {
-          "schemaVersion 2 is legacy; LevelScene needs v3+": 8
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 7
         }
       },
       {
@@ -650,15 +651,15 @@
         "index": 35,
         "id": "4-5",
         "area": 4,
-        "terrain": "fog",
-        "schemaVersion": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
         "handler": "adventure",
-        "minigameMode": "",
+        "minigameMode": "scary_potter",
         "conveyorMode": "",
-        "declaresLevelScene": null,
+        "declaresLevelScene": true,
         "finishesAdventure": false,
-        "routable": false,
-        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+        "routable": true,
+        "unsupportedReason": null
       },
       {
         "index": 36,
@@ -875,8 +876,8 @@
   "actors": {
     "plants": {
       "total": 49,
-      "implemented": 26,
-      "dataOnly": 23,
+      "implemented": 27,
+      "dataOnly": 22,
       "implementedIds": [
         "P_01",
         "P_02",
@@ -903,10 +904,10 @@
         "P_23",
         "P_24",
         "P_25",
-        "P_26"
+        "P_26",
+        "P_27"
       ],
       "dataOnlyIds": [
-        "P_27",
         "P_28",
         "P_29",
         "P_30",
@@ -975,7 +976,7 @@
     }
   },
   "featureStatusCounts": {
-    "implemented": 24,
+    "implemented": 25,
     "partial": 1,
     "pending": 1,
     "outOfScope": 2
@@ -1492,6 +1493,26 @@
       "tests": [
         "tests/PVZGodotZP.Core.Tests/ExplosionAccessibilityR114Tests.cs",
         "src/Dev/R114ExplosionAccessibilityProbe.cs"
+      ]
+    },
+    {
+      "id": "scary_potter_vasebreaker",
+      "group": "玩法模块",
+      "name": "4-5 Vasebreaker / Scary Potter（r141）",
+      "status": "implemented",
+      "summary": "4-5 mLevel35：scary_potter 数据模式，BACKGROUND_2_NIGHT rows5 无fog/无池/无普通波/无grave；3阶段 pot 15/20/25（禁用列6/5/4、LEAF伪装0/2/3，Challenge::ScaryPotterPopulate 精确加权顺序）；seedBank 数据1张 CHERRY_BOMB、mSunMoney0、种子槽永在Y=-87不显示；有铲子但不砸pot；普通点击→Hammer anim_open_pot 8帧@rate40=20tick + MALLETING锁；SEED→COIN_USABLE_SEED_PACKET（可点、手、0阳种下）；ZOMBIE→AddZombieInRow于pot x；Jack phaseCounter10/3x3连锁；stage clear 500/300/100、Dave2700/2800、2702/2801 Populate；最终 SPLIT_PEA 元数据奖励（本体未实现，不声明已实现）。 收尾：RAKE profile charge 传入/消费/写回、pot hover additive、usable packet fade alpha、AdventureFinished 30-wave replay（影响 pot RNG）；Plantern 透明看罐经来源证明 4-5 adventure 不可达未实现。",
+      "evidence": [
+        "src/Core/VasebreakerRules.cs",
+        "src/Level/LevelRuntime.ScaryPotter.cs",
+        "src/Level/LevelScene.ScaryPotter.cs",
+        "src/Level/ActorSceneBridge.Vasebreaker.cs",
+        "src/Data/Levels/4-5.json",
+        "docs/VASEBREAKER_R141.md",
+        "src/Simulation/WaveReplayRules.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/VasebreakerR141Tests.cs",
+        "src/Dev/R146VasebreakerProbe.cs"
       ]
     }
   ]

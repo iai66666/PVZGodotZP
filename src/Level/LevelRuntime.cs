@@ -101,13 +101,22 @@ public sealed partial class LevelRuntime : IActorSceneHost
         int purchases = 0,
         long coinsEarnedTotal = 0,
         LevelDaveResumeBinding? daveResume = null,
-        bool poolCleanerOwned = false)
+        bool poolCleanerOwned = false,
+        int rakeCharges = 0)
     {
         PoolCleanerOwned = poolCleanerOwned;
         _deferResumeAudio = deferStartupAudio;
         Data = data;
         Definition = definition;
         Plan = plan;
+        // r141 4-5: profile.StorePurchases["RAKE"] (0..3 charges). Board::PlaceRake reads the
+        // same mPurchases[STORE_ITEM_RAKE] and decrements it when it places a rake. Only the
+        // scary_potter mode uses it, so other levels' snapshot bytes stay untouched.
+        if (Plan.MinigameMode == "scary_potter" && Plan.ScaryPotter is { Enabled: true })
+        {
+            _scaryPotterRakeChargesAtStart = Math.Max(0, rakeCharges);
+            _scaryPotterRakeCharges = _scaryPotterRakeChargesAtStart;
+        }
         Assets = assets;
         Audio = audio;
         Bridge = bridge;
@@ -136,12 +145,25 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (WhackAZombieActive)
             _waveZombiePlan = Array.Empty<IReadOnlyList<int>>();
         else
-            _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(Plan.Waves, Data, _rng);
+        {
+            var waveSchedule = Plan.Waves;
+            // r141 4-5: an AdventureFinished profile replays PickZombieWaves with 30 waves
+            // (gZombieWaves[34]=20 → +10, replay points wave*2/5+1, flags every 10). These
+            // budgets still consume the shared board RNG before ScaryPotterPopulate, so the
+            // replay pot layout must come from the 30-wave schedule, not the first-time table.
+            if (ScaryPotterActive && chooserProfile?.AdventureFinished == true &&
+                Plan.Waves.Mode == WaveMode.Points)
+                waveSchedule = WaveReplayRules.BuildFinishedAdventureSchedule(Plan.Waves, Data);
+            _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(waveSchedule, Data, _rng);
+        }
         GD.Print($"LEVEL wave plan pregenerated seed={_seed} mode={Plan.Waves.Mode} " +
                  $"waves={_waveZombiePlan.Count} counts=[{string.Join(",", _waveZombiePlan.Select(wave => wave.Count))}]");
         // 通用铲子能力：1-4 奖励写入 profile.Unlocks 的 SHOVEL token（无关卡 id 分支）。
         _shovelUnlocked = ShovelPolicy.HasShovelUnlock(chooserProfile?.Unlocks);
         InitializeModes();
+        // r141 Board::InitLevel -> Challenge::InitLevel -> ScaryPotterPopulate (stage 0) runs
+        // after InitZombieWaves (the composed wave table above) and before CutScene previews.
+        InitializeScaryPotterLevel();
         // 选卡策略（默认 unlock-count；可切 first-time）：由存档快照在运行时派生，
         // 不再读取静态 chooser.enabled。未提供存档快照时保留原静态 seedBank 回退（Core 测试用）。
         if (UsesSeedChooser)
@@ -738,6 +760,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         get
         {
+            if (ScaryPotterActive)
+                return Phase is LevelPhase.Intro or LevelPhase.Chooser ? -87f : _scaryPotterSeedBankY;
             if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
                 return -87f;
             // CutScene::AnimateBoard: the bank is already on screen at y=0 throughout a

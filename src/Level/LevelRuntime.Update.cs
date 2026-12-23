@@ -82,6 +82,12 @@ public sealed partial class LevelRuntime
         // UpdateGame: during the award fade this pays one untriggered mower every 40 ticks
         // (first at collect tick 200) as a collected GOLD coin worth 5, bottom row first.
         AdvanceLevelEndSequenceMowerCoins();
+        // r141 Board::Update -> Challenge::Update -> UpdateLevelEndSequence for ScaryPotter.
+        if (ScaryPotterActive)
+        {
+            TryFinishScaryPotterIfComplete();
+            UpdateScaryPotterEndSequence();
+        }
     }
 
     /// <summary>

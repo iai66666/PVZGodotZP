@@ -106,6 +106,7 @@ public static class FoleyCueTable
     public const int Swing = 47;
     public const int Bonk = 48;
     public const int DolphinAppears = 51;
+    public const int VaseBreaking = 35; // FOLEY_VASE_BREAKING (PvzpFoley.cpp 68: pitch -5, 1 candidate)
     public const int CherryBomb = 55;
     public const int ReverseExplosion = 57;
     public const int GraveBusterChomp = 54;
@@ -153,6 +154,7 @@ public static class FoleyCueTable
     public static readonly FoleyCueSpec SwingSpec = new(Swing, new[] { "swing.ogg" }, 2f);
     public static readonly FoleyCueSpec BonkSpec = new(Bonk, new[] { "bonk.ogg" }, 2f);
     public static readonly FoleyCueSpec CherryBombSpec = new(CherryBomb, new[] { "cherrybomb.ogg" }, 0f);
+    public static readonly FoleyCueSpec VaseBreakingSpec = new(VaseBreaking, new[] { "vase_breaking.ogg" }, -5f);
     public static readonly FoleyCueSpec BowlingImpactSpec = new(BowlingImpact, new[] { "bowlingimpact.ogg" }, -3f);
 
     private static readonly Dictionary<string, FoleyCueSpec> ByCue = new(StringComparer.OrdinalIgnoreCase)
@@ -168,6 +170,9 @@ public static class FoleyCueTable
         // r54 whack_a_zombie hammer (Challenge::MouseDownWhackAZombie): PlayFoley(SWING/BONK).
         ["swing"] = SwingSpec,                            // 0x2F FOLEY_SWING: RandFloat(2) then Rand(1)
         ["bonk"] = BonkSpec,                              // 0x30 FOLEY_BONK: RandFloat(2) then Rand(1)
+        // r141 4-5 Challenge::ScaryPotterOpenPot 3919 PlayFoley(FOLEY_VASE_BREAKING):
+        // PvzpFoley.cpp 68 row pitch -5, SOUND_VASE_BREAKING only.
+        ["vase_breaking"] = VaseBreakingSpec,
 
         // --- plant / shovel / cursor / drop Foley ---
         ["plant_placed"] = new(Plant, new[] { "plant.ogg", "plant2.ogg" }, 0f),          // 0x07 FOLEY_PLANT

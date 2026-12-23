@@ -336,6 +336,11 @@ public interface IActorHost
     void CraterRequest(ActorInstance source, float worldX, int row, int durationTicks) { }
 
     void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction);
+    /// <summary>r144: per-shot mDamageRangeFlags override (Plant::Fire 4680 sets the projectile's
+    /// flags from GetDamageRangeFlags(thePlantWeapon), e.g. Cactus low=1 / high=2). Hosts that
+    /// do not override keep their old behaviour and the projectile definition's RangeFlags.</summary>
+    void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row,
+        int direction, DamageRangeFlags rangeFlags) => SpawnProjectileRequest(owner, projectile, x, y, row, direction);
     void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind);
     void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows);
     /// <summary>

@@ -1085,7 +1085,7 @@ public static partial class ActorSimulation
         if (actor.ProjectileDefinition is not { } projectile)
             return;
 
-        var shoot = actor.Definition.Shoot;
+        var shoot = actor.ActiveShoot ?? actor.Definition.Shoot;
         var x = shoot?.OriginX is { } originX ? actor.X + originX : actor.X + muzzleX;
         var y = shoot?.OriginY is { } originY ? actor.Y + originY : actor.Y + muzzleY;
         // The owed release carries the animation frame/counter at which it reached FireTick.
@@ -1095,7 +1095,10 @@ public static partial class ActorSimulation
         var shotTick = actor.PendingShotTick;
         var shotFrame = actor.PendingShotFrame;
         var pendingGeneration = actor.PendingShotGeneration;
-        host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1);
+        if (actor.PendingShotRangeFlags is { } pendingRangeFlags)
+            host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1, pendingRangeFlags);
+        else
+            host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Shot, actor.Handle, actor.ActorId, 0, shotTick, (int)(shotFrame * 100f),
             0, x, y));
@@ -1117,7 +1120,8 @@ public static partial class ActorSimulation
         // earlier in this same tick keeps ShotActive=true and its ShotTick=0.
         // A shooter with holdShotAfterRelease (Scaredy-shroom) stays in its shooting clip:
         // original UpdateShooting keeps mShootingCounter>0 until anim_shooting completes.
-        var holdsShotClip = actor.GetComponent<ShooterComponent>()?.HoldsShotUntilClipEnd == true;
+        var holdsShotClip = actor.GetComponent<ShooterComponent>()?.HoldsShotUntilClipEnd == true ||
+                            actor.GetComponent<CactusComponent>()?.HoldsShotUntilClipEnd == true;
         if (actor.ShotGeneration == pendingGeneration && !holdsShotClip)
         {
             actor.ShotActive = false;

@@ -225,6 +225,11 @@ public sealed partial class LevelRuntime
             return;
         if (Phase != LevelPhase.Battle || _levelAwardActive || _houseEntryActive)
             return;
+        // r141 ScaryPotter: Zombie::DropLoot first calls TrySpawnLevelAward (7158-7192 -> DropLoot
+        // 7295). When all pots are gone and this was the last enemy, the final seed award or
+        // the non-final 500-tick fade replaces the regular money roll.
+        if (ScaryPotterActive && TryFinishScaryPotterIfComplete())
+            return;
         if (!CanDropLoot)
             return;
         // Original DropLoot calls TrySpawnLevelAward BEFORE the regular roll. This runtime

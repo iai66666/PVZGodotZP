@@ -17,6 +17,11 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void UpdateWaves()
     {
+        // r141 ScaryPotter: Challenge::UpdateZombieSpawning returns true for IsScaryPotterLevel
+        // (Challenge.cpp 2661-2670) so no wave is ever spawned; the precomposed 20-wave table
+        // is retained only because original PickZombieWaves consumed those RNG draws at InitLevel.
+        if (ScaryPotterActive)
+            return;
         // Generic whack_a_zombie mode: original Challenge::WhackAZombieSpawning replaces
         // Board::UpdateZombieSpawning entirely; normal point budgets are never read.
         if (WhackAZombieActive)

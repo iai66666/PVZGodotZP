@@ -253,7 +253,7 @@ public class World3JalapenoR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(33).Definition, data));
         Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(33).Definition, data));
-        Assert.Equal(32, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(33, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]
@@ -277,9 +277,10 @@ public class World3JalapenoR116Tests
         Assert.Contains(data.Plants.Single(p => p.Id == "SPIKEWEED").SeedIndex, data.GetLevel(27).Definition.SeedBank.Chooser!.Pool.Select(id => data.GetPlant(id).SeedIndex));
         // A dataOnly plant slipped into a routed chooser/card list is still rejected.
         var baseline = Data;
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("CACTUS");
+        // r144: CACTUS P_27 is implemented; BLOVER P_28 is still the dataOnly gate subject.
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("BLOVER");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("CACTUS", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("BLOVER", StringComparison.Ordinal));
     }
 
     [Fact]

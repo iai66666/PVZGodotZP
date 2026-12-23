@@ -1,0 +1,916 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>One ScaryPot grid item (original GRIDITEM_SCARY_POT). Column/Row are the 9x5 pot grid;
+/// State 0..2 indexes Scary_Pot.png and chooses the shatter particle (QUESTION/LEAF/ZOMBIE).</summary>
+public sealed class ScaryPotRuntime
+{
+    public int Id;
+    public int Column;
+    public int Row;
+    public bool IsSeed;
+    public int SeedIndex = -1;
+    public string SeedId = string.Empty;
+    public int ZombieTypeIndex = -1;
+    public string ZombieId = string.Empty;
+    public ScaryPotState State = ScaryPotState.Question;
+    public bool IsAlive = true;
+}
+
+/// <summary>COIN_USABLE_SEED_PACKET (Coin.cpp 195-200, 330-335, 594-605, 1249-1260, 1374-1384,
+/// 1438-1444, 1498-1518). Top-left coordinates mPosX/mPosY; 50x70 card. Falling uses the
+/// COIN_MOTION_FROM_PLANT constants; when clickable it becomes the cursor usable seed.</summary>
+public sealed class UsableSeedPacketState
+{
+    public int Id;
+    public int SeedIndex = -1;
+    public string SeedId = string.Empty;
+    public float X;
+    public float Y;
+    public float VelocityX;
+    public float VelocityY;
+    public float GroundY;
+    public int Age;
+    public int DisappearCounter;
+    public int TimesDropped;
+    public float Scale = VasebreakerRules.UsableSeedStartScale;
+    public bool HitGround;
+    public bool Collected;
+    public int FadeTicks;
+    public bool IsAlive = true;
+}
+
+/// <summary>Optional RAKE grid item (Board::PlaceRake 1564-1614 + GridItem::UpdateRake 592-644).
+/// Only created when the profile still owns STORE_ITEM_RAKE charges; otherwise PlaceRake returns.</summary>
+public sealed class ScaryPotterRakeState
+{
+    public int Column;
+    public int Row;
+    public int State; // 0 ATTRACTING, 1 WAITING, 2 TRIGGERED
+    public int Counter;
+    public bool IsAlive = true;
+}
+
+/// <summary>
+/// r141 4-5 Vasebreaker / Scary Potter runtime. Every rule is selected by the JSON
+/// minigameMode=scary_potter + scaryPotter block (no level id is consulted).
+///
+/// Source anchors: Challenge::ScaryPotterPopulate 3535-3596 / ChangePotType 3505-3533 /
+/// MalletPot 3803-3814 / Update 3781-3801 / Start 3758-3764 / OpenPot 3874-3925 /
+/// JackExplode 3927-3941 / PuzzleNextStageClear 3943-4000; Board::UpdateLevelEndSequence
+/// 1705-1755; Board::FadeOutLevel 1836-1888; Challenge::AdvanceCrazyDaveDialog 992-1010;
+/// Challenge::Update 1925-1935 (seed bank slide only with sun &gt; 0); Zombie::Initialize
+/// 512-515 (Jack phaseCounter=10).
+/// </summary>
+public sealed partial class LevelRuntime
+{
+    public const int ScaryPotterStageClearTicks = 500;      // FadeOutLevel non-final counter
+    public const int ScaryPotterDaveTalkAtCounter = 300;     // UpdateLevelEndSequence
+    public const int ScaryPotterAfterDaveCounter = 100;      // set right after PuzzleNextStageClear
+    public const int ScaryPotterDaveFirstStageKey = 2700;    // stage 0
+    public const int ScaryPotterDaveNextStageKey = 2800;     // stages 1..2 (only one more transition)
+    public const int ScaryPotterDavePopulateFirstKey = 2702; // AdvanceCrazyDaveDialog
+    public const int ScaryPotterDavePopulateNextKey = 2801;
+
+    private readonly List<ScaryPotRuntime> _scaryPots = new();
+    private readonly List<UsableSeedPacketState> _usableSeedPackets = new();
+    private readonly List<ParticleEffectState> _scaryPotterShatterParticles = new();
+    private readonly List<ScaryPotterRakeState> _scaryPotterRakes = new();
+    private int _scaryPotterStage;
+    private int _nextScaryPotId = 1;
+    private int _nextUsableSeedPacketId = 1;
+    private int _scaryPotterNextStageCounter;
+    private int _scaryPotterMalletState; // 0 NORMAL, 1 MALLETING
+    private int _scaryPotterMalletGridX;
+    private int _scaryPotterMalletGridY;
+    private int _scaryPotterMalletAge = -1;
+    private int _scaryPotterMalletDelayTicks;
+    private bool _scaryPotterBattleDaveActive;
+    private int _scaryPotterUsableInHandId = -1;
+    private float _scaryPotterSeedBankY = -87f;
+    private int _scaryPotterSpawnedZombies;
+    private int _scaryPotterShatterSpawnCount;
+    private int _scaryPotterOpenCount;
+    private int _scaryPotterLeafCount;
+    private int _scaryPotterRakeCharges;
+    private int _scaryPotterRakeChargesAtStart;
+    private int _scaryPotterLastAwardColumn;
+    private int _scaryPotterLastAwardRow;
+    private bool _scaryPotterStageClearFaded;
+
+    public bool ScaryPotterActive => Plan.MinigameMode == "scary_potter" && Plan.ScaryPotter is { Enabled: true };
+    /// <summary>Board::UpdateMousePosition mHighlighted (pot id, -1 = none). Visual only.</summary>
+    public int ScaryPotterHoveredPotId { get; private set; } = -1;
+    public ScaryPotterPlan? ScaryPotterConfig => ScaryPotterActive ? Plan.ScaryPotter : null;
+    public int ScaryPotterStage => _scaryPotterStage;
+    public int ScaryPotterStageCount => Plan.ScaryPotter?.Stages.Count ?? 0;
+    public bool IsFinalScaryPotterStage => ScaryPotterActive &&
+        _scaryPotterStage >= Math.Max(0, ScaryPotterStageCount - 1);
+    public IReadOnlyList<ScaryPotRuntime> ScaryPots => _scaryPots;
+    public int ScaryPotterPotCount
+    {
+        get
+        {
+            var n = 0;
+            for (var i = 0; i < _scaryPots.Count; i++)
+                if (_scaryPots[i].IsAlive) n++;
+            return n;
+        }
+    }
+    public int ScaryPotterOpenedCount => _scaryPotterOpenCount;
+    public int ScaryPotterLeafPotCount => _scaryPotterLeafCount;
+    public int ScaryPotterSpawnedZombieCount => _scaryPotterSpawnedZombies;
+    public int ScaryPotterNextStageCounter => _scaryPotterNextStageCounter;
+    public bool ScaryPotterMalletActive => _scaryPotterMalletState == 1;
+    public int ScaryPotterMalletGridX => _scaryPotterMalletGridX;
+    public int ScaryPotterMalletGridY => _scaryPotterMalletGridY;
+    /// <summary>0 on the click tick; -1 when no hammer is in flight.</summary>
+    public int ScaryPotterMalletAge => ScaryPotterMalletActive ? _scaryPotterMalletAge : -1;
+    public int ScaryPotterMalletDelayTicks => _scaryPotterMalletDelayTicks;
+    public bool ScaryPotterBattleDaveDialogueActive => _scaryPotterBattleDaveActive;
+    public int ScaryPotterDaveMessageIndex => _scaryPotterBattleDaveActive ? _daveMessageIndex : -1;
+    /// <summary>Board::IsScaryPotterDaveTalking: level scary + end-sequence counter &gt; 0 + Dave not OFF.</summary>
+    public bool ScaryPotterDaveTalking => ScaryPotterActive && _scaryPotterNextStageCounter > 0 && _davePhase != DavePhase.Off;
+    public float ScaryPotterSeedBankY => _scaryPotterSeedBankY;
+    public IReadOnlyList<UsableSeedPacketState> UsableSeedPackets => _usableSeedPackets;
+    public bool UsableSeedInHand => _scaryPotterUsableInHandId >= 0 &&
+        _usableSeedPackets.Any(packet => packet.Id == _scaryPotterUsableInHandId && packet.Collected);
+    public string UsableSeedInHandId
+    {
+        get
+        {
+            if (!UsableSeedInHand) return string.Empty;
+            return _usableSeedPackets.First(packet => packet.Id == _scaryPotterUsableInHandId).SeedId;
+        }
+    }
+    public IReadOnlyList<ParticleEffectState> ScaryPotterShatterParticles => _scaryPotterShatterParticles;
+    public IReadOnlyList<ScaryPotterRakeState> ScaryPotterRakes => _scaryPotterRakes;
+
+    /// <summary>Board::InitLevel -&gt; Challenge::InitLevel -&gt; ScaryPotterPopulate at stage 0. Called
+    /// from the constructor right after the wave schedule is composed, before any preview RNG.</summary>
+    private void InitializeScaryPotterLevel()
+    {
+        if (!ScaryPotterActive)
+            return;
+        _scaryPotterStage = 0;
+        _scaryPots.Clear();
+        _usableSeedPackets.Clear();
+        _scaryPotterShatterParticles.Clear();
+        _scaryPotterRakes.Clear();
+        _nextScaryPotId = 1;
+        _nextUsableSeedPacketId = 1;
+        _scaryPotterNextStageCounter = 0;
+        _scaryPotterMalletState = 0;
+        _scaryPotterMalletAge = -1;
+        _scaryPotterBattleDaveActive = false;
+        _scaryPotterUsableInHandId = -1;
+        _scaryPotterSeedBankY = -87f;
+        _scaryPotterOpenCount = 0;
+        _scaryPotterLeafCount = 0;
+        _scaryPotterSpawnedZombies = 0;
+        _scaryPotterShatterSpawnCount = 0;
+        _scaryPotterStageClearFaded = false;
+        ScaryPotterPopulate();
+    }
+
+    /// <summary>Challenge::ScaryPotterPopulate. Pure weighted picks are in VasebreakerRules;
+    /// this wrapper owns the shared board RNG draws and creates the runtime grid items in
+    /// exactly the source group order.</summary>
+    private void ScaryPotterPopulate()
+    {
+        if (!ScaryPotterActive) return;
+        var plan = Plan.ScaryPotter!;
+        if (plan.Stages.Count == 0) return;
+        var stageIndex = Math.Clamp(_scaryPotterStage, 0, plan.Stages.Count - 1);
+        var placements = VasebreakerRules.Populate(plan.Stages[stageIndex], _rng);
+        foreach (var placement in placements)
+        {
+            _scaryPots.Add(new ScaryPotRuntime
+            {
+                Id = _nextScaryPotId++,
+                Column = placement.Column, Row = placement.Row,
+                IsSeed = placement.IsSeed, SeedIndex = placement.IsSeed ? placement.ContentTypeIndex : -1,
+                SeedId = placement.IsSeed ? placement.ContentId : string.Empty,
+                ZombieTypeIndex = placement.IsSeed ? -1 : placement.ContentTypeIndex,
+                ZombieId = placement.IsSeed ? string.Empty : placement.ContentId,
+                State = placement.State, IsAlive = true,
+            });
+            if (placement.State == ScaryPotState.Leaf) _scaryPotterLeafCount++;
+        }
+        GD.Print($"LEVEL scary potter populate stage={_scaryPotterStage} pots={placements.Count} " +
+                 $"leaf={placements.Count(p => p.State == ScaryPotState.Leaf)} " +
+                 $"cells=[{string.Join(";", placements.Select(p => $"({p.Column},{p.Row}){(p.IsSeed ? p.ContentId : p.ContentId)}"))}]");
+    }
+
+    public ScaryPotRuntime? ScaryPotterPotAt(int column, int row)
+    {
+        for (var i = 0; i < _scaryPots.Count; i++)
+        {
+            var pot = _scaryPots[i];
+            if (pot.IsAlive && pot.Column == column && pot.Row == row) return pot;
+        }
+        return null;
+    }
+
+    public bool ScaryPotterHasPotAt(int column, int row) => ScaryPotterPotAt(column, row) is not null;
+
+    /// <summary>Board::MouseHitTest/UpdateMousePosition 3144-3160: while the normal cursor is
+    /// over a live pot (and no mallet/Dave/card/shovel/usable coin is active) that pot is
+    /// highlighted. Returns the pot id or -1.</summary>
+    public int UpdateScaryPotterHover(Vector2 position)
+    {
+        var id = -1;
+        if (ScaryPotterActive && Phase == LevelPhase.Battle && !ScaryPotterDaveTalking &&
+            _scaryPotterMalletState == 0 && _selectedCard < 0 && !_shovelSelected && !UsableSeedInHand)
+        {
+            var column = BoardGeometry.PixelToGridX((int)MathF.Floor(position.X));
+            var row = BoardGeometry.PixelToGridY((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y),
+                Plan.Terrain, Plan.Rows);
+            if (column >= 0 && row >= 0)
+                id = ScaryPotterPotAt(column, row)?.Id ?? -1;
+        }
+        ScaryPotterHoveredPotId = id;
+        return id;
+    }
+
+    private int ResolveScaryPotterMalletDelayTicks()
+    {
+        var plan = Plan.ScaryPotter!;
+        var definition = Assets.Reanim(plan.HammerReanim);
+        var frames = definition?.FindAnimation(plan.HammerAnimation)?.FrameCount ?? 0;
+        if (frames <= 0)
+        {
+            GD.PushWarning($"LEVEL scary potter hammer '{plan.HammerReanim}/{plan.HammerAnimation}' missing; using EN 8-frame fallback");
+            frames = 8;
+        }
+        var ticks = (int)MathF.Ceiling(frames * 100f / Math.Max(1f, plan.HammerAnimRate));
+        GD.Print($"LEVEL scary potter mallet anim={plan.HammerReanim}/{plan.HammerAnimation} frames={frames} " +
+                 $"rate={plan.HammerAnimRate} delayTicks={ticks}");
+        return Math.Max(1, ticks);
+    }
+
+    /// <summary>Board::MouseDown -&gt; Challenge::MouseDown 1090-1094 -&gt; ScaryPotterMalletPot.
+    /// Board::MouseHitTest 4254-4267 requires CURSOR_TYPE_NORMAL (no card / usable coin / shovel),
+    /// state != MALLETING, PLAYING, and a live pot in PixelToGrid(x,y). Returns true when a
+    /// hammer swing was started.</summary>
+    public bool ScaryPotterClickAt(Vector2 position)
+    {
+        if (!ScaryPotterActive || Phase != LevelPhase.Battle || _houseEntryActive || _levelAwardActive)
+            return false;
+        if (ScaryPotterDaveTalking || _scaryPotterBattleDaveActive)
+            return false;
+        if (_scaryPotterMalletState != 0)
+            return false;
+        if (_selectedCard >= 0 || _shovelSelected || UsableSeedInHand)
+            return false;
+        var column = BoardGeometry.PixelToGridX((int)MathF.Floor(position.X));
+        var row = BoardGeometry.PixelToGridY((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y),
+            Plan.Terrain, Plan.Rows);
+        if (column < 0 || row < 0) return false;
+        var pot = ScaryPotterPotAt(column, row);
+        if (pot is null) return false;
+        _scaryPotterMalletState = 1;
+        _scaryPotterMalletGridX = column;
+        _scaryPotterMalletGridY = row;
+        _scaryPotterMalletAge = 0;
+        _scaryPotterMalletDelayTicks = ResolveScaryPotterMalletDelayTicks();
+        LogResumeAction("pot", a: column, b: row, x: position.X, y: position.Y);
+        Audio.PlayCue("swing"); // FOLEY_SWING
+        GD.Print($"LEVEL scary potter mallet click grid=({column},{row}) tick={BattleTick} delay={_scaryPotterMalletDelayTicks}");
+        return true;
+    }
+
+    /// <summary>Challenge::ScaryPotterUpdate: the hammer reanim loop count gates the open. Our
+    /// age runs one tick per 100 Hz update from the click frame; ticks = ceil(frames*100/rate).</summary>
+    private void TickScaryPotterMallet()
+    {
+        if (_scaryPotterMalletState != 1)
+            return;
+        _scaryPotterMalletAge++;
+        if (_scaryPotterMalletAge < _scaryPotterMalletDelayTicks)
+            return;
+        var pot = ScaryPotterPotAt(_scaryPotterMalletGridX, _scaryPotterMalletGridY);
+        if (pot is not null)
+            ScaryPotterOpenPot(pot);
+        _scaryPotterMalletGridX = 0;
+        _scaryPotterMalletGridY = 0;
+        _scaryPotterMalletState = 0;
+        _scaryPotterMalletAge = -1;
+    }
+
+    /// <summary>Challenge::ScaryPotterOpenPot 3874-3925.</summary>
+    public bool ScaryPotterOpenPot(ScaryPotRuntime pot)
+    {
+        if (!pot.IsAlive) return false;
+        var pixelX = BoardGeometry.GridToPixelX(pot.Column);
+        var pixelY = BoardGeometry.GridToPixelY(pot.Column, pot.Row, Plan.Terrain);
+        var oldState = pot.State;
+        if (pot.IsSeed)
+        {
+            SpawnUsableSeedPacket(pixelX + 20, pixelY, pot.SeedIndex, pot.SeedId);
+        }
+        else
+        {
+            SpawnScaryPotZombie(pot, pixelX);
+        }
+        pot.IsAlive = false;
+        _scaryPotterOpenCount++;
+
+        if (BoardAdviceKey == Plan.ScaryPotter!.InitialAdviceKey)
+            ShowBoardAdvice(Plan.ScaryPotter!.DestroyAdviceKey);
+
+        if (ScaryPotterIsCompleted())
+        {
+            if (IsFinalScaryPotterStage)
+                ScaryPotterSpawnLevelAward(pot.Column, pot.Row);
+            else
+                ScaryPotterPuzzlePhaseComplete();
+        }
+
+        if (!ResumeAudioSilent) Audio.PlaySfx("bonk.ogg", 0f); // PlaySample(SOUND_BONK)
+        Audio.PlayCue("vase_breaking");                        // PlayFoley(FOLEY_VASE_BREAKING)
+        var particleId = oldState == ScaryPotState.Leaf ? "vase_shatter_leaf"
+            : oldState == ScaryPotState.Zombie ? "vase_shatter_zombie" : "vase_shatter";
+        SpawnScaryPotterShatterParticle(particleId, pixelX + 20f, pixelY);
+        Report(new ActorSceneEvent("scary_pot_open", pot.Id, pot.Column, pot.Row.ToString()));
+        GD.Print($"LEVEL scary potter open id={pot.Id} grid=({pot.Column},{pot.Row}) seed={pot.SeedId} " +
+                 $"zombie={pot.ZombieId} state={oldState} alivePots={ScaryPotterPotCount} " +
+                 $"enemyZombies={AliveEnemyZombieCount} stage={_scaryPotterStage} completed={ScaryPotterIsCompleted()}");
+        return true;
+    }
+
+    /// <summary>Challenge::ScaryPotterIsCompleted 3766-3779.</summary>
+    public bool ScaryPotterIsCompleted() => ScaryPotterPotCount == 0 && AliveEnemyZombieCount == 0;
+
+    /// <summary>Challenge::PuzzlePhaseComplete -&gt; Board::FadeOutLevel for a non-final stage:
+    /// 500-tick counter, no win music, advice cleared (adventure).</summary>
+    private void ScaryPotterPuzzlePhaseComplete()
+    {
+        if (_scaryPotterNextStageCounter > 0)
+            return;
+        _scaryPotterNextStageCounter = ScaryPotterStageClearTicks;
+        ClearBoardAdvice();
+        _scaryPotterStageClearFaded = true;
+        GD.Print($"LEVEL scary potter stage {_scaryPotterStage} clear -> nextStageCounter=500 " +
+                 $"tick={BattleTick} stageFade={_scaryPotterStageClearFaded}");
+    }
+
+    /// <summary>Challenge::SpawnLevelAward(theGridX,theGridY) 2004-2037 (adventure final stage):
+    /// COIN_FINAL_SEED_PACKET at GridToPixel+40, FOLEY_SPAWN_SUN handled by BeginLevelAward.</summary>
+    private void ScaryPotterSpawnLevelAward(int column, int row)
+    {
+        if (_levelAwardActive || _levelAwardCollecting)
+            return;
+        _scaryPotterLastAwardColumn = column;
+        _scaryPotterLastAwardRow = row;
+        var reward = Definition.Reward;
+        if (reward is null || !reward.HasDrop)
+        {
+            BeginNoRewardFadeOut();
+            return;
+        }
+        var x = BoardGeometry.GridToPixelX(column) + 40f;
+        var y = BoardGeometry.GridToPixelY(column, row, Plan.Terrain) + 40f;
+        BeginLevelAward(reward, x, y);
+        SpawnScaryPotterScreenFlash(); // Challenge::SpawnLevelAward 2019
+        GD.Print($"LEVEL scary potter FINAL award spawn grid=({column},{row}) pos=({x},{y}) kind={reward.EffectiveKind} seed={reward.EffectiveSeedId}");
+    }
+
+    /// <summary>Board::UpdateLevelEndSequence 1705-1755 for the adventure ScaryPotter path:
+    /// 500 -&gt; ... -&gt; 300: CrazyDaveEnter + CrazyDaveTalkIndex(2700/2800) + PuzzleNextStageClear
+    /// (stage++ and board sweep) then counter=100; counter freezes while Dave is not OFF
+    /// (IsScaryPotterDaveTalking).</summary>
+    private void UpdateScaryPotterEndSequence()
+    {
+        if (!ScaryPotterActive) return;
+        if (_scaryPotterNextStageCounter <= 0) return;
+        if (ScaryPotterDaveTalking) return;
+        _scaryPotterNextStageCounter--;
+        if (_scaryPotterNextStageCounter == ScaryPotterDaveTalkAtCounter)
+        {
+            ScaryPotterDaveEnterAndTalk(_scaryPotterStage == 0
+                ? ScaryPotterDaveFirstStageKey : ScaryPotterDaveNextStageKey);
+            ScaryPotterPuzzleNextStageClear();
+            _scaryPotterNextStageCounter = ScaryPotterAfterDaveCounter;
+        }
+    }
+
+    private void ScaryPotterDaveEnterAndTalk(int key)
+    {
+        DaveEnter();
+        if (SetDaveMessage(key))
+        {
+            _scaryPotterBattleDaveActive = true;
+            GD.Print($"LEVEL scary potter battle dave talk key={key} stage={_scaryPotterStage} tick={BattleTick}");
+        }
+        else
+        {
+            GD.PrintErr($"LEVEL scary potter missing Dave text key={key}");
+            DaveLeave(musicFade: false);
+        }
+    }
+
+    /// <summary>Challenge::AdvanceCrazyDaveDialog 992-1010 in battle. Advancing to 2702 or
+    /// 2801 performs ScaryPotterPopulate + PlayFoley(FOLEY_PLANT) + Board::PlaceRake.</summary>
+    public bool AdvanceScaryPotterDaveDialogue()
+    {
+        if (!_scaryPotterBattleDaveActive || _daveMessageIndex < 0)
+            return false;
+        var next = _daveMessageIndex + 1;
+        if (!TryGetDaveRaw(next, out _))
+        {
+            _scaryPotterBattleDaveActive = false;
+            DaveLeave(musicFade: false); // CrazyDaveLeave; no intro/choose-seeds music switch
+            GD.Print($"LEVEL scary potter battle dave leave after={_daveMessageIndex} tick={BattleTick}");
+            return true;
+        }
+        SetDaveMessage(next);
+        if (next == ScaryPotterDavePopulateFirstKey || next == ScaryPotterDavePopulateNextKey)
+        {
+            ScaryPotterPopulate();
+            Audio.PlayCue("plant_placed"); // PlayFoley(FOLEY_PLANT)
+            ScaryPotterPlaceRake();
+        }
+        return true;
+    }
+
+    /// <summary>Challenge::PuzzleNextStageClear 3943-4000: SOUND_HUGE_WAVE, counter/progress 0,
+    /// all on-board zombies DieNoLoot + all plants Die, cursor refresh, usable seed packets die,
+    /// other coins auto-collect, every grid item dies, mSurvivalStage++, clear advice, award flag
+    /// false, PARTICLE_SCREEN_FLASH at board centre.</summary>
+    private void ScaryPotterPuzzleNextStageClear()
+    {
+        if (!ResumeAudioSilent) Audio.PlaySfx("hugewave.ogg", -8f); // PlaySample(SOUND_HUGE_WAVE)
+        _scaryPotterNextStageCounter = 0;
+        _progressMeterWidth = 0;
+        if (Bridge is IActorHost host && Bridge is IActorCombatBridge combat)
+        {
+            foreach (var zombie in host.ZombieInstances)
+            {
+                if (zombie is null || !zombie.IsZombie || !zombie.IsAlive || zombie.IsPreview) continue;
+                zombie.DieWithLoot(); // DieNoLoot() without the DropLoot half (source RemoveAll-like sweep)
+            }
+            var plants = host.PlantInstances;
+            for (var i = 0; i < plants.Count; i++)
+            {
+                var plant = plants[i];
+                if (plant is null || !plant.IsPlant || !plant.IsAlive) continue;
+                combat.ApplyDamageToActor((int)plant.Handle, 1_000_000, DamageKind.Normal);
+            }
+        }
+        CancelUsableSeedSelection(playDrop: false);
+        _selectedCard = -1;
+        _shovelSelected = false;
+        for (var i = 0; i < _usableSeedPackets.Count; i++)
+            _usableSeedPackets[i].IsAlive = false;
+        _usableSeedPackets.Clear();
+        _scaryPotterUsableInHandId = -1;
+        // Other standing coins: Coin::TryAutoCollectAfterLevelAward (money only; suns have their
+        // own path and adventure 4-5 has no suns). This is start-of-collection, not ScoreCoin.
+        AutoCollectMoneyAfterLevelAward();
+        foreach (var pot in _scaryPots) pot.IsAlive = false;
+        _scaryPots.Clear();
+        foreach (var rake in _scaryPotterRakes) rake.IsAlive = false;
+        _scaryPotterRakes.Clear();
+        _scaryPotterStage++;
+        ClearBoardAdvice();
+        SpawnScaryPotterScreenFlash();
+        GD.Print($"LEVEL scary potter PuzzleNextStageClear -> stage={_scaryPotterStage} tick={BattleTick} " +
+                 $"usableSeeds={_usableSeedPackets.Count} pots={ScaryPotterPotCount} counter={_scaryPotterNextStageCounter}");
+    }
+
+    /// <summary>ScaryPotterIsCompleted after a kill or open triggers the same branch as source
+    /// ScaryPotterOpenPot 3906-3916 / Zombie::TrySpawnLevelAward 7158-7192.</summary>
+    private bool TryFinishScaryPotterIfComplete()
+    {
+        if (!ScaryPotterActive || Phase != LevelPhase.Battle) return false;
+        if (_scaryPotterNextStageCounter > 0 || _levelAwardActive || _levelAwardCollecting) return false;
+        if (!ScaryPotterIsCompleted()) return false;
+        if (IsFinalScaryPotterStage)
+        {
+            var column = BoardGeometry.PixelToGridXKeepOnBoard((int)MathF.Floor(_lastZombieX + 55f));
+            var row = Math.Clamp((int)MathF.Floor((_lastZombieY - BoardGeometry.LawnYMin - 30f) /
+                BoardGeometry.RowHeightNormal), 0, Math.Max(0, Plan.Rows - 1));
+            ScaryPotterSpawnLevelAward(column, row);
+        }
+        else
+        {
+            ScaryPotterPuzzlePhaseComplete();
+        }
+        return true;
+    }
+
+    private void TickScaryPotter()
+    {
+        if (!ScaryPotterActive) return;
+        // Board::Update order: UpdateGameObjects (coins/particles update) precedes
+        // Challenge::Update (ScaryPotterUpdate -> open pot). A coin/particle created by an
+        // open is therefore not updated in the same 100 Hz tick.
+        UpdateUsableSeedPackets();
+        UpdateScaryPotterRakes();
+        AdvanceScaryPotterShatterParticles();
+        TickScaryPotterMallet();
+        // Challenge::Update 1925-1935: the seed bank only slides down when sun is available.
+        if (_scaryPotterSeedBankY < 0f && SpendableSun > 0)
+        {
+            _scaryPotterSeedBankY += 2f;
+            if (_scaryPotterSeedBankY > 0f) _scaryPotterSeedBankY = 0f;
+        }
+    }
+
+    /// <summary>Challenge::StartLevel 229-232 -> ScaryPotterStart: adventure shows the HINT_STAY
+    /// advice ("Click on a vase ..."). The bank stays at its CutScene off-screen Y.</summary>
+    private void InitializeScaryPotterBattle()
+    {
+        _scaryPotterSeedBankY = -87f;
+        _scaryPotterStageClearFaded = false;
+        var plan = Plan.ScaryPotter;
+        if (plan is not null && !string.IsNullOrEmpty(plan.InitialAdviceKey))
+            ShowBoardAdvice(plan.InitialAdviceKey, sticky: true);
+    }
+
+    // ---- usable seed packet (COIN_USABLE_SEED_PACKET) ------------------------------------
+    private void SpawnUsableSeedPacket(int topLeftX, int topLeftY, int seedIndex, string seedId)
+    {
+        // CoinInitialize COIN_MOTION_FROM_PLANT 330-335, in this exact shared-RNG order.
+        var velocityY = -1.7f - (float)_rng.NextFloatRange(1.7);
+        var velocityX = -0.4f + (float)_rng.NextFloatRange(0.8);
+        var groundY = topLeftY + 15f + _rng.NextBelow(20);
+        var packet = new UsableSeedPacketState
+        {
+            Id = _nextUsableSeedPacketId++, SeedIndex = seedIndex, SeedId = seedId,
+            X = topLeftX, Y = topLeftY, VelocityX = velocityX, VelocityY = velocityY,
+            GroundY = groundY, Age = 0, DisappearCounter = 0, TimesDropped = 0,
+            Scale = VasebreakerRules.UsableSeedStartScale, HitGround = false, Collected = false,
+            FadeTicks = 0, IsAlive = true,
+        };
+        _usableSeedPackets.Add(packet);
+        GD.Print($"LEVEL scary potter usable seed spawn id={packet.Id} seed={seedId} pos=({topLeftX},{topLeftY}) " +
+                 $"vel=({velocityX:F4},{velocityY:F4}) ground={groundY:F1}");
+    }
+
+    private void UpdateUsableSeedPackets()
+    {
+        for (var i = _usableSeedPackets.Count - 1; i >= 0; i--)
+        {
+            var packet = _usableSeedPackets[i];
+            if (!packet.IsAlive)
+            {
+                _usableSeedPackets.RemoveAt(i);
+                continue;
+            }
+            packet.Age++;
+            if (packet.FadeTicks > 0)
+            {
+                packet.FadeTicks--;
+                if (packet.FadeTicks <= 0)
+                {
+                    packet.IsAlive = false;
+                    _usableSeedPackets.RemoveAt(i);
+                }
+                continue;
+            }
+            if (packet.Collected)
+            {
+                // Coin::UpdateCollected for COIN_USABLE_SEED_PACKET: only mDisappearCounter++.
+                packet.DisappearCounter++;
+                continue;
+            }
+            UpdateUsableSeedFall(packet);
+        }
+    }
+
+    private void UpdateUsableSeedFall(UsableSeedPacketState packet)
+    {
+        // Coin::UpdateFall 484-606 for COIN_MOTION_FROM_PLANT (mWidth=IMAGE_SEEDS cel 50).
+        if (packet.Y + packet.VelocityY < packet.GroundY)
+        {
+            packet.Y += packet.VelocityY;
+            packet.VelocityY += 0.09f;
+            packet.X += packet.VelocityX;
+            const float boardWidth = 800f;
+            const float packetWidth = 50f;
+            if (packet.X > boardWidth - packetWidth)
+            {
+                packet.X = boardWidth - packetWidth;
+                packet.VelocityX = -0.4f - (float)_rng.NextFloatRange(0.4);
+            }
+            else if (packet.X < 0f)
+            {
+                packet.X = 0f;
+                packet.VelocityX = 0.4f + (float)_rng.NextFloatRange(0.4);
+            }
+        }
+        else
+        {
+            if (!packet.HitGround)
+                packet.HitGround = true; // PlayGroundSound: no usable-seed sound
+            packet.Y = packet.GroundY;
+            packet.X = MathF.Round(packet.X);
+            packet.DisappearCounter++;
+            if (packet.DisappearCounter >= VasebreakerRules.UsableSeedDisappearTicks)
+                packet.FadeTicks = VasebreakerRules.UsableSeedFadeTicks;
+        }
+        if (packet.Scale < 1f)
+        {
+            packet.Scale += 0.02f;
+            if (packet.Scale > 1f) packet.Scale = 1f;
+        }
+    }
+
+    public bool UsableSeedPacketHitTest(UsableSeedPacketState packet, Vector2 point) =>
+        !packet.Collected && point.X >= packet.X && point.X < packet.X + SeedPacketLayout.Width &&
+        point.Y >= packet.Y && point.Y < packet.Y + SeedPacketLayout.Height;
+
+    /// <summary>Coin::MouseHitTest 1413-1460 + Coin::MouseDown 1386-1403 + Collect 1249-1260 for
+    /// COIN_USABLE_SEED_PACKET: only with CURSOR_TYPE_NORMAL (we are called only then); newest
+    /// matching packet wins. SOUND_SEEDLIFT, mark collected, cursor usable-seed in hand.</summary>
+    public bool TryCollectUsableSeedAt(Vector2 position)
+    {
+        if (!ScaryPotterActive || Phase != LevelPhase.Battle || _houseEntryActive) return false;
+        if (_scaryPotterMalletState != 0) return false;
+        if (_selectedCard >= 0 || _shovelSelected || UsableSeedInHand) return false;
+        if (ScaryPotterDaveTalking) return false;
+        for (var i = _usableSeedPackets.Count - 1; i >= 0; i--)
+        {
+            var packet = _usableSeedPackets[i];
+            if (!packet.IsAlive || !UsableSeedPacketHitTest(packet, position)) continue;
+            Audio.PlaySfx("seedlift.ogg", -3f); // PlayCollectSound SOUND_SEEDLIFT
+            packet.Collected = true;
+            packet.FadeTicks = 0;
+            packet.GroundY = packet.Y;
+            _scaryPotterUsableInHandId = packet.Id;
+            LogResumeAction("useed", x: position.X, y: position.Y);
+            GD.Print($"LEVEL scary potter usable seed clicked id={packet.Id} seed={packet.SeedId} " +
+                     $"pos=({packet.X:F1},{packet.Y:F1}) tick={BattleTick}");
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Coin::DroppedUsableSeed 1374-1384 + RefreshSeedPacketFromCursor: un-collect; on
+    /// the first drop clamp mDisappearCounter to 1200; timesDropped++.</summary>
+    public void CancelUsableSeedSelection(bool playDrop = true)
+    {
+        if (_scaryPotterUsableInHandId < 0) return;
+        var packet = _usableSeedPackets.FirstOrDefault(p => p.Id == _scaryPotterUsableInHandId);
+        _scaryPotterUsableInHandId = -1;
+        if (packet is null) return;
+        packet.Collected = false;
+        if (packet.TimesDropped == 0)
+            packet.DisappearCounter = Math.Min(packet.DisappearCounter, VasebreakerRules.UsableSeedDropCounterCap);
+        packet.TimesDropped++;
+        if (playDrop) Audio.PlayCue("drop");
+        GD.Print($"LEVEL scary potter usable seed dropped id={packet.Id} seed={packet.SeedId} counter={packet.DisappearCounter}");
+    }
+
+    public string UsableSeedInHandActorId
+    {
+        get
+        {
+            if (!UsableSeedInHand) return string.Empty;
+            return Bridge.TryGetActorIdForSeed(
+                (int)_usableSeedPackets.First(p => p.Id == _scaryPotterUsableInHandId).SeedIndex, out var actorId)
+                ? actorId : string.Empty;
+        }
+    }
+
+    public bool CanPlantUsableSeedAt(int gridX, int gridY)
+    {
+        if (!UsableSeedInHand || !TryResolveUsableSeedActor(UsableSeedInHandId, out _, out var actorId))
+            return false;
+        return CanPlantSeedAt(actorId, gridX, gridY);
+    }
+
+    private bool TryResolveUsableSeedActor(string seedId, out int seedIndex, out string actorId)
+    {
+        seedIndex = -1; actorId = string.Empty;
+        var packet = _usableSeedPackets.FirstOrDefault(p => p.Id == _scaryPotterUsableInHandId);
+        if (packet is null) return false;
+        seedIndex = packet.SeedIndex;
+        return Bridge.TryGetActorIdForSeed(packet.SeedIndex, out actorId);
+    }
+
+    /// <summary>Board::MouseDownWithPlant CURSOR_TYPE_PLANT_FROM_USABLE_COIN success branch
+    /// 3868-3874: AddPlant at the clicked cell, the coin Die()s; no sun cost, no seed-bank
+    /// recharge. Returns false when the cell is not plantable (cursor stays, as source).</summary>
+    public bool TryPlantUsableSeedAt(int gridX, int gridY)
+    {
+        if (!UsableSeedInHand || Phase != LevelPhase.Battle) return false;
+        if (!TryResolveUsableSeedActor(UsableSeedInHandId, out var seedIndex, out var actorId))
+            return false;
+        if (!CanPlantSeedAt(actorId, gridX, gridY))
+            return false;
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
+        var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, plantX, rowY, gridY,
+            true, false, string.Empty, Array.Empty<string>()));
+        if (handle.Id == 0) return false;
+        _plantHandles.Add(handle);
+        _plantsPlaced++;
+        var packet = _usableSeedPackets.FirstOrDefault(p => p.Id == _scaryPotterUsableInHandId);
+        _scaryPotterUsableInHandId = -1;
+        if (packet != null)
+        {
+            packet.IsAlive = false;
+            packet.Collected = false;
+            _usableSeedPackets.Remove(packet);
+        }
+        var plantedInPool = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
+        Audio.PlayCue(plantedInPool ? "plant_water" : "plant_placed");
+        LogResumeAction("uplant", a: gridX, b: gridY, c: seedIndex);
+        if (plantedInPool)
+        {
+            SpawnPoolPlantingParticle(plantX + 41f, rowY + 74f, gridY);
+        }
+        else
+        {
+            _plantingParticles.Spawn(plantX + 41f, rowY + 74f, gridY);
+        }
+        OnPlantPlaced();
+        ClearBoardAdvice();
+        GD.Print($"LEVEL scary potter planted usable seed={UsableSeedInHandId} actor={actorId} grid=({gridX},{gridY}) " +
+                 $"plants={_plantsPlaced} sun={_battleSun}");
+        return true;
+    }
+
+    // ---- pot zombie spawn (AddZombieInRow) ------------------------------------------------
+    private void SpawnScaryPotZombie(ScaryPotRuntime pot, int potPixelX)
+    {
+        if (!Bridge.TryGetActorIdForZombie(pot.ZombieTypeIndex, out var actorId))
+        {
+            GD.PrintErr($"LEVEL scary potter unknown zombie type index={pot.ZombieTypeIndex}");
+            return;
+        }
+        var y = GetRowYForRow(Plan, pot.Row);
+        var handle = SpawnZombieActor(new ActorSpawnRequest(actorId, 0f, y, pot.Row, true, false,
+            string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true));
+        if (handle.Id == 0) return;
+        _scaryPotterSpawnedZombies++;
+        // AddZombieInRow(...)->mPosX = aXPos (Challenge 3884): the Initialize x roll above is
+        // consumed first and then overridden by the pot's grid X.
+        if (Bridge is ActorSceneBridge scene && scene.TryGetActorState(handle.Id) is { } state)
+            state.X = potPixelX;
+        GD.Print($"LEVEL scary potter zombie spawn handle={handle.Id} actor={actorId} row={pot.Row} x={potPixelX} " +
+                 $"tick={BattleTick}");
+    }
+
+    // ---- Jack in the box chain -------------------------------------------------------------
+    /// <summary>Challenge::ScaryPotterJackExplode 3927-3941. Source uses
+    /// PixelToGridX(thePosX,thePosY)/PixelToGridY then GridInRange(...,1,1) and iterates
+    /// mGridItems in creation order opening every live pot in that 3x3 block.</summary>
+    public void ScaryPotterJackExplode(float centerX, float centerY)
+    {
+        if (!ScaryPotterActive) return;
+        var centerColumn = BoardGeometry.PixelToGridX((int)MathF.Floor(centerX));
+        var centerRow = BoardGeometry.PixelToGridY((int)MathF.Floor(centerX), (int)MathF.Floor(centerY),
+            Plan.Terrain, Plan.Rows);
+        if (centerColumn < 0 || centerRow < 0) return;
+        var snapshot = _scaryPots.ToArray();
+        var opened = 0;
+        foreach (var pot in snapshot)
+        {
+            if (!pot.IsAlive) continue;
+            if (!VasebreakerRules.InJackExplosionRange(pot.Column, pot.Row, centerColumn, centerRow)) continue;
+            if (ScaryPotterOpenPot(pot)) opened++;
+        }
+        GD.Print($"LEVEL scary potter JackExplode center=({centerColumn},{centerRow}) opened={opened} tick={BattleTick}");
+    }
+
+    // ---- RAKE (optional store item) -------------------------------------------------------
+    /// <summary>Board::PlaceRake 1564-1614 for a ScaryPotter board. Returns without touching RNG
+    /// when no STORE_ITEM_RAKE charge exists. gridX starts at 7 and is pulled left of the leftmost
+    /// pot (col &gt; 0); the row is one weighted pick over rows 0..4 (all equal weights, source
+    /// loops MAX_GRID_SIZE_Y and takes only PLANTROW_NORMAL, i.e. rows 0..4).</summary>
+    private void ScaryPotterPlaceRake()
+    {
+        if (_scaryPotterRakeCharges <= 0) return;
+        var gridX = 7;
+        foreach (var pot in _scaryPots)
+        {
+            if (!pot.IsAlive) continue;
+            if (pot.Column <= gridX && pot.Column > 0) gridX = pot.Column - 1;
+        }
+        if (gridX < 0 || gridX >= BoardGeometry.Columns) return;
+        var weights = new int[5];
+        for (var i = 0; i < weights.Length; i++) weights[i] = 1;
+        var row = VasebreakerRules.PickWeightedIndex(weights, _rng);
+        if (row < 0 || row >= 5) return;
+        _scaryPotterRakeCharges--;
+        ScaryPotterRakeChargesUsed++;
+        _scaryPotterRakes.Add(new ScaryPotterRakeState { Column = gridX, Row = row, State = 0, Counter = 0 });
+        GD.Print($"LEVEL scary potter rake placed grid=({gridX},{row}) chargesLeft={_scaryPotterRakeCharges}");
+    }
+
+    public int ScaryPotterRakeCharges
+    {
+        get => _scaryPotterRakeCharges;
+        set => _scaryPotterRakeCharges = Math.Max(0, value);
+    }
+    /// <summary>profile.StorePurchases["RAKE"] at level start (snapshot replay uses this).</summary>
+    public int ScaryPotterRakeChargesAtStart => _scaryPotterRakeChargesAtStart;
+    /// <summary>Number of charges consumed by Board::PlaceRake in this run (persisted once by LevelScene).</summary>
+    public int ScaryPotterRakeChargesUsed { get; private set; }
+
+    /// <summary>GridItem::UpdateRake 592-644. Trigger when a same-row living zombie that is
+    /// EffectedByDamage(Ground) overlaps the rake rect (mPosX,mPosY,63,80); then 200-tick
+    /// countdown and a timed 0.8 s hit for 1800 damage. The full rake reanim shouldTrigger event
+    /// is approximated at the 80%-of-2s window (160 ticks after trigger).</summary>
+    private void UpdateScaryPotterRakes()
+    {
+        if (_scaryPotterRakes.Count == 0 || Bridge is not IActorCombatBridge combat) return;
+        var snapshots = combat.SnapshotActors();
+        foreach (var rake in _scaryPotterRakes)
+        {
+            if (!rake.IsAlive) continue;
+            if (rake.State is 0 or 1)
+            {
+                var found = false;
+                foreach (var z in snapshots)
+                {
+                    if (!z.IsZombie || !z.IsAlive || z.Row != rake.Row || !z.EffectedByDamage(DamageRangeFlags.Ground)) continue;
+                    var rakeX = BoardGeometry.GridToPixelX(rake.Column);
+                    var zLeft = z.X + z.Body.Left;
+                    var zRight = zLeft + z.Body.Width;
+                    if (rakeX <= zRight && zLeft <= rakeX + 63f)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (found)
+                {
+                    rake.State = 2;
+                    rake.Counter = 200;
+                    Audio.PlayCue("swing");
+                }
+            }
+            else if (rake.State == 2)
+            {
+                rake.Counter--;
+                if (rake.Counter == 40) // 160 ticks after trigger ≈ ShouldTriggerTimedEvent(0.8 s)
+                {
+                    var z = FindRakeZombie(snapshots, rake);
+                    if (z is { } target)
+                    {
+                        combat.ApplyDamageToActor(target.Handle, 1800, DamageKind.Normal);
+                        Audio.PlayCue("bonk");
+                    }
+                }
+                if (rake.Counter <= 0) rake.IsAlive = false;
+            }
+        }
+        _scaryPotterRakes.RemoveAll(r => !r.IsAlive);
+    }
+
+    private ActorSnapshot? FindRakeZombie(IReadOnlyList<ActorSnapshot> snapshots, ScaryPotterRakeState rake)
+    {
+        var rakeX = BoardGeometry.GridToPixelX(rake.Column);
+        foreach (var z in snapshots)
+        {
+            if (!z.IsZombie || !z.IsAlive || z.Row != rake.Row || !z.EffectedByDamage(DamageRangeFlags.Ground)) continue;
+            var zLeft = z.X + z.Body.Left;
+            if (rakeX <= zLeft + z.Body.Width && zLeft <= rakeX + 63f) return z;
+        }
+        return null;
+    }
+
+    // ---- particles --------------------------------------------------------------------------
+    private void SpawnScaryPotterShatterParticle(string particleId, float x, float y)
+    {
+        if (!ParticleCatalog.TryGet(particleId, out var definition))
+        {
+            GD.PushWarning($"LEVEL scary potter particle '{particleId}' missing from ParticleCatalog");
+            return;
+        }
+        var seed = unchecked((uint)(BattleTick + 1) * 2654435761u ^ (uint)_scaryPotterShatterSpawnCount * 2246822519u ^ 0x56415345u);
+        _scaryPotterShatterParticles.Add(new ParticleEffectState(definition, x, y, seed));
+        _scaryPotterShatterSpawnCount++;
+    }
+
+    private void AdvanceScaryPotterShatterParticles()
+    {
+        for (var i = _scaryPotterShatterParticles.Count - 1; i >= 0; i--)
+        {
+            var state = _scaryPotterShatterParticles[i];
+            if (!state.HasPresentedFirstFrame) continue;
+            state.Step();
+            if (state.Finished) _scaryPotterShatterParticles.RemoveAt(i);
+        }
+    }
+
+    private void SpawnScaryPotterScreenFlash()
+    {
+        if (!ParticleCatalog.TryGet("screen_flash", out var definition)) return;
+        _scaryPotterShatterParticles.Add(new ParticleEffectState(definition, 400f, 300f,
+            unchecked((uint)BattleTick * 2654435761u ^ 0x53435246u)));
+    }
+}

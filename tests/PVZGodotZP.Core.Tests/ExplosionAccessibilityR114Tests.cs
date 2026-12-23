@@ -187,10 +187,13 @@ public class ExplosionAccessibilityR114Tests
         var fullscreen = ParticleCatalog.Default.Systems.Values
             .SelectMany(s => s.Emitters.Select(e => (System: s.Name, Name: e.Name, ParticleFlags: e.ParticleFlags, Image: e.Image)))
             .Where(e => (e.ParticleFlags & 512) != 0).ToList();
-        Assert.Equal(2, fullscreen.Count);
+        // r141: original ScreenFlash (Challenge::SpawnLevelAward/PuzzleNextStageClear) joins
+        // the two original full-screen emitters; all three must be skipped by the world renderer.
+        Assert.Equal(3, fullscreen.Count);
         Assert.Contains(fullscreen, e => e.Name == "DoomFlash" && e.Image == "IMAGE_WHITEPIXEL");
         Assert.Contains(fullscreen, e => e.Name == "IceFlash" && e.Image == "IMAGE_WHITEPIXEL");
-        foreach (var name in new[] { "doom", "ice_trap" })
+        Assert.Contains(fullscreen, e => e.System == "screen_flash" && e.Image == "IMAGE_WHITEPIXEL");
+        foreach (var name in new[] { "doom", "ice_trap", "screen_flash" })
         {
             Assert.True(ParticleCatalog.TryGet(name, out var definition));
             var state = new ParticleEffectState(definition, 400f, 300f, 1234u);

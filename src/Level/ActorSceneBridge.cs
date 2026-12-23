@@ -485,7 +485,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             }
         }
         List<long>? finished = null;
-        foreach (var (handle, actor) in _actors)
+        // r141 4-5: a Jack explosion host hook opens more pots inside this tick, and the
+        // zombie pots call Spawn (which adds to _actors). Iterate a snapshot so dictionary
+        // insertion during Tick is safe; new actors first tick on the next 100 Hz update,
+        // matching the original range-for over the mZombies DataArray.
+        foreach (var (handle, actor) in _actors.ToArray())
         {
             if (!GodotObject.IsInstanceValid(actor))
                 continue;
@@ -1226,6 +1230,18 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             projectile.RangeFlags, projectile));
     }
 
+    /// <summary>r144: Plant::Fire 4680 per-shot mDamageRangeFlags (Cactus low 1 / high 2).
+    /// Explicit interface implementation: default interface members are dispatched reliably only
+    /// through an explicit implementation, not through a new public class method.</summary>
+    void IActorHost.SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        int row, int direction, DamageRangeFlags rangeFlags)
+    {
+        _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
+            direction * projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue,
+            rangeFlags, projectile));
+    }
+
     /// <summary>r116 3-3: Threepeater off-row pea (MOTION_THREEPEATER) request with the source
     /// initial velocityY, shadowY delta and per-tick decay; see ActorProjectileRequest.</summary>
     public void SpawnThreepeaterProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
@@ -1510,7 +1526,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
             state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant,
-            state.Altitude);
+            state.Altitude, state.Flying);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1549,7 +1565,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true) ||
             s.SourceSubmerged != state.IsSubmergedForDamage ||
             s.FireResistant != state.IsFireResistant ||
-            !s.Altitude.Equals(state.Altitude))
+            !s.Altitude.Equals(state.Altitude) ||
+            s.Flying != state.Flying)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

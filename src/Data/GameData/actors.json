@@ -48,6 +48,21 @@
       "evidence": "EN 1.0.0.1051 Projectile::Draw FUN_0046e540: type1 (0x46e5ac..) loads IMAGE_PROJECTILESNOWPEA from [0x6a7408], distinct from IMAGE_PROJECTILEPEA; ProjectileInitialize FUN_0046c730 writes mFrame=0, mNumFrames=1 and only attaches the SnowPeaTrail particle for type1 (static 28x28 image, no flipbook). Plant::Fire FUN_00466e00 0x466f72..0x466ffe plays FOLEY_THROW(3) then FOLEY_SNOW_PEA_SPARKLES(0x1b) for seed 5. Zombie::ApplyChill FUN_00530950: on mChilledCounter==0 plays FOLEY_FROZEN(0x12), sets 1000 (0x3e8) ticks, max with remaining, UpdateAnimSpeed; DrawReanim FUN_0052bf60 0x52c23b builds Color(75,75,255,alpha) = #4B4BFFFF and draws normal + additive. docs/TECH_BASELINE_1.0.0.1051.md §§5,10: chill 1000 ticks, speed x0.4; r64: Projectile.cpp:274 / EN 0x46ce9d CheckForCollision dies at mPosX > WIDE_BOARD_WIDTH(800) before collision, left mPosX + mWidth(40) < 0"
     },
     {
+      "id": "SPIKE",
+      "family": "spike",
+      "damage": 20,
+      "speed": 3.33,
+      "hitRadius": 30,
+      "maxX": 800,
+      "damageRangeFlags": 1,
+      "image": "images/ProjectileCactus.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": [
+        "shoot"
+      ],
+      "evidence": "r144 Cactus SPIKE (PROJECTILE_SPIKE). Projectile.cpp 48: damage 20; 718-721 default straight velocity 3.33; 999-1001 Draw IMAGE_PROJECTILECACTUS = images/ProjectileCactus.png (EN 1.0.0.1051 main.pak entry index 441, 985 bytes, 30x16 RGBA, sha256 ce9959746747212a5a9e0063b87fcfd766f74f4106103b95f1ca075ccea71af5; drawn top-left at (mPosX,mPosY), scale 1); 1189-1192 GetProjectileRect Rect(mX-25,mY,65,40) = left extend 25/right 40; 1075-1152 default DrawShadow offsets (0,0) scale 1 on IMAGE_PEA_SHADOWS with night col 1; 301 shadow-delta>90 hit-test suppression lists only PEA/STAR, not SPIKE; 198-204 only PEA/SNOW_PEA convert at Torchwood; 849-909 no SPIKE splat particle; 819-822 default FOLEY_SPLAT impact (plus 806-817 helmet class cues). Plant.cpp 4680 sets the projectile's mDamageRangeFlags from GetDamageRangeFlags(thePlantWeapon): Cactus LOW/SECONDARY=1 (ground only) high/PRIMARY=2 (flying only), 609-610. Fire 4635-4647: high origin mX+93,mY-50; low origin mX+70,mY+23; 4543 FOLEY_THROW only (no Cactus special cue at 4544-4551; no Cactus muzzle particle at 4663-4677)."
+    },
+    {
       "id": "PUFF",
       "family": "spore",
       "damage": 20,
@@ -3002,30 +3017,124 @@
     },
     {
       "actorId": "P_27",
-      "plantDrawHeightOffsetY": 0.0,
+      "plantDrawHeightOffsetY": 0,
+      "nocturnal": false,
       "kind": "plant",
       "legacyId": "CACTUS",
       "legacyIndex": 26,
       "displayNameKey": "CACTUS",
       "health": 300,
       "damage": 20,
-      "speed": 0.0,
-      "speedMin": 0.0,
-      "speedMax": 0.0,
+      "speed": 0,
+      "speedMin": 0,
+      "speedMax": 0,
       "attackInterval": 150,
       "projectile": "SPIKE",
       "muzzle": null,
-      "shoot": null,
-      "reanim": null,
+      "shoot": {
+        "layer": "body",
+        "animation": "anim_shooting",
+        "startFrame": 20,
+        "endFrame": 37,
+        "frameCount": 18,
+        "rate": 35,
+        "counter": 35,
+        "originX": 70,
+        "originY": 23,
+        "evidence": "LOW posture (mState=STATE_CACTUS_LOW=30): Plant.cpp 786-813 generic body anim_shooting branch for Cactus (no head reanim), PlayBodyReanim(\"anim_shooting\", PLAY_ONCE_AND_HOLD, blend 20, 35.0f), mShootingCounter=35 (line 811); UpdateShooting 3248/3284-3286/3308 fires WEAPON_SECONDARY at counter==1 and 3411-3413 restores PlayIdleAnim(def FPS 12) only when the 18-frame clip loop ends; Fire 4642-4646 origin mX+70,mY+23; GetDamageRangeFlags 609-610 SECONDARY=1 ground only; 4543 FOLEY_THROW only (no Cactus special branch 4544-4551, no muzzle particle 4663-4677). Cactus.json anim_shooting 20..37 = 18 frames."
+      },
+      "reanim": {
+        "body": "Cactus",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Cactus.json (EN 1.0.0.1051 main.pak compiled/reanim/Cactus.reanim.compiled, uncompressed 118403 bytes, schemaHash 3012801728, fps=12, timelineFrames=95, 22 tracks): anim_blink 0..4 (5f), anim_idle 5..19 (15f), anim_shooting 20..37 (18f), anim_rise 38..52 (15f), anim_idlehigh 53..67 (15f), anim_shootinghigh 68..81 (14f), anim_lower 82..94 (13f), anim_face 5..94. Live PlantInitialize 162-185 sets anim_idle and no hidden tracks (Plant.cpp 3025-3027 only gates blink); ReanimatorCache almanac data separately hides anim_waterline (not present in this reanim)."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "cactus"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "r144 P_27 CACTUS implemented. Plant.cpp 76 (cost125/recharge750, SUBCLASS_SHOOTER, launchRate150, REANIM_CACTUS), 434-436 (initial STATE_CACTUS_LOW), 605-610 (Cactus flags: PRIMARY=2 flying, SECONDARY=1 ground), 162-198+393-400 (body rate 10..15, blink 400+Rand(400), launchCounter Rand(0..150), Cactus has no jitter override), 733-819 FindTargetAndFire (HIGH anim_shootinghigh@35 counter23; LOW generic body anim_shooting@35 counter35), 946-998 UpdateShooter (LOW fires SECONDARY, HIGH fires PRIMARY, cadence always reset mLaunchRate-Rand(15)), 1708-1750 UpdateCactus (LOW/RISING/HIGH/LOWERING; rise/lower blend20 at reanim FPS; rise complete mLaunchCounter=1; FOLEY_PLANTGROW on rise), 2545-2582 update order UpdateShooting->UpdateCactus->UpdateShooter, 3205-3418 UpdateShooting (fire at counter==1; idle restore at clip loop end; state HIGH uses anim_idlehigh), 3435-? DoBlink 3025-3027 blocks blink in rising/high/lowering (PlantBlinkRules), 3901-3905 shadow (-8,50) scale1, 4515-4538/4637-4647 (SPIKE; high origin mX+93,mY-50; low mX+70,mY+23), 5187 default attack rect mX+60 w800. Cactus.json fps=12: rise 15f=125 ticks, lower 13f=109 ticks. External corroboration: wiki.pvz1.com 技术:精确数据 仙人掌 section (1.25s rise, mShootingCounter=23, 1.09s lower, during lowering counter reset does not set shooting counter; idle sway 1..1.5s fixed 1.25s after attack) and tieba.baidu.com/p/6001851164.",
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "Plant.cpp 162-168 PlantInitialize: every in-play body-reanim plant draws mAnimRate=RandRangeFloat(10,15) first. Cactus switch 434-436 only sets mState (no pea-family 15..20 override or fixed rate); later PlayBodyReanim(anim_rise/anim_lower, ..., mDefinition->mFPS=12) and PlayIdleAnim(def FPS) overwrite mAnimRate=12 on the first rise / shot clip completion without consuming RNG. Cactus sway durations 1.0..1.5s initially, fixed 1.25s after attack corroborates wiki.pvz1.com 技术:精确数据 仙人掌."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 5
+          }
+        ],
+        "hideTrackPrefix": "anim_eye",
+        "evidence": "Plant.cpp 184 mBlinkCountdown=400+Rand(400) for every body-reanim plant; DoBlink 3015-3050 default path (Cactus is not a nut-family special), 3025-3027 returns before EndBlink/attach while state is CACTUS_RISING/HIGH/LOWERING (the 400+Rand(400) pre-roll already happened); mShootingCounter!=0 also blocks; AttachBlinkAnim default anim_blink 15fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD attached to anim_face. Cactus.json anim_blink 0..4 = 5 frames; anim_face exists; tracks do not have anim_eye prefix so hide prefix is a harmless source-faithful declaration."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -8,
+        "offsetY": 50,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "layer": "actor",
+        "evidence": "Plant.cpp DrawShadow 3810-3835 default then 3901-3905 SEED_CACTUS: aShadowOffsetX=-8, aShadowOffsetY=50; scale 1,1; night uses plantshadow2.png; PlantDrawHeightOffset for Cactus 3611-3614 returns aHeightOffset (0) so actor-local shadow parameter is (-8,50)."
+      },
+      "cactus": {
+        "highShoot": {
+          "layer": "body",
+          "animation": "anim_shootinghigh",
+          "startFrame": 68,
+          "endFrame": 81,
+          "frameCount": 14,
+          "rate": 35,
+          "counter": 23,
+          "originX": 93,
+          "originY": -50,
+          "evidence": "HIGH posture (mState=STATE_CACTUS_HIGH=32): Plant.cpp 771-775 PlayBodyReanim(\"anim_shootinghigh\", PLAY_ONCE_AND_HOLD, 20, 35.0f), mShootingCounter=23. UpdateShooting 3248/3303-3306 (HIGH falls into default Fire PRIMARY at counter==1), 3374-3387 restores anim_idlehigh LOOP blend20 then mAnimRate=def FPS at clip loop end. Fire 4637-4641 high origin mX+93,mY-50. GetDamageRangeFlags 609-610 PRIMARY=2 flying only. Cactus.json anim_shootinghigh 68..81 = 14 frames @35fps."
+        },
+        "lowDamageRangeFlags": 1,
+        "highDamageRangeFlags": 2,
+        "attackOffsetX": 60,
+        "attackWidth": 800,
+        "riseAnimation": "anim_rise",
+        "riseFrames": 15,
+        "highIdleAnimation": "anim_idlehigh",
+        "highIdleFrames": 15,
+        "lowerAnimation": "anim_lower",
+        "lowerFrames": 13,
+        "transitionRateFps": 12,
+        "blendTicks": 20,
+        "riseCue": "plantgrow",
+        "lowIdleAnimation": "anim_idle",
+        "launchResetJitter": 15,
+        "evidence": "Plant.cpp 1708-1750 UpdateCactus: LOW (1744-1749) checks FindTargetZombie(row, PRIMARY/flying) every tick and on hit sets STATE_CACTUS_RISING, PlayBodyReanim(\"anim_rise\", PLAY_ONCE_AND_HOLD, 20, mDefinition->mFPS=12), PlayFoley(FOLEY_PLANTGROW); RISING (1714-1727) when mLoopCount>0 -> HIGH + PlayBodyReanim(\"anim_idlehigh\", LOOP, 20, 0.0f; rate 0 keeps 12) + mLaunchCounter=1; HIGH (1728-1735) when PRIMARY target null -> LOWERING + PlayBodyReanim(\"anim_lower\", PLAY_ONCE_AND_HOLD, 20, def FPS=12); LOWERING (1736-1743) when loopCount>0 -> LOW + PlayIdleAnim(0.0f; blend 20, keeps rate 12). UpdateShooting 3205-3418; UpdateShooter 946-998: expiry always mLaunchCounter=150-Rand(15), HIGH calls FindTargetAndFire(PRIMARY), LOW calls FindTargetAndFire(SECONDARY), other states neither. GetPlantAttackRect 5187 default Rect(mX+60,mY,800,mHeight). Reanimation::Update (PvzpLib/Reanimator.cpp:427-469) advances mAnimTime by 0.01*rate/mFrameCount; PLAY_ONCE_AND_HOLD sets mLoopCount=1 when >=1 -> rise ceil(15*100/12)=125 ticks, lower ceil(13*100/12)=109 ticks. External: wiki.pvz1.com 技术:精确数据 仙人掌 = rise 1.25s, mShootingCounter=23, lower 1.09s, during lowering counter reset does not change shooting counter; tieba.baidu.com/p/6001851164 same."
+      }
     },
     {
       "actorId": "P_28",

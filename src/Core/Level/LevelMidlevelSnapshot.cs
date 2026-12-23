@@ -98,6 +98,28 @@ public sealed class LevelMidlevelSnapshot
     public int PlantsPlaced { get; set; }
     public int WaveIndex { get; set; }
     public int SelectedCard { get; set; } = -1;
+    // r141 4-5 ScaryPotter summary (deterministic replay re-derives every pot from the seed +
+    // Actions). Older snapshots omit these fields (0); only compared when the level is scary_potter.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterStage { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterPots { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterNextStageCounter { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterMalletState { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    /// <summary>r141: _scaryPotterMalletAge + 1 (0 = no hammer in flight, so inactive snapshots
+    /// keep the byte-identical legacy JSON; active ages start at 1).</summary>
+    public int ScaryPotterMalletAge { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterUsableSeeds { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterRakeChargesInitial { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterRakeCharges { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ScaryPotterRakeCount { get; set; }
     public int SunCollectedCount { get; set; }
     // r66: per-battle coin counters re-derived by deterministic replay. WalletCoinsAtCapture is
     // informational only (the persisted wallet is never credited by replay). Older snapshots

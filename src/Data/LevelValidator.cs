@@ -307,6 +307,26 @@ public static class LevelValidator
             }
         }
 
+        if (definition.ScaryPotter?.Stages is { } scaryStages)
+        {
+            for (var stageIndex = 0; stageIndex < scaryStages.Count; stageIndex++)
+            {
+                var groups = scaryStages[stageIndex]?.Pots;
+                if (groups is null) continue;
+                for (var groupIndex = 0; groupIndex < groups.Count; groupIndex++)
+                {
+                    var group = groups[groupIndex];
+                    if (group is null) continue;
+                    var path = $"$.scaryPotter.stages[{stageIndex}].pots[{groupIndex}]";
+                    var kind = (group.Kind ?? string.Empty).Trim().ToLowerInvariant();
+                    if (kind == "seed" && (!plants.ContainsKey(group.SeedId) || string.IsNullOrWhiteSpace(group.SeedId)))
+                        problems.Add(new LevelProblem(source, path + ".seedId", $"unknown seed id '{group.SeedId}'"));
+                    else if (kind == "zombie" && (!zombies.ContainsKey(group.ZombieId) || string.IsNullOrWhiteSpace(group.ZombieId)))
+                        problems.Add(new LevelProblem(source, path + ".zombieId", $"unknown zombie id '{group.ZombieId}'"));
+                }
+            }
+        }
+
         if (definition.Ui is not null)
         {
             var index = 0;
@@ -1873,6 +1893,19 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.littleTrouble", "only valid when minigameMode=little_trouble"));
         }
 
+        var scary = definition.ScaryPotter;
+        if (minigameMode == "scary_potter")
+        {
+            if (scary is null)
+                problems.Add(new LevelProblem(source, "$.scaryPotter", "required when minigameMode=scary_potter"));
+            else
+                ValidateScaryPotter(definition, scary, source, problems);
+        }
+        else if (scary is not null)
+        {
+            problems.Add(new LevelProblem(source, "$.scaryPotter", "only valid when minigameMode=scary_potter"));
+        }
+
         var conveyorMode = (definition.ConveyorMode ?? string.Empty).Trim().ToLowerInvariant();
         if (conveyorMode.Length == 0)
         {
@@ -1994,6 +2027,113 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.conveyorMode", "little_trouble requires conveyorMode=weighted_pool"));
         if (definition.Waves is { } waves && (waves.Mode != "points" || waves.Points is null))
             problems.Add(new LevelProblem(source, "$.waves.mode", "little_trouble requires waves.mode=points"));
+    }
+
+    /// <summary>
+    /// r141 4-5 Scary Potter block. Source Challenge::ScaryPotterPopulate 3457-3596 builds a
+    /// 9x5 weighted grid (MAX_GRID_SIZE_Y - 1), disables left columns per stage, then places the
+    /// declared pots in group order and finally turns N seed pots into GRIDITEM_STATE_SCARY_POT_LEAF.
+    /// Adventure 4-5 has three stages (15/20/25 pots) and no SCARYPOT_SUN group; the fixed
+    /// one-card seed bank is CHERRYBOMB (Board.cpp 1518-1522 / GetNumSeedsInBank 8642-8647) and
+    /// its seedBank mY stays off-screen because mSunMoney is always 0 (Challenge::Update 1925-1935).
+    /// </summary>
+    private static void ValidateScaryPotter(
+        LevelDefinition definition,
+        LevelScaryPotterDefinition scary,
+        string source,
+        List<LevelProblem> problems)
+    {
+        if (!scary.Enabled)
+            problems.Add(new LevelProblem(source, "$.scaryPotter.enabled", "must be true when minigameMode=scary_potter"));
+        if (string.IsNullOrWhiteSpace(scary.HammerReanim))
+            problems.Add(new LevelProblem(source, "$.scaryPotter.hammerReanim", "must not be empty (REANIM_HAMMER)"));
+        if (string.IsNullOrWhiteSpace(scary.HammerAnimation))
+            problems.Add(new LevelProblem(source, "$.scaryPotter.hammerAnimation", "must not be empty (EN 1.0.0.1051 layer anim_open_pot)"));
+        if (!float.IsFinite(scary.HammerAnimRate) || scary.HammerAnimRate <= 0f || scary.HammerAnimRate > 1000f)
+            problems.Add(new LevelProblem(source, "$.scaryPotter.hammerAnimRate", "hammerAnimRate must be finite and in (0,1000]"));
+        if (string.IsNullOrWhiteSpace(scary.InitialAdviceKey))
+            problems.Add(new LevelProblem(source, "$.scaryPotter.initialAdviceKey", "must not be empty"));
+        if (string.IsNullOrWhiteSpace(scary.DestroyAdviceKey))
+            problems.Add(new LevelProblem(source, "$.scaryPotter.destroyAdviceKey", "must not be empty"));
+        if (scary.Stages is null || scary.Stages.Count != 3)
+            problems.Add(new LevelProblem(source, "$.scaryPotter.stages",
+                "adventure 4-5 has exactly three stages (mSurvivalStage 0..2; IsFinalScaryPotterStage == 2)"));
+        if (scary.Stages is null)
+            return;
+
+        for (var stageIndex = 0; stageIndex < scary.Stages.Count; stageIndex++)
+        {
+            var stage = scary.Stages[stageIndex];
+            var path = $"$.scaryPotter.stages[{stageIndex}]";
+            if (stage is null)
+            {
+                problems.Add(new LevelProblem(source, path, "stage must not be null"));
+                continue;
+            }
+            var disabled = new HashSet<int>();
+            foreach (var column in stage.DisabledColumns)
+            {
+                if (column < 0 || column >= BoardGeometry.Columns)
+                    problems.Add(new LevelProblem(source, path + ".disabledColumns", $"column {column} outside 0..{BoardGeometry.Columns - 1}"));
+                else if (!disabled.Add(column))
+                    problems.Add(new LevelProblem(source, path + ".disabledColumns", $"duplicate column {column}"));
+            }
+            var availableCells = (BoardGeometry.Columns - disabled.Count) * VasebreakerRules.PotRows;
+            var totalPots = 0;
+            var seedPots = 0;
+            for (var groupIndex = 0; groupIndex < stage.Pots.Count; groupIndex++)
+            {
+                var group = stage.Pots[groupIndex];
+                var groupPath = $"{path}.pots[{groupIndex}]";
+                if (group is null)
+                {
+                    problems.Add(new LevelProblem(source, groupPath, "pot group must not be null"));
+                    continue;
+                }
+                var kind = (group.Kind ?? string.Empty).Trim().ToLowerInvariant();
+                if (kind is not ("seed" or "zombie"))
+                {
+                    problems.Add(new LevelProblem(source, groupPath + ".kind",
+                        $"unknown pot kind '{group.Kind}' (adventure 4-5 has only seed/zombie; no SUN pot)"));
+                    continue;
+                }
+                if (group.Count < 1 || group.Count > VasebreakerRules.GridCellCount)
+                    problems.Add(new LevelProblem(source, groupPath + ".count", $"count {group.Count} outside 1..{VasebreakerRules.GridCellCount}"));
+                if (kind == "seed")
+                {
+                    if (string.IsNullOrWhiteSpace(group.SeedId))
+                        problems.Add(new LevelProblem(source, groupPath + ".seedId", "seedId must not be empty for a seed pot"));
+                    if (group.Count > 0) seedPots += group.Count;
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(group.ZombieId))
+                        problems.Add(new LevelProblem(source, groupPath + ".zombieId", "zombieId must not be empty for a zombie pot"));
+                    if (!string.IsNullOrWhiteSpace(group.SeedId))
+                        problems.Add(new LevelProblem(source, groupPath + ".seedId", "seedId is only valid for kind=seed"));
+                }
+                if (group.Count > 0) totalPots += group.Count;
+            }
+            if (totalPots <= 0)
+                problems.Add(new LevelProblem(source, path + ".pots", "stage must contain at least one pot"));
+            if (totalPots > availableCells)
+                problems.Add(new LevelProblem(source, path + ".pots",
+                    $"{totalPots} pots do not fit {availableCells} cells after disabling {disabled.Count} column(s) (9x5 pot grid)"));
+            if (stage.LeafDisguises < 0 || stage.LeafDisguises > seedPots)
+                problems.Add(new LevelProblem(source, path + ".leafDisguises",
+                    $"leafDisguises {stage.LeafDisguises} outside 0..{seedPots} (only SCARYPOT_SEED pots can become LEAF)"));
+        }
+
+        // Board.cpp 8642-8647: GetNumSeedsInBank() returns 1 for ScaryPotter; InitLevel 1518-1522
+        // sets that packet to CHERRYBOMB. The bank stays hidden: CutScene never slides it down and
+        // Challenge::Update 1925-1935 needs sun>0, impossible in 4-5 (startingSun 0, no SUN pots).
+        if (definition.SeedBank is null || definition.SeedBank.Mode != "locked" || definition.SeedBank.Capacity != 1 ||
+            definition.SeedBank.Seeds is null || definition.SeedBank.Seeds.Count != 1 ||
+            !string.Equals(definition.SeedBank.Seeds[0], "CHERRY_BOMB", StringComparison.Ordinal))
+            problems.Add(new LevelProblem(source, "$.seedBank",
+                "scary_potter requires the hidden fixed seed bank: mode=locked, capacity=1, seeds=[CHERRY_BOMB]"));
+        if (definition.Waves is { } waves && waves.Script.Count > 0)
+            problems.Add(new LevelProblem(source, "$.waves.script", "scary_potter must not declare normal script waves"));
     }
 
     private static void ValidateWhackAZombie(
@@ -2185,6 +2325,20 @@ public static class LevelValidator
             {
                 problems.Add(new LevelProblem(source, "$.lawn",
                     $"row {unsodded} is both unsodded and sodded"));
+            }
+        }
+
+        // r141: optional explicit mower rows (4-5 mLevel35 special: 6 mowers on a 5-row night board).
+        if (lawn.MowerRows is { Count: > 0 } mowerRows)
+        {
+            var seenMowerRows = new HashSet<int>();
+            foreach (var mowerRow in mowerRows)
+            {
+                if (mowerRow < 0 || mowerRow >= BoardGeometry.MaxRows)
+                    problems.Add(new LevelProblem(source, "$.lawn.mowerRows",
+                        $"mower row {mowerRow} outside 0..{BoardGeometry.MaxRows - 1}"));
+                else if (!seenMowerRows.Add(mowerRow))
+                    problems.Add(new LevelProblem(source, "$.lawn.mowerRows", $"duplicate mower row {mowerRow}"));
             }
         }
 

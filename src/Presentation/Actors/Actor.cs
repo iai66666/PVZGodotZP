@@ -237,7 +237,10 @@ public abstract partial class Actor : Node2D
         if (!State.IsPreview)
             Sprite?.ApplyShadowStage(State.State, Sprite.Body?.SourceAnimTime ?? 0f);
 
-        var shoot = State.Definition.Shoot;
+        // r144 Cactus: the in-flight shot may be the high-posture anim_shootinghigh (counter 23,
+        // origin mX+93,mY-50) while Definition.Shoot is the low anim_shooting (counter 35,
+        // origin mX+70,mY+23). CactusComponent sets ActiveShoot at FindTargetAndFire time.
+        var shoot = State.ActiveShoot ?? State.Definition.Shoot;
         // Local order in one 100 Hz tick: UpdateShooting decrements mShootingCounter to 1
         // and Fire()s using the head pose/muzzle it has at that moment; UpdateShooter then
         // runs and a Repeater's next FindTargetAndFire restarts anim_shooting (to counter 26).

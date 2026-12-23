@@ -103,7 +103,7 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(32, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
+        Assert.Equal(33, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
             level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
@@ -116,7 +116,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(29, known.Count); // W4 4-1: + jackInTheBox (Z_16), + plantern (P_26)
+        Assert.Equal(30, known.Count); // r144: + cactus (W4 4-1 jackInTheBox + plantern)
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(29, ComponentParameterRules.KnownComponentTypes.Count());
+        Assert.Equal(30, ComponentParameterRules.KnownComponentTypes.Count()); // r144: + cactus
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -442,15 +442,15 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // W4 4-1: P_25 SEA_SHROOM and P_26 PLANTERN are implemented now; CACTUS (P_27,
-        // first W4 non-4-1 plant, still dataOnly) is the seeded gate subject.
-        level.Definition.SeedBank.Seeds.Add("CACTUS");
+        // r144: P_25 SEA_SHROOM, P_26 PLANTERN and P_27 CACTUS are implemented now; BLOVER
+        // (P_28, still dataOnly) is the seeded gate subject.
+        level.Definition.SeedBank.Seeds.Add("BLOVER");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("CACTUS", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_27", StringComparison.Ordinal));
+            issue.Message.Contains("BLOVER", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_28", StringComparison.Ordinal));
     }
 
     [Fact]

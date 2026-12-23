@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Level;
 
@@ -181,12 +182,23 @@ public static class LevelMidlevelCodec
                 case "skipintro":
                     break;
                 case "hammer":
-                    // r55: a whack_a_zombie hammer swing is a generic recorded input. X/Y are
-                    // the raw pointer position passed to HammerAt; AtTick + list order are the
-                    // execution time and order. Reject corrupt coordinates before replay.
+                case "pot":
+                case "useed":
+                    // r55/r141: a hammer-like pointer action. X/Y are the raw pointer position
+                    // (whack HammerAt / ScaryPotter click / usable seed packet click); AtTick +
+                    // list order are the execution time and order. Reject corrupt coordinates.
                     if (!float.IsFinite(action.X) || !float.IsFinite(action.Y))
                     {
-                        error = $"resume hammer action has a non-finite position ({action.X},{action.Y})";
+                        error = $"resume {action.Kind} action has a non-finite position ({action.X},{action.Y})";
+                        return false;
+                    }
+                    break;
+                case "uplant":
+                    // r141: usable seed packet planted at grid (A,B).
+                    if (action.A < 0 || action.A >= BoardGeometry.Columns ||
+                        action.B < 0 || action.B >= BoardGeometry.MaxRows)
+                    {
+                        error = $"resume uplant grid ({action.A},{action.B}) is outside the board";
                         return false;
                     }
                     break;

@@ -288,13 +288,13 @@ public sealed class RuntimeSeedPacketRenderer
     /// non-Actor card ids ("EXPLODE_O_NUT") both resolve through CardCatalog.
     /// </summary>
     public void Draw(CanvasItem canvas, string cardId, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null, float alpha = 1f)
     {
-        if (canvas == null || string.IsNullOrWhiteSpace(cardId) || scale <= 0f)
+        if (canvas == null || string.IsNullOrWhiteSpace(cardId) || scale <= 0f || alpha <= 0f)
             return;
         if (_cards.TryGet(cardId, out var identity))
         {
-            DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect);
+            DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect, alpha);
             return;
         }
         // Unknown legacy id: keep the pre-r26 graceful fallback (base + live plant price if any).
@@ -306,7 +306,7 @@ public sealed class RuntimeSeedPacketRenderer
             ArtKind = CardArtKind.None,
             Source = "fallback",
         };
-        DrawCore(canvas, fallback, origin, scale, style, priceFont, clipRect);
+        DrawCore(canvas, fallback, origin, scale, style, priceFont, clipRect, alpha);
     }
 
     /// <summary>
@@ -315,11 +315,11 @@ public sealed class RuntimeSeedPacketRenderer
     /// Price is drawn only when style.DrawCost &amp;&amp; identity.ShowPrice &amp;&amp; cost != null.
     /// </summary>
     public void Draw(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null, float alpha = 1f)
     {
-        if (canvas == null || identity == null || string.IsNullOrWhiteSpace(identity.Id) || scale <= 0f)
+        if (canvas == null || identity == null || string.IsNullOrWhiteSpace(identity.Id) || scale <= 0f || alpha <= 0f)
             return;
-        DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect);
+        DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect, alpha);
     }
 
     /// <summary>r60 effective cached-illustration rectangle in card-local 1x pixels.
@@ -388,7 +388,7 @@ public sealed class RuntimeSeedPacketRenderer
     }
 
     private void DrawCore(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect, float alpha = 1f)
     {
         var x = origin.X;
         var y = origin.Y;
@@ -405,6 +405,10 @@ public sealed class RuntimeSeedPacketRenderer
         var tint = baseGrayness == SeedPacketLayout.FullGrayness
             ? Colors.White
             : new Color(baseGrayness / 255f, baseGrayness / 255f, baseGrayness / 255f, 1f);
+        // r141 Coin::GetColor: a fading COIN_USABLE_SEED_PACKET draws with a linear alpha
+        // (PvzpAnimateCurve(15,0,mFadeCount,255,0,LINEAR)); callers pass fadeCount/15 here.
+        if (alpha < 1f)
+            tint = new Color(tint.R, tint.G, tint.B, tint.A * Mathf.Clamp(alpha, 0f, 1f));
 
         // 1. original packet cel: seeds.png cel 2 at <=1x, SeedPacket_Larger above 1x.
         var seeds = _assets.Texture(SeedsTextureName);
@@ -505,7 +509,7 @@ public sealed class RuntimeSeedPacketRenderer
         if (darkHeight1x > 0f)
         {
             var darkTint = new Color(SeedPacketLayout.DarkRGB / 255f, SeedPacketLayout.DarkRGB / 255f,
-                SeedPacketLayout.DarkRGB / 255f, 1f);
+                SeedPacketLayout.DarkRGB / 255f, Mathf.Clamp(alpha, 0f, 1f));
             var clipH = darkHeight1x * scale;
             if (larger != null)
             {

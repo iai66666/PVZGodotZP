@@ -132,6 +132,11 @@ public sealed class LevelDefinition
     /// 原版 LawnApp::IsLittleTroubleLevel / Zombie.cpp:876 / Board.cpp:5396。</summary>
     public LevelLittleTroubleDefinition? LittleTrouble { get; set; }
 
+    /// <summary>r141 4-5 Scary Potter / Vasebreaker 规则参数（minigameMode=scary_potter 时必填且 enabled=true）。
+    /// 原版 Board::IsScaryPotterLevel / Challenge::ScaryPotterPopulate (3457-3596). 三阶段 pot 组成、
+    /// 禁用列、叶伪装数、锤子 reanim/层/rate 全部是数据；无关卡 id 分支。</summary>
+    public LevelScaryPotterDefinition? ScaryPotter { get; set; }
+
     [JsonRequired] public LevelWavesDefinition Waves { get; set; } = new();
 
     /// <summary>显式教学脚本；null 表示没有额外教学。</summary>
@@ -1169,6 +1174,11 @@ public sealed class LevelLawnDefinition
     /// </summary>
     public int MowerEntryTicks { get; set; } = 550;
 
+    /// <summary>r141: optional explicit mower rows. Empty = every playable row. 4-5 mLevel35 is the
+    /// source special case (Board.cpp 1628-1635) that gets a mower on all 6 rows although only
+    /// rows 0..4 are plantable. Data-driven: no level id is ever consulted.</summary>
+    public List<int> MowerRows { get; set; } = new();
+
     /// <summary>SodRoll 动画/音效；null 表示直接铺好。</summary>
     public LevelSodRollDefinition? SodRoll { get; set; }
 
@@ -1521,6 +1531,57 @@ public sealed class LevelLittleTroubleDefinition
     public float GroanPitchMax { get; set; } = 50f;
 }
 
+/// <summary>
+/// r141 4-5 Scary Potter / Vasebreaker block. Pure data: the three adventure stages list their
+/// disabled left columns and pot groups in Challenge::ScaryPotterPopulate order. Only SEED and
+/// ZOMBIE pots exist in adventure 4-5 (no SCARYPOT_SUN group); the fixed one-packet seed bank
+/// (CHERRYBOMB) stays declared in the normal seedBank block and is hidden by the mode at runtime.
+/// </summary>
+public sealed class LevelScaryPotterDefinition
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Hammer reanim definition name (original REANIM_HAMMER -> Hammer.reanim).</summary>
+    public string HammerReanim { get; set; } = "Hammer";
+
+    /// <summary>Layer played by ScaryPotterMalletPot. 1.0.0.1051 EN Hammer.reanim has anim_open_pot
+    /// (frames 9..16, 8 frames); PvZ-Portable says anim_pot_open which does not exist in EN assets.</summary>
+    public string HammerAnimation { get; set; } = "anim_open_pot";
+
+    /// <summary>PlayReanim rate 40.0f; tick delay = FrameCount / (rate / 100) = 20 ticks.</summary>
+    public float HammerAnimRate { get; set; } = 40f;
+
+    /// <summary>ScaryPotterStart adventure advice keys (source 3762/3904).</summary>
+    public string InitialAdviceKey { get; set; } = "ADVICE_USE_SHOVEL_ON_POTS";
+    public string DestroyAdviceKey { get; set; } = "ADVICE_DESTROY_POTS_TO_FINISH_LEVEL";
+
+    /// <summary>Adventure stages in mSurvivalStage order (0,1,2).</summary>
+    public List<LevelScaryPotterStageDefinition> Stages { get; set; } = new();
+}
+
+public sealed class LevelScaryPotterStageDefinition
+{
+    /// <summary>Columns whose 5 cells start with weight 0 (ScaryPotterDontPlaceInCol).</summary>
+    public List<int> DisabledColumns { get; set; } = new();
+
+    /// <summary>Pot groups in ScaryPotterPlacePot call order (seed first then zombie, as source).</summary>
+    public List<LevelScaryPotterPotGroupDefinition> Pots { get; set; } = new();
+
+    /// <summary>ScaryPotterChangePotType(GRIDITEM_STATE_SCARY_POT_LEAF, n): seed pots only.</summary>
+    public int LeafDisguises { get; set; }
+}
+
+public sealed class LevelScaryPotterPotGroupDefinition
+{
+    /// <summary>"seed" or "zombie" (SCARYPOT_SEED / SCARYPOT_ZOMBIE).</summary>
+    public string Kind { get; set; } = "seed";
+    /// <summary>Seed id for kind=seed (PEASHOOTER / SNOW_PEA / SQUASH / HYPNO_SHROOM).</summary>
+    public string SeedId { get; set; } = string.Empty;
+    /// <summary>Zombie id for kind=zombie (ZOMBIE / BUCKETHEAD_ZOMBIE / FOOTBALL_ZOMBIE / DANCING_ZOMBIE / JACK_IN_THE_BOX_ZOMBIE).</summary>
+    public string ZombieId { get; set; } = string.Empty;
+    public int Count { get; set; }
+}
+
 /// <summary>schema 中受控词的常量集合；新增取值时同步 docs/LEVEL_FORMAT.md。</summary>
 public static class LevelVocab
 {
@@ -1531,7 +1592,7 @@ public static class LevelVocab
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
 
     /// <summary>isMinigame/minigameMode 已实现的棋盘规则 id。</summary>
-    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble" };
+    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble", "scary_potter" };
 
     /// <summary>conveyorMode 已实现的传送带算法 id（不是关卡名）。</summary>
     public static readonly string[] ConveyorModes = { "weighted_pool" };

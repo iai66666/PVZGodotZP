@@ -43,6 +43,7 @@ public static class ActorComponentFactory
             "tallnut" => new TallNutComponent(definition),
             "jackinthebox" => new JackInTheBoxComponent(definition, actor),
             "plantern" => new PlanternComponent(definition, actor),
+            "cactus" => new CactusComponent(definition, actor, catalog),
             _ => null,
         };
     }

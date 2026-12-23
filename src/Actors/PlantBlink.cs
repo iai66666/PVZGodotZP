@@ -240,7 +240,10 @@ public static class PlantBlinkRules
             // r116 3-9 TallNut DoBlink 3034-3036: after the unconditional 400+Rand(400) pre-roll,
             // DoBlink returns early while anim_idle shows the most-damaged stage override
             // (CRACKED2): skip the 1000+Rand(1000) repeat re-roll and the weighted clip draw.
-            BlinkBlockedByLastHealthStage(actor);
+            BlinkBlockedByLastHealthStage(actor) ||
+            // r144 Cactus: Plant::DoBlink 3025-3027 returns while mState is CACTUS_RISING/HIGH/
+            // LOWERING. The unconditional 400+Rand(400) pre-roll has already run inside Step.
+            (actor.Definition.HasComponent("cactus") && CactusComponent.IsBlinkBlockedState(actor.State));
         state.Step(host.Rng, actor.Sleeping, blocked);
     }
 

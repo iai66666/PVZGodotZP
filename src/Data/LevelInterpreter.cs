@@ -193,6 +193,9 @@ public sealed class LevelPlan
     public string MinigameMode { get; init; } = string.Empty;
     public string ConveyorMode { get; init; } = string.Empty;
 
+    /// <summary>scary_potter（4-5 Vasebreaker）已解析的三阶段 pot 配置；其余模式为 null。</summary>
+    public ScaryPotterPlan? ScaryPotter { get; init; }
+
     /// <summary>whack_a_zombie 模式的已解析配置（僵尸 id 已解析为类型索引）；其余模式为 null。</summary>
     public WhackAZombiePlan? WhackAZombie { get; init; }
 
@@ -225,6 +228,35 @@ public sealed class FogPlan
     public int? RollInTickOverride { get; init; }
     /// <summary>r141 optional CutScene mFogTime override (null = FogRules.FogTimeTicks formula).</summary>
     public int? FogTimeTicksOverride { get; init; }
+}
+
+/// <summary>r141 Scary Potter / Vasebreaker 已解析参数（全部来自 scaryPotter JSON block）。</summary>
+public sealed class ScaryPotterPlan
+{
+    public bool Enabled { get; init; }
+    public string HammerReanim { get; init; } = "Hammer";
+    public string HammerAnimation { get; init; } = "anim_open_pot";
+    public float HammerAnimRate { get; init; } = 40f;
+    public string InitialAdviceKey { get; init; } = "ADVICE_USE_SHOVEL_ON_POTS";
+    public string DestroyAdviceKey { get; init; } = "ADVICE_DESTROY_POTS_TO_FINISH_LEVEL";
+    public IReadOnlyList<ScaryPotterStagePlan> Stages { get; init; } = Array.Empty<ScaryPotterStagePlan>();
+}
+
+public sealed class ScaryPotterStagePlan
+{
+    public IReadOnlyList<int> DisabledColumns { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<ScaryPotterPotGroupPlan> Pots { get; init; } = Array.Empty<ScaryPotterPotGroupPlan>();
+    public int LeafDisguises { get; init; }
+}
+
+public sealed class ScaryPotterPotGroupPlan
+{
+    public bool IsSeed { get; init; }
+    public int SeedIndex { get; init; } = -1;
+    public string SeedId { get; init; } = string.Empty;
+    public int ZombieTypeIndex { get; init; } = -1;
+    public string ZombieId { get; init; } = string.Empty;
+    public int Count { get; init; }
 }
 
 /// <summary>Whack-a-Zombie 已解析参数（AllowedZombies 解析成稳定 type index）。</summary>
@@ -395,6 +427,18 @@ public static class LevelInterpreter
                 "littleTrouble is only valid when minigameMode=little_trouble");
         }
 
+        if (minigameMode == "scary_potter")
+        {
+            if (definition.ScaryPotter is not { Enabled: true })
+                throw new LevelInterpretationException(id,
+                    "minigameMode scary_potter requires scaryPotter with enabled=true");
+        }
+        else if (definition.ScaryPotter is not null)
+        {
+            throw new LevelInterpretationException(id,
+                "scaryPotter is only valid when minigameMode=scary_potter");
+        }
+
         // Original Board::Initialize only skips the initial 425 + Rand(276) draw on
         // StageIsNight backgrounds (local asm skips background ids {1,3,5,6,8} =
         // night, fog, boss, mushroom garden, zombiquarium). Conveyor/bowling modes
@@ -431,6 +475,7 @@ public static class LevelInterpreter
             ConveyorMode = conveyorMode,
             WhackAZombie = ResolveWhackAZombie(definition, data, minigameMode),
             LittleTrouble = ResolveLittleTrouble(definition, minigameMode),
+            ScaryPotter = ResolveScaryPotter(definition, data, minigameMode),
             ChooserRequired = chooserRequired,
             ChooserPoolSeedIndices = chooserPool,
             Waves = ResolveWaves(definition, data),
@@ -935,6 +980,60 @@ public static class LevelInterpreter
             LootSkipDenominator = cfg.LootSkipDenominator,
             GroanPitchMin = cfg.GroanPitchMin,
             GroanPitchMax = cfg.GroanPitchMax,
+        };
+    }
+
+    private static ScaryPotterPlan? ResolveScaryPotter(LevelDefinition definition, GameData data, string minigameMode)
+    {
+        if (minigameMode != "scary_potter" || definition.ScaryPotter is not { } cfg)
+            return null;
+        if (cfg.Stages is null || cfg.Stages.Count == 0)
+            throw new LevelInterpretationException(definition.Id, "scaryPotter requires at least one stage");
+        var stages = new List<ScaryPotterStagePlan>(cfg.Stages.Count);
+        foreach (var stage in cfg.Stages)
+        {
+            var pots = new List<ScaryPotterPotGroupPlan>(stage.Pots.Count);
+            foreach (var group in stage.Pots)
+            {
+                var kind = (group.Kind ?? string.Empty).Trim().ToLowerInvariant();
+                if (kind == "seed")
+                {
+                    var plant = ResolvePlant(group.SeedId, data, definition.Id);
+                    pots.Add(new ScaryPotterPotGroupPlan
+                    {
+                        IsSeed = true, SeedIndex = plant.SeedIndex, SeedId = plant.Id, Count = group.Count,
+                    });
+                }
+                else if (kind == "zombie")
+                {
+                    var zombie = ResolveZombie(group.ZombieId, data, definition.Id);
+                    pots.Add(new ScaryPotterPotGroupPlan
+                    {
+                        IsSeed = false, ZombieTypeIndex = zombie.TypeIndex, ZombieId = zombie.Id, Count = group.Count,
+                    });
+                }
+                else
+                {
+                    throw new LevelInterpretationException(definition.Id,
+                        $"scaryPotter pot kind '{group.Kind}' is not seed/zombie (adventure 4-5 has no SUN pot)");
+                }
+            }
+            stages.Add(new ScaryPotterStagePlan
+            {
+                DisabledColumns = stage.DisabledColumns.ToArray(),
+                Pots = pots,
+                LeafDisguises = stage.LeafDisguises,
+            });
+        }
+        return new ScaryPotterPlan
+        {
+            Enabled = cfg.Enabled,
+            HammerReanim = cfg.HammerReanim,
+            HammerAnimation = cfg.HammerAnimation,
+            HammerAnimRate = cfg.HammerAnimRate,
+            InitialAdviceKey = cfg.InitialAdviceKey,
+            DestroyAdviceKey = cfg.DestroyAdviceKey,
+            Stages = stages,
         };
     }
 

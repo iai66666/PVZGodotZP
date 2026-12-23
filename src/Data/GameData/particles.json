@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "source": "EN 1.0.0.1051 main.pak compiled/particles/{Powie,WallnutEatLarge,WallnutEatSmall}.xml.compiled, decoded by assetforge to work/pvz_research/rebuild/r24-assets-evidence/extracted_en/particles/*.json (unresolvedImages=[]); track/field schema = PvZ-Portable PvzpLib FloatParameterTrack/ParticleField. Texture grids: images.r24-extraction-manifest. PotatoMine(id30)/PotatoMineRise(id49) decoded from EN main.pak (particles_decoded, source-13-14 evidence); textures ExplosionSpudow/PotatoMine_particles/PotatoMineFlash copied from r6_en/en/particles, dirtsmall.png existing, reanim mashed existing. r60: FumeCloud/PuffShroomMuzzle/PuffShroomTrail added from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); puff1 32x27, puff2 21x21. r65: ZombieRise(id23) and WhackAZombieRise(id53) merged verbatim from local EN 1.0.0.1051 main.pak decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_ZOMBIEARM particles/ZombieArm.png 1x1 and IMAGE_DIRTBIG images/dirtbig.png 4x2 (320x160 / 80x80 cels). r116: PoolSplash/PoolSparkly/PlantingPool/ZamboniSmoke/ZamboniTire/ZombieHeadPool merged verbatim from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled, decoded by tools/assetforge particle to startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_WATERPARTICLE images/waterparticle.png 6x1, IMAGE_POOLSPARKLY particles/PoolSparkly.png 1x1, IMAGE_ZAMBONISMOKE particles/ZamboniSmoke.png 3x1, IMAGE_ZOMBIEHEAD particles/ZombieHead.png 1x1. r116 3-2: Dust_Squash merged verbatim from EN 1.0.0.1051 compiled/particles/Dust_Squash.xml.compiled (decoded by assetforge, sourceEntrySha256 preserved); added IMAGE_DUST_PUFFS particles/Dust_puffs.png 3x1. r116 3-6: ZamboniExplosion/ZamboniExplosion2 merged verbatim from EN 1.0.0.1051 compiled/particles/*.xml.compiled (assetforge decode); added IMAGE_ZOMBOSS_PARTICLES particles/Zomboss_particles.png 5x1 and reanim image symbols for the 4 zamboni damage stages, wheel and brush. r116 3-9: TallNutBlock (PARTICLE_TALL_NUT_BLOCK) merged verbatim from EN 1.0.0.1051 compiled/particles/TallNutBlock.xml.compiled decoded by assetforge to work/pvz_research/rebuild/r6_en/particles/TallNutBlock.json; 1 IMAGE_STAR40 emitter; added IMAGE_STAR40 images/Star40.png 1x1 (existing startup_slice image, sha256 matches EN r6_en/en/particles/Star40.png). r123: zombie_seaweed (PARTICLE_ZOMBIE_SEAWEED id95) merged verbatim from EN r6_en/particles/Zombie_seaweed.json (compiled/particles/Zombie_seaweed.xml.compiled, sourceEntrySha256 preserved); texture IMAGE_ZOMBIE_SEAWEED particles/Zombie_seaweed.png 4x1 (232x58, overlay, original EN bytes sha256 daa2db2785ba2732917bf812f5987aa6ab475a9d3543fb1eab30de4c65352fd8); PARTICLE_PARTICLE_LOOPS (flag bit4) + PvzpParticleSystem::OverrideScale support added in ParticleEffectState for it (name only used by pool-rise data reanim.poolRiseAppearance).",
+ "source": "EN 1.0.0.1051 main.pak compiled/particles/{Powie,WallnutEatLarge,WallnutEatSmall}.xml.compiled, decoded by assetforge to work/pvz_research/rebuild/r24-assets-evidence/extracted_en/particles/*.json (unresolvedImages=[]); track/field schema = PvZ-Portable PvzpLib FloatParameterTrack/ParticleField. Texture grids: images.r24-extraction-manifest. PotatoMine(id30)/PotatoMineRise(id49) decoded from EN main.pak (particles_decoded, source-13-14 evidence); textures ExplosionSpudow/PotatoMine_particles/PotatoMineFlash copied from r6_en/en/particles, dirtsmall.png existing, reanim mashed existing. r60: FumeCloud/PuffShroomMuzzle/PuffShroomTrail added from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); puff1 32x27, puff2 21x21. r65: ZombieRise(id23) and WhackAZombieRise(id53) merged verbatim from local EN 1.0.0.1051 main.pak decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_ZOMBIEARM particles/ZombieArm.png 1x1 and IMAGE_DIRTBIG images/dirtbig.png 4x2 (320x160 / 80x80 cels). r116: PoolSplash/PoolSparkly/PlantingPool/ZamboniSmoke/ZamboniTire/ZombieHeadPool merged verbatim from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled, decoded by tools/assetforge particle to startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_WATERPARTICLE images/waterparticle.png 6x1, IMAGE_POOLSPARKLY particles/PoolSparkly.png 1x1, IMAGE_ZAMBONISMOKE particles/ZamboniSmoke.png 3x1, IMAGE_ZOMBIEHEAD particles/ZombieHead.png 1x1. r116 3-2: Dust_Squash merged verbatim from EN 1.0.0.1051 compiled/particles/Dust_Squash.xml.compiled (decoded by assetforge, sourceEntrySha256 preserved); added IMAGE_DUST_PUFFS particles/Dust_puffs.png 3x1. r116 3-6: ZamboniExplosion/ZamboniExplosion2 merged verbatim from EN 1.0.0.1051 compiled/particles/*.xml.compiled (assetforge decode); added IMAGE_ZOMBOSS_PARTICLES particles/Zomboss_particles.png 5x1 and reanim image symbols for the 4 zamboni damage stages, wheel and brush. r116 3-9: TallNutBlock (PARTICLE_TALL_NUT_BLOCK) merged verbatim from EN 1.0.0.1051 compiled/particles/TallNutBlock.xml.compiled decoded by assetforge to work/pvz_research/rebuild/r6_en/particles/TallNutBlock.json; 1 IMAGE_STAR40 emitter; added IMAGE_STAR40 images/Star40.png 1x1 (existing startup_slice image, sha256 matches EN r6_en/en/particles/Star40.png). r123: zombie_seaweed (PARTICLE_ZOMBIE_SEAWEED id95) merged verbatim from EN r6_en/particles/Zombie_seaweed.json (compiled/particles/Zombie_seaweed.xml.compiled, sourceEntrySha256 preserved); texture IMAGE_ZOMBIE_SEAWEED particles/Zombie_seaweed.png 4x1 (232x58, overlay, original EN bytes sha256 daa2db2785ba2732917bf812f5987aa6ab475a9d3543fb1eab30de4c65352fd8); PARTICLE_PARTICLE_LOOPS (flag bit4) + PvzpParticleSystem::OverrideScale support added in ParticleEffectState for it (name only used by pool-rise data reanim.poolRiseAppearance). r141: vase_shatter/vase_shatter_leaf/vase_shatter_zombie (EN 1.0.0.1051 compiled/particles/VaseShatter*.xml.compiled) and screen_flash (ScreenFlash.xml.compiled) merged verbatim from asset-pipeline out/particles; IMAGE_VASE_CHUNKS particles/vase_chunks.png 288x96 = 9x1 cels.",
  "images": {
   "IMAGE_SPROING": {
    "file": "particles/Sproing.png",
@@ -185,6 +185,11 @@
   "IMAGE_ZOMBIE_SEAWEED": {
    "file": "particles/Zombie_seaweed.png",
    "columns": 4,
+   "rows": 1
+  },
+  "IMAGE_VASE_CHUNKS": {
+   "file": "particles/vase_chunks.png",
+   "columns": 9,
    "rows": 1
   }
  },
@@ -19773,9 +19778,9 @@
      "systemDuration": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 200.0,
-        "hi": 200.0,
+        "t": 0,
+        "lo": 200,
+        "hi": 200,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -19785,18 +19790,18 @@
      "onDuration": "",
      "crossFadeDuration": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "spawnRate": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "spawnMinActive": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 6.0,
-        "hi": 6.0,
+        "t": 0,
+        "lo": 6,
+        "hi": 6,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -19805,14 +19810,14 @@
      },
      "spawnMaxActive": {
       "nodes": [],
-      "default": -1.0
+      "default": -1
      },
      "spawnMaxLaunched": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 6.0,
-        "hi": 6.0,
+        "t": 0,
+        "lo": 6,
+        "hi": 6,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -19822,9 +19827,9 @@
      "emitterRadius": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 10.0,
-        "hi": 50.0,
+        "t": 0,
+        "lo": 10,
+        "hi": 50,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -19833,37 +19838,37 @@
      },
      "emitterOffsetX": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterOffsetY": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterBoxX": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterBoxY": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterPath": {
       "nodes": []
      },
      "emitterSkewX": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterSkewY": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "particleDuration": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 20.0,
-        "hi": 20.0,
+        "t": 0,
+        "lo": 20,
+        "hi": 20,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -19872,30 +19877,30 @@
      },
      "systemRed": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "systemGreen": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "systemBlue": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "systemAlpha": {
       "nodes": [
        {
         "t": 0.7999999523162842,
-        "lo": 1.0,
-        "hi": 1.0,
+        "lo": 1,
+        "hi": 1,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
        },
        {
-        "t": 1.0,
-        "lo": 0.0,
-        "hi": 0.0,
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -19904,14 +19909,14 @@
      },
      "systemBrightness": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "launchSpeed": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 100.0,
-        "hi": 100.0,
+        "t": 0,
+        "lo": 100,
+        "hi": 100,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -19920,7 +19925,7 @@
      },
      "launchAngle": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "particleFields": [
       {
@@ -19929,16 +19934,16 @@
         "nodes": [
          {
           "t": 0.3999999761581421,
-          "lo": 0.0,
-          "hi": 0.0,
+          "lo": 0,
+          "hi": 0,
           "curve": "CURVE_LINEAR",
           "curve_id": 1,
           "dist": 1
          },
          {
-          "t": 1.0,
-          "lo": 0.0,
-          "hi": 0.0,
+          "t": 1,
+          "lo": 0,
+          "hi": 0,
           "curve": "CURVE_LINEAR",
           "curve_id": 1,
           "dist": 1
@@ -19949,16 +19954,16 @@
         "nodes": [
          {
           "t": 0.3999999761581421,
-          "lo": 0.0,
-          "hi": 0.0,
+          "lo": 0,
+          "hi": 0,
           "curve": "CURVE_LINEAR",
           "curve_id": 1,
           "dist": 1
          },
          {
-          "t": 1.0,
-          "lo": 0.0,
-          "hi": 0.0,
+          "t": 1,
+          "lo": 0,
+          "hi": 0,
           "curve": "CURVE_LINEAR",
           "curve_id": 1,
           "dist": 1
@@ -19974,9 +19979,9 @@
        "y": {
         "nodes": [
          {
-          "t": 0.0,
-          "lo": 0.0,
-          "hi": 0.0,
+          "t": 0,
+          "lo": 0,
+          "hi": 0,
           "curve": "CURVE_LINEAR",
           "curve_id": 1,
           "dist": 1
@@ -19989,9 +19994,9 @@
      "particleRed": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 1.0,
-        "hi": 1.0,
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20001,7 +20006,7 @@
      "particleGreen": {
       "nodes": [
        {
-        "t": 0.0,
+        "t": 0,
         "lo": 0.8999999761581421,
         "hi": 0.8999999761581421,
         "curve": "CURVE_LINEAR",
@@ -20013,9 +20018,9 @@
      "particleBlue": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 0.0,
-        "hi": 0.0,
+        "t": 0,
+        "lo": 0,
+        "hi": 0,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20026,16 +20031,16 @@
       "nodes": [
        {
         "t": 0.3999999761581421,
-        "lo": 1.0,
-        "hi": 1.0,
+        "lo": 1,
+        "hi": 1,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
        },
        {
-        "t": 1.0,
-        "lo": 0.0,
-        "hi": 0.0,
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20044,18 +20049,18 @@
      },
      "particleBrightness": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "particleSpinAngle": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "particleSpinSpeed": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": -1400.0,
-        "hi": 1400.0,
+        "t": 0,
+        "lo": -1400,
+        "hi": 1400,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20065,7 +20070,7 @@
      "particleScale": {
       "nodes": [
        {
-        "t": 0.0,
+        "t": 0,
         "lo": 0.20000000298023224,
         "hi": 0.4000000059604645,
         "curve": "CURVE_LINEAR",
@@ -20076,35 +20081,35 @@
      },
      "particleStretch": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "collisionReflect": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "collisionSpin": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipTop": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipBottom": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipLeft": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipRight": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "animationRate": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "imageFile": "particles/Star40.png"
     }
@@ -20131,23 +20136,23 @@
      "name": "SeaweedHead",
      "systemDuration": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "onDuration": "",
      "crossFadeDuration": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "spawnRate": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "spawnMinActive": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 1.0,
-        "hi": 1.0,
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20156,14 +20161,14 @@
      },
      "spawnMaxActive": {
       "nodes": [],
-      "default": -1.0
+      "default": -1
      },
      "spawnMaxLaunched": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 1.0,
-        "hi": 1.0,
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20173,9 +20178,9 @@
      "emitterRadius": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 0.0,
-        "hi": 5.0,
+        "t": 0,
+        "lo": 0,
+        "hi": 5,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20184,37 +20189,37 @@
      },
      "emitterOffsetX": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterOffsetY": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterBoxX": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterBoxY": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterPath": {
       "nodes": []
      },
      "emitterSkewX": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "emitterSkewY": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "particleDuration": {
       "nodes": [
        {
-        "t": 0.0,
-        "lo": 60.0,
-        "hi": 60.0,
+        "t": 0,
+        "lo": 60,
+        "hi": 60,
         "curve": "CURVE_LINEAR",
         "curve_id": 1,
         "dist": 1
@@ -20223,66 +20228,66 @@
      },
      "systemRed": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "systemGreen": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "systemBlue": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "systemAlpha": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "systemBrightness": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "launchSpeed": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "launchAngle": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "particleFields": [],
      "systemFields": [],
      "particleRed": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "particleGreen": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "particleBlue": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "particleAlpha": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "particleBrightness": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "particleSpinAngle": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "particleSpinSpeed": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "particleScale": {
       "nodes": [
        {
-        "t": 0.0,
+        "t": 0,
         "lo": 0.6000000238418579,
         "hi": 0.800000011920929,
         "curve": "CURVE_LINEAR",
@@ -20293,41 +20298,40 @@
      },
      "particleStretch": {
       "nodes": [],
-      "default": 1.0
+      "default": 1
      },
      "collisionReflect": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "collisionSpin": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipTop": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipBottom": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipLeft": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "clipRight": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "animationRate": {
       "nodes": [],
-      "default": 0.0
+      "default": 0
      },
      "imageFile": "particles/Zombie_seaweed.png"
     }
    ]
-  }
- ,
+  },
   "jack_explode": {
    "name": "jack_explode",
    "sourceName": "JackExplode",
@@ -21942,6 +21946,1241 @@
       "default": 0
      },
      "imageFile": "particles/LanternShine.png"
+    }
+   ]
+  },
+  "vase_shatter": {
+   "name": "vase_shatter",
+   "sourceName": "VaseShatter",
+   "effectId": 89,
+   "sourceEntry": "compiled/particles/VaseShatter.xml.compiled",
+   "sourceEntrySha256": "08bb0b4f00cad2fb55671a82e673c56dd6b7dcb1be382b3d12cc904f420aada2",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 0,
+     "imageFrames": 9,
+     "animated": 0,
+     "particleFlags": 1,
+     "emitterType": "EMITTER_BOX",
+     "emitterTypeId": 1,
+     "image": "IMAGE_VASE_CHUNKS",
+     "name": "Vase",
+     "systemDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnMinActive": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 16,
+        "hi": 16,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1
+     },
+     "spawnMaxLaunched": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 16,
+        "hi": 16,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterRadius": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxX": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -10,
+        "hi": 40,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterBoxY": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0,
+        "hi": 70,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 100,
+        "hi": 100,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemAlpha": {
+      "nodes": [
+       {
+        "t": 0.8999999761581421,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "launchSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 40,
+        "hi": 80,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleFields": [
+      {
+       "fieldType": 2,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 7,
+          "hi": 7,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      },
+      {
+       "fieldType": 8,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 65,
+          "hi": 78,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      }
+     ],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleAlpha": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleSpinSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -1120,
+        "hi": 1120,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.5,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0.800000011920929,
+        "hi": 0.8999999761581421,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [],
+      "default": 1
+     },
+     "collisionReflect": {
+      "nodes": [
+       {
+        "t": 0.3999999761581421,
+        "lo": 0.4000000059604645,
+        "hi": 0.4000000059604645,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.5,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "collisionSpin": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "imageFile": "particles/vase_chunks.png"
+    }
+   ]
+  },
+  "vase_shatter_leaf": {
+   "name": "vase_shatter_leaf",
+   "sourceName": "VaseShatterLeaf",
+   "effectId": 90,
+   "sourceEntry": "compiled/particles/VaseShatterLeaf.xml.compiled",
+   "sourceEntrySha256": "027a849d61741e5e3df2df4dacdce3b34f7d3912661c914212a6068cf2ca6017",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 1,
+     "imageFrames": 9,
+     "animated": 0,
+     "particleFlags": 1,
+     "emitterType": "EMITTER_BOX",
+     "emitterTypeId": 1,
+     "image": "IMAGE_VASE_CHUNKS",
+     "name": "Vase",
+     "systemDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnMinActive": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 16,
+        "hi": 16,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1
+     },
+     "spawnMaxLaunched": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 16,
+        "hi": 16,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterRadius": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxX": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -10,
+        "hi": 40,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterBoxY": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0,
+        "hi": 70,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 100,
+        "hi": 100,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemAlpha": {
+      "nodes": [
+       {
+        "t": 0.8999999761581421,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "launchSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 40,
+        "hi": 80,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleFields": [
+      {
+       "fieldType": 2,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 7,
+          "hi": 7,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      },
+      {
+       "fieldType": 8,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 65,
+          "hi": 78,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      }
+     ],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleAlpha": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleSpinSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -1120,
+        "hi": 1120,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.5,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0.800000011920929,
+        "hi": 0.8999999761581421,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [],
+      "default": 1
+     },
+     "collisionReflect": {
+      "nodes": [
+       {
+        "t": 0.3999999761581421,
+        "lo": 0.4000000059604645,
+        "hi": 0.4000000059604645,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.5,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "collisionSpin": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "imageFile": "particles/vase_chunks.png"
+    }
+   ]
+  },
+  "vase_shatter_zombie": {
+   "name": "vase_shatter_zombie",
+   "sourceName": "VaseShatterZombie",
+   "effectId": 91,
+   "sourceEntry": "compiled/particles/VaseShatterZombie.xml.compiled",
+   "sourceEntrySha256": "cda98c9075f964038a5e62d4a9614c7574427af86d0f9d183ca2fc1151226f00",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 2,
+     "imageFrames": 9,
+     "animated": 0,
+     "particleFlags": 1,
+     "emitterType": "EMITTER_BOX",
+     "emitterTypeId": 1,
+     "image": "IMAGE_VASE_CHUNKS",
+     "name": "Vase",
+     "systemDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnMinActive": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 16,
+        "hi": 16,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1
+     },
+     "spawnMaxLaunched": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 16,
+        "hi": 16,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterRadius": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxX": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -10,
+        "hi": 40,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterBoxY": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0,
+        "hi": 70,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 100,
+        "hi": 100,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemAlpha": {
+      "nodes": [
+       {
+        "t": 0.8999999761581421,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "launchSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 40,
+        "hi": 80,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleFields": [
+      {
+       "fieldType": 2,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 7,
+          "hi": 7,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      },
+      {
+       "fieldType": 8,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 65,
+          "hi": 78,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      }
+     ],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleAlpha": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleSpinSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -1120,
+        "hi": 1120,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.5,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0.800000011920929,
+        "hi": 0.8999999761581421,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [],
+      "default": 1
+     },
+     "collisionReflect": {
+      "nodes": [
+       {
+        "t": 0.3999999761581421,
+        "lo": 0.4000000059604645,
+        "hi": 0.4000000059604645,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.5,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "collisionSpin": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "imageFile": "particles/vase_chunks.png"
+    }
+   ]
+  },
+  "screen_flash": {
+   "name": "screen_flash",
+   "sourceName": "ScreenFlash",
+   "effectId": 81,
+   "sourceEntry": "compiled/particles/ScreenFlash.xml.compiled",
+   "sourceEntrySha256": "269ed875f8e8605b47c9f94fd69eaa2eed216f5a197af5fdabf47f202fb64eb4",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 0,
+     "imageFrames": 1,
+     "animated": 0,
+     "particleFlags": 512,
+     "emitterType": "EMITTER_BOX",
+     "emitterTypeId": 1,
+     "image": "IMAGE_WHITEPIXEL",
+     "name": "ScreenFlash",
+     "systemDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 50,
+        "hi": 50,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnMinActive": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1
+     },
+     "spawnMaxLaunched": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterRadius": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 50,
+        "hi": 50,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemAlpha": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "launchSpeed": {
+      "nodes": [],
+      "default": 0
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleFields": [],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleGreen": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleBlue": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0.800000011920929,
+        "hi": 0.800000011920929,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 0
+       }
+      ]
+     },
+     "particleAlpha": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 0.5,
+        "hi": 0.5,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleSpinSpeed": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 1600,
+        "hi": 1600,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [],
+      "default": 1
+     },
+     "collisionReflect": {
+      "nodes": [],
+      "default": 0
+     },
+     "collisionSpin": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "imageFile": "particles/WhitePixel.png"
     }
    ]
   }

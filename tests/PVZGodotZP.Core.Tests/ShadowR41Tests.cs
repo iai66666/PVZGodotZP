@@ -29,6 +29,8 @@ public class ShadowR41Tests
         "TALL_NUT" => (-3f, 54f),
         // W4 4-1: source DrawShadow PLANTERN branch sets aShadowOffsetY=57.0f (assignment).
         "PLANTERN" => (-3f, 57f),
+        // r144 Cactus: Plant::DrawShadow 3901-3905 sets (-8,50), scale 1; height offset 0.
+        "CACTUS" => (-8f, 50f),
         _ => (-3f, 51f),
     };
 
@@ -40,7 +42,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(26, implemented.Count); // W4 4-1: + P_25 SEA_SHROOM + P_26 PLANTERN implemented
+        Assert.Equal(27, implemented.Count); // r144: + P_27 CACTUS implemented (W4 4-1 P_25/P_26)
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -84,7 +86,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(21, shadowed.Count); // r122 P_19; W4 4-1 adds P_26 PLANTERN (-3,57); P_25 SEA_SHROOM has no shadow (source early return)
+        Assert.Equal(22, shadowed.Count); // r144: W4 adds P_26 PLANTERN (-3,57) and P_27 CACTUS (-8,50); P_25 SEA_SHROOM has no shadow (3812-3816)
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -162,6 +164,15 @@ public class ShadowR41Tests
                 Assert.Equal(-3f, shadow.OffsetX);
                 Assert.Equal(57f, shadow.OffsetY);
                 Assert.Equal(1f, shadow.ScaleX);
+                Assert.Equal(0f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId == "CACTUS")
+            {
+                // r144: DrawShadow 3901-3905 CACTUS branch (-8,50), scale 1; height offset 0.
+                Assert.Equal(-8f, shadow.OffsetX);
+                Assert.Equal(50f, shadow.OffsetY);
+                Assert.Equal(1f, shadow.ScaleX);
+                Assert.Equal(1f, shadow.ScaleY);
                 Assert.Equal(0f, plant.PlantDrawHeightOffset);
             }
             else

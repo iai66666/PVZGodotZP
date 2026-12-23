@@ -28,6 +28,10 @@ public enum ProjectileFamily
     Spore = 1,
     /// <summary>r116 3-8 PROJECTILE_FIREBALL (FIRE_PEA): 30px wide collision rect, no static image, FirePea reanim.</summary>
     Fireball = 2,
+    /// <summary>r144 PROJECTILE_SPIKE (Cactus): straight 40x40 rect extended 25px left (65 wide),
+    /// IMAGE_PROJECTILECACTUS, default pea-shadows-style ground shadow, never torchwood-convertible,
+    /// DoImpact has no SPIKE splat particle (Projectile.cpp 48, 849-909, 999-1001, 1189-1192).</summary>
+    Spike = 3,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
@@ -214,6 +218,8 @@ public abstract class BattleProjectile
         }
         if (definition.Family == ProjectileFamily.Fireball)
             return new FirePeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
+        if (definition.Family == ProjectileFamily.Spike)
+            return new SpikeProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.Motion == ProjectileMotionKind.Puff)
             return new PuffProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.Family == ProjectileFamily.Spore)
@@ -352,6 +358,41 @@ public sealed class SnowPeaProjectile : PeaProjectile
         ProjectileShadow.TryAnchor(SnowShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
 
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.SnowPea;
+}
+
+/// <summary>
+/// r144 PROJECTILE_SPIKE (Cactus). Original evidence (PvZ-Portable Projectile.cpp):
+///  - 48: damage 20; 718-721: MOTION_STRAIGHT adds 3.33 per tick; 274 board bounds X>800 / X+40<0;
+///  - 999-1001: Draw image IMAGE_PROJECTILECACTUS (ProjectileCactus.png) at (mPosX,mPosY),
+///    no rotation, scale 1;
+///  - 1189-1192: GetProjectileRect Rect(mX-25, mY, 65, 40): left extend 25, right extend 40;
+///  - 1075-1152: DrawShadow default offsets (0,0), scale (1,1), IMAGE_PEA_SHADOWS col (night=1);
+///  - 301: the shadow-delta hit suppression applies only to PEA/STAR, not SPIKE;
+///  - 198-204: only PEA/SNOW_PEA may hit Torchwood; 1199+ conversion is not available to SPIKE;
+///  - 849-909: DoImpact has no case for SPIKE -> no splat particle; PlayImpactSound default still
+///    plays FOLEY_SPLAT and the normal helmet-class sounds (819-822, 806-817);
+///  - Plant.cpp 4680: mDamageRangeFlags = GetDamageRangeFlags(thePlantWeapon) per shot (1 or 2).
+/// The runtime owns the generic hit/damage/audio path; this class only supplies the geometry,
+/// splat kind, shadow style and Torchwood opt-out.
+/// </summary>
+public sealed class SpikeProjectile : PeaProjectile
+{
+    private static readonly ProjectileShadow.Style SpikeShadowStyle = new(0f, 1f, 1f);
+
+    public SpikeProjectile(int id, ProjectileDefinition definition, float x, float y, int row, float velocityX,
+        int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+    }
+
+    public override int CollisionLeftExtend => 25;
+    public override bool CanConvertAtTorchwood => false;
+    public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
+    /// <summary>Projectile.cpp 301 lists only PEA and STAR for the shadow-delta hit-test skip.</summary>
+    public override bool SuppressHitTest => false;
+
+    public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
+        ProjectileShadow.TryAnchor(SpikeShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
 }
 
 /// <summary>

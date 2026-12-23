@@ -538,6 +538,7 @@ public partial class LevelScene : Control
         _definition = level.Definition;
         _plan = LevelInterpreter.Interpret(_definition, _data);
         EnsureLayers();
+        EnsureScaryPotterLayers();
         PrepareResumeAtStartup();
         RebuildActorsAndRuntime();
         if (_pendingResume != null)
@@ -1133,6 +1134,7 @@ public partial class LevelScene : Control
             sodRollNode.QueueFree();
         _sodRollNodes.Clear();
         ClearBowlingNutNodes();
+        _scaryPotterRakeChargesApplied = 0;
         _awardNextLevelRequested = false;
         _awardNextLevelId = string.Empty;
         _awardCompletionPersisted = false;
@@ -1174,7 +1176,12 @@ public partial class LevelScene : Control
             // shop (r67) persists mPurchases[] in UserProfile.StorePurchases; the water rows
             // only get PoolCleaners after that purchase. Without it they get ordinary mowers.
             poolCleanerOwned: chooserProfile.StorePurchases.TryGetValue("POOL_CLEANER", out var poolCleanerCount) &&
-                               poolCleanerCount > 0);
+                               poolCleanerCount > 0,
+            // r141 4-5: Board::PlaceRake charges come from the same profile mPurchases[RAKE].
+            // A resume replay must see the charges the captured run started with (snapshot field).
+            rakeCharges: _pendingResume != null
+                ? _pendingResume.ScaryPotterRakeChargesInitial
+                : (chooserProfile.StorePurchases.TryGetValue("RAKE", out var rakeCount) ? rakeCount : 0));
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
@@ -2220,9 +2227,14 @@ public partial class LevelScene : Control
         if (_plantCursorGhost == null || _plantGridPreview == null)
             return;
         var selected = _runtime.SelectedCard;
+        // r141 4-5: CURSOR_TYPE_PLANT_FROM_USABLE_COIN draws the same ghost + grid preview
+        // (CursorObject::Draw case CURSOR_TYPE_PLANT_FROM_USABLE_COIN). The hidden seed bank
+        // (SlideOffsetY == -87) must not disable that cursor.
+        var usableInHand = _runtime.UsableSeedInHand;
         var active = !_paused && _runtime.Phase == LevelPhase.Battle && !_runtime.HouseEntryActive &&
-                     selected >= 0 && selected < _runtime.BattleCards.Count && _runtime.LevelAwardFadeAlpha <= 0.001f &&
-                     _runtime.SeedBankSlideOffsetY > -70f;
+                     _runtime.LevelAwardFadeAlpha <= 0.001f &&
+                     (usableInHand || (selected >= 0 && selected < _runtime.BattleCards.Count &&
+                      _runtime.SeedBankSlideOffsetY > -70f));
         if (!active)
         {
             _plantCursorGhost.Visible = false;
@@ -2230,8 +2242,9 @@ public partial class LevelScene : Control
             return;
         }
 
-        var card = _runtime.BattleCards[selected];
-        if (!_packetRenderer.CardCatalog.TryGet(card.CardId, out var identity))
+        var seedId = usableInHand ? _runtime.UsableSeedInHandId : _runtime.BattleCards[selected].CardId;
+        var actorId = usableInHand ? _runtime.UsableSeedInHandActorId : _runtime.BattleCards[selected].ActorId;
+        if (!_packetRenderer.CardCatalog.TryGet(seedId, out var identity))
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
@@ -2247,7 +2260,7 @@ public partial class LevelScene : Control
             _plantGridPreview.Visible = false;
             return;
         }
-        EnsurePlantPose(identity, card.ActorId);
+        EnsurePlantPose(identity, actorId);
         if (!_plantCursorGhost.IsConfigured)
         {
             _plantCursorGhost.Visible = false;
@@ -2271,7 +2284,7 @@ public partial class LevelScene : Control
         // (-10, heightOffset - 25 [+30 flying]) in the original 800x600 board space.
         // Use the CardCatalog id directly: non-Actor cards (EXPLODE_O_NUT) are not in plants.json.
         var seedKey = identity.Id;
-        var plantHeightOffset = PlantCursorHeightOffset(card.ActorId);
+        var plantHeightOffset = PlantCursorHeightOffset(actorId);
         var drawOffset = PlantCursorDrawOffset(seedKey, plantHeightOffset);
         _plantCursorGhost.SetPosePosition(mouse + new Vector2(-25f, -35f) + drawOffset);
         _plantCursorGhost.Visible = true;
@@ -2289,7 +2302,8 @@ public partial class LevelScene : Control
             gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(mouse.X));
             gridY = BoardGeometry.PixelToGridY((int)mouse.X, (int)MathF.Floor(mouse.Y), _plan.Terrain, _plan.Rows);
         }
-        if (gridX >= 0 && gridY >= 0 && _runtime.CanPlantSelectedAt(gridX, gridY))
+        if (gridX >= 0 && gridY >= 0 &&
+            (usableInHand ? _runtime.CanPlantUsableSeedAt(gridX, gridY) : _runtime.CanPlantSelectedAt(gridX, gridY)))
         {
             // CursorPreview::Update uses GridToPixelX/Y (original mY=rowY, r60) and Draw
             // applies PlantDrawHeightOffset(board=null, plant=null, seed): both the live
@@ -2326,8 +2340,9 @@ public partial class LevelScene : Control
     {
         var x = ShovelBankX + SeedBankExtraWidth(BankSlotCount());
         // GetShovelButtonRect has y=0; the battle HUD bank slides down from -87 during the
-        // cutscene, but the intro shovel tutorial draws the bank at its fixed (x,0) slot.
-        var y = _runtime.Phase == LevelPhase.Intro ? 0f : _runtime.SeedBankSlideOffsetY;
+        // cutscene, but the intro shovel tutorial / 4-5 hidden-bank shovel draw at (x,0).
+        var y = _runtime.Phase == LevelPhase.Intro || _runtime.ScaryPotterActive
+            ? 0f : _runtime.SeedBankSlideOffsetY;
         return new Rect2(x, y, ShovelBankWidth, ShovelBankHeight);
     }
 
@@ -2336,6 +2351,10 @@ public partial class LevelScene : Control
     {
         if (!_runtime.ShovelAvailable || _runtime.HouseEntryActive)
             return false;
+        // r141 4-5: the seed bank stays off-screen (mSunMoney 0), but ShowShovel() includes
+        // ScaryPotter and mShowShovel is true, so the shovel bank is visible at its fixed y=0.
+        if (_runtime.Phase == LevelPhase.Battle && _runtime.ScaryPotterActive)
+            return true;
         if (_runtime.Phase == LevelPhase.Battle)
             return _runtime.SeedBankSlideOffsetY > -70f;
         if (_runtime.Phase == LevelPhase.Intro)
@@ -2702,6 +2721,7 @@ public partial class LevelScene : Control
         UpdateDecorNodes();
         SyncSunViews();
         SyncCoinViews();
+        SyncScaryPotterViews();
         SyncBowlingNutNodes();
         _bowlingShadowLayer.QueueRedraw();
         _projectileLayer.QueueRedraw();
@@ -3608,6 +3628,15 @@ public partial class LevelScene : Control
 
     private void HandleBattleClick(Vector2 position)
     {
+        // r141 4-5: Board::MouseHitTest returns false while IsScaryPotterDaveTalking
+        // (counter>0 && Dave state != OFF); Challenge::MouseDown 1022-1026 advances the
+        // stage-clear Dave dialog and consumes the click while a line is current.
+        if (_runtime.ScaryPotterDaveTalking)
+        {
+            if (_runtime.ScaryPotterBattleDaveDialogueActive)
+                _runtime.AdvanceScaryPotterDaveDialogue();
+            return;
+        }
         // 光标持铲时走原版 Board::MouseDownWithTool：金币(奖励)/阳光先判，其它任何点击都是
         // “挖本格植物 / 空点 FOLEY_DROP 并 ClearCursor”，不会打开菜单、抓卡或暂停。
         if (_runtime.ShovelSelected)
@@ -3639,6 +3668,30 @@ public partial class LevelScene : Control
         // r72: one original-mCoins-order hit resolution across money/diamond coins and suns.
         if (_runtime.CollectTopCoinAt(position))
             return;
+
+        // r141 4-5: COIN_USABLE_SEED_PACKET becomes CURSOR_TYPE_PLANT_FROM_USABLE_COIN.
+        if (_runtime.UsableSeedInHand)
+        {
+            var usableX = BoardGeometry.PixelToGridX((int)MathF.Floor(position.X));
+            var usableY = BoardGeometry.PixelToGridY((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y), _plan.Terrain, _plan.Rows);
+            var usableBottom = _plan.Terrain is TerrainKind.Pool or TerrainKind.Fog
+                ? BoardY + _plan.Rows * BoardGeometry.RowHeightPool
+                : BoardY + _plan.Rows * CellHeight;
+            if (usableX < 0 || usableY < 0 ||
+                position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
+                position.Y < BoardY || position.Y >= usableBottom)
+            {
+                _runtime.CancelUsableSeedSelection();
+                return;
+            }
+            if (!_runtime.IsPlantableTerrain(usableX, usableY))
+            {
+                _runtime.CancelUsableSeedSelection();
+                return;
+            }
+            _runtime.TryPlantUsableSeedAt(usableX, usableY);
+            return;
+        }
 
         if (_runtime.SelectedCard >= 0)
         {
@@ -3688,6 +3741,9 @@ public partial class LevelScene : Control
             return;
         }
 
+        if (_runtime.TryCollectUsableSeedAt(position))
+            return;
+
         // Board::MouseHitTest: mShowShovel && GetShovelButtonRect().Contains(x,y) &&
         // CanInteractWithBoardButtons() → OBJECT_TYPE_SHOVEL → PickUpTool.
         // 种子卡在光标时已在上面提前落卡返回，故这里只可能是正常光标。
@@ -3712,6 +3768,10 @@ public partial class LevelScene : Control
         // itself also requires whack_a_zombie, so ordinary levels never reach a hammer.
         if (_runtime.WhackAZombieActive)
             _runtime.HammerAt(position);
+        // r141 4-5: Board::MouseDown -> Challenge::MouseDown 1090-1094 ScaryPotterMalletPot.
+        // Only reachable with CURSOR_TYPE_NORMAL (all card/shovel/usable-coin paths above returned).
+        if (_runtime.ScaryPotterActive)
+            _runtime.ScaryPotterClickAt(position);
     }
 
     /// <summary>
@@ -3838,7 +3898,7 @@ public partial class LevelScene : Control
                     // Board::KeyDown: with any cursor object ESC only refreshes the seed
                     // packet and returns; it is silent (no FOLEY_DROP). With no cursor it
                     // opens the in-level options MENU (en_05).
-                    if (_runtime.SelectedCard >= 0 || _runtime.ShovelSelected)
+                    if (_runtime.SelectedCard >= 0 || _runtime.ShovelSelected || _runtime.UsableSeedInHand)
                     {
                         _runtime.CancelBattleSelection(playDropSound: false);
                         AcceptEvent();
@@ -3861,6 +3921,12 @@ public partial class LevelScene : Control
             case Key.Enter:
                 if (_runtime.Phase == LevelPhase.Battle)
                 {
+                    if (_runtime.ScaryPotterBattleDaveDialogueActive)
+                    {
+                        _runtime.AdvanceScaryPotterDaveDialogue();
+                        AcceptEvent();
+                        return;
+                    }
                     // LawnApp::DoPauseDialog: Space shows GAME PAUSED and Board+0x164
                     // freezes every entity update.
                     SetPaused(true, dialog: true);
@@ -5425,6 +5491,9 @@ public partial class LevelScene : Control
         _runtime.AutoDemo = false;
         var replayed = _runtime.ReplayMidlevelSnapshot(snapshot, out var error);
         _runtime.AutoDemo = autoDemoBeforeReplay;
+        // Replay re-executes the captured PlaceRake charge spend; it is the same purchase
+        // already persisted by the original run, so do not subtract the profile again.
+        _scaryPotterRakeChargesApplied = _runtime.ScaryPotterRakeChargesUsed;
         if (replayed)
         {
             _resumePrompt = true;
@@ -6200,7 +6269,9 @@ public partial class LevelScene : Control
         // the Main Menu stone button at the top-right.
         var cutscene = _runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost;
         var bankOffset = _runtime.SeedBankSlideOffsetY;
-        var bankVisible = !cutscene && bankOffset > -86.5f;
+        // r141 4-5: the seed bank (and its CHERRYBOMB packet/sun counter) is never visible:
+        // mSunMoney stays 0 so Challenge::Update 1925-1935 never slides it down.
+        var bankVisible = !cutscene && bankOffset > -86.5f && !_runtime.ScaryPotterActive;
         if (bankVisible)
             canvas.DrawSetTransform(leftShift);
         if (bankVisible && _runtime.IsConveyorActive)
@@ -6280,7 +6351,9 @@ public partial class LevelScene : Control
         if (bankVisible)
             canvas.DrawSetTransform(Vector2.Zero);
 
-        if (bankVisible && IsShovelButtonVisible())
+        // r141 4-5: the shovel bank is a separate Board::DrawShovel widget at fixed (x,0),
+        // independent from the hidden seed-bank slide.
+        if (IsShovelButtonVisible())
         {
             canvas.DrawSetTransform(leftShift);
             DrawShovelHud(canvas);

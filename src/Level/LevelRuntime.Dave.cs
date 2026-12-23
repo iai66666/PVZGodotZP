@@ -216,6 +216,10 @@ public sealed partial class LevelRuntime
     {
         if (!_daveProfileAvailable)
             return;
+        // r141: 4-5 ScaryPotter stage-clear Dave is driven in Battle (Challenge::AdvanceCrazyDaveDialog).
+        // Reuse the same anim/leave clock; Off returns immediately for all other levels.
+        if (_davePhase != DavePhase.Off)
+            DaveAdvanceAnimationTick();
         DaveAdvanceAdviceTick();
     }
 
@@ -806,7 +810,8 @@ public sealed partial class LevelRuntime
     /// first run auto-fills through level 7 and later/replay runs choose seeds.</summary>
     public bool ChooseSeedsOnCurrentLevel()
     {
-        if (WhackAZombieActive || IsConveyorActive)
+        // Board.cpp 1641 IsChallengeWithoutSeedBank(): includes IsScaryPotterLevel (LawnApp 2166-2177).
+        if (ScaryPotterActive || WhackAZombieActive || IsConveyorActive)
             return false;
         return _daveAdventureFinished || Definition.Index > SeedChooserPolicy.FirstTimeAutoMaxLevel;
     }

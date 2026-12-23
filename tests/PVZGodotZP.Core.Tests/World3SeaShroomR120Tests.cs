@@ -132,13 +132,16 @@ public class World3SeaShroomR120Tests
         // Routing: the whole pool world 3-1..3-10 is routed (30); 4-1..5-9 stay legacy v2 pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(32, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(33, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
         Assert.Equal(3, data.GetLevel(32).Definition.SchemaVersion);
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(32).Definition, data));
         for (var index = 33; index <= 49; index++)
+        {
+            if (index == 35) continue; // r141 4-5 is v3 routed scary_potter.
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data), data.GetLevel(index).Id);
+        }
     }
 
     [Fact]
@@ -232,9 +235,10 @@ public class World3SeaShroomR120Tests
         Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_25").Status);
 
         var baseline = Data;
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("CACTUS");
+        // r144: CACTUS P_27 is implemented; BLOVER P_28 is still the dataOnly gate subject.
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("BLOVER");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("CACTUS", StringComparison.Ordinal) && i.Message.Contains("P_27", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("BLOVER", StringComparison.Ordinal) && i.Message.Contains("P_28", StringComparison.Ordinal));
     }
 
     [Fact]

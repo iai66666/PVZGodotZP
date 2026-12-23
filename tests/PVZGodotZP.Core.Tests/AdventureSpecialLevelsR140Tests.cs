@@ -22,7 +22,7 @@ public class AdventureSpecialLevelsR140Tests
             .Select(l => l.Definition)
             .OrderBy(d => d.Index)
             .ToList();
-        Assert.Equal(new[] { "1-5", "1-10", "2-5", "2-10", "3-5", "3-10" }, specials.Select(d => d.Id).ToArray());
+        Assert.Equal(new[] { "1-5", "1-10", "2-5", "2-10", "3-5", "3-10", "4-5" }, specials.Select(d => d.Id).ToArray());
         foreach (var def in specials)
         {
             var plan = LevelInterpreter.Interpret(def, data);
@@ -37,6 +37,7 @@ public class AdventureSpecialLevelsR140Tests
         Assert.Equal("wallnut_bowling", data.GetLevel(5).Definition.MinigameMode);
         Assert.Equal("whack_a_zombie", data.GetLevel(15).Definition.MinigameMode);
         Assert.Equal("little_trouble", data.GetLevel(25).Definition.MinigameMode);
+        Assert.Equal("scary_potter", data.GetLevel(35).Definition.MinigameMode);
 
         foreach (var id in new[] { "1-5", "1-10", "2-10", "3-5", "3-10" })
         {

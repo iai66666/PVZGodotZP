@@ -208,6 +208,15 @@ public class ZombieR6Tests
                 Assert.Equal(1f, plant.Shadow.ScaleX, 3);
                 continue;
             }
+            if (plant.LegacyId == "CACTUS")
+            {
+                // r144: Plant::DrawShadow 3901-3905 CACTUS override (-8,50), scale 1.
+                Assert.Equal(-8f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(50f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleX, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleY, 3);
+                continue;
+            }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
             Assert.Equal(51f, plant.Shadow.OffsetY, 3);
         }
