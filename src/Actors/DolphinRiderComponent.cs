@@ -254,7 +254,8 @@ public sealed class DolphinRiderComponent : IPostSpawnActorComponent
         }
 
         // 1865-1878: mHasHead && !IsTanglekelpTarget() && FindPlantTarget(ATTACKTYPE_VAULT).
-        if (!actor.HeadDropped && !actor.IsTangleKelpTarget && context.Host.TryGetPlantTarget(actor, out _))
+        if (!actor.HeadDropped && !actor.IsTangleKelpTarget &&
+            context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Vault, out _))
         {
             if (_spec.JumpCue.Length > 0) context.Cue(_spec.JumpCue);
             if (_spec.JumpSplashCue.Length > 0) context.Cue("plant_water");
@@ -289,7 +290,7 @@ public sealed class DolphinRiderComponent : IPostSpawnActorComponent
         // common aJumpEnds tail is the ordinary landing rects + WALKING_IN_POOL +
         // StartWalkAnim(0) (speed .23...37, Rand(2), anim_swim). Falling is cleared by the
         // simulation's UpdateZombieFalling step after 30 ticks; the walker cannot eat while it runs.
-        if (context.Host.TryGetPlantTarget(actor, out var blockTarget) &&
+        if (context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Vault, out var blockTarget) &&
             TallNutComponent.From(blockTarget.Definition) is { } blocker &&
             ShouldTrigger(actor, blocker.DolphinBlockTime))
         {

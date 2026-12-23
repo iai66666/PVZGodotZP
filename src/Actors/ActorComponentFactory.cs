@@ -49,6 +49,7 @@ public static class ActorComponentFactory
             "splitpea" => new SplitPeaComponent(definition, actor, catalog),
             "starfruit" => new StarfruitComponent(definition, actor, catalog),
             "digger" => new DiggerComponent(definition, actor),
+            "pumpkin" => new PumpkinComponent(definition, actor),
             _ => null,
         };
     }

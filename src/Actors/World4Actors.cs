@@ -296,4 +296,9 @@ public static class JackExplosionRules
         var dy = centerY - nearestY;
         return dx * dx + dy * dy <= radius * radius;
     }
+
+    /// <summary>r153: the same circle check against the live plant's Plant::GetPlantRect
+    /// (tall-nut / pumpkin special spans included).</summary>
+    public static bool OverlapsPlantBody(float centerX, float centerY, float radius, ActorInstance plant) =>
+        PlantStackRules.CircleOverlapsPlant(plant, centerX, centerY, radius);
 }

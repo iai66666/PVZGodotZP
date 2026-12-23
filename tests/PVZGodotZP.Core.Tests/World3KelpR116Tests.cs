@@ -111,7 +111,7 @@ public class World3KelpR116Tests
         Assert.Equal("body", blink.AttachTo);
         Assert.Equal("anim_face", blink.AttachTrack);
         Assert.Equal("anim_eye", blink.HideTrackPrefix);
-        Assert.Equal(35, ActorCatalog.KnownComponentTypes.Count); // r147: + blover + balloon (r144 cactus)
+        Assert.Equal(36, ActorCatalog.KnownComponentTypes.Count); // r153: + pumpkin (r147: + blover + balloon; r144 cactus)
         Assert.Contains("tangleKelp", ActorCatalog.KnownComponentTypes);
         Assert.Contains("zamboni", ActorCatalog.KnownComponentTypes);
         Assert.Contains("bobsled", ActorCatalog.KnownComponentTypes);
@@ -201,9 +201,9 @@ public class World3KelpR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(37).Definition, data));
-        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(37).Definition, data));
-        Assert.Equal(36, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(38).Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(38).Definition, data));
+        Assert.Equal(37, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     // ------------------------------------------------------------------ target rules

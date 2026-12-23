@@ -2864,6 +2864,12 @@
           }
         }
       ],
+      "plantRect": {
+        "left": 10.0,
+        "width": 80.0,
+        "height": 80.0,
+        "evidence": "Plant.cpp 5138-5143 SEED_TALLNUT: Rect(mX+10, mY, mWidth, mHeight); mWidth default 80 (Plant.cpp 150) → horizontal [mX+10, mX+90], 20px wider than the default plant rect. The r153 four-slot targeting / explosion-circle rules read this data rect."
+      },
       "status": "implemented",
       "evidence": "r116 3-9 P_24 TALL_NUT implemented: health 8000 (Plant.cpp 302-303); Plant::AnimateNuts 3091-3156 -> healthStages (cracked1/cracked2 on anim_idle, WALLNUT_EAT_LARGE at +40,-22 z+4, eaten rate 0.1, resume 10..15), Tallnut.json anim_idle (17 frames) + anim_blink_twice(7f) + anim_blink_thrice(11f) with nut-family blink countdown/clip roll; DoBlink 3034-3036 suppresses blinking while CRACKED2; chewFeedback chomp_soft + wallnut_eat_small (Zombie.cpp 4863-4866, 4904-4931); Plant::DrawShadow 3889-3893 generic plant shadow (-3,54) scale 1.3; tallNut component = high blocker for pole vault (Zombie.cpp 1755-1768: 0.6<t<=0.7 FOLEY_BONK + PARTICLE_TALL_NUT_BLOCK at plant+ (60,-20) z+1, mPosX=plant.mX, mPosY-=30 falling) and dolphin jump (1886-1899: t=.30 same bonk/particle, mPosX=plant.mX+25, mAltitude=30, walking-in-pool landing). Placement: ordinary land plant or LilyPad-top on pool rows via data placement (no requiresWater); occupies only the top slot via the r116 3-4 cell model; Squash/target ordering unchanged. TallNutBlock particle decoded verbatim from EN 1.0.0.1051 TallNutBlock.xml.compiled (1 IMAGE_STAR40 emitter). Award reanim/card metadata preserved from 3-8.",
       "shadow": {
@@ -3618,16 +3624,102 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Pumpkin",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Pumpkin.json (EN 1.0.0.1051 main.pak compiled/reanim/Pumpkin.reanim.compiled, 494 bytes compressed / 3697 uncompressed, schemaHash 3012801728, fps=12, timelineFrames=21, trackCount=3): anim_idle 0..20 (21f, full idle range), Pumpkin_back (21 keys), Pumpkin_front (21 keys). PlantInitialize 162-171 sets anim_idle (TrackExists) and generic rate; switch 401-409 assigns the Pumpkin_back track to render group 1; no anim_blink/anim_face/anim_shooting track exists (so blink clips = empty, shoot/walk/eat/death unused)."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "pumpkin"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "W4 P_31 PUMPKIN implemented (r153). Plant.cpp 80: cost125/recharge3000/SUBCLASS_NORMAL/launchRate0/REANIM_PUMPKIN; 401-409 mPlantHealth=4000,mWidth=120,AssignRenderGroupToTrack(Pumpkin_back,1); 517-520 PLANT_ORDER_PUMPKIN; 3184-3203 AnimatePumpkin damage art; 3455-3457 update call; 3615-3618 PlantDrawHeightOffset +15; 3896-3900 shadow 46/1.4; 5145-5148 GetPlantRect mX,w-20; Board.cpp 2167-2275 four-slot GetPlantsOnLawn/GetTopPlantAt; Zombie.cpp 6350-6448 CanTargetPlant/FindPlantTarget; Zombie.cpp 6866-6891 CheckIfPreyCaught / 7033-7132 EatPlant 4 HP per 4 tick; Board.cpp 4054-4134 SpecialPlantHitTest/MouseHitTestPlant shovel rim; Board.cpp 2839-2856 CanPlantAt stacking. Evidence card docs/PUMPKIN_R141.md + work/w4-research/cards/PUMPKIN.md.",
+      "bodyRate": {
+        "initialMinFps": 10.0,
+        "initialMaxFps": 15.0,
+        "evidence": "Plant.cpp 162-168: every in-play body-reanim plant draws RandRangeFloat(10,15) for mAnimRate; the PUMPKIN switch 401-409 changes only health, width and the render group (no override)."
+      },
+      "blink": {
+        "rateFps": 15.0,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "clipRoll": 0,
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clips": [],
+        "evidence": "Plant.cpp 184 mBlinkCountdown=400+Rand(400) for every body-reanim plant; DoBlink 3015-3050 default path (pumpkin is not nut/garlic family) does the unconditional 400+Rand(400) pre-roll and then AttachBlinkAnim 2891-3005: TrackExists(anim_blink) on Pumpkin.json is false -> no overlay and no extra RNG draw. The countdown still runs on the shared board RNG with zero clips, like Blover."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3.0,
+        "offsetY": 61.0,
+        "scaleX": 1.4,
+        "scaleY": 1.4,
+        "zIndex": 0,
+        "evidence": "Plant::DrawShadow 3810-3835 default (-3,51) then 3896-3900 SEED_PUMPKINSHELL: aShadowOffsetY=46, aScale=1.4; Plant::Draw 3941,4005 passes PlantDrawHeightOffset=15 → actor-root parameter (-3,46+15=61), scale 1.4, night plantshadow2.png; ScaleFactor stage generic 1."
+      },
+      "healthStages": {
+        "stages": [
+          {
+            "id": "damage3",
+            "healthBelowNumerator": 1,
+            "healthBelowDenominator": 3,
+            "track": "Pumpkin_front",
+            "imageSymbol": "IMAGE_REANIM_PUMPKIN_DAMAGE3",
+            "imageFile": "reanim/Pumpkin_damage3.png",
+            "evidence": "Plant.cpp AnimatePumpkin 3189-3193: mPlantHealth < mPlantMaxHealth/3 → SetImageOverride(Pumpkin_front, IMAGE_REANIM_PUMPKIN_DAMAGE3). 4000/3=1333 → hp 0..1332. No particle or sound in AnimatePumpkin."
+          },
+          {
+            "id": "damage1",
+            "healthBelowNumerator": 2,
+            "healthBelowDenominator": 3,
+            "track": "Pumpkin_front",
+            "imageSymbol": "IMAGE_REANIM_PUMPKIN_DAMAGE1",
+            "imageFile": "reanim/Pumpkin_damage1.png",
+            "evidence": "Plant.cpp AnimatePumpkin 3194-3202: else if mPlantHealth < mPlantMaxHealth*2/3 → SetImageOverride(Pumpkin_front, IMAGE_REANIM_PUMPKIN_DAMAGE1) (hp 1333..2665); otherwise SetImageOverride(..., nullptr) (hp >= 2666). IMAGE_REANIM_PUMPKIN_DAMAGE2 exists in the EN assets but AnimatePumpkin never selects it (another game mode uses it) — not used here."
+          }
+        ],
+        "evidence": "Plant.cpp 3455-3457 Plant::Animate calls AnimatePumpkin for SEED_PUMPKINSHELL. AnimatePumpkin changes only the Pumpkin_front image override by the two thresholds above; there is no AnimateNuts eaten-rate slowdown for pumpkin (eatenAnimationRateFps stays 0)."
+      },
+      "chewFeedback": {
+        "soundCue": "chomp_soft",
+        "evidence": "Zombie.cpp AnimateChewSound 4863-4866: target WALLNUT|TALLNUT|PUMPKINSHELL → FOLEY_CHOMP_SOFT (no default chomp). AnimateChewEffect 4904-4932 emits PARTICLE_WALLNUT_EAT_SMALL only when the target is WALLNUT or TALLNUT, so a pumpkin target gets no particle (only mEatenFlashCountdown = max(...,25))."
+      },
+      "pumpkin": {
+        "backTrack": "Pumpkin_back",
+        "frontTrack": "Pumpkin_front",
+        "backRenderGroup": 1,
+        "renderOrder": 2,
+        "evidence": "Plant.cpp 401-409 (mPlantHealth=4000, mWidth=120, AssignRenderGroupToTrack(Pumpkin_back, 1)); 517-520 CalcRenderOrder → PLANT_ORDER_PUMPKIN (Plant.h 121-128: LILYPAD0 NORMAL1 PUMPKIN2 FLYER3 CHERRYBOMB4); 5145-5148 GetPlantRect; Plant::Draw 3967-4023 (back group drawn by the inner normal plant when present, otherwise by the pumpkin itself before its own body)."
+      },
+      "plantRect": {
+        "left": 0.0,
+        "width": 100.0,
+        "height": 80.0,
+        "evidence": "Plant.cpp 5145-5148 SEED_PUMPKINSHELL: Rect(mX, mY, mWidth-20, mHeight); mWidth 120 (Plant.cpp 403-404) → horizontal [mX, mX+100]."
+      }
     },
     {
       "actorId": "P_32",
@@ -3760,6 +3852,7 @@
     {
       "actorId": "P_36",
       "plantDrawHeightOffsetY": -20.0,
+      "plantFlying": true,
       "kind": "plant",
       "legacyId": "COFFEE_BEAN",
       "legacyIndex": 35,
@@ -4017,6 +4110,10 @@
           "type": "health"
         }
       ],
+      "placement": {
+        "hostsPumpkinWithoutLilypad": true,
+        "evidence": "Board::CanPlantAt 2823-2829: pool + no LilyPad + seed PUMPKINSHELL is allowed when aNormalPlant is CATTAIL. Cattail itself stays dataOnly (its planting upgrades are not modelled)."
+      },
       "status": "dataOnly",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
     },
@@ -4124,6 +4221,10 @@
           "type": "health"
         }
       ],
+      "placement": {
+        "blocksPumpkin": true,
+        "evidence": "Board::CanPlantAt 2841-2844: aNormalPlant SEED_COBCANNON → PLANTING_NOT_HERE for a pumpkin shell; IsValidCobCannonSpotHelper 2326 also returns false when a pumpkin is present. Data only: P_48 stays dataOnly."
+      },
       "status": "dataOnly",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
     },

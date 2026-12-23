@@ -266,6 +266,29 @@ public interface IActorHost
     /// <summary>Zombie-side query: the plant this walker should eat.</summary>
     bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target);
 
+    /// <summary>r153: attack-type-qualified Zombie::FindPlantTarget (Zombie.cpp 6429-6448).
+    /// CHEW is the eating-order target; VAULT keeps only the normal-position plant
+    /// (Zombie.cpp 6417-6424). Bare hosts that only implement the two-argument query keep
+    /// their old CHEW answer and have no VAULT target.</summary>
+    bool TryGetPlantTarget(ActorInstance actor, ZombiePlantAttackType attackType, out ActorTarget target)
+    {
+        if (attackType == ZombiePlantAttackType.Chew)
+            return TryGetPlantTarget(actor, out target);
+        // Headless legacy hosts have no plant list: keep their two-argument answer for VAULT
+        // too (before pumpkins a walker's VAULT and CHEW candidates were always the same plant).
+        // A host that does expose PlantInstances gets the real four-slot VAULT rule.
+        var plants = PlantInstances;
+        if (plants.Count == 0)
+            return TryGetPlantTarget(actor, out target);
+        target = default;
+        var found = PlantStackRules.FindPlantTarget(actor, attackType, plants, this);
+        if (found is null)
+            return false;
+        target = new ActorTarget(found.Handle, found.ActorId, found.X, found.Y, found.Row, found.Health,
+            found.Definition, found.CanBeEaten, found.Sleeping);
+        return true;
+    }
+
     /// <summary>All on-board zombie instances in original board-list (spawn) order. Ice-shroom
     /// IceZombies iterates every zombie; bare hosts have none.</summary>
     IReadOnlyList<ActorInstance> ZombieInstances => Array.Empty<ActorInstance>();
@@ -303,8 +326,9 @@ public interface IActorHost
     }
 
     /// <summary>W4 4-1 Jack (Zombie.cpp 2070, Board.cpp 9034-9049): KillAllPlantsInRadius with
-    /// GetCircleRectOverlap against Plant::GetPlantRect (default mX+10,mY,60,80). Returns the
-    /// number of live plants that overlapped.</summary>
+    /// GetCircleRectOverlap against Plant::GetPlantRect (PlantStackRules: data rect; TALLNUT
+    /// mX+10/w80, PUMPKIN mX/w100, default mX+10/w60). Returns the number of live plants that
+    /// overlapped.</summary>
     int KillAllPlantsInRadiusRequest(ActorInstance source, float centerX, float centerY, float radiusPixels)
     {
         _ = source;
@@ -314,7 +338,7 @@ public interface IActorHost
         {
             var plant = plants[i];
             if (plant is null || !plant.IsPlant || !plant.IsAlive) continue;
-            if (!JackExplosionRules.OverlapsPlantBody(centerX, centerY, radiusPixels, plant.X, plant.Y)) continue;
+            if (!PlantStackRules.CircleOverlapsPlant(plant, centerX, centerY, radiusPixels)) continue;
             ActorSimulation.ApplyDamage(plant, 1_000_000, DamageKind.Explosion, this);
             hits++;
         }

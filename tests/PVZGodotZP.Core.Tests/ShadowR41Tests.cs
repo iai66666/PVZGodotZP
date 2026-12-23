@@ -31,6 +31,8 @@ public class ShadowR41Tests
         "PLANTERN" => (-3f, 57f),
         // r144 Cactus: Plant::DrawShadow 3901-3905 sets (-8,50), scale 1; height offset 0.
         "CACTUS" => (-8f, 50f),
+        // r153 P_31: DrawShadow PUMPKINSHELL branch aShadowOffsetY=46 (assignment); height +15 → 61.
+        "PUMPKIN" => (-3f, 46f),
         _ => (-3f, 51f),
     };
 
@@ -42,7 +44,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(30, implemented.Count); // r150: + P_29 SPLIT_PEA, P_30 STARFRUIT (r147: + P_28 BLOVER)
+        Assert.Equal(31, implemented.Count); // r153: + P_31 PUMPKIN (r150: + P_29 SPLIT_PEA, P_30 STARFRUIT; r147: + P_28 BLOVER)
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -61,6 +63,8 @@ public class ShadowR41Tests
                 "SEA_SHROOM" => 28f,
                 // W4 r150 P_30 STARFRUIT source PlantDrawHeightOffset 10 (Plant.cpp 3606-3610).
                 "STARFRUIT" => 10f,
+                // r153 P_31 PUMPKIN: Plant.cpp 3615-3618 PlantDrawHeightOffset +15.
+                "PUMPKIN" => 15f,
                 // r116 3-3: Threepeater uses the generic PlantDrawHeightOffset 0 (no override).
                 _ => 0f,
             };
@@ -88,7 +92,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(24, shadowed.Count); // r150: + P_29 SPLIT_PEA (-3,51); P_30 STARFRUIT has no shadow (DrawShadow early-return list) — r147 23
+        Assert.Equal(25, shadowed.Count); // r153: + P_31 PUMPKIN (-3,61) scale 1.4; r150: + P_29 SPLIT_PEA (-3,51); P_30 STARFRUIT has no shadow (DrawShadow early-return list) — r147 23
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -100,6 +104,8 @@ public class ShadowR41Tests
                 "PUFF_SHROOM" => 0.5f,
                 "FUME_SHROOM" => 1.3f,
                 "TALL_NUT" => 1.3f,
+                // r153 P_31 PUMPKIN: DrawShadow 3896-3900 aScale=1.4.
+                "PUMPKIN" => 1.4f,
                 _ => 1f,
             };
             Assert.Equal(expectedBaseScale, shadow.ScaleX);
@@ -167,6 +173,16 @@ public class ShadowR41Tests
                 Assert.Equal(57f, shadow.OffsetY);
                 Assert.Equal(1f, shadow.ScaleX);
                 Assert.Equal(0f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId == "PUMPKIN")
+            {
+                // r153 P_31 PUMPKIN: DrawShadow 3896-3900 sets aShadowOffsetY=46, aScale=1.4.
+                // Plant::Draw passes PlantDrawHeightOffset +15 → actor-root parameter (-3,61).
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(61f, shadow.OffsetY);
+                Assert.Equal(1.4f, shadow.ScaleX);
+                Assert.Equal(1.4f, shadow.ScaleY);
+                Assert.Equal(15f, plant.PlantDrawHeightOffset);
             }
             else if (plant.LegacyId == "CACTUS")
             {

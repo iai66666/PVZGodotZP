@@ -161,7 +161,7 @@ public sealed class WalkerComponent : IActorComponent
                 // plant+(60,-20) renderOrder+1; mPosX=plant.mX, mPosY-=30 (falling). The common
                 // aJumpEnds tail restores the ordinary attack rect and StartWalkAnim(0).
                 if (actor.VaultAnimTime > 0.5f && !actor.Vaulted &&
-                    context.Host.TryGetPlantTarget(actor, out var tallTarget) &&
+                    context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Vault, out var tallTarget) &&
                     TallNutComponent.From(tallTarget.Definition) is { } tall &&
                     actor.VaultAnimTime > tall.VaultBlockStartTime && actor.VaultAnimTime <= tall.VaultBlockEndTime)
                 {
@@ -368,27 +368,21 @@ public sealed class WalkerComponent : IActorComponent
         // FindZombieTarget and FindPlantTarget; the rival query must be gated the same way.
         var hasRivalTarget = !actor.Falling && !actor.ChewBlocked && !actor.IsTangleKelpTarget &&
                              context.Host.TryGetZombieFoodTarget(actor, out _);
-        ActorTarget plant = default;
-        var hasPlantTarget = !actor.Falling && !actor.ChewBlocked && !hasRivalTarget && !actor.MindControlled && !actor.IsTangleKelpTarget &&
-                             context.Host.TryGetPlantTarget(actor, out plant);
-        if (!hasRivalTarget && !hasPlantTarget)
-        {
-            actor.Phase = ActorPhase.Walking;
-            return;
-        }
-
-        // Attack/idle animation switches on the next _ground frame event, not on an
-        // arbitrary tick: the walker keeps the current step until the cursor advances.
-        var frameEvent = walk is null || actor.WalkFrame != frameBefore;
-
-        if (hasPlantTarget && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped)
+        // r153 P_31 PUMPKIN: UpdateZombiePolevaulter runs BEFORE CheckIfPreyCaught and uses
+        // FindPlantTarget(ATTACKTYPE_VAULT). The VAULT query keeps only the normal-position
+        // plant (Zombie.cpp 6417-6424): the Tall-nut inside a pumpkin is still the vault
+        // target (bonk at jump mAnimTime .6...7); a pumpkin-only cell has no VAULT target
+        // and falls through to the CHEW query below (top = pumpkin) and eats the shell.
+        var canAcquirePlant = !actor.Falling && !actor.ChewBlocked && !hasRivalTarget &&
+                              !actor.MindControlled && !actor.IsTangleKelpTarget;
+        if (canAcquirePlant && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped &&
+            context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Vault, out var vaultPlant))
         {
             // Original UpdateZombiePolevaulter requires mHasHead && HEIGHT_ZOMBIE_NORMAL.
             // r60: local EN UpdateZombiePolevaulter 0x525dc0 is reached from UpdateActions
             // every 100 Hz tick (not only on a walk frame event): 0x525dd1 phase==0xb,
             // 0x525df5 FindPlantTarget(ATTACKTYPE_VAULT) -> 0x52e780 -> GetZombieAttackRect
             // 0x532140 with the PRE_VAULT rect (-29,0,70,115) at 0x522d30..0x522d4c.
-            // TryGetPlantTarget supplies that rect for !Vaulted vault actors.
             if (vault.Spec is { } vaultSpec)
             {
                 // Zombie::UpdateZombiePolevaulter 0x52E...: enter IN_VAULT, anim_jump at 24fps
@@ -403,7 +397,7 @@ public sealed class WalkerComponent : IActorComponent
                 actor.VaultAnimTime = 0f;
                 actor.VaultAnimLastTime = -1f;
                 actor.VaultTicks = vaultSpec.JumpDurationTicks;
-                var jumpDistance = MathF.Truncate(actor.X) - plant.X - vaultSpec.JumpDistanceOffsetX;
+                var jumpDistance = MathF.Truncate(actor.X) - vaultPlant.X - vaultSpec.JumpDistanceOffsetX;
                 var duration = vaultSpec.JumpFrameCount * 100f / MathF.Max(1f, vaultSpec.JumpRateFps);
                 actor.VaultSpeed = jumpDistance / MathF.Max(0.001f, duration);
                 actor.VaultPoleDropped = true;
@@ -411,10 +405,22 @@ public sealed class WalkerComponent : IActorComponent
             }
             actor.Phase = ActorPhase.Vaulting;
             actor.VaultTicks = vault.DurationTicks;
-            var targetX = plant.X - vault.LandOffsetX;
+            var targetX = vaultPlant.X - vault.LandOffsetX;
             actor.VaultSpeed = (targetX - actor.X) / vault.DurationTicks;
             return;
         }
+
+        ActorTarget plant = default;
+        var hasPlantTarget = canAcquirePlant && context.Host.TryGetPlantTarget(actor, out plant);
+        if (!hasRivalTarget && !hasPlantTarget)
+        {
+            actor.Phase = ActorPhase.Walking;
+            return;
+        }
+
+        // Attack/idle animation switches on the next _ground frame event, not on an
+        // arbitrary tick: the walker keeps the current step until the cursor advances.
+        var frameEvent = walk is null || actor.WalkFrame != frameBefore;
 
         if (!frameEvent)
             return;

@@ -237,6 +237,13 @@ public sealed class ActorDefinition
     public DolphinRiderDefinition? DolphinRider { get; set; }
     /// <summary>Generic planting placement contract (original Board::CanPlantAt seed rules). Null = normal.</summary>
     public ActorPlacementDefinition? Placement { get; set; }
+    /// <summary>Original Plant::IsFlying(seed) (Plant.cpp 5120-5123: only INSTANT_COFFEE): the
+    /// fourth GetPlantsOnLawn slot. Inert until that data-only actor is implemented.</summary>
+    public bool PlantFlying { get; set; }
+    /// <summary>Original Plant::GetPlantRect horizontal span (Plant.cpp 5138-5158): TALLNUT
+    /// (left 10, width 80), PUMPKIN (left 0, width 100 = mWidth 120 - 20), default (left 10,
+    /// width 60). Null = default.</summary>
+    public PlantRectDefinition? PlantRect { get; set; }
     /// <summary>Optional Zombie collision/attack rect override (GOTY ZombieInitialize per type).
     /// Null = ordinary mWidth 120, mZombieRect (36,42), mZombieAttackRect (50,20).</summary>
     public ZombieMeleeRectDefinition? Melee { get; set; }
@@ -267,6 +274,10 @@ public sealed class ActorDefinition
     public StarfruitDefinition? Starfruit { get; set; }
     /// <summary>W4 Z_18 DIGGER_ZOMBIE contract (Zombie.cpp 353-378 / 2700-2813).</summary>
     public DiggerDefinition? Digger { get; set; }
+    /// <summary>W4 P_31 PUMPKIN contract (Plant.cpp 401-409 / 517-520 / 5145-5148). Null for
+    /// every other actor; PumpkinComponent / PlantStackRules read only this block and the
+    /// component list, never an actor/legacy/level id.</summary>
+    public PumpkinDefinition? Pumpkin { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -2009,6 +2020,23 @@ public sealed class ActorPlacementDefinition
     /// water cell (PLANTING_ONLY_ON_GROUND / PLANTING_NEEDS_GROUND): potato mine on lily pad
     /// (ADVICE_POTATO_MINE_ON_LILY) / spikeweed in pool (ADVICE_PLANTING_NEEDS_GROUND).</summary>
     public string OnlyOnGroundAdviceKey { get; set; } = string.Empty;
+    /// <summary>r153 Board::CanPlantAt 2841-2844: a normal plant of this kind rejects a
+    /// pumpkin shell in its cell (Cob Cannon).</summary>
+    public bool BlocksPumpkin { get; set; }
+    /// <summary>r153 Board::CanPlantAt 2823-2829: a normal plant of this kind lets a pumpkin
+    /// shell be planted on water without a Lily Pad (Cattail).</summary>
+    public bool HostsPumpkinWithoutLilypad { get; set; }
+}
+
+/// <summary>Original Plant::GetPlantRect horizontal span relative to the plant mX
+/// (Plant.cpp 5138-5158). Width is the source mWidth-derived value: TALLNUT 80, PUMPKIN
+/// 120-20=100, default 80-20=60.</summary>
+public sealed class PlantRectDefinition
+{
+    public float Left { get; set; } = 10f;
+    public float Width { get; set; } = 60f;
+    public float Height { get; set; } = 80f;
+    public string Evidence { get; set; } = string.Empty;
 }
 
 /// <summary>r54 generic zombie melee geometry: original Zombie mWidth + mZombieRect (body target) +

@@ -209,7 +209,10 @@ public readonly record struct ActorSnapshot(
     bool OffGroundOnly = false,
     /// <summary>W4 P_30: this zombie is a Digger; Projectile::FindCollisionTarget 246-249
     /// ignores PROJECTILE_STAR with age&lt;25 &amp;&amp; velX&gt;=0 against any Digger.</summary>
-    bool StarEarlyDiggerSkip = false)
+    bool StarEarlyDiggerSkip = false,
+    /// <summary>r153 P_31: this plant occupies the pumpkin slot (Board::GetPlantsOnLawn
+    /// 2223-2227: SEED_PUMPKINSHELL). Data-derived from the pumpkin component.</summary>
+    bool IsPumpkinPlant = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;

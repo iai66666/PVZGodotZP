@@ -208,6 +208,16 @@ public class ZombieR6Tests
                 Assert.Equal(1f, plant.Shadow.ScaleX, 3);
                 continue;
             }
+            if (plant.LegacyId == "PUMPKIN")
+            {
+                // r153 P_31: Plant::DrawShadow 3896-3900 PUMPKINSHELL (-3,46), scale 1.4;
+                // PlantDrawHeightOffset +15 → actor-local (-3,61).
+                Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(61f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1.4f, plant.Shadow.ScaleX, 3);
+                Assert.Equal(1.4f, plant.Shadow.ScaleY, 3);
+                continue;
+            }
             if (plant.LegacyId == "CACTUS")
             {
                 // r144: Plant::DrawShadow 3901-3905 CACTUS override (-8,50), scale 1.

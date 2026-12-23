@@ -73,6 +73,9 @@ public abstract partial class ActorSprite : Node2D
     public ReanimPlayer? Body { get; private set; }
     public ReanimPlayer? Head { get; private set; }
     public ReanimPlayer? Companion { get; private set; }
+    // r153 P_31: the inner normal plant draws the pumpkin's back group (Plant::Draw 4016-4023).
+    private ReanimPlayer? _pumpkinBack;
+    public ReanimPlayer? PumpkinBack => _pumpkinBack;
     public ReanimDefinition? BodyDefinition { get; private set; }
     public ReanimVisualDefinition? Visual => _visual;
     public bool HasMuzzle => _hasMuzzle;
@@ -1475,6 +1478,34 @@ public abstract partial class ActorSprite : Node2D
         MuzzleSolver.TryResolve(_muzzle, headSpace, bodySpace, out var point);
         _lastMuzzle = new Vector2(point.X, point.Y);
         _hasMuzzle = true;
+    }
+
+    /// <summary>r153 P_31 PUMPKIN: original Plant::Draw 4016-4023 draws the pumpkin reanim's
+    /// render group 1 (Pumpkin_back, Plant.cpp 407) inside the inner normal plant's Draw, before
+    /// its own body. This creates the sibling ReanimPlayer that will draw only that track; the
+    /// PlantActor mirrors the pumpkin body player's cursor/additive colour into it each sync.
+    /// Tracks other than backTrack are hidden. Inserted before Body so the sibling child order
+    /// is: shadow (ActorSprite._Draw) -> pumpkin back -> inner plant body.
+    /// </summary>
+    public ReanimPlayer? EnsurePumpkinBack(ReanimAssetLibrary library, string reanimName,
+        string animation, string backTrack)
+    {
+        if (_pumpkinBack is not null)
+            return _pumpkinBack;
+        if (Body is null || string.IsNullOrWhiteSpace(reanimName) || string.IsNullOrWhiteSpace(backTrack))
+            return null;
+        var definition = library.LoadDefinition(reanimName);
+        if (definition is null || definition.FindAnimation(animation) is null ||
+            definition.FindTrack(backTrack) is null)
+            return null;
+        var player = CreatePlayer(definition, animation, "PumpkinBack");
+        foreach (var track in definition.Tracks)
+            if (!string.Equals(track.Name, backTrack, StringComparison.OrdinalIgnoreCase))
+                player.HiddenTracks.Add(track.Name);
+        AddChild(player);
+        MoveChild(player, Body.GetIndex());
+        _pumpkinBack = player;
+        return player;
     }
 
     public void ApplyHiddenTracks()

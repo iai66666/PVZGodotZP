@@ -38,7 +38,7 @@ public class NightShadowR56Tests
         // r144 adds Z_11 DUCKY_TUBE (preview visual, same generic shadow (8,100) as Z_01).
         // r144 adds P_27 CACTUS (-8,50) -> 37 declared shadows (22 plants + 15 zombies).
         // r147 adds P_28 BLOVER (-3,51) and Z_17 BALLOON (8,130) -> 39 (23 plants + 16 zombies).
-        Assert.Equal(41, shadows.Count); // r150: + P_29 SPLIT_PEA shadow, + Z_18 DIGGER shadow (P_30 STARFRUIT has no shadow) — r147 39
+        Assert.Equal(42, shadows.Count); // r153: + P_31 PUMPKIN shadow (25 plants + 17 zombies); r150: + P_29 SPLIT_PEA shadow, + Z_18 DIGGER shadow (P_30 STARFRUIT has no shadow) — r147 39
         foreach (var actor in shadows)
         {
             var shadow = actor.Shadow!;

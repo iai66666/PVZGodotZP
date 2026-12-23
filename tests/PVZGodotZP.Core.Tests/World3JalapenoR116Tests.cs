@@ -251,9 +251,9 @@ public class World3JalapenoR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(37).Definition, data));
-        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(37).Definition, data));
-        Assert.Equal(36, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(38).Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(38).Definition, data));
+        Assert.Equal(37, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]
@@ -277,10 +277,10 @@ public class World3JalapenoR116Tests
         Assert.Contains(data.Plants.Single(p => p.Id == "SPIKEWEED").SeedIndex, data.GetLevel(27).Definition.SeedBank.Chooser!.Pool.Select(id => data.GetPlant(id).SeedIndex));
         // A dataOnly plant slipped into a routed chooser/card list is still rejected.
         var baseline = Data;
-        // r150: SPLIT_PEA P_29 / STARFRUIT P_30 are implemented too; PUMPKIN P_31 is the dataOnly gate subject.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("PUMPKIN");
+        // r153: PUMPKIN P_31 is implemented too; MAGNET_SHROOM P_32 is the dataOnly gate subject.
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("MAGNET_SHROOM");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("PUMPKIN", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("MAGNET_SHROOM", StringComparison.Ordinal));
     }
 
     [Fact]

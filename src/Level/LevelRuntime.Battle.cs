@@ -267,27 +267,57 @@ public sealed partial class LevelRuntime
     {
         if (Bridge is not IActorCombatBridge combat)
             return null;
+        var snapshots = combat.SnapshotActors();
+        // r153 Board::MouseHitTestPlant 4054-4134: SpecialPlantHitTest runs first over mPlants
+        // order. For a PUMPKIN shell: Distance2D(x, y, mX+40, mY+40) in [minDist, 50], with
+        // minDist = 25 when a live normal-position plant exists in the cell, and y > mY+25.
+        // A click in the shell's visible rim (far enough from the inner plant's centre) binds
+        // the pumpkin; the centre click falls through to the digging-order plant below.
         var gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(position.X));
         var gridY = BoardGeometry.PixelToGridY((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y),
             Plan.Terrain, Plan.Rows);
+        foreach (var snapshot in snapshots)
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || !snapshot.IsPumpkinPlant)
+                continue;
+            var shellColumn = PlantStackRules.CellColumn(snapshot.X);
+            var hasNormal = false;
+            foreach (var other in snapshots)
+            {
+                if (!other.IsPlant || !other.IsAlive || other.Row != snapshot.Row) continue;
+                if (other.IsPumpkinPlant || other.IsBasePlant) continue;
+                if (PlantStackRules.CellColumn(other.X) != shellColumn) continue;
+                hasNormal = true;
+                break;
+            }
+            if (PlantStackRules.PumpkinSpecialHit(position.X, position.Y, snapshot.X, snapshot.Y, hasNormal))
+                return snapshot;
+        }
         if (gridX < 0 || gridY < 0)
             return null;
         var plantX = BoardGeometry.GridToPixelX(gridX);
-        ActorSnapshot? bestTop = null;
-        ActorSnapshot? bestBase = null;
-        foreach (var snapshot in combat.SnapshotActors())
+        ActorSnapshot? normal = null;
+        ActorSnapshot? pumpkin = null;
+        ActorSnapshot? under = null;
+        foreach (var snapshot in snapshots)
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != gridY ||
                 Math.Abs(snapshot.X - plantX) >= 30f)
                 continue;
-            // r116 TOPPLANT_DIGGING_ORDER (original Board::MouseHitTestPlant / ToolHitTest):
-            // the top plant is dug before the under-plant (LilyPad) at the same cell/X.
-            if (snapshot.IsBasePlant)
-                bestBase ??= snapshot;
+            // r153: Board::GetPlantsOnLawn slots. TOPPLANT_DIGGING_ORDER = normal then under;
+            // it never contains the pumpkin (Board.cpp 2253-2255).
+            if (snapshot.IsPumpkinPlant)
+                pumpkin ??= snapshot;
+            else if (snapshot.IsBasePlant)
+                under ??= snapshot;
             else
-                bestTop ??= snapshot;
+                normal ??= snapshot;
         }
-        return bestTop ?? bestBase;
+        var digging = normal ?? under;
+        // 4111-4117: a Lily Pad / Flower Pot is not a hit while a pumpkin occupies the cell.
+        if (digging.HasValue && digging.Value.IsBasePlant && pumpkin.HasValue)
+            return null;
+        return digging;
     }
 
     public bool TryPlantSelected(int gridX, int gridY) =>
@@ -397,7 +427,7 @@ public sealed partial class LevelRuntime
         var onlyGround = placement?.OnlyOnGround == true;
         var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         var plantX = BoardGeometry.GridToPixelX(gridX);
-        FindPlantLayersAt(plantX, gridY, out var basePlant, out var topPlant);
+        FindPlantsAtCell(plantX, gridY, out var underPlant, out var pumpkinPlant, out var normalPlant);
         if (water)
         {
             if (requiresWater || isBase)
@@ -406,7 +436,11 @@ public sealed partial class LevelRuntime
                 return string.IsNullOrEmpty(placement?.OnlyOnGroundAdviceKey)
                     ? "ADVICE_PLANT_NOT_ON_WATER" : placement!.OnlyOnGroundAdviceKey;
             // PLANTING_NOT_ON_WATER: non-aquatic on pool square without a LilyPad beneath.
-            if (basePlant == null)
+            // r153: a pumpkin shell on a Cattail (a normal plant that hosts it without a
+            // Lily Pad, CanPlantAt 2823-2829) is the only source exception.
+            if (underPlant == null &&
+                !(definition.HasComponent("pumpkin") && normalPlant is { } normalPlantAt &&
+                  SnapshotDefinition(normalPlantAt)?.Placement?.HostsPumpkinWithoutLilypad == true))
                 return "ADVICE_PLANT_NOT_ON_WATER";
             return string.Empty;
         }
@@ -456,17 +490,24 @@ public sealed partial class LevelRuntime
         if (ScaryPotterHasPotAt(gridX, gridY))
             return false;
         var plantX = BoardGeometry.GridToPixelX(gridX);
-        // r116 water-cell / two-layer occupancy. Placement flags are data (ActorPlacementDefinition):
-        //   isAquaticBase (LilyPad)      : water only, empty cell only, becomes the base layer;
-        //   requiresWater (TangleKelp...) : water only, empty cell only, occupies the top layer;
-        //   every other plant             : water row needs a live base-layer plant under it;
-        //                                   a land cell stays single-layer exactly as before.
+        // r153: Board::GetPlantsOnLawn four slots (under / pumpkin / normal). The seed
+        // placement contract lives in the pure PlantPlacementRules data rule; a pumpkin shell
+        // stacks on a normal plant (and an ordinary plant may be planted inside an empty
+        // shell), a second pumpkin is rejected and Cob Cannon / Cattail flags come from data.
         var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
-        var requiresWater = actorDefinition.Placement?.RequiresWater == true;
-        var isBase = actorDefinition.Placement?.IsAquaticBase == true;
-        FindPlantLayersAt(plantX, gridY, out var basePlant, out var topPlant);
-        return AquaticPlantingRules.CanOccupy(water, requiresWater, isBase, basePlant != null, topPlant != null,
-            actorDefinition.Placement?.OnlyOnGround == true);
+        FindPlantsAtCell(plantX, gridY, out var underPlant, out var pumpkinPlant, out var normalPlant);
+        var normalDefinition = normalPlant is { } normal ? SnapshotDefinition(normal) : null;
+        return PlantPlacementRules.CanPlant(
+            water,
+            actorDefinition.Placement?.RequiresWater == true,
+            actorDefinition.Placement?.IsAquaticBase == true,
+            actorDefinition.Placement?.OnlyOnGround == true,
+            actorDefinition.HasComponent("pumpkin"),
+            underPlant != null,
+            pumpkinPlant != null,
+            normalPlant != null,
+            normalDefinition?.Placement?.BlocksPumpkin == true,
+            normalDefinition?.Placement?.HostsPumpkinWithoutLilypad == true);
     }
 
     public bool TryPlant(int slot, int gridX, int gridY)
@@ -526,32 +567,20 @@ public sealed partial class LevelRuntime
 
     private ActorSnapshot? FindPlantSnapshotAt(float plantX, int row)
     {
-        if (Bridge is not IActorCombatBridge combat)
-            return null;
-        // r116: top plant first, then the base-layer plant (LilyPad). Single-layer cells behave
-        // exactly like the old "first matching plant" scan.
-        ActorSnapshot? top = null;
-        ActorSnapshot? bottom = null;
-        foreach (var snapshot in combat.SnapshotActors())
-        {
-            if (snapshot.IsPlant && snapshot.IsAlive && snapshot.Row == row &&
-                Math.Abs(snapshot.X - plantX) < 30f)
-            {
-                if (snapshot.IsBasePlant)
-                    bottom ??= snapshot;
-                else
-                    top ??= snapshot;
-            }
-        }
-        return top ?? bottom;
+        FindPlantsAtCell(plantX, row, out var underPlant, out var pumpkinPlant, out var normalPlant);
+        return normalPlant ?? pumpkinPlant ?? underPlant;
     }
 
-    /// <summary>r116: the two plant layers of one board cell. A water cell may hold one
-    /// base-layer plant (isAquaticBase: LilyPad) and one ordinary top plant at the same X/row.</summary>
-    private void FindPlantLayersAt(float plantX, int row, out ActorSnapshot? basePlant, out ActorSnapshot? topPlant)
+    /// <summary>r153: the live plants of one board cell in the original Board::GetPlantsOnLawn
+    /// slots. IsBasePlant (placement.isAquaticBase) is the under slot, IsPumpkinPlant (pumpkin
+    /// component) the pumpkin slot; every other plant is the normal slot. The flying slot
+    /// (Plant::IsFlying = Instant Coffee only) is not reachable by the current data.</summary>
+    private void FindPlantsAtCell(float plantX, int row, out ActorSnapshot? underPlant,
+        out ActorSnapshot? pumpkinPlant, out ActorSnapshot? normalPlant)
     {
-        basePlant = null;
-        topPlant = null;
+        underPlant = null;
+        pumpkinPlant = null;
+        normalPlant = null;
         if (Bridge is not IActorCombatBridge combat)
             return;
         foreach (var snapshot in combat.SnapshotActors())
@@ -559,12 +588,18 @@ public sealed partial class LevelRuntime
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row ||
                 MathF.Abs(snapshot.X - plantX) >= 30f)
                 continue;
-            if (snapshot.IsBasePlant)
-                basePlant ??= snapshot;
+            if (snapshot.IsPumpkinPlant)
+                pumpkinPlant ??= snapshot;
+            else if (snapshot.IsBasePlant)
+                underPlant ??= snapshot;
             else
-                topPlant ??= snapshot;
+                normalPlant ??= snapshot;
         }
     }
+
+    /// <summary>r153: snapshot -> actor definition lookup (ActorSnapshot has no Definition).</summary>
+    private ActorDefinition? SnapshotDefinition(ActorSnapshot snapshot) =>
+        Bridge.TryGetActorDefinition(snapshot.ActorId, out var definition) ? definition : null;
 
     private void OnPlantPlaced()
     {

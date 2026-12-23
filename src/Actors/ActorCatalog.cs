@@ -65,6 +65,7 @@ public sealed class ActorCatalog
         "splitpea",
         "starfruit",
         "digger",
+        "pumpkin",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -617,6 +618,13 @@ public sealed class ActorCatalog
                     errors.Add($"{actor.Id} digger component requires a zombie with top-level digger block.");
                 if (actor.Walk is null) errors.Add($"{actor.Id} digger requires a WalkDefinition.");
             }
+            if (component.Type.Equals("pumpkin", StringComparison.OrdinalIgnoreCase))
+            {
+                if (actor.Kind != ActorKind.Plant || actor.Pumpkin is null)
+                    errors.Add($"{actor.Id} pumpkin component requires a plant with top-level pumpkin block.");
+                if (actor.AttackInterval != 0 || actor.Damage != 0 || actor.Projectile is not ("" or "NONE"))
+                    errors.Add($"{actor.Id} pumpkin has no ordinary attack (attackInterval 0, damage 0, projectile NONE).");
+            }
             if (component.Type.Equals("cactus", StringComparison.OrdinalIgnoreCase))
             {
                 if (actor.Kind != ActorKind.Plant || actor.Cactus is null)
@@ -903,6 +911,29 @@ public sealed class ActorCatalog
             errors.Add($"{actor.Id} balloon must also declare health.");
         if (actor.HasComponent("balloon") && !seen.Contains("walker"))
             errors.Add($"{actor.Id} balloon must also declare walker.");
+        if (actor.Pumpkin is not null && !seen.Contains("pumpkin"))
+            errors.Add($"{actor.Id} pumpkin data requires the pumpkin component.");
+        if (actor.HasComponent("pumpkin") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} pumpkin must also declare health.");
+        if (actor.Pumpkin is { } pumpkin)
+        {
+            if (actor.Kind != ActorKind.Plant)
+                errors.Add($"{actor.Id} pumpkin data is plant-only.");
+            if (string.IsNullOrWhiteSpace(pumpkin.BackTrack) || string.IsNullOrWhiteSpace(pumpkin.FrontTrack))
+                errors.Add($"{actor.Id} pumpkin backTrack/frontTrack must not be empty.");
+            if (pumpkin.RenderOrder < 0 || pumpkin.RenderOrder > 4)
+                errors.Add($"{actor.Id} pumpkin renderOrder must be a PLANT_ORDER enum value (0..4).");
+            if (pumpkin.BackRenderGroup < 0)
+                errors.Add($"{actor.Id} pumpkin backRenderGroup must be >= 0.");
+        }
+        if (actor.PlantRect is { } plantRect)
+        {
+            if (actor.Kind != ActorKind.Plant)
+                errors.Add($"{actor.Id} plantRect is plant-only.");
+            if (!float.IsFinite(plantRect.Left) || !float.IsFinite(plantRect.Width) ||
+                !float.IsFinite(plantRect.Height) || plantRect.Width <= 0f || plantRect.Height <= 0f)
+                errors.Add($"{actor.Id} plantRect left/width/height are invalid.");
+        }
         if (actor.Balloon is { } balloon)
         {
             if (actor.Kind != ActorKind.Zombie)

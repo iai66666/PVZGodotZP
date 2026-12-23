@@ -387,6 +387,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             }
             _actors[actor.Handle] = actor;
             InvalidateActorLists();
+            if (actor.State.IsPlant && !actor.State.IsPreview)
+                SortPlantActorsBySourceRenderOrder();
             // r44: wave requests carry RollInitializeSpawnX and therefore do not know their
             // X until ActorSimulation.Spawn has drawn it in the original RNG order. Record
             // the actually spawned state (rolled X/Y for waves, resolved jitter for previews /
@@ -1169,57 +1171,22 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return true;
     }
 
-    public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
+    public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) =>
+        TryGetPlantTarget(actor, ZombiePlantAttackType.Chew, out target);
+
+    /// <summary>r153: Zombie::FindPlantTarget(attackType) through the original four-slot
+    /// Board::GetPlantsOnLawn / GetTopPlantAt / CanTargetPlant / GetPlantRect rules
+    /// (Board.cpp 2167-2275; Zombie.cpp 6350-6448; Plant.cpp 5138-5158). The plant list is
+    /// the cached _actors insertion order (original mPlants order); the first qualifying
+    /// plant wins (no distance sort).</summary>
+    public bool TryGetPlantTarget(ActorInstance actor, ZombiePlantAttackType attackType, out ActorTarget target)
     {
         target = default;
-        ActorInstance? best = null;
-        // r102: scan the cached live plant member list (same _actors insertion order) instead
-        // of every actor; non-plants can never pass the IsPlant filter below.
-        var plantCandidates = EnsurePlantInstances();
-        for (var plantIndex = 0; plantIndex < plantCandidates.Count; plantIndex++)
-        {
-            var other = plantCandidates[plantIndex];
-            if (!other.IsAlive)
-                continue;
-            if (other.Row != actor.Row)
-                continue;
-            // r116 3-4: Zombie::CanTargetPlant 6355 returns false for NotOnGround() plants and
-            // for TANGLE_KELP (an underwater, non-chewable, non-vaultable plant).
-            if (other.Definition.HasComponent("tangleKelp"))
-                continue;
-            // r116 3-7 Zombie::CanTargetPlant 6366-6374: a spiky plant is only targetable by a
-            // Gargantuar/Zomboni or when growing in water or a FlowerPot. 3-7 plants it on land
-            // only (onlyOnGround), so ordinary walkers never stop or chew it.
-            if (other.Definition.HasComponent("spikeweed"))
-                continue;
-            if (other.GetComponent<SquashComponent>() is not null && SquashComponent.IsNotOnGround(other.State))
-                continue;
-            // r116 3-4: CanTargetPlant 6358-6359: !mInPool && IsPoolSquare(plantCol, plantRow)
-            // → false. On a pool row a zombie outside the pool (ordinary X gate / Snorkel
-            // mInPool) cannot acquire any plant in the water; on land rows this is unchanged.
-            if (IsWaterRow(other.Row) && !TangleKelpTargetRules.IsInPool(actor, this))
-                continue;
-            // r60: original Zombie::FindPlantTarget (local EN 0x52e780..0x52e838):
-            // GetZombieAttackRect 0x532140 vs Plant::GetPlantRect 0x467ef0 with
-            // GetRectOverlap >= 20 (0x52e80f cmp eax,0x14; jl). One geometry for every
-            // plant, edible or CanBeEaten=false (mine armed/rising): no legacy X window and
-            // no zombie-side extraRange. Data attack rects: ordinary 20..70 (d in [-30,+40]),
-            // Football default 50..70 (d in [0,+40]), PRE_VAULT pole-vaulter -29..41
-            // (d in [-79,+11] / zX <= pX+79 while approaching from the right).
-            if (!ZombieAttackRules.OverlapsPlantForTarget(actor, other.X))
-                continue;
-            // r116: a water cell may hold a LilyPad base and a top plant at the same X. The
-            // original top-plant-first chew order picks the top plant; the base (LilyPad) is
-            // eaten only after the top layer is gone.
-            var otherIsBase = other.Definition.Placement?.IsAquaticBase == true;
-            var bestIsBase = best?.Definition.Placement?.IsAquaticBase == true;
-            if (best == null || other.X > best.X || (other.X == best.X && bestIsBase && !otherIsBase))
-                best = other;
-        }
-        if (best == null)
+        var found = PlantStackRules.FindPlantTarget(actor, attackType, EnsurePlantInstances(), this);
+        if (found is null)
             return false;
-        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition,
-            best.CanBeEaten, best.Sleeping);
+        target = new ActorTarget(found.Handle, found.ActorId, found.X, found.Y, found.Row, found.Health,
+            found.Definition, found.CanBeEaten, found.Sleeping);
         return true;
     }
 
@@ -1540,7 +1507,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
             state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant,
             state.Altitude, state.Flying, state.Underground, state.OffGroundOnly,
-            state.Definition.Digger is not null);
+            state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"));
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1582,7 +1549,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             !s.Altitude.Equals(state.Altitude) ||
             s.Flying != state.Flying ||
             s.Underground != state.Underground || s.OffGroundOnly != state.OffGroundOnly ||
-            s.StarEarlyDiggerSkip != (state.Definition.Digger is not null))
+            s.StarEarlyDiggerSkip != (state.Definition.Digger is not null) ||
+            s.IsPumpkinPlant != state.Definition.HasComponent("pumpkin"))
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);
@@ -1798,10 +1766,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
             // r116 3-7 Zombie::CheckSquish 6573: && !aPlant->IsSpiky(). A spiky plant is never
             // smashed by a driving Zomboni; its own attack tick destroys the Zomboni instead.
-            if (_actors.TryGetValue(snapshot.Handle, out var plantActor) &&
-                GodotObject.IsInstanceValid(plantActor) && plantActor.State.Definition.HasComponent("spikeweed"))
-                continue;
-            if (!ZombieAttackRules.OverlapsPlantForTarget(source, snapshot.X)) continue;
+            if (!_actors.TryGetValue(snapshot.Handle, out var plantActor) ||
+                !GodotObject.IsInstanceValid(plantActor)) continue;
+            if (plantActor.State.Definition.HasComponent("spikeweed")) continue;
+            // r153: Plant::GetPlantRect is per-definition (TALLNUT / PUMPKIN special spans).
+            if (!PlantStackRules.OverlapsPlantForTarget(source, plantActor.State)) continue;
             var column = BoardGeometry.PixelToGridX((int)MathF.Floor(snapshot.X));
             return SquishPlantsInCellRequest(source, column, row);
         }

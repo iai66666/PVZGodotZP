@@ -220,6 +220,8 @@ public static class ComponentParameterRules
             ["splitpea"] = Specs(),
             ["starfruit"] = Specs(),
             ["digger"] = Specs(),
+            // W4 P_31 PUMPKIN: all behaviour data lives in ActorDefinition.Pumpkin + PlantRect.
+            ["pumpkin"] = Specs(),
         };
 
     /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>

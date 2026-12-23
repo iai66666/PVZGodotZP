@@ -112,8 +112,8 @@ public class World3VehiclesR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(37).Definition, data));
-        Assert.Equal(36, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(38).Definition, data));
+        Assert.Equal(37, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class World3VehiclesR116Tests
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
         Assert.Equal(17, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r150: + Z_18 DIGGER (r147: + Z_17 BALLOON)
-        Assert.Equal(30, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r150: + P_29 SPLIT_PEA, P_30 STARFRUIT (r147: + P_28 BLOVER)
+        Assert.Equal(31, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r153: + P_31 PUMPKIN (r150: + P_29 SPLIT_PEA, P_30 STARFRUIT; r147: + P_28 BLOVER)
     }
 
     private sealed class BurnHost : NullActorHost

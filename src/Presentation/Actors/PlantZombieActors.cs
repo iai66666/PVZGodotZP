@@ -213,6 +213,9 @@ public sealed partial class PlantActor : Actor
         // Plant::AnimateNuts health-stage image override (track anim_face -> CRACKED1/2).
         // Data comes from Definition.HealthStages; the stage particle fires once per change.
         ApplyHealthStage();
+        // r153 P_31 PUMPKIN: inner plant draws the shell back group; the shell hides its own back
+        // while a normal-position plant is present (Plant::Draw 3967-4023).
+        ApplyPumpkinShellVisual();
         // r57: pose only while the simulation-owned shared-RNG blink clock is active. On the
         // tick it ends, keep the last shown pose until OnSimulationTick removes the layer.
         if (_blinkPlayer is not null && _blink is { Active: true })
