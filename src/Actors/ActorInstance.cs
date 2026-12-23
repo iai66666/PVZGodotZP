@@ -852,6 +852,28 @@ public sealed partial class ActorInstance
             return false;
         }
 
+        // R11-O2/Rounds24: ordinary MowDown 8625-8626 unconditionally calls DropShield(0U) and
+        // DropHelm(0U) BEFORE type branches and the LawnMoweredZombie overlay. Do this before
+        // generic damage arithmetic so high helmets (e.g. Z_32 Tallnut head 2200 > 1800) cannot
+        // absorb the mower hit, and every normal-branch armor is dropped at T. Newspaper rip/
+        // surprise/StopEating remains handled by ActorSimulation after this call (it captured
+        // the pre-hit shield state before invoking us); presentation sees the cleared armor.
+        if (kind == DamageKind.Mower && Definition.MowerSquash is not null)
+        {
+            if (ShieldHealth > 0 || ShieldType != 0)
+            {
+                ShieldHealth = 0;
+                ShieldType = 0;
+                ShieldDropParticleSuppressed = false;
+            }
+            if (HelmetHealth > 0 || HelmetType != 0)
+            {
+                HelmetHealth = 0;
+                HelmetType = 0;
+                HelmetDropParticleSuppressed = false;
+            }
+        }
+
         var suppressFlash = flags.HasFlag(DamageFlags.DoesntCauseFlash);
         var remaining = amount;
         var shieldDepleted = false;
@@ -1465,11 +1487,11 @@ public sealed partial class ActorInstance
         CorpseFade = -1;
         _eatingWhenKilled = false;
         Health = 0;
-        // R10-M01/V1: Zombie::MowDown 8635-8638 calls DropHead(0) immediately for NEWSPAPER
-        // (or BALLOON) before adding the LawnMoweredZombie overlay. The Newspaper head is
-        // therefore gone at T with the normal newspaper head particle + glasses extras and
+        // R10-M01/R11-O1: Zombie::MowDown 8635-8643 calls DropHead(0) immediately for
+        // NEWSPAPER, BALLOON and POGO before adding the LawnMoweredZombie overlay. Their heads
+        // are therefore gone at T with the type-specific DropHead particle (+ extras) and
         // FOLEY_LIMBS_POP; at T+51 UpdateMowered DropHead(0) is a no-op and only DropArm runs.
-        if (Definition.Newspaper is not null && !HeadDropped)
+        if (!HeadDropped && (Definition.Newspaper is not null || Definition.Balloon is not null || Definition.Pogo is not null))
         {
             HeadDropped = true;
             HeadDropPending = true;

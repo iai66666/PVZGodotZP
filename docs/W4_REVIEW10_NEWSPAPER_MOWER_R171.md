@@ -61,3 +61,8 @@ Note: first selftest after the single-pass rewrite failed 238/1 because Idle/Run
 - R10-M01 newspaper-specific DropHead/particle override fixed only for NEWSPAPER; source also calls DropHead(0) for BALLOON/POGO at ordinary MowDown start; existing other-row mowerSquash payloads were not reworked this round (out of scope).
 - Other previously missing mowerSquash zombie rows remain existing fallback (not expanded).
 - Only one mower arm/head/particle path was tested; no full 50-level pixel matrix this round (existing residuals unchanged).
+
+
+## Round24 r172 supersedes the R11-O1/O2 residuals above
+
+Balloon/Pogo now do T DropHead with own ds head+extras; all normal-branch types have source LawnMoweredZombie mowerSquash data and armor pre-clear; complete 23-row enumeration documented in docs/W4_REVIEW11_ALLTYPE_MOWER_R172.md.

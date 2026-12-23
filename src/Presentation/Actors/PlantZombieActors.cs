@@ -3095,13 +3095,15 @@ public sealed partial class ZombieActor : Actor
         // SetVariant(true) on the very next sync and the tongue would pop back on.
         Sprite.HideTracksWithPrefixLocked(damageStates.HeadHidePrefixes);
         var mowerDrop = State.MowerSquashStarted;
-        // R10-M01/V1: ordinary NEWSPAPER MowDown calls DropHead(0) at the squash-start tick T
-        // while the zombie is not yet PHASE_ZOMBIE_MOWERED (DropShield put it in MADDENING).
-        // DropHead 3562-3564 overrides the particle to PARTICLE_ZOMBIE_NEWSPAPER_HEAD before
-        // checking MOWERED; use the real DamageStates newspaper head definition (groundOffset
-        // 90, angle 150..185) plus its glasses extra emitter, NOT MowerSquash.HeadParticle.
-        var newspaperMowerDrop = mowerDrop && State.Definition.Newspaper is not null;
-        var particle = mowerDrop && !newspaperMowerDrop
+        // R10-M01/R11-O1: ordinary NEWSPAPER, BALLOON and POGO MowDown call DropHead(0) at
+        // the squash-start tick T while the zombie is not yet PHASE_ZOMBIE_MOWERED. DropHead
+        // 3562-3576 overrides the particle to NEWSPAPER/BALLOON/POGO_HEAD before checking
+        // MOWERED; use the real DamageStates type particle (groundOffset90, angle150..185) plus
+        // all its extra emitters (newspaper glasses; balloon hat+propeller; pogo glasses), NOT
+        // MowerSquash.HeadParticle. Generic Football/Dancer/etc. still use the MOWERED head at T+51.
+        var typeSpecificMowerHead = mowerDrop && (State.Definition.Newspaper is not null ||
+            State.Definition.Balloon is not null || State.Definition.Pogo is not null);
+        var particle = mowerDrop && !typeSpecificMowerHead
             ? State.Definition.MowerSquash?.HeadParticle ?? damageStates.HeadParticle
             : damageStates.HeadParticle;
         // DropHead(flags) hides the head tracks first and skips the particle (and DropFlag)
@@ -3113,7 +3115,7 @@ public sealed partial class ZombieActor : Actor
             // starts from the same anim_head1 track origin as the head emitter. Newspaper's
             // squash-start DropHead also keeps both emitters; generic MowDown still uses its
             // own single MowerSquash particle contract.
-            if (!mowerDrop || newspaperMowerDrop)
+            if (!mowerDrop || typeSpecificMowerHead)
             {
                 for (var i = 0; i < damageStates.HeadParticleExtras.Count; i++)
                     SpawnLimbParticle(damageStates.HeadParticleExtras[i], damageStates.HeadTrack,

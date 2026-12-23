@@ -642,7 +642,13 @@ public static partial class ActorSimulation
                 if (actor.Definition.DamageStates?.SoundCue is { Length: > 0 } headCue)
                     host.PlayCue(headCue);
                 if (actor.Definition.Pogo is not null)
+                {
                     actor.GetComponent<PogoComponent>()?.PogoBreak(actor, new ActorContext(actor, host), false);
+                    // PogoBreak sets Phase=Walking for its normal plant-head path; MowDown sets
+                    // PHASE_ZOMBIE_MOWERED after DropHead, which the port models as Dying +
+                    // MowerSquashStarted. Restore Dying so the squash remains the active phase.
+                    actor.Phase = ActorPhase.Dying;
+                }
             }
             // r66 Zombie::MowDown ends with DropLoot() (after MOWERED is set, before UpdateMowered).
             RequestZombieLoot(actor, host, ZombieLootReason.MowerSquash);

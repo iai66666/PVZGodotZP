@@ -8123,6 +8123,123 @@
           "evidence": "Zombie::GetShieldDamageIndex / TakeShieldDamage: mShieldMaxHealth=1100, damageIndex 1 (<733) => SCREENDOOR2, index 2 (<366) => SCREENDOOR3 on anim_screendoor. FOLEY_SHIELD_HIT per surviving-shield hit is routed by ArmorFoley.PlaysShieldHit(shieldType=1) before damage; no duplicate cue in DropShield."
         },
         "evidence": "Generic armorAppearance for Z_07 screen-door shield, local EN 1.0.0.1051 Zombie.reanim track anim_screendoor. Door arm tracks are hidden while attached and restored on depletion."
+      },
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
       }
     },
     {
@@ -8417,6 +8534,123 @@
         "alternativeFallingSoundTime": 0.52,
         "superLongFallingSoundTime": 0.52,
         "evidence": "Zombie::PlayDeathAnim 8982-8985: ZOMBIE_FOOTBALL aDeathAnimRate = 24.0f fixed (no RandRangeFloat draw); 9017 still draws Rand(100); anim_death2/superlongdeath are absent in local EN Zombie_football.reanim (only anim_death 87..104=18 frames), so anim_death@24fps -> ceil(18/24*100)=75 ticks to PLAY_ONCE_AND_HOLD; UpdateDeath 9146-9148 football falling foley at 0.52; then mZombieFade=100 -> hold/fade as shared 9016-9034,9287-9290."
+      },
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieFootballHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "reanim/Zombie_football_leftarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
       }
     },
     {
@@ -8713,6 +8947,123 @@
         "alternativeFallingSoundTime": 0.83,
         "superLongFallingSoundTime": 0.83,
         "evidence": "PlayDeathAnim generic branch: RandRangeFloat(24,30), Rand(100), no anim_death2 in local Zombie_Jackson.json -> anim_death 35 frames; UpdateDeath 9154-9157 DANCER falling foley at 0.83; hold/fade shared."
+      },
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieDancerHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "reanim/Zombie_Jackson_outerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
       }
     },
     {
@@ -8933,6 +9284,123 @@
         "alternativeFallingSoundTime": 0.83,
         "superLongFallingSoundTime": 0.83,
         "evidence": "PlayDeathAnim generic branch: RandRangeFloat(24,30), Rand(100), no anim_death2 in local Zombie_dancer.json -> anim_death 35 frames; UpdateDeath 9154-9157 BACKUP_DANCER falling foley at 0.83; hold/fade shared."
+      },
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieBackupDancerHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.84,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "reanim/Zombie_dancer_innerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
       }
     },
     {
@@ -9074,7 +9542,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO. r144 preview visual only: Zombie.cpp 94/257-259/932-971/1014-1037 same REANIM_ZOMBIE with the mZombieType==ZOMBIE_DUCKY_TUBE arm (alwaysActive), idle/shadow from the same plain-zombie data; StageHasPool street preview places it once (CutScene.cpp 555-558). Status stays dataOnly; no battle capability claimed."
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO. r144 preview visual only: Zombie.cpp 94/257-259/932-971/1014-1037 same REANIM_ZOMBIE with the mZombieType==ZOMBIE_DUCKY_TUBE arm (alwaysActive), idle/shadow from the same plain-zombie data; StageHasPool street preview places it once (CutScene.cpp 555-558). Status stays dataOnly; no battle capability claimed.",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_12",
@@ -9261,7 +9846,7 @@
           }
         ],
         "headParticle": {
-          "image": "particles/ZombieHead.png",
+          "image": "reanim/Zombie_snorkle_head.png",
           "durationTicks": 180,
           "gravityPerTick": 0.17,
           "groundOffsetY": 0,
@@ -9305,7 +9890,7 @@
           "emitterOffsetY": 0,
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
         },
-        "evidence": "r116 3-3 Z_12: generic LawnMoweredZombie locator overlay contract copied from Z_01 (same reanim, no type-specific frames)."
+        "evidence": "r116 3-3 Z_12: generic LawnMoweredZombie locator overlay contract copied from Z_01 (same reanim, no type-specific frames). R11-O2 Round24: restored source type-specific particle image override."
       },
       "speed": 0.66,
       "speedMin": 0.66,
@@ -9869,7 +10454,124 @@
       "postInitializeSpawnX": 880,
       "postInitializeSpawnXRandomRange": 0,
       "status": "implemented",
-      "evidence": "r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM implemented: ZombieInitialize 524-582 (leader mPosX=880, sled helm 300 type HELMTYPE_BOBSLED(7), sled rect (-50,0,275,115), altitude -10; 3 followers at leader+50/100/150, altitude 9/-7/9, mVelX .6, phase SLIDING counter 500, anim_push 30fps); Board::AddZombieInRow spawns the 3 followers; UpdateZombieBobsled 2645-2698 (500 -> anim_jump BOARDING @20fps altitude curve; mIceTimer=max(500,...); leader past ice start TakeDamage(6,SPIKE)); EffectedByDamage 8137-8140 only leader while sled; DropHelm BOBSLED -> BobsledCrash 150 ticks -> 4 ordinary walkers; Board::SpawnZombieWave CanAddBobSled gate -> 4 ZOMBIE_NORMAL when no ice. Residual: post-crash walking uses the legacy walker fallback without _ground gait data (anim_walk at definition rate); Burn while sled uses the generic charred branch (source holds PHASE_ZOMBIE_BURNED 300 then BobsledDie); BobsledDie team propagation not modelled; damageStates/armor drop for crash walkers generic defaults."
+      "evidence": "r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM implemented: ZombieInitialize 524-582 (leader mPosX=880, sled helm 300 type HELMTYPE_BOBSLED(7), sled rect (-50,0,275,115), altitude -10; 3 followers at leader+50/100/150, altitude 9/-7/9, mVelX .6, phase SLIDING counter 500, anim_push 30fps); Board::AddZombieInRow spawns the 3 followers; UpdateZombieBobsled 2645-2698 (500 -> anim_jump BOARDING @20fps altitude curve; mIceTimer=max(500,...); leader past ice start TakeDamage(6,SPIKE)); EffectedByDamage 8137-8140 only leader while sled; DropHelm BOBSLED -> BobsledCrash 150 ticks -> 4 ordinary walkers; Board::SpawnZombieWave CanAddBobSled gate -> 4 ZOMBIE_NORMAL when no ice. Residual: post-crash walking uses the legacy walker fallback without _ground gait data (anim_walk at definition rate); Burn while sled uses the generic charred branch (source holds PHASE_ZOMBIE_BURNED 300 then BobsledDie); BobsledDie team propagation not modelled; damageStates/armor drop for crash walkers generic defaults.",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieBobsledHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "reanim/Zombie_bobsled_outerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_15",
@@ -10059,7 +10761,7 @@
           }
         ],
         "headParticle": {
-          "image": "particles/ZombieHead.png",
+          "image": "particles/ZombieDolphinRiderHead.png",
           "durationTicks": 180,
           "gravityPerTick": 0.17,
           "groundOffsetY": 0,
@@ -10080,7 +10782,7 @@
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
         },
         "armParticle": {
-          "image": "particles/ZombieArm.png",
+          "image": "reanim/Zombie_outerarm_hand.png",
           "durationTicks": 60,
           "gravityPerTick": 0.15,
           "groundOffsetY": 0,
@@ -10103,7 +10805,7 @@
           "emitterOffsetY": 0,
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
         },
-        "evidence": "r116 3-3 Z_12: generic LawnMoweredZombie locator overlay contract copied from Z_01 (same reanim, no type-specific frames)."
+        "evidence": "r116 3-3 Z_12: generic LawnMoweredZombie locator overlay contract copied from Z_01 (same reanim, no type-specific frames). R11-O2 Round24: restored source type-specific particle image override."
       },
       "speed": 0.9,
       "speedMin": 0.89,
@@ -11143,7 +11845,7 @@
           }
         ],
         "headParticle": {
-          "image": "particles/ZombieHead.png",
+          "image": "particles/ZombieBalloonHead.png",
           "durationTicks": 180,
           "gravityPerTick": 0.17,
           "groundOffsetY": 0,
@@ -11164,7 +11866,7 @@
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
         },
         "armParticle": {
-          "image": "particles/ZombieArm.png",
+          "image": "reanim/Zombie_outerarm_hand.png",
           "durationTicks": 60,
           "gravityPerTick": 0.15,
           "groundOffsetY": 0,
@@ -11187,7 +11889,7 @@
           "emitterOffsetY": 0,
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
         },
-        "evidence": "Zombie::MowDown -> PHASE_ZOMBIE_MOWERED: REANIM_LAWN_MOWERED_ZOMBIE overlay at rate 8 PLAY_ONCE_AND_HOLD (identical overlay to Z_01), 101 updates/51 ticks, then UpdateMowered DropHead/DropArm/DieWithLoot. Z_17 has no type-specific MowDown branch beyond the ordinary DropHead hiding hat/anim_hat and the balloon head particle identity (the mower head particle uses PARTICLE_MOWERED_ZOMBIE_HEAD=ZombieHead.png as for Z_01; arm particle image is overridden by DropHead/DropArm to Zombie_outerarm_hand.png - this clone keeps Z_01's generic mower contract and is a documented residual difference)."
+        "evidence": "Zombie::MowDown -> PHASE_ZOMBIE_MOWERED: REANIM_LAWN_MOWERED_ZOMBIE overlay at rate 8 PLAY_ONCE_AND_HOLD (identical overlay to Z_01), 101 updates/51 ticks, then UpdateMowered DropHead/DropArm/DieWithLoot. Z_17 has no type-specific MowDown branch beyond the ordinary DropHead hiding hat/anim_hat and the balloon head particle identity (the mower head particle uses PARTICLE_MOWERED_ZOMBIE_HEAD=ZombieHead.png as for Z_01; arm particle image is overridden by DropHead/DropArm to Zombie_outerarm_hand.png - this clone keeps Z_01's generic mower contract and is a documented residual difference). R11-O2 Round24: restored source type-specific particle image override."
       },
       "shadow": {
         "texture": "plantshadow.png",
@@ -11524,7 +12226,7 @@
           }
         ],
         "headParticle": {
-          "image": "particles/ZombieHead.png",
+          "image": "particles/ZombieDiggerHead.png",
           "durationTicks": 180,
           "gravityPerTick": 0.17,
           "groundOffsetY": 0,
@@ -11545,7 +12247,7 @@
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
         },
         "armParticle": {
-          "image": "particles/ZombieArm.png",
+          "image": "particles/ZombieDiggerArm.png",
           "durationTicks": 60,
           "gravityPerTick": 0.15,
           "groundOffsetY": 0,
@@ -11568,7 +12270,7 @@
           "emitterOffsetY": 0,
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
         },
-        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade."
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: restored source type-specific particle image override."
       },
       "shadow": {
         "texture": "plantshadow.png",
@@ -12072,7 +12774,7 @@
           "collisionSpinStopAt": 0.4
         },
         "armParticle": {
-          "image": "particles/ZombieArm.png",
+          "image": "reanim/Zombie_outerarm_hand.png",
           "durationTicks": 60,
           "gravityPerTick": 0.15,
           "groundOffsetY": 0,
@@ -12095,7 +12797,7 @@
           "emitterOffsetY": 0,
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
         },
-        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. | W4 Z_19: Zombie::MowDown 8640-8643 calls DropHead(0) (POGO -> PogoBreak(0)+PARTICLE_ZOMBIE_POGO_HEAD 3566-3570) and mAltitude=0; DropArm(0) uses the POGO lost-arm overrides. The overlay frames are the shared REANIM_LAWN_MOWERED_ZOMBIE (generic, same as Z_01). Head particle replaced by the PogoHead contract per 3566."
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. | W4 Z_19: Zombie::MowDown 8640-8643 calls DropHead(0) (POGO -> PogoBreak(0)+PARTICLE_ZOMBIE_POGO_HEAD 3566-3570) and mAltitude=0; DropArm(0) uses the POGO lost-arm overrides. The overlay frames are the shared REANIM_LAWN_MOWERED_ZOMBIE (generic, same as Z_01). Head particle replaced by the PogoHead contract per 3566. R11-O2 Round24: restored source type-specific particle image override."
       },
       "shadow": {
         "texture": "plantshadow.png",
@@ -12637,7 +13339,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieLadderHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "reanim/Zombie_outerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_23",
@@ -12966,7 +13785,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_28",
@@ -13028,7 +13964,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_29",
@@ -13088,7 +14141,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_30",
@@ -13148,7 +14318,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_31",
@@ -13208,7 +14495,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_32",
@@ -13270,7 +14674,124 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. R11-O2 Round24: source generic MowDown AddReanimation(REANIM_LAWN_MOWERED_ZOMBIE, rate 8, PLAY_ONCE_AND_HOLD) applies to this normal-branch type; type-specific head/arm image overrides from Zombie.cpp 3549-3639 / 3840-3877."
+      }
     },
     {
       "actorId": "Z_33",

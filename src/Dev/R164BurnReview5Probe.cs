@@ -909,6 +909,130 @@ public partial class R164BurnReview5Probe : Node2D
                 rtf.MowerKills(mowerRow) == fKills2 + 1 && rtf.MowerKills(mowerRow) == fKills + 2,
                 $"early(squash={es.MowerSquashStarted},phase={es.Phase},removed={es.RemoveRequested},ticks={es.MowerSquashTicks}) kills={rtf.MowerKills(mowerRow)}/{fKills2}/{fKills} mower={rtf.MowerPhaseFor(mowerRow)}");
 
+            // ---------- Scene G: Round24 R11-O1 Balloon/Pogo T head particles + R11-O2 Z07/Z08/Z09/Z10 51-tick squash ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (sg, rtg) = await OpenBattle("r164_burn_g_" + _tag); scene = sg; await Frames(2);
+            var hostg = (IActorHost)rtg.Bridge;
+            var (balActor, balNode) = SpawnZ(rtg, "Z_17", -17f, mowerRow);
+            await Frames(2); balNode.SyncVisualFrame();
+            var balState = balNode.State;
+            AssertProbe(balState.Flying && balState.IsAlive, "R11-O1 Balloon starts flying");
+            var balStartY = balState.Y;
+            ActorSimulation.ApplyDamage(balState, balState.FlyingHealth, DamageKind.Normal, hostg);
+            // Keep the popping balloon away from the READY mower until the source 117-tick
+            // PHASE_BALLOON_POPPING finishes and becomes grounded Walking (Flying=false).
+            balState.X = 1500f; balNode.SyncVisualFrame();
+            balState.AiEnabled = true;
+            var gPopGuard = 0;
+            while (gPopGuard++ < 300 && balState.IsAlive && (balState.Flying || balState.Phase == ActorPhase.BalloonPopping))
+                rtg.Step();
+            await Frames(2);
+            balState.AiEnabled = false;
+            balState.X = -17f; balState.Y = balStartY; balNode.SyncVisualFrame();
+            AssertProbe(!balState.Flying && balState.Phase == ActorPhase.Walking && balState.IsAlive && !balState.HeadDropped, "R11-O1 Balloon grounded for normal (non-puff) MowDown");
+            var (pogActor, pogNode) = SpawnZ(rtg, "Z_19", -17f, mowerRow);
+            await Frames(2); pogNode.SyncVisualFrame();
+            var pogState = pogNode.State; pogState.AiEnabled = false;
+            var (sdGActor, sdNode2) = SpawnZ(rtg, "Z_07", -17f, mowerRow);
+            await Frames(2); sdNode2.SyncVisualFrame();
+            var sdState = sdNode2.State; sdState.AiEnabled = false;
+            var (fbActor, fbNode) = SpawnZ(rtg, "Z_08", -17f, mowerRow);
+            await Frames(2); fbNode.SyncVisualFrame();
+            var fbState = fbNode.State; fbState.AiEnabled = false;
+            var (dnActor, dnNode) = SpawnZ(rtg, "Z_09", -17f, mowerRow);
+            await Frames(2); dnNode.SyncVisualFrame();
+            var dnState = dnNode.State; dnState.AiEnabled = false;
+            var (bkActor, bkNode) = SpawnZ(rtg, "Z_10", -17f, mowerRow);
+            await Frames(2); bkNode.SyncVisualFrame();
+            var bkState = bkNode.State; bkState.AiEnabled = false;
+            // Use each actual body-left span so every target overlaps the READY mower by 10px
+            // (Football/Dancer offsets differ; x=-17 alone missed the wider Football body).
+            var gMowerRight = rtg.MowerX(mowerRow) + 50f;
+            var gSnap = ((IActorCombatBridge)rtg.Bridge).SnapshotActors();
+            foreach (var gs in new[] { balState, pogState, sdState, fbState, dnState, bkState })
+            {
+                var sn = gSnap.First(s => s.Handle == gs.Handle);
+                // Balloon has the source COMPLETE >20 horizontal overlap gate (R7-D1); use 25
+                // for it, 10 for others. (10 missed until the Running mower advanced ~11px.)
+                var gOverlap = gs == balState ? 25f : 10f;
+                gs.X = gMowerRight - gOverlap - sn.BodyLeft;
+            }
+            AssertProbe(rtg.MowerPhaseFor(mowerRow) == MowerPhase.Idle && !balState.Flying && pogState.HasObject &&
+                        sdState.IsAlive && fbState.IsAlive && dnState.IsAlive && bkState.IsAlive,
+                "R11-O1/O2 Scene G six normal-branch targets overlap READY mower");
+            var gKillsBefore = rtg.MowerKills(mowerRow);
+            var gCueBefore = rtg.Audio.CueLog.Count(c => c == "zombie_died");
+            rtg.Step();
+            await Frames(2);
+            var gLimbsT = LimbNodes(sg);
+            var gBalHead = gLimbsT.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieBalloonHead.png");
+            var gBalHat = gLimbsT.FirstOrDefault(l => l.State?.Definition.Image == "reanim/Zombie_balloon_hat.png");
+            var gBalProp = gLimbsT.FirstOrDefault(l => l.State?.Definition.Image == "reanim/Zombie_balloon_propeller.png");
+            var gPogHead = gLimbsT.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombiePogoHead.png");
+            var gPogGlasses = gLimbsT.FirstOrDefault(l => l.State?.Definition.Image == "reanim/Zombie_paper_glasses.png");
+            var gCueT = rtg.Audio.CueLog.Count(c => c == "zombie_died");
+            Check("R11-O1 T: grounded BALLOON + POGO normal MowDown immediately DropHead with own ds head/extras (not generic ZombieHead), cue +2; POGO Break clears HasObject & Altitude, phase Dying",
+                balState.MowerSquashStarted && pogState.MowerSquashStarted && sdState.MowerSquashStarted &&
+                fbState.MowerSquashStarted && dnState.MowerSquashStarted && bkState.MowerSquashStarted &&
+                balState.Phase == ActorPhase.Dying && pogState.Phase == ActorPhase.Dying && sdState.Phase == ActorPhase.Dying &&
+                fbState.Phase == ActorPhase.Dying && dnState.Phase == ActorPhase.Dying && bkState.Phase == ActorPhase.Dying &&
+                !balState.RemoveRequested && !pogState.RemoveRequested && !sdState.RemoveRequested && !fbState.RemoveRequested &&
+                !dnState.RemoveRequested && !bkState.RemoveRequested && rtg.MowerKills(mowerRow) == gKillsBefore + 6 &&
+                balState.HeadDropped && !balState.ArmDropped && pogState.HeadDropped && !pogState.ArmDropped &&
+                !pogState.HasObject && pogState.Altitude == 0f && !sdState.HeadDropped && !fbState.HeadDropped &&
+                !dnState.HeadDropped && !bkState.HeadDropped &&
+                gCueT == gCueBefore + 2 &&
+                gBalHead?.State is { } bhd && bhd.Definition.GroundOffsetY == 90f && bhd.Definition.LaunchAngleMin == 150f &&
+                gBalHat?.State is { } bh && bh.Definition.Image == "reanim/Zombie_balloon_hat.png" &&
+                gBalProp?.State is { } bp && bp.Definition.Image == "reanim/Zombie_balloon_propeller.png" &&
+                gPogHead?.State is { } phd && phd.Definition.GroundOffsetY == 90f && phd.Definition.LaunchAngleMin == 150f &&
+                gPogGlasses?.State is { } pg && pg.Definition.Image == "reanim/Zombie_paper_glasses.png" &&
+                gLimbsT.Count(l => l.State?.Definition.Image == "particles/ZombieHead.png" && l.State.Definition.GroundOffsetY == 90f) == 0,
+                $"squash bal={balState.MowerSquashStarted} pog={pogState.MowerSquashStarted} sd={sdState.MowerSquashStarted} fb={fbState.MowerSquashStarted} dn={dnState.MowerSquashStarted} bk={bkState.MowerSquashStarted} kills={rtg.MowerKills(mowerRow)}/{gKillsBefore} cues zombie_died {gCueBefore}->{gCueT} balHead={balState.HeadDropped} balArm={balState.ArmDropped} pogHead={pogState.HeadDropped} pogState={pogState.Phase} pobg={pogState.HasObject} alt={pogState.Altitude} sdHead={sdState.HeadDropped} fbHead={fbState.HeadDropped} dnHead={dnState.HeadDropped} bkHead={bkState.HeadDropped} balImgs={(gBalHead == null ? "none" : gBalHead.State?.Definition.Image + "/g" + F(gBalHead.State?.Definition.GroundOffsetY ?? -1))} hat={(gBalHat != null)} prop={(gBalProp != null)} pogImg={(gPogHead == null ? "none" : gPogHead.State?.Definition.Image + "/g" + F(gPogHead.State?.Definition.GroundOffsetY ?? -1))} pogGlasses={(gPogGlasses != null)}");
+            for (var i = 0; i < 50; i++) rtg.Step();
+            await Frames(2);
+            var gCue50 = rtg.Audio.CueLog.Count(c => c == "zombie_died");
+            Check("R11-O1/O2 T+50: all six still 51-tick squash ticks=50; Balloon/Pogo head+extras alive from T, no arm yet; Z07-10 still no head/arm; no extra limbs cue",
+                balState.MowerSquashStarted && pogState.MowerSquashStarted && sdState.MowerSquashStarted &&
+                fbState.MowerSquashStarted && dnState.MowerSquashStarted && bkState.MowerSquashStarted &&
+                balState.MowerSquashTicks == 50 && pogState.MowerSquashTicks == 50 && sdState.MowerSquashTicks == 50 &&
+                fbState.MowerSquashTicks == 50 && dnState.MowerSquashTicks == 50 && bkState.MowerSquashTicks == 50 &&
+                !balState.RemoveRequested && !pogState.RemoveRequested && !sdState.RemoveRequested && !fbState.RemoveRequested &&
+                !dnState.RemoveRequested && !bkState.RemoveRequested && gCue50 == gCueT &&
+                balState.HeadDropped && !balState.ArmDropped && pogState.HeadDropped && !pogState.ArmDropped &&
+                !sdState.HeadDropped && !fbState.HeadDropped && !dnState.HeadDropped && !bkState.HeadDropped &&
+                gBalHead != null && GodotObject.IsInstanceValid(gBalHead) && gBalHat != null && GodotObject.IsInstanceValid(gBalHat) &&
+                gBalProp != null && GodotObject.IsInstanceValid(gBalProp) && gPogHead != null && GodotObject.IsInstanceValid(gPogHead) &&
+                gPogGlasses != null && GodotObject.IsInstanceValid(gPogGlasses) &&
+                LimbNodes(sg).Count(l => (l.State?.Definition.Image ?? "") is "reanim/Zombie_outerarm_hand.png" or "reanim/Zombie_football_leftarm_hand.png" or "reanim/Zombie_Jackson_outerarm_hand.png" or "reanim/Zombie_dancer_innerarm_hand.png" or "particles/ZombieArm.png") == 0,
+                $"ticks bal={balState.MowerSquashTicks} pog={pogState.MowerSquashTicks} sd={sdState.MowerSquashTicks} fb={fbState.MowerSquashTicks} dn={dnState.MowerSquashTicks} bk={bkState.MowerSquashTicks} cues {gCueT}->{gCue50} headDrop bal={balState.HeadDropped}/pog={pogState.HeadDropped}/sd={sdState.HeadDropped}/fb={fbState.HeadDropped}/dn={dnState.HeadDropped}/bk={bkState.HeadDropped} headAlive={(gBalHead != null && GodotObject.IsInstanceValid(gBalHead))}/{(gPogHead != null && GodotObject.IsInstanceValid(gPogHead))} arms={LimbNodes(sg).Count(l => (l.State?.Definition.Image ?? "") is "reanim/Zombie_outerarm_hand.png" or "reanim/Zombie_football_leftarm_hand.png" or "reanim/Zombie_Jackson_outerarm_hand.png" or "reanim/Zombie_dancer_innerarm_hand.png" or "particles/ZombieArm.png")}");
+            rtg.Step();
+            await Frames(3);
+            var gLimbsEnd = LimbNodes(sg);
+            var gArmImages = new[] { "reanim/Zombie_outerarm_hand.png", "reanim/Zombie_football_leftarm_hand.png", "reanim/Zombie_Jackson_outerarm_hand.png", "reanim/Zombie_dancer_innerarm_hand.png", "particles/ZombieArm.png" };
+            var gArmNodes = gLimbsEnd.Where(l => gArmImages.Contains(l.State?.Definition.Image ?? "")).ToList();
+            int GArm(string img) => gArmNodes.Count(l => l.State?.Definition.Image == img);
+            var gGenericHead = gLimbsEnd.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieHead.png" && l.State.Definition.GroundOffsetY == 0f);
+            var gFootballHead = gLimbsEnd.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieFootballHead.png");
+            var gDancerHead = gLimbsEnd.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieDancerHead.png");
+            var gBackupHead = gLimbsEnd.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieBackupDancerHead.png");
+            var gCueEnd = rtg.Audio.CueLog.Count(c => c == "zombie_died");
+            var gArmsOk = gArmNodes.Count == 6 && gArmNodes.All(l => l.State is { } ad && ad.Definition.GroundOffsetY == 0f && ad.Definition.LaunchAngleMin == 190f && ad.Definition.SpinAngleDegrees == -90f && ad.Definition.EmitterOffsetX == 30f && ad.Definition.DurationTicks == 60);
+            Check("R11-O2 T+51: Z07/Z08/Z09/Z10 all squash complete 51 with own type head+arm images (Backup scale .84), Balloon/Pogo only arms; 10 limb cues (4 delayed heads + 6 arms; total12); old T heads alive",
+                balState.RemoveRequested && pogState.RemoveRequested && sdState.RemoveRequested && fbState.RemoveRequested && dnState.RemoveRequested && bkState.RemoveRequested &&
+                balState.Phase == ActorPhase.Dead && sdState.MowerSquashTicks == 51 && fbState.MowerSquashTicks == 51 && dnState.MowerSquashTicks == 51 && bkState.MowerSquashTicks == 51 &&
+                gCueEnd == gCueBefore + 12 && gArmsOk && GArm("reanim/Zombie_outerarm_hand.png") == 2 &&
+                GArm("reanim/Zombie_football_leftarm_hand.png") == 1 && GArm("reanim/Zombie_Jackson_outerarm_hand.png") == 1 &&
+                GArm("reanim/Zombie_dancer_innerarm_hand.png") == 1 && GArm("particles/ZombieArm.png") == 1 &&
+                gGenericHead != null && gFootballHead != null && gDancerHead != null && gBackupHead != null &&
+                gBackupHead!.State!.Definition.Scale == 0.84f && gDancerHead!.State!.Definition.Scale == 0.8f &&
+                gBalHead != null && GodotObject.IsInstanceValid(gBalHead) && gBalHat != null && GodotObject.IsInstanceValid(gBalHat) &&
+                gBalProp != null && GodotObject.IsInstanceValid(gBalProp) && gPogHead != null && GodotObject.IsInstanceValid(gPogHead) &&
+                gPogGlasses != null && GodotObject.IsInstanceValid(gPogGlasses) &&
+                gLimbsEnd.Count(l => l.State?.Definition.Image == "particles/ZombieHead.png") == 1 &&
+                sdState.HeadDropped && fbState.HeadDropped && dnState.HeadDropped && bkState.HeadDropped && balState.ArmDropped && pogState.ArmDropped,
+                $"removed={balState.RemoveRequested}/{pogState.RemoveRequested}/{sdState.RemoveRequested}/{fbState.RemoveRequested}/{dnState.RemoveRequested}/{bkState.RemoveRequested} ticks={balState.MowerSquashTicks}/{pogState.MowerSquashTicks}/{sdState.MowerSquashTicks}/{fbState.MowerSquashTicks}/{dnState.MowerSquashTicks}/{bkState.MowerSquashTicks} cues {gCueBefore}->{gCueT}->{gCueEnd} arms={gArmNodes.Count} armCounts outer={GArm("reanim/Zombie_outerarm_hand.png")}/football={GArm("reanim/Zombie_football_leftarm_hand.png")}/dancer={GArm("reanim/Zombie_Jackson_outerarm_hand.png")}/backup={GArm("reanim/Zombie_dancer_innerarm_hand.png")}/generic={GArm("particles/ZombieArm.png")} armsOk={gArmsOk} genericHead={(gGenericHead != null)} fbHead={(gFootballHead != null)} dancerHead={(gDancerHead != null)} backupHead={(gBackupHead != null)} backupScale={F(gBackupHead?.State?.Definition.Scale ?? -1)} oldHeadsAlive={(gBalHead != null && GodotObject.IsInstanceValid(gBalHead))}/{(gBalHat != null && GodotObject.IsInstanceValid(gBalHat))}/{(gBalProp != null && GodotObject.IsInstanceValid(gBalProp))}/{(gPogHead != null && GodotObject.IsInstanceValid(gPogHead))}/{(gPogGlasses != null && GodotObject.IsInstanceValid(gPogGlasses))}");
+
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
         }

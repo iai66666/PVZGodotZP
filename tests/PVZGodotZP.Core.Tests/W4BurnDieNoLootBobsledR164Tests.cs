@@ -763,4 +763,169 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.NotEqual(eatBefore, hostEat.Rng.StateHash());
         Assert.Equal(walkBefore, hostWalk.Rng.StateHash());
     }
+
+    [Fact]
+    public void R11_O1_BalloonMowDown_T_DropHead_TypeParticlesAndExtras_ThenArmOnlyAt51()
+    {
+        var host = new TestHost(0x23A01u);
+        var z = Spawn(host, "Z_17", -17f, 2, 921);
+        z.Flying = false; z.FlyingHealth = 0; z.AiEnabled = false;
+        var ds = z.Definition.DamageStates!;
+        var m = z.Definition.MowerSquash!;
+        Assert.Equal("particles/ZombieBalloonHead.png", ds.HeadParticle!.Image);
+        Assert.Equal(2, ds.HeadParticleExtras.Count);
+        Assert.Equal("reanim/Zombie_balloon_hat.png", ds.HeadParticleExtras[0].Image);
+        Assert.Equal("reanim/Zombie_balloon_propeller.png", ds.HeadParticleExtras[1].Image);
+        Assert.Equal("reanim/Zombie_outerarm_hand.png", m.ArmParticle!.Image);
+        Assert.Contains("anim_hat", ds.HeadHidePrefixes);
+        Assert.Contains("hat", ds.HeadHidePrefixes);
+        host.Events.Clear(); host.Cues.Clear();
+        Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host));
+        Assert.True(z.MowerSquashStarted);
+        Assert.True(z.HeadDropped);
+        Assert.False(z.ArmDropped);
+        Assert.False(z.HeadDropPending);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+        Assert.Equal(0, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+        Assert.Equal(1, host.Cues.Count(c => c == "zombie_died"));
+        for (var i = 0; i < 50; i++) { Step(host, z); Assert.False(z.RemoveRequested); Assert.True(z.HeadDropped); Assert.False(z.ArmDropped); }
+        Assert.Equal(50, z.MowerSquashTicks);
+        Assert.Equal(1, host.Cues.Count(c => c == "zombie_died"));
+        Step(host, z);
+        Assert.True(z.RemoveRequested); Assert.True(z.ArmDropped);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+        Assert.Equal(2, host.Cues.Count(c => c == "zombie_died"));
+    }
+
+    [Fact]
+    public void R11_O1_PogoMowDown_T_DropHead_PogoBreak_ClearsObjectAndAltitude_ThenArmOnlyAt51()
+    {
+        var host = new TestHost(0x23A02u);
+        var z = Spawn(host, "Z_19", -17f, 2, 922);
+        Assert.True(z.HasObject);
+        z.Altitude = 40f; z.AiEnabled = false;
+        var ds = z.Definition.DamageStates!;
+        Assert.Equal("particles/ZombiePogoHead.png", ds.HeadParticle!.Image);
+        Assert.Single(ds.HeadParticleExtras);
+        Assert.Equal("reanim/Zombie_outerarm_hand.png", z.Definition.MowerSquash!.ArmParticle!.Image);
+        host.Events.Clear(); host.Cues.Clear();
+        var rngBefore = host.Rng.StateHash();
+        Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host));
+        Assert.True(z.MowerSquashStarted);
+        Assert.True(z.HeadDropped);
+        Assert.False(z.HasObject);
+        Assert.Equal(0f, z.Altitude);
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.False(z.ArmDropped);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+        Assert.Equal(0, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+        Assert.Equal(1, host.Cues.Count(c => c == "zombie_died"));
+        Assert.NotEqual(rngBefore, host.Rng.StateHash()); // PogoBreak -> StartWalkAnim shared draw
+        for (var i = 0; i < 50; i++) { Step(host, z); Assert.False(z.RemoveRequested); Assert.Equal(ActorPhase.Dying, z.Phase); Assert.False(z.ArmDropped); }
+        Step(host, z);
+        Assert.True(z.RemoveRequested); Assert.True(z.ArmDropped);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+        Assert.Equal(2, host.Cues.Count(c => c == "zombie_died"));
+    }
+
+    [Fact]
+    public void R11_O2_AllNormalMowDownTypes_HaveMowerSquash_CompleteEnumerationAndTypeImages()
+    {
+        var c = Catalog;
+        var normal = new[]
+        {
+            "Z_01","Z_02","Z_03","Z_04","Z_05","Z_06","Z_07","Z_08","Z_09","Z_10","Z_11","Z_12",
+            "Z_14","Z_16","Z_17","Z_19","Z_22","Z_27","Z_28","Z_29","Z_30","Z_31","Z_32"
+        };
+        foreach (var id in normal)
+        {
+            var m = c.Get(id).MowerSquash;
+            Assert.True(m is not null, id + " missing mowerSquash");
+            Assert.Equal(8, m!.Frames.Count);
+            Assert.Equal(101, m.UpdateTicks);
+            Assert.Equal(51, m.DurationTicks);
+            Assert.Equal(8f, m.RateFps);
+        }
+        // All remaining types are either explosion specials, boss, or puff-exclusive source types.
+        Assert.Equal(new[] { "Z_13", "Z_21", "Z_23", "Z_24", "Z_25", "Z_26", "Z_33" },
+            c.Zombies.Where(z => z.MowerSquash is null).Select(z => z.Id).OrderBy(x => x).ToArray());
+        Assert.Equal("particles/ZombieFootballHead.png", c.Get("Z_08").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal("reanim/Zombie_football_leftarm_hand.png", c.Get("Z_08").MowerSquash!.ArmParticle!.Image);
+        Assert.Equal("particles/ZombieDancerHead.png", c.Get("Z_09").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal("reanim/Zombie_Jackson_outerarm_hand.png", c.Get("Z_09").MowerSquash!.ArmParticle!.Image);
+        Assert.Equal("particles/ZombieBackupDancerHead.png", c.Get("Z_10").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal(0.84f, c.Get("Z_10").MowerSquash!.HeadParticle!.Scale, 3);
+        Assert.Equal("reanim/Zombie_dancer_innerarm_hand.png", c.Get("Z_10").MowerSquash!.ArmParticle!.Image);
+        Assert.Equal("particles/ZombieBobsledHead.png", c.Get("Z_14").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal("reanim/Zombie_bobsled_outerarm_hand.png", c.Get("Z_14").MowerSquash!.ArmParticle!.Image);
+        Assert.Equal("particles/ZombieLadderHead.png", c.Get("Z_22").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal("reanim/Zombie_outerarm_hand.png", c.Get("Z_22").MowerSquash!.ArmParticle!.Image);
+        Assert.Equal("reanim/Zombie_snorkle_head.png", c.Get("Z_12").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal("particles/ZombieBalloonHead.png", c.Get("Z_17").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal("reanim/Zombie_outerarm_hand.png", c.Get("Z_17").MowerSquash!.ArmParticle!.Image);
+        Assert.Equal("reanim/Zombie_outerarm_hand.png", c.Get("Z_19").MowerSquash!.ArmParticle!.Image);
+        Assert.Equal("particles/ZombieDiggerHead.png", c.Get("Z_18").MowerSquash!.HeadParticle!.Image);
+        Assert.Equal("particles/ZombieDiggerArm.png", c.Get("Z_18").MowerSquash!.ArmParticle!.Image);
+    }
+
+    [Fact]
+    public void R11_O2_MissingImplementedRows_Enter51TickMowerSquash_NotNormalDeath()
+    {
+        var ids = new[] { "Z_07", "Z_08", "Z_09", "Z_10" };
+        for (var n = 0; n < ids.Length; n++)
+        {
+            var host = new TestHost(0x23B00u + (uint)n);
+            var z = Spawn(host, ids[n], -17f, 2, 931 + n);
+            z.AiEnabled = false;
+            host.Events.Clear(); host.Cues.Clear();
+            Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host));
+            Assert.True(z.MowerSquashStarted, ids[n]);
+            Assert.Equal(ActorPhase.Dying, z.Phase);
+            Assert.False(z.RemoveRequested);
+            Assert.False(z.ImmediateBodyRemoval);
+            Assert.False(z.HeadDropped, ids[n] + " should not DropHead at T");
+            Assert.False(z.ArmDropped);
+            Assert.Equal(0, host.Cues.Count(c => c == "zombie_died"));
+            for (var i = 0; i < 50; i++)
+            {
+                Step(host, z);
+                Assert.False(z.RemoveRequested, ids[n]);
+                Assert.True(z.MowerSquashStarted);
+            }
+            Assert.Equal(50, z.MowerSquashTicks);
+            Assert.False(z.HeadDropped);
+            Assert.False(z.ArmDropped);
+            Step(host, z);
+            Assert.True(z.RemoveRequested, ids[n]);
+            Assert.True(z.HeadDropped);
+            Assert.True(z.ArmDropped);
+            Assert.Equal(51, z.MowerSquashTicks);
+            Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+            Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+            Assert.Equal(2, host.Cues.Count(c => c == "zombie_died"));
+        }
+    }
+
+    [Fact]
+    public void R11_O2_DataOnlyNormalBranchRows_GetGeneric51TickMowerSquashAndDropLoot()
+    {
+        var ids = new[] { "Z_11", "Z_22", "Z_27", "Z_28", "Z_29", "Z_30", "Z_31", "Z_32" };
+        for (var n = 0; n < ids.Length; n++)
+        {
+            var host = new TestHost(0x23C00u + (uint)n);
+            var z = Spawn(host, ids[n], -17f, 2, 950 + n);
+            host.LootRequests.Clear();
+            Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host), ids[n]);
+            Assert.True(z.MowerSquashStarted, ids[n]);
+            Assert.Equal(ActorPhase.Dying, z.Phase);
+            Assert.Contains(host.LootRequests, l => l.Reason == ZombieLootReason.MowerSquash);
+            for (var i = 0; i < 50; i++) { Step(host, z); Assert.False(z.RemoveRequested, ids[n]); }
+            Assert.Equal(50, z.MowerSquashTicks);
+            Step(host, z);
+            Assert.True(z.RemoveRequested, ids[n]);
+            Assert.Equal(51, z.MowerSquashTicks);
+        }
+    }
 }
