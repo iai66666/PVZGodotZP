@@ -506,7 +506,7 @@ public class World4FogR141Tests
     public void Embedded4x_RemainingLegacyUnrouted_And4_1IsRoutedWithExplicitFog()
     {
         var data = Data;
-        for (var index = 38; index <= 40; index++)
+        for (var index = 39; index <= 40; index++)
         {
             var level = data.GetLevel(index);
             if (level.Id == "4-5")
@@ -531,13 +531,13 @@ public class World4FogR141Tests
         Assert.NotNull(firstPlan.Fog);
         Assert.True(firstPlan.Fog!.Enabled);
         Assert.Equal(6, firstPlan.Fog.LeftColumn);
-        // Legacy v2 4-8 still has NO fog block: StageHasFog must not be guessed from terrain.kind here.
-        var legacy = LevelInterpreter.Interpret(data.GetLevel(38).Definition, data);
+        // Legacy v2 4-9 still has NO fog block: StageHasFog must not be guessed from terrain.kind here.
+        var legacy = LevelInterpreter.Interpret(data.GetLevel(39).Definition, data);
         Assert.Equal(TerrainKind.Fog, legacy.Terrain);
         Assert.Null(legacy.Fog);
         // Existing v2 fog levels were not newly rejected for the missing v3 fog block.
         var problems = new List<LevelProblem>();
-        LevelValidator.ValidateStructure(data.GetLevel(38).Definition, "embedded-4-8", problems);
+        LevelValidator.ValidateStructure(data.GetLevel(39).Definition, "embedded-4-9", problems);
         Assert.DoesNotContain(problems, p => p.Path == "$.fog");
     }
 
