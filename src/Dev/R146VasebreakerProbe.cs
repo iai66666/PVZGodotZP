@@ -127,7 +127,7 @@ public partial class R146VasebreakerProbe : Node2D
         {
             Directory.CreateDirectory(_outDir);
             Engine.TimeScale = 0.0; GetTree().Paused = false;
-            var profilePath = WriteProfile("r146_45", finished: false, rake: 1);
+            var profilePath = WriteProfile("r146_45", finished: false, rake: 3);
             OS.SetEnvironment("PVZ_PROFILE_PATH", profilePath);
             var packed = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn") ?? throw new Exception("LevelScene missing");
             scene = packed.Instantiate<LevelScene>();
@@ -187,6 +187,15 @@ public partial class R146VasebreakerProbe : Node2D
                 rt.StreetPreview.Entries.All(e => e.ActorId is "Z_01" or "Z_02") &&
                 rt.StreetPreview.Entries.All(e => e.ActorId != "Z_11"),
                 "count=" + rt.StreetPreview?.Count + " entries=" + string.Join(",", rt.StreetPreview?.Entries.Select(e => e.ActorId + "x" + e.Count) ?? Array.Empty<string>()));
+            {
+                var introRake = rt.ScaryPotterRakes.FirstOrDefault();
+                Check("4-5 stage0 intro NATURAL PlaceRake: profile RAKE=3 → charges2/used1 before any sim step; col5 row0..4 phase ATTRACTING(26) anim0; 15 pots already populated",
+                    rt.Phase == LevelPhase.Intro && rt.BattleTick == 0 && rt.ScaryPotterStage == 0 && rt.ScaryPotterPotCount == 15 &&
+                    rt.ScaryPotterRakeChargesAtStart == 3 && rt.ScaryPotterRakeCharges == 2 && rt.ScaryPotterRakeChargesUsed == 1 &&
+                    introRake != null && introRake.Column == 5 && introRake.Row is >= 0 and <= 4 &&
+                    introRake.Phase == ScaryPotterRakePhase.Attracting && introRake.AnimTime == 0f && introRake.AnimRate == 0f,
+                    $"phase={rt.Phase} pots={rt.ScaryPotterPotCount} charges={rt.ScaryPotterRakeCharges} used={rt.ScaryPotterRakeChargesUsed} col={introRake?.Column} row={introRake?.Row}");
+            }
             await Shot("intro_dave_start");
 
             var trace = new List<int>();
@@ -212,6 +221,10 @@ public partial class R146VasebreakerProbe : Node2D
                 rt.Sun == 0 && rt.SpendableSun == 0 && rt.ChooserEnabled == false && rt.UsesSeedChooser == false &&
                 Enumerable.Range(0, 6).All(row => rt.MowerPhaseFor(row) == MowerPhase.Idle),
                 $"bankY={rt.SeedBankSlideOffsetY} cards={rt.BattleCards.Count} sun={rt.Sun} mowers=[{string.Join(",", Enumerable.Range(0, 6).Select(rt.MowerPhaseFor))}]");
+            Check("after Intro→Battle: the natural stage0 rake is still the same live ATTRACTING rake (charges2/used1; no second placement)",
+                rt.ScaryPotterRakes.Count == 1 && rt.ScaryPotterRakeCharges == 2 && rt.ScaryPotterRakeChargesUsed == 1 &&
+                rt.ScaryPotterRakes[0].Phase == ScaryPotterRakePhase.Attracting && rt.ScaryPotterRakes[0].Column == 5,
+                $"rakes={rt.ScaryPotterRakes.Count} charges={rt.ScaryPotterRakeCharges} used={rt.ScaryPotterRakeChargesUsed}");
             {
                 var hoverPot = rt.ScaryPots.First(p => p.IsAlive);
                 var hoverOk = rt.UpdateScaryPotterHover(CellCenter(rt, hoverPot.Column, hoverPot.Row)) == hoverPot.Id &&
@@ -299,7 +312,8 @@ public partial class R146VasebreakerProbe : Node2D
             StepUntil(rt, () => rt.ScaryPotterDaveMessageIndex == 2700, 600, "stage0 dave 2700");
             Check("counter==300: Dave 2700 starts, PuzzleNextStageClear stage0->1, counter=100, 0 pots until 2702",
                 rt.ScaryPotterStage == 1 && rt.ScaryPotterNextStageCounter == 100 && rt.ScaryPotterDaveMessageIndex == 2700 &&
-                rt.ScaryPotterDaveTalking && rt.ScaryPotterPotCount == 0, $"stage={rt.ScaryPotterStage} counter={rt.ScaryPotterNextStageCounter} msg={rt.ScaryPotterDaveMessageIndex}");
+                rt.ScaryPotterDaveTalking && rt.ScaryPotterPotCount == 0 && rt.ScaryPotterRakes.Count == 0,
+                $"stage={rt.ScaryPotterStage} counter={rt.ScaryPotterNextStageCounter} msg={rt.ScaryPotterDaveMessageIndex} rakes={rt.ScaryPotterRakes.Count}");
             await Shot("dave2700_stage_clear");
             Click(scene, new Vector2(400f, 300f));
             Check("battle Dave click advances 2700->2701 and consumes the click; pots still 0", rt.ScaryPotterDaveMessageIndex == 2701 && rt.ScaryPotterPotCount == 0);
@@ -313,11 +327,12 @@ public partial class R146VasebreakerProbe : Node2D
                 "pots=" + rt.ScaryPotterPotCount + " leaf=" + rt.ScaryPots.Count(p => p.IsAlive && p.State == ScaryPotState.Leaf) + " groups=" + DescGroup(rt));
             {
                 var leftmost = rt.ScaryPots.Where(p => p.IsAlive).Min(p => p.Column);
-                var rakeOk = rt.ScaryPotterRakes.Count == 1 && rt.ScaryPotterRakeCharges == 0 &&
-                             rt.ScaryPotterRakeChargesUsed == 1 && rt.ScaryPotterRakeChargesAtStart == 1 &&
+                var rakeOk = rt.ScaryPotterRakes.Count == 1 && rt.ScaryPotterRakeCharges == 1 &&
+                             rt.ScaryPotterRakeChargesUsed == 2 && rt.ScaryPotterRakeChargesAtStart == 3 &&
                              rt.ScaryPotterRakes[0].Column == leftmost - 1 &&
-                             rt.ScaryPotterRakes[0].Row >= 0 && rt.ScaryPotterRakes[0].Row <= 4;
-                Check("profile RAKE charge passed into runtime: 2702 PlaceRake places rake left of leftmost pot, consumes 1 charge", rakeOk,
+                             rt.ScaryPotterRakes[0].Row >= 0 && rt.ScaryPotterRakes[0].Row <= 4 &&
+                             rt.ScaryPotterRakes[0].Phase == ScaryPotterRakePhase.Attracting;
+                Check("2702 PlaceRake places stage1 rake left of leftmost pot; RAKE=3 now charges1/used2", rakeOk,
                     $"charges={rt.ScaryPotterRakeCharges} used={rt.ScaryPotterRakeChargesUsed} leftmost={leftmost} rakeCol={rt.ScaryPotterRakes.FirstOrDefault()?.Column}");
             }
             await Shot("stage1_20pots_2702");
@@ -333,7 +348,7 @@ public partial class R146VasebreakerProbe : Node2D
                     persisted = store.TryGetProperty("RAKE", out var rakeValue) ? rakeValue.GetInt32() : 0; // zero entries are normalized away
                 }
                 catch (Exception profileEx) { GD.Print("R146 RAKE profile read " + profileEx.Message); }
-                Check("placed rake persisted one STORE_ITEM_RAKE charge decrement into the profile (1 -> 0)", persisted == 0, "persisted=" + persisted);
+                Check("profile RAKE persisted: 3→2 at intro + 2→1 at 2702 (STORE_ITEM_RAKE decrement per placed rake)", persisted == 1, "persisted=" + persisted);
             }
             Click(scene, new Vector2(400f, 300f));
             Click(scene, new Vector2(400f, 300f));
@@ -358,7 +373,18 @@ public partial class R146VasebreakerProbe : Node2D
                 rt.ScaryPots.Where(p => p.IsAlive).All(p => p.Column >= 4) &&
                 DescGroup(rt) == "BUCKETHEAD_ZOMBIE=2|DANCING_ZOMBIE=1|HYPNO_SHROOM=5|JACK_IN_THE_BOX_ZOMBIE=1|PEASHOOTER=5|SNOW_PEA=5|ZOMBIE=6",
                 "pots=" + rt.ScaryPotterPotCount + " leaf=" + rt.ScaryPots.Count(p => p.IsAlive && p.State == ScaryPotState.Leaf) + " groups=" + DescGroup(rt));
+            {
+                var leftmost2 = rt.ScaryPots.Where(p => p.IsAlive).Min(p => p.Column);
+                Check("2801 PlaceRake places stage2 rake left of leftmost pot; third charge consumed: charges0/used3/AtStart3, ATTRACTING",
+                    rt.ScaryPotterRakes.Count == 1 && rt.ScaryPotterRakeCharges == 0 && rt.ScaryPotterRakeChargesUsed == 3 &&
+                    rt.ScaryPotterRakeChargesAtStart == 3 && rt.ScaryPotterRakes[0].Column == leftmost2 - 1 &&
+                    rt.ScaryPotterRakes[0].Row is >= 0 and <= 4 && rt.ScaryPotterRakes[0].Phase == ScaryPotterRakePhase.Attracting,
+                    $"rakes={rt.ScaryPotterRakes.Count} charges={rt.ScaryPotterRakeCharges} used={rt.ScaryPotterRakeChargesUsed} col={rt.ScaryPotterRakes.FirstOrDefault()?.Column} leftmost={leftmost2}");
+            }
             await Shot("stage2_25pots_2801");
+            Check("profile RAKE persisted to 0 after the third placed rake", JsonDocument.Parse(File.ReadAllText(profilePath)).RootElement
+                .GetProperty("Profiles").EnumerateArray().First().GetProperty("StorePurchases")
+                .TryGetProperty("RAKE", out var finalRake) ? finalRake.GetInt32() == 0 : true, "after2801");
             Click(scene, new Vector2(400f, 300f));
             Click(scene, new Vector2(400f, 300f));
             StepUntil(rt, () => !rt.ScaryPotterDaveTalking && rt.ScaryPotterNextStageCounter == 0, 4000, "stage2 ready");

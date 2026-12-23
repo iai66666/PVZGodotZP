@@ -75,11 +75,11 @@ public sealed partial class LevelRuntime
         // a request raised later this tick keeps offset 0 on its trigger tick and bounces from
         // the next 100 Hz Step. Also ages the Doom/Ice screen flashes. Presentation-only.
         AdvanceScreenEffects();
-        // r141 round6: Board::Update calls UpdateGridItems() at 5811 BEFORE UpdateGame at 5813.
-        // GridItem::Update (rakes included) runs its attached reanimation and UpdateRake on the
-        // pre-zombie-movement snapshot; Challenge::Update / hammer / usable seeds stay later in
-        // UpdateBattle. 4-5 only (ScaryPotterActive), so other levels' tick order is untouched.
-        if (ScaryPotterActive && Phase == LevelPhase.Battle) UpdateScaryPotterRakes();
+        // r141 Round8: Board::Update calls UpdateGridItems() at 5811 BEFORE UpdateGame at 5813.
+        // GridItem::Update (rakes included, on ANY level) runs its attached reanimation and
+        // UpdateRake on the pre-zombie-movement snapshot; Challenge::Update / hammer / usable
+        // seeds stay later in UpdateBattle. The list is empty for levels without a placed rake.
+        UpdateScaryPotterRakes();
         Bridge.Tick(Tick);
         AdvanceMowers();
 
@@ -146,6 +146,12 @@ public sealed partial class LevelRuntime
                 if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
                 break;
         }
+        // CutScene::AnimateBoard 1225-1228: at aTimePanLeftStart (= TimePanLeftStart 4500 +
+        // mCrazyDaveTime) PlaceLawnItems -> PlaceRake for chooser levels. mPlacedLawnItems is
+        // the one-shot guard; no-chooser/non-scrolling levels already ran it in the ctor.
+        if (ChooserEnabled && _chooserConfirmed && !_rakeLawnItemsPlaced &&
+            TimelineTick >= 4500 + _daveShiftTicks)
+            EnsureCutSceneRakePlaced();
         if (Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
             AdvanceGraveTimelineTick();
         // CutScene::Update -> AnimateBoard storm flash: immediately after the timeline advance
@@ -260,6 +266,9 @@ public sealed partial class LevelRuntime
         else
         {
             EnterReadyOrBattle();
+            // No pan-left cutscene remains in this branch: CutScene::PlaceLawnItems was still
+            // called on the pan-left / fast-forward path before reaching the board.
+            EnsureCutSceneRakePlaced();
         }
     }
 

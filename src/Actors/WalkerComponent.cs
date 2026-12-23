@@ -349,7 +349,7 @@ public sealed class WalkerComponent : IActorComponent
         }
         else
         {
-            var direction = (actor.WalkReverse ^ actor.MindControlled) ? -1f : 1f;
+            var direction = ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f;
             actor.X -= actor.Speed * factor * direction;
             actor.WalkDeltaX = -actor.Speed * factor * direction;
         }
@@ -909,9 +909,10 @@ public sealed class WalkerComponent : IActorComponent
         var frame = Math.Clamp(actor.WalkFrame, 0, walk.FrameCount - 2);
         var deltaX = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (rateFps / 100f) * actor.ZombieScale;
 
-        // r54: a mind-controlled zombie walks backwards (Zombie::IsWalkingBackwards -> mPosX +=
-        // speed); like WalkReverse this flips the shared gait displacement sign.
-        var direction = (actor.WalkReverse ^ actor.MindControlled) ? -1f : 1f;
+        // Zombie::IsWalkingBackwards (5081-5109): MC, Digger 33/36/37 and Yeti running flip the
+        // shared gait displacement sign. It is an OR, not WalkReverse XOR MindControlled: a
+        // mind-controlled running Yeti/Digger must stay rightward (R3-02).
+        var direction = ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f;
         actor.X += deltaX * direction;
         actor.WalkDeltaX = deltaX * direction;
 

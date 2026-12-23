@@ -66,3 +66,8 @@ Other Digger residuals still open (honest list; NOT fixed in r152):
 4. **IsWalkingBackwards dying phases**: source 5094-5103 returns mHasObject for Digger DYING/BURNED/MOWERED; DiggerComponent.IsWalkingBackwards only models mMindControlled and live RISING/STUNNED/WALKING. It does not affect this round's live targeting/hit paths; dying mirror/shadow presentation is not claimed.
 5. **Digger surprise attached reanim**: AddAttachedReanim(23,93,Zombie_surprise) is emitted as a world-position OneShotReanim at the same coordinate; the Digger is stationary during PAUSE_WITHOUT_AXE, so positions coincide while that reanim plays, but it is not a generic follow-attached reanim.
 6. Dirt reanim AddReanimation(x+13,y+97,rate24) is likewise world-position (source is world AddReanimation, not attached) — correct as-is; no further gap.
+
+
+## Round8 r153 supersedes §4 items 1-4
+
+All four Digger residuals that §4 listed as open at r152 were fixed in Round8 after independent review3: R3-V1 shadow data/anchor, R3-V2 rising clip, R3-V3 full-body mirror +90, and dying mHasObject backwards; see docs/DIGGER_YETI_REVIEW3_R153.md. Remaining honest items after r153: renderOffset7 compression, world-position Zombie_surprise equivalent, and pixel-mask-level DIGGER_TUNNEL draw attribution UNVERIFIED.

@@ -185,6 +185,27 @@ public sealed class WaveRowPicker
         return PickCore(rng, currentWave, totalWaves, allowed, continuousChallenge);
     }
 
+    /// <summary>r141 Round8 Board::PickRowForNewZombie 2574-2583: an ATTRACTING rake forces
+    /// this zombie's row to the rake row. Source then calls PvzpUpdateSmoothArrayPick on the
+    /// SAME mRowPickingArray, which uses the raw weights left by the previous pick: every
+    /// positive-weight row last/second += 1, then second[picked] = last[picked], last[picked]=0.
+    /// No random draw is made on the forced branch (unlike Pick).</summary>
+    public int PickByRakeAttraction(int row)
+    {
+        if (row < 0 || row >= _boardRows) throw new ArgumentOutOfRangeException(nameof(row));
+        for (var i = 0; i < MaxRows; i++)
+        {
+            if (_rawWeights[i] > 0f)
+            {
+                _lastPicked[i] += 1f;
+                _secondLastPicked[i] += 1f;
+            }
+        }
+        _secondLastPicked[row] = _lastPicked[row];
+        _lastPicked[row] = 0f;
+        return row;
+    }
+
     private int PickCore(Mt19937 rng, int currentWave, int totalWaves, bool[]? allowed, bool continuousChallenge)
     {
         ArgumentNullException.ThrowIfNull(rng);

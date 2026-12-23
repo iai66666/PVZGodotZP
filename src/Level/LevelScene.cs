@@ -338,6 +338,12 @@ public partial class LevelScene : Control
     private string _levelId = string.Empty;
     // Fallback only for hosts without the StartupTransition autoload (normal play uses it).
     private static string? _fallbackPendingLevelId;
+    // r160 R3-D1: one-shot LawnApp::mSawYeti carry set only by the restart action and consumed
+    // once by the next LevelScene._Ready (source Board.cpp 1222 PickZombieWaves reads it before
+    // 1227 clears it; LawnApp.cpp 1000-1008 sets mSawYeti = mBoard->mKilledYeti on restart).
+    private static bool _pendingRestartSawYeti;
+    private static string _pendingRestartSawYetiLevelId = string.Empty;
+    private bool _sawYetiFromRestart;
     private bool _levelFromArgs;
     private string _playerName = "Player";
     private bool _playerNameExplicit;
@@ -466,6 +472,14 @@ public partial class LevelScene : Control
         // even when this scene was launched with an explicit --level for automation.
         var pendingLevelId = StartupTransition.ConsumePendingLevelId() ?? _fallbackPendingLevelId;
         _fallbackPendingLevelId = null;
+        // r160 R3-D1: consume the restart one-shot carry (only for the exact restart level).
+        // Source reads mSawYeti inside PickZombieWaves (Board.cpp 1222 -> 728-733) and clears
+        // it only afterwards (1227); this bool is the value of that one read. Any scene start
+        // not preceded by RestartLevel leaves both statics false/empty.
+        _sawYetiFromRestart = _pendingRestartSawYeti && !string.IsNullOrWhiteSpace(pendingLevelId) &&
+            string.Equals(pendingLevelId.Trim(), _pendingRestartSawYetiLevelId, StringComparison.Ordinal);
+        _pendingRestartSawYeti = false;
+        _pendingRestartSawYetiLevelId = string.Empty;
         if (!string.IsNullOrWhiteSpace(pendingLevelId))
             _levelId = pendingLevelId.Trim();
         if (_maxFps is int explicitMaxFps)
@@ -1203,7 +1217,11 @@ public partial class LevelScene : Control
             // A resume replay must see the charges the captured run started with (snapshot field).
             rakeCharges: _pendingResume != null
                 ? _pendingResume.ScaryPotterRakeChargesInitial
-                : (chooserProfile.StorePurchases.TryGetValue("RAKE", out var rakeCount) ? rakeCount : 0));
+                : (chooserProfile.StorePurchases.TryGetValue("RAKE", out var rakeCount) ? rakeCount : 0),
+            // r160 R3-D1: the one-shot mSawYeti value read by the initial PickZombieWaves.
+            sawYeti: _sawYetiFromRestart);
+        // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
+        _sawYetiFromRestart = false;
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
@@ -1559,9 +1577,8 @@ public partial class LevelScene : Control
         if (state.Definition.Shadow is not { } shadow)
             return source;
         // r42: GroundShadowLayer anchors are state + visual-root offset + shadow offset.
-        // W4 Z_20: the Yeti running (HasObject=false) takes DrawShadow's IsWalkingBackwards branch.
-        var shadowBackwards = state.MindControlled ||
-                              (state.Definition.Yeti is not null && !state.HasObject);
+        // Zombie::DrawShadow IsWalkingBackwards branch: MC, Digger 33/36/37, Yeti running.
+        var shadowBackwards = ZombieAttackRules.IsWalkingBackwards(state);
         var shadowX = state.Definition.GroundShadowWorldX(state.X, shadowBackwards);
         var shadowY = state.Definition.GroundShadowWorldY(state.Y,
             state.ShadowAddsAltitude ? -state.Altitude : state.Altitude); // W4 Z_17 flying shadow
@@ -5644,6 +5661,25 @@ public partial class LevelScene : Control
         }
     }
 
+    /// <summary>
+    /// r160 R3-D1: source restart confirmation (LawnApp::FinishRestartConfirmDialog 1000-1008 and
+    /// NewOptionsDialog 374-381) copies mSawYeti = mBoard->mKilledYeti BEFORE creating the next
+    /// board. Queue that one-shot carry for the next LevelScene (and the restart target level) and
+    /// return the level id. RestartLevel calls this; the method is public so probes/tests can
+    /// exercise the real restart carry path without driving the pause / confirm dialog or a
+    /// scene reload. The next LevelScene._Ready consumes the carry exactly once.
+    /// </summary>
+    public string QueueRestartCarryForNextBoard()
+    {
+        var levelId = _definition.Id;
+        var sawYeti = _runtime?.KilledYeti == true;
+        _pendingRestartSawYeti = sawYeti;
+        _pendingRestartSawYetiLevelId = levelId;
+        if (!StartupTransition.QueueLevelRestart(levelId))
+            _fallbackPendingLevelId = levelId;
+        return levelId;
+    }
+
     private void RestartLevel()
     {
         // r109: a restart always resets slow motion / Engine.TimeScale.
@@ -5660,9 +5696,7 @@ public partial class LevelScene : Control
         // Reload constructs a fresh LevelScene: hand the canonical current-level id
         // (from the resolved catalog definition, never a level-specific literal) to its
         // one-shot pending slot so pause/game-over/resume restart all reopen this level.
-        var restartLevelId = _definition.Id;
-        if (!StartupTransition.QueueLevelRestart(restartLevelId))
-            _fallbackPendingLevelId = restartLevelId;
+        var restartLevelId = QueueRestartCarryForNextBoard();
         GD.Print($"LEVEL RESTART_LEVEL level={restartLevelId} -> reload scene");
         var current = GetTree().CurrentScene;
         if (current == this || current == GetParent())

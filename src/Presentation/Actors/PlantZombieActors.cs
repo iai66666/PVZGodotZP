@@ -1890,6 +1890,21 @@ public sealed partial class ZombieActor : Actor
         {
             bodyClip = SnorkelWaterlineClip();
         }
+        else if (State.IsAlive && State.Definition.Digger is not null &&
+                 (State.State is DiggerComponent.StateRising or DiggerComponent.StateRiseWithoutAxe) &&
+                 State.StateTimer > 20)
+        {
+            // Zombie::GetDrawPos 6135-6147: during DIGGER_RISING / DIGGER_RISE_WITHOUT_AXE
+            // mBodyY=-mAltitude, and while mPhaseCounter>20 mClipHeight=-mAltitude (else
+            // CLIP_HEIGHT_OFF). Body-local visible bottom at scale s: 121-clipHeight at s=1
+            // (altitude -120 -> 1) / 120+(1-clipHeight)/s like the shared pool waterline math.
+            // Dying drops the clip (same IsAlive gate as GraveRising line 1874).
+            var diggerScale = (State.Definition.Reanim?.ScaleY ?? 1f) * State.ZombieScale;
+            var diggerClipHeight = -State.Altitude;
+            bodyClip = MathF.Abs(diggerScale - 1f) < 1e-6f
+                ? 121f - diggerClipHeight
+                : 120f + (1f - diggerClipHeight) / diggerScale;
+        }
         else if (bodyClip is null && !State.IsPreview && State.Definition.CanGoInPool &&
                  State.InPool && Host.IsWaterRow(State.Row) && (State.IsAlive || State.DeathStarted))
         {
@@ -2716,9 +2731,15 @@ public sealed partial class ZombieActor : Actor
         // Preview/almanac/street actors (IsPreview) never entered the on-board DANCING_IN state:
         // DancerComponent.OnSpawn returns before setting it, and the default State=0 would alias
         // StateDancingIn. Original SetupZombie with no board plays anim_armraise with no mirror.
-        var dancingIn = !State.IsPreview && State.Definition.Dancer is not null && State.HasComponent("dancer") &&
+        var isDancer = State.Definition.Dancer is not null && State.HasComponent("dancer");
+        var dancingIn = !State.IsPreview && isDancer &&
                         State.State == DancerComponent.StateDancingIn && State.Phase != ActorPhase.Attacking;
-        var opposite = dancingIn ^ State.MindControlled;
+        // Zombie::UpdateReanim 5333-5368: anOpposite = IsWalkingBackwards() FIRST (mind control,
+        // DIGGER RISING/STUNNED/WALKING 33/36/37, YETI running 91 !mHasObject). Dancers reset
+        // that flag and use their own DANCING_IN/!mIsEating XOR mMindControlled rule below.
+        var opposite = isDancer
+            ? (dancingIn ^ State.MindControlled)
+            : ZombieAttackRules.IsWalkingBackwards(State);
         if (opposite)
         {
             Sprite.Scale = new Vector2(-MathF.Abs(_charmBaseScale.X), _charmBaseScale.Y);

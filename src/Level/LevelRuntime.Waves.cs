@@ -254,9 +254,16 @@ public sealed partial class LevelRuntime
             {
                 var fallbackId = zombieDefinition.SpawnFallbackActorId;
                 var fallbackCount = zombieDefinition.SpawnFallbackCount > 0 ? zombieDefinition.SpawnFallbackCount : 4;
+                _ = Bridge.TryGetActorDefinition(fallbackId, out var fallbackDefinition);
                 for (var fallbackIndex = 0; fallbackIndex < fallbackCount; fallbackIndex++)
                 {
-                    var fallbackRow = _rowPicker.Pick(_rng, waveIndex, WaveCount);
+                    // Source 4959 AddZombie(ZOMBIE_NORMAL,mCurrentWave) -> PickRowForNewZombie:
+                    // an ATTRACTING rake pulls the first replace NORMAL too.
+                    int fallbackRow;
+                    if (fallbackDefinition != null && TryTakeRakeAttractedRow(fallbackDefinition, waveIndex, out var fallbackAttracted))
+                        fallbackRow = fallbackAttracted;
+                    else
+                        fallbackRow = _rowPicker.Pick(_rng, waveIndex, WaveCount);
                     spawnedRows.Add(fallbackRow);
                     var fallbackOrdinal = spawned.Count;
                     var fallbackStage = stagedBridge != null && fallbackOrdinal > 0;
@@ -283,7 +290,13 @@ public sealed partial class LevelRuntime
             //   * non-pool rows: pool-only types never spawn;
             //   * ZOMBIE_BOBSLED additionally needs mIceTimer[row] != 0.
             // This is the original early-wave "water rows stay quiet" rule, not a bug.
-            if (hasDefinition)
+            if (hasDefinition && TryTakeRakeAttractedRow(zombieDefinition, waveIndex, out var rakeAttractedRow))
+            {
+                // Board::PickRowForNewZombie 2574-2583: rake ATTRACTING + RowCanHaveZombieType →
+                // WAITING + PvzpUpdateSmoothArrayPick, returns the rake row WITHOUT a row draw.
+                row = rakeAttractedRow;
+            }
+            else if (hasDefinition)
                 row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
                     r => RowCanHaveZombieType(zombieDefinition, r, waveIndex));
             else

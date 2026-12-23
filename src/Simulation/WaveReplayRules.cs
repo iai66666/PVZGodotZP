@@ -148,14 +148,20 @@ public static class WaveReplayRules
     /// final-wave fill skips YETI (PutInMissingZombies) and allowed zombies remain the 7
     /// non-Yeti types. The returned budget at index15 is the replay formula with Yeti forced
     /// (spend 21-4=17); index29 is a 30-wave flag wave with the usual six missing types.
-    /// NOTE: helper-only (r141): Yeti actor gameplay is dataOnly, so LevelRuntime does not
-    /// yet select this schedule; see docs/W4_LEVEL410_R141.md residual list.
+    /// R3-D1: Board::InitZombieWaves 1222 calls PickZombieWaves() and only afterwards, 1227,
+    /// clears mApp->mSawYeti. PickZombieWaves 728-734 places the index15 YETI only when
+    /// !mSawYeti. The one-shot sawYeti carry (LawnApp 1000-1008 restart: mSawYeti =
+    /// mBoard->mKilledYeti) therefore suppresses the index15 Yeti for exactly this board and
+    /// the 30-wave table is otherwise unchanged (build the plain replay schedule).
     /// </summary>
-    public static LevelWaveSchedule BuildFinishedAdventureStormySchedule(LevelWaveSchedule first, GameData data)
+    public static LevelWaveSchedule BuildFinishedAdventureStormySchedule(LevelWaveSchedule first,
+        GameData data, bool sawYeti = false)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(data);
         var baseSchedule = BuildFinishedAdventureSchedule(first, data);
+        if (sawYeti)
+            return baseSchedule;
         var yeti = data.Zombies.FirstOrDefault(zombie =>
             string.Equals(zombie.Id, "ZOMBIE_YETI", StringComparison.Ordinal))
             ?? throw new InvalidOperationException("ZOMBIE_YETI definition missing; cannot build a Stormy replay schedule");

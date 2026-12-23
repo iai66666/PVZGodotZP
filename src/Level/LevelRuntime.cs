@@ -109,21 +109,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
         long coinsEarnedTotal = 0,
         LevelDaveResumeBinding? daveResume = null,
         bool poolCleanerOwned = false,
-        int rakeCharges = 0)
+        int rakeCharges = 0,
+        bool sawYeti = false)
     {
         PoolCleanerOwned = poolCleanerOwned;
+        SawYetiBeforePick = sawYeti;
         _deferResumeAudio = deferStartupAudio;
         Data = data;
         Definition = definition;
         Plan = plan;
-        // r141 4-5: profile.StorePurchases["RAKE"] (0..3 charges). Board::PlaceRake reads the
-        // same mPurchases[STORE_ITEM_RAKE] and decrements it when it places a rake. Only the
-        // scary_potter mode uses it, so other levels' snapshot bytes stay untouched.
-        if (Plan.MinigameMode == "scary_potter" && Plan.ScaryPotter is { Enabled: true })
-        {
-            _scaryPotterRakeChargesAtStart = Math.Max(0, rakeCharges);
-            _scaryPotterRakeCharges = _scaryPotterRakeChargesAtStart;
-        }
+        // r141 Round8: profile.StorePurchases["RAKE"] (0..3 charges) feeds Board::PlaceRake on
+        // EVERY level, not only ScaryPotter; Board::PlaceRake 1564-1614 consumes one charge
+        // when CutScene::PlaceLawnItems calls it. Non-RAKE levels capture 0 (WhenWritingDefault).
+        _scaryPotterRakeChargesAtStart = Math.Max(0, rakeCharges);
+        _scaryPotterRakeCharges = _scaryPotterRakeChargesAtStart;
         Assets = assets;
         Audio = audio;
         Bridge = bridge;
@@ -164,13 +163,18 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // r160 W4 Stormy replay: Board::PickZombieWaves 611-615 (+10 waves for a
             // non-first-time adventure), 728-734 (introduced YETI only at aWave == mNumWaves/2)
             // and LawnApp::CanSpawnYetis 2423-2427. Selected by the data Stormy block and the
-            // profile snapshot, never by a level-id literal. mSawYeti is reset to false by
-            // Board::InitZombieWaves 1227 before PickZombieWaves, so it never suppresses the
-            // index-15 placement in a fresh board (it is not persisted across boards here).
+            // profile snapshot, never by a level-id literal. R3-D1 source order: Board.cpp
+            // 1222 PickZombieWaves() reads mApp->mSawYeti (!mSawYeti guard at 728-733), and
+            // only afterwards 1227 sets mApp->mSawYeti=false. So the one-shot restart carry
+            // (LawnApp 1000-1008: mSawYeti=mBoard->mKilledYeti) suppresses the index15 Yeti
+            // for exactly this board; it is consumed here and never consulted again.
             else if (IsStormyNight && chooserProfile is { } yetiProfile &&
                      Plan.Waves.Mode == WaveMode.Points &&
                      StormyNightRules.CanSpawnYetis(yetiProfile.AdventureFinished, yetiProfile.Level))
-                waveSchedule = WaveReplayRules.BuildFinishedAdventureStormySchedule(Plan.Waves, Data);
+            {
+                waveSchedule = WaveReplayRules.BuildFinishedAdventureStormySchedule(Plan.Waves, Data, sawYeti);
+                YetiReplaySuppressed = sawYeti;
+            }
             _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(waveSchedule, Data, _rng);
         }
         _waveSchedule = waveSchedule;
@@ -313,6 +317,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
             : ready is { Enabled: true } ? LevelPhase.ReadySetPlant
             : LevelPhase.Battle;
         InitializeMowers();
+        // r141 Round8 CutScene::PlaceLawnItems 594-612 (mPlacedLawnItems guard) calls
+        // mBoard->PlaceRake() during StartLevelIntro. 4-5: StartLevelIntro 865-869 calls
+        // PreloadResources (which does PlaceStreetZombies, already run above) then
+        // PlaceLawnItems → InitLawnMowers/AddFlowerPots/PlaceRake; stage0 pots were populated
+        // earlier by Challenge::InitLevel. Ordinary no-chooser levels reach PlaceLawnItems in
+        // CutScene::Update 1384-1387 after the same place; chooser levels reach it at the
+        // pan-left point / ConfirmChooser fallback (handled in Advance.cs). One guard for all.
+        if (!ChooserEnabled) EnsureCutSceneRakePlaced();
         // r141: a runtime constructed directly into Battle has no intro cutscene: CutScene's
         // fast-forward block sets countdown=0 / offset=0 (CutScene.cpp 1009-1013).
         if (Phase == LevelPhase.Battle)
@@ -569,6 +581,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public LevelWaveSchedule WaveSchedule => _waveSchedule;
     /// <summary>Board::mKilledYeti: a Yeti DropLoot happened in this board (source 7290-7293).</summary>
     public bool KilledYeti => _killedYeti;
+    /// <summary>r160 R3-D1: LawnApp::mSawYeti one-shot input for PickZombieWaves. Set from the
+    /// previous board's mKilledYeti by the restart action (LawnApp 1000-1008 / NewOptionsDialog
+    /// 374-381); Board::InitZombieWaves 1222 picks waves BEFORE 1227 clears it. Diagnostic only:
+    /// the schedule/preview are the authoritative result of this board's one-shot read.</summary>
+    public bool SawYetiBeforePick { get; }
+    /// <summary>True when a Stormy replay board skipped the index15 YETI because the restart carry was set.</summary>
+    public bool YetiReplaySuppressed { get; private set; }
     /// <summary>Board::AddZombieInRow 2645-2648 ReportAchievement(Zombologist) for a wave-spawned
     /// Yeti on the adventure level equal to its data startingLevel (4-10); recorded once per award.</summary>
     public bool ZombologistAwarded { get; private set; }

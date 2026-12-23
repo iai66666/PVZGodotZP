@@ -501,20 +501,21 @@ public sealed class ActorDefinition
     /// World x of the source DrawShadow parameter (PvzpDrawImageCenterScaledF position) for an
     /// actor whose logical state is at actorX: state + visual root + actor-local spec offset.
     /// The drawn top-left is GroundShadowWorldX + (textureWidth/2)*(1-scale) (GroundShadowLayer).
-    /// r87: Zombie::DrawShadow keys its X branch on IsWalkingBackwards(), whose first line
-    /// returns true for mMindControlled. Only that shadow anchor moves; sprite mirror/+90 and Y
-    /// stay outside this helper.
+    /// r87: Zombie::DrawShadow keys its X branch on IsWalkingBackwards() (Zombie.cpp 5081-5109:
+    /// mMindControlled, DIGGER RISING/STUNNED/WALKING, YETI running). Only that shadow anchor
+    /// moves; sprite mirror/+90 and Y stay outside this helper. Callers pass the shared
+    /// ZombieAttackRules.IsWalkingBackwards(state) result as walkingBackwards.
     /// </summary>
-    public float GroundShadowWorldX(float actorX, bool mindControlled = false, float zombieScale = 1f)
+    public float GroundShadowWorldX(float actorX, bool walkingBackwards = false, float zombieScale = 1f)
     {
         // Original Zombie::DrawShadow 9383-9403: the static parameter above is the scale-1
         // layout; mScaleZombie adds (s*20-20) for every branch plus the type's own X slope
         // (Football forward 21*s; backwards -11*s; all other allowed types 0).
         var x = actorX + VisualRootOffsetX +
-                (mindControlled && Shadow?.BackwardsOffsetX is { } backwards ? backwards : Shadow?.OffsetX ?? 0f);
+                (walkingBackwards && Shadow?.BackwardsOffsetX is { } backwards ? backwards : Shadow?.OffsetX ?? 0f);
         if (Shadow is null || !float.IsFinite(zombieScale) || MathF.Abs(zombieScale - 1f) < 1e-6f)
             return x;
-        var slope = mindControlled && Shadow.BackwardsOffsetX.HasValue
+        var slope = walkingBackwards && Shadow.BackwardsOffsetX.HasValue
             ? Shadow.BackwardsScaleZombieSlopeX
             : Shadow.ScaleZombieSlopeX;
         return x + (zombieScale - 1f) * (20f + slope);

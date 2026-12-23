@@ -146,13 +146,14 @@ public sealed class DiggerComponent : IActorComponent
     }
 
     /// <summary>Zombie::AddAttachedParticle(60,100,PARTICLE_DIGGER_TUNNEL) at Initialize 371:
-    /// the tunnel dust lives only on a live on-board TUNNELING(32) Digger. RISING, the
-    /// TUNNELING_PAUSE_WITHOUT_AXE of DiggerLoseAxe (2708), death/removal all detach+die it
-    /// (AttachmentDetachCrossFadeParticleType nullptr -> ParticleSystemDie). It is never
-    /// spawned for previews (phase CUTSCENE 39) and is re-created only by a fresh spawn.</summary>
+    /// the tunnel dust lives on an on-board TUNNELING(32) Digger. RISING and the
+    /// TUNNELING_PAUSE_WITHOUT_AXE of DiggerLoseAxe (2708) detach+die it immediately. A killing
+    /// hit while TUNNELING keeps the attachment through the Dying animation; DieNoLoot's
+    /// AttachmentDie (7429) at removal, or RemoveRequested for immediate DieWithLoot, dies it.
+    /// Never spawned for previews (CUTSCENE 39) and never re-created after detach.</summary>
     public static bool HasAttachedTunnelParticle(ActorInstance actor) =>
-        actor.Definition.Digger is not null && !actor.IsPreview && actor.IsAlive &&
-        !actor.RemoveRequested && actor.State == StateTunneling;
+        actor.Definition.Digger is not null && !actor.IsPreview && !actor.RemoveRequested &&
+        actor.State == StateTunneling;
 
     /// <summary>Source AttachParticle offset: system centre = zombie mPos + (thePosX,thePosY)
     /// = (mX+60, mY+100) for PARTICLE_DIGGER_TUNNEL. AttachmentUpdateAndMove sends the live
@@ -163,10 +164,13 @@ public sealed class DiggerComponent : IActorComponent
         return (actor.X + spec.TunnelParticleOffsetX, actor.Y + spec.TunnelParticleOffsetY);
     }
 
-    /// <summary>Zombie::IsWalkingBackwards 5081-5109 for the live Digger phases (excluding dying).</summary>
+    /// <summary>Zombie::IsWalkingBackwards 5081-5109 for Digger: live RISING(33)/STUNNED(36)/
+    /// WALKING(37); plus the dying/burned/mowered phase branch 5094-5103 returning mHasObject
+    /// (our ActorPhase.Dying/Dead + HasObject; HasObject is cleared by DiggerLoseAxe).</summary>
     public static bool IsWalkingBackwards(ActorInstance actor) =>
         actor.MindControlled || (actor.Definition.Digger is not null &&
-            actor.State is StateRising or StateStunned or StateWalking);
+            (actor.State is StateRising or StateStunned or StateWalking ||
+             (actor.HasObject && actor.Phase is ActorPhase.Dying or ActorPhase.Dead)));
 
     /// <summary>Zombie::EffectedByDamage 8142-8155 / 8169-8180 phase class flags.</summary>
     public static bool IsOffGroundOnly(int state) =>

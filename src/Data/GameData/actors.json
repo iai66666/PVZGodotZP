@@ -11456,13 +11456,13 @@
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
-        "offsetX": 8.0,
-        "backwardsOffsetX": -4,
-        "offsetY": 100.0,
+        "offsetX": 2.0,
+        "backwardsOffsetX": -1.0,
+        "offsetY": 105.0,
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow default branch for DIGGER: actor-local (+8,+100) = world (mPosX+23,mPosY+92), backwards -4; night plantshadow2. HasShadow 9306-9317 false TUNNELING/RISING/PAUSE_WITHOUT_AXE/RISE_WITHOUT_AXE; STUNNED shadow shown."
+        "evidence": "Zombie::DrawShadow 9383-9384/9452-9462/9559: Digger branch aShadowOffsetY +=5; aShadowOffsetX +=17 forward, +=14 when IsWalkingBackwards (RISING/STUNNED/WALKING 5094-5100, MC). VisualRootOffset (15,-8) => actor-local offsets (2,105) forward -> world param (mPosX+17,mPosY+97); backwardsOffsetX -1 => (mPosX+14,mPosY+97). night plantshadow2; HasShadow 9306-9317 false TUNNELING/RISING/PAUSE_WITHOUT_AXE/RISE_WITHOUT_AXE; STUNNED shadow shown."
       },
       "audio": null,
       "armorAppearance": {

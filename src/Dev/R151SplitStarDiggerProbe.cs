@@ -12,6 +12,7 @@ using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Dev;
@@ -367,6 +368,12 @@ public partial class R151SplitStarDiggerProbe : Node2D
                 tunnelState == null ? "no attached tunnel node" : $"state={tunnelState.Name} center=({F(tunnelState.CenterX)},{F(tunnelState.CenterY)}) expect=({F(dz.X + 60f)},{F(dz.Y + 100f)}) z={tunnelNode!.ZIndex}/actor={dn.ZIndex} updates={tunnelState.Updates}");
             var followStartX = dz.X;
             var followStartCenter = tunnelState?.CenterX ?? 0f;
+            var diggerBaseSpriteX = dzsprite.Position.X;
+            var diggerBaseScaleX = dzsprite.Scale.X;
+            Check("R3-V3 pre-state: TUNNELING is NOT IsWalkingBackwards; full sprite scale stays positive and no +90 overlay shift",
+                !ZombieAttackRules.IsWalkingBackwards(dz) && dzsprite.Scale.X > 0f &&
+                MathF.Abs(dzsprite.Position.X - diggerBaseSpriteX) < 0.01f && MathF.Abs(dzsprite.Scale.X - diggerBaseScaleX) < 0.01f,
+                $"scale={dzsprite.Scale} posX={F(dzsprite.Position.X)}");
             var ds0 = combat.SnapshotActors().FirstOrDefault(s => s.Handle == dz.Handle);
             Check("Digger tunneling reach: real snapshot EffectedByDamage Ground=false/OffGround=false/Underground=true; ice excluded",
                 ds0.IsZombie && !ds0.EffectedByDamage(DamageRangeFlags.Ground) && !ds0.EffectedByDamage(DamageRangeFlags.OffGround) &&
@@ -392,6 +399,16 @@ public partial class R151SplitStarDiggerProbe : Node2D
             dz.X = 9.5f;
             rt.Step();
             await Frames(2);
+            var clipAtRisingEntry = dzbody.ClipBottomLocal;
+            Check("R3-V2 Digger RISING entry pc130 alt-120: ClipBottomLocal = 121-(-altitude)=1 (underground exit mask), not whole body",
+                dz.State == DiggerComponent.StateRising && dz.StateTimer == 130 && MathF.Abs(dz.Altitude + 120f) < 0.01f &&
+                clipAtRisingEntry is { } cbEntry && MathF.Abs(cbEntry - 1f) < 0.05f,
+                $"clip={(clipAtRisingEntry.HasValue ? F(clipAtRisingEntry.Value) : "null")} expected=1 alt={F(dz.Altitude)} timer={dz.StateTimer}");
+            Check("R3-V3 Digger RISING(33) full-body mirror: IsWalkingBackwards true, Sprite.Scale.X=-baseScale, origin shifted +90*baseScale",
+                ZombieAttackRules.IsWalkingBackwards(dz) && dzsprite.Scale.X < 0f &&
+                MathF.Abs(dzsprite.Scale.X + MathF.Abs(diggerBaseScaleX)) < 0.01f &&
+                MathF.Abs(dzsprite.Position.X - (diggerBaseSpriteX + 90f * MathF.Abs(diggerBaseScaleX))) < 0.05f,
+                $"backwards={ZombieAttackRules.IsWalkingBackwards(dz)} scale {F(diggerBaseScaleX)}->{F(dzsprite.Scale.X)} posX {F(diggerBaseSpriteX)}->{F(dzsprite.Position.X)} expected={F(diggerBaseSpriteX + 90f * MathF.Abs(diggerBaseScaleX))}");
             var tunnelAfterDetach = dna?.DiggerTunnelParticleNode;
             var tunnelVisibleAfter = scene!.FindChildren("ParticleEffect_digger_tunnel_*", "", true, false)
                 .OfType<ParticleEffectNode>().Count(n => GodotObject.IsInstanceValid(n) && n.Visible);
@@ -425,14 +442,35 @@ public partial class R151SplitStarDiggerProbe : Node2D
                 dz.State == DiggerComponent.StateRising && dz.StateTimer == 30 && Math.Abs(dz.Altitude - 20f) < 0.01f &&
                 dzbody.CurrentAnimation?.Name == "anim_landing" && Math.Abs(dzbody.Speed - 12f / 16f) < 0.03f,
                 $"timer={dz.StateTimer} alt={F(dz.Altitude)} anim={dzbody.CurrentAnimation?.Name}");
-            for (var i = 0; i < 30; i++) rt.Step();
+            Check("R3-V2 pc30 alt20: clip-bottom local = 121+alt = 141 while pc>20 (then cleared at pc20; underground clip only)",
+                dzbody.ClipBottomLocal is { } cb30 && MathF.Abs(cb30 - 141f) < 0.1f,
+                $"clip={(dzbody.ClipBottomLocal.HasValue ? F(dzbody.ClipBottomLocal.Value) : "null")} expected=141 alt={F(dz.Altitude)}");
+            for (var i = 0; i < 10; i++) rt.Step();
+            await Frames(2);
+            Check("R3-V2 pc20: GetDrawPos CLIP_HEIGHT_OFF -> ClipBottomLocal null (clip removed before landing completes)",
+                dz.State == DiggerComponent.StateRising && dz.StateTimer == 20 && dzbody.ClipBottomLocal == null,
+                $"state={dz.State} timer={dz.StateTimer} clip={(dzbody.ClipBottomLocal.HasValue ? F(dzbody.ClipBottomLocal.Value) : "null")} alt={F(dz.Altitude)}");
+            for (var i = 0; i < 20; i++) rt.Step();
             await Frames(2);
             Check("Digger STUNNED state36 timer350 alt0, anim_dizzy 12fps, shadow visible, Ground damage effective",
                 dz.State == DiggerComponent.StateStunned && dz.StateTimer == 350 && MathF.Abs(dz.Altitude) < 0.01f &&
                 !dz.Underground && !dz.OffGroundOnly && !dz.HideGroundShadow && dz.ShowsGroundShadow &&
                 dzbody.CurrentAnimation?.Name == "anim_dizzy" && Math.Abs(dzbody.Speed - 12f / 16f) < 0.03f &&
+                dzbody.ClipBottomLocal == null &&
                 combat.SnapshotActors().First(s => s.Handle == dz.Handle).EffectedByDamage(DamageRangeFlags.Ground),
-                $"state={dz.State} timer={dz.StateTimer} anim={dzbody.CurrentAnimation?.Name} shadow={dz.ShowsGroundShadow}");
+                $"state={dz.State} timer={dz.StateTimer} anim={dzbody.CurrentAnimation?.Name} shadow={dz.ShowsGroundShadow} clip={(dzbody.ClipBottomLocal.HasValue ? F(dzbody.ClipBottomLocal.Value) : "null")}");
+            var stunnedShadowItems = (IReadOnlyList<GroundShadowItem>)typeof(ActorSceneBridge)
+                .GetMethod("BuildGroundShadowItems", Flags)!.Invoke(rt.Bridge, null)!;
+            var stunnedShadow = stunnedShadowItems.FirstOrDefault(item => item.Kind == GroundShadowKind.Zombie &&
+                item.Row == dz.Row && MathF.Abs(item.X - (dz.X + 14f)) < 0.05f &&
+                MathF.Abs(item.Y - (dz.Y + 97f)) < 0.05f);
+            Check("R3-V1 real STUNNED(36) Digger ground shadow item = state.X+14, state.Y+97 (Digger backwards branch), not old +23/+92",
+                stunnedShadow.Kind == GroundShadowKind.Zombie && stunnedShadow.Row == dz.Row && ZombieAttackRules.IsWalkingBackwards(dz),
+                $"item=({F(stunnedShadow.X)},{F(stunnedShadow.Y)}) expected=({F(dz.X + 14f)},{F(dz.Y + 97f)}) kind={stunnedShadow.Kind} items={stunnedShadowItems.Count}");
+            Check("R3-V3 STUNNED(36) full-body mirror remains: Scale.X negative, origin +90; Clip cleared",
+                dzsprite.Scale.X < 0f && MathF.Abs(dzsprite.Scale.X + MathF.Abs(diggerBaseScaleX)) < 0.01f &&
+                MathF.Abs(dzsprite.Position.X - (diggerBaseSpriteX + 90f * MathF.Abs(diggerBaseScaleX))) < 0.05f,
+                $"scale={F(dzsprite.Scale.X)} posX={F(dzsprite.Position.X)} expectedPosX={F(diggerBaseSpriteX + 90f * MathF.Abs(diggerBaseScaleX))}");
             await Shot("digger_stunned");
             for (var i = 0; i < 350; i++) rt.Step();
             await Frames(2);
@@ -442,6 +480,21 @@ public partial class R151SplitStarDiggerProbe : Node2D
                 dz.State == DiggerComponent.StateWalking && dz.WalkReverse && MathF.Abs(dz.Speed - 0.12f) < 0.001f &&
                 dz.X > dxBefore && dzbody.CurrentAnimation?.Name == "anim_walk",
                 $"state={dz.State} speed={F(dz.Speed)} dx={F(dz.X - dxBefore)} anim={dzbody.CurrentAnimation?.Name}");
+            var walkShadowItems = (IReadOnlyList<GroundShadowItem>)typeof(ActorSceneBridge)
+                .GetMethod("BuildGroundShadowItems", Flags)!.Invoke(rt.Bridge, null)!;
+            var walkShadow = walkShadowItems.FirstOrDefault(item => item.Kind == GroundShadowKind.Zombie &&
+                item.Row == dz.Row && MathF.Abs(item.X - (dz.X + 14f)) < 0.05f &&
+                MathF.Abs(item.Y - (dz.Y + 97f)) < 0.05f);
+            Check("R3-V1 real WALKING(37) Digger ground shadow item = state.X+14, state.Y+97; and forward branch formula = X+17,Y+97",
+                walkShadow.Kind == GroundShadowKind.Zombie && walkShadow.Row == dz.Row &&
+                ZombieAttackRules.IsWalkingBackwards(dz) &&
+                MathF.Abs(dz.Definition.GroundShadowWorldX(dz.X, false) - (dz.X + 17f)) < 0.01f &&
+                MathF.Abs(dz.Definition.GroundShadowWorldY(dz.Y) - (dz.Y + 97f)) < 0.01f,
+                $"item=({F(walkShadow.X)},{F(walkShadow.Y)}) expected=({F(dz.X + 14f)},{F(dz.Y + 97f)}) fwdX={F(dz.Definition.GroundShadowWorldX(dz.X, false))} expectFwd={F(dz.X + 17f)}");
+            Check("R3-V3 WALKING(37) full-body mirror: Scale.X negative, origin +90 (screenshot digger_stunned/walking uses it)",
+                dzsprite.Scale.X < 0f && MathF.Abs(dzsprite.Scale.X + MathF.Abs(diggerBaseScaleX)) < 0.01f &&
+                MathF.Abs(dzsprite.Position.X - (diggerBaseSpriteX + 90f * MathF.Abs(diggerBaseScaleX))) < 0.05f,
+                $"scale={F(dzsprite.Scale.X)} posX={F(dzsprite.Position.X)} expectedPosX={F(diggerBaseSpriteX + 90f * MathF.Abs(diggerBaseScaleX))}");
 
             // ---------------- F-02: mirrored Digger body flows into snapshot + real projectile hit ----------------
             var mirrorSnap = combat.SnapshotActors().First(s => s.Handle == dz.Handle);
@@ -601,6 +654,37 @@ public partial class R151SplitStarDiggerProbe : Node2D
                 died3 && tunnel3 != null && tunnel3After == null && visibleTunnel3 == 0 &&
                 (tunnel3 == null || !GodotObject.IsInstanceValid(tunnel3) || !tunnel3.Visible) && !GodotObject.IsInstanceValid(dn3),
                 $"died={died3} actorAlive={dn3Alive} attachedAfter={tunnel3After?.Name ?? "null"} visibleTunnel={visibleTunnel3}");
+
+            // ---------------- R3-03: normal death keeps tunnel attachment until death timeline ends ----------------
+            var dh4 = bridge.Spawn(new ActorSpawnRequest("Z_18", 470f, 0f, 4, true, false, string.Empty, Array.Empty<string>()));
+            var dn4 = NodeFor(rt, dh4.Id) as ZombieActor;
+            var dz4 = dn4?.State;
+            if (dn4 is null || dz4 is null) { Check("fourth digger missing", false); return; }
+            rt.Step();
+            await Frames(2);
+            var tunnel4 = dn4.DiggerTunnelParticleNode;
+            var lethal4 = ActorSimulation.ApplyDamage(dz4, 100000, DamageKind.Normal, bridge);
+            rt.Step();
+            await Frames(2);
+            var dn4Valid = GodotObject.IsInstanceValid(dn4);
+            Check("R3-03 TUNNELING lethal hit: Phase Dying/!IsAlive; attached digger_tunnel stays same visible node and follows anchor; dying mHasObject IsWalkingBackwards true",
+                lethal4 && dz4.State == DiggerComponent.StateTunneling && dz4.Phase == ActorPhase.Dying && !dz4.IsAlive && !dz4.RemoveRequested &&
+                tunnel4 != null && dn4Valid && GodotObject.IsInstanceValid(tunnel4) && tunnel4.Visible &&
+                ReferenceEquals(dn4.DiggerTunnelParticleNode, tunnel4) && tunnel4.State is { } ts4 &&
+                MathF.Abs(ts4.CenterX - (dz4.X + 60f)) < 0.05f && MathF.Abs(ts4.CenterY - (dz4.Y + 100f)) < 0.05f &&
+                ZombieAttackRules.IsWalkingBackwards(dz4) && DiggerComponent.HasAttachedTunnelParticle(dz4),
+                $"lethal={lethal4} state={dz4.State} phase={dz4.Phase} alive={dz4.IsAlive} removed={dz4.RemoveRequested} node={(tunnel4 != null && GodotObject.IsInstanceValid(tunnel4) ? (tunnel4.Visible ? "visible" : "hidden") : "freed")} center={(tunnel4?.State == null ? "null" : $"{F(tunnel4.State.CenterX)},{F(tunnel4.State.CenterY)}")} expected=({F(dz4.X + 60f)},{F(dz4.Y + 100f)})");
+            var deathGuard4 = 0;
+            while (!dz4.RemoveRequested && deathGuard4++ < 500) rt.Step();
+            await Frames(2);
+            var dn4AfterAlive = GodotObject.IsInstanceValid(dn4);
+            var tunnel4After = dn4AfterAlive ? dn4.DiggerTunnelParticleNode : null;
+            var visibleTunnel4 = scene!.FindChildren("ParticleEffect_digger_tunnel_*", "", true, false)
+                .OfType<ParticleEffectNode>().Count(n => GodotObject.IsInstanceValid(n) && n.Visible);
+            Check("R3-03 after Dying timeline finishes (RemoveRequested): attached digger_tunnel hidden/freed; no visible tunnel particles remain",
+                dz4.RemoveRequested && deathGuard4 < 500 && tunnel4After == null && visibleTunnel4 == 0 &&
+                (tunnel4 == null || !GodotObject.IsInstanceValid(tunnel4) || !tunnel4.Visible),
+                $"removed={dz4.RemoveRequested} guard={deathGuard4} actorAlive={dn4AfterAlive} attachedAfter={tunnel4After?.Name ?? "null"} visibleTunnel={visibleTunnel4}");
 
             GD.Print($"R151 DIGEST tag={_tag} wide={_wide} tick={rt.BattleTick} spX={F(sp.X)} spMuzzle={F(sp.MuzzleLocalX)} " +
                 $"frontHealth={fz.Health} backHealth={bz.Health} starX={(st is null ? 0 : F(st.X))} diggerX={F(dz.X)} diggerState={dz.State}");

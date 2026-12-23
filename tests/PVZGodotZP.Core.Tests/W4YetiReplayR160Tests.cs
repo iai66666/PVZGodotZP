@@ -385,6 +385,58 @@ public class W4YetiReplayR160Tests
     }
 
     [Fact]
+    public void StormyReplaySchedule_SawYetiCarry_SuppressesIndex15YetiAndPreview_ThenNextBoardRecovers()
+    {
+        var data = Data;
+        var level = data.Levels.First(l => l.Definition.Id == "4-10");
+        var def = level.Definition;
+        var plan = LevelInterpreter.Interpret(def, data);
+        var yetiType = data.GetZombie(19).TypeIndex;
+
+        var withYeti = WaveReplayRules.BuildFinishedAdventureStormySchedule(plan.Waves, data, sawYeti: false);
+        var suppressed = WaveReplayRules.BuildFinishedAdventureStormySchedule(plan.Waves, data, sawYeti: true);
+        Assert.Equal(30, suppressed.WaveCount);
+        Assert.Equal(withYeti.Flags.ToArray(), suppressed.Flags.ToArray());
+        Assert.Equal(3.0, suppressed.Points!.PointMultiplier);
+        Assert.Equal(30, suppressed.Points.Budgets.Count);
+        // Board.cpp 1222 PickZombieWaves runs before 1227 mSawYeti=false; 728-733 guards the
+        // index15 YETI on !mSawYeti. The carry board is the plain 30-wave replay (same flags).
+        Assert.Equal(-1, suppressed.Points.IntroducedZombieTypeIndex);
+        Assert.False(suppressed.Points.AddIntroducedAtHalf);
+        Assert.Equal(-1, suppressed.Points.Budgets[15].IntroZombieTypeIndex);
+        Assert.DoesNotContain(yetiType, suppressed.Points.Budgets[15].ForcedZombieTypeIndices);
+        Assert.Equal(21, suppressed.Points.Budgets[15].SpendBudget);
+        Assert.Equal(17, withYeti.Points!.Budgets[15].SpendBudget);
+        Assert.Contains(yetiType, withYeti.Points.Budgets[15].ForcedZombieTypeIndices);
+
+        var composed = WaveBudgetComposer.ComposeSchedule(suppressed, data, new Mt19937(20261213u));
+        var plain = WaveReplayRules.BuildFinishedAdventureSchedule(plan.Waves, data);
+        var plainComposed = WaveBudgetComposer.ComposeSchedule(plain, data, new Mt19937(20261213u));
+        Assert.Equal(30, composed.Count);
+        Assert.All(composed, wave => Assert.DoesNotContain(yetiType, wave));
+        for (var w = 0; w < 30; w++) Assert.Equal(plainComposed[w], composed[w]);
+
+        var preview = StreetPreviewInterpreter.Interpret(def.Intro!.StreetZombies!, suppressed, data,
+            20261213u, composed, poolStage: true, isStormyNight: true);
+        Assert.Equal(18, preview.Capacity);
+        Assert.DoesNotContain("Z_20", preview.ActorIds);
+        Assert.DoesNotContain(preview.CandidateTypeIndices, t => t == yetiType);
+        Assert.Equal(0, preview.Entries.Single(e => e.ActorId == "Z_20").Count);
+        Assert.Equal(1, preview.Entries.Single(e => e.ActorId == "Z_11").Count);
+
+        // The carry is one-shot: Board::InitZombieWaves 1227 clears mSawYeti after the pick; a
+        // further restart whose board killed no Yeti (KilledYeti=false) recovers the index15 Yeti.
+        var next = WaveReplayRules.BuildFinishedAdventureStormySchedule(plan.Waves, data, sawYeti: false);
+        var nextComposed = WaveBudgetComposer.ComposeSchedule(next, data, new Mt19937(20261213u));
+        Assert.Equal(1, nextComposed[15].Count(t => t == yetiType));
+        for (var w = 0; w < 30; w++) if (w != 15) Assert.DoesNotContain(yetiType, nextComposed[w]);
+        var nextPreview = StreetPreviewInterpreter.Interpret(def.Intro.StreetZombies!, next, data,
+            20261213u, nextComposed, poolStage: true, isStormyNight: true);
+        Assert.Equal(1, nextPreview.Entries.Single(e => e.ActorId == "Z_20").Count);
+        Assert.Contains("Z_20", nextPreview.ActorIds);
+    }
+
+    [Fact]
     public void YetiProfileGate_CanSpawnYetis_NeedsAdventureFinishedAndLevelAtLeastYetiStartingLevel()
     {
         var data = Data;
@@ -395,5 +447,41 @@ public class W4YetiReplayR160Tests
         Assert.False(StormyNightRules.CanSpawnYetis(true, 39));
         Assert.False(StormyNightRules.CanSpawnYetis(false, 40));
         Assert.Equal(yeti.StartingLevel, data.GetZombie(19).StartingLevel);
+    }
+
+    [Fact]
+    public void RunningYeti_MindControlled_StillMovesRight_AndBoardEdgeUsesDieNoLoot()
+    {
+        // R3-02: source IsWalkingBackwards 5081-5109 first line mMindControlled -> true, so a
+        // mind-controlled PHASE_YETI_RUNNING Yeti keeps walking right (OR semantics; the port's
+        // old WalkReverse XOR MindControlled double-reversed it to the left).
+        var host = new YetiHost(0x1607u);
+        var a = Spawn(host, "Z_20", 500f, 4, 41);
+        a.StateTimer = 1;
+        Tick(host, a);
+        Assert.Equal(91, a.State);
+        Assert.False(a.HasObject);
+        Assert.True(a.WalkReverse);
+        Assert.True(ZombieAttackRules.IsWalkingBackwards(a));
+        Assert.True(ActorSimulation.StartMindControlled(a, host));
+        Assert.True(a.MindControlled);
+        Assert.True(ZombieAttackRules.IsWalkingBackwards(a));
+        var x0 = a.X;
+        Tick(host, a);
+        Assert.Equal(91, a.State);
+        Assert.True(a.X > x0, "mind-controlled running Yeti must move right, not double-reverse left");
+
+        // R3-01: CheckForBoardEdge 4544-4550 -> DieNoLoot for every IsWalkingBackwards actor,
+        // no ZombieLootRequested/loot RNG. Running Yeti (MC or not) and MC ordinary/Digger all
+        // use the same branch (ordinary+Digger covered in W4SplitStarDiggerR150Tests).
+        a.X = 851f;
+        a.GroanCounter = int.MaxValue;
+        var rng = host.Rng.StateHash();
+        var loot = host.LootRequests.Count;
+        Tick(host, a);
+        Assert.True(a.RemoveRequested);
+        Assert.False(a.IsAlive);
+        Assert.Equal(loot, host.LootRequests.Count);
+        Assert.Equal(rng, host.Rng.StateHash());
     }
 }

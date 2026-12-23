@@ -316,6 +316,8 @@ public partial class R160World4YetiReplayProbe : Node2D
                 yeti.State == 0 && yeti.X < 720f && yeti.HasObject && yeti.StateTimer == startTimer - 701,
                 $"X={F(yeti.X)} state={yeti.State} timer={yeti.StateTimer}/{startTimer}");
             await ShotLit(rt, "replay_yeti_walk_in");
+            var yetiBaseSpriteX = yetiNode!.Sprite!.Position.X;
+            var yetiBaseScaleX = yetiNode.Sprite.Scale.X;
             while (yeti.StateTimer > 1) rt.Step();
             Check("after walking to timer=1: NORMAL, still HasObject (not yet running)",
                 yeti.State == 0 && yeti.StateTimer == 1 && yeti.HasObject && yeti.X < 800f,
@@ -343,6 +345,11 @@ public partial class R160World4YetiReplayProbe : Node2D
                 runningShadow.Kind == GroundShadowKind.Zombie && runningShadow.Row == yeti.Row,
                 $"item=({F(runningShadow.X)},{F(runningShadow.Y)}) expected=({F(yeti.X + 20f)},{F(yeti.Y + 92f)}) kind={runningShadow.Kind} items={bridgeShadowItems.Count}");
             await Frames(2);
+            Check("R3-V3 running Yeti(91) full-body mirror: IsWalkingBackwards true, Sprite.Scale.X=-baseScale, origin shifted +90*baseScale",
+                ZombieAttackRules.IsWalkingBackwards(yeti) && yetiNode!.Sprite!.Scale.X < 0f &&
+                MathF.Abs(yetiNode.Sprite.Scale.X + MathF.Abs(yetiBaseScaleX)) < 0.01f &&
+                MathF.Abs(yetiNode.Sprite.Position.X - (yetiBaseSpriteX + 90f * MathF.Abs(yetiBaseScaleX))) < 0.05f,
+                $"backwards={ZombieAttackRules.IsWalkingBackwards(yeti)} scale {F(yetiBaseScaleX)}->{F(yetiNode.Sprite.Scale.X)} posX {F(yetiBaseSpriteX)}->{F(yetiNode.Sprite.Position.X)} expected={F(yetiBaseSpriteX + 90f * MathF.Abs(yetiBaseScaleX))}");
             Check("running Yeti still draws the same Zombie_yeti anim_walk clip on its real sprite after the phase switch",
                 yetiNode!.Sprite!.Body!.CurrentAnimation?.Name == "anim_walk" && yetiNode.Sprite.Visible,
                 $"anim={yetiNode.Sprite.Body.CurrentAnimation?.Name}");
@@ -431,6 +438,95 @@ public partial class R160World4YetiReplayProbe : Node2D
                 NodeFor(rt, yetiHandle) is null && yeti.RemoveRequested && rt.WaveCount == 30 &&
                 rt.Coins.Count(c => c.Kind == CoinKind.Diamond) == 4,
                 $"removeGuard={removeGuard} removed={NodeFor(rt, yetiHandle) is null} diamonds={rt.Coins.Count(c => c.Kind == CoinKind.Diamond)} waves={rt.WaveCount}");
+
+            // ---------- R3-02/R3-V3: mind-controlled running Yeti stays rightward and mirrored ----------
+            var mcHandle = rt.Bridge.Spawn(new ActorSpawnRequest("Z_20", 300f, (float)BoardGeometry.GridToPixelY(0, yeti.Row, terrain), yeti.Row, true, false, string.Empty, Array.Empty<string>()));
+            var mcNode = NodeFor(rt, mcHandle.Id);
+            var mcState = mcNode?.State;
+            if (mcNode?.Sprite is null || mcState is null)
+            {
+                Check("R3-02 mind-controlled running Yeti node", false, "spawn/visual missing");
+            }
+            else
+            {
+                await Frames(2);
+                var mcBaseSpriteX = mcNode.Sprite.Position.X;
+                var mcBaseScaleX = mcNode.Sprite.Scale.X;
+                mcState.StateTimer = 1;
+                var mcPreX = mcState.X;
+                rt.Step();
+                var mcIsRunning = mcState.State == 91 && !mcState.HasObject && mcState.X > mcPreX;
+                var mcCtl = ActorSimulation.StartMindControlled(mcState, (IActorHost)rt.Bridge);
+                var mcX = mcState.X;
+                for (var i = 0; i < 5; i++) rt.Step();
+                Check("R3-02 real window: mind-controlled running Yeti(91) stays 91 and keeps moving RIGHT (IsWalkingBackwards OR, not WalkReverse XOR MC); still mirrored +90",
+                    mcIsRunning && mcCtl && mcState.State == 91 && mcState.MindControlled && mcState.X > mcX &&
+                    ZombieAttackRules.IsWalkingBackwards(mcState) && mcNode.Sprite.Scale.X < 0f &&
+                    MathF.Abs(mcNode.Sprite.Scale.X + MathF.Abs(mcBaseScaleX)) < 0.01f &&
+                    MathF.Abs(mcNode.Sprite.Position.X - (mcBaseSpriteX + 90f * MathF.Abs(mcBaseScaleX))) < 0.05f,
+                    $"running={mcIsRunning} ctl={mcCtl} state={mcState.State} mc={mcState.MindControlled} x {F(mcX)}->{F(mcState.X)} scale={F(mcNode.Sprite.Scale.X)} posX={F(mcNode.Sprite.Position.X)} expectedPosX={F(mcBaseSpriteX + 90f * MathF.Abs(mcBaseScaleX))}");
+                rt.Bridge.Remove(mcHandle);
+                await Frames(2);
+            }
+
+
+            // ================= R3-D1: one-shot mSawYeti restart carry =================
+            // Source: LawnApp::FinishRestartConfirmDialog 1000-1008 / NewOptionsDialog 374-381
+            // set mSawYeti = mBoard->mKilledYeti on restart; Board::InitZombieWaves 1222 calls
+            // PickZombieWaves BEFORE 1227 clears mSawYeti, and 728-733 places the index15 Yeti
+            // only when !mSawYeti. The current board has KilledYeti=true (head threshold drop).
+            Check("R3-D1 precondition: current replay board KilledYeti=true (Yeti DropLoot happened), index15 composed Yeti=1, 30 waves",
+                rt.KilledYeti && rt.WaveCount == 30 && rt.WaveZombiePlan[15].Count(t => t == yetiType) == 1,
+                $"killedYeti={rt.KilledYeti} waves={rt.WaveCount} w15yeti={rt.WaveZombiePlan[15].Count(t => t == yetiType)}");
+            var carriedLevelId = scene.QueueRestartCarryForNextBoard();
+            Check("QueueRestartCarryForNextBoard (the entry RestartLevel calls) reads KilledYeti=true and queues level 4-10 for the next LevelScene",
+                carriedLevelId == "4-10", $"queuedLevel={carriedLevelId}");
+            scene.QueueFree(); await Frames(3); scene = null;
+
+            scene = await BootScene("r160_restart_suppressed_" + _tag, 40, true);
+            var rtSupp = RuntimeOf(scene);
+            var suppressedYetiWaves = Enumerable.Range(0, rtSupp.WaveZombiePlan.Count)
+                .Where(i => rtSupp.WaveZombiePlan[i].Contains(yetiType)).ToArray();
+            Check("R3-D1 restart-carried board: still 30 replay waves, SawYetiBeforePick=true, YetiReplaySuppressed=true, index15 YETI absent from schedule+composition, KilledYeti=false",
+                rtSupp.WaveCount == 30 && rtSupp.WaveSchedule.WaveCount == 30 && rtSupp.SawYetiBeforePick &&
+                rtSupp.YetiReplaySuppressed && !rtSupp.KilledYeti && !rtSupp.ZombologistAwarded &&
+                rtSupp.WaveSchedule.Points!.IntroducedZombieTypeIndex == -1 && !rtSupp.WaveSchedule.Points.AddIntroducedAtHalf &&
+                rtSupp.WaveSchedule.Points.Budgets[15].IntroZombieTypeIndex == -1 &&
+                rtSupp.WaveSchedule.Points.Budgets[15].SpendBudget == 21 &&
+                suppressedYetiWaves.Length == 0 && rtSupp.WaveZombiePlan[15].Count(t => t == yetiType) == 0,
+                $"waves={rtSupp.WaveCount} saw={rtSupp.SawYetiBeforePick} suppressed={rtSupp.YetiReplaySuppressed} introduced={rtSupp.WaveSchedule.Points.IntroducedZombieTypeIndex} w15spend={rtSupp.WaveSchedule.Points.Budgets[15].SpendBudget} yetiWaves=[{string.Join(",", suppressedYetiWaves)}] killed={rtSupp.KilledYeti}");
+            var suppPreview = rtSupp.StreetPreview!;
+            Check("R3-D1 restart-carried preview comes from the same suppressed wave table: Capacity18, Z_20 entry/candidate/actor 0, Ducky still 1",
+                suppPreview.Capacity == 18 && suppPreview.Entries.Single(e => e.ActorId == "Z_20").Count == 0 &&
+                !suppPreview.CandidateTypeIndices.Contains(yetiType) && suppPreview.ActorIds.All(id => id != "Z_20") &&
+                suppPreview.Entries.Single(e => e.ActorId == "Z_11").Count == 1 &&
+                AllActors(rtSupp).All(a => a.State.Definition.Id != "Z_20"),
+                $"previewCount={suppPreview.Count}/{suppPreview.Capacity} entries=[{string.Join(",", suppPreview.Entries.Select(e => e.ActorId + "x" + e.Count))}] actorZ20={AllActors(rtSupp).Count(a => a.State.Definition.Id == "Z_20")}");
+            rtSupp.SeekTo(6000);
+            rtSupp.SetStormyStateForTest(StormyNightState.Normal, 1_000_000);
+            await Frames(2);
+            await ShotLit(rtSupp, "restart_suppressed_street_preview_no_yeti");
+
+            // One-shot: this board killed no Yeti (none exists), so another restart must carry false
+            // and the post-InitZombieWaves reset (Board.cpp 1227) leaves the next board with Yeti again.
+            var recoveredLevelId = scene.QueueRestartCarryForNextBoard();
+            Check("R3-D1 carry is one-shot: suppressed board has KilledYeti=false; its restart queues 4-10 again with false",
+                recoveredLevelId == "4-10" && !rtSupp.KilledYeti && !rtSupp.ZombologistAwarded,
+                $"level={recoveredLevelId} killed={rtSupp.KilledYeti} awarded={rtSupp.ZombologistAwarded}");
+            scene.QueueFree(); await Frames(3); scene = null;
+
+            scene = await BootScene("r160_restart_recovered_" + _tag, 40, true);
+            var rtRecover = RuntimeOf(scene);
+            var recoverYetiWaves = Enumerable.Range(0, rtRecover.WaveZombiePlan.Count)
+                .Where(i => rtRecover.WaveZombiePlan[i].Contains(yetiType)).ToArray();
+            var recoverPreview = rtRecover.StreetPreview!;
+            Check("R3-D1 next board after the one-shot (KilledYeti=false carry): SawYetiBeforePick=false, not suppressed, index15 Yeti=1 and preview Z_20x1 again",
+                rtRecover.WaveCount == 30 && !rtRecover.SawYetiBeforePick && !rtRecover.YetiReplaySuppressed &&
+                recoverYetiWaves.SequenceEqual(new[] { 15 }) && rtRecover.WaveZombiePlan[15].Count(t => t == yetiType) == 1 &&
+                recoverPreview.Capacity == 18 && recoverPreview.Entries.Single(e => e.ActorId == "Z_20").Count == 1 &&
+                recoverPreview.ActorIds.Count(id => id == "Z_20") == 1 &&
+                recoverPreview.Entries.Single(e => e.ActorId == "Z_11").Count == 1,
+                $"waves={rtRecover.WaveCount} saw={rtRecover.SawYetiBeforePick} suppressed={rtRecover.YetiReplaySuppressed} yetiWaves=[{string.Join(",", recoverYetiWaves)}] z20={recoverPreview.Entries.Single(e => e.ActorId == "Z_20").Count} preview={recoverPreview.Count}/{recoverPreview.Capacity}");
 
             GD.Print($"R160 DONE wide={_wide} seed={_seed} out={_outDir}");
             scene.QueueFree(); await Frames(3); scene = null;

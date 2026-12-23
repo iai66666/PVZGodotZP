@@ -681,6 +681,8 @@ public class W4SplitStarDiggerR150Tests
         z3.State = DiggerComponent.StateWalkingWithoutAxe;
         z3.Underground = false; z3.OffGroundOnly = false; z3.HideGroundShadow = false;
         z3.WalkReverse = false;
+        z3.HasObject = false; z3.HasPickaxe = false; // WALKING_WITHOUT_AXE only after DiggerLoseAxe
+        z3.Phase = ActorPhase.Walking;
         Assert.True(ActorSimulation.ApplyDamage(z3, 1800, DamageKind.Explosion, host3, DamageFlags.Burn));
         Assert.Equal("anim_crumble_noaxe", z3.AshAnimationOverride);
         Assert.Equal(0f, z3.AshCorpseExtraOffsetX);
@@ -941,5 +943,127 @@ public class W4SplitStarDiggerR150Tests
         var preview = ActorSimulation.Spawn(Catalog, Catalog.Get("Z_18"), 4, 500f, 0f, 0, 0, true, host, true);
         Assert.Equal(DiggerComponent.StateCutscene, preview.State);
         Assert.False(DiggerComponent.HasAttachedTunnelParticle(preview));
+    }
+
+    // ---------------------------------------------------------------- Round8 review3 Digger regressions
+
+    [Fact]
+    public void Digger_GroundShadowData_UsesSourceDiggerBranch_ForwardAndBackwards()
+    {
+        var c = Catalog.Get("Z_18");
+        Assert.Equal(2f, c.Shadow!.OffsetX);
+        Assert.Equal(-1f, c.Shadow.BackwardsOffsetX);
+        Assert.Equal(105f, c.Shadow.OffsetY);
+        Assert.Equal(15f, c.VisualRootOffsetX);
+        Assert.Equal(-8f, c.VisualRootOffsetY);
+
+        var host = new TestHost(0x180Bu);
+        var z = Spawn(host, "Z_18", 300f, 0f, 1, 0, 1);
+        z.Altitude = 0f;
+
+        // TUNNELING(32)/PAUSE(34)/RISE_WITHOUT_AXE(35)/WALKING_WITHOUT_AXE(38) are not backwards:
+        // DrawShadow 9452-9462 Digger forward aShadowOffsetX +=17, aShadowOffsetY +=5 => +92+5:
+        // world (X+17, Y+97).
+        foreach (var st in new[] { DiggerComponent.StateTunneling, DiggerComponent.StatePauseWithoutAxe,
+                     DiggerComponent.StateRiseWithoutAxe, DiggerComponent.StateWalkingWithoutAxe })
+        {
+            z.State = st;
+            Assert.False(ZombieAttackRules.IsWalkingBackwards(z), "forward state " + st);
+            Assert.Equal(z.X + 17f, c.GroundShadowWorldX(z.X, ZombieAttackRules.IsWalkingBackwards(z)), 3);
+            Assert.Equal(z.Y + 97f, c.GroundShadowWorldY(z.Y), 3);
+        }
+        // RISING/STUNNED/WALKING(33/36/37) are IsWalkingBackwards: backwards aShadowOffsetX +=14.
+        foreach (var st in new[] { DiggerComponent.StateRising, DiggerComponent.StateStunned, DiggerComponent.StateWalking })
+        {
+            z.State = st;
+            Assert.True(ZombieAttackRules.IsWalkingBackwards(z), "backwards state " + st);
+            Assert.Equal(z.X + 14f, c.GroundShadowWorldX(z.X, ZombieAttackRules.IsWalkingBackwards(z)), 3);
+            Assert.Equal(z.Y + 97f, c.GroundShadowWorldY(z.Y), 3);
+        }
+        // A mind-controlled TUNNELING Digger also takes the backward shadow branch.
+        Assert.True(ActorSimulation.StartMindControlled(z, host));
+        z.State = DiggerComponent.StateTunneling;
+        Assert.Equal(z.X + 14f, c.GroundShadowWorldX(z.X, ZombieAttackRules.IsWalkingBackwards(z)), 3);
+    }
+
+    [Fact]
+    public void Digger_Dying_KeepsTunnelAttachment_AndBackwardsHasObject_UntilRemoval()
+    {
+        var host = new TestHost(0x180Cu);
+        var z = Spawn(host, "Z_18", 500f, 0f, 2, 0, 1);
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(z));
+        Assert.True(ActorSimulation.ApplyDamage(z, 100000, DamageKind.Normal, host));
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.False(z.IsAlive);
+        Assert.True(z.HasObject);
+
+        // Source 5094-5103: Digger DYING returns mHasObject (true), so IsWalkingBackwards
+        // stays true. R3-03: the tunnel particle attachment does not detach at Dying start;
+        // AttachmentDie runs in DieNoLoot at death-timeline end.
+        Assert.True(ZombieAttackRules.IsWalkingBackwards(z));
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(z));
+        var guard = 0;
+        while (!z.RemoveRequested && guard++ < 600) Step(host, z);
+        Assert.True(z.RemoveRequested);
+        Assert.True(guard < 600);
+        Assert.False(DiggerComponent.HasAttachedTunnelParticle(z));
+
+        // mHasObject=false (DiggerLoseAxe) makes the DYING Digger's backwards branch false.
+        var noAxe = Spawn(host, "Z_18", 500f, 0f, 3, 0, 2);
+        Assert.True(noAxe.GetComponent<DiggerComponent>()!.TryLoseAxeForMagnet(noAxe, host));
+        Assert.False(noAxe.HasObject);
+        Assert.False(ZombieAttackRules.IsWalkingBackwards(noAxe));
+        Assert.True(ActorSimulation.ApplyDamage(noAxe, 100000, DamageKind.Normal, host));
+        Assert.Equal(ActorPhase.Dying, noAxe.Phase);
+        Assert.False(ZombieAttackRules.IsWalkingBackwards(noAxe));
+        Assert.False(DiggerComponent.HasAttachedTunnelParticle(noAxe)); // PAUSE already detached
+
+        // Immediate DieWithLoot (RemoveRequested set at once) still clears the helper flag
+        // for another TUNNELING Digger in the same tick.
+        var immediate = Spawn(host, "Z_18", 500f, 0f, 4, 0, 3);
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(immediate));
+        Assert.True(ActorSimulation.DieWithLoot(immediate, host));
+        Assert.True(immediate.RemoveRequested);
+        Assert.False(DiggerComponent.HasAttachedTunnelParticle(immediate));
+    }
+
+    [Fact]
+    public void BackwardsBoardEdgeExit_UsesDieNoLoot_NoLootRequestOrRng_ForMindControlAndDigger()
+    {
+        // Source Zombie::CheckForBoardEdge 4544-4550: ALL IsWalkingBackwards() at X>850 call
+        // DieNoLoot (never DieWithLoot -> no DropLoot request and no loot RNG).
+        var host = new TestHost(0x180Du);
+        var mc = Spawn(host, "Z_01", 851f, 0f, 0, 0, 1);
+        Assert.True(ActorSimulation.StartMindControlled(mc, host));
+        mc.GroanCounter = int.MaxValue;
+        var rngBefore = host.Rng.StateHash();
+        var lootBefore = host.LootRequests.Count;
+        host.Advance();
+        ActorSimulation.Step(mc, host);
+        Assert.True(mc.RemoveRequested);
+        Assert.False(mc.IsAlive);
+        Assert.Equal(lootBefore, host.LootRequests.Count);
+        Assert.Equal(rngBefore, host.Rng.StateHash());
+        Assert.Contains(host.Events, e => e.Type == ActorEventType.Died && e.ActorHandle == mc.Handle);
+
+        // Walking Digger (IsWalkingBackwards 33/36/37) is also DieNoLoot at X>850.
+        var host2 = new TestHost(0x180Eu);
+        var dig = Spawn(host2, "Z_18", 851f, 0f, 1, 0, 2);
+        dig.State = DiggerComponent.StateWalking;
+        dig.Underground = false;
+        dig.OffGroundOnly = false;
+        dig.HideGroundShadow = false;
+        dig.ComponentOwnsWalk = false;
+        dig.WalkReverse = true;
+        dig.Speed = 0.12f;
+        dig.GroanCounter = int.MaxValue;
+        var rng2 = host2.Rng.StateHash();
+        var loot2 = host2.LootRequests.Count;
+        host2.Advance();
+        ActorSimulation.Step(dig, host2);
+        Assert.True(dig.RemoveRequested);
+        Assert.False(dig.IsAlive);
+        Assert.Equal(loot2, host2.LootRequests.Count);
+        Assert.Equal(rng2, host2.Rng.StateHash());
     }
 }

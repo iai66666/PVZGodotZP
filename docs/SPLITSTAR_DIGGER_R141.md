@@ -161,6 +161,17 @@ R151 真窗覆盖 (4:3/16:9 各一次): real window/visible; 数据; particles/c
 - NEW screenshot r151_{43,169}_digger_tunnel_attached_following.png; new doc docs/DIGGER_TUNNEL_PARTICLE_R152.md (contains honest remaining Digger residuals: DrawShadow +5/+17/+14 branch; RISING draw clip; mRenderOffset7 compression; dying mHasObject IsWalkingBackwards branch; surprise reanim position-equivalent).
 - Files changed this round: src/Actors/World4Digger.cs, src/Presentation/Actors/PlantZombieActors.World4R150.cs, src/Presentation/Actors/PlantZombieActors.cs (PrepareForRemoval call only), src/Dev/R151SplitStarDiggerProbe.cs, tests/.../W4SplitStarDiggerR150Tests.cs, docs. No commit; other agents' RAKE/Fog files untouched.
 
+
+## 11. Round8 r153 — independent review3 Digger/Yeti fixes
+
+- R3-V1 fixed: Z_18 shadow data OffsetX=2.0, BackwardsOffsetX=-1.0, OffsetY=105.0 (with visual root 15,-8 => forward X+17,Y+97 / backwards X+14,Y+97); bridge + house-entry now pass ZombieAttackRules.IsWalkingBackwards(state); real R151 STUNNED/WALKING shadow items (X+14,Y+97) PASS.
+- R3-V2 fixed: ApplyVisualState Digger RISING/RISE_WITHOUT_AXE pc>20 ClipBottomLocal=121+altitude (entry pc130 alt-120 =>1; pc30=>141; pc20=>null); real R151 PASS.
+- R3-V3 fixed: ApplyMindControlPose opposite = ZombieAttackRules.IsWalkingBackwards(State) for non-dancers (dancer special preserved); full Sprite.Scale.X=-base, Position.X+=90*base. Real R151 Digger 33/36/37 and R160 Yeti 91 (+ MC) scale -1 posX105.
+- R3-01 fixed: ActorSimulation board edge x>850 IsWalkingBackwards always DieNoLoot; Core MC Z_01 + Digger + MC Yeti no LootRequest/RNG delta.
+- R3-02 fixed: WalkerComponent both direction sites (and BloverBalloon/Pogo) use IsWalkingBackwards OR; MC running Yeti moves right (Core + real R160 x300.697->301.437).
+- R3-03 fixed: HasAttachedTunnelParticle no longer checks IsAlive, persists through Dying until RemoveRequested; dying mHasObject branch added to DiggerComponent.IsWalkingBackwards. Core + real R151 (fourth Digger death guard 321) PASS.
+- Final: Core **1836/0** (our classes 21+10), R151 **60/0** both windows (digest tick1408), R160 **47/0** both windows (isolated APPDATA), validate crossIssues0, gates 187/168 files PASS, selftest **239/0**, build 0 errors. Details docs/DIGGER_YETI_REVIEW3_R153.md. Remaining honest: renderOffset7 compression, surprise world-equivalent, tunnel dust pixel-mask UNVERIFIED.
+
 ## 9. review1-fix-actors-visible (r151) — F-02 / F-04 / BACK_PEA×Torchwood 已修
 
 - 本段 supersedes §7 的旧计数：Core 全量 **1811/0**（含其他 agent 并发测试）；W4SplitStarDiggerR150Tests **17/17**；R151 真窗 4:3 **39/0**、16:9 **39/0**，两窗 DIGEST 同为 tick=881 spX=200 spMuzzle=61.6 frontHealth=0 backHealth=0 starX=280 diggerX=100 diggerState=37；validate crossIssues=0；CoordinateGate 185 files PASS；LevelIdGate 166 files PASS；1-1 selftest **239/0**；build 0 errors。

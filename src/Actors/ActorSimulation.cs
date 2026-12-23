@@ -387,18 +387,14 @@ public static partial class ActorSimulation
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }
 
-        // GOTY Zombie::CheckForBoardEdge 4544-4550: IsWalkingBackwards() && mPosX > 850 ->
-        // DieNoLoot (no corpse, no normal death clip). Besides mind control and Digger's
-        // backward walk this now includes PHASE_YETI_RUNNING (ZOMBIE_YETI && !mHasObject).
-        // The Yeti branch must not raise DropLoot: a running Yeti escaping the board is
-        // DieNoLoot only (source 4546-4549); DropLoot's diamonds belong to an actual kill.
+        // GOTY Zombie::CheckForBoardEdge 4544-4550: ALL IsWalkingBackwards() && mPosX > 850
+        // exit via DieNoLoot (no corpse, no normal death clip, no DropLoot roll/loot request).
+        // IsWalkingBackwards covers mind control, Digger 33/36/37, and running Yeti; none of
+        // them may go through DieWithLoot's DropLoot (that would add loot/RNG on escape).
         if (actor.IsZombie && actor.IsAlive && ZombieAttackRules.IsWalkingBackwards(actor) &&
             actor.X > MindControlledBoardExitX)
         {
-            if (actor.Definition.Yeti is not null)
-                DieNoLoot(actor, host);
-            else
-                DieWithLoot(actor, host);
+            DieNoLoot(actor, host);
         }
         // r122 Zombie::UpdateReanim tail (5310-5327): the ZOMBIE_ZAMBONI body overlay shake
         // draws two RandRangeFloat values from the shared board RNG on every tick where it

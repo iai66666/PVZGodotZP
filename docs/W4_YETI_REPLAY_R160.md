@@ -1,6 +1,6 @@
 # W4 4-10 Yeti 重玩（F-07）— R160 实施与自审
 
-> 状态：self-audited（未独立复验，未 commit）。tree=`tree-cfd2d76d909797a1`，task=`w4-yeti-replay`；基线 HEAD=`00b0d83`。日期 2026-12-24。
+> 状态：self-audited（未独立复验，未 commit）。tree=`tree-cfd2d76d909797a1`，task=`w4-yeti-replay`；首版基线 HEAD=`00b0d83`。日期 2026-12-24。**第三轮复验 R3-D1 的 mSawYeti 修复见 §8（起点 HEAD=`476aaa1`）。**
 > 范围：W4 首轮回归 + 4-10 通关后重玩（AdventureFinished 且 profile.Level>=40）。
 
 ## 0. 结论（先给 lead）
@@ -28,7 +28,7 @@
 | 3701-3728、3817-3820、3862-3864、3670-3699 | DropArm：默认隐藏 prefix Zombie_outerarm_lower / Zombie_outerarm_hand；`GetTrackPosition("Zombie_outerarm_hand")`；SetImageOverride(`Zombie_yeti_outerarm_upper`, IMAGE_REANIM_ZOMBIE_YETI_OUTERARM_UPPER2)；手臂粒子 IMAGE_REANIM_ZOMBIE_YETI_OUTERARM_HAND | data.damageStates.armTrack/hide/upperImage/armParticle.image=`reanim/Zombie_yeti_outerarm_hand.png` |
 | 7284-7320 DropLoot | ZOMBIE_YETI→mBoard->mKilledYeti=true（在 mDroppedLoot/CanDropLoot 过滤之前）；之后 `PlayFoley(SPAWN_SUN)` + AddCoin(aCenterX-20/-30/-40/-50, aCenterY, COIN_DIAMOND, COIN_MOTION_COIN)×4，**不是 DropLootPiece**（无 Rand(30000)） | `LevelRuntime.RequestZombieLoot`→`DropYetiDiamonds`（见 §3.5）/ `KilledYeti` |
 | 2645-2648 AddZombieInRow | YETI 且 `IsAdventureMode && mLevel==40 && theFromWave>=0` → ReportAchievement(Zombologist)（生成时给，不是死亡时） | `SpawnWave` 的数据条件（Definition.Type==adventure 且 Definition.Index==ZombieDef.StartingLevel）→ `ZombologistAwarded` + log |
-| Board.cpp 611-615，728-734，1227；LawnApp 2423-2427 | 已通关重玩 mNumWaves=20+10=30；`aWave==mNumWaves/2`(=15)&&!mSawYeti 放 introduced YETI；mSawYeti 在 InitZombieWaves 1227（PickZombieWaves 之前）无条件 false；CanSpawnYetis = HasFinishedAdventure && (mFinishedAdventure>=2 || mLevel>=40)（本 port 用单个 AdventureFinished bool，故条件=`adventureFinished && profileLevel>=40`） | `LevelRuntime` ctor 选择 `_waveSchedule`；`StormyNightRules.CanSpawnYetis` |
+| Board.cpp 611-615，728-734，1222，1227；LawnApp 1000-1008，2423-2427；NewOptionsDialog 374-381 | 已通关重玩 mNumWaves=20+10=30；`aWave==mNumWaves/2`(=15)&&!mSawYeti 放 introduced YETI；**Board.cpp 1222 先 `PickZombieWaves()`（读 mSawYeti），1227 之后才 `mSawYeti=false`**。restart 确认在创建新 board 前 `mSawYeti = mBoard->mKilledYeti`（LawnApp FinishRestartConfirmDialog / NewOptionsDialog）；所以击杀 Yeti 后本局重开的一 board 的 index15 不放 Yeti，随后 1227 复位，下一次 restart 才恢复。CanSpawnYetis = HasFinishedAdventure && (mFinishedAdventure>=2 || mLevel>=40)（本 port 用单个 AdventureFinished bool，故条件=`adventureFinished && profileLevel>=40`） | `LevelRuntime` ctor 的 one-shot `sawYeti`（R3-D1 修正）；`WaveReplayRules.BuildFinishedAdventureStormySchedule(...,sawYeti)`；`StormyNightRules.CanSpawnYetis`；`LevelScene.QueueRestartCarryForNextBoard` |
 | CutScene 505-542、560-585 | 预览从真实 mZombiesInWave 统计；YETI 仅 Stormy 计入；capacity=18 (Stormy adventure)；每种 `clamp(floor(c*cap/total),1,c)`（**无全局总上限**）；StageHasPool 强制 Ducky=1 | StreetPreviewInterpreter `isStormyNight` + 既有 pool Ducky 规则 |
 
 旁证（已读，未在本次接线）：Zombie.cpp 8597 `MowDown` 的 YETI puff 分支、8712 `ApplyBurn` 的 YETI `PHASE_ZOMBIE_BURNED`(300 tick) 分支；见 §6。
@@ -77,7 +77,7 @@
 - ctor 的 effective schedule：`var waveSchedule = Plan.Waves;`；原 4-5 ScaryPotter 分支不动；新增 `else if (IsStormyNight && chooserProfile is { } p && Plan.Waves.Mode==WaveMode.Points && StormyNightRules.CanSpawnYetis(p.AdventureFinished, p.Level)) waveSchedule = WaveReplayRules.BuildFinishedAdventureStormySchedule(Plan.Waves, Data);` → 用同一共享 `_rng` compose，不额外抽 RNG。**无 level-id 字面量**（用数据 Stormy block + profile snapshot）。
 - 新只读字段 `_waveSchedule` 在构造时赋值（首轮就是 Plan.Waves 同一实例）；`WaveCount`、`ProgressMeterHasFlags`、`HugeWaveWarningTextKey`、`WaveSchedule`；Battle.cs 的 `_waveCountdown`/SpawnStagger、LevelRuntime.Waves.cs 的 UpdateWaves/flag/rollHealth 等所有运行期读者都改用 `_waveSchedule`；`Plan.Waves` 仍是解释器的 20 波数据（WaveSchedule probe 证明 `rt.WaveCount==30` 而 `Plan.Waves.WaveCount==20`）。
 - `WaveCount=30`、flags [9,19,29]、×3；index15 `IntroZombieTypeIndex=19`、forced 含19、SpendBudget 17；index29 无 Yeti/无 missing Yeti。`_waveSchedule.Points.Budgets.Count==30`。
-- **mNumWaves**：30 → half=15；**mSawYeti**：InitZombieWaves 1227 在 PickZombieWaves 前总是置 false；本 port 每 board 新建 runtime，无跨 board 的 mSawYeti（FinishRestartConfirmDialog 的赋值在源也会被新 Board 的 InitZombieWaves 覆盖）；同一 board 不重复安排 Yeti（只有一个 index15）。故每次重玩都有 index15 Yeti。
+- **mNumWaves**：30 → half=15；**mSawYeti**（R3-D1 修正，原稿把 1222/1227 顺序写反）：InitZombieWaves **1222 先 PickZombieWaves() 读 `!mSawYeti`（728-733），1227 之后才无条件置 false**。故只有 restart 确认后紧跟的那一 board 携带 `mSawYeti = mBoard->mKilledYeti`：击杀 Yeti（KilledYeti=true）后本局 Restart 的下一 board w15 不放 Yeti（预览同表也无）；该 board 的 `KilledYeti` 为 false，再 restart 又恢复 index15 Yeti。若 Yeti 是 DieNoLoot 逃跑（KilledYeti=false）则下一 board 照常有。普通菜单重进/下一关不带 mSawYeti（不是跨局持久 flag）。同一 board 不重复安排 Yeti（只有一个 index15）。实现见 §8。
 - preview：`StreetPreviewInterpreter.Interpret(..., isStormyNight: IsStormyNight)`；YETI 候选仅 Stormy 计入（CutScene 524-527）。重玩 capacity18：entries `[Z_01x6,Z_02x4,Z_03x3,Z_11x1,Z_16x1,Z_17x1,Z_18x1,Z_19x1,Z_20x1]`，**Count=19**（源每类 clamp 最小值 1、无全局上限；不能把它写成 18 槽均满），Capacity=18；`ActorIds` 含 Z_20 一次 + Z_11 一次。首轮 18/18：Z_01x7,Z_02x4,Z_03x2,Z_11x1,Z_16..19 各1,Z_20x0。非 Stormy 即使传入含 Yeti 的 compose 列表也不计 Yeti（Core test）。
 - 预览 Actor 真绑定：重玩场景实际有 1 个 isPreview 的 ZombieActor（定义 Z_20，1350 HP，anim_idle/Zombie_yeti，Sprite visible，timer 1500..2000）；SeekTo6000 后 4:3 屏幕 x=571、16:9 837 在窗口内，截图有白色 Yeti 混在街景里。
 
@@ -135,7 +135,7 @@
 1. **未独立复验**：本报告为实施者自审；按门禁仍需 fresh 独立机制/视觉/数据三席复验。
 2. **ApplyBurn 的 YETI 分支未接**：源 8712-8730 对 YETI 走 PHASE_ZOMBIE_BURNED（SetAnimRate(0)、300 tick、DropLoot）；现 `ActorSimulation.ApplyBurn` 对 Yeti 仍会走普通 charred（或阈值内 TakeDamage）路径。4-10 传送带 8 种卡没有火源/樱桃/辣椒，常规 4-10 首轮/重玩不可达。若 lead 要求 Yeti×全植物交互矩阵（G5）含火，需要另开轮把 300-tick burned 状态与黑色呈现/持帧接上。
 3. **MowDown 的 YETI puff 分支未接**：源 8586-8617 把 YETI 放进 REANIM_PUFF+PARTICLE_MOWER_CLOUD、DropHead/DropArm/DropHelm/DropShield、DieWithLoot 立即移除的列表；port 的 mower kill 仍给 YETI 走通用 LawnMoweredZombie 51-tick squash。正常 4-10 的 Yeti 在 1500..2000 tick 后即转向（约 X≈480），到不了左侧 mower 触发线；需被外部（冰冻/减速等 4-10 不可得卡）改变时序才可能。
-4. `mKilledYeti` / `ZombologistAwarded` 只在 runtime 内存/admin log；未有成就存档字段/提示 UI/持久化，`LevelRuntime.Midlevel` 快照未存 `_killedYeti`（续局后为 false；源 SaveGame 有 KILLED_YETI 字段，本 port midlevel schema 未扩）。`mSawYeti` 没有跨 board 保存（InitZombieWaves 1227 每局 false 的等价）；若后续有“击杀后同局重开”的语义需求尚未验证。
+4. `mKilledYeti` / `ZombologistAwarded` 只在 runtime 内存/admin log；未有成就存档字段/提示 UI/持久化，`LevelRuntime.Midlevel` 快照未存 `_killedYeti`（续局后为 false；源 SaveGame 有 KILLED_YETI 字段，本 port midlevel schema 未扩）。**R3-D1 的 restart carry 已接（§8）**：`QueueRestartCarryForNextBoard` → 下一 LevelScene `_Ready` 一次性消费 `mSawYeti`；midlevel `KILLED_YETI` 持久化仍未做。
 5. 其它植物×Yeti：Ice/chill、Hypno、Chomper、Spudow、PotatoMine、爆炸击退等未逐一操作真窗（4-10 传送带没有这些卡；共享 Walker/ActorSimulation 的通用路径未改）。MindControlled/HeadDropped 时 UpdateYeti early-return 有 Core 测；`ApplyChill` 对 Yeti 的走路/吃时长未单独测。
 6. 未做 [O] 1.0.0.1051 反编译核对；以上 [S] 均本地 PvZ-Portable d8be0dc 与本地 EN 1.0.0.1051 资产/既有口径。
 7. 未重跑完整 20 波/30 波通关 E2E；probe 用已 compose 的 wave15 直接 SpawnWave(15) 做 Yeti 行为验证（此前 0..14 未生成）；不宣称整关 30 波通关、奖励/存档链在 replay 已重验。
@@ -146,3 +146,50 @@
 - 新增：`src/Actors/World4Yeti.cs`、`src/Dev/R160World4YetiReplayProbe.cs` + `.tscn`、`tests/PVZGodotZP.Core.Tests/W4YetiReplayR160Tests.cs`、本文件。
 - 修改：`src/Data/GameData/actors.json`（Z_20）、`src/Actors/ActorDefinitions.cs`、`ActorCatalog.cs`、`ActorComponentFactory.cs`、`ComponentParameterRules.cs`、`WalkerComponent.cs`、`ZombieAttackRules.cs`、`ActorSimulation.cs`、`src/Data/StreetPreviewInterpreter.cs`、`StreetPreviewRules.cs`、`src/Level/ActorSceneBridge.cs`、`LevelRuntime.cs`、`LevelRuntime.Waves.cs`、`LevelRuntime.Battle.cs`、`LevelRuntime.Coins.cs`、`LevelScene.cs`、`docs/CURRENT_CAPABILITIES.md/.json`；测试同步更新：`CapabilityReportTests`、`DataCrossValidatorTests`（dataOnly 门禁主体改 Z_21 BUNGEE）、`NightShadowR56Tests`、`PoolStreetPreviewR129Tests`、`W4Level410R141Tests`（预览加 isStormyNight:true）、`W4PogoMagnetR155Tests`、`World3KelpR116Tests`、`World3VehiclesR116Tests`、`ZombieCriticalDeathTests`、`ZombieVisualRootR42Tests`、`ZombieWalkSyncTests`（实现数 18→19、known components 38→39、walking 16→17、shadow 44→45、visualRoot Z_20=(15,-28) 等预期）。
 - 本地 ignored：`assets_local/generated/startup_slice/images/particles/ZombieYetiHead.png`。
+
+
+## 8. R3-D1 修复 — 击杀 Yeti 后 Restart 的 mSawYeti one-shot carry（第三轮独立数据复验）
+
+> 起点 HEAD=`476aaa1`（工作区含其它并行代理的改动；本代理未 commit）。R3-02（running Yeti + MindControlled 方向）按 lead 分配给 `w4-actor-splitstar-digger`，本代理**没有改 WalkerComponent/World4Yeti 方向**，只做 R3-D1（本文件/LevelRuntime/LevelScene/WaveReplayRules/探针/Core）。
+
+### 8.1 原版顺序（并纠正本文原稿的错误句）
+
+- `Board.cpp:1222` **先** `PickZombieWaves();`；`PickZombieWaves` 的 `:728-733` 只有 `aWave == mNumWaves/2 && !mApp->mSawYeti` 才 `PutZombieInWave(YETI)`；`:1227` **之后** 才 `mApp->mSawYeti = false;`。
+- `LawnApp.cpp:1000-1008 FinishRestartConfirmDialog()` 与 `NewOptionsDialog.cpp:374-381` 在创建新 board 前 `mSawYeti = mBoard->mKilledYeti;`。`Zombie.cpp:7290-7292` 的 Yeti `DropLoot()`（爆头掉钻即触发，不要求真 dead）置 `mKilledYeti=true`；`CheckForBoardEdge` 的 Yeti 逃跑走 `DieNoLoot`，不置该 flag。
+- 因此正确语义是 **one-shot**：击杀 Yeti → 本局 Restart → 新 board 的 PickZombieWaves 看到 `mSawYeti=true`，index15 不放 Yeti（预览来自同一 `mZombiesInWave`，也不再有）→ 随后 `:1227` 复位 false → 下一 board 的 `KilledYeti` 为 false → 再 Restart 又恢复 Yeti。Yeti 逃跑（KilledYeti=false）→ 下一 board 仍有。普通菜单重进/下一关从未设置 `mSawYeti`。
+- 已把本文 §1 表格、§3.4 以及 `W4_LEVEL410_R141.md` 的对应句从“1227 在 PickZombieWaves 之前”改为以上正确顺序。
+
+### 8.2 实现
+
+- **`src/Simulation/WaveReplayRules.cs`**：`BuildFinishedAdventureStormySchedule(first, data, bool sawYeti = false)`。`sawYeti=true` 直接返回 `baseSchedule`（`BuildFinishedAdventureSchedule(first,data)`）：仍是 30 波、flags 9/19/29、×3、replay points，但不加 index15 YETI、无 `AddIntroducedAtHalf`、`IntroducedZombieTypeIndex=-1`，index15 SpendBudget 21（有 Yeti 时 17）。预算 compose 逐波等于 plain replay。
+- **`src/Level/LevelRuntime.cs`**：ctor 末尾新增 `bool sawYeti=false`；`SawYetiBeforePick` / `YetiReplaySuppressed` 只读/诊断属性。Stormy replay 条件成立时把 sawYeti 传给 builder（仍由数据 Stormy block + `StormyNightRules.CanSpawnYetis(AdventureFinished,Level)` 门控）；compose 与 `StreetPreview` 都继续使用同一 `_waveSchedule`，所以抑制后的 wave/preview 自动一致。`sawYeti` 只在本次 ctor 读取（等价 1222 读取 → 1227 复位）。
+- **`src/Level/LevelScene.cs`**：
+  - 静态 one-shot：`_pendingRestartSawYeti` + `_pendingRestartSawYetiLevelId`；实例 `_sawYetiFromRestart`。
+  - `_Ready` 在消费 `pendingLevelId` 之后、设置 `_levelId` 之前，对**完全相同 level** 读取并清空 static；`RebuildActorsAndRuntime()` 把 `sawYeti: _sawYetiFromRestart` 传进 `new LevelRuntime(...)`，构造后立刻清实例字段（= Board.cpp 1227 的 reset；同一场景内 invalid-resume 再次 Rebuild 不会重放 carry）。
+  - 新 public 入口 **`QueueRestartCarryForNextBoard()`**（RestartLevel 原来 queue 的位置改调它）：`sawYeti = _runtime?.KilledYeti == true` → 写 static carry → `StartupTransition.QueueLevelRestart(levelId)`（无 autoload 时写既有 `_fallbackPendingLevelId`）→ 返回 levelId。RestartLevel 随后 reload 既走原流程；probe 可直接调用该实际函数来驱动“同一重启路径”而无需点 UI/避免 Godot ReloadCurrentScene 把探针自己换掉。
+- 语义对照（Core + R160）：正常重玩（不带 carry）→ index15 Yeti=1；击杀后 restart carry=true → 该 board Yeti=0、preview Z_20=0、KilledYeti=false；该 board 再 restart（carry=false）→ Yeti=1；逃跑 DieNoLoot 不改 `KilledYeti` → 不带 carry 的下一局仍有 Yeti。`_killedYeti` 仍只在 `RequestZombieLoot` 写（`KilledYeti` getter 现也是生产 restart carry 的读取点）。
+- 未纳入本轮：`LevelRuntime.Midlevel` 的 `KILLED_YETI` / `mSawYeti` midlevel 快照持久化（仍为残余；见 §6.4）。
+
+### 8.3 本轮实测（R3-D1 增量；工作区并行改动仍在，未 commit）
+
+| 项 | 实测 | 日志 |
+|---|---|---|
+| build | 0 errors | 本会话 stdout |
+| Core 全量 | **1833/0（工作区合并态：含 w4-actor-splitstar-digger 并行新增；本代理 W4YetiReplayR160Tests 9/9）** | 本会话 stdout |
+| `W4YetiReplayR160Tests` | **9/9**（+新 `StormyReplaySchedule_SawYetiCarry_SuppressesIndex15YetiAndPreview_ThenNextBoardRecovers`：saw=false→15有 Yeti；saw=true→30波同 flags/×3、introduced=-1、w15 spend21、composed 与 plain replay 逐波相等、全 30 波无 Yeti、preview 18 Capacity 且 Z_20 entry/candidate 0、Ducky1；再 saw=false→Yeti 回 index15+preview Z_20x1） | 本会话 stdout |
+| R160 800×600 真窗 | **pass=45 fail=0**（原 38 + R3-D1 6 条 + 1 张 screenshot capture 条） | `D:/all/项目/DSH工作区/runs/r160_yeti_43_r3d1/run.log` |
+| R160 1280×720 16:9 真窗 | **pass=45 fail=0** | `runs/r160_yeti_169_r3d1/run.log` |
+| R159 首轮 4-10 双窗（复跑） | **57/0 × 双窗** | `runs/r160_reg_r159_43_r3d1、runs/r160_reg_r159_169_r3d1` |
+| validate-data | **exit0，`LEVELS OK levels=50 ... crossIssues=0`** | `runs/r160_validate_data_r3d1.log` |
+| CoordinateGate / LevelIdGate | **Coordinate 187 files PASS / LevelId 168 files PASS** | `runs/r160_*_gate_r3d1.log` |
+| 1-1 selftest | **239/0** | `runs/r160_selftest_r3d1.log` |
+
+R160 R3-D1 实际 detail（4:3；16:9 gameplay 字符串相同，只 window/screenX/screenshot path 不同）：
+
+- 前置：`killedYeti=True waves=30 w15yeti=1`；`QueueRestartCarryForNextBoard() → queuedLevel=4-10`。
+- 新 LevelScene（因 carry 重新建，profile 仍已通关）：`waves=30 saw=True suppressed=True introduced=-1 w15spend=21 yetiWaves=[] killed=False`；**30 波仍成立**，但 **w15 无 Yeti**；preview `previewCount=18/18 entries=[Z_01x6,Z_02x4,Z_03x3,Z_11x1,Z_16x1,Z_17x1,Z_18x1,Z_19x1,Z_20x0] actorZ20=0`；截图 `r160_yeti_43_r3d1_restart_suppressed_street_preview_no_yeti.png`（街景无白色 Yeti）。
+- one-shot：suppressed board `killed=False awarded=False`；再 `QueueRestartCarryForNextBoard()`→level4-10；新 LevelScene：`saw=False suppressed=False yetiWaves=[15] z20=1 preview=19/18` → Yeti 恢复。
+
+**测试入口说明**：`QueueRestartCarryForNextBoard()` 是生产 `RestartLevel` 实际调用的同一方法（它读 `_runtime.KilledYeti`、设置 one-shot 并排队 level）。R160 不点暂停/确认 UI、也不真的 `ReloadCurrentScene`（那会把 probe 当前场景替换掉）；改为调用此方法后 `QueueFree` 旧场景、用既有 `BootScene` 新建一个真实 `LevelScene` 让 `_Ready` 正常消费 carry。这与 reload 后新场景走的是同一条 `_Ready`/`RebuildActorsAndRuntime`/`LevelRuntime` 路径（包括 `StartupTransition` 或 fallback 的 pending 处理），并已实测上述 one-shot 循环。
+
+**R3-02 状态**：本代理按 lead 的分配没有改 `WalkerComponent`/`World4Yeti` 方向（该修复归 `w4-actor-splitstar-digger`）；本轮 R160 的既有 38 条断言未包含 MC×running 新断言。

@@ -426,7 +426,7 @@ public sealed partial class LevelRuntime
         {
             ScaryPotterPopulate();
             Audio.PlayCue("plant_placed"); // PlayFoley(FOLEY_PLANT)
-            ScaryPotterPlaceRake();
+            PlaceRake();
         }
         return true;
     }
@@ -773,29 +773,103 @@ public sealed partial class LevelRuntime
         GD.Print($"LEVEL scary potter JackExplode center=({centerColumn},{centerRow}) opened={opened} tick={BattleTick}");
     }
 
-    // ---- RAKE (optional store item) -------------------------------------------------------
-    /// <summary>Board::PlaceRake 1564-1614 for a ScaryPotter board. Returns without touching RNG
-    /// when no STORE_ITEM_RAKE charge exists. gridX starts at 7 and is pulled left of the leftmost
-    /// pot (col &gt; 0); the row is one weighted pick over rows 0..4 (all equal weights, source
-    /// loops MAX_GRID_SIZE_Y and takes only PLANTROW_NORMAL, i.e. rows 0..4).</summary>
-    private void ScaryPotterPlaceRake()
+    // ---- RAKE (optional store item; ALL levels after Round8) -------------------------------
+    private bool _rakeLawnItemsPlaced;
+
+    /// <summary>Round8 CutScene::PlaceLawnItems 594-612 mPlacedLawnItems: one-shot per board.</summary>
+    private void EnsureCutSceneRakePlaced()
+    {
+        if (_rakeLawnItemsPlaced) return;
+        _rakeLawnItemsPlaced = true;
+        PlaceRake();
+    }
+
+    /// <summary>Source Board::StageHasZombieWalkInFromRight 8744-8758 for the modes this port
+    /// implements. Whack-a-zombie and ScaryPotter return false; FinalBoss/IZombie/Squirrel/
+    /// ice/zen/tree/zombiquarium modes are not ported. Wall-nut Bowling is NOT in that list
+    /// and is therefore allowed (its other exclusions are different game modes).</summary>
+    private bool StageHasZombieWalkInFromRight =>
+        !WhackAZombieActive && !ScaryPotterActive;
+
+    /// <summary>Source PlaceRake row loop: for aRow 0..MAX_GRID_SIZE_Y-1, only aRow != 5 and
+    /// mPlantRow[aRow]==PLANTROW_NORMAL get weight 1. Source Board::PickBackground 1024-1038
+    /// makes rows 0..4 all NORMAL except the first-time Adventure dirt exclusions on levels
+    /// 1..3 (the port carries them in Plan.PlayableRows). Pool/fog rows 2,3 are POOL, never
+    /// NORMAL. On an AdventureFinished profile IsFirstTimeAdventureMode is false, so the
+    /// dirt exclusions no longer apply: all non-water rows below row5 are NORMAL.</summary>
+    private List<int> RakeNormalPlantRows()
+    {
+        var rows = new List<int>();
+        var firstTimeAdventureDirtRules = !_daveAdventureFinished && Definition.Type == "adventure";
+        for (var row = 0; row < BoardGeometry.MaxRows; row++)
+        {
+            if (row == 5 || row >= Plan.Rows) continue;
+            if (BoardGeometry.IsWaterRow(Plan.Terrain, row)) continue;
+            if (firstTimeAdventureDirtRules && !Plan.PlayableRows.Contains(row)) continue;
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    /// <summary>Board::PlaceRake 1564-1614 for EVERY level (Round8).
+    /// No charge => return without touching RNG. ScaryPotter: gridX starts 7 and is pulled to
+    /// each live pot's mGridX-1 (col>0); otherwise StageHasZombieWalkInFromRight (and the
+    /// BEGHOULED/BOBSLED modes, not in this port) gate and gridX=7. Row is one equal-weight
+    /// PvzpPickFromWeightedArray draw over mPlantRow==NORMAL rows (0..4 for 4-5; 1-1
+    /// first-time only row2; pool/fog 0,1,4,5; roof 0..4). Then charge--, create
+    /// GRIDITEM_RAKE with state ATTRACTING(26). Consumes exactly one Rnd(total) draw; skipped
+    /// entirely when no charge or no eligible row.</summary>
+    private void PlaceRake()
     {
         if (_scaryPotterRakeCharges <= 0) return;
         var gridX = 7;
-        foreach (var pot in _scaryPots)
+        if (ScaryPotterActive)
         {
-            if (!pot.IsAlive) continue;
-            if (pot.Column <= gridX && pot.Column > 0) gridX = pot.Column - 1;
+            foreach (var pot in _scaryPots)
+            {
+                if (!pot.IsAlive) continue;
+                if (pot.Column <= gridX && pot.Column > 0) gridX = pot.Column - 1;
+            }
+            if (gridX < 0 || gridX >= BoardGeometry.Columns) return;
         }
-        if (gridX < 0 || gridX >= BoardGeometry.Columns) return;
-        var weights = new int[5];
+        else if (!StageHasZombieWalkInFromRight)
+        {
+            return;
+        }
+        var rows = RakeNormalPlantRows();
+        if (rows.Count == 0) return;
+        var weights = new int[rows.Count];
         for (var i = 0; i < weights.Length; i++) weights[i] = 1;
-        var row = VasebreakerRules.PickWeightedIndex(weights, _rng);
-        if (row < 0 || row >= 5) return;
+        var pick = VasebreakerRules.PickWeightedIndex(weights, _rng);
+        if (pick < 0 || pick >= rows.Count) return;
+        var row = rows[pick];
         _scaryPotterRakeCharges--;
         ScaryPotterRakeChargesUsed++;
         _scaryPotterRakes.Add(new ScaryPotterRakeState { Column = gridX, Row = row, Phase = ScaryPotterRakePhase.Attracting });
-        GD.Print($"LEVEL scary potter rake placed grid=({gridX},{row}) chargesLeft={_scaryPotterRakeCharges}");
+        GD.Print($"LEVEL rake placed grid=({gridX},{row}) chargesLeft={_scaryPotterRakeCharges} " +
+                 $"scaryPotter={ScaryPotterActive} tick={BattleTick} phase={Phase}");
+    }
+
+    /// <summary>Source Board::PickRowForNewZombie 2574-2583 first branch: GetRake() first live
+    /// rake, state==ATTRACTING and RowCanHaveZombieType(rake.mGridY, theZombieType) => state
+    /// WAITING, PvzpUpdateSmoothArrayPick(mRowPickingArray,...,rake row), return rake row.
+    /// No random draw on this branch. The caller must not also call _rowPicker.Pick.</summary>
+    private bool TryTakeRakeAttractedRow(ActorDefinition zombieDefinition, int waveIndex, out int row)
+    {
+        row = -1;
+        ScaryPotterRakeState? firstAlive = null;
+        foreach (var candidate in _scaryPotterRakes)
+        {
+            if (!candidate.IsAlive) continue;
+            firstAlive = candidate;
+            break;
+        }
+        if (firstAlive is null || firstAlive.Phase != ScaryPotterRakePhase.Attracting) return false;
+        if (!RowCanHaveZombieType(zombieDefinition, firstAlive.Row, waveIndex)) return false;
+        firstAlive.Phase = ScaryPotterRakePhase.Waiting;
+        row = _rowPicker.PickByRakeAttraction(firstAlive.Row);
+        GD.Print($"LEVEL rake ATTRACTING->WAITING pulls zombie row={row} wave={waveIndex + 1} tick={BattleTick}");
+        return true;
     }
 
     public int ScaryPotterRakeCharges

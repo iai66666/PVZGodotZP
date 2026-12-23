@@ -32,8 +32,38 @@ public sealed partial class LevelScene
     private int _scaryPotterRakeFrameCount;
     private bool _scaryPotterRakeViewMissingLogged;
 
+    private void EnsureRakeLayers()
+    {
+        // Round8: RAKE is a generic GridItem on every level (profile STORE_ITEM_RAKE). The
+        // player node is created lazily in SyncScaryPotterRakeViews; only the shared definition
+        // is loaded here, before EnsureScaryPotterLayers returns for non-ScaryPotter plans.
+        // r141 round6 GridItem::DrawGridItem 116-120 draws the attached reanimation after the
+        // type-specific draw (RAKE's own case draws nothing). Board::CreateRakeReanim 1555-1562
+        // adds REANIM_RAKE at (mPosX+20,mPosY), rate0, PLAY_ONCE_AND_HOLD; EN asset 8 frames fps20,
+        // anim_all because the JSON has no anim_* track.
+        // after its type-specific draw (the RAKE case itself draws nothing). Board::CreateRakeReanim
+        // 1555-1562 adds REANIM_RAKE=reanim/Rake.reanim at (mPosX+20,mPosY), rate 0,
+        // PLAY_ONCE_AND_HOLD. EN 1.0.0.1051 asset: 8 frames, fps20, tracks Layer1/Layer2; the
+        // asset-pipeline JSON has no anim_* track so the loader's anim_all covers frame0..7.
+        var rakeDefinition = _assets.Reanim("Rake");
+        var rakeAnimation = rakeDefinition?.FindAnimation("anim_all");
+        if (rakeDefinition != null && rakeAnimation != null)
+        {
+            _scaryPotterRakeAnimation = rakeAnimation.Name;
+            _scaryPotterRakeFrameCount = rakeAnimation.FrameCount;
+            GD.Print($"LEVEL rake view reanim=Rake/{_scaryPotterRakeAnimation} frames={_scaryPotterRakeFrameCount} fps={rakeDefinition.Fps}");
+        }
+        else
+        {
+            GD.PushWarning("LEVEL scary potter rake reanim 'Rake/anim_all' missing");
+        }
+
+
+    }
+
     private void EnsureScaryPotterLayers()
     {
+        EnsureRakeLayers();
         if (_plan.ScaryPotter is null) return;
         _scaryPotLayers = new LevelDrawLayer[BoardGeometry.MaxRows];
         for (var row = 0; row < _scaryPotLayers.Length; row++)
@@ -98,24 +128,6 @@ public sealed partial class LevelScene
             GD.PushWarning($"LEVEL scary potter mallet reanim '{plan.HammerReanim}/{plan.HammerAnimation}' missing");
         }
 
-        // r141 round6 GridItem::DrawGridItem 116-120 draws the GridItem's attached reanimation
-        // after its type-specific draw (the RAKE case itself draws nothing). Board::CreateRakeReanim
-        // 1555-1562 adds REANIM_RAKE=reanim/Rake.reanim at (mPosX+20,mPosY), rate 0,
-        // PLAY_ONCE_AND_HOLD. EN 1.0.0.1051 asset: 8 frames, fps20, tracks Layer1/Layer2; the
-        // asset-pipeline JSON has no anim_* track so the loader's anim_all covers frame0..7.
-        var rakeDefinition = _assets.Reanim("Rake");
-        var rakeAnimation = rakeDefinition?.FindAnimation("anim_all");
-        if (rakeDefinition != null && rakeAnimation != null)
-        {
-            _scaryPotterRakeAnimation = rakeAnimation.Name;
-            _scaryPotterRakeFrameCount = rakeAnimation.FrameCount;
-            GD.Print($"LEVEL scary potter rake view reanim=Rake/{_scaryPotterRakeAnimation} frames={_scaryPotterRakeFrameCount} fps={rakeDefinition.Fps}");
-        }
-        else
-        {
-            GD.PushWarning("LEVEL scary potter rake reanim 'Rake/anim_all' missing");
-        }
-
         // COIN_USABLE_SEED_PACKET renders at RENDER_LAYER_FOG (above cursor preview, below HUD).
         _usableSeedLayer = new LevelDrawLayer
         {
@@ -140,11 +152,16 @@ public sealed partial class LevelScene
 
     private void SyncScaryPotterViews()
     {
-        if (_runtime is null || !_runtime.ScaryPotterActive) return;
+        if (_runtime is null) return;
+        // Round8: RAKE is generic to every level. Its charge persistence and visible
+        // REANIM_RAKE run before the ScaryPotter-only guard; all pot/hammer/usable layers are
+        // still ScaryPotterActive-only.
+        PersistScaryPotterRakeSpends();
+        SyncScaryPotterRakeViews();
+        if (!_runtime.ScaryPotterActive) return;
         UpdateScaryPotterHover();
         foreach (var layer in _scaryPotLayers) layer.QueueRedraw();
         foreach (var layer in _scaryPotterHighlightLayers) layer.QueueRedraw();
-        PersistScaryPotterRakeSpends();
         if (_usableSeedLayer != null)
         {
             // The usable packet lives at RENDER_LAYER_FOG screen space relative to the board:
@@ -173,7 +190,6 @@ public sealed partial class LevelScene
             }
             _scaryPotterMalletWasVisible = active;
         }
-        SyncScaryPotterRakeViews();
     }
 
     /// <summary>Draws the attached REANIM_RAKE for every live rake. mAnimTime is runtime state

@@ -1,6 +1,6 @@
-# VASEBREAKER_R141 — 4-5 Vasebreaker / Scary Potter 严格还原（含 Round6 RAKE 精确修复）
+# VASEBREAKER_R141 — 4-5 Vasebreaker / Scary Potter 严格还原（含 Round6/8 RAKE 修复）
 
-状态：**self-audited / lead 工作区（基于 3ebc31a，未 commit）**；独立复核待 lead 做。上一版本文档误留有重复段落与 RAKE 近似描述，本版已重写清理。
+状态：**self-audited / lead 工作区（基于 476aaa1，Round8 修复未 commit）**；第三轮独立复核复审待 lead 做。Round8 修复 INDEPENDENT_REVIEW3_DATA_R141 R3-D2 与 VISUAL R3-V4。
 
 ## 1. 范围与结论
 
@@ -9,7 +9,7 @@
 - 4-5：night rows5（playable0..4）、无 fog/pool/graves、无普通波；sun0；seedBank locked cap1 CHERRY_BOMB（隐藏永不下滑）；三阶段 pot 15/20/25（禁用列6/5/4、LEAF伪装0/2/3）；6 mower；Dave2500 非滚动→Battle@9050；reward SPLIT_PEA（**仅元数据**，本体未实现）；next 4-6；cerebrawl。
 - 第二轮收尾：RAKE 逻辑/可见 reanim（Round6 修精确，见 §3）、pot hover highlight、usable packet fade alpha、AdventureFinished 30-wave replay；Plantern 透明看罐按可达性判定不在 4-5 实现。
 - **RAKE Round6**：删除 counter==40 近似；改为原版 Reanimation::mAnimTime + ShouldTriggerTimedEvent(0.8f) 精确状态机 + 绘制 REANIM_RAKE。详见 §3。
-- 本轮实跑汇总：Core **1828/0**，validate exit0 crossIssues0，CoordinateGate(187)/LevelIdGate(168) PASS，R146 双窗各 **50/0**，R161 RAKE **33/0**（见 §5）。
+- Round8 实跑汇总：Core **1836/0**，validate exit0 crossIssues0，CoordinateGate(187)/LevelIdGate(168) PASS，R146 双窗各 **54/0**，R161 RAKE 双窗各 **33/0**，R162 ordinary RAKE 双窗各 **13/0**，1-1 selftest 239/0（见 §5/§7）。
 
 ## 2. 主证据 → 实现（PvZ-Portable d8be0dc；EN 1.0.0.1051 解包资产）
 
@@ -69,33 +69,80 @@
 - R161 真窗实测（800x600, seed20261213, grep `work/r161-rake.log`）：PlaceRake→col5,row4（seed），phase26；Z_01 从 x=560 走入→触发（walkSteps 755，rt.BattleTick755）；tick20 AnimTime .5/counter180/生；tick32 生/counter168/.7999998；tick33 死/counter167/.82499975/**log HIT tick=787**；tick40 .9999996/counter160；tick199 counter1；tick200 DIE removed，stage仍0 pots15；CueLog含 swing/bonk。
 - 像素（真窗 R161，800x600，engine TimeScale=0；PIL 交叉分析）：`rake_before_place.png` vs `rake_placed_f0.png` 在 reanim 区变更 **828 px**，bbox=(415,536,103×33)。新开同一 scene 第二次（无 corpse）trigger 后把 Z_01 移到 x=760 远处，对 **828px 放置足迹**内计数：f0→f1=770、→f20=827、→f32=827、→f33=828、→f40=828 变更（`work/r161-pix…` 的 R161 ANIM PIXELS / probe 日志）。图示：`work/r161-rake/r161-rake_rake_placed_f0.png`（耙横躺 frame0）、`..._triggered_f20.png`（抬起中）、`..._triggered_f33_hit.png`（命中帧）、`..._anim_f0.png / _anim_f20.png`（clean 帧对比）。R146 的 `r146-43_stage1_20pots_2702.png` 也能看到 2702 自然放置的 rake（Dave 气泡左下 bottom-row）。
 
+## 7. Round8：R3-D2（stage0/intro 与普通关 RAKE）＋ R3-V4（R161 宽屏像素坐标）
+
+### 7.1 原版调用链（PvZ-Portable）
+
+- `Board::InitLevel` 末尾 1552: `mChallenge->InitLevel();` → Challenge.cpp 163-166 对 ScaryPotter 先 `ScaryPotterPopulate()`（stage0 15罐）。
+- 之后 LawnApp 441/588 `mBoard->mCutScene->StartLevelIntro();`。`CutScene.cpp 865-869`: 若 FinalBoss/ScaryPotter/WallnutBowling → `PreloadResources(); PlaceLawnItems();`（PreloadResources 内部 490 `PlaceStreetZombies()`）。
+- `CutScene::PlaceLawnItems` 594-612（`mPlacedLawnItems` guard）：`InitLawnMowers(); AddFlowerPots(); ... mBoard->PlaceRake();`，末尾无条件调 PlaceRake（是否消耗由 Board::PlaceRake 自己判断）。
+- 普通关无 chooser：`CutScene::Update` 1384-1387 `if (IsNonScrollingCutscene() || !mBoard->ChooseSeedsOnCurrentLevel()) PlaceLawnItems();`（首个 Update 即调）。
+- 有 chooser：`CutScene::AnimateBoard` 1225-1228 在 `mCutsceneTime == aTimePanLeftStart`（= TimePanLeftStart 4500 + mCrazyDaveTime）调用 `PlaceLawnItems()`；CancelIntro 987 也是 PlaceLawnItems。即 Let's Rock 后不立即放，而是在 pan-left 时间点放。  
+- `Board::PlaceRake` 1564-1614：无 charge 早退；ScaryPotter 用 pot 拉左列；非 ScaryPotter 要求 `StageHasZombieWalkInFromRight()`（8744-8758；Whack-a-Zombie/Ice/Zen/Tree/Zombiquarium/FinalBoss/IZombie/Squirrel/ScaryPotter 返回 false；普通冒险关 true）；行 = 对 `aRow!=5 && mPlantRow[aRow]==PLANTROW_NORMAL` 的行等权 weighted pick（一次 `Rnd(total)`，含 total=1 仍消耗 token）；`mPurchases[RAKE]--`；建 `GRIDITEM_RAKE`，state=ATTRACTING(26)。Pool/Fog 的 row2/3 是 POOL 不参与；Roof/Night/Day 0..4；初次冒险 1-1 只 row2、1-2/1-3 只 rows1..3（Board::PickBackground 1024-1038 dirt 行），AdventureFinished 后无 dirt 限制（所有非水行）。
+- `Board::PickRowForNewZombie` 2574-2583：`GetRake()` 首个 live rake；若 state==ATTRACTING 且 `RowCanHaveZombieType(rake.mGridY, type)` → state=WAITING(27)，`PvzpUpdateSmoothArrayPick(mRowPickingArray, MAX_GRID_SIZE_Y, rake.mGridY)`（对上次 `mWeight>0` 的行 last/second 各 +1，再 second[rakeRow]=last[rakeRow], last[rakeRow]=0），直接 return rake row；**无随机 draw**。否则走原平滑权重 draw。
+- 之后 2702/2801 Challenge::AdvanceCrazyDaveDialog 仍 `ScaryPotterPopulate(); PlayFoley(PLANT); PlaceRake();`（若还有 charge 放下一阶段；stage0 已在 intro 花掉一次）。
+
+### 7.2 实现（Round8）
+
+- `LevelRuntime.cs` ctor：`_scaryPotterRakeChargesAtStart/_scaryPotterRakeCharges` 从 `rakeCharges`（profile StorePurchases["RAKE"]）对所有 level 初始化（旧仅 scary_potter → 普通关恒0的实际缺陷已修）。ctor 在 `InitializeMowers()` 之后：`if (!ChooserEnabled) EnsureCutSceneRakePlaced();` —— 4-5 与所有 no-chooser 普通关在 StartLevelIntro 等价点（预览已生成、mower 已建）自然放。`_rakeLawnItemsPlaced` 是 mPlacedLawnItems 的 one-shot flag。
+- Chooser 关：ctor 暂不放；`LevelRuntime.Advance.Step` 在 switch 之后按 `ChooserEnabled && _chooserConfirmed && !_rakeLawnItemsPlaced && TimelineTick >= 4500 + _daveShiftTicks` 调 `EnsureCutSceneRakePlaced()`（AnimateBoard pan-left 对应）。`ConfirmChooser` 的“确认后直接进入 Ready/Battle（无 pan-left 机会）”分支兜底调一次。Replay 的 chooser 动作走同一路径。
+- `ScaryPotterPlaceRake` 改名为通用 `PlaceRake`：ScaryPotter 用 pot 拉左列；其它 level 用 `StageHasZombieWalkInFromRight => !WhackAZombieActive && !ScaryPotterActive`（port已实现且源列表不包含的门控；其余排除模式未 port）；行用 `RakeNormalPlantRows()` = row<5/<Plan.Rows、非水面；firstTimeAdventureDirtRules（!_daveAdventureFinished && Definition.Type=="adventure"）时按 Plan.PlayableRows 排除 dirt 行；AdventureFinished 则所有非水行（源 mPlantRow 无 dirt）。行 pick 用 `VasebreakerRules.PickWeightedIndex(weights(1), _rng)` 一次 Rand(total)。扣 charge、Used++、Phase=Attracting(26)。无 charge/无合法行早退不耗 RNG。
+- `LevelRuntime.Waves.SpawnWave`：普通行选择前 `if (hasDefinition && TryTakeRakeAttractedRow(zombieDefinition, waveIndex, out var rakeAttractedRow)) row=rakeAttractedRow; else ...原PickWithRowFilter/Pick`；bobsled 无效 fallback 的 4 个 ZOMBIE_NORMAL 每次也先尝试 `TryTakeRakeAttractedRow(fallbackDefinition,...)`（源 4959 AddZombie→PickRowForNewZombie）。`TryTakeRakeAttractedRow` 找第一个 live rake、要求 Attracting + `RowCanHaveZombieType(def,row,waveIndex)`；命中→Phase=Waiting、`_rowPicker.PickByRakeAttraction(row)`（返回 row，**不调 rng**）。
+- 新 `WaveRowPicker.PickByRakeAttraction(row)` 逐句复刻 PvzpUpdateSmoothArrayPick 230-243：对当前 `_rawWeights[i]>0` 的行 last/second +=1，然后 second[row]=last[row]; last[row]=0；无 RNG。返回值 row。
+- View/Persistence 通用化：`LevelScene.ScaryPotter.EnsureScaryPotterLayers` 开头先调 `EnsureRakeLayers()`（所有 level 加载 Rake.json/anim_all）；`SyncScaryPotterViews` 开头（ScaryPotterActive guard 之前）`PersistScaryPotterRakeSpends(); SyncScaryPotterRakeViews(); if (!ScaryPotterActive) return;`。故普通关的 RAKE 也可见、动画计时（同 Core state machine）并持久化 profile 扣费。普通关不会创建 pot/hammer/usable 层（原 guard 保留）。`UpdateScaryPotterRakes()` 从 Step 中 `ScaryPotterActive && Battle` 限定改为对所有 level（Step 在 Bridge.Tick 前调，列表空即 return；Intro/LawnLay/ReadySetPlant 也会 advance reanim）；普通关触发/命中/1800伤害/200tick同一 Core 状态机。
+- 存档：scary_potter 的 rake snapshot 字段继续存在；普通关因为 charges 现在非0，capture 也会写同一可选字段（WhenWritingDefault；旧无 rake 的 golden 字节不变），resume ctor 以 snapshot 的 `ScaryPotterRakeChargesInitial` 作为 rakeCharges → 普通/4-5 replay 都从相同初始 charge 重建。
+
+### 7.3 R3-V4：R161 宽屏像素 region 修复
+
+- 旧 R161 用内容局部 `origin=(460,480)→region(340,440,240,160)` 直接当 1280x720 截图像素；实际 16:9 逻辑 viewport=1066.67x600，`WsOffsetX=133.33`，窗口纹理 1280x720=1.2x → screen x=(contentX+offsetX)*1.2。旧断言裁不到 → 30/3。
+- 新 `R161.RakeRegion(scene,origin)`：`visible=GetViewport().GetVisibleRect().Size`；`image=GetViewport().GetTexture().GetImage()`；`kx=image.Width/visible.X, ky=image.Height/visible.Y`；`offset=LevelScene.WsOffsetX`；`region=(floor((originX−120+offset)*kx), floor((originY−40)*ky), ceil(240*kx), ceil(190*ky))` 再与图像边界相交。
+- 实测：800x600 visible=(800,600), region=(340,440,240,160), baseline-vs-rake changed **828** bbox(415,536,103×33)；1280x720 visible=(1066,600), region=(567,528,289×192), changed **1243** bbox(658,643,124×40)（与 review3 独立 PIL 1232px/bbo×(658,643)-(782,683) 同区）。Clean anim mask 800: mask828 f1=770 f20=827 f32=827 f33=828 f40=828；1280: mask1243 f1=1162 f20=1242 f32=1240 f33=1242 f40=1239。R161 双窗均 33/0 exit0。无像素断言再硬编码 800x600。
+
+### 7.4 Round8 真窗探针（全部自然流程，无反射 PlaceRake）
+
+- R146（RAKE=3）：log 三次 `LEVEL rake placed`：`grid=(5,4) chargesLeft=2 scaryPotter=True tick=0 phase=Intro`；`grid=(4,3) chargesLeft=1 tick=565 phase=Battle`（2702）；`grid=(3,2) chargesLeft=0 tick=927 phase=Battle`（2801）。新增断言：ctor/intro 未任何 sim step 时 rakes1 charges2 used1 AtStart3 col5 row0..4 phase26 anim0，pots15；2700 cleared rakes≥0；2702 rakes1 charges1 used2 col=leftmost−1；2801 rakes1 charges0 used3 col=leftmost−1；profile persisted处读 1 后再读0（3→2→1→0）。双窗 54/0。
+- R161（RAKE=1，4-5）：阶段0自然 intro placement：`phase=Intro tick=0 stage=0 pots=15 rakes=1 charges=0 used=1 AtStart=1 pos=5,4`；profile persisted已0；drive Battle@9050 后 rakes仍1；之后 trigger/hit33/death200 同 §3 精确时间线（无手动调用）。baseline（RAKE=0）与 main（RAKE=1）对比像素如上。双窗33/0。
+- R162（1-1 普通关；2 unlocks=PEASHOOTER,SUNFLOWER，无 chooser）：Phase Intro tick0：`LEVEL rake placed grid=(7,2) chargesLeft=0 scaryPotter=False ... phase=Intro`；rakes1 charge0 used1 AtStart1 phase26 row2（唯一 mPlantRow NORMAL）；view ReanimPlayer visible/anim_all/8 frames Position=(620,280) z=19；profile RAKE 1→0；与 RAKE=0 baseline 对比，RAKE=1 ctor 的 RNG state == baseline.Clone().NextBelow(1) 的 StateHash（证明只多耗一个行权重 token：1-1 总权重1仍 draw）。drive 到 Battle@10380 后 rake alive；自然第一波（steps=1600）日志 `rake ATTRACTING->WAITING pulls zombie row=2 wave=1 tick=1600`，实快照 zombies=[Z_01@row2]，phase27，charges0 used1。  
+- R162 chooser 分支（4-1 all unlocks）：`ChooserEnabled=true`、ctor 后 rakes0/charge1；Chooser 出现→ConfirmChooser（Let's Rock）后 `placedAtConfirm=False`；pan-left 发生在 `placedTimeline=7000`（4500+DaveShift2500）→ `LEVEL rake placed grid=(7,0) ... phase=LawnLay`；到 Battle@12280 时 rakes1 charge0 used1 col7 row0（正常行0,1,4,5之一，fog 排除水2,3）phase26。双窗13/0。
+- 新 Core tests（在 ScaryPotterRakeRulesR141Tests，8→11）：`WaveRowPicker_RakeForcedPick_UpdatesSameSmoothArrayWithoutConsumingRng`（上次 raw>0 行 last/second+1；forced row second=last,last=0；RNG hash 不变）、`WaveRowPicker_RakeForcedPick_OnlyValidBoardRows`、`WeightedPick_TotalOne_StillConsumesOneRakeRowDraw`（NextBelow(1) 消耗且与 oracle hash相等）。
+
 ## 4. 其它第二轮收尾（已实现，证据保留）
 
-- **RAKE profile**：`LevelScene.RebuildActorsAndRuntime` 以 optional `rakeCharges` 传 `chooserProfile.StorePurchases["RAKE"]`（resume 用 snapshot 的 `ScaryPotterRakeChargesInitial`）；只有 scary_potter 初始化状态；`ScaryPotterPlaceRake` charge>0 才消费/NextBelow(5)行/递增 `ScaryPotterRakeChargesUsed`；`LevelScene.PersistScaryPotterRakeSpends` 每帧写回 delta 到 profile StorePurchases["RAKE"]（零值规范化删 key）；`_scaryPotterRakeChargesApplied` 基线防 replay 重复扣；Midlevel snapshot 可选 `ScaryPotterRakeChargesInitial/ScaryPotterRakeCharges/ScaryPotterRakeCount` 并参与 replay校验。R146 RAKE=1 实测 2702 放置、持久化1→0、全流程继续过。
+- **RAKE profile（Round8 已通用化，见 §7）**：`LevelScene.RebuildActorsAndRuntime` 以 optional `rakeCharges` 传 `chooserProfile.StorePurchases["RAKE"]`（resume 用 snapshot 的 `ScaryPotterRakeChargesInitial`）；所有 level 初始化 charges；`PlaceRake` charge>0 才消费/行 draw/递增 `ScaryPotterRakeChargesUsed`；`LevelScene.PersistScaryPotterRakeSpends` 每帧写回 delta 到 profile StorePurchases["RAKE"]（零值规范化删 key）；`_scaryPotterRakeChargesApplied` 基线防 replay 重复扣；Midlevel snapshot 可选 rake 字段并参与 ScaryPotter replay校验。R146 RAKE=3 实测 stage0/1/2 三次放置、3→2→1→0。
 - **hover highlight**：`LevelRuntime.UpdateScaryPotterHover` + 每行 additive 层（alpha196/255）画同 cel；R146 直接调用断言 live pot cell→id、board ex→−1。
 - **usable fade alpha**：`RuntimeSeedPacketRenderer.Draw/DrawCore` 可选 alpha；`DrawUsableSeedPackets` 传 FadeTicks/15（Coin::GetColor/UpdateFade 线性255→0）；R146 图仍证 hand/placement。
 - **Plantern**：见 §2 表；4-5 adventure 不可达，因此未实现 mTransparentCounter 绘制（如未来数据加来源则仍需补）。
 - **AdventureFinished replay 30-wave**：`src/Simulation/WaveReplayRules.cs`；Core tests 首通20-wave generator 与 shipped budgets 逐字段一致；replay flags[9,19,29]、wave9/19/29 数值（base 4/8/12、afterFlag5/11/21、final missing CONE2→spend19）等；R146 finished profile：WaveZombiePlan30、stage0 pots==replay oracle、≠首通布局、仍 Battle@9050 15 pots。只支持 introduced=−1 的4-5，其它关 replay 未建模。
 
-## 5. 测试与验证（Round6 实跑；完整命令与输出在 work/ 日志）
+## 5. 测试与验证（Round8 实跑；完整命令与输出在 work/ 日志）
 
 | 项 | 结果 |
 |---|---|
 | dotnet build PVZGodotZP.csproj | 0 error |
-| Core 全量 `dotnet test ...` | **1828 passed / 0 failed**（本任务 tests：VasebreakerR141Tests 12 + ScaryPotterRakeRulesR141Tests 8 =20；既有 golden/save tests 通过） |
+| Core 全量 `dotnet test ...` | **1836 passed / 0 failed**（本任务 tests：VasebreakerR141Tests 12 + ScaryPotterRakeRulesR141Tests 11 =23；既有 golden/save tests 通过） |
 | Godot `--headless -- --validate-data` | **exit0**：`LEVELS OK levels=50 plants=49 zombies=33 waveTable=50 actors=82 actorPlants=49 actorZombies=33 projectiles=8 almanacPlants=49 almanacZombies=26 cards=50 crossIssues=0` |
-| CoordinateGate.ps1 | **PASS**（187 files scanned） |
-| LevelIdGate.ps1 | **PASS**（168 files scanned） |
-| R146VasebreakerProbe @800x600 / @1280x720 | 本轮重跑均 **50 pass / 0 fail exit0** |
-| R161RakeProbe @800x600 | **pass=33 fail=0 exit0**；截图在 `work/r161-rake/`、日志 `work/r161-rake.log` |
+| CoordinateGate.ps1 / LevelIdGate.ps1 | **PASS**：187 files / 168 files scanned |
+| R146VasebreakerProbe @800x600 / @1280x720 | **54 pass / 0 fail exit0** 双窗；RAKE=3（stage0/1/2 三次自然放置） |
+| R161RakeProbe @800x600 / @1280x720 | **33 pass / 0 fail exit0** 双窗；mapped pixel region（§7.3） |
+| R162OrdinaryRakeProbe @800x600 / @1280x720 | **13 pass / 0 fail exit0** 双窗；1-1 自然普通关 + chooser 4-1 |
+| 1-1 selftest | 239 pass / 0 fail exit0（备份 config→临时 auto_collect=false→finally 原样恢复，未污染设置） |
+
+R146 覆盖摘要（保留）：v3/night行/无 fog·pool·graves·waves；背景/房名/Dave2500；3阶段组成/禁用列/leaf；stage0 placement oracle；preview；Battle@9050；隐藏 bank/CHERRY_BOMB/6 mower/sun0；锤 20tick/19 hold/20 开；usable seed→hand→0阳种下；阶段计数 500/300/100 与 Dave 2700/2800/2702/2801 populate；Jack；SPLIT_PEA award→Won；hover/rake persist/AdventureFinished 30-wave replay。Round8 新增/改为 RAKE=3 + stage0 intro/stage1 2702/stage2 2801 三处自然放置断言。
 
 ## 6. 未证 / 限制（如实）
 
-- **独立复核**：本轮修复为作者自审；`INDEPENDENT_REVIEW2_DATA_R141.md` 的 4-5 RAKE FAIL 结论需要 lead 重新复核后才能改为 PASS。
-- 本轮按 lead 要求只复跑 Core/validate/gates/R146双窗/R161；R143/R145 与 1-1 selftest 是上一轮结果（本轮未改非 ScaryPotter 逻辑，未重跑）。
+- **独立复核**：Round8 修复为作者自审；`INDEPENDENT_REVIEW3_DATA_R141.md` 的 R3-D2 与 VISUAL R3-V4 结论需 lead 重新复核。此前 Round6 RAKE 逻辑/动画在 round3 复核中已是 PASS。
+- Round8按 lead 要求复跑：Core、validate、gates、R146/R161/R162 双窗与 1-1 selftest（239/0）。没有改 Cactus/Digger 等其它文件。
 - 1.0.0.1051 直接反编译/视频帧测未做：RAKE 时间线基于 PvZ-Portable 源公式 + EN 1.0.0.1051 解包 Rake.json（fps20/frames8/track frames0..7）+ Core 精确 float 模拟 + 真窗 R161；不是实机逐帧录像比对。1.0.0.1051 与 Portable 若有差异只能以后续[O]核对补。
 - RAKE 未做：Rake.reanim 的 attachment flag 语义（mIsAttachment=true 没有外部附着目标；DrawGridItem 内联 draw 已覆盖显示）、rare edges（被铲/被吃）；RakeFindZombie 的 `IsBobsledTeamWithSled` 在4-5无 bobsled可命中，没单独造快照字段（SledRiding已被EffectedByDamage拒）。4-5 所有僵尸 body height基本不影响 GetRectOverlap（Y不参与），未新增vertical field。
 - SPLIT_PEA 本体/卡槽/图鉴未实现（仅 metadata）。
 - 30-wave replay 仅4-5，其它关和 replay 的 save/resume 不建模。
-- 1-1 selftest 和部分整体 E2E 由 lead/其它席位的独立探针覆盖；本任务自审未重跑完整1-1（如最终验证无，就保持为未在本轮重跑）。
 - assets_local 的 Rake.json/3贴图是本地未跟踪资源；如果打包环境只取 git 跟踪文件，需要 lead 同步这些文件（来自 research）。
+
+## 8. Round8 仍存限制
+
+- R162 的 chooser 分支用 4-1 all unlocks验证了 pan-left hook；其它 chooser level 的 daveShift/pan-left 时间未逐个对照。若某关 ConfirmChooser 直接跳 Battle（无 pan-left）由 ConfirmChooser fallback 立即放置，可能与源具体时间点有极小时刻差；普通 no-chooser/4-5 路径已实窗验证。
+- RakeNormalPlantRows 的 AdventureFinished 提权（1-1/1-2/1-3 无 dirt 限制）按源推导实现但未做 replay 真窗行位断言；R162 首通 1-1 只 row2 与 R146 4-5 row0..4已验证。
+- 普通关 RAKE 的触发→伤害→200tick死亡沿用同一已 Core 验证状态机并在 R162 验证 ATTRACTING→WAITING/拉行；普通关的完整 hit/death 真窗未单独跑（4-5 已跑）。
+- 未做的罕见路径：被铲/被吃、同屏多 rake（PlaceRake 每次只有一盘一个 rake；多 charge 是跨阶段不是同时）、普通关 rake 的 save/resume 真窗（只代码/字段闭环+既有 golden）。
+- 既有限制仍在：SPLIT_PEA 仅 metadata；30-wave replay 仅 4-5；无 1.0.0.1051 实机逐帧；Plantern 透明看罐不可达未实现；assets_local 的 Rake 素材 gitignored 需 lead 随包带。

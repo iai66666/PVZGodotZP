@@ -1,5 +1,8 @@
 using System;
 using PVZGodotZP.Core;
+using PVZGodotZP.Simulation;
+using PVZGodotZP.Data;
+using System.Linq;
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
@@ -166,4 +169,53 @@ public class ScaryPotterRakeRulesR141Tests
         Assert.NotEqual(ScaryPotterRakePhase.Triggered, r.Phase);
         Assert.Equal(0, r.Counter);
     }
+
+    [Fact]
+    public void WaveRowPicker_RakeForcedPick_UpdatesSameSmoothArrayWithoutConsumingRng()
+    {
+        var picker = new WaveRowPicker(5, new[] { 0, 1, 2, 3, 4 });
+        var rng = new Mt19937(9876u);
+        var first = picker.Pick(rng, 0, 20);
+        Assert.InRange(first, 0, 4);
+        var beforeLast = Enumerable.Range(0, 5).Select(picker.LastPicked).ToArray();
+        var beforeSecond = Enumerable.Range(0, 5).Select(picker.SecondLastPicked).ToArray();
+        var beforeRaw = Enumerable.Range(0, 5).Select(picker.LastRawWeight).ToArray();
+        var hashBefore = rng.StateHash();
+
+        var forced = picker.PickByRakeAttraction(2);
+
+        Assert.Equal(2, forced);
+        Assert.Equal(hashBefore, rng.StateHash()); // source forced branch has no row draw
+        for (var row = 0; row < 5; row++)
+        {
+            var expectedLast = beforeRaw[row] > 0f ? beforeLast[row] + 1f : beforeLast[row];
+            var expectedSecond = beforeRaw[row] > 0f ? beforeSecond[row] + 1f : beforeSecond[row];
+            if (row == 2) { expectedSecond = expectedLast; expectedLast = 0f; }
+            Assert.Equal(expectedLast, picker.LastPicked(row));
+            Assert.Equal(expectedSecond, picker.SecondLastPicked(row));
+        }
+    }
+
+    [Fact]
+    public void WaveRowPicker_RakeForcedPick_OnlyValidBoardRows()
+    {
+        var picker = new WaveRowPicker(3, new[] { 0, 1, 2 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => picker.PickByRakeAttraction(3));
+        Assert.False(picker.IsEligible(3));
+        Assert.True(picker.IsEligible(2));
+    }
+
+    [Fact]
+    public void WeightedPick_TotalOne_StillConsumesOneRakeRowDraw()
+    {
+        var rng = new Mt19937(99u);
+        var before = rng.StateHash();
+        Assert.Equal(0, VasebreakerRules.PickWeightedIndex(new[] { 1 }, rng));
+        Assert.NotEqual(before, rng.StateHash());
+        // Two total-one picks consume distinct tokens; oracle is the same first token as Rand(1).
+        var oracle = new Mt19937(99u);
+        _ = oracle.NextBelow(1);
+        Assert.Equal(oracle.StateHash(), rng.StateHash());
+    }
+
 }

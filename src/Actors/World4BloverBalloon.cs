@@ -235,7 +235,7 @@ public sealed class BalloonComponent : IActorComponent, IPreTickActorComponent, 
     {
         var speed = actor.Speed;
         if (actor.ChilledTicks > 0) speed *= actor.ChillSpeedFactor;
-        var direction = (actor.WalkReverse ^ actor.MindControlled) ? -1f : 1f;
+        var direction = ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f;
         actor.X -= speed * direction;
         actor.WalkDeltaX = -speed * direction;
     }
