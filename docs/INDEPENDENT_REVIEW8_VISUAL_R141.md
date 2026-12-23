@@ -12,7 +12,8 @@
 - **R8-V1（FAIL，新视觉偏位）**：`src/Actors/ActorSimulation.cs:1125-1126` 发 `Zombie_surprise` OneShot 时把 `VisualRootOffset` 又加进世界坐标：`actor.X + VisualRootOffsetX - 11` / `actor.Y + VisualRootOffsetY`。源 `Zombie.cpp:7589 AddAttachedReanim(-11,0)` 的相对点是 `mPosX/mPosY`（`Zombie.cpp:4399 AttachmentUpdateAndMove(mAttachmentID, mPosX, mPosY)`；`Attachment.cpp:182-220 SetPosition`），**不是**精灵根。Z_06 的 `visualRootOffset=(15,-8)`（`actors.json:7204-7210`，evidence 写明 `Actor state stays raw mPos`）。真窗实测（双窗相同）：state=(140.0037,250)，节点 actual=(144.0037,242)，源期望=(129.0037,250)，**delta=(+15,-8)=vroot**。即 surprise 整幅画偏右 15 px、偏上 8 px。
 - **R8-V2（FAIL，源根本不显示 / 端口过绘 125 tick）**：同一 `Zombie_surprise` 在源 `Zombie.cpp:8607-8616` 中是 `DropShield(0)` 后**同一 tick** `DieWithLoot()` → `Zombie.cpp:7327-7331 DieNoLoot` → `7429 AttachmentDie(mAttachmentID)` → `PvpLib/Attachment.cpp:641-648` 对 `EFFECT_REANIM` 调 `ReanimationDie()` → `Reanimator.cpp:1102-1114` 置 `mDead=true` → `933-934 DrawRenderGroup` 直接 return。源这个 reanim 创建即销毁，**一帧都不会画**（同 tick 没有 Update/Draw 间隙）。端口却作为普通 125-tick `OneShotReanimEffect` 播放：本席探针在 12 tick 时 `cursor=1.344`、`LastDrawnPartCount=1`（双窗）。R7-02 该保留的是 `newspaper_rip` 音效（+ 破盾粒子）；可见的 surprise 是过绘。
 - 以上两项同源于 R7-02，一条修复（见 §3.3 建议）即可同时关闭。**在修复并 fresh 重验前，按 FIDELITY_GATES §0.2/§4 不能宣布第八轮通过/发布。**
-- **其余本轮真窗 PASS**：R164 BurnReview5Probe **48/0 双窗**（800×600；1280×720 -Wide visible 1066×600）；本席独立 work-only 探针 **23 pass / 1 fail 双窗**（唯一 fail 即 B1=R8-V1）；R129 seed 987654321 **408/0 双窗**、default 20261213 **404/0 双窗**、HD+424243 **412/0 双窗**、**本席新选 seed 3141592653 410/0 双窗**；fresh 官方探针矩阵 **已回 52/64 runs 全绿**（余 13 runs 未回，标未验，§5）；`dotnet test … --no-build` **1860 passed / 0 failed**；CoordinateGate PASS 189 files / LevelIdGate PASS 170 files。
+- **R8-V3（新 FAIL / 待定位，R131 像素 oracle 双窗红）**：fresh `R131HitFxLayerProbe` 800×600 **pass=100 fail=3**（`row0/3/4_pea_manual`：`nextOpaqueOverlap=31 nextOpaqueVisible=1`，即被 next-row 僵尸完全遮挡的像素上粒子仍改变 >2 灰度）exit1；1280×720 -Wide **pass=96 fail=7**（row0..4 全 `nextOpaqueOverlap=40 nextOpaqueVisible=1`，另 `row5_puff_manual` / `row5_scaredy_puff_manual` `targetExclusiveVisible/Overlap=49/67=73%` 低于探针 >80% 阈值）exit1。日志 `runs/r8vis_131hitfx_{43,169}/run.log`。层代码自 ed18fd4 未改、该探针在 review7 矩阵未跑；本席未及判定是缩放/抗锯齿的 oracle 边界还是真实 1px 层级回退（4:3 也红，不能记绿）。详见 §4A。
+- **其余本轮真窗 PASS**：R164 BurnReview5Probe **48/0 双窗**（800×600；1280×720 -Wide visible 1066×600）；本席独立 work-only 探针 **23 pass / 1 fail 双窗**（唯一 fail 即 B1=R8-V1）；R129 seed 987654321 **408/0 双窗**、default 20261213 **404/0 双窗**、HD+424243 **412/0 双窗**、**本席新选 seed 3141592653 410/0 双窗**；fresh 官方探针矩阵 **冻结于 55/64 runs：53 绿 + 2 红（R131HitFxLayerProbe 43=100/3、169=96/7，见 R8-V3）**（余 9 runs 未回，标未验，§5；后台已在本席落盘前停止）；`dotnet test … --no-build` **1860 passed / 0 failed**；CoordinateGate PASS 189 files / LevelIdGate PASS 170 files。
 
 ## 1. 方法 / 基线（本席自己跑）
 
@@ -130,11 +131,21 @@ if (droppedShield == ArmorFoley.ShieldNewspaper)
 
 - 真窗探针：盾 150→0、`newspaper_rip` cue +1、`removed=True`（guard 56）。该音效是源 `Zombie.cpp:7588` 的调用，**不应**随 R8-V2 的修复一起删掉。
 
+## 4A. R8-V3（新 FAIL / 待定位）— fresh `R131HitFxLayerProbe` 在 HEAD 双窗红（4:3 3 fail，16:9 7 fail）
+
+这是 review7 矩阵没有包含的既有历史视觉探针；本席本轮把它加入 fresh 矩阵才看到。**当前 HEAD 的 fresh 实跑结果为红（exit 1），本席未能在此次收敛时间内完成根因归因（oracle 阈值/抗锯齿边界 vs 真实层级回退），不能记 PASS。**
+
+- 800×600：`R131 SUMMARY tag=r8vis_131hitfx_43 pass=100 fail=3 seed=20261213 resolution=(800, 600)`，exit=1。失败 3 条都是 `… PEA hit particle stays BELOW the next-row … zombie` 的 `BelowNextRow` 像素 oracle：`row0_pea_manual`、`row3_pea_manual`、`row4_pea_manual`，每条 `nextOpaqueOverlap=31 nextOpaqueVisible=1 nextOpaqueHidden=30 nextPartialOverlap=62 nextPartialVisible=16 nextPartialHidden=46`（`MaxDiff(both,noParticle)>2` 的不该可见像素=1/31）。row1/2 的同类断言 PASS（opaque 29/0、30/0）。
+- 1280×720 `-Wide`：`R131 SUMMARY tag=r8vis_131hitfx_169 pass=96 fail=7 seed=20261213 resolution=(1280, 720)`，exit=1。`row0..row4_pea_manual` **全部**是 `nextOpaqueOverlap=40 nextOpaqueVisible=1 nextOpaqueHidden=39`；另有 `row5_puff_manual` / `row5_scaredy_puff_manual` 失败：`targetExclusiveOverlap=67 targetExclusiveVisible=49 targetExclusiveHidden=18` = **73.1% < 探针要求的 80%**（4:3 同一检查 `36/39=92.3%` PASS）。
+- 判定标准来自探针原码（未改）：`src/Dev/R131HitFxLayerProbe.cs:615-617 BelowNextRow` 要求 `NextOpaqueVisible==0`；`:609-612 AboveOwnZombie` 要求 `TargetExclusiveVisible*5 >= TargetExclusiveOverlap*4`（≥80%）；`Classify` `:574-597` 把 `nextOpaqueVisible` 定义为 `MaxDiff(both,noParticle)>2` 且 `noParticle==nextOnly` 的覆盖像素。无阈值被本席调整。
+- [S] 源 [F04]：原版 `Zombie` 行 render order 与 hit 粒子层从 r131/r134 起是 `row*10+2`（源逐行顺序），本轮 HEAD 的 `ProjectileParticleLayerRules` 未变；`git log` 显示 `src/Actors/ProjectileParticles.cs` 在 32ac9ca 只新增 Star profile（未改 Pea/Puff 层）；`src/Level/*` hit 层代码自 ed18fd4 后未改。**因此本席没有证据说它是 f8f3ec5 新引入**；它可能早已存在（该探针 review7 矩阵没跑，本席找不到此前 run.log）。若 lead 要归因，请对比 cc0e84f/HEAD 或查 `nextOpaque` 像素（可能是 1.2x 缩放下 alpha≈254 的抗锯齿边被 `noParticle==nextOnly` 误判为完全不透明；4:3 也有 1 px 同级现象）。**即便如此，按本轮验证口径它是一条未解释的当前红探针**。
+- 复现：`work/r142-chooser-rerun.ps1 -Tag <新> -Locale en -Resolution 800x600|1280x720 [-Wide] -Scene res://src/Dev/R131HitFxLayerProbe.tscn -TimeoutSec 300 -NoBuild`。日志：`runs/r8vis_131hitfx_43/run.log`（100/3）、`runs/r8vis_131hitfx_169/run.log`（96/7）。
+
 ## 5. 本轮 fresh 官方探针矩阵（800×600 与 1280×720 -Wide，各一次）
 
-固定官方 runner（`D:/all/项目/DSH工作区/work/r142-chooser-rerun.ps1`，`-NoBuild`）对每个探针 800×600 与 1280×720 `-Wide` 各一次。**到本报告落盘（05:01:06）完成 52/64 runs：全部 EC=0、summary `pass=N fail=0`/`failures=0`，且逐日志大小写敏感搜索无 `FAIL` 行**（`work/r8vis-runs/SUMMARY-ALL-EVALUATED.txt` 已写 52 行 PASS；`SUMMARY-ALL.txt` 的 `fails=` 列是初稿大小写不敏感误计，不采信）。
+固定官方 runner（`D:/all/项目/DSH工作区/work/r142-chooser-rerun.ps1`，`-NoBuild`）对每个探针 800×600 与 1280×720 `-Wide` 各一次。**本席落盘前冻结（后台已 kill）于 55/64 runs：其中 53 个绿（EC=0、summary `fail=0/failures=0`、逐日志大小写敏感无 `FAIL` 行），2 个红 = `R131HitFxLayer` 43/169（EC=1，见 R8-V3/§4A）**。`work/r8vis-runs/SUMMARY-ALL-EVALUATED.txt` 已写 55 行（53 PASS / 2 BAD）；`SUMMARY-ALL.txt` 的 `fails=` 列是初稿大小写不敏感误计，不采信。
 
-**未验（12 runs，不记 PASS）**：R131HitFxLayer ×2、R139HealthOverlay ×2、R137StoreWide ×2、R142ChooserStore ×2、R127ThreepeaterPreviewEdge ×2、R128DuckyLandDeath ×2。后台仍在跑，落盘时未回；前轮 review7 fresh 全绿不等于本轮。
+**未验（9 runs，不记 PASS）**：R139HealthOverlay 的 16:9 半；R137StoreWide ×2、R142ChooserStore ×2、R127ThreepeaterPreviewEdge ×2、R128DuckyLandDeath ×2。后台在落盘前已停，未回；前轮 review7 fresh 全绿不等于本轮。
 
 | Probe（tag 前缀 `r8vis_`） | 800×600 | 1280×720 -Wide |
 |---|---:|---:|
@@ -164,9 +175,11 @@ if (droppedShield == ArmorFoley.ShieldNewspaper)
 | R132 LittleTrouble | 65/0 | 65/0 |
 | R150 Taco E2E | 34/0 | 34/0 |
 | R134 ProjectileRowLayer | 101/0 | 101/0 |
-| R131 HitFxLayer / R139 HealthOverlay / R137 StoreWide / R142 ChooserStore / R127 PreviewEdge / R128 DuckyLandDeath | **未验（未回）** | **未验（未回）** |
+| R131 HitFxLayer | **100/3 FAIL（exit1）** | **96/7 FAIL（exit1）** |
+| R139 HealthOverlay | 160/0 | **未验（未回）** |
+| R137 StoreWide / R142 ChooserStore / R127 PreviewEdge / R128 DuckyLandDeath | **未验（未回）** | **未验（未回）** |
 
-已完成项全部 `EC=0`，日志 `D:/all/项目/DSH工作区/runs/r8vis_<probe>_{43,169}/run.log`；矩阵驱动 `work/r8vis-run-all.ps1`。
+除 R131 2 条红（R8-V3）外，已完成项均 `EC=0`；日志 `D:/all/项目/DSH工作区/runs/r8vis_<probe>_{43,169}/run.log`；矩阵驱动 `work/r8vis-run-all.ps1`。
 
 
 ## 6. 未验 / 限制
@@ -175,16 +188,19 @@ if (droppedShield == ArmorFoley.ShieldNewspaper)
 - 只 en、HD off（除显式 R129 HD424243 两次）、非全屏、800×600 / 1280×720；未 CN、1920×1080、全屏、未整关 20/30 波自然通关、未跑奖励/存档 E2E 与长期高倍速。
 - 本席只作视觉/坐标/宽屏结论；机制/数据/音频席的独立结论以他们报告为准。`AudioRngR45Probe`、`FoleyLiveProgressR50Probe` 与 Core 全量不在本席本轮实跑范围（除上面的 R164 回归）；Round16 音频 `Cues` 表修改未由我重新判定。
 - 以下前轮既有残项未重新升为 PASS、也非本轮新增：Digger `aRenderOffset=7` 行内压缩、normal-death 停 Digger/Jack 音时序、DIGGER_TUNNEL 逐像素 mask。`Zombie_surprise` follow-attach 语义在本轮 MowDown 路径已无关（见 R8-V2：源同 tick 死）。
+- R8-V3（R131HitFxLayer）未完成根因归因（未证实是缩放/AA 的 oracle 边界还是真实 1px 回退）；矩阵余下 9 runs（R139HealthOverlay 169 / R137StoreWide ×2 / R142ChooserStore ×2 / R127PreviewEdge ×2 / R128DuckyLandDeath ×2）在冻结时未回 → 均不记 PASS。
 - R164 的 48 条已覆盖 READY head/Bungee gate、Balloon 20、DropArm/DropHelm/DropShield、mower_cloud 等；本席未重写这些探针，只 fresh 复跑官方。
-- `work/r8vis-runs/SUMMARY-ALL.txt` 的 `fails=` 列是初稿脚本文本匹配，PowerShell 默认大小写不敏感把 `fail=0` 也计进去（所以多处显示 1）；**不以此列为准**。准确结果为每行 `EC=0`、summary `fail=0/failures=0`，见 §5 表及 `SUMMARY-ALL-EVALUATED.txt`。
+- `work/r8vis-runs/SUMMARY-ALL.txt` 的 `fails=` 列是初稿脚本文本匹配，PowerShell 默认大小写不敏感把 `fail=0` 也计进去（所以多处显示 1）；**不以此列为准**。准确结果（冻结时 55 行）：53 行 EC=0、summary `fail=0/failures=0`；2 行 R131 为 EC=1、fail=3/7 的 BAD；见 §4A/§5 及 `SUMMARY-ALL-EVALUATED.txt`。
 
 ## 7. 证据索引（均可复现）
 
-- 主仓 HEAD：`f8f3ec5756d2ca817ecfce91cbcac03b9d91c8cc`；`git status` 收尾：仅 peer `?? docs/INDEPENDENT_REVIEW8_DATA_R141.md` 与本席 `?? docs/INDEPENDENT_REVIEW8_VISUAL_R141.md`。
+- 主仓 HEAD：`f8f3ec5756d2ca817ecfce91cbcac03b9d91c8cc`；`git status` 收尾：peer `?? docs/INDEPENDENT_REVIEW8_DATA_R141.md`（后又出现 peer `?? docs/INDEPENDENT_REVIEW8_MECHANISM_R141.md`）与本席唯一 `?? docs/INDEPENDENT_REVIEW8_VISUAL_R141.md`；无 tracked 修改。
 - 独立 work-only 探针源码/场景：`D:/all/项目/DSH工作区/work/r8vis/repo/src/Dev/R8VisualAuditProbe.cs` + `.tscn`（**仅 work 副本**）；runner `work/r8vis/r8vis-runner.ps1`；构建日志 `work/r8vis/build.log`；HEAD zip `work/r8vis/head.zip`。
 - 独立探针结果：`runs/r8v_probe_43/run.log`、`runs/r8v_probe_169/run.log`（各 23 pass/1 fail；B1=R8-V1；B0b 等证据行）；截图 `runs/r8v_probe_43/*.png`、`runs/r8v_probe_169/*.png`；标注 `work/r8vis/B_surprise_annotated_43.png`、`work/r8vis/annotate.py`。
 - 官方 fresh R164：`runs/r8vis_burn_43/run.log`、`runs/r8vis_burn_169/run.log`（48/0，exit0）。
 - R129：`runs/r8vis_s129_{seed987,default,hd424243,new}_{43,169}/run.log`（408/0、404/0、412/0、410/0）。
-- 官方 fresh 矩阵：已回 52 runs（`runs/r8vis_<probe>_{43,169}/run.log`）；汇总 `work/r8vis-runs/SUMMARY-ALL.txt` / `SUMMARY-ALL-EVALUATED.txt`（52 行 PASS）；脚本 `work/r8vis-run-all.ps1`（后台仍在跑剩余 12 runs，不在本报告落盘前判 PASS）。
+- 官方 fresh 矩阵：冻结时已回 55 runs（`runs/r8vis_<probe>_{43,169}/run.log`）；汇总 `work/r8vis-runs/SUMMARY-ALL.txt` / `SUMMARY-ALL-EVALUATED.txt`（55 行：53 PASS / 2 BAD）；脚本 `work/r8vis-run-all.ps1`（后台已停；剩余 9 runs 未在落盘前回来，不判 PASS）。
+- R139HealthOverlay 4:3：`runs/r8vis_139health_43/run.log` → `R139 SUMMARY … pass=160 fail=0`（16:9 未回）。
+- **R8-V3 红探针**：`runs/r8vis_131hitfx_43/run.log`（pass=100 fail=3，exit1）、`runs/r8vis_131hitfx_169/run.log`（pass=96 fail=7，exit1）；检查码 `src/Dev/R131HitFxLayerProbe.cs:574-617,754-757`。
 - 源：`[S]` `work/pvz_research/_src/PvZ-Portable/src/Lawn/Zombie.cpp:7586-7590,8366-8378,4396-4399,8607-8616,7327-7331,7426-7429`；`PvzpLib/Attachment.cpp:182-220,592-670`；`PvzpLib/Reanimator.cpp:931-934,1102-1114`；`Lawn/Board.cpp:9019-9023`；`Lawn/LawnMower.cpp:204-235`。
 - 端口：`src/Actors/ActorSimulation.cs:1112-1127`、`src/Presentation/Reanim/OneShotReanimEffect.cs:22-79`、`src/Actors/OneShotReanimRules.cs`、`src/Level/LevelRuntime.Mowers.cs:324-354,370-447`、`src/Dev/R164BurnReview5Probe.cs:608-631`、`src/Data/GameData/actors.json:7204-7210`。
