@@ -928,4 +928,59 @@ public class W4BurnDieNoLootBobsledR164Tests
             Assert.Equal(51, z.MowerSquashTicks);
         }
     }
+
+    [Fact]
+    public void R12_M01_ScreenDoorMower_T_NoShieldHitCue_OrdinaryShieldDamageStillPlaysIt()
+    {
+        var host = new TestHost(0x24A01u);
+        var z = Spawn(host, "Z_07", -17f, 2, 961);
+        Assert.Equal(1100, z.ShieldHealth);
+        Assert.Equal(ArmorFoley.ShieldDoor, z.ShieldType);
+        z.AiEnabled = false;
+        host.Cues.Clear(); host.Events.Clear();
+        Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host));
+        Assert.True(z.MowerSquashStarted);
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.Equal(0, z.ShieldHealth);
+        Assert.Equal(0, z.ShieldType);
+        Assert.DoesNotContain("shield_hit", host.Cues);
+        Assert.Equal(0, z.ShieldJustGotShotCounter); // no TakeShieldDamage flash/recoil on Mower
+        Assert.DoesNotContain("zombie_died", host.Cues); // Door does not DropHead at T
+        // Ordinary projectile/shield damage (not Mower) must keep its TakeShieldDamage foley.
+        var host2 = new TestHost(0x24A02u);
+        var z2 = Spawn(host2, "Z_07", -17f, 2, 962);
+        host2.Cues.Clear();
+        Assert.False(ActorSimulation.ApplyDamage(z2, 100, DamageKind.Normal, host2));
+        Assert.True(z2.ShieldHealth > 0);
+        Assert.Contains("shield_hit", host2.Cues);
+    }
+
+    [Fact]
+    public void R12_M01_LadderMower_DetachShieldStartWalkAnimRng_NonEatingMatchesControl_EatingDrawsNone()
+    {
+        var seed = 0x24A03u;
+        var hostMower = new TestHost(seed);
+        var zMower = Spawn(hostMower, "Z_22", -17f, 2, 963);
+        var hostControl = new TestHost(seed);
+        var zControl = Spawn(hostControl, "Z_22", -17f, 2, 963);
+        Assert.Equal(hostMower.Rng.StateHash(), hostControl.Rng.StateHash());
+        zMower.AiEnabled = false;
+        zMower.GetComponent<WalkerComponent>()!.StartWalkAnim(zControl, hostControl);
+        var expectedHash = hostControl.Rng.StateHash();
+        Assert.True(ActorSimulation.ApplyDamage(zMower, 1800, DamageKind.Mower, hostMower));
+        Assert.True(zMower.MowerSquashStarted);
+        Assert.Equal(0, zMower.ShieldHealth);
+        Assert.Equal(0, zMower.ShieldType);
+        Assert.Equal(expectedHash, hostMower.Rng.StateHash());
+        Assert.DoesNotContain("shield_hit", hostMower.Cues);
+
+        var hostEat = new TestHost(0x24A04u);
+        var zEat = Spawn(hostEat, "Z_22", -17f, 2, 964);
+        zEat.AiEnabled = false;
+        zEat.Phase = ActorPhase.Attacking;
+        var eatBefore = hostEat.Rng.StateHash();
+        Assert.True(ActorSimulation.ApplyDamage(zEat, 1800, DamageKind.Mower, hostEat));
+        Assert.True(zEat.MowerSquashStarted);
+        Assert.Equal(eatBefore, hostEat.Rng.StateHash()); // eating: only PlayZombieReanim anim_eat, no StartWalkAnim
+    }
 }

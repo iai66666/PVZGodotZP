@@ -3108,9 +3108,15 @@ public sealed partial class ZombieActor : Actor
             : damageStates.HeadParticle;
         // DropHead(flags) hides the head tracks first and skips the particle (and DropFlag)
         // when flags&0x10. Keep that separately from the persistent HeadDropped state.
+        // R12-V/clue: DropHead 3558-3561 sets aRenderOrder = mRenderOrder - 1 ONLY for
+        // ZOMBIE_DANCER (Dancing Zombie, not Backup Dancer). Normal limb particles use
+        // mRenderOrder + 1 (compressed actor ZIndex + 1); Dancer's head particle therefore
+        // uses actor ZIndex - 1, below its same-row zombie/upper slots, including at mower T+51.
+        var headZIndexOffset = State.Definition.Dancer is not null ? -1 : 1;
         if (spawnParticle)
         {
-            SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop);
+            SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop,
+                zIndexOffset: headZIndexOffset);
             // Multi-emitter PARTICLE_ZOMBIE_NEWSPAPER_HEAD: the second (glasses) emitter
             // starts from the same anim_head1 track origin as the head emitter. Newspaper's
             // squash-start DropHead also keeps both emitters; generic MowDown still uses its
@@ -3119,7 +3125,8 @@ public sealed partial class ZombieActor : Actor
             {
                 for (var i = 0; i < damageStates.HeadParticleExtras.Count; i++)
                     SpawnLimbParticle(damageStates.HeadParticleExtras[i], damageStates.HeadTrack,
-                        new Vector2(11f, -75f), tickDriven: mowerDrop, nameSuffix: ":extra" + i);
+                        new Vector2(11f, -75f), tickDriven: mowerDrop, nameSuffix: ":extra" + i,
+                        zIndexOffset: headZIndexOffset);
             }
         }
     }
@@ -3177,7 +3184,8 @@ public sealed partial class ZombieActor : Actor
     }
 
     private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback,
-        bool tickDriven = false, Vector2? worldOffset = null, string nameSuffix = "", string? imageOverride = null)
+        bool tickDriven = false, Vector2? worldOffset = null, string nameSuffix = "", string? imageOverride = null,
+        int zIndexOffset = 1)
     {
         if (spec is null || Sprite is null)
             return;
@@ -3233,7 +3241,7 @@ public sealed partial class ZombieActor : Actor
             node.Position = world - new Vector2(State.X, State.Y);
         }
 
-        node.ZIndex = ZIndex + 1;
+        node.ZIndex = ZIndex + zIndexOffset;
         // Manual particles are advanced by OnSimulationTick once per 100 Hz actor tick.
         // Tick-driven particles (mower DropHead/DropArm) sample Host.Tick themselves and
         // intentionally survive the zombie: DieWithLoot removes the actor on the same tick

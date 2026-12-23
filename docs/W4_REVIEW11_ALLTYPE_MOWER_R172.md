@@ -73,3 +73,8 @@
 - DataOnly rows Z11, Z22, Z27..Z32 have no reanim/DamageStates implemented; the new mowerSquash gives their normal-branch overlay/lifetime/DropLoot and data-level type image definitions, but their full head/arm visuals cannot be spawned until those actor implementations exist. Z22's LadderHead image file was copied for data consistency. All implemented missing rows Z07-Z10 were dynamically verified; Z14 data+Coverage Core only (not a separate R164 window fixture).
 - Pogo's DamageStates extra is reanim/Zombie_paper_glasses.png per source data evidence (same second emitter name), reproduced as-is.
 - Other historical residuals (Digger aRenderOffset, normal death sound timing, complete 50-level matrix) unchanged; this round closes R11-O1/O2 enumerated normal mower data/path and preserves prior R10/R7/R9 fixes.
+
+
+## Round26 r173 fixes the M12-01 follow-ups
+
+Normal Mower now bypasses the TakeShieldDamage shield_hit cue (Z07 T exact [mower,mower_splat]); Z22 Ladder DetachShield StartWalkAnim RNG modeled; Dancer DropHead z-order actor ZIndex-1 fixed/tested. See W4_REVIEW12_MOWER_CUE_ZORDER_R173.md.

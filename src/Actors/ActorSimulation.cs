@@ -535,8 +535,12 @@ public static partial class ActorSimulation
         // DAMAGE_DOESNT_CAUSE_FLASH(0x8) nor DAMAGE_HITS_SHIELD_AND_BODY(0x2). It belongs to
         // the damage routine itself (any source reaching TakeDamage plays it), unlike the
         // helmet cue which only Projectile::PlayImpactSound emits.
+        // R12-M01: ordinary MowDown (LawnMower::MowZombie -> Zombie::MowDown) never goes
+        // through TakeDamage/TakeShieldDamage; 8625-8626 directly DropShield(0)/DropHelm(0)
+        // and those explicit drops play no shield-hit foley. Skip this cue/state for Mower here.
+        var normalMowerDrop = kind == DamageKind.Mower && actor.Definition.MowerSquash is not null;
         if (actor.IsAlive && amount > 0 && actor.IsZombie && actor.ShieldHealth > 0 &&
-            !flags.HasFlag(DamageFlags.BypassShield) &&
+            !normalMowerDrop && !flags.HasFlag(DamageFlags.BypassShield) &&
             ArmorFoley.PlaysShieldHit(actor.ShieldType, flags))
         {
             host.PlayCue(ArmorFoley.ShieldHitCue);
@@ -549,6 +553,11 @@ public static partial class ActorSimulation
                            !flags.HasFlag(DamageFlags.BypassShield) &&
                            !flags.HasFlag(DamageFlags.DoesntLeaveBody);
         var wasEatingBeforeShieldDrop = actor.Phase == ActorPhase.Attacking;
+        // R12-M01 follow-up: DropShield LADDER -> DetachShield 8859-8877 calls StartWalkAnim(0)
+        // when not eating (PickRandomSpeed + Rand(2)); eating only plays anim_eat with no RNG.
+        // The pre-clear inside ActorInstance.ApplyDamage removes ShieldType, so capture before.
+        var ladderShieldDrop = normalMowerDrop && actor.IsAlive &&
+                               actor.ShieldType == ArmorFoley.ShieldLadder;
         var headBeforeDamage = actor.HeadDropped;
         // r116 3-6 Zombie::TakeBodyDamage ZAMBONI branch 7844-7856: every body hit without
         // DAMAGE_DOESNT_CAUSE_FLASH plays FOLEY_SHIELD_HIT (the vehicle clang).
@@ -556,6 +565,8 @@ public static partial class ActorSimulation
             !flags.HasFlag(DamageFlags.DoesntCauseFlash))
             host.PlayCue("shield_hit");
         var died = actor.ApplyDamage(amount, kind, flags);
+        if (ladderShieldDrop && !wasEatingBeforeShieldDrop)
+            actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, host);
         // R10-M01/D1: ordinary 51-tick MowDown (not a PlayDeathAnim death yet). Keep the
         // damage-side DropShield(0) StopEating / visible surprise effects alive for this path.
         var mowerSquashWillStart = died && kind == DamageKind.Mower && actor.Definition.MowerSquash is not null;

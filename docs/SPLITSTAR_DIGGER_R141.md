@@ -224,3 +224,8 @@ Newspaper ordinary MowDown T immediate DropHead(0): BeginMowerSquash sets HeadDr
 ## 20. Round24 r172 — independent review11 R11-O1/O2 all-type MowDown
 
 Source table enumeration: normal branch23 rows all now mowerSquash-complete (add Z07,Z08,Z09,Z10,Z11,Z14,Z22,Z27..Z32; type image overrides; fix Z12/Z15/Z17/Z18/Z19 images); only 7 excluded rows remain null (Z13,Z21,Z23,Z24,Z25,Z26,Z33). Balloon/Pogo T DropHead immediate with real ds head+extras (BalloonHead+hat+propeller; PogoHead+glasses), PogoBreak clears HasObject/alt and phase restored Dying; newspaper unchanged. Mower normal armor pre-clear DropShield(0)/DropHelm(0) before damage (fixes Z32 Tallnut helmet2200). Verification build0; Core1874/0; R164 probe71/0 both windows; validate crossIssues0; gates189/170; selftest239/0; capability current; golden30/0. Docs W4_REVIEW11_ALLTYPE_MOWER_R172.md. No commit.
+
+
+## 21. Round26 r173 — independent review12 M12-01 mower shield_hit + Ladder RNG + Dancer-z
+
+Normal Mower skips TakeShieldDamage shield_hit foley/state (Z07 READY T cue exact [mower,mower_splat]); ordinary shield damage still shield_hit. Ladder DropShield->DetachShield StartWalkAnim(0) PickRandomSpeed+Rand(2) modeled for non-eating; no RNG if eating; Core hash matches. Dancer DropHead z = actor ZIndex-1 (source mRenderOrder-1), normal heads/arms remain +1; true-window 20 vs21. Verification build0; Core1876/0; R164 probe72/0 both; validate crossIssues0; gates189/170; selftest239/0; capability current; golden30/0. Docs W4_REVIEW12_MOWER_CUE_ZORDER_R173.md. No commit.
