@@ -188,7 +188,7 @@ public partial class R129PoolPreviewProbe : Node2D
     private sealed class PixelMask
     {
         public byte[] Bits = Array.Empty<byte>();
-        public int Width, Height, Pixels, MinX = int.MaxValue, MinY = int.MaxValue, MaxX = -1, MaxY = -1, BoundaryHits, RightHits;
+        public int Width, Height, Pixels, MinX = int.MaxValue, MinY = int.MaxValue, MaxX = -1, MaxY = -1, BoundaryHits, RightHits, BottomHits, LeftHits, TopHits;
         public string Box => Pixels == 0 ? "empty" : $"({MinX},{MinY})-({MaxX},{MaxY})";
     }
 
@@ -215,24 +215,35 @@ public partial class R129PoolPreviewProbe : Node2D
             if (y > mask.MaxY) mask.MaxY = y;
             if (x == 0 || x == width - 1 || y == 0 || y == height - 1) mask.BoundaryHits++;
             if (x == width - 1) mask.RightHits++;
+            if (y == height - 1) mask.BottomHits++;
+            if (x == 0) mask.LeftHits++;
+            if (y == 0) mask.TopHits++;
         }
         return mask;
     }
 
-    /// <summary>R5-P3/R7-P1 source-derived boundary allowance. The source (CutScene.cpp 130-180,
-    /// 219-264; PlaceAZombie 141/178-179) has no "silhouette must not touch viewport edge" rule.
-    /// Any ordinary (non-Zamboni/Bobsled/Pole) type may legally occupy the rightmost street
-    /// column gridX=4 with X=4*56+830+Rand(15)=1054..1068; depending on its art width and the
-    /// 800/1066-wide camera framing, its silhouette can legitimately reach the RIGHT viewport
-    /// edge (3-2 Z_08 Football at (4,3) X=1058 in seed987654321: bbox right799/1279). The old
-    /// actor-specific Z_05-only exemption (<=16px) was itself a seed-dependent probe hypothesis.
-    /// Now: boundary contact is allowed only on the right edge and only for an actor placed in
-    /// the rightmost legal street column. Any left/top/bottom contact, or right contact from
-    /// another column, still fails. pixels>=60 visibility assertion stays.
-    /// Caller passes the actor's real street slot column and the data gridColumns.</summary>
-    private static bool PreviewBoundaryAllowed(int slotColumn, int gridColumns, PixelMask mask) =>
-        mask.BoundaryHits == 0 ||
-        (slotColumn == gridColumns - 1 && mask.RightHits == mask.BoundaryHits);
+    /// <summary>R5-P3/R7-P1/R10-P1 source-derived boundary allowance. The source
+    /// (CutScene.cpp 130-180,219-264; PlaceAZombie 141/178-179) has no "silhouette must not
+    /// touch viewport edge" rule. It legally places previews in street grid columns/rows
+    /// 0..4 (ordinary types; rightmost column forbids row0; pool forbids column0).
+    /// Two viewport-neighbour edges are therefore source-legal:
+    ///  - RIGHT edge: only for the rightmost street column (gridX==gridColumns-1), where
+    ///    X=4*56+830+Rand(15)=1054..1068 and wide silhouettes may reach viewport right
+    ///    (R7-P1: 3-2 Z_08 Football at (4,3) X=1058; bbox right799/1279).
+    ///  - BOTTOM edge: only for the bottom street row (gridY==gridRows-1), where
+    ///    Y=gridY*90+70+(odd col?+30)+Rand(15) is the stage foot line and silhouettes may
+    ///    reach viewport bottom (R10-P1: 3-7 Z_12 Snorkel at col3 bottom row; bottom=599/719).
+    /// Both are allowed for ANY actor type in that slot (no actor-id/px-magic exception).
+    /// LEFT/TOP contacts and RIGHT/BOTTOM contacts from non-matching rows/columns still fail.
+    /// The real visibility assertion (pixels>=60, all planned actors visible) stays intact.
+    /// Caller passes the actor's real street slot column+row and the data grid size.</summary>
+    private static bool PreviewBoundaryAllowed(int slotColumn, int slotRow, int gridColumns, int gridRows, PixelMask mask)
+    {
+        if (mask.LeftHits > 0 || mask.TopHits > 0) return false;
+        if (mask.RightHits > 0 && slotColumn != gridColumns - 1) return false;
+        if (mask.BottomHits > 0 && slotRow != gridRows - 1) return false;
+        return true;
+    }
 
     private async Task<List<PixelMask>> MeasurePreviewPixelsAsync(string levelId, List<Actor> actors, Image finalImage, LevelRuntime rt)
     {
@@ -252,8 +263,10 @@ public partial class R129PoolPreviewProbe : Node2D
             actors[i].Visible = false;
             var actor = actors[i];
             var slotColumn = i < rt.StreetSlots.Count ? rt.StreetSlots[i].Column : -1;
-            Check($"{levelId} visible pixels {actor.State.ActorId.Value}#{i}", mask.Pixels >= 60 && PreviewBoundaryAllowed(slotColumn, rt.Definition.Intro!.StreetZombies!.GridColumns, mask),
-                $"pixels={mask.Pixels} bbox={mask.Box} boundaryHits={mask.BoundaryHits} rightHits={mask.RightHits} col={slotColumn}");
+            var slotRow = i < rt.StreetSlots.Count ? rt.StreetSlots[i].Row : -1;
+            var grid = rt.Definition.Intro!.StreetZombies!;
+            Check($"{levelId} visible pixels {actor.State.ActorId.Value}#{i}", mask.Pixels >= 60 && PreviewBoundaryAllowed(slotColumn, slotRow, grid.GridColumns, grid.GridRows, mask),
+                $"pixels={mask.Pixels} bbox={mask.Box} boundaryHits={mask.BoundaryHits} rightHits={mask.RightHits} bottomHits={mask.BottomHits} leftHits={mask.LeftHits} topHits={mask.TopHits} col={slotColumn} row={slotRow}");
         }
         foreach (var actor in actors) actor.Visible = true;
         await Frames(2);
@@ -417,10 +430,10 @@ public partial class R129PoolPreviewProbe : Node2D
         Check($"{levelId} all planned actors have visible pixels", masks.Count == actors.Count && masks.All(mask => mask.Pixels >= 60),
             $"masks=[{JoinSeq(masks.Select((m, i) => $"{actors[i].State.ActorId.Value}:{m.Pixels}"))}]");
         var boundaryViolations = Enumerable.Range(0, actors.Count)
-            .Where(i => !PreviewBoundaryAllowed(rt.StreetSlots[i].Column, street.GridColumns, masks[i])).ToList();
-        Check($"{levelId} boundary contact only legal right edge from rightmost street column (source-derived; any actor type)",
+            .Where(i => !PreviewBoundaryAllowed(rt.StreetSlots[i].Column, rt.StreetSlots[i].Row, street.GridColumns, street.GridRows, masks[i])).ToList();
+        Check($"{levelId} boundary contact only source-legal edges (rightmost column right edge; bottom row bottom edge; any actor type)",
             boundaryViolations.Count == 0,
-            $"edgeHits=[{JoinSeq(masks.Select(m => m.BoundaryHits.ToString(CultureInfo.InvariantCulture)))}] rightHits=[{JoinSeq(masks.Select(m => m.RightHits.ToString(CultureInfo.InvariantCulture)))}] violations=[{JoinSeq(boundaryViolations.Select(i => actors[i].State.ActorId.Value + '#' + i))}]");
+            $"edgeHits=[{JoinSeq(masks.Select(m => m.BoundaryHits.ToString(CultureInfo.InvariantCulture)))}] rightHits=[{JoinSeq(masks.Select(m => m.RightHits.ToString(CultureInfo.InvariantCulture)))}] bottomHits=[{JoinSeq(masks.Select(m => m.BottomHits.ToString(CultureInfo.InvariantCulture)))}] violations=[{JoinSeq(boundaryViolations.Select(i => actors[i].State.ActorId.Value + '#' + i))}]");
         var observation = (plan.Count, expectedIds, JoinSeq(rt.StreetSlots.Select(s => $"{s.Column},{s.Row}@{F(s.X)},{F(s.Y)}")));
         L($"plan level={levelId} count={plan.Count} kinds={shownKinds.Length} kinds=[{JoinSeq(shownKinds)}] entrants=[{string.Join(";", plan.Entries.Select(e => $"{e.ActorId}:{e.Count}/{e.CandidateCount}"))}] candidates={plan.CandidateCount}/{plan.TotalCandidateCount} rawBobsled={rawBobsled}");
         return observation;

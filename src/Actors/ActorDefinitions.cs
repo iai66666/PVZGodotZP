@@ -1307,6 +1307,16 @@ public sealed class LimbParticleDefinition
     public float EmitterOffsetY { get; set; }
 
     public string Evidence { get; set; } = string.Empty;
+
+    /// <summary>R10-M01: source OverrideImage on a dropped limb keeps all particle emitter fields
+    /// but replaces the texture/image symbol. Return a shallow copy so State.Definition.Image
+    /// and the loaded texture both reflect the override (e.g. Newspaper MOWERED arm).</summary>
+    public LimbParticleDefinition WithImage(string image)
+    {
+        var copy = (LimbParticleDefinition)MemberwiseClone();
+        copy.Image = image;
+        return copy;
+    }
 }
 
 /// <summary>

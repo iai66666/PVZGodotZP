@@ -53,3 +53,6 @@ M `src/Dev/R129PoolPreviewProbe.cs`；新增 `docs/ROUND16_R129_SOURCE_BOUNDARY_
 - 987654321 只跑了 non-HD 双窗（review7 同样）；HD+424243 回归仍 412/0，default 404/0。
 - 仅实测 20261213 / 424243 / 987654321；边界规则为 source-derived（右缘仅最右列），未逐一枚举所有 seed。
 - 未改 production 预览坐标、未动 F-08/N-02/burn mower 或其它 agent。
+
+
+Round22 后续（R10-P1）：R129 边界谓词按源行位补上“底行底边”合法接触（并记录 Left/Top/Bottom hits）；seed1618033988 双窗 402/2→404/0，default 404/0、987654321 408/0、HD424243 412/0；见 docs/ROUND22_R129_SOURCE_BOTTOM_BOUNDARY_R141.md。

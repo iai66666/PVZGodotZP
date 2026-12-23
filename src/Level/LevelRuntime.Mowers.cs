@@ -232,53 +232,44 @@ public sealed partial class LevelRuntime
     {
         foreach (var mower in _mowers.Values)
         {
-            // LawnMower.cpp 209-236 walks zombies ONCE per tick. The port has separate READY and
-            // Running passes; remember the target that just triggered READY so the now-Running
-            // pass cannot dispatch MowZombie to the same zombie a second time in this tick
-            // (R9-M01: data-driven MowerSquashStarted skip is the first line, this is the direct
-            // single-pass guard even if a snapshot is stale during same-tick mutations).
-            var hasReadiedTarget = false;
-            long readiedHandle = 0;
-            if (mower.Phase == MowerPhase.Idle)
+            // Only READY (Idle) or already running mowers participate; Hidden/Intro/Finished
+            // (e.g. a spent row mower from the selftest house-entry hook) must not fall into
+            // the non-Idle branch below as if they were Running.
+            if (mower.Phase is not (MowerPhase.Idle or MowerPhase.Running))
+                continue;
+            // LawnMower.cpp 208-236 walks mBoard->mZombies ONCE in list order. R10-M02:
+            // the previous port had a READY pass then a fresh Running pass from snapshot[0];
+            // an earlier headless zombie skipped while READY was wrongly re-hit after a later
+            // zombie changed the mower state. Keep one ordered pass: while READY, skipped
+            // earlier entries are never revisited; after a later entry triggers StartMower,
+            // only REMAINING entries use TRIGGERED semantics (chomp=50).
+            foreach (var snapshot in combat.SnapshotActors())
             {
-                // FUN_004586E0: a zombie whose GetZombieRect overlaps GetLawnMowerAttackRect
-                // by >0 triggers LawnMower::MowZombie. Its READY branch is StartMower() +
-                // mChompCounter = 25 + zombie->MowDown() (no early x<40 trigger).
-                // READY (state==1) skips a still-living zombie whose head is gone
-                // (mHasHead==0): Zombie::MowDown drops the head only at T+51. The
-                // Running (state==2) branch below deliberately does NOT apply this gate.
-                foreach (var snapshot in combat.SnapshotActors())
+                if (mower.Phase == MowerPhase.Idle)
                 {
+                    // FUN_004586E0: READY state + overlap >0 triggers StartMower() +
+                    // mChompCounter=25 + MowZombie. READY skips headless/Bungee (the
+                    // state-dependent part is also in MowerOverlapsZombie); once this loop
+                    // advances past such an entry it is never revisited this tick.
                     if (snapshot.HeadDropped || snapshot.MowerSquashStarted ||
                         !MowerOverlapsZombie(mower, snapshot))
                         continue;
                     StartMower(mower, snapshot.X);
                     mower.ChompTicks = 25;
                     MowZombie(mower, snapshot, combat);
-                    hasReadiedTarget = true;
-                    readiedHandle = snapshot.Handle;
-                    break;
+                    continue; // next ordered entry sees mower.Phase == Running
                 }
+                // Running/TRIGGERED collisions are tested BEFORE the move; sticky MOWERED
+                // (51-tick squash) skips without resetting ChompTicks to 50 every tick.
+                if (snapshot.MowerSquashStarted || !MowerOverlapsZombie(mower, snapshot))
+                    continue;
+                mower.ChompTicks = 50;
+                MowZombie(mower, snapshot, combat);
             }
 
             if (mower.Phase != MowerPhase.Running)
                 continue;
             mower.RunTicks++;
-            // FUN_004586E0: collisions are tested BEFORE the move. A running mower that
-            // touches another zombie calls MowZombie's TRIGGERED branch (chomp=50).
-            foreach (var snapshot in combat.SnapshotActors())
-            {
-                // LawnMower::Update's TRIGGERED branch skips dead/MOWERED zombies too.
-                // A squash lasts 51 ticks after health has already reached zero (101 overlay
-                // update calls, 2 per tick: EffectSystem auto-update + Zombie::UpdateReanim), so the
-                // overlap test must use the sticky MOWERED state rather than re-triggering
-                // MowZombie (which would reset ChompTicks to 50 every tick).
-                if ((hasReadiedTarget && snapshot.Handle == readiedHandle) ||
-                    snapshot.MowerSquashStarted || !MowerOverlapsZombie(mower, snapshot))
-                    continue;
-                mower.ChompTicks = 50;
-                MowZombie(mower, snapshot, combat);
-            }
 
             // FUN_004586E0: every tick after collisions, decrement chompCounter and
             // evaluate PvzpAnimateCurveFloat(50, 0, chomp, 3.33, 1.0, CURVE_BOUNCE_SLOW_MIDDLE).

@@ -79,3 +79,6 @@ Round13 后续：R129 的 default-seed 硬编码 ExpectedPoolMix/ExpectedIds 已
 
 
 Round16 后续（R7-P1）：原 Z_05-only/16px 边界豁免已移除，改为源格位推导（仅最右列且纯右缘可触边）；seed987654321 双窗 408/0，见 docs/ROUND16_R129_SOURCE_BOUNDARY_R141.md。
+
+
+Round22 后续（R10-P1）：R129 边界谓词按源行位补上“底行底边”合法接触（并记录 Left/Top/Bottom hits）；seed1618033988 双窗 402/2→404/0，default 404/0、987654321 408/0、HD424243 412/0；见 docs/ROUND22_R129_SOURCE_BOTTOM_BOUNDARY_R141.md。

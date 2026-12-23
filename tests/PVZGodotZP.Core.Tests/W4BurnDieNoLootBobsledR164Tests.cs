@@ -692,4 +692,75 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.Equal(51, z.MowerSquashTicks);
         Assert.Equal(101, z.MowerSquashUpdates);
     }
+
+    [Fact]
+    public void R10_M01_D1_Z06_MowDown_HeadImmediatelyAtT_ThenArmOnlyAtT51_WithNewspaperData()
+    {
+        var host = new TestHost(0x22A01u);
+        var z = Spawn(host, "Z_06", -17f, 2, 911);
+        var ds = z.Definition.DamageStates!;
+        var mower = z.Definition.MowerSquash!;
+        // Source data: the newspaper DropHead particle is the real DamageStates newspaper
+        // definition with its glasses second emitter, not the generic MowerSquash head data.
+        Assert.Equal(90f, ds.HeadParticle!.GroundOffsetY);
+        Assert.Equal(150f, ds.HeadParticle.LaunchAngleMin);
+        Assert.Single(ds.HeadParticleExtras);
+        Assert.Equal("reanim/Zombie_paper_glasses.png", ds.HeadParticleExtras[0].Image);
+        Assert.Equal("reanim/Zombie_paper_leftarm_lower.png", ds.ArmParticle!.Image);
+        // The MOWERED arm parameters remain generic (presentation applies the newspaper image override).
+        Assert.Equal("particles/ZombieArm.png", mower.ArmParticle!.Image);
+        Assert.Equal(0f, mower.ArmParticle.GroundOffsetY);
+        Assert.Equal(-90f, mower.ArmParticle.SpinAngleDegrees);
+        host.Events.Clear(); host.Cues.Clear();
+        Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host));
+        Assert.True(z.MowerSquashStarted);
+        Assert.True(z.HeadDropped);
+        Assert.False(z.ArmDropped);
+        Assert.False(z.HeadDropPending);
+        Assert.True(z.HeadDropParticleRequested);
+        Assert.False(z.ArmDropPending);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+        Assert.Equal(0, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+        Assert.Equal(1, host.Cues.Count(c => c == "zombie_died"));
+        Assert.Equal(1, host.Cues.Count(c => c == "newspaper_rip"));
+        for (var i = 0; i < 50; i++)
+        {
+            Step(host, z);
+            Assert.False(z.RemoveRequested);
+            Assert.True(z.HeadDropped);
+            Assert.False(z.ArmDropped);
+        }
+        Assert.Equal(50, z.MowerSquashTicks);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+        Assert.Equal(0, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+        Assert.Equal(1, host.Cues.Count(c => c == "zombie_died"));
+        Step(host, z);
+        Assert.True(z.RemoveRequested);
+        Assert.True(z.ArmDropped);
+        Assert.True(z.HeadDropped);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped)); // T+51 DropHead no-op
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+        Assert.Equal(2, host.Cues.Count(c => c == "zombie_died")); // T head + T+51 arm only
+    }
+
+    [Fact]
+    public void R10_M01_Z06_MowerSquash_WhileEatingNewspaperRollsStopEatingRngTwice()
+    {
+        var seed = 0x22A02u;
+        var hostEat = new TestHost(seed);
+        var zEat = Spawn(hostEat, "Z_06", -17f, 2, 912);
+        zEat.Phase = ActorPhase.Attacking;
+        var hostWalk = new TestHost(seed);
+        var zWalk = Spawn(hostWalk, "Z_06", -17f, 2, 912);
+        zWalk.Phase = ActorPhase.Walking;
+        Assert.Equal(hostEat.Rng.StateHash(), hostWalk.Rng.StateHash());
+        var eatBefore = hostEat.Rng.StateHash();
+        var walkBefore = hostWalk.Rng.StateHash();
+        Assert.True(ActorSimulation.ApplyDamage(zEat, 1800, DamageKind.Mower, hostEat));
+        Assert.True(ActorSimulation.ApplyDamage(zWalk, 1800, DamageKind.Mower, hostWalk));
+        // StopEating -> StartWalkAnim(20) consumes PickRandomSpeed + Rand(2) for an eating
+        // newspaper zombie before the mower overlay; the non-eating control stays RNG-neutral.
+        Assert.NotEqual(eatBefore, hostEat.Rng.StateHash());
+        Assert.Equal(walkBefore, hostWalk.Rng.StateHash());
+    }
 }

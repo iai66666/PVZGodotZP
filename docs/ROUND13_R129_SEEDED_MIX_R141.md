@@ -50,3 +50,6 @@ M `src/Dev/R129PoolPreviewProbe.cs`；新增 `docs/ROUND13_R129_SEEDED_MIX_R141.
 
 
 Round16 后续（R7-P1）：R129 的边界豁免已由 Z_05 actor-id 特例改为按源格位派生：仅最右街格列的右边缘可接触视口；seed987654321 双窗已由 406/2 修为 408/0；见 docs/ROUND16_R129_SOURCE_BOUNDARY_R141.md。
+
+
+Round22 后续（R10-P1）：R129 边界谓词按源行位补上“底行底边”合法接触（并记录 Left/Top/Bottom hits）；seed1618033988 双窗 402/2→404/0，default 404/0、987654321 408/0、HD424243 412/0；见 docs/ROUND22_R129_SOURCE_BOTTOM_BOUNDARY_R141.md。

@@ -44,6 +44,8 @@ public partial class R164BurnReview5Probe : Node2D
     private static int SurpriseNodeCount(LevelScene scene) => OneShotNodes(scene).Count(IsSurpriseNode);
     private static OneShotReanimEffect? LastSurpriseNode(LevelScene scene) =>
         OneShotNodes(scene).LastOrDefault(IsSurpriseNode);
+    private static List<LimbParticleNode> LimbNodes(LevelScene scene) =>
+        scene.FindChildren("*", "", true, false).OfType<LimbParticleNode>().ToList();
     private async Task Frames(int n)
     {
         for (var i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -760,10 +762,16 @@ public partial class R164BurnReview5Probe : Node2D
             var zmPhase0 = rte.MowerPhaseFor(mowerRow);
             AssertProbe(zmState.Health == 270 && zmState.ShieldHealth == 150 && zmState.IsAlive && zmPhase0 == MowerPhase.Idle,
                 "R9-M01 full hp/shield Z_06 READY mower fixture");
+            var zmLimbCueBefore = rte.Audio.CueLog.Count(c => c == "zombie_died");
             rte.Step();
             await Frames(2);
             var zmSurprise = LastSurpriseNode(se);
             var zmPuffCount = OneShotNodes(se).Count(e => e.ReanimName == "Puff");
+            var zmHeadNode = LimbNodes(se).FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieHead.png" && l.State.Definition.GroundOffsetY == 90f);
+            var zmGlassesNode = LimbNodes(se).FirstOrDefault(l => l.State?.Definition.Image == "reanim/Zombie_paper_glasses.png");
+            var zmLimbCueAtT = rte.Audio.CueLog.Count(c => c == "zombie_died");
+            var zmHeadOk = zmHeadNode?.State is { } hd && hd.Definition.Image == "particles/ZombieHead.png" && hd.Definition.GroundOffsetY == 90f && hd.Definition.LaunchAngleMin == 150f && hd.Definition.LaunchSpeed == 3.3f;
+            var zmGlassesOk = zmGlassesNode?.State is { } gd && gd.Definition.Image == "reanim/Zombie_paper_glasses.png" && gd.Definition.GroundOffsetY == 90f && gd.Definition.LaunchSpeed == 5.0f;
             Check("R20/R9-M01 full-shield Z_06 READY mower: single ordinary MowDown -> 51-tick LawnMowered squash Dying, no Puff, kills+1, attached surprise at raw",
                 zmState.MowerSquashStarted && zmState.Phase == ActorPhase.Dying && !zmState.RemoveRequested &&
                 !zmState.ImmediateBodyRemoval && zmState.Health == 0 && zmState.ShieldHealth == 0 && zmState.ShieldType == 0 &&
@@ -771,6 +779,11 @@ public partial class R164BurnReview5Probe : Node2D
                 zmSurprise.IsFollowAttached && MathF.Abs(zmSurprise.Position.X - (zmState.X - 11f)) < 0.02f &&
                 MathF.Abs(zmSurprise.Position.Y - zmState.Y) < 0.02f,
                 $"before={zmPhase0} squash={zmState.MowerSquashStarted} phase={zmState.Phase} removed={zmState.RemoveRequested} immediate={zmState.ImmediateBodyRemoval} hp={zmState.Health} shield={zmState.ShieldHealth}/{zmState.ShieldType} kills={rte.MowerKills(mowerRow)}/{zmKillsBefore} puffNodes={zmPuffCount} surprise={(zmSurprise == null ? "none" : "attached=" + zmSurprise.IsFollowAttached + " pos=" + F(zmSurprise.Position.X) + "," + F(zmSurprise.Position.Y) + " exp=" + F(zmState.X - 11f) + "," + F(zmState.Y))}");
+            Check("R10-M01/V1/D1 T: Newspaper DropHead immediate -> HeadDropped true, ArmDropped false, 1 limbs cue, TWO newspaper head emitters (ZombieHead ground90/angle150 + paper_glasses), no generic mower head",
+                zmState.HeadDropped && !zmState.ArmDropped && !zmState.HeadDropPending && zmLimbCueAtT == zmLimbCueBefore + 1 &&
+                zmHeadOk && zmGlassesOk && zmHeadNode != null && zmGlassesNode != null &&
+                LimbNodes(se).Count(l => l.State?.Definition.Image == "reanim/Zombie_paper_leftarm_lower.png" || l.State?.Definition.Image == "particles/ZombieArm.png") == 0,
+                $"headDropped={zmState.HeadDropped} armDropped={zmState.ArmDropped} headPending={zmState.HeadDropPending} cue zombie_died {zmLimbCueBefore}->{zmLimbCueAtT} headNode={(zmHeadNode == null ? "none" : zmHeadNode.Name + "/" + zmHeadNode.State?.Definition.Image + "/ground" + F(zmHeadNode.State?.Definition.GroundOffsetY ?? -1) + "/angle" + F(zmHeadNode.State?.Definition.LaunchAngleMin ?? -1))} glassesNode={(zmGlassesNode == null ? "none" : zmGlassesNode.Name + "/" + zmGlassesNode.State?.Definition.Image + "/ground" + F(zmGlassesNode.State?.Definition.GroundOffsetY ?? -1))}");
             for (var i = 0; i < 50; i++) rte.Step();
             await Frames(2);
             Check("R20/R9-M01 Z_06 LawnMowered squash remains for 50 ticks (not immediate removal), attached surprise still alive, kills still +1",
@@ -778,12 +791,30 @@ public partial class R164BurnReview5Probe : Node2D
                 rte.MowerKills(mowerRow) == zmKillsBefore + 1 && zmSurprise != null && GodotObject.IsInstanceValid(zmSurprise) &&
                 SurpriseNodeCount(se) == 1,
                 $"squash={zmState.MowerSquashStarted} ticks={zmState.MowerSquashTicks} removed={zmState.RemoveRequested} kills={rte.MowerKills(mowerRow)}/{zmKillsBefore} surpriseValid={zmSurprise != null && GodotObject.IsInstanceValid(zmSurprise)} surpriseNodes={SurpriseNodeCount(se)}");
+            var zmHeadAlive50 = zmHeadNode != null && GodotObject.IsInstanceValid(zmHeadNode);
+            var zmGlassesAlive50 = zmGlassesNode != null && GodotObject.IsInstanceValid(zmGlassesNode);
+            var zmArmNodes50 = LimbNodes(se).Count(l => l.State?.Definition.Image == "reanim/Zombie_paper_leftarm_lower.png" || l.State?.Definition.Image == "particles/ZombieArm.png");
+            Check("R10-M01/D1/V1 T+50: head/glasses rays still alive from T, no arm particle yet (ArmDropped false), no generic mower head",
+                zmState.HeadDropped && !zmState.ArmDropped && zmHeadAlive50 && zmGlassesAlive50 && zmArmNodes50 == 0 && zmState.HeadDropParticleRequested,
+                $"headDropped={zmState.HeadDropped} armDropped={zmState.ArmDropped} headAlive={zmHeadAlive50} glassesAlive={zmGlassesAlive50} armNodes={zmArmNodes50} headReq={zmState.HeadDropParticleRequested}");
             rte.Step();
             await Frames(3);
             Check("R20/R9-M01 Z_06 LawnMowered squash completes at tick 51: actor removed once (kills still +1), attached surprise dies with actor",
                 zmState.RemoveRequested && zmState.Phase == ActorPhase.Dead && rte.MowerKills(mowerRow) == zmKillsBefore + 1 &&
                 SurpriseNodeCount(se) == 0 && (zmSurprise == null || !GodotObject.IsInstanceValid(zmSurprise)),
                 $"removed={zmState.RemoveRequested} phase={zmState.Phase} ticks={zmState.MowerSquashTicks} kills={rte.MowerKills(mowerRow)}/{zmKillsBefore} surpriseNodes={SurpriseNodeCount(se)} surpriseValid={zmSurprise != null && GodotObject.IsInstanceValid(zmSurprise)}");
+            var zmLimbCueAtEnd = rte.Audio.CueLog.Count(c => c == "zombie_died");
+            var zmArmNodesEnd = LimbNodes(se).Where(l => l.State?.Definition.Image == "reanim/Zombie_paper_leftarm_lower.png").ToList();
+            var zmArmEnd = zmArmNodesEnd.FirstOrDefault();
+            var zmGenericArmEnd = LimbNodes(se).Count(l => l.State?.Definition.Image == "particles/ZombieArm.png");
+            var zmHeadCountEnd = LimbNodes(se).Count(l => l.State?.Definition.Image == "particles/ZombieHead.png" && l.State.Definition.GroundOffsetY == 90f);
+            var zmGlassesCountEnd = LimbNodes(se).Count(l => l.State?.Definition.Image == "reanim/Zombie_paper_glasses.png");
+            Check("R10-M01/D1/V1 T+51: only newspaper MOWERED arm emitted (paper_leftarm_lower override, MOWERED params), no second head, T head+glasses still alive; one extra limbs_pop cue",
+                zmState.HeadDropped && zmState.ArmDropped && zmLimbCueAtEnd == zmLimbCueBefore + 2 &&
+                zmArmNodesEnd.Count == 1 && zmArmEnd != null && zmArmEnd.State is { } ad && ad.Definition.Image == "reanim/Zombie_paper_leftarm_lower.png" &&
+                ad.Definition.GroundOffsetY == 0f && ad.Definition.LaunchAngleMin == 190f && ad.Definition.SpinAngleDegrees == -90f && ad.Definition.EmitterOffsetX == 30f &&
+                zmGenericArmEnd == 0 && zmHeadCountEnd == 1 && zmGlassesCountEnd == 1 && zmHeadAlive50 && zmGlassesAlive50,
+                $"headDropped={zmState.HeadDropped} armDropped={zmState.ArmDropped} cues zombie_died {zmLimbCueBefore}->{zmLimbCueAtT}->{zmLimbCueAtEnd} armNodes={zmArmNodesEnd.Count} arm={(zmArmEnd == null ? "none" : zmArmEnd.Name + "/" + zmArmEnd.State?.Definition.Image + "/ground" + F(zmArmEnd.State?.Definition.GroundOffsetY ?? -1) + "/angle" + F(zmArmEnd.State?.Definition.LaunchAngleMin ?? -1) + "/spinAng" + F(zmArmEnd.State?.Definition.SpinAngleDegrees ?? -1) + "/emitX" + F(zmArmEnd.State?.Definition.EmitterOffsetX ?? -1))} genericArm={zmGenericArmEnd} head90Count={zmHeadCountEnd} glassesCount={zmGlassesCountEnd} oldHeadAlive={zmHeadAlive50} oldGlassesAlive={zmGlassesAlive50}");
 
             // R9-V: normal break -> 12 ticks visible surprise -> ordinary lethal damage must kill old attached surprise at death start.
             var (rvActor, rvNode) = SpawnZ(rte, "Z_06", 1500f, 4);
@@ -835,6 +866,48 @@ public partial class R164BurnReview5Probe : Node2D
             Check("R20/R9-V2 lethal same-hit surprise stays absent for 12 dying ticks (no hidden 125-tick node)",
                 SurpriseNodeCount(se) == v2Base && v2State.Phase == ActorPhase.Dying,
                 $"count={SurpriseNodeCount(se)} base={v2Base} phase={v2State.Phase}");
+
+            // ---------- Scene F: R10-M02 single ordered mower pass — earlier READY-skipped headless is not revisited same tick ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (sf, rtf) = await OpenBattle("r164_burn_f_" + _tag); scene = sf; await Frames(2);
+            var hostf = (IActorHost)rtf.Bridge;
+            var (fa, fan) = SpawnZ(rtf, "Z_01", -15f, mowerRow);
+            await Frames(2); fan.SyncVisualFrame();
+            var (fb, fbn) = SpawnZ(rtf, "Z_01", -15f, mowerRow);
+            await Frames(2); fbn.SyncVisualFrame();
+            // R10-M02 requires the actual snapshot order: choose whichever handle appears first
+            // in SnapshotActors() as the earlier headless entry (dictionary enumeration is not
+            // guaranteed to match spawn-call order).
+            var orderProbe = ((IActorCombatBridge)rtf.Bridge).SnapshotActors();
+            var firstHandle = orderProbe[0].Handle;
+            var es = fa.State.Handle == firstHandle ? fa.State : fb.State;
+            var ls = fa.State.Handle == firstHandle ? fb.State : fa.State;
+            var eDmg = ActorSimulation.ApplyDamage(es, 200, DamageKind.Normal, hostf);
+            es.AiEnabled = false;
+            ls.AiEnabled = false;
+            await Frames(2);
+            var snapf = ((IActorCombatBridge)rtf.Bridge).SnapshotActors();
+            var ei = -1; var li = -1;
+            for (var i = 0; i < snapf.Count; i++) { if (snapf[i].Handle == es.Handle) ei = i; if (snapf[i].Handle == ls.Handle) li = i; }
+            var fKills = rtf.MowerKills(mowerRow);
+            AssertProbe(!eDmg && es.HeadDropped && es.IsAlive && es.Health == 70 && !es.MowerSquashStarted &&
+                        es.Phase != ActorPhase.Dying && rtf.MowerPhaseFor(mowerRow) == MowerPhase.Idle && ei >= 0 && li > ei,
+                "R10-M02 fixture snapshot order [early headless, late healthy], READY mower");
+            rtf.Step();
+            await Frames(2);
+            Check("R10-M02 READY trigger at later healthy zombie does not revisit earlier READY-skipped headless: only late squash, kills+1, early still alive",
+                ls.MowerSquashStarted && ls.Phase == ActorPhase.Dying && !ls.RemoveRequested &&
+                !es.MowerSquashStarted && es.IsAlive && es.HeadDropped && es.Health > 0 && es.Health <= 70 &&
+                es.Phase != ActorPhase.Dying && !es.RemoveRequested &&
+                rtf.MowerKills(mowerRow) == fKills + 1 && rtf.MowerPhaseFor(mowerRow) == MowerPhase.Running,
+                $"snapshotOrder early={ei} late={li} early(alive={es.IsAlive},head={es.HeadDropped},hp={es.Health},squash={es.MowerSquashStarted},phase={es.Phase},removed={es.RemoveRequested}) late(squash={ls.MowerSquashStarted},phase={ls.Phase},removed={ls.RemoveRequested}) kills={rtf.MowerKills(mowerRow)}/{fKills} mower={rtf.MowerPhaseFor(mowerRow)}");
+            var fKills2 = rtf.MowerKills(mowerRow);
+            rtf.Step();
+            await Frames(2);
+            Check("R10-M02 existing READY-triggered mower works normally across ticks: next Running tick hits earlier headless once (kills +1 more)",
+                es.MowerSquashStarted && es.Phase == ActorPhase.Dying && !es.RemoveRequested &&
+                rtf.MowerKills(mowerRow) == fKills2 + 1 && rtf.MowerKills(mowerRow) == fKills + 2,
+                $"early(squash={es.MowerSquashStarted},phase={es.Phase},removed={es.RemoveRequested},ticks={es.MowerSquashTicks}) kills={rtf.MowerKills(mowerRow)}/{fKills2}/{fKills} mower={rtf.MowerPhaseFor(mowerRow)}");
 
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }

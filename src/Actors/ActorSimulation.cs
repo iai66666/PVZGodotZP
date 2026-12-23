@@ -556,6 +556,9 @@ public static partial class ActorSimulation
             !flags.HasFlag(DamageFlags.DoesntCauseFlash))
             host.PlayCue("shield_hit");
         var died = actor.ApplyDamage(amount, kind, flags);
+        // R10-M01/D1: ordinary 51-tick MowDown (not a PlayDeathAnim death yet). Keep the
+        // damage-side DropShield(0) StopEating / visible surprise effects alive for this path.
+        var mowerSquashWillStart = died && kind == DamageKind.Mower && actor.Definition.MowerSquash is not null;
         // DieNoLoot (DAMAGE_DOESNT_LEAVE_BODY/normal immediate path) calls BobsledDie.
         if (died && actor.ImmediateBodyRemoval)
             KillBobsledTeamNoLoot(actor, host);
@@ -564,7 +567,9 @@ public static partial class ActorSimulation
             // DropShield NEWSPAPER calls StopEating BEFORE setting phase MADDENING and playing
             // the rip cue. StopEating -> StartWalkAnim(20) rolls PickRandomSpeed + Rand(2) on
             // the shared board RNG while the phase is still READING; keep that draw order.
-            if (wasEatingBeforeShieldDrop && actor.IsAlive)
+            // R10-M01 static-risk: on the ordinary MowerSquash path the actor is already Dying
+            // (not IsAlive) and BeginDeath is bypassed, so allow those two shared RNG draws here.
+            if (wasEatingBeforeShieldDrop && (actor.IsAlive || mowerSquashWillStart))
             {
                 actor.GetComponent<WalkerComponent>()?.RollStopEatingForDeath(actor, host);
                 actor.Phase = ActorPhase.Walking;
@@ -582,7 +587,7 @@ public static partial class ActorSimulation
             // is the ordinary 51-tick MowDown (DropShield(0) then LawnMoweredZombie overlay,
             // no PlayDeathAnim until UpdateMowered completes), where the new surprise is visible
             // and dies with the actor at squash completion.
-            if (!died || (kind == DamageKind.Mower && actor.Definition.MowerSquash is not null))
+            if (!died || mowerSquashWillStart)
                 ReportNewspaperSurprise(actor, host);
         }
         if (kind == DamageKind.Eaten && actor.IsPlant)
@@ -622,6 +627,23 @@ public static partial class ActorSimulation
         // and UpdateMowered removes it when the overlay finishes.
         if (died && kind == DamageKind.Mower && actor.BeginMowerSquash())
         {
+            // R10-M01/V1: source ordinary MowDown 8635-8638 immediately DropHead(0) for
+            // NEWSPAPER before the overlay. BeginMowerSquash set HeadDropped/HeadDropPending;
+            // consume the pending head drop here (the mower hit happens after this tick's
+            // actor Step, so it cannot wait until next Step) to report HeadDropped +
+            // FOLEY_LIMBS_POP (DamageStates.SoundCue) on the same hit tick T. The newspaper
+            // head uses damageStates.HeadParticle + glasses extra in presentation, not the
+            // generic MowerSquash.HeadParticle. At T+51 HeadDropped is already true, so
+            // CompleteMowerSquash only sets the Arm pending.
+            if (actor.ConsumeHeadDropPending())
+            {
+                host.ReportActorEvent(new ActorEvent(
+                    ActorEventType.HeadDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
+                if (actor.Definition.DamageStates?.SoundCue is { Length: > 0 } headCue)
+                    host.PlayCue(headCue);
+                if (actor.Definition.Pogo is not null)
+                    actor.GetComponent<PogoComponent>()?.PogoBreak(actor, new ActorContext(actor, host), false);
+            }
             // r66 Zombie::MowDown ends with DropLoot() (after MOWERED is set, before UpdateMowered).
             RequestZombieLoot(actor, host, ZombieLootReason.MowerSquash);
             host.ReportActorEvent(new ActorEvent(

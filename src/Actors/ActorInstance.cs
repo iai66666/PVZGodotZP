@@ -1465,6 +1465,16 @@ public sealed partial class ActorInstance
         CorpseFade = -1;
         _eatingWhenKilled = false;
         Health = 0;
+        // R10-M01/V1: Zombie::MowDown 8635-8638 calls DropHead(0) immediately for NEWSPAPER
+        // (or BALLOON) before adding the LawnMoweredZombie overlay. The Newspaper head is
+        // therefore gone at T with the normal newspaper head particle + glasses extras and
+        // FOLEY_LIMBS_POP; at T+51 UpdateMowered DropHead(0) is a no-op and only DropArm runs.
+        if (Definition.Newspaper is not null && !HeadDropped)
+        {
+            HeadDropped = true;
+            HeadDropPending = true;
+            HeadDropParticleRequested = true;
+        }
         // W4 Z_19: Zombie::MowDown 8640-8643 calls DropHead(0) then clears the POGO altitude.
         if (Definition.Pogo is not null)
             Altitude = 0f;

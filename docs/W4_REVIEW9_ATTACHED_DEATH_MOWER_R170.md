@@ -64,3 +64,8 @@
 - The task scoped mowerSquash to Z_06. Other previously missing zombie rows (screen door/football/dancer/backup/ducky/ladder/etc.) retain their existing documented fallback and were not expanded in this round; each would need the same source-generic overlay only if their source path requires it.
 - R9-V death-start cleanup is specifically for attached REANIM_ZOMBIE_SURPRISE (source 8956 type filter), not all attachment reanim types. Other one-shot additions (Digger dirt/surprise, Puff) remain non-attached and are unaffected.
 - Preexisting residuals outside this round remain (e.g. Digger aRenderOffset=7, normal-death sound stop timing).
+
+
+## Round22 r171 supersedes the R9-M01 generic-squash limitation above
+
+Z_06 ordinary READY mower now uses newspaper-specific DropHead at T (DamageStates head + glasses extras, limbs_pop) and at T+51 only MOWERED arm with newspaper lower-arm image override. Mower loop is single ordered pass (R10-M02). Full R10 fixes in docs/W4_REVIEW10_NEWSPAPER_MOWER_R171.md.

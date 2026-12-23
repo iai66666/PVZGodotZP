@@ -3074,8 +3074,15 @@ public sealed partial class ZombieActor : Actor
             ? State.Definition.MowerSquash?.ArmParticle ?? damageStates.ArmParticle
             : damageStates.ArmParticle;
         // DropArm(flags) hides the arm first and skips the particle when flags&0x10.
+        // R10-M01: for NEWSPAPER in PHASE_ZOMBIE_MOWERED, source DropArm 3847-3848 keeps the
+        // MOWERED arm particle parameters but overrides only its image to the newspaper lower
+        // left arm (reanim/Zombie_paper_leftarm_lower.png) instead of the generic ZombieArm.
+        var mowerNewspaperArmOverride = mowerDrop && State.Definition.Newspaper is not null
+            ? damageStates.ArmParticle?.Image
+            : null;
         if (spawnParticle)
-            SpawnLimbParticle(particle, damageStates.ArmTrack, new Vector2(45f, -37f), tickDriven: mowerDrop);
+            SpawnLimbParticle(particle, damageStates.ArmTrack, new Vector2(45f, -37f), tickDriven: mowerDrop,
+                imageOverride: mowerNewspaperArmOverride);
     }
 
     private void ApplyHeadDrop(bool spawnParticle)
@@ -3088,7 +3095,13 @@ public sealed partial class ZombieActor : Actor
         // SetVariant(true) on the very next sync and the tongue would pop back on.
         Sprite.HideTracksWithPrefixLocked(damageStates.HeadHidePrefixes);
         var mowerDrop = State.MowerSquashStarted;
-        var particle = mowerDrop
+        // R10-M01/V1: ordinary NEWSPAPER MowDown calls DropHead(0) at the squash-start tick T
+        // while the zombie is not yet PHASE_ZOMBIE_MOWERED (DropShield put it in MADDENING).
+        // DropHead 3562-3564 overrides the particle to PARTICLE_ZOMBIE_NEWSPAPER_HEAD before
+        // checking MOWERED; use the real DamageStates newspaper head definition (groundOffset
+        // 90, angle 150..185) plus its glasses extra emitter, NOT MowerSquash.HeadParticle.
+        var newspaperMowerDrop = mowerDrop && State.Definition.Newspaper is not null;
+        var particle = mowerDrop && !newspaperMowerDrop
             ? State.Definition.MowerSquash?.HeadParticle ?? damageStates.HeadParticle
             : damageStates.HeadParticle;
         // DropHead(flags) hides the head tracks first and skips the particle (and DropFlag)
@@ -3097,13 +3110,14 @@ public sealed partial class ZombieActor : Actor
         {
             SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop);
             // Multi-emitter PARTICLE_ZOMBIE_NEWSPAPER_HEAD: the second (glasses) emitter
-            // starts from the same anim_head1 track origin as the head emitter. MowDown
-            // still uses its own single MowerSquash particle contract.
-            if (!mowerDrop)
+            // starts from the same anim_head1 track origin as the head emitter. Newspaper's
+            // squash-start DropHead also keeps both emitters; generic MowDown still uses its
+            // own single MowerSquash particle contract.
+            if (!mowerDrop || newspaperMowerDrop)
             {
                 for (var i = 0; i < damageStates.HeadParticleExtras.Count; i++)
                     SpawnLimbParticle(damageStates.HeadParticleExtras[i], damageStates.HeadTrack,
-                        new Vector2(11f, -75f), nameSuffix: ":extra" + i);
+                        new Vector2(11f, -75f), tickDriven: mowerDrop, nameSuffix: ":extra" + i);
             }
         }
     }
@@ -3161,10 +3175,14 @@ public sealed partial class ZombieActor : Actor
     }
 
     private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback,
-        bool tickDriven = false, Vector2? worldOffset = null, string nameSuffix = "")
+        bool tickDriven = false, Vector2? worldOffset = null, string nameSuffix = "", string? imageOverride = null)
     {
         if (spec is null || Sprite is null)
             return;
+        // Source OverrideImage changes the particle definition image while keeping every other
+        // emitter field. Clone first so LimbParticleState.Definition.Image reports the override too.
+        if (!string.IsNullOrWhiteSpace(imageOverride))
+            spec = spec.WithImage(imageOverride);
         var texture = LimbParticleTextures.Load(spec.Image, Assets);
         if (texture is null)
         {
