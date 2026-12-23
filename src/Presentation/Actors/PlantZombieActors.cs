@@ -2018,6 +2018,15 @@ public sealed partial class ZombieActor : Actor
             }
         }
 
+        // PHASE_ZOMBIE_BURNED: SetAnimRate(0) on body/special head; do not re-select a clip
+        // or call the Dancer armraise/Gait-driven branches while the 300-tick burn runs.
+        // Colors/pose/ice overlay and limb drops were already updated above.
+        if (State.IsBurnedPhase)
+        {
+            HoldBurnedBody();
+            return;
+        }
+
         if (State.IsPreview || !State.AiEnabled)
         {
             // W4 Z_19: ZombieInitialize POGO runs for previews too: anim_pogo PLAY_ONCE_AND_HOLD
@@ -2395,6 +2404,23 @@ public sealed partial class ZombieActor : Actor
             body.AutoAdvance = false;
     }
 
+    /// <summary>Zombie::ApplyBurn 8712-8724 SetAnimRate(0): hold the current body/special
+    /// head/companion/propeller clip and cursor through PHASE_ZOMBIE_BURNED without selecting
+    /// another clip. Independent limb/track particles are NOT held (they are global systems
+    /// and still step in OnSimulationTick).</summary>
+    private void HoldBurnedBody()
+    {
+        if (Sprite?.Body is { } body)
+        {
+            body.AutoAdvance = false;
+            body.Speed = 0f;
+        }
+        if (Sprite?.Companion is { } companion)
+            companion.AutoAdvance = false;
+        if (_balloonPropeller is not null && GodotObject.IsInstanceValid(_balloonPropeller))
+            _balloonPropeller.AutoAdvance = false;
+    }
+
     /// <summary>r116 3-3 Zombie::GetDrawPos SNORKEL clip rect (see ApplyVisualState).</summary>
     private float? SnorkelWaterlineClip()
     {
@@ -2630,6 +2656,22 @@ public sealed partial class ZombieActor : Actor
     /// </summary>
     private void ApplyChillColor()
     {
+        // Zombie::DrawReanim 5684-5689 / shield group 5757-5762: PHASE_ZOMBIE_BURNED is the
+        // highest-priority tint: pure opaque black body and shield, additive pass disabled.
+        // This applies to generic IsBurnedPhase (headless/Yeti and flying balloon R5-01) and
+        // the sled-team IsBobsledBurned state, before MC/chill/flash can override it.
+        if (State.IsBurnedPhase || State.IsBobsledBurned)
+        {
+            _statusColorMode = 3;
+            Sprite!.SetColorOverride(Colors.Black, Colors.Black);
+            var burnedRecoil = State.ShieldRecoilCounter > 0
+                ? 3f * Mathf.Clamp(State.ShieldRecoilCounter, 0, 12) / 12f
+                : 0f;
+            if (Sprite.Scale.X < 0f)
+                burnedRecoil = -burnedRecoil;
+            Sprite.SetShieldAppearance(Colors.Black, Colors.Black, burnedRecoil);
+            return;
+        }
         var mode = State.MindControlled ? 2 : (State.ChilledTicks > 0 || State.IceTrapTicks > 0 ? 1 : 0);
         _statusColorMode = mode;
         var tint = mode == 2 ? MindControlledTint : mode == 1 ? ChilledTint : Colors.White;
@@ -2686,7 +2728,10 @@ public sealed partial class ZombieActor : Actor
             _shieldArmMissingApplied = false;
             return;
         }
-        var eating = State.Phase == ActorPhase.Attacking && State.IsAlive;
+        // Zombie::ApplyBurn does not StopEating: source mIsEating remains true through
+        // PHASE_ZOMBIE_BURNED (a burning screen-door zombie keeps its bare eating arms).
+        var eating = State.Phase == ActorPhase.Attacking &&
+                     (State.IsAlive || State.IsBurnedPhase || State.IsBobsledBurned);
         var wantPose = eating ? 1 : 0;
         var missingArm = State.ArmDropped;
         if (_shieldArmPose == wantPose && _shieldArmMissingApplied == missingArm)
@@ -2930,9 +2975,11 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnSimulationTick()
     {
-        // Zombie::ApplyBurn PHASE_ZOMBIE_BURNED sets SetAnimRate(0); Update only runs
-        // UpdateBurn. Hold all tick-driven body/limb/propeller cursors for the 300 ticks.
-        if (State.IsBurnedPhase) return;
+        // Zombie::ApplyBurn PHASE_ZOMBIE_BURNED only stops body/propeller/clip animation.
+        // Independent limb particles and attached track particle systems belong to the global
+        // mApp particle system and MUST keep stepping their age/position (R5-V2).
+        if (!State.IsBurnedPhase)
+        {
         // W4 Z_19 POGO: tick-driven anim_pogo bounce clip (one Reanimation::Update per tick).
         if (State.Definition.Pogo is not null) AdvancePogoVisualTick();
         // W4 Z_18 DIGGER: tick-driven tunnel/rise/stun clips (Reanimation::Update once per tick).
@@ -2964,6 +3011,7 @@ public sealed partial class ZombieActor : Actor
         {
             _companionAdvancedInVisualSync = false;
         }
+        } // !State.IsBurnedPhase: only body/companion tick-driven animation is held
 
         for (var i = _limbParticles.Count - 1; i >= 0; i--)
         {

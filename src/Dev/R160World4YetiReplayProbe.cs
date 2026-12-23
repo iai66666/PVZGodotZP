@@ -221,13 +221,36 @@ public partial class R160World4YetiReplayProbe : Node2D
                 yetiWaves.SequenceEqual(new[] { 15 }) && rt.WaveZombiePlan[15].Count(t => t == yetiType) == 1 &&
                 rt.WaveZombiePlan[29].All(t => t != yetiType) && rt.WaveSchedule.Points.Budgets[29].IntroZombieTypeIndex != yetiType,
                 $"waves={rt.WaveCount} flags={string.Join(",", replayFlags)} yetiWaves=[{string.Join(",", yetiWaves)}] w15yeti={rt.WaveZombiePlan[15].Count(t => t == yetiType)} w15budget intro={rt.WaveSchedule.Points.Budgets[15].IntroZombieTypeIndex} spend={rt.WaveSchedule.Points.Budgets[15].SpendBudget}");
-            var yetiEntry = rt.StreetPreview!.Entries.Single(e => e.ActorId == "Z_20");
-            var duckyEntry = rt.StreetPreview.Entries.Single(e => e.ActorId == "Z_11");
-            Check("replay preview: Capacity18, Yeti x1 + Ducky x1, 19 clamped slots, candidate list includes Yeti; ActorIds has Z_20 once",
-                rt.StreetPreview.Capacity == 18 && yetiEntry.Count == 1 && duckyEntry.Count == 1 &&
-                rt.StreetPreview.Count == 19 && rt.StreetPreview.ActorIds.Count(id => id == "Z_20") == 1 &&
-                rt.StreetPreview.CandidateTypeIndices.Contains(yetiType),
-                $"preview={rt.StreetPreview.Count}/{rt.StreetPreview.Capacity} yeti={yetiEntry.Count} ducky={duckyEntry.Count} entries=[{string.Join(",", rt.StreetPreview.Entries.Select(e => e.ActorId + "x" + e.Count))}]");
+            var previewPlan = rt.StreetPreview!;
+            var yetiEntry = previewPlan.Entries.Single(e => e.ActorId == "Z_20");
+            var duckyEntry = previewPlan.Entries.Single(e => e.ActorId == "Z_11");
+            // CutScene::PlaceStreetZombies 572-590: per-type clamp(min(c, max(1, floor(c*capacity/total))))
+            // with no global fill-to-capacity step; 555-558 overwrites the pool Ducky counter to 1.
+            // The sum therefore depends on the seed (default seed 19; seed 424243 = 18 at the same
+            // capacity 18). R5-P1: assert the source formula against the actual entries, never a fixed 19.
+            var previewFormulaSum = 0;
+            var previewFormulaOk = true;
+            foreach (var entry in previewPlan.Entries)
+            {
+                int expected;
+                if (StreetPreviewRules.IsLargeStreetPreviewZombie(entry.TypeIndex))
+                    expected = entry.CandidateCount > 0 ? 1 : 0;
+                else if (StreetPreviewRules.IsStageHasPoolForcedPreview(entry.TypeIndex))
+                    expected = 1;
+                else
+                    expected = entry.CandidateCount == 0 ? 0 : Math.Min(entry.CandidateCount,
+                        Math.Max(1, entry.CandidateCount * previewPlan.Capacity / previewPlan.TotalCandidateCount));
+                previewFormulaSum += expected;
+                previewFormulaOk &= entry.Count == expected && entry.DerivedCount == expected;
+            }
+            var previewEntrySum = previewPlan.Entries.Sum(e => e.Count);
+            Check("replay preview: Capacity18, Yeti x1 + Ducky x1; per-type source clamp sum == entries sum == Count (seed-dependent, not fixed 19); candidate includes Yeti; ActorIds matches entries",
+                previewPlan.Capacity == 18 && yetiEntry.Count == 1 && duckyEntry.Count == 1 &&
+                previewFormulaOk && previewFormulaSum == previewEntrySum && previewPlan.Count == previewEntrySum &&
+                previewPlan.ActorIds.Count == previewEntrySum &&
+                previewPlan.ActorIds.Count(id => id == "Z_20") == 1 && previewPlan.ActorIds.Count(id => id == "Z_11") == 1 &&
+                previewPlan.CandidateTypeIndices.Contains(yetiType),
+                $"preview={previewPlan.Count}/{previewPlan.Capacity} formulaSum={previewFormulaSum} entriesSum={previewEntrySum} totalCandidates={previewPlan.TotalCandidateCount} yeti={yetiEntry.Count} ducky={duckyEntry.Count} entries=[{string.Join(",", previewPlan.Entries.Select(e => e.ActorId + "x" + e.Count))}]");
             var previewYetis = AllActors(rt).Where(a => a.State.IsPreview && a.State.Definition.Id == "Z_20").ToList();
             var previewYeti = previewYetis.FirstOrDefault();
             Check("real preview Yeti actor bound as ZombieActor: 1 actor, 1350 HP, idle anim_idle on Zombie_yeti, visible, HasObject, state timer 1500..2000",

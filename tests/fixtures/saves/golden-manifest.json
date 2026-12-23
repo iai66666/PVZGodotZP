@@ -2859,13 +2859,13 @@
         "daveEvent": "",
         "daveTutorialState": 0,
         "plantCount": 1,
-        "plantDigest": "b0ffd4e8aa502ede6b86ec302a8a29c38f369a82750ad79378f7801c4c075aec",
+        "plantDigest": "8bec0e9010546da32ec9e977ebadd219b76e601a9ccaaf7df40f4ef0503af837",
         "cardDigest": "cc7347ce286351bb8af06e1d528c997996f5081c0319a15bc23c7a81f764d3a5",
-        "eventCount": 19,
-        "eventDigest": "af2f51eac525f37c4efb45b8e7aa71d736e1dc9b8be25e1f607c3cf8dd49f43f",
-        "rngStateHash": "F5350ED0556F0DED",
-        "stateDigest": "8b085c9060ea71f72041670885d99deca3b15bcccf3926f124ce43b0914b2aba",
-        "behaviorHash": "576f0af59c87fed84313d25a6837759d9e419bf003604ec5961700a87092ad5c"
+        "eventCount": 33,
+        "eventDigest": "22d416a90f5c0c4b3d1e68623edf3b14c6b379ee0b1f0e0a668a492ea7969ce0",
+        "rngStateHash": "F5334FD0556C1660",
+        "stateDigest": "474a904dd2351f601504e86bb60186543dcb3756b2bc8729cf8cc66707c60da8",
+        "behaviorHash": "949724f272713cbc7deb0167b5df13525039d6fe8ddb631c8458847cb1a180c3"
       }
     },
     {
@@ -2936,10 +2936,10 @@
         "plantDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "cardDigest": "8849e55f636a4036b22efe7a3e62482551c5cd1ece21259f60b0ef95e4d9b57a",
         "eventCount": 9,
-        "eventDigest": "4d97b300ff36abfab2d562e125404cb1a1a5b4ecd95bd63937c5a4a3d33b241f",
+        "eventDigest": "c3afa6a0f0398071628353979835f072ff9f89bb68100240b9e488af31cda013",
         "rngStateHash": "F53494D0556E3E9F",
-        "stateDigest": "732443a95cb950318134de5a1323d55d75f8bd407df0b27fd56b2f8ba7aca939",
-        "behaviorHash": "5ab5df2d723f06d91d7c66e792f16ec8645599efd864750bc3e1980d0e939b8a"
+        "stateDigest": "726c91837c789df6e40f91ebff6a023696bf4e44ff667fc577f97ca9420bbe48",
+        "behaviorHash": "d59ca3c7c981363ed924d940006d394aebee0eaae168d7e35e590e8986b9a7fa"
       }
     },
     {
@@ -3010,10 +3010,10 @@
         "plantDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "cardDigest": "6eb44fe27d76b76b322007e118df63b01accd1dd29174b091cb3d224ec4f8001",
         "eventCount": 9,
-        "eventDigest": "a9a0653eb33744d2fcb1bfdb0359570d140693d9eaf3b76498face315755a14a",
+        "eventDigest": "d431500fd076f3e37edcb26d9ce455442a2bfaa0f360ae38cc83c899f4f96975",
         "rngStateHash": "F5349BD0556E4A84",
-        "stateDigest": "e1ddbeca70793e56b34c64e38bc81664b2d4ac67edf77147a7231dbc273b07ff",
-        "behaviorHash": "d85a7ced2c87f1d6960cbf48665da95bae83c7e0abd6cc165a7c59a9d6431e05"
+        "stateDigest": "e64a479d8e34914ca49b7ac0086e4e3fc8a083ed2c103d2dbc8ef71eff8df384",
+        "behaviorHash": "d39aaf3c9a9548eb9e2d9fad82dab4d9eefa49f9c77bdfd5fe402fe589819be5"
       }
     },
     {
@@ -3077,13 +3077,13 @@
         "daveEvent": "",
         "daveTutorialState": 0,
         "plantCount": 1,
-        "plantDigest": "016a4f810ec88b9717a6af4140194819a3fbf44e6e229ee7c909380822b766fe",
+        "plantDigest": "9f2d155ec2536d0c248e45be9722bbd9cd3384b84f0d89591b614ed92e223371",
         "cardDigest": "cc7347ce286351bb8af06e1d528c997996f5081c0319a15bc23c7a81f764d3a5",
         "eventCount": 35,
-        "eventDigest": "83fc5bafa77c0443a957063abf148fd3aca30d1c2fe95e20f881821e247a4361",
+        "eventDigest": "0a0fd758180f459860c6891796398e553786814d86d43bafe46e6e7dfd293808",
         "rngStateHash": "9F227235B539CBCA",
-        "stateDigest": "c1366179564f49d5ed8fe80600ab384f8c8db06b184ad6e69f1d1ae17eba687d",
-        "behaviorHash": "225bfa02fd6914ab05087cfaf9bfbc16adc8fdbd9e90b6e5aea482329e5345d5"
+        "stateDigest": "c57d236bde444136f5a9e56b4143a65f994bdc541d4d5c8901c04c00642c0145",
+        "behaviorHash": "663a6e781bac362a34cb97da24de61235db6bf0be8ba640944ed6b836742a349"
       }
     }
   ],

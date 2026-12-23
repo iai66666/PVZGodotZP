@@ -60,5 +60,5 @@
 ## 未证 / 残留
 
 - [O] 1.0.0.1051 exe 的 capacity 分支未逐字反编译（沿用 [S]；review 同样以 [S] 判）。
-- `R129PoolPreviewProbe` 的旧期望已更新，但本轮未跑该重真窗探针（像素级）；本轮真窗验证是 40 关预览 runner 的日志审计。
+- `R129PoolPreviewProbe` 旧期望已更新；Round11 修 R5-P3（3-5/3-10 conveyor 无 chooser、3-5 daveShift 捕获点、jitter offset、3-4 Z_05 右缘杆尖容差）后真窗重跑 **双窗 404/0 exit0**（见 docs/ROUND11_PROBE_FIXES_R141.md）。
 - 本轮没有重跑其余旧 R-probe/golden；Core/validate/gates/selftest + 双窗 80 次覆盖了 R4-D2 所需范围。

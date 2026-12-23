@@ -10,6 +10,7 @@
 - 第二轮收尾：RAKE 逻辑/可见 reanim（Round6 修精确，见 §3）、pot hover highlight、usable packet fade alpha、AdventureFinished 30-wave replay；Plantern 透明看罐按可达性判定不在 4-5 实现。
 - **RAKE Round6**：删除 counter==40 近似；改为原版 Reanimation::mAnimTime + ShouldTriggerTimedEvent(0.8f) 精确状态机 + 绘制 REANIM_RAKE。详见 §3。
 - Round9 实跑汇总：Core **1840/0**，validate exit0 crossIssues0，CoordinateGate(187)/LevelIdGate(168) PASS，R146 双窗各 **54/0**，R161 RAKE 双窗各 **33/0**，R162 ordinary RAKE 双窗各 **14/0**，R163 bobsled reflection harness 双窗各 **9/0**，1-1 selftest 239/0（见 §5/§9）。
+- Round11（仅探针，无产品改动）：R5-P2 将 R161 的 count 不等启发式换成 placement-footprint 内直接 masked-pair 像素比较；HD+seed424243 双窗各 **33/0**（f20==f40 覆盖计数 1245 但 20→40 直接差 577）。R5-P3 在 R129 按数据区分 chooser/conveyor、非 chooser用4500+daveShift与jitter offset、只允许Z_05右缘杆尖≤16px；双窗 **404/0**。详见 docs/ROUND11_PROBE_FIXES_R141.md。
 
 ## 2. 主证据 → 实现（PvZ-Portable d8be0dc；EN 1.0.0.1051 解包资产）
 
@@ -177,3 +178,14 @@ R146 覆盖摘要（保留）：v3/night行/无 fog·pool·graves·waves；背�
 - 1-1 selftest **239/0**（备份 menu_settings.cfg→临时 auto_collect=false→finally原样恢复，未污染）。
 - 新文件：src/Dev/R163RakeBobsledProbe.cs/.tscn；修改：ActorSceneContracts.cs、ActorSceneBridge.cs、ScaryPotterRakeRules.cs、LevelRuntime.ScaryPotter.cs、R162OrdinaryRakeProbe.cs、ScaryPotterRakeRulesR141Tests.cs、docs、card。未 commit。
 - 仍未做：full-live 3-6/3-7/3-9/3-10 冰道 Bobsled 真窗；其余既有未证不变（R4-D2 非本任务/其它代理；SPLIT_PEA metadata；30-wave仅4-5；无1.0.0.1051实机逐帧）。
+
+
+## 10. Round11（仅探针修复，R5-P2）
+
+- `R161RakeProbe` clean-anim check 去掉 `m1!=m20 && m20!=m40` 的“相对baseline覆盖像素数不等”启发式；新增
+  `MaskedPairDiff(before,placed,first,second,region)` 在 placement footprint mask 内直接比较 f0→1、1→20、
+  20→32、32→33、33→40、20→40 的逐像素差异，全部要求>0。HD 重采样下 f20/f40 计数可恰好同为1245/824
+  但直接masked pair不同（wide 577、800 373）。
+- 实跑（review5 runner HD isolated profile，seed424243）：800x600 HD **33/0 exit0**，1280x720 -Wide -Hd
+  **33/0 exit0**；默认seed non-HD 双窗重跑各33/0。详细数值表见 docs/ROUND11_PROBE_FIXES_R141.md。
+- 本轮仅改探针/文档，无产品代码变更；Core/gates/selftest 见最终回报。R129 的 R5-P3 见同文档。

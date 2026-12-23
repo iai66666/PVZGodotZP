@@ -124,6 +124,14 @@ public static class CombatEligibility
     public static bool EffectedByDamage(ActorInstance zombie, DamageRangeFlags rangeFlags) =>
         EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage, zombie.Flying,
             zombie.Underground, zombie.OffGroundOnly);
+
+    /// <summary>Board::KillAllZombiesInRadius 9377 / Plant::BurnRow 4233 skip only mDead; after
+    /// that EffectedByDamage(8088-8101) rejects IsDeadOrDying unless the range mask carries
+    /// DAMAGES_DYING (bit5). Snapshot IsAlive is false for Dying and burned phases alike, so
+    /// the caller must use this gate (Phase Dead is mDead; burned non-Dead phases are allowed
+    /// only by the Dying bit, exactly like source).</summary>
+    public static bool CanReceiveAreaDamage(bool isZombie, bool isAlive, ActorPhase phase, DamageRangeFlags rangeFlags) =>
+        isZombie && phase != ActorPhase.Dead && (isAlive || rangeFlags.HasFlag(DamageRangeFlags.Dying));
 }
 /// <summary>
 /// Generic pixel-geometry area damage (original Board::KillAllZombiesInRadius): an inclusive

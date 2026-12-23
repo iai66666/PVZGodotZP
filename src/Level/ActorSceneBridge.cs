@@ -1641,7 +1641,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         var hits = 0;
         foreach (var snapshot in SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive)
+            // Board::KillAllZombiesInRadius 9377 only skips mDead (Phase Dead here). Source
+            // EffectedByDamage 8088-8101 lets a DYING/BURNED target through only when the
+            // damage-range mask carries DAMAGES_DYING (bit5; Cherry/Jalapeno/Doom/Cob = 127).
+            // ApplyBurn on such a target is the immediate DieWithLoot table 8694-8711 (R5-02).
+            if (!CombatEligibility.CanReceiveAreaDamage(snapshot.IsZombie, snapshot.IsAlive, snapshot.Phase, spec.RangeFlags))
                 continue;
             // r60: Zombie::EffectedByDamage(theDamageRangeFlags) reach gate (Vaulting only
             // accepts OffGround bit4, mind-controlled only ONLY_MINDCONTROLLED 128).
@@ -1716,7 +1720,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         var handles = new List<long>();
         foreach (var snapshot in SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != row) continue;
+            // Plant::BurnRow 4231-4239 skips only mDead; EffectedByDamage(rangeFlags) carries
+            // DAMAGES_DYING for Jalapeno (flags 127), so DYING/BURNED zombies are included.
+            if (snapshot.Row != row) continue;
+            if (!CombatEligibility.CanReceiveAreaDamage(snapshot.IsZombie, snapshot.IsAlive, snapshot.Phase, rangeFlags)) continue;
             if (!snapshot.EffectedByDamage(rangeFlags)) continue;
             handles.Add(snapshot.Handle);
         }
@@ -1725,9 +1732,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!_actors.TryGetValue(handle, out var node) || !GodotObject.IsInstanceValid(node)) continue;
             var state = node.State;
-            if (!state.IsAlive) continue;
+            if (state.Phase == ActorPhase.Dead || state.RemoveRequested) continue;
             hits++;
-            state.ChilledTicks = 0; // Zombie::RemoveColdEffects: mChilledCounter=0 + UpdateAnimSpeed
+            // Zombie::RemoveColdEffects 8654-8666 clears mIceTrapCounter and mChilledCounter
+            // before BurnRow 4237 calls ApplyBurn.
+            state.RemoveColdEffects();
             ActorSimulation.ApplyBurn(state, this, DamageKind.Explosion);
         }
         _host?.Report(new ActorSceneEvent("rowburn", (int)source.Handle, hits, $"row={row}"));

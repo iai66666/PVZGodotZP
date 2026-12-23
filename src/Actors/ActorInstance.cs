@@ -1096,7 +1096,7 @@ public sealed partial class ActorInstance
     /// </summary>
     public bool DieWithLoot()
     {
-        if ((!IsAlive && !IsBobsledBurned && !IsBurnedPhase) || !IsZombie)
+        if ((!IsAlive && !IsBobsledBurned && !IsBurnedPhase && Phase != ActorPhase.Dying) || !IsZombie)
             return false;
         Health = 0;
         ArmDropPending = false;

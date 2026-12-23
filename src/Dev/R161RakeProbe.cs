@@ -143,6 +143,31 @@ public partial class R161RakeProbe : Node2D
         return count;
     }
 
+    /// <summary>R5-P2: two frames are different when at least one pixel INSIDE the placement
+    /// footprint differs between them. Comparing only the counts of covered pixels is a bad
+    /// heuristic: HD resampling can produce exactly the same count for f20 and f40 even though
+    /// the images (and the REANIM_RAKE frame) differ. This direct first-vs-second comparison on
+    /// the mask is independent of how many pixels changed from the baseline.</summary>
+    private static int MaskedPairDiff(string beforePath, string placedPath, string firstPath, string secondPath, Rect2I region)
+    {
+        var a = Image.LoadFromFile(beforePath);
+        var b = Image.LoadFromFile(placedPath);
+        var c = Image.LoadFromFile(firstPath);
+        var d = Image.LoadFromFile(secondPath);
+        if (a == null || b == null || c == null || d == null ||
+            a.GetWidth() != d.GetWidth() || a.GetHeight() != d.GetHeight()) return -1;
+        var w = Math.Min(a.GetWidth(), region.End.X);
+        var h = Math.Min(a.GetHeight(), region.End.Y);
+        var count = 0;
+        for (var y = Math.Max(0, region.Position.Y); y < h; y++)
+        for (var x = Math.Max(0, region.Position.X); x < w; x++)
+        {
+            if (Same(a.GetPixel(x, y), b.GetPixel(x, y))) continue; // placement footprint mask
+            if (!Same(c.GetPixel(x, y), d.GetPixel(x, y))) count++;
+        }
+        return count;
+    }
+
     /// <summary>Content-local rectangle → actual screenshot pixels. The real viewport is
     /// 800x600 at 4:3 and 1066.67x600 logical at 1280x720 wide; the board is shifted right by
     /// WsOffsetX in logical coords and the window texture is 1.2x (1280/1066.67). Review3
@@ -363,10 +388,20 @@ public partial class R161RakeProbe : Node2D
             var m32 = DiffOnPlacementMask(baselineF0, animF0, animF32, region2);
             var m33 = DiffOnPlacementMask(baselineF0, animF0, animF33, region2);
             var m40 = DiffOnPlacementMask(baselineF0, animF0, animF40, region2);
-            Check("clean pixels: on the placement-footprint mask, fresh-scene REANIM_RAKE frames change f0→f1/f20/f32/f33/f40",
+            // R5-P2: direct frame-vs-frame pixel inequality INSIDE the placement footprint
+            // (not "changed-pixel counts happen to be different"). HD seed424243 had f20==f40
+            // counts (1245) while the frames actually differ; these pair counts must be >0.
+            var p0to1 = MaskedPairDiff(baselineF0, animF0, animF0, animF1, region2);
+            var p1to20 = MaskedPairDiff(baselineF0, animF0, animF1, animF20, region2);
+            var p20to32 = MaskedPairDiff(baselineF0, animF0, animF20, animF32, region2);
+            var p32to33 = MaskedPairDiff(baselineF0, animF0, animF32, animF33, region2);
+            var p33to40 = MaskedPairDiff(baselineF0, animF0, animF33, animF40, region2);
+            var p20to40 = MaskedPairDiff(baselineF0, animF0, animF20, animF40, region2);
+            Check("clean pixels: on the placement-footprint mask, fresh-scene REANIM_RAKE frames are pairwise inequivalent f0≠f1≠f20≠f32≠f33≠f40 (incl. f20≠f40; HD-safe)",
                 maskPlace.Item1 > 100 && m1 > 0 && m20 > 0 && m32 > 0 && m33 > 0 && m40 > 0 &&
-                m1 != m20 && m20 != m40,
-                $"maskPlace={maskPlace.Item1} bbox={maskPlace.Item2} maskedDiff f1={m1} f20={m20} f32={m32} f33={m33} f40={m40}");
+                p0to1 > 0 && p1to20 > 0 && p20to32 > 0 && p32to33 > 0 && p33to40 > 0 && p20to40 > 0,
+                $"maskPlace={maskPlace.Item1} bbox={maskPlace.Item2} maskedVsF0 f1={m1} f20={m20} f32={m32} f33={m33} f40={m40}; " +
+                $"maskedPairDiff f0→1={p0to1} 1→20={p1to20} 20→32={p20to32} 32→33={p32to33} 33→40={p33to40} 20→40={p20to40}");
             Check("clean animation pass: after moving the zombie away the 0.8s event causes no hit (counter 200-40=160, anim≈1)",
                 rake2.Counter == 160 && Math.Abs(rake2.AnimTime - 1f) < 0.0001f && rt.AliveEnemyZombieCount == 1 && rake2.IsAlive,
                 $"counter={rake2.Counter} anim={rake2.AnimTime:R} enemies={rt.AliveEnemyZombieCount}");

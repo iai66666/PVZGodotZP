@@ -486,6 +486,11 @@ public static partial class ActorSimulation
         var requestedAmount = amount;
         if (flags.HasFlag(DamageFlags.Burn))
             return ApplyBurn(actor, host, kind);
+        // Zombie::TakeDamage 7977-7980: IsDeadOrDying (including DYING/BURNED) returns before
+        // shield/helmet/body and before any Damaged event. ApplyBurn above is the explicit
+        // exception for DYING (source ApplyBurn -> immediate DieWithLoot).
+        if (!actor.IsAlive)
+            return false;
         // Zombie::TakeDamage 7977-7980: PHASE_JACK_IN_THE_BOX_POPPING returns before shield,
         // helmet, body or chance-to-chill arithmetic. ApplyBurn above is intentionally first.
         if (actor.DamageImmune)
@@ -746,23 +751,36 @@ public static partial class ActorSimulation
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(host);
-        if (!actor.IsAlive || !actor.IsZombie)
+        // Zombie::ApplyBurn 8670 only rejects mDead / PHASE_ZOMBIE_BURNED. Dying is NOT
+        // rejected here: the immediate phase table 8694-8711 sends DYING to DieWithLoot
+        // (fire/explosion masks 127 include DAMAGES_DYING). Normal TakeDamage paths remain
+        // IsAlive-gated; this is the ApplyBurn-only exception (R5-02).
+        if (!actor.IsZombie || actor.RemoveRequested || actor.Phase == ActorPhase.Dead ||
+            actor.IsBurnedPhase || actor.IsBobsledBurned || actor.AshDeathStarted)
+            return false;
+        if (!actor.IsAlive && actor.Phase != ActorPhase.Dying)
             return false;
         var profile = actor.Definition.Burn ?? BurnDefinition.Default;
         // Zombie::ApplyBurn 8673-8677: the BODY-health threshold / boss check is the FIRST
         // branch in the source; it TakeDamage()s and returns before any phase check.
         if (actor.BodyHealth >= profile.Threshold || actor.Definition.LegacyIndex == 0x19)
             return ApplyDamage(actor, profile.Damage, kind, host, profile.Flags);
+        // Zombie::ApplyBurn 8685-8688: if mIceTrapCounter>0 RemoveIceTrap() (the trap counter only;
+        // the chill count is cleared separately by BurnRow/FirePea RemoveColdEffects).
+        if (actor.IceTrapTicks > 0)
+            actor.IceTrapTicks = 0;
+        // r122 Zombie::ApplyBurn 8694-8711: a zombie in one of those phases (or mInPool) calls
+        // DieWithLoot() immediately: no charred reanimation, no RandRangeFloat(0.9,1.1) shared
+        // RNG draw and no AshDeath event. DieWithLoot's regular DropLoot still runs.
+        // Source order: this immediate table precedes the else-if that contains bobsled/flying/
+        // headless/Yeti, so a DYING sled member takes DieWithLoot/BobsledDie, not BobsledBurn.
+        if (ApplyBurnDiesImmediately(actor))
+            return DieWithLoot(actor, host);
         // Zombie::ApplyBurn 8712-8724/8812-8815: a team that still owns its sled does not
         // spawn a charred corpse. Each member enters PHASE_ZOMBIE_BURNED (300 ticks), calls
         // DropLoot at that transition, and BobsledDie kills all members when the counter ends.
         if (actor.IsBobsledTeamWithSled)
             return ApplyBobsledTeamBurn(actor, host, kind, profile);
-        // r122 Zombie::ApplyBurn 8694-8711: a zombie in one of those phases (or mInPool) calls
-        // DieWithLoot() immediately: no charred reanimation, no RandRangeFloat(0.9,1.1) shared
-        // RNG draw and no AshDeath event. DieWithLoot's regular DropLoot still runs.
-        if (ApplyBurnDiesImmediately(actor))
-            return DieWithLoot(actor, host);
         if (actor.AshDeathStarted)
             return false;
         // W4 Z_17: Zombie::ApplyBurn 8712-8730: IsFlying() takes the PHASE_ZOMBIE_BURNED branch
@@ -825,7 +843,7 @@ public static partial class ActorSimulation
     /// PHASE_DOLPHIN_RIDING, PHASE_SNORKEL_INTO_POOL, PHASE_ZOMBIE_MOWERED, or mInPool.
     /// (Unimplemented digger/imp/bungee phases have no actor in the roster.)</summary>
     private static bool ApplyBurnDiesImmediately(ActorInstance actor) =>
-        actor.InPool || actor.GraveRising || actor.Underground || actor.OffGroundOnly ||
+        actor.InPool || actor.GraveRising || actor.Underground || actor.OffGroundOnly || actor.MowerSquashStarted ||
         actor.Phase is ActorPhase.Vaulting or ActorPhase.Dying
             or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool or ActorPhase.DolphinRiding
             or ActorPhase.DolphinInJump;
@@ -855,6 +873,7 @@ public static partial class ActorSimulation
     /// <summary>UpdateBurn 4302-4308: decrement then DieWithLoot at zero.</summary>
     private static void StepBobsledBurn(ActorInstance actor, IActorHost host)
     {
+        actor.AgeTicks++; // Zombie::Update 4315 also in PHASE_ZOMBIE_BURNED
         if (actor.BobsledPhaseCounter > 0)
             actor.BobsledPhaseCounter--;
         if (actor.BobsledPhaseCounter <= 0)
@@ -1068,7 +1087,8 @@ public static partial class ActorSimulation
     public static bool DieWithLoot(ActorInstance actor, IActorHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        if (actor is null || !actor.IsZombie || !(actor.IsAlive || actor.IsBobsledBurned || actor.IsBurnedPhase))
+        if (actor is null || !actor.IsZombie || actor.RemoveRequested ||
+            !(actor.IsAlive || actor.IsBobsledBurned || actor.IsBurnedPhase || actor.Phase == ActorPhase.Dying))
             return false;
         // Zombie::DieWithLoot = DieNoLoot(); DropLoot(). StopZombieSound runs before mDead=false
         // in source DieNoLoot 7428; BobsledDie after mDead (7437-7440).
@@ -1091,7 +1111,8 @@ public static partial class ActorSimulation
     /// (no zombie loot RNG, no mKilledYeti diamonds). Unlike DieWithLoot, no RequestZombieLoot.</summary>
     private static void DieNoLoot(ActorInstance actor, IActorHost host)
     {
-        if (actor is null || !actor.IsZombie || !(actor.IsAlive || actor.IsBobsledBurned || actor.IsBurnedPhase))
+        if (actor is null || !actor.IsZombie || actor.RemoveRequested ||
+            !(actor.IsAlive || actor.IsBobsledBurned || actor.IsBurnedPhase || actor.Phase == ActorPhase.Dying))
             return;
         StopZombieSoundAtDieNoLoot(actor, host);
         if (!actor.DieWithLoot())
@@ -1169,7 +1190,13 @@ public static partial class ActorSimulation
     private static void BeginFlyingBalloonBurn(ActorInstance actor, IActorHost host)
     {
         actor.State = BalloonComponent.StateBurned;
-        actor.StateTimer = actor.Definition.Balloon?.BurnTicks ?? 300;
+        var burnTicks = actor.Definition.Balloon?.BurnTicks ?? 300;
+        actor.StateTimer = burnTicks;
+        // R5-01: IsFlying() uses the same PHASE_ZOMBIE_BURNED as Yeti/!mHasHead. Mark the
+        // shared phase flag so IsAlive=false (source IsDeadOrDying includes BURNED), TakeDamage
+        // and a second ApplyBurn both reject it, and StepBurn owns the 300-tick countdown.
+        actor.IsBurnedPhase = true;
+        actor.BurnedPhaseCounter = burnTicks;
         actor.Flying = false;
         actor.Falling = false;
         actor.ShadowAddsAltitude = false;
@@ -1200,6 +1227,11 @@ public static partial class ActorSimulation
     /// <summary>UpdateBurn 4302-4309: decrement; at zero DieWithLoot (DropLoot already sticky).</summary>
     private static void StepBurnedPhase(ActorInstance actor, IActorHost host)
     {
+        // Zombie::Update 4315 increments mZombieAge even in PHASE_ZOMBIE_BURNED (Dancer
+        // spotlight colour is a function of AgeTicks).
+        actor.AgeTicks++;
+        if (actor.State == BalloonComponent.StateBurned && actor.StateTimer > 0)
+            actor.StateTimer--;
         if (actor.BurnedPhaseCounter > 0)
             actor.BurnedPhaseCounter--;
         if (actor.BurnedPhaseCounter <= 0)

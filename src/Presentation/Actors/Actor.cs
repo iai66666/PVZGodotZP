@@ -300,7 +300,11 @@ public abstract partial class Actor : Node2D
         }
         var state = State;
         var isZombie = state.IsZombie;
-        if (!HealthOverlayRules.ShouldShow(state.IsPlant, isZombie, state.IsAlive, state.IsPreview, Visible,
+        // R5-V3: PHASE_ZOMBIE_BURNED (generic IsBurnedPhase / sled IsBobsledBurned) keeps the
+        // body drawn for 300 ticks though IsAlive is false (source IsDeadOrDying). The optional
+        // health readout follows the visible body, not the damage/target IsAlive gate.
+        var hasVisibleBody = state.IsAlive || state.IsBurnedPhase || state.IsBobsledBurned;
+        if (!HealthOverlayRules.ShouldShow(state.IsPlant, isZombie, hasVisibleBody, state.IsPreview, Visible,
                 overlayHost.PlantHealthDisplayEnabled, overlayHost.ZombieHealthDisplayEnabled, state.Health))
         {
             if (label.Visible) label.Visible = false;

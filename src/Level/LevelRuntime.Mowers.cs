@@ -323,7 +323,10 @@ public sealed partial class LevelRuntime
     /// </summary>
     private bool MowerOverlapsZombie(MowerRuntime mower, in ActorSnapshot zombie)
     {
-        if (!zombie.IsZombie || !zombie.IsAlive || zombie.MowerSquashStarted ||
+        // LawnMower::Update gate: only mDead/MOWERED are excluded; Dying and the burned phases
+        // still overlap/are reachable through DAMAGES_DYING (127 includes bit5). Phase Dead is
+        // this port's mDead; Phase Dying / IsBurnedPhase / IsBobsledBurned have IsAlive=false.
+        if (!zombie.IsZombie || zombie.Phase == ActorPhase.Dead || zombie.MowerSquashStarted ||
             zombie.Row != mower.Row)
             return false;
         // r119: use the mower state mPosY. On flat rows it is rowTop+23 (and r118 PoolCleaner
@@ -376,6 +379,24 @@ public sealed partial class LevelRuntime
         // 100 updates (mAnimTime .99999934); the 101st at the start of T+51 sets loopCount
         // and the same tick's UpdateMowered runs DropHead/DropArm -> DieWithLoot (source-r13).
         Audio.PlayCue("mower_splat");
+        // Zombie::MowDown 8586-8616: DYING and PHASE_ZOMBIE_BURNED take the puff branch:
+        // no LawnMoweredZombie overlay, immediate DieWithLoot (DropLoot) at once. The normal
+        // TakeDamage path would reject IsDeadOrDying at 7979, so MowZombie must dispatch here.
+        if (!snapshot.IsAlive)
+        {
+            // Zombie::MowDown 8603-8606: AddReanimation(mPosX-73,mPosY-56,mRenderOrder+2,
+            // REANIM_PUFF) + AddPvzpParticle(MOWER_CLOUD). The original Puff reanim exists in
+            // the startup slice (anim_puff); the MOWER_CLOUD particle system is not decoded yet.
+            if (combat is IActorHost fxHost)
+                fxHost.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, snapshot.Row * 10 + 2, 0, 0,
+                    snapshot.X - 73f, snapshot.Y - 56f, 0, "Puff|anim_puff|12|0"));
+            var puffKilled = combat.KillActorWithLoot(snapshot.Handle);
+            if (puffKilled) mower.Kills++;
+            GD.Print($"LEVEL mower puff kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +
+                     $"chomp={mower.ChompTicks} killed={puffKilled}");
+            return;
+        }
         combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
         mower.Kills++;
         GD.Print($"LEVEL mower kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +

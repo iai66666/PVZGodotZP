@@ -1,0 +1,392 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
+
+namespace PVZGodotZP.Dev;
+
+/// <summary>R164 Round11 real-window burn regression (R5-01/02/03 + R5-V1/V2/V3).</summary>
+public partial class R164BurnReview5Probe : Node2D
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
+    private string _outDir = "work/r164-burn-review5";
+    private string _tag = "r164burn";
+    private uint _seed = 20261213u;
+    private bool _wide;
+    private int _passed, _failed;
+
+    private static string F(float v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    private void Check(string name, bool ok, string detail = "")
+    {
+        if (ok) _passed++; else _failed++;
+        GD.Print((ok ? "R164 BURN PASS " : "R164 BURN FAIL ") + name + (detail.Length > 0 ? " detail=" + detail : ""));
+    }
+    private async Task Frames(int n)
+    {
+        for (var i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+    private async Task Shot(string name)
+    {
+        await Frames(2);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await Frames(1);
+        var image = GetViewport().GetTexture()?.GetImage();
+        if (image == null) { Check("capture " + name, false, "no image"); return; }
+        Directory.CreateDirectory(_outDir);
+        var path = Path.Combine(_outDir, _tag + "_" + name + ".png");
+        var err = image.SavePng(path);
+        Check("capture " + name, err == Error.Ok && File.Exists(path), path);
+    }
+    private static Actor? NodeFor(LevelRuntime rt, long handle)
+    {
+        var dict = (System.Collections.IDictionary)typeof(ActorSceneBridge).GetField("_actors", Flags)!.GetValue(rt.Bridge)!;
+        foreach (var value in dict.Values) if (value is Actor a && a.State.Handle == handle) return a;
+        return null;
+    }
+    private string WriteProfile(LevelDef level, string name)
+    {
+        var unlocks = level.Definition.SeedBank?.Chooser?.Pool?.ToList() ?? new List<string>();
+        if (!unlocks.Contains("SHOVEL")) unlocks.Add("SHOVEL");
+        var payload = new Dictionary<string, object?>
+        {
+            ["Name"] = name, ["Language"] = "en", ["Level"] = 1,
+            ["Unlocks"] = unlocks, ["AdventureFinished"] = false, ["Purchases"] = 0,
+            ["StorePurchases"] = new Dictionary<string, int>(),
+        };
+        var dir = Path.Combine(_outDir, "profiles");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name + "_" + _tag + ".json");
+        File.WriteAllText(path, JsonSerializer.Serialize(payload));
+        return path;
+    }
+    private static void ConfirmThroughScene(LevelScene scene, IReadOnlyList<string> picks)
+    {
+        var confirm = typeof(LevelScene).GetMethod("ConfirmChooser", Flags, null, new[] { typeof(IReadOnlyList<string>) }, null)!;
+        confirm.Invoke(scene, new object[] { picks });
+        typeof(LevelScene).GetMethod("AdvanceChooserForTest", Flags)!.Invoke(scene, new object[] { 200 });
+    }
+    private async Task<(LevelScene Scene, LevelRuntime Rt)> OpenBattle(string profileName)
+    {
+        var level = GameDataLoader.LoadEmbedded().Levels.First(l => l.Definition.Id == "1-1");
+        OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile(level, profileName));
+        var packed = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn") ?? throw new Exception("LevelScene missing");
+        var scene = packed.Instantiate<LevelScene>();
+        typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(scene, "1-1");
+        typeof(LevelScene).GetField("_seed", Flags)!.SetValue(scene, _seed);
+        AddChild(scene); await Frames(3);
+        var rt = (LevelRuntime)typeof(LevelScene).GetField("_runtime", Flags)!.GetValue(scene)!;
+        var guard = 0;
+        while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 100000)
+        {
+            if (rt.DaveTimelineFrozen) rt.DevSkipDaveToIdle();
+            rt.Step();
+        }
+        if (rt.Phase == LevelPhase.Chooser)
+        {
+            var pool = level.Definition.SeedBank?.Chooser?.Pool ?? new List<string>();
+            var required = Math.Max(1, Math.Min(pool.Count, level.Definition.SeedBank?.Chooser?.Required ?? 6));
+            ConfirmThroughScene(scene, pool.Take(required).ToArray());
+        }
+        guard = 0;
+        while (rt.Phase != LevelPhase.Battle && guard++ < 100000)
+        {
+            if (rt.DaveTimelineFrozen) rt.DevSkipDaveToIdle();
+            rt.Step();
+        }
+        return (scene, rt);
+    }
+    private static (Actor Actor, ZombieActor Z) SpawnZ(LevelRuntime rt, string id, float x, int row)
+    {
+        var rowY = (float)BoardGeometry.GridToPixelY(0, row, rt.Plan.Terrain);
+        var h = rt.Bridge.Spawn(new ActorSpawnRequest(id, x, rowY, row, true, false, string.Empty, Array.Empty<string>()));
+        var node = NodeFor(rt, h.Id) as ZombieActor ?? throw new Exception("spawn node missing " + id);
+        return (node, node);
+    }
+
+    public override void _Ready()
+    {
+        foreach (var arg in OS.GetCmdlineUserArgs())
+        {
+            if (arg.StartsWith("--out=", StringComparison.Ordinal)) _outDir = arg[6..];
+            else if (arg.StartsWith("--tag=", StringComparison.Ordinal)) _tag = arg[6..];
+            else if (arg.StartsWith("--seed=", StringComparison.Ordinal)) _seed = uint.Parse(arg[7..], System.Globalization.CultureInfo.InvariantCulture);
+            else if (arg == "--wide=1") _wide = true;
+        }
+        _outDir = Path.GetFullPath(_outDir);
+        _ = RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        LevelScene? scene = null;
+        try
+        {
+            Directory.CreateDirectory(_outDir);
+            Engine.TimeScale = 0.0; GetTree().Paused = false;
+            PVZGodotZP.UI.Menus.MenuSettings.EnsureLoaded();
+            PVZGodotZP.UI.Menus.MenuSettings.Widescreen16x9 = _wide;
+            DisplayServer.WindowSetSize(new Vector2I(_wide ? 1280 : 800, _wide ? 720 : 600));
+            PVZGodotZP.UI.WidescreenLayout.ApplyDisplayMode(_wide, false);
+            await Frames(4);
+            var display = DisplayServer.GetName();
+            var visible = GetViewport().GetVisibleRect().Size;
+            GD.Print($"R164 BURN META tag={_tag} wide={_wide} display={display} visible={visible.X}x{visible.Y}");
+            Check("real window (not headless)", display != "headless", "display=" + display);
+
+            // ---------- Scene A: R5-V1/V2/V3 headless Z_01; R5-01 burning balloon ----------
+            var (sa, rt) = await OpenBattle("r164_burn_a_" + _tag); scene = sa;
+            sa.SetZombieHealthDisplayEnabled(true);
+            await Frames(2);
+            var host = (IActorHost)rt.Bridge;
+            var (actorA, na) = SpawnZ(rt, "Z_01", 330f, 2);
+            await Frames(2); na.SyncVisualFrame(); await Frames(1);
+            var za = na.State;
+            Check("health overlay initial visible for Z_01", na.HealthOverlayVisible, "visible=" + na.HealthOverlayVisible);
+            var drained = ActorSimulation.ApplyDamage(za, 200, DamageKind.Normal, host);
+            na.SyncVisualFrame(); await Frames(2);
+            Check("Z_01 ordinary damage drops head: HeadDropped, alive, Sprite.Visible, overlay visible",
+                !drained && za.HeadDropped && za.IsAlive && na.Sprite != null && na.Sprite.Visible && na.HealthOverlayVisible,
+                $"drained={drained} head={za.HeadDropped} hp={za.Health} alive={za.IsAlive} overlay={na.HealthOverlayVisible}");
+            var limbs = na.LimbParticles.ToList();
+            Check("headless drop created manual-step limb particles before burn", limbs.Count > 0 && limbs.All(p => p.ManualStep),
+                "count=" + limbs.Count + " manual=" + string.Join(",", limbs.Select(p => p.ManualStep)));
+            var ages0 = limbs.Select(p => p.State?.Age ?? -1).ToArray();
+            var pos0 = limbs.Select(p => p.Position).ToArray();
+            for (var i = 0; i < 6; i++) rt.Step();
+            await Frames(1);
+            var agesControl = na.LimbParticles.Select(p => p.State?.Age ?? -1).ToArray();
+            var posControl = na.LimbParticles.Select(p => p.Position).ToArray();
+            Check("limb particle control steps before burn: age grows and position moves",
+                agesControl.Length > 0 && agesControl.Zip(ages0, (a, b) => a > b).All(x => x) &&
+                posControl.Zip(pos0, (a, b) => a.DistanceTo(b) > 0.001f).Any(x => x),
+                $"ages {string.Join(",", ages0)} -> {string.Join(",", agesControl)} pos {string.Join(";", pos0)} -> {string.Join(";", posControl)}");
+            var ageTicks0 = za.AgeTicks;
+            var rng0 = host is IActorHost ? host.Rng.StateHash() : 0;
+            var okBurnA = ActorSimulation.ApplyBurn(za, host);
+            na.SyncVisualFrame(); await Frames(2);
+            Check("R5-01/R4-01 headless Z_01 enters IsBurnedPhase 300 ticks: alive=false, body Sprite.Visible=true, Health unchanged, no AshDeath",
+                okBurnA && za.IsBurnedPhase && za.BurnedPhaseCounter == 300 && !za.IsAlive && !za.RemoveRequested &&
+                !za.AshDeathStarted && za.Health > 0 && na.Sprite!.Visible,
+                $"burn={okBurnA} phase={za.IsBurnedPhase} counter={za.BurnedPhaseCounter} alive={za.IsAlive} health={za.Health} sprite={na.Sprite!.Visible}");
+            var bodyA = na.Sprite.Body!;
+            var tintA = bodyA.Tint; var addA = bodyA.ExtraAdditiveColor;
+            Check("R5-V1 burned body opaque black tint + black additive (additive disabled), still visible",
+                bodyA.Visible && tintA.R < 0.001f && tintA.G < 0.001f && tintA.B < 0.001f && tintA.A > 0.999f &&
+                addA.R < 0.001f && addA.G < 0.001f && addA.B < 0.001f && !bodyA.HasExtraAdditivePass,
+                $"tint={tintA} additive={addA} hasAddPass={bodyA.HasExtraAdditivePass} bodyVisible={bodyA.Visible}");
+            Check("R5-V3 health overlay remains visible on burned body (opacity/number content label active)",
+                na.HealthOverlayVisible && na.Sprite.Visible, "overlay=" + na.HealthOverlayVisible);
+            var cursor0 = bodyA.Cursor; var clip0 = bodyA.CurrentAnimation?.Name ?? string.Empty;
+            var ageBefore = za.AgeTicks;
+            var limbAgesBurn0 = na.LimbParticles.Select(p => p.State?.Age ?? -1).ToArray();
+            var limbPosBurn0 = na.LimbParticles.Select(p => p.Position).ToArray();
+            for (var i = 0; i < 12; i++) rt.Step();
+            na.SyncVisualFrame(); await Frames(2);
+            var bodyA2 = na.Sprite.Body!;
+            var limbAgesBurn12 = na.LimbParticles.Select(p => p.State?.Age ?? -1).ToArray();
+            var limbPosBurn12 = na.LimbParticles.Select(p => p.Position).ToArray();
+            Check("R5-V2 after burn 12 ticks: detached head/arm particles continue age+position (not frozen)",
+                limbAgesBurn12.Length > 0 && limbAgesBurn12.Zip(limbAgesBurn0, (a, b) => a > b).All(x => x) &&
+                limbPosBurn12.Zip(limbPosBurn0, (a, b) => a.DistanceTo(b) > 0.001f).Any(x => x),
+                $"ages {string.Join(",", limbAgesBurn0)} -> {string.Join(",", limbAgesBurn12)} pos {string.Join(";", limbPosBurn0)} -> {string.Join(";", limbPosBurn12)}");
+            Check("R5-V1/R5-03 burned body held: AutoAdvance=false, Speed=0, cursor/clip unchanged; AgeTicks+12 and counter=288",
+                !bodyA2.AutoAdvance && MathF.Abs(bodyA2.Speed) < 0.0001f && MathF.Abs(bodyA2.Cursor - cursor0) < 0.0001f &&
+                (bodyA2.CurrentAnimation?.Name ?? string.Empty) == clip0 && za.AgeTicks == ageBefore + 12 && za.BurnedPhaseCounter == 288,
+                $"auto={bodyA2.AutoAdvance} speed={bodyA2.Speed} cursor {F(cursor0)}->{F(bodyA2.Cursor)} clip={clip0}->{bodyA2.CurrentAnimation?.Name} age {ageBefore}->{za.AgeTicks} counter={za.BurnedPhaseCounter}");
+            Check("R5-V3 health overlay still visible after 12 burned ticks", na.HealthOverlayVisible && na.Sprite.Visible,
+                "overlay=" + na.HealthOverlayVisible);
+            Check("R5-V1 burned body remains black after 12 ticks", bodyA2.Tint.R < 0.001f && bodyA2.ExtraAdditiveColor.R < 0.001f,
+                $"tint={bodyA2.Tint} add={bodyA2.ExtraAdditiveColor}");
+            await Shot("burned_headless_t12");
+
+            var (nodeB, nb) = SpawnZ(rt, "Z_17", 560f, 3);
+            await Frames(2); nb.SyncVisualFrame(); await Frames(1);
+            var zb = nb.State;
+            var hb = zb.Health;
+            var okBurnB = ActorSimulation.ApplyBurn(zb, host);
+            nb.SyncVisualFrame(); await Frames(2);
+            var bb = nb.Sprite!.Body!;
+            Check("R5-01 flying balloon ApplyBurn enters shared IsBurnedPhase 300 and IsAlive=false, state=Burned",
+                okBurnB && zb.IsBurnedPhase && zb.BurnedPhaseCounter == 300 && zb.State == BalloonComponent.StateBurned &&
+                !zb.IsAlive && !zb.Flying && !zb.AshDeathStarted && !zb.RemoveRequested && zb.Health == hb &&
+                bb.Visible && bb.Tint.R < 0.001f && bb.ExtraAdditiveColor.R < 0.001f,
+                $"burn={okBurnB} phase={zb.IsBurnedPhase} counter={zb.BurnedPhaseCounter} state={zb.State} alive={zb.IsAlive} tint={bb.Tint} sprite={nb.Sprite.Visible}");
+            var hpBeforeDamage = zb.Health;
+            var dRet = ActorSimulation.ApplyDamage(zb, 10, DamageKind.Normal, host);
+            var burnRet2 = ActorSimulation.ApplyBurn(zb, host);
+            Check("R5-01 burning balloon rejects normal damage and re-burn: HP/state unchanged, no charred/removal",
+                !dRet && !burnRet2 && zb.Health == hpBeforeDamage && zb.IsBurnedPhase && !zb.AshDeathStarted &&
+                !zb.RemoveRequested && zb.BurnedPhaseCounter == 300,
+                $"damageRet={dRet} hp={zb.Health} reburnRet={burnRet2} ash={zb.AshDeathStarted} removed={zb.RemoveRequested} counter={zb.BurnedPhaseCounter}");
+            await Shot("burned_balloon_t0");
+
+            // R5-V1 shield group + R5-03 eating door-arm pose survives burn (Z_07 screen-door)
+            var (sdActor, sdNode) = SpawnZ(rt, "Z_07", 600f, 1);
+            await Frames(2); sdNode.SyncVisualFrame(); await Frames(2);
+            var sd = sdNode.State;
+            Check("Z_07 screen-door spawned with shield health", sd.ShieldHealth > 0 && sdNode.Sprite?.Body != null,
+                $"shield={sd.ShieldHealth}/{sd.ShieldMaxHealth} type={sd.ActiveShieldType}");
+            sd.Phase = ActorPhase.Attacking;
+            sdNode.SyncVisualFrame(); await Frames(2);
+            var armPoseBefore = (int)typeof(ZombieActor).GetField("_shieldArmPose", Flags)!.GetValue(sdNode)!;
+            Check("screen-door eating pose applied before burn (_shieldArmPose==1)", armPoseBefore == 1, "pose=" + armPoseBefore);
+            var sdDmg = ActorSimulation.ApplyDamage(sd, sd.Health - 70, DamageKind.Normal, host, DamageFlags.BypassShield);
+            sdNode.SyncVisualFrame(); await Frames(2);
+            var sdBurn = ActorSimulation.ApplyBurn(sd, host);
+            sdNode.SyncVisualFrame(); await Frames(2);
+            var sdBody = sdNode.Sprite!.Body!;
+            var armPoseAfter = (int)typeof(ZombieActor).GetField("_shieldArmPose", Flags)!.GetValue(sdNode)!;
+            Check("R5-V1 burned shield group opaque black tint+additive; body black",
+                sdBurn && sd.IsBurnedPhase && sdBody.Tint.R < 0.001f && sdBody.ShieldTint.R < 0.001f &&
+                sdBody.ShieldAdditiveColor.R < 0.001f && !sdBody.HasShieldExtraAdditivePass,
+                $"burn={sdBurn} phase={sd.IsBurnedPhase} bodyTint={sdBody.Tint} shieldTint={sdBody.ShieldTint} shieldAdd={sdBody.ShieldAdditiveColor} shieldAddPass={sdBody.HasShieldExtraAdditivePass}");
+            Check("R5-03 burning eating screen-door keeps door-arm pose (_shieldArmPose==1, not reset by IsAlive=false)",
+                armPoseAfter == 1 && sd.Phase == ActorPhase.Attacking && sd.ShieldHealth > 0,
+                $"pose {armPoseBefore}->{armPoseAfter} phase={sd.Phase} shield={sd.ShieldHealth}");
+            sa.QueueFree(); await Frames(3); scene = null;
+
+            // ---------- Scene B: R5-V3 Dancer armraise burn hold + AgeTicks/spotlight ----------
+            var (sb, rtb) = await OpenBattle("r164_burn_b_" + _tag); scene = sb;
+            sb.SetZombieHealthDisplayEnabled(true); await Frames(2);
+            var hostb = (IActorHost)rtb.Bridge;
+            var (nodeD, nd) = SpawnZ(rtb, "Z_09", 380f, 1);
+            await Frames(2); nd.SyncVisualFrame(); await Frames(1);
+            var zd = nd.State;
+            var dSpec = zd.Definition.Dancer!;
+            var dmgD = ActorSimulation.ApplyDamage(zd, zd.Health - 70, DamageKind.Normal, hostb);
+            nd.SyncVisualFrame(); await Frames(2);
+            Check("Dancer staged headless alive at 70 hp", !dmgD && zd.HeadDropped && zd.IsAlive && zd.Health == 70,
+                $"dmgRet={dmgD} head={zd.HeadDropped} hp={zd.Health} alive={zd.IsAlive}");
+            var tickGuard = 0;
+            while (!NightZombieRules.DanceBlocksWalk(hostb.Tick, dSpec.DanceFrameTicks, dSpec.DanceFrameCount, dSpec.DanceWalkLastFrame) && tickGuard++ < 1000) rtb.Step();
+            zd.State = DancerComponent.StateDancingLeft; zd.StateTimer = 0;
+            nd.SyncVisualFrame(); await Frames(2);
+            var db = nd.Sprite!.Body!;
+            Check("Dancer armraise pose is AutoAdvance=true before burn", db.CurrentAnimation?.Name == dSpec.RaiseAnimation && db.AutoAdvance,
+                $"tick={hostb.Tick} guard={tickGuard} clip={db.CurrentAnimation?.Name} auto={db.AutoAdvance}");
+            var dCursor0 = db.Cursor; var dAge0 = zd.AgeTicks;
+            var dOk = ActorSimulation.ApplyBurn(zd, hostb);
+            nd.SyncVisualFrame(); await Frames(2);
+            Check("R5-03 Dancer burned: IsBurnedPhase, body visible black, state stays DancingLeft",
+                dOk && zd.IsBurnedPhase && !zd.IsAlive && zd.State == DancerComponent.StateDancingLeft &&
+                nd.Sprite.Visible && nd.Sprite.Body!.Tint.R < 0.001f && nd.Sprite.Body.AutoAdvance == false,
+                $"burn={dOk} phase={zd.IsBurnedPhase} state={zd.State} alive={zd.IsAlive} auto={nd.Sprite.Body!.AutoAdvance} tint={nd.Sprite.Body.Tint}");
+            for (var i = 0; i < 12; i++) rtb.Step();
+            nd.SyncVisualFrame(); await Frames(2);
+            var db2 = nd.Sprite!.Body!;
+            Check("R5-03 Dancer burn animation frozen: AutoAdvance=false, cursor unchanged, armraise clip kept; Dancer state/timer frozen but AgeTicks+12",
+                !db2.AutoAdvance && MathF.Abs(db2.Cursor - dCursor0) < 0.0001f && db2.CurrentAnimation?.Name == dSpec.RaiseAnimation &&
+                zd.State == DancerComponent.StateDancingLeft && zd.StateTimer == 0 && zd.AgeTicks == dAge0 + 12 && zd.BurnedPhaseCounter == 288,
+                $"auto={db2.AutoAdvance} cursor {F(dCursor0)}->{F(db2.Cursor)} clip={db2.CurrentAnimation?.Name} state={zd.State} timer={zd.StateTimer} age {dAge0}->{zd.AgeTicks} counter={zd.BurnedPhaseCounter}");
+            var spot = nd.FindChild("DancerSpotlightFront", true, false) as CanvasItem;
+            var rgb = DancerSpotlightRules.RgbForAge(zd.AgeTicks);
+            var expCol = new Color(rgb.R / 255f, rgb.G / 255f, rgb.B / 255f);
+            Check("R5-03 burned Dancer spotlight still visible and color follows advanced AgeTicks",
+                spot != null && spot.Visible && MathF.Abs(spot.Modulate.R - expCol.R) < 0.01f && MathF.Abs(spot.Modulate.G - expCol.G) < 0.01f && MathF.Abs(spot.Modulate.B - expCol.B) < 0.01f,
+                spot == null ? "no spotlight" : $"visible={spot.Visible} modulate={spot.Modulate} expected={expCol} age={zd.AgeTicks}");
+            await Shot("burned_dancer_t12");
+            sb.QueueFree(); await Frames(3); scene = null;
+
+            // ---------- Scene C: R5-02 Dying reached by area Burn(127) and RowBurn; cold clear ----------
+            var (sc, rtc) = await OpenBattle("r164_burn_c_" + _tag); scene = sc;
+            await Frames(2);
+            var hostc = (IActorHost)rtc.Bridge;
+            var combat = (IActorCombatBridge)rtc.Bridge;
+            var (nodeE, ne) = SpawnZ(rtc, "Z_01", 380f, 3);
+            await Frames(2); ne.SyncVisualFrame();
+            var ze = ne.State;
+            var lethalE = ActorSimulation.ApplyDamage(ze, 10000, DamageKind.Normal, hostc);
+            Check("Dying area-burn victim staged: lethal normal damage -> Phase Dying, not removed, HeadDropped",
+                lethalE && ze.Phase == ActorPhase.Dying && !ze.IsAlive && !ze.RemoveRequested && ze.HeadDropped,
+                $"lethal={lethalE} phase={ze.Phase} alive={ze.IsAlive} removed={ze.RemoveRequested} head={ze.HeadDropped}");
+            var area = new AreaDamageSpec(ze.X + 30f, ze.Y + 50f, 130f, ze.Row, 0, 1800, DamageKind.Explosion, DamageFlags.Burn, DamageRangeFlags.All);
+            var areaHits = combat.ApplyAreaDamage(area);
+            Check("R5-02 real bridge ApplyAreaDamage(flags=Burn, range=127) reaches DYING -> immediate DieWithLoot (no charred)",
+                areaHits >= 1 && ze.RemoveRequested && ze.Phase == ActorPhase.Dead && ze.ImmediateBodyRemoval &&
+                !ze.IsBurnedPhase && !ze.AshDeathStarted,
+                $"hits={areaHits} removed={ze.RemoveRequested} phase={ze.Phase} immediate={ze.ImmediateBodyRemoval} burned={ze.IsBurnedPhase} ash={ze.AshDeathStarted}");
+
+            var (nodeF, nf) = SpawnZ(rtc, "Z_01", 380f, 4);
+            await Frames(2); nf.SyncVisualFrame();
+            var zf = nf.State;
+            var lethalF = ActorSimulation.ApplyDamage(zf, 10000, DamageKind.Normal, hostc);
+            zf.ChilledTicks = 150; zf.IceTrapTicks = 80;
+            var rowHits = hostc.RowBurnRequest(zf, 4, DamageRangeFlags.All);
+            Check("R5-02 real RowBurnRequest(127) reaches DYING -> RemoveColdEffects both counters zero then immediate DieWithLoot",
+                lethalF && rowHits >= 1 && zf.RemoveRequested && zf.Phase == ActorPhase.Dead && zf.ImmediateBodyRemoval &&
+                zf.ChilledTicks == 0 && zf.IceTrapTicks == 0 && !zf.IsBurnedPhase && !zf.AshDeathStarted,
+                $"hits={rowHits} removed={zf.RemoveRequested} phase={zf.Phase} chilled={zf.ChilledTicks} ice={zf.IceTrapTicks} burned={zf.IsBurnedPhase} ash={zf.AshDeathStarted}");
+
+            // ---------- Scene C continued: R5-02 running mower on DYING and BURNED zombies ----------
+            var mowerRow = 2;
+            var idleGuard = 0;
+            while (rtc.MowerPhaseFor(mowerRow) != MowerPhase.Idle && idleGuard++ < 600) rtc.Step();
+            Check("mower row2 is Idle before staged contact", rtc.MowerPhaseFor(mowerRow) == MowerPhase.Idle, "guard=" + idleGuard);
+            var (trigActor, trigNode) = SpawnZ(rtc, "Z_01", 70f, mowerRow);
+            await Frames(2); trigNode.SyncVisualFrame();
+            var trigState = trigNode.State;
+            var mowerTriggerGuard = 0;
+            while (rtc.MowerKills(mowerRow) == 0 && mowerTriggerGuard++ < 1500) rtc.Step();
+            Check("running mower triggered by a live zombie in row2", rtc.MowerKills(mowerRow) >= 1 &&
+                rtc.MowerPhaseFor(mowerRow) == MowerPhase.Running && trigState.MowerSquashStarted,
+                $"kills={rtc.MowerKills(mowerRow)} phase={rtc.MowerPhaseFor(mowerRow)} squash={trigState.MowerSquashStarted} guard={mowerTriggerGuard} trigX={trigState.X} row={trigState.Row} alive={trigState.IsAlive} head={trigState.HeadDropped} hp={trigState.Health} phaseState={trigState.Phase} mowerX={rtc.MowerX(mowerRow)} rtPhase={rt.Phase} tick={rtc.BattleTick}");
+
+            var dyingMowerX = MathF.Min(720f, rtc.MowerX(mowerRow) + 160f);
+            var (mActor, mNode) = SpawnZ(rtc, "Z_01", dyingMowerX, mowerRow);
+            await Frames(2); mNode.SyncVisualFrame();
+            var mState = mNode.State;
+            var mDmg = ActorSimulation.ApplyDamage(mState, 10000, DamageKind.Normal, hostc);
+            mNode.SyncVisualFrame(); await Frames(2);
+            var killsBeforeMowDying = rtc.MowerKills(mowerRow);
+            var puffsBefore = rtc.ActorEvents.Count(e => e.Kind == "OneShotReanim");
+            var mowerGuardD = 0;
+            while (!mState.RemoveRequested && rtc.MowerPhaseFor(mowerRow) == MowerPhase.Running && mowerGuardD++ < 300) rtc.Step();
+            var puffsAfter = rtc.ActorEvents.Count(e => e.Kind == "OneShotReanim");
+            Check("R5-02 running mower puff-kills DYING zombie immediately: RemoveRequested, no MowerSquash overlay, kills+1, emits Puff reanim",
+                mDmg && mState.RemoveRequested && mState.Phase == ActorPhase.Dead && mState.ImmediateBodyRemoval &&
+                !mState.MowerSquashStarted && rtc.MowerKills(mowerRow) > killsBeforeMowDying && puffsAfter > puffsBefore,
+                $"puffs {puffsBefore}->{puffsAfter} dmg={mDmg} removed={mState.RemoveRequested} phase={mState.Phase} immediate={mState.ImmediateBodyRemoval} squash={mState.MowerSquashStarted} kills={rtc.MowerKills(mowerRow)} before={killsBeforeMowDying} guard={mowerGuardD} mowerX={F(rtc.MowerX(mowerRow))}");
+
+            var burnedMowerX = MathF.Min(740f, rtc.MowerX(mowerRow) + 160f);
+            var (bActor, bNode) = SpawnZ(rtc, "Z_01", burnedMowerX, mowerRow);
+            await Frames(2); bNode.SyncVisualFrame();
+            var bState = bNode.State;
+            var bDmg = ActorSimulation.ApplyDamage(bState, 200, DamageKind.Normal, hostc);
+            bNode.SyncVisualFrame(); await Frames(2);
+            var bBurn = ActorSimulation.ApplyBurn(bState, hostc);
+            bNode.SyncVisualFrame(); await Frames(2);
+            var killsBeforeMowBurned = rtc.MowerKills(mowerRow);
+            var mowerGuardB = 0;
+            while (!bState.RemoveRequested && rtc.MowerPhaseFor(mowerRow) == MowerPhase.Running && mowerGuardB++ < 300) rtc.Step();
+            Check("R5-02 running mower puff-kills burning IsBurnedPhase zombie: IsBurnedPhase/ImmediateBodyRemoval, no MowerSquash, kills+1",
+                bDmg == false && bBurn && bState.RemoveRequested && bState.Phase == ActorPhase.Dead && bState.ImmediateBodyRemoval &&
+                bState.IsBurnedPhase && !bState.MowerSquashStarted && rtc.MowerKills(mowerRow) > killsBeforeMowBurned,
+                $"dmg={bDmg} burn={bBurn} removed={bState.RemoveRequested} phase={bState.Phase} immediate={bState.ImmediateBodyRemoval} burned={bState.IsBurnedPhase} squash={bState.MowerSquashStarted} kills={rtc.MowerKills(mowerRow)} before={killsBeforeMowBurned} guard={mowerGuardB} mowerX={F(rtc.MowerX(mowerRow))}");
+
+            GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
+            sc.QueueFree(); await Frames(3); scene = null;
+        }
+        catch (Exception ex)
+        {
+            Check("probe no exception", false, ex.ToString());
+            GD.PrintErr(ex.ToString());
+        }
+        finally
+        {
+            try { if (scene != null) scene.QueueFree(); GetTree().Paused = false; } catch { }
+            GD.Print($"R164 BURN SUMMARY tag={_tag} pass={_passed} fail={_failed} wide={_wide}");
+            await Frames(2);
+            GetTree().Quit(_failed == 0 ? 0 : 1);
+        }
+    }
+}

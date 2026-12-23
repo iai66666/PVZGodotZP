@@ -160,9 +160,13 @@ public partial class R129PoolPreviewProbe : Node2D
         }
         else
         {
-            // Legacy 1-10 has no interactive chooser; its street group is visible during the
-            // intro preview hold (camera 380, timeline 4500 ms) before the pan/lawn lay.
-            rt.SeekTo(4500);
+            // No interactive chooser (legacy 1-10; 3-5/3-10 conveyor since R5-P3): the street
+            // group is visible during the intro preview hold (camera 380). CutScene's pan-left
+            // start is 4500 ms + mCrazyDaveTime (daveShift); R129 previously used raw 4500 and
+            // for 3-5 (dave 701 → shift 2500) landed at effective tick 2000, camera -126, so
+            // all 14 masks were empty. Seek to the effective 4500 hold in absolute timeline.
+            var daveShift = Fld<int>(rt, "_daveShiftTicks");
+            rt.SeekTo(4500 + daveShift);
             await Frames(2);
         }
         return (scene, rt);
@@ -201,7 +205,7 @@ public partial class R129PoolPreviewProbe : Node2D
     private sealed class PixelMask
     {
         public byte[] Bits = Array.Empty<byte>();
-        public int Width, Height, Pixels, MinX = int.MaxValue, MinY = int.MaxValue, MaxX = -1, MaxY = -1, BoundaryHits;
+        public int Width, Height, Pixels, MinX = int.MaxValue, MinY = int.MaxValue, MaxX = -1, MaxY = -1, BoundaryHits, RightHits;
         public string Box => Pixels == 0 ? "empty" : $"({MinX},{MinY})-({MaxX},{MaxY})";
     }
 
@@ -227,9 +231,20 @@ public partial class R129PoolPreviewProbe : Node2D
             if (y < mask.MinY) mask.MinY = y;
             if (y > mask.MaxY) mask.MaxY = y;
             if (x == 0 || x == width - 1 || y == 0 || y == height - 1) mask.BoundaryHits++;
+            if (x == width - 1) mask.RightHits++;
         }
         return mask;
     }
+
+    /// <summary>R5-P3: the probe's previous absolute "no silhouette touches viewport edge" was
+    /// its own hypothesis, not a source gate. 3-4's Z_05 Pole Vaulter can legally occupy col4;
+    /// its pole tip reaches the right viewport edge (review5: boundaryHits 6 at 800 / 7 at 1280,
+    /// bbox right=799/1279). Allow only that right-edge pole tip for Z_05 with a small tolerance
+    /// (16 px); every other actor and every other edge still requires BoundaryHits==0.
+    /// The real assertion remains: actor visible with >=60 pixels, not blank/offscreen.</summary>
+    private static bool PreviewBoundaryAllowed(string actorId, PixelMask mask) =>
+        mask.BoundaryHits == 0 ||
+        (actorId == "Z_05" && mask.RightHits == mask.BoundaryHits && mask.BoundaryHits <= 16);
 
     private async Task<List<PixelMask>> MeasurePreviewPixelsAsync(string levelId, List<Actor> actors, Image finalImage)
     {
@@ -248,8 +263,8 @@ public partial class R129PoolPreviewProbe : Node2D
             masks.Add(mask);
             actors[i].Visible = false;
             var actor = actors[i];
-            Check($"{levelId} visible pixels {actor.State.ActorId.Value}#{i}", mask.Pixels >= 60 && mask.BoundaryHits == 0,
-                $"pixels={mask.Pixels} bbox={mask.Box} boundaryHits={mask.BoundaryHits}");
+            Check($"{levelId} visible pixels {actor.State.ActorId.Value}#{i}", mask.Pixels >= 60 && PreviewBoundaryAllowed(actor.State.ActorId.Value, mask),
+                $"pixels={mask.Pixels} bbox={mask.Box} boundaryHits={mask.BoundaryHits} rightHits={mask.RightHits}");
         }
         foreach (var actor in actors) actor.Visible = true;
         await Frames(2);
@@ -284,9 +299,17 @@ public partial class R129PoolPreviewProbe : Node2D
         var allowedIds = level.AllowedZombies.Select(id => data.GetZombie(id).ActorId).ToArray();
         Check($"{levelId} data types == AllowedZombies actor ids", street.Types.SequenceEqual(allowedIds),
             $"allowed=[{JoinSeq(allowedIds)}] types=[{JoinSeq(street.Types)}]");
-        Check($"{levelId} chooser real+interactive+english", DisplayServer.GetName() != "headless" && rt.Phase == LevelPhase.Chooser &&
-            rt.ChooserEnabled && ChooserUiPhase(scene) == "Interactive" && !rt.Assets.Localization.IsChinese,
-            $"display={DisplayServer.GetName()} phase={rt.Phase} ui={ChooserUiPhase(scene)} zh={rt.Assets.Localization.IsChinese}");
+        // R5-P3: 3-5 (LittleTrouble conveyor) and 3-10 (MiniBoss conveyor) have no interactive
+        // chooser in current data. For them assert the actual non-chooser intro preview state;
+        // chooser levels keep the original real+interactive assertion unchanged.
+        var chooserLevel = rt.ChooserEnabled;
+        var realInteractiveOrConveyor = DisplayServer.GetName() != "headless" &&
+            (chooserLevel
+                ? rt.Phase == LevelPhase.Chooser && ChooserUiPhase(scene) == "Interactive"
+                : rt.Phase == LevelPhase.Intro && !rt.UsesSeedChooser && rt.IsConveyorActive && ChooserUiPhase(scene) != "Interactive");
+        Check($"{levelId} preview real+{(chooserLevel ? "chooser interactive" : "conveyor-intro no-chooser")}+english",
+            realInteractiveOrConveyor && !rt.Assets.Localization.IsChinese,
+            $"display={DisplayServer.GetName()} phase={rt.Phase} chooser={chooserLevel} usesChooser={rt.UsesSeedChooser} conveyor={rt.IsConveyorActive} ui={ChooserUiPhase(scene)} zh={rt.Assets.Localization.IsChinese} tick={rt.TimelineTick} camera={rt.CameraX:F1} introEnd={rt.IntroEndTick}");
         var expectedIds = ExpectedIds(levelId);
         var expectedMix = string.Join(",", ExpectedPoolMix[int.Parse(levelId.Split('-')[1], CultureInfo.InvariantCulture) - 1]
             .Select(part => $"{part.Id}x{part.Count}"));
@@ -338,7 +361,13 @@ public partial class R129PoolPreviewProbe : Node2D
             }
             else
             {
-                jitterOk = slot.X >= baseX && slot.X < baseX + street.JitterX && slot.Y >= baseY && slot.Y < baseY + street.JitterY;
+                // r132 LittleTrouble (3-5): jitterMin = street.JitterOffsetX/Y = -25 with
+                // jitterX/Y=50 → slot ∈ [base-25, base+25); regular 15-arg layouts default 0.
+                // Source LevelSceneMath.ApplyStreetZombieJitter: x=baseX+jitterMinX+Rand(jitterX),
+                // y=baseY+jitterMinY+Rand(jitterY). This is data-driven, not a 3-5 special case.
+                var minX = baseX + street.JitterOffsetX;
+                var minY = baseY + street.JitterOffsetY;
+                jitterOk = slot.X >= minX && slot.X < minX + street.JitterX && slot.Y >= minY && slot.Y < minY + street.JitterY;
                 if (id == "Z_05") jitterOk &= col >= 2;
             }
             var ok = distinct && inside && matches && jitterOk;
@@ -361,8 +390,11 @@ public partial class R129PoolPreviewProbe : Node2D
         var masks = await MeasurePreviewPixelsAsync(levelId, actors, finalImage);
         Check($"{levelId} all planned actors have visible pixels", masks.Count == actors.Count && masks.All(mask => mask.Pixels >= 60),
             $"masks=[{JoinSeq(masks.Select((m, i) => $"{actors[i].State.ActorId.Value}:{m.Pixels}"))}]");
-        Check($"{levelId} no preview silhouette touches viewport edge", masks.All(mask => mask.BoundaryHits == 0),
-            $"edgeHits=[{JoinSeq(masks.Select(m => m.BoundaryHits.ToString(CultureInfo.InvariantCulture)))}]");
+        var boundaryViolations = Enumerable.Range(0, actors.Count)
+            .Where(i => !PreviewBoundaryAllowed(actors[i].State.ActorId.Value, masks[i])).ToList();
+        Check($"{levelId} no preview silhouette touches viewport edge (only Z_05 right-edge pole tip ≤16 px allowed)",
+            boundaryViolations.Count == 0,
+            $"edgeHits=[{JoinSeq(masks.Select(m => m.BoundaryHits.ToString(CultureInfo.InvariantCulture)))}] rightHits=[{JoinSeq(masks.Select(m => m.RightHits.ToString(CultureInfo.InvariantCulture)))}] violations=[{JoinSeq(boundaryViolations.Select(i => actors[i].State.ActorId.Value + '#' + i))}]");
         var observation = (plan.Count, expectedIds, JoinSeq(rt.StreetSlots.Select(s => $"{s.Column},{s.Row}@{F(s.X)},{F(s.Y)}")));
         L($"plan level={levelId} count={plan.Count} kinds={shownKinds.Length} kinds=[{JoinSeq(shownKinds)}] entrants=[{string.Join(";", plan.Entries.Select(e => $"{e.ActorId}:{e.Count}/{e.CandidateCount}"))}] candidates={plan.CandidateCount}/{plan.TotalCandidateCount} rawBobsled={rawBobsled}");
         return observation;
@@ -428,7 +460,11 @@ public partial class R129PoolPreviewProbe : Node2D
             foreach (var levelId in _levels.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var isPoolLevel = levelId.StartsWith("3-", StringComparison.Ordinal);
-                var (scene, rt) = await BootChooserAsync(levelId, chooser: isPoolLevel);
+                var defForChooser = data.Levels.First(entry => entry.Definition.Id == levelId).Definition;
+                // R5-P3: data, not the "3-*" prefix, decides whether a real chooser exists.
+                // 3-5/3-10 seedBank.mode=conveyor; they are captured in the Intro preview.
+                var poolChooserLevel = isPoolLevel && string.Equals(defForChooser.SeedBank?.Mode, "chooser", StringComparison.OrdinalIgnoreCase);
+                var (scene, rt) = await BootChooserAsync(levelId, chooser: poolChooserLevel);
                 var visible = GetViewport().GetVisibleRect().Size;
                 var size = DisplayServer.WindowGetSize();
                 GD.Print($"R129 WINDOW level={levelId} display={DisplayServer.GetName()} window={size.X}x{size.Y} visible={F(visible.X)}x{F(visible.Y)} tag={_tag} locale={_locale}");
@@ -440,16 +476,19 @@ public partial class R129PoolPreviewProbe : Node2D
                     await Frames(6);
                     if (_reopen)
                     {
-                        var (scene2, rt2) = await BootChooserAsync(levelId);
+                        var (scene2, rt2) = await BootChooserAsync(levelId, chooser: poolChooserLevel);
                         var plan2 = rt2.StreetPreview ?? throw new InvalidOperationException("reopen preview missing");
                         var actors2 = PreviewActors(scene2);
                         var ids2 = string.Join(",", plan2.ActorIds);
                         var slots2 = string.Join(",", rt2.StreetSlots.Select(s => $"{s.Column},{s.Row}@{F(s.X)},{F(s.Y)}"));
-                        var ok = rt2.Phase == LevelPhase.Chooser && ChooserUiPhase(scene2) == "Interactive" && plan2.Count == observation.Count &&
+                        var chooserState2 = poolChooserLevel
+                            ? rt2.Phase == LevelPhase.Chooser && ChooserUiPhase(scene2) == "Interactive"
+                            : rt2.Phase == LevelPhase.Intro && !rt2.UsesSeedChooser && rt2.IsConveyorActive && ChooserUiPhase(scene2) != "Interactive";
+                        var ok = chooserState2 && plan2.Count == observation.Count &&
                                  ids2 == observation.Ids && slots2 == observation.Slots && actors2.Count == observation.Count &&
                                  actors2.Select(a => a.State.ActorId.Value).SequenceEqual(plan2.ActorIds) &&
                                  actors2.All(a => a.Visible && a.State.IsAlive && a.Sprite?.Body?.CurrentAnimation?.Name is { Length: > 0 });
-                        Check($"{levelId} close/reopen same chooser preview", ok, $"oldCount={observation.Count} newCount={plan2.Count} actors={actors2.Count} ui={ChooserUiPhase(scene2)} sameSlots={slots2 == observation.Slots}");
+                        Check($"{levelId} close/reopen same preview (chooser or conveyor intro)", ok, $"oldCount={observation.Count} newCount={plan2.Count} actors={actors2.Count} ui={ChooserUiPhase(scene2)} sameSlots={slots2 == observation.Slots}");
                         await CaptureAsync(levelId + "_reopen_chooser");
                         scene2.QueueFree();
                         await Frames(6);

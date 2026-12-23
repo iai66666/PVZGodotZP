@@ -235,4 +235,164 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.Equal(rngBefore, host.Rng.StateHash());
         Assert.Equal(4, host.Events.Count(e => e.Type == ActorEventType.Died));
     }
+
+    [Fact]
+    public void R5_01_BurningBalloon_IsBurnedPhase_ImmuneToDamageAndReburn_ThenDieAt300()
+    {
+        var host = new TestHost(0x16501u);
+        var z = Spawn(host, "Z_17", 600f, 0, 501);
+        Assert.True(z.Flying);
+        host.LootRequests.Clear(); host.Events.Clear();
+        var rng0 = host.Rng.StateHash();
+        var age0 = z.AgeTicks;
+        Assert.True(ActorSimulation.ApplyBurn(z, host));
+        Assert.True(z.IsBurnedPhase);
+        Assert.Equal(300, z.BurnedPhaseCounter);
+        Assert.Equal(BalloonComponent.StateBurned, z.State);
+        Assert.Equal(300, z.StateTimer);
+        Assert.False(z.IsAlive);
+        Assert.False(z.Flying);
+        Assert.False(z.RemoveRequested);
+        Assert.False(z.AshDeathStarted);
+        Assert.Equal(270, z.Health);
+        Assert.Equal(rng0, host.Rng.StateHash());
+        Assert.Single(host.LootRequests);
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.AshDeath);
+
+        // Source TakeDamage 7979 returns immediately for PHASE_ZOMBIE_BURNED; no hp loss/event.
+        var eventsBefore = host.Events.Count;
+        host.Advance();
+        Assert.False(ActorSimulation.ApplyDamage(z, 10, DamageKind.Normal, host));
+        Assert.Equal(270, z.Health);
+        Assert.Equal(eventsBefore, host.Events.Count);
+        Step(host, z);
+        Assert.Equal(300 - 1, z.BurnedPhaseCounter);
+        Assert.Equal(age0 + 1, z.AgeTicks); // Zombie::Update 4315 age increments in BURNED
+        Assert.False(z.IsAlive);
+
+        // Second ApplyBurn 8670 returns at once: no charred AshDeath, no rate RNG, same loot.
+        var rng1 = host.Rng.StateHash();
+        Assert.False(ActorSimulation.ApplyBurn(z, host));
+        Assert.False(z.AshDeathStarted);
+        Assert.False(z.RemoveRequested);
+        Assert.Equal(270, z.Health);
+        Assert.Equal(rng1, host.Rng.StateHash());
+        Assert.Equal(eventsBefore, host.Events.Count);
+        Assert.Single(host.LootRequests);
+
+        for (var i = 0; i < 298; i++)
+        {
+            Step(host, z);
+            Assert.False(z.RemoveRequested);
+            Assert.Equal(298 - i, z.BurnedPhaseCounter);
+            Assert.Equal(298 - i, z.StateTimer);
+            Assert.Equal(rng0, host.Rng.StateHash());
+        }
+        Step(host, z);
+        Assert.True(z.RemoveRequested);
+        Assert.Equal(0, z.BurnedPhaseCounter);
+        Assert.Equal(age0 + 300, z.AgeTicks);
+        Assert.Single(host.LootRequests);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.Died));
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.AshDeath);
+    }
+
+    [Fact]
+    public void R5_02_Burn_Dying_ImmediateDieWithLoot_NoCharredOrRateRng_AndNormalDamageStillRejectsDying()
+    {
+        var host = new TestHost(0x16502u);
+        var z = Spawn(host, "Z_01", 500f, 0, 502);
+        Assert.True(ActorSimulation.ApplyDamage(z, 10000, DamageKind.Normal, host));
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.True(z.DeathStarted);
+        Assert.False(z.IsAlive);
+        Assert.False(z.RemoveRequested);
+        host.Events.Clear();
+        var lootBefore = host.LootRequests.Count;
+        var rngBefore = host.Rng.StateHash();
+        // Normal TakeDamage 7979 rejects IsDeadOrDying: no hp/phase/event changes.
+        Assert.False(ActorSimulation.ApplyDamage(z, 10, DamageKind.Normal, host));
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.False(z.RemoveRequested);
+        Assert.Empty(host.Events);
+        Assert.Equal(rngBefore, host.Rng.StateHash());
+        // ApplyBurn 8694-8711: PHASE_ZOMBIE_DYING -> DieWithLoot immediately (not charred, no rate RNG).
+        Assert.True(ActorSimulation.ApplyBurn(z, host));
+        Assert.True(z.RemoveRequested);
+        Assert.Equal(ActorPhase.Dead, z.Phase);
+        Assert.True(z.ImmediateBodyRemoval);
+        Assert.False(z.IsBurnedPhase);
+        Assert.False(z.AshDeathStarted);
+        Assert.Equal(0, z.Health);
+        Assert.Equal(rngBefore, host.Rng.StateHash());
+        Assert.Equal(lootBefore, host.LootRequests.Count); // sticky: death already called DropLoot
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.Died));
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.AshDeath);
+        Assert.False(ActorSimulation.ApplyBurn(z, host)); // mDead/RemoveRequested rejected
+    }
+
+    [Fact]
+    public void R5_02_AreaTargetGate_AllowsDyingAndBurnedOnlyWithDyingRangeBit_DeadAlwaysExcluded()
+    {
+        Assert.True(CombatEligibility.CanReceiveAreaDamage(true, false, ActorPhase.Dying, DamageRangeFlags.All));
+        Assert.True(CombatEligibility.CanReceiveAreaDamage(true, false, ActorPhase.Walking, DamageRangeFlags.All));
+        Assert.False(CombatEligibility.CanReceiveAreaDamage(true, false, ActorPhase.Dying, DamageRangeFlags.Ground));
+        Assert.False(CombatEligibility.CanReceiveAreaDamage(true, false, ActorPhase.Walking, DamageRangeFlags.Ground));
+        Assert.False(CombatEligibility.CanReceiveAreaDamage(true, true, ActorPhase.Dead, DamageRangeFlags.All));
+        Assert.False(CombatEligibility.CanReceiveAreaDamage(false, true, ActorPhase.Walking, DamageRangeFlags.All));
+        Assert.True(CombatEligibility.CanReceiveAreaDamage(true, true, ActorPhase.Walking, DamageRangeFlags.Ground));
+        // CombatEligibility.EffectedByDamage itself permits Dying with All (flags 127), exactly as review harness C.
+        Assert.True(CombatEligibility.EffectedByDamage(ActorPhase.Dying, false, DamageRangeFlags.All));
+        Assert.True(CombatEligibility.EffectedByDamage(ActorPhase.Walking, false, DamageRangeFlags.All));
+    }
+
+    [Fact]
+    public void R5_03_ApplyBurn_ClearsIceTrapCounter_ButRemoveColdEffectsClearsBoth_AndAgeStillAdvances()
+    {
+        var host = new TestHost(0x16503u);
+        var z = Spawn(host, "Z_01", 500f, 0, 503);
+        Assert.False(ActorSimulation.ApplyDamage(z, 200, DamageKind.Normal, host));
+        Assert.True(z.HeadDropped); // generic burned branch (!mHasHead), not charred
+        z.ChilledTicks = 200;
+        z.IceTrapTicks = 100;
+        var age0 = z.AgeTicks;
+        Assert.True(ActorSimulation.ApplyBurn(z, host));
+        Assert.True(z.IsBurnedPhase);
+        Assert.Equal(0, z.IceTrapTicks);      // ApplyBurn 8685-8688 RemoveIceTrap
+        Assert.Equal(200, z.ChilledTicks);    // ApplyBurn alone leaves mChilledCounter
+        Step(host, z);
+        Assert.Equal(age0 + 1, z.AgeTicks);
+        Assert.Equal(299, z.BurnedPhaseCounter);
+        // BurnRow 4237 calls RemoveColdEffects first: clears ice trap AND chill countdown.
+        z.ChilledTicks = 200;
+        z.IceTrapTicks = 100;
+        z.RemoveColdEffects();
+        Assert.Equal(0, z.IceTrapTicks);
+        Assert.Equal(0, z.ChilledTicks);
+    }
+
+    [Fact]
+    public void R5_03_HeadDroppedDancer_GenericBurn_FreezesStateTimer_WhileAgeStillAdvances()
+    {
+        var host = new TestHost(0x16504u);
+        var z = Spawn(host, "Z_09", 500f, 0, 504);
+        var state0 = z.State;
+        var timer0 = z.StateTimer;
+        var age0 = z.AgeTicks;
+        Assert.False(ActorSimulation.ApplyDamage(z, z.Health - 70, DamageKind.Normal, host));
+        Assert.Equal(70, z.Health);
+        Assert.True(z.HeadDropped);
+        Assert.True(z.IsAlive);
+        Assert.True(ActorSimulation.ApplyBurn(z, host));
+        Assert.True(z.IsBurnedPhase);
+        Assert.False(z.IsAlive);
+        Assert.Equal(state0, z.State);
+        Assert.Equal(timer0, z.StateTimer); // Dancer component tick does not run in BURNED
+        for (var i = 0; i < 10; i++) Step(host, z);
+        Assert.Equal(age0 + 10, z.AgeTicks);
+        Assert.Equal(state0, z.State);
+        Assert.Equal(timer0, z.StateTimer);
+        Assert.Equal(290, z.BurnedPhaseCounter);
+        Assert.False(z.RemoveRequested);
+    }
 }

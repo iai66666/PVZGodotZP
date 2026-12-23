@@ -466,13 +466,17 @@ public class W4BloverBalloonR147Tests
         Assert.False(z2.ShadowAddsAltitude);
         Assert.Equal(0, z2.JustGotShotCounter);
         Assert.Equal(270, z2.Health);
-        Assert.True(z2.IsAlive);
+        // R5-01: IsFlying() uses the shared PHASE_ZOMBIE_BURNED -> IsAlive=false, target/reburn rejected.
+        Assert.False(z2.IsAlive);
+        Assert.True(z2.IsBurnedPhase);
+        Assert.Equal(300, z2.BurnedPhaseCounter);
         Assert.Contains(host.LootRequests, r => r.Handle == z2.Handle && r.Reason == ZombieLootReason.AshDeath);
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.AshDeath);
 
         for (var i = 0; i < 299; i++) { host.Advance(); StepZombie(z2, host); }
         Assert.False(z2.RemoveRequested);
         Assert.Equal(1, z2.StateTimer);
+        Assert.Equal(1, z2.BurnedPhaseCounter);
         host.Advance(); StepZombie(z2, host);
         Assert.True(z2.RemoveRequested);
         Assert.Contains(host.LootRequests, r => r.Handle == z2.Handle && r.Reason == ZombieLootReason.AshDeath);

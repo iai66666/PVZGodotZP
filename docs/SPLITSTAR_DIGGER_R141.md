@@ -184,3 +184,8 @@ R151 真窗覆盖 (4:3/16:9 各一次): real window/visible; 数据; particles/c
 ## 12. Round9 r164 — independent review4 R4-01/R4-02/R4-03 fixes
 
 R4-01 ApplyBurn !mHasHead/Yeti generic PHASE_ZOMBIE_BURNED 300-tick branch (no charred, no AshDeath, no rate RNG; Step countdown then DieWithLoot); R4-02 DieNoLoot StopZombieSound (Digger/Jack/Dancer group) + BobsledDie; R4-03 Bobsled MoveAndIce/TickCrashing IsWalkingBackwards MC rightward. Details docs/W4_REVIEW4_BURN_DIENOOT_BOBSLED_R164.md. New Core class W4BurnDieNoLootBobsledR164Tests 6/6; full Core 1846/0; build0; validate crossIssues0; gates PASS 187/168; selftest239/0. No commit; 真窗未跑。
+
+
+## 13. Round11 r165 — independent review5 burn fixes
+
+R5-01 balloon shared IsBurnedPhase/IsAlive false; R5-02 dying immediate DieWithLoot + area/row/mower Dying flag paths + RemoveColdEffects; R5-V1/V2/V3 burned black body+shield, limb particles stepping, health overlay visible, Dancer hold/Age, ice cleanup, eating door-arm pose. Full details docs/W4_REVIEW5_BURN_R165.md. Verification: build0; Core 1851/0; R164BurnReview5Probe 33/0 both windows; validate crossIssues0; gates 187/168 PASS; selftest239/0. No commit. Residual MOWER_CLOUD asset absent (Puff reanim emitted).
