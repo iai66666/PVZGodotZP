@@ -32,30 +32,33 @@ public class ProjectileHitFxLayerR131Tests
     {
         var rel = ProjectileParticleLayerRules.RowLayerZ(row);
 
-        // The layer is the first integer slot above the same-row zombie body (row*10+1).
-        Assert.Equal(row * 10 + 2, rel);
-        Assert.Equal(5 + row * 10 + 2, ProjectileParticleLayerRules.EffectiveRowLayerZ(row));
-        Assert.True(rel > row * 10, "row layer must be above its own plant slot row*10");
-        Assert.True(rel > row * 10 + 1, "row layer must be above its own zombie slot row*10+1");
-        Assert.Equal(rel - (row * 10 + 1), 1);
+        // R14-V01 round30: expanded slot65 is above every same-row actor (incl Dancer arm14),
+        // projectile50 and mower60; particle70/dust75/health85 stay above the hit layer.
+        Assert.Equal(RowBandZ.HitParticle(row), rel);
+        Assert.Equal(5 + RowBandZ.HitParticle(row), ProjectileParticleLayerRules.EffectiveRowLayerZ(row));
+        Assert.True(rel > RowBandZ.Plant(row), "hit row layer must be above its own plant slot");
+        Assert.True(rel > RowBandZ.ZombieBody(row), "hit row layer must be above its own ordinary zombie body slot");
+        Assert.True(rel > RowBandZ.DancerArm(row), "hit row layer must be above Dancer head/body/arm");
+        Assert.True(rel > RowBandZ.DancerArm(row), "hit row layer must be above Dancer arm");
+        Assert.True(rel < RowBandZ.Projectile(row), "hit layer stays below projectile (attached splat inside zombie band; old r131 order)");
+        Assert.True(rel < RowBandZ.Mower(row), "hit layer stays below mower");
+        Assert.Equal(31, RowBandZ.HitParticleSlot - RowBandZ.HighestActorSlot);
 
-        // Not one slot of the next row may be covered: the next row's band starts at (row+1)*10-3
-        // (ice/crater/grave) and its actors are at (row+1)*10 / +1.
-        Assert.True(rel < (row + 1) * 10 - 3, "row layer must stay below the next row's first board slot");
-        Assert.True(rel < (row + 1) * 10, "row layer must stay below the next row's plants");
-        Assert.True(rel < (row + 1) * 10 + 1, "row layer must stay below the next row's zombies");
-        Assert.Equal(rel, (row + 1) * 10 - 8);
+        // Not one slot of the next row may be covered: next row starts at its ice slot.
+        Assert.True(rel < RowBandZ.Ice(row + 1), "row layer must stay below the next row's first board slot");
+        Assert.True(rel < RowBandZ.Plant(row + 1), "row layer must stay below the next row's plants");
+        Assert.True(rel < RowBandZ.ZombieBody(row + 1), "row layer must stay below the next row's zombies");
 
-        // Existing same-row layers above the hit particle keep their order: grave-rise / rising
-        // Squash (r124) at +3, dust at +4, fire impact / fwoosh at +8.
-        Assert.True(rel < row * 10 + 3);
-        Assert.True(rel < row * 10 + 4);
-        Assert.True(rel < row * 10 + 8);
+        // Same-row layers above the hit particle keep source order: rising Squash/particles,
+        // dust and fire/fwoosh impact.
+        Assert.True(rel < RowBandZ.Particle(row));
+        Assert.True(rel < RowBandZ.Dust(row));
+        Assert.True(rel < RowBandZ.HighestEffect(row));
 
         Assert.True(ProjectileParticleLayerRules.IsBattleRow(row));
         Assert.True(ProjectileParticleLayerRules.AboveSameRowZombie(row));
         Assert.True(ProjectileParticleLayerRules.StaysInsideOwnRowBand(row));
-        Assert.Equal((row + 1) * 10 - 3, ProjectileParticleLayerRules.NextRowFirstZ(row));
+        Assert.Equal(RowBandZ.Ice(row + 1), ProjectileParticleLayerRules.NextRowFirstZ(row));
     }
 
     [Fact]
@@ -64,36 +67,35 @@ public class ProjectileHitFxLayerR131Tests
         const int entityRoot = 5;
         const int legacyRelative = 45; // ProjectileParticleLayerInstaller.ParticleRenderOrder (legacy global layer)
 
-        // Before: EntityRoot 5 + 45 = 50 < row5 plant 55 < row5 zombie 56. That is the bug.
+        // Before: EntityRoot 5 + 45 = 50 < row5 old plant 55 < row5 old zombie 56. That was the bug.
         Assert.Equal(50, entityRoot + legacyRelative);
         Assert.True(entityRoot + legacyRelative < entityRoot + 5 * 10);
         Assert.True(entityRoot + legacyRelative < entityRoot + 5 * 10 + 1);
 
-        // After: 5 + (5*10+2) = 57 > row5 zombie 56 (and above row5 plant 55).
-        Assert.Equal(57, entityRoot + ProjectileParticleLayerRules.RowLayerZ(5));
-        Assert.True(entityRoot + ProjectileParticleLayerRules.RowLayerZ(5) > entityRoot + 5 * 10 + 1);
+        // After expanded map: 5 + (5*100+65) = 570 > row5 ordinary zombie body510/head511/Dancer body513.
+        Assert.Equal(550, entityRoot + ProjectileParticleLayerRules.RowLayerZ(5));
+        Assert.True(entityRoot + ProjectileParticleLayerRules.RowLayerZ(5) > entityRoot + RowBandZ.DancerArm(5));
 
-        // No next row exists for row5; the board/UI seam constants stay unchanged:
-        // HighestBoardZ = 5 + 5*10 + 8 = 63, CursorPreview = 64, TopUi/Hud = 65.
-        const int highestBoardZ = entityRoot + 5 * 10 + 8;
+        // No next row exists for row5; expanded board/UI seam: HighestBoardZ=5+5*100+85=590,
+        // CursorPreview=591, TopUi/Hud=592.
+        const int highestBoardZ = entityRoot + 5 * RowBandZ.Stride + RowBandZ.HighestRowOffset;
         const int cursorPreview = highestBoardZ + 1;
         const int hud = cursorPreview + 1;
-        Assert.Equal(63, highestBoardZ);
-        Assert.Equal(64, cursorPreview);
-        Assert.Equal(65, hud);
+        Assert.Equal(590, highestBoardZ);
+        Assert.Equal(591, cursorPreview);
+        Assert.Equal(592, hud);
         foreach (var row in Rows)
         {
             var eff = ProjectileParticleLayerRules.EffectiveRowLayerZ(row);
-            Assert.True(eff < highestBoardZ, "row layer must stay inside the existing board band (<= 63)");
-            Assert.True(eff < cursorPreview, "row layer must stay below the cursor/preview band (64)");
-            Assert.True(eff < hud, "row layer must stay below the HUD band (65)");
+            Assert.True(eff < highestBoardZ, "row layer must stay inside the expanded board band");
+            Assert.True(eff < cursorPreview, "row layer must stay below the cursor/preview band");
+            Assert.True(eff < hud, "row layer must stay below the HUD band");
         }
-        Assert.Equal(57, Rows.Max(ProjectileParticleLayerRules.EffectiveRowLayerZ));
-        // The legacy global installer slot is kept as a public constant/API: LevelScene no longer uses it for hit particles,
-        // the new layer lives at row*10+2 and never at the old 45.
+        Assert.Equal(550, Rows.Max(ProjectileParticleLayerRules.EffectiveRowLayerZ));
+        // The legacy global installer slot remains a public constant: the new layer lives at row*100+65.
         Assert.NotEqual(legacyRelative, ProjectileParticleLayerRules.RowLayerZ(5));
-        Assert.Equal(52, ProjectileParticleLayerRules.RowLayerZ(5));
-        Assert.Equal(2, ProjectileParticleLayerRules.HitParticleSlot);
+        Assert.Equal(545, ProjectileParticleLayerRules.RowLayerZ(5));
+        Assert.Equal(45, ProjectileParticleLayerRules.HitParticleSlot);
         Assert.Equal(6, ProjectileParticleLayerRules.RowCount);
     }
 
@@ -203,7 +205,7 @@ public class ProjectileHitFxLayerR131Tests
         Assert.All(items, p => Assert.Equal(5, p.Row));
         Assert.All(items, p => Assert.True(ProjectileParticleLayerRules.Draws(5, p.Row)));
         Assert.DoesNotContain(items, p => Rows.Where(r => r != 5).Any(r => ProjectileParticleLayerRules.Draws(r, p.Row)));
-        Assert.True(ProjectileParticleLayerRules.RowLayerZ(offRow.Row) > offRow.Row * 10 + 1);
+        Assert.True(ProjectileParticleLayerRules.RowLayerZ(offRow.Row) > RowBandZ.ZombieBody(offRow.Row));
         Assert.True(ProjectileParticleLayerRules.StaysInsideOwnRowBand(offRow.Row));
 
         // The straight middle head of the same volley uses its own row (row5) too; an off-row pea
@@ -212,8 +214,8 @@ public class ProjectileHitFxLayerR131Tests
             DamageRangeFlags.Ground, velocityY: -3f);
         Assert.Equal(4, row4.Row);
         Assert.Equal(ProjectileSplatKind.Pea, row4.SplatKind);
-        Assert.True(ProjectileParticleLayerRules.RowLayerZ(row4.Row) < 5 * 10);
-        Assert.True(ProjectileParticleLayerRules.RowLayerZ(row4.Row) > row4.Row * 10 + 1);
+        Assert.True(ProjectileParticleLayerRules.RowLayerZ(row4.Row) < RowBandZ.Plant(5));
+        Assert.True(ProjectileParticleLayerRules.RowLayerZ(row4.Row) > RowBandZ.ZombieBody(row4.Row));
     }
 
     [Fact]
@@ -230,15 +232,15 @@ public class ProjectileHitFxLayerR131Tests
         Assert.Equal(0, system.ActiveEffects);
         Assert.Empty(system.RenderItems);
 
-        // Its real hit FX is the FireballImpact reanim, already per-row at row*10+8 (FireImpactSlot):
-        // row5: 58 relative / 63 effective > zombie 51/56; < cursor preview 64 < HUD 65.
-        Assert.Equal(8, ProjectileParticleLayerRules.HighestRowOffset);
-        Assert.Equal(58, fire.Row * 10 + ProjectileParticleLayerRules.HighestRowOffset);
-        Assert.True(fire.Row * 10 + ProjectileParticleLayerRules.HighestRowOffset > fire.Row * 10 + 1);
-        Assert.Equal(63, 5 + fire.Row * 10 + ProjectileParticleLayerRules.HighestRowOffset);
-        Assert.True(5 + fire.Row * 10 + ProjectileParticleLayerRules.HighestRowOffset < 64);
-        Assert.True(5 + fire.Row * 10 + ProjectileParticleLayerRules.HighestRowOffset < 65);
-        Assert.True(ProjectileParticleLayerRules.RowLayerZ(fire.Row) < fire.Row * 10 + ProjectileParticleLayerRules.HighestRowOffset);
+        // Its real hit FX is the FireballImpact reanim at expanded highest row slot85:
+        // row5: 585 relative / 590 effective > all actor/projectile/mower/hit/particle layers; < preview591 < HUD592.
+        Assert.Equal(85, ProjectileParticleLayerRules.HighestRowOffset);
+        Assert.Equal(585, RowBandZ.HighestEffect(fire.Row));
+        Assert.True(RowBandZ.HighestEffect(fire.Row) > RowBandZ.DancerArm(fire.Row));
+        Assert.Equal(590, 5 + RowBandZ.HighestEffect(fire.Row));
+        Assert.True(5 + RowBandZ.HighestEffect(fire.Row) < 591);
+        Assert.True(5 + RowBandZ.HighestEffect(fire.Row) < 592);
+        Assert.True(ProjectileParticleLayerRules.RowLayerZ(fire.Row) < RowBandZ.HighestEffect(fire.Row));
     }
 
     [Fact]
@@ -259,12 +261,12 @@ public class ProjectileHitFxLayerR131Tests
         // 3-1 is a 6-row pool board: water rows 2 and 3 have no special layer.
         foreach (var waterRow in new[] { 2, 3 })
         {
-            Assert.Equal(waterRow * 10 + 2, ProjectileParticleLayerRules.RowLayerZ(waterRow));
-            Assert.True(ProjectileParticleLayerRules.RowLayerZ(waterRow) < (waterRow + 1) * 10 - 3);
+            Assert.Equal(RowBandZ.HitParticle(waterRow), ProjectileParticleLayerRules.RowLayerZ(waterRow));
+            Assert.True(ProjectileParticleLayerRules.RowLayerZ(waterRow) < RowBandZ.Ice(waterRow + 1));
         }
         // 5-row non-pool boards simply never spawn rows 5; rows 0..4 keep the identical values.
-        Assert.Equal(new[] { 2, 12, 22, 32, 42, 52 }, Rows.Select(ProjectileParticleLayerRules.RowLayerZ).ToArray());
-        Assert.Equal(new[] { 7, 17, 27, 37, 47, 57 }, Rows.Select(ProjectileParticleLayerRules.EffectiveRowLayerZ).ToArray());
+        Assert.Equal(new[] { 45, 145, 245, 345, 445, 545 }, Rows.Select(ProjectileParticleLayerRules.RowLayerZ).ToArray());
+        Assert.Equal(new[] { 50, 150, 250, 350, 450, 550 }, Rows.Select(ProjectileParticleLayerRules.EffectiveRowLayerZ).ToArray());
         Assert.DoesNotContain(methods, m => m.GetParameters().Any(p => p.ParameterType == typeof(string) || p.ParameterType == typeof(TerrainKind)));
     }
 }

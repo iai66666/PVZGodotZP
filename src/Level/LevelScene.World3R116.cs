@@ -31,7 +31,7 @@ public partial class LevelScene
             {
                 Name = $"IceLayer_{iceRow}",
                 MouseFilter = MouseFilterEnum.Ignore,
-                ZIndex = iceRow * 10 - 3,
+                ZIndex = RowBandZ.Ice(iceRow),
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 DrawAction = canvas => DrawIceTrail(canvas, iceRow),
             };

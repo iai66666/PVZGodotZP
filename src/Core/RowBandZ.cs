@@ -1,0 +1,80 @@
+namespace PVZGodotZP.Core;
+
+/// <summary>
+/// R14-V01 round30 unified compressed row-band authority. Source Board::MakeRenderOrder is
+/// row*10000 + layer + offset; Godot ZIndex is far smaller, so the port keeps one row band
+/// of 100 indices under EntityRoot(z=5). Expanding the old 10-index band gives the source
+/// zombie sublayers (ordinary / Dancer head / Dancer body / Dancer arm) their own strict
+/// slots while keeping every higher source layer (projectile, mower, hit, particle, dust,
+/// health, fwoosh/fire) above them. All row-based presentation/rules should use these helpers
+/// (or the compatibility constants delegating here); no bare row*10 should remain in runtime code.
+///
+/// Strict same-row source order represented here:
+///   ice(-10) < crater(-6) < grave(-3) < plant(0) < ordinary zombie body(10)
+///   < ordinary/Backup head &amp; limb(11) < Dancer head(12) < Dancer body(13)
+///   < Dancer arm(14) < hit particle(45) < projectile(50) < mower(60)
+///   < particle/rising Squash/grave-rise(70) < dust/stage particle(75)
+///   < plant health(80) < zombie health(82) < fwoosh/fire impact(85) < next-row ice(90).
+/// BackupDancer is intentionally ordinary (source SummonBackupDancer -> SetRow resets offset4);
+/// only the lead Dancer uses the source offset8 body / -1 DropHead slots.
+/// </summary>
+public static class RowBandZ
+{
+    public const int Stride = 100;
+
+    // Pre-plant ground items of this row (source GROUND / crater / gravestone layers).
+    public const int IceOffset = -10;
+    public const int CraterOffset = -6;
+    public const int GraveOffset = -3;
+
+    public const int PlantSlot = 0;
+    public const int ZombieBodySlot = 10;
+    public const int ZombieLimbSlot = 11;
+    public const int DancerHeadSlot = 12;
+    public const int DancerBodySlot = 13;
+    public const int DancerArmSlot = 14;
+    public const int HighestActorSlot = DancerArmSlot;
+
+    public const int ProjectileSlot = 50;
+    public const int MowerSlot = 60;
+    // Hit splats are zombie-attached in source and drawn inside the zombie band after its body
+    // (Projectile.cpp:931); the single port hit layer therefore stays above all Dancer layers
+    // but below projectile (and mower), preserving the old r131 hit<projectile<mower pixel order.
+    public const int HitParticleSlot = 45;
+    public const int ParticleSlot = 70;
+    public const int DustSlot = 75;
+    public const int PlantHealthLayerOffset = 80;
+    public const int ZombieHealthLayerOffset = 82;
+    public const int HighestRowOffset = 85;
+
+    public static int At(int row, int slot) => row * Stride + slot;
+    public static int Ice(int row) => At(row, IceOffset);
+    public static int Crater(int row) => At(row, CraterOffset);
+    public static int Grave(int row) => At(row, GraveOffset);
+    public static int Plant(int row) => At(row, PlantSlot);
+    public static int ZombieBody(int row) => At(row, ZombieBodySlot);
+    public static int ZombieLimb(int row) => At(row, ZombieLimbSlot);
+    public static int DancerHead(int row) => At(row, DancerHeadSlot);
+    public static int DancerBody(int row) => At(row, DancerBodySlot);
+    public static int DancerArm(int row) => At(row, DancerArmSlot);
+    public static int Projectile(int row) => At(row, ProjectileSlot);
+    public static int Mower(int row) => At(row, MowerSlot);
+    public static int HitParticle(int row) => At(row, HitParticleSlot);
+    public static int Particle(int row) => At(row, ParticleSlot);
+    public static int Dust(int row) => At(row, DustSlot);
+    public static int PlantHealth(int row) => At(row, PlantHealthLayerOffset);
+    public static int ZombieHealth(int row) => At(row, ZombieHealthLayerOffset);
+    public static int HighestEffect(int row) => At(row, HighestRowOffset);
+    public static int NextRowFirstBoardSlot(int row) => Ice(row + 1);
+
+    /// <summary>Translate the old data-driven compressed particle offsets (0/1/2/3/4/8) to the
+    /// expanded particle/dust/highest bands. Keeps data-only particle definitions above all
+    /// same-row actors (including Dancer arm) and below the next row's ice band.</summary>
+    public static int EffectSlotFromLegacyOffset(int legacyOffset) => legacyOffset switch
+    {
+        <= 0 => PlantSlot,
+        1 or 2 or 3 => ParticleSlot,
+        4 => DustSlot,
+        _ => HighestRowOffset,
+    };
+}

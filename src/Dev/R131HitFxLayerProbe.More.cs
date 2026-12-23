@@ -31,7 +31,7 @@ public partial class R131HitFxLayerProbe
             if (zS != null) SetProp(zS, "Health", 100000);
             await Frames(2);
             var targetActor = zH != 0 ? ActorNode(scene, zH) : null;
-            Check(name + ": frozen row5 Z_01 at x=" + F(targetX) + " at actor z=51", zH != 0 && targetActor != null && targetActor.ZIndex == 51,
+            Check(name + ": frozen row5 Z_01 at x=" + F(targetX) + " at actor z=51", zH != 0 && targetActor != null && targetActor.ZIndex == RowBandZ.ZombieBody(5),
                 "h=" + zH + " z=" + targetActor?.ZIndex);
             var proj = RequestProjectile(rt, projectileId, spawnX, 5, 3.33f, 20);
             var expectType = projectileId == "PUFF" ? typeof(PuffProjectile) : typeof(StraightSporeProjectile);
@@ -72,7 +72,7 @@ public partial class R131HitFxLayerProbe
             if (zS != null) SetProp(zS, "Health", 100000);
             await Frames(2);
             var targetActor = zH != 0 ? ActorNode(scene, zH) : null;
-            Check(name + ": frozen row5 Z_01 at x=280 at actor z=51", zH != 0 && targetActor != null && targetActor.ZIndex == 51,
+            Check(name + ": frozen row5 Z_01 at x=280 at actor z=51", zH != 0 && targetActor != null && targetActor.ZIndex == RowBandZ.ZombieBody(5),
                 "h=" + zH + " z=" + targetActor?.ZIndex);
             if (targetActor == null) return;
             var fire = RequestProjectile(rt, "FIRE_PEA", 297f, 5, 3.33f, 40);
@@ -83,22 +83,22 @@ public partial class R131HitFxLayerProbe
             var firePlayer = scene.FindChildren("FirePeaProjectile_*", "", true, false).OfType<ReanimPlayer>().FirstOrDefault();
             // r134: FIRE_PEA's REANIM_FIRE_PEA ReanimPlayer is now row-banded at row*10+2 (row5 => 52/eff57)
             // instead of the old global z=44. The hit-FX assertions below are unaffected (row5 z52 is above the zombie).
-            Check(name + ": FirePea looping reanim exists before the hit in the r134 row5 band ZIndex 52 = row*10+2 (eff57; was global z44/eff49 before r134)",
-                firePlayer != null && firePlayer.Definition?.Name == "FirePea" && firePlayer.ZIndex == 52 && EffectiveZ(firePlayer) == 57,
+            Check(name + ": FirePea looping reanim exists before the hit in the R14 expanded row5 projectile band ZIndex 550 (eff555; was global z44/eff49 before r134)",
+                firePlayer != null && firePlayer.Definition?.Name == "FirePea" && firePlayer.ZIndex == RowBandZ.Projectile(5) && EffectiveZ(firePlayer) == 5 + RowBandZ.Projectile(5),
                 firePlayer == null ? "no ReanimPlayer" : "def=" + firePlayer.Definition?.Name + " z=" + firePlayer.ZIndex + "/eff" + EffectiveZ(firePlayer));
             var guard = 0;
             while (rt.FireImpacts.Count == 0 && guard++ < 60) rt.Step();
             Check(name + ": FIRE_PEA hit created exactly one FireImpactEffect; no ProjectileParticles splat item at all (splat pool empty)",
-                rt.FireImpacts.Count == 1 && rt.FireImpacts[0].ZIndex == 5 * 10 + 8 && rt.ProjectileParticles.ActiveEffects == 0 && rt.ProjectileParticles.RenderItems.Count == 0,
+                rt.FireImpacts.Count == 1 && rt.FireImpacts[0].ZIndex == RowBandZ.HighestEffect(5) && rt.ProjectileParticles.ActiveEffects == 0 && rt.ProjectileParticles.RenderItems.Count == 0,
                 "fireImpacts=" + rt.FireImpacts.Count + (rt.FireImpacts.Count > 0 ? " z=" + rt.FireImpacts[0].ZIndex + " reanim=" + rt.FireImpacts[0].Reanim + " x=" + F(rt.FireImpacts[0].X) + " y=" + F(rt.FireImpacts[0].Y) : "") +
                 " | particlePool active=" + rt.ProjectileParticles.ActiveEffects + " items=" + rt.ProjectileParticles.RenderItems.Count);
             for (var k = 0; k < 2; k++) rt.Step();
             await Frames(2);
             var impacts = scene.FindChildren("FireballImpact_*", "", true, false).OfType<ReanimPlayer>().ToList();
             var impact = impacts.Count == 1 ? impacts[0] : null;
-            Check(name + ": real FireballImpact reanim at row5 projectile.Row*10+8 = 58 relative / 63 effective (> zombie 51/56, < preview 64, < HUD 65); parent EntityRoot",
-                impact != null && impact.ZIndex == 58 && EffectiveZ(impact) == 63 && impact.GetParent() == Fld<Node2D>(scene, "_entityRoot") &&
-                58 > 5 * 10 + 1 && 63 < 64 && 63 < 65,
+            Check(name + ": real FireballImpact reanim at expanded row5 highest slot85 = 585 relative / 590 effective (> all actors, < preview591, < HUD592); parent EntityRoot",
+                impact != null && impact.ZIndex == RowBandZ.HighestEffect(5) && EffectiveZ(impact) == 5 + RowBandZ.HighestEffect(5) && impact.GetParent() == Fld<Node2D>(scene, "_entityRoot") &&
+                RowBandZ.HighestEffect(5) > RowBandZ.DancerArm(5) && EffectiveZ(impact) < LevelLayerZ.CursorPreview && EffectiveZ(impact) < LevelLayerZ.Hud,
                 impact == null ? "players=" + impacts.Count : "def=" + impact.Definition?.Name + " z=" + impact.ZIndex + "/eff" + EffectiveZ(impact) + " parent=" + impact.GetParent()?.Name);
             if (impact == null) return;
             var both = await CaptureAsync(name + "_c0_both");
@@ -117,7 +117,7 @@ public partial class R131HitFxLayerProbe
             AddStat(name + "_fireballimpact_reanim", st);
             Check(name + ": PIXEL ORACLE - row5 FIRE_PEA hit FX (FireballImpact reanim, z=58/eff63) is PAINTED ON TOP of the row5 zombie (already per-row before r131; unchanged)",
                 AboveOwnZombie(st) && st.NextOverlap == 0, StatFields(st));
-            Check(name + ": row5 FireballImpact eff63 stays below CursorPreview 64 and HUD 65",
+            Check(name + ": row5 FireballImpact eff590 stays at expanded HighestBoardZ, below CursorPreview591 and HUD592",
                 EffectiveZ(impact) < LevelLayerZ.CursorPreview && EffectiveZ(impact) < LevelLayerZ.Hud && EffectiveZ(impact) <= LevelLayerZ.HighestBoardZ);
         }
         finally { scene.QueueFree(); await Frames(3); }

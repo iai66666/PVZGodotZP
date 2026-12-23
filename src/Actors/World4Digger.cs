@@ -247,10 +247,10 @@ public sealed class DiggerComponent : IActorComponent
         context.Cue(_spec.WakeupCue);
         StopSound(actor, context.Host);
         context.ReportParticle(_spec.RiseParticle, actor.X + _spec.RaiseParticleOffsetX,
-            actor.Y + _spec.RaiseParticleOffsetY, actor.Row * 10 + 2);
+            actor.Y + _spec.RaiseParticleOffsetY, RowBandZ.Particle(actor.Row));
         // AddReanimation(mPosX+13, mPosY+97, mRenderOrder+1, REANIM_DIGGER_DIRT) rate 24.
         context.Host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId,
-            0, actor.Row * 10 + 2, 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
+            0, RowBandZ.Particle(actor.Row), 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
             0, ReanimSpec(_spec.DirtReanim, string.Empty, _spec.DirtReanimRateFps, false)));
         SyncReachFlags(actor);
     }
@@ -298,7 +298,7 @@ public sealed class DiggerComponent : IActorComponent
     {
         // AddAttachedReanim(23, 93, REANIM_ZOMBIE_SURPRISE) at PAUSE pc==150.
         context.Host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId,
-            0, actor.Row * 10 + 1, 0, 0, actor.X + _spec.SurpriseOffsetX, actor.Y + _spec.SurpriseOffsetY,
+            0, RowBandZ.ZombieLimb(actor.Row), 0, 0, actor.X + _spec.SurpriseOffsetX, actor.Y + _spec.SurpriseOffsetY,
             0, ReanimSpec(_spec.SurpriseReanim, string.Empty, 12f, false)));
     }
 
@@ -309,9 +309,9 @@ public sealed class DiggerComponent : IActorComponent
         actor.StateTimer = _spec.RisingTicks;
         context.Cue(_spec.DirtRiseCue);
         context.ReportParticle(_spec.RiseParticle, actor.X + _spec.RaiseParticleOffsetX,
-            actor.Y + _spec.RaiseParticleOffsetY, actor.Row * 10 + 2);
+            actor.Y + _spec.RaiseParticleOffsetY, RowBandZ.Particle(actor.Row));
         context.Host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId,
-            0, actor.Row * 10 + 2, 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
+            0, RowBandZ.Particle(actor.Row), 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
             0, ReanimSpec(_spec.DirtReanim, string.Empty, _spec.DirtReanimRateFps, false)));
         SyncReachFlags(actor);
     }

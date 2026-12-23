@@ -622,7 +622,7 @@ public sealed class WalkerComponent : IActorComponent
             context.Cue(tall.BonkCue);
         if (tall.BlockParticle.Length > 0)
             context.ReportParticle(tall.BlockParticle, target.X + tall.BlockParticleOffsetX,
-                target.Y + tall.BlockParticleOffsetY, actor.Row * 10 + tall.BlockParticleZOffset);
+                target.Y + tall.BlockParticleOffsetY, RowBandZ.Dust(actor.Row));
     }
 
     /// <summary>
@@ -767,7 +767,7 @@ public sealed class WalkerComponent : IActorComponent
 
     private static void PoolSplash(ActorInstance actor, ActorContext context, bool intoPool)
     {
-        var z = actor.Row * 10 + 1;
+        var z = RowBandZ.Particle(actor.Row);
         context.Splash(actor.X + 23f, actor.Y + 78f, z, 0.8f, 0.8f);
         context.ReportParticle("planting_pool", actor.X + 60f, actor.Y + 120f, z);
         context.Cue(intoPool ? "foley_zombiesplash" : "plant_water");

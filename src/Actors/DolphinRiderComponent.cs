@@ -199,10 +199,10 @@ public sealed class DolphinRiderComponent : IPostSpawnActorComponent
         {
             // r118 residual-b B-01: Zombie.cpp 1836 REANIM_SPLASH at (mX-83, mY+73), scale 1.2x0.8.
             context.Splash(actor.X + _spec.JumpInPoolSplashOffsetX, actor.Y + _spec.JumpInPoolSplashOffsetY,
-                actor.Row * 10 + 1, _spec.JumpInPoolSplashScaleX, _spec.JumpInPoolSplashScaleY);
+                RowBandZ.Particle(actor.Row), _spec.JumpInPoolSplashScaleX, _spec.JumpInPoolSplashScaleY);
             if (_spec.JumpInPoolSplashParticle.Length > 0)
                 context.ReportParticle(_spec.JumpInPoolSplashParticle, actor.X + _spec.JumpInPoolParticleOffsetX,
-                    actor.Y + _spec.JumpInPoolParticleOffsetY, actor.Row * 10 + 1);
+                    actor.Y + _spec.JumpInPoolParticleOffsetY, RowBandZ.Particle(actor.Row));
             if (_spec.JumpInPoolSplashCue.Length > 0)
                 context.Cue(_spec.JumpInPoolSplashCue);
         }
@@ -298,7 +298,7 @@ public sealed class DolphinRiderComponent : IPostSpawnActorComponent
                 context.Cue(blocker.BonkCue);
             if (blocker.BlockParticle.Length > 0)
                 context.ReportParticle(blocker.BlockParticle, blockTarget.X + blocker.BlockParticleOffsetX,
-                    blockTarget.Y + blocker.BlockParticleOffsetY, actor.Row * 10 + blocker.BlockParticleZOffset);
+                    blockTarget.Y + blocker.BlockParticleOffsetY, RowBandZ.Dust(actor.Row));
             Land(actor, context);
             actor.X = blockTarget.X + blocker.DolphinBlockOffsetX;
             actor.Altitude = blocker.DolphinBlockAltitude;
@@ -311,10 +311,10 @@ public sealed class DolphinRiderComponent : IPostSpawnActorComponent
             // 1900-1907: REANIM_SPLASH stand-in + PLANTING_POOL at (mX-26,mY+115) +
             // FOLEY_ZOMBIE_ENTERING_WATER; mVelX=0.
             context.Splash(actor.X + _spec.JumpSplashOffsetX, actor.Y + _spec.JumpSplashOffsetY,
-                actor.Row * 10 + 1, _spec.JumpSplashScaleX, _spec.JumpSplashScaleY);
+                RowBandZ.Particle(actor.Row), _spec.JumpSplashScaleX, _spec.JumpSplashScaleY);
             if (_spec.JumpSplashParticle.Length > 0)
                 context.ReportParticle(_spec.JumpSplashParticle, actor.X + _spec.JumpParticleOffsetX,
-                    actor.Y + _spec.JumpParticleOffsetY, actor.Row * 10 + 1);
+                    actor.Y + _spec.JumpParticleOffsetY, RowBandZ.Particle(actor.Row));
             if (_spec.JumpSplashCue.Length > 0)
                 context.Cue(_spec.JumpSplashCue);
             actor.Speed = 0f;
@@ -407,10 +407,10 @@ public sealed class DolphinRiderComponent : IPostSpawnActorComponent
         // r118 residual-b B-01: Zombie.cpp 6914-6915 AddReanimation(REANIM_SPLASH) at (mX+23,mY+78)
         // OverrideScale(.8,.8) + PLANTING_POOL at (mX+60,mY+120) + FOLEY_PLANT_WATER.
         context.Splash(actor.X + _spec.ExitSplashOffsetX, actor.Y + _spec.ExitSplashOffsetY,
-            actor.Row * 10 + 1, _spec.ExitSplashScaleX, _spec.ExitSplashScaleY);
+            RowBandZ.Particle(actor.Row), _spec.ExitSplashScaleX, _spec.ExitSplashScaleY);
         if (_spec.ExitSplashParticle.Length > 0)
             context.ReportParticle(_spec.ExitSplashParticle, actor.X + _spec.ExitSplashParticleOffsetX,
-                actor.Y + _spec.ExitSplashParticleOffsetY, actor.Row * 10 + 1);
+                actor.Y + _spec.ExitSplashParticleOffsetY, RowBandZ.Particle(actor.Row));
         if (_spec.ExitCue.Length > 0)
             context.Cue(_spec.ExitCue);
     }

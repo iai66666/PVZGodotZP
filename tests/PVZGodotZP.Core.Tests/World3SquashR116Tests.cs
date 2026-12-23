@@ -299,7 +299,7 @@ public class World3SquashR116Tests
         Assert.Equal("dust_squash", particle.Text);
         Assert.Equal(477f, particle.X); // actor.X437 + 40
         Assert.Equal(168f, particle.Y); // actor.Y88 + 80
-        Assert.Equal(4, particle.A);
+        Assert.Equal(RowBandZ.Dust(plant.Row), particle.A);
         Step(host, plant); // 187
         Assert.Equal(99, plant.StateTimer);
         for (var step = 188; step <= 285; step++) { Step(host, plant); Assert.True(plant.IsAlive); }
@@ -350,7 +350,7 @@ public class World3SquashR116Tests
         // r118 residual-b B-01: Plant.cpp 1556 AddReanimation(REANIM_SPLASH) at (mX-11,mY+20),
         // renderOrder+1 -> SplashRequest (no pool_splash particle stand-in any more).
         Assert.Single(host.SplashRequests);
-        Assert.Equal((506f, 278f, 21, 1f, 1f), host.SplashRequests[0]);
+        Assert.Equal((506f, 278f, RowBandZ.Particle(2), 1f, 1f), host.SplashRequests[0]);
     }
 
     [Fact]

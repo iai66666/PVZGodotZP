@@ -36,15 +36,15 @@ namespace PVZGodotZP.Core;
 /// </summary>
 public static class HealthOverlayRules
 {
-    public const int RowStride = 10;
+    public const int RowStride = RowBandZ.Stride;
     /// <summary>LevelLayerZ.EntityRoot = 5 (Core cannot reference the Level assembly).</summary>
     public const int EntityRootEffectiveZ = 5;
-    public const int PlantHealthLayerOffset = 5;
-    public const int ZombieHealthLayerOffset = 6;
-    public const int SameRowCoreTopOffset = 2; // mower / hit particles / projectile body
-    public const int RaisedSquashOffset = 3;   // r124 rising/falling Squash + grave-rise particles
-    public const int DustOffset = 4;           // stage/dust particles
-    public const int HighestOwnRowEffectOffset = 8; // fwoosh / fire impact
+    public const int PlantHealthLayerOffset = RowBandZ.PlantHealthLayerOffset;
+    public const int ZombieHealthLayerOffset = RowBandZ.ZombieHealthLayerOffset;
+    public const int SameRowCoreTopOffset = RowBandZ.DustSlot; // all core actors/proj/mower/hit/particle/dust below health
+    public const int RaisedSquashOffset = RowBandZ.ParticleSlot; // r124 rising/falling Squash + grave-rise particles
+    public const int DustOffset = RowBandZ.DustSlot;           // stage/dust particles
+    public const int HighestOwnRowEffectOffset = RowBandZ.HighestRowOffset; // fwoosh / fire impact
     public const string PlantHealthLayerPrefix = "HealthOverlayPlantLayer_";
     public const string ZombieHealthLayerPrefix = "HealthOverlayZombieLayer_";
     public const int MaxRows = BoardGeometry.MaxRows;
@@ -73,24 +73,24 @@ public static class HealthOverlayRules
     public static string ZombieHealthLayerName(int row) => ZombieHealthLayerPrefix + row;
 
     /// <summary>ZIndex of the plant health row layer RELATIVE to EntityRoot (add EntityRootEffectiveZ=5 for CanvasItem effective z).</summary>
-    public static int PlantHealthLayerZ(int row) => row * RowStride + PlantHealthLayerOffset;
+    public static int PlantHealthLayerZ(int row) => RowBandZ.PlantHealth(row);
     /// <summary>ZIndex of the zombie health row layer RELATIVE to EntityRoot.</summary>
-    public static int ZombieHealthLayerZ(int row) => row * RowStride + ZombieHealthLayerOffset;
+    public static int ZombieHealthLayerZ(int row) => RowBandZ.ZombieHealth(row);
     public static int PlantHealthEffectiveZ(int row) => EntityRootEffectiveZ + PlantHealthLayerZ(row);
     public static int ZombieHealthEffectiveZ(int row) => EntityRootEffectiveZ + ZombieHealthLayerZ(row);
-    public static int SameRowCoreTopZ(int row) => row * RowStride + SameRowCoreTopOffset;
-    /// <summary>Next row's first board-band slot: (row+1)*10-3 = row*10+7 (ice/crater for that next row).</summary>
-    public static int NextRowFirstBoardSlotZ(int row) => (row + 1) * RowStride - 3;
-    public static int NextRowPlantZ(int row) => (row + 1) * RowStride;
-    public static int NextRowZombieZ(int row) => (row + 1) * RowStride + 1;
-    public static int NextRowProjectileZ(int row) => (row + 1) * RowStride + 2;
+    public static int SameRowCoreTopZ(int row) => RowBandZ.At(row, SameRowCoreTopOffset);
+    /// <summary>Next row's first board-band slot: (row+1)*100-10 = row*100+90 (ice/crater for that next row).</summary>
+    public static int NextRowFirstBoardSlotZ(int row) => RowBandZ.Ice(row + 1);
+    public static int NextRowPlantZ(int row) => RowBandZ.Plant(row + 1);
+    public static int NextRowZombieZ(int row) => RowBandZ.ZombieBody(row + 1);
+    public static int NextRowProjectileZ(int row) => RowBandZ.Projectile(row + 1);
     public static bool HasNextRow(int row) => row >= 0 && row < MaxRows - 1;
 
     /// <summary>Both health layers are above every same-row plant/zombie/mower/hit/projectile, raised Squash and dust.</summary>
     public static bool AboveSameRowCoreAndDust(int row) =>
         row >= 0 && row < MaxRows &&
-        PlantHealthLayerZ(row) > row * RowStride + DustOffset &&
-        ZombieHealthLayerZ(row) > row * RowStride + DustOffset;
+        PlantHealthLayerZ(row) > RowBandZ.Dust(row) &&
+        ZombieHealthLayerZ(row) > RowBandZ.Dust(row);
 
     /// <summary>Both health layers stay below the next row's lowest ground slot and therefore below all next-row core actors.</summary>
     public static bool BelowNextRowGroundAndCore(int row) =>

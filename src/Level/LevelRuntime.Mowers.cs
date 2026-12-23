@@ -142,7 +142,7 @@ public sealed partial class LevelRuntime
             case PoolMowerHeight.Land when inPoolRange:
                 // LawnMower::UpdatePool 98-105: REANIM_SPLASH(x, y+25, renderOrder+1, 1.2x0.8) +
                 // PLANTING_POOL at (x+50,y+42) + FOLEY_ZOMBIESPLASH. r118 residual-b B-01.
-                RequestSplash(mower.X, mowerY + 25f, mower.Row * 10 + 2, 1.2f, 0.8f);
+                RequestSplash(mower.X, mowerY + 25f, RowBandZ.Mower(mower.Row), 1.2f, 0.8f);
                 SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
                 Audio.PlayCue("foley_zombiesplash");
                 mower.PoolHeight = PoolMowerHeight.DownToPool;
@@ -162,7 +162,7 @@ public sealed partial class LevelRuntime
                     mower.Altitude = -28f;
                     mower.PoolHeight = PoolMowerHeight.UpToLand;
                     // r118 residual-b B-01: LawnMower.cpp 122-125 REANIM_SPLASH(x,y+25) 1.2x0.8.
-                    RequestSplash(mower.X, mowerY + 25f, mower.Row * 10 + 2, 1.2f, 0.8f);
+                    RequestSplash(mower.X, mowerY + 25f, RowBandZ.Mower(mower.Row), 1.2f, 0.8f);
                     SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
                     // LawnMower::UpdatePool 116-127: exiting the pool plays FOLEY_PLANT_WATER.
                     Audio.PlayCue("plant_water");
@@ -298,7 +298,7 @@ public sealed partial class LevelRuntime
             {
                 var waterMowerY = mower.Y;
                 // r118 residual-b B-01: LawnMower.cpp 262-264 REANIM_SPLASH(x,y+25) 1.2x0.8.
-                RequestSplash(mower.X, waterMowerY + 25f, mower.Row * 10 + 2, 1.2f, 0.8f);
+                RequestSplash(mower.X, waterMowerY + 25f, RowBandZ.Mower(mower.Row), 1.2f, 0.8f);
                 SpawnPoolPlantingParticle(mower.X + 50f, waterMowerY + 67f, mower.Row);
                 Audio.PlayCue("zombie_entering_water");
                 mower.Phase = MowerPhase.Finished;
@@ -402,7 +402,7 @@ public sealed partial class LevelRuntime
             if (combat is IActorHost specialFxHost)
             {
                 specialFxHost.ReportActorEvent(new ActorEvent(ActorEventType.Particle,
-                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, snapshot.Row * 10 + 1, 0, 0,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, RowBandZ.Particle(snapshot.Row), 0, 0,
                     snapshot.X + 80f, snapshot.Y + 60f, 0,
                     snapshot.IsCatapult ? "catapult_explosion" : "zamboni_explosion"));
                 specialFxHost.PlayCue("explosion");
@@ -425,10 +425,10 @@ public sealed partial class LevelRuntime
             if (combat is IActorHost fxHost)
             {
                 fxHost.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim,
-                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, snapshot.Row * 10 + 2, 0, 0,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, RowBandZ.Particle(snapshot.Row), 0, 0,
                     snapshot.X - 73f, snapshot.Y - 56f, 0, "Puff|anim_puff|12|0"));
                 fxHost.ReportActorEvent(new ActorEvent(ActorEventType.Particle,
-                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, snapshot.Row * 10 + 1, 0, 0,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, RowBandZ.Dust(snapshot.Row), 0, 0,
                     snapshot.X + 110f, snapshot.Y, 0, "mower_cloud"));
             }
             // Source 8607-8613 non-pool rows: DropHead(0), DropArm(0), DropHelm(0), DropShield(0)

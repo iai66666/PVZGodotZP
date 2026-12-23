@@ -332,7 +332,7 @@ public class World3SpikeweedR117Tests
         var tire = Assert.Single(h.Events, e => e.Type == ActorEventType.Particle && e.Text == "zamboni_tire");
         Assert.Equal(500f + 29f, tire.X, 3);
         Assert.Equal(y + 114f, tire.Y, 3);
-        Assert.Equal(1 * 10 + 2, tire.A);
+        Assert.Equal(RowBandZ.Particle(zombie.Row), tire.A);
         Assert.Contains("tire_pop", h.Cues);
         Assert.DoesNotContain(h.Events, e => e.Type == ActorEventType.Died);
         Assert.Empty(h.LootRequests);
@@ -353,7 +353,7 @@ public class World3SpikeweedR117Tests
         var boom = Assert.Single(h.Events, e => e.Type == ActorEventType.Particle && e.Text == "zamboni_explosion2");
         Assert.Equal(500f + 80f, boom.X, 3);
         Assert.Equal(y + 60f, boom.Y, 3);
-        Assert.Equal(1 * 10 + 2, boom.A);
+        Assert.Equal(RowBandZ.Particle(zombie.Row), boom.A);
         var died = Assert.Single(h.Events, e => e.Type == ActorEventType.Died && e.ActorHandle == zombie.Handle);
         Assert.Equal(33, died.ActorHandle);
         Assert.Contains(h.LootRequests, l => l.Handle == zombie.Handle && l.Reason == ZombieLootReason.DieWithLoot);
@@ -389,7 +389,7 @@ public class World3SpikeweedR117Tests
         var boom = host.Events.Last(e => e.Type == ActorEventType.Particle && e.Text == "zamboni_explosion");
         Assert.Equal(700f + 80f, boom.X, 3);
         Assert.Equal(y + 60f, boom.Y, 3);
-        Assert.Equal(2, boom.A);
+        Assert.Equal(RowBandZ.Particle(zombie.Row), boom.A);
         Assert.Single(host.Events, e => e.Type == ActorEventType.Died && e.ActorHandle == 44);
     }
 

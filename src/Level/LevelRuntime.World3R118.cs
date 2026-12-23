@@ -224,7 +224,7 @@ public sealed partial class LevelRuntime
                 Serial = ++_nextFireImpactSerial,
                 X = projectile.X + definition.ImpactReanimOffsetX,
                 Y = projectile.Y + definition.ImpactReanimOffsetY,
-                ZIndex = projectile.Row * 10 + 8,
+                ZIndex = RowBandZ.HighestEffect(projectile.Row),
                 Reanim = definition.ImpactReanim,
                 RateFps = definition.ImpactReanimRateFps > 0f ? definition.ImpactReanimRateFps : 24f,
                 ScaleX = definition.ImpactReanimScaleX,

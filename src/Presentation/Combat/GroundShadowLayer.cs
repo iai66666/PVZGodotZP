@@ -117,7 +117,7 @@ public partial class GroundShadowLayer : Node2D
                 Name = $"GroundShadowRow_{row}",
                 Row = row,
                 Owner = this,
-                ZIndex = row * 10,
+                ZIndex = RowBandZ.Plant(row),
             };
             RowLayerParent.AddChild(layer);
             layers[row] = layer;

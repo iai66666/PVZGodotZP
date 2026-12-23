@@ -367,7 +367,7 @@ public class World3SnorkelR116Tests
         // PLANTING_POOL at (mX-10,mY+115) (the particle previously named pool_splash).
         var plantPool = host.Events.Last(e => e.Type == ActorEventType.Particle && e.Text == "planting_pool");
         Assert.NotEmpty(host.SplashRequests);
-        Assert.Equal((plantPool.X - 37f, plantPool.Y - 42f, 21, 1.2f, 0.8f), host.SplashRequests[^1]);
+        Assert.Equal((plantPool.X - 37f, plantPool.Y - 42f, RowBandZ.Particle(z.Row), 1.2f, 0.8f), host.SplashRequests[^1]);
         Assert.False(Hit(z, Ground));
         Assert.True(Hit(z, DamageRangeFlags.Submerged));
         var x = z.X;

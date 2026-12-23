@@ -30,7 +30,7 @@ namespace PVZGodotZP.Level;
 /// </summary>
 public static class LevelLayerZ
 {
-    public const int RowStride = 10;
+    public const int RowStride = RowBandZ.Stride;
     public const int EntityRoot = 5;
     public const int TopRow = BoardGeometry.MaxRows - 1;
 
@@ -38,9 +38,9 @@ public static class LevelLayerZ
     /// (actors.json, REANIM_JALAPENO_FIRE) and the fireball impact row*10+8
     /// (LevelRuntime.World3R118). Zombies are +1 (limb/armor drops +1 -> +2), mowers +2, ice
     /// splash/grave-rise +3, stage particles +4, ash corpse +1 — all inside this bound.</summary>
-    public const int HighestRowOffset = 8;
+    public const int HighestRowOffset = RowBandZ.HighestRowOffset;
 
-    /// <summary>Effective z of the highest possible board item (row 5, +8). 63.</summary>
+    /// <summary>Effective z of the highest possible board item (row 5, +85). 590.</summary>
     public const int HighestBoardZ = EntityRoot + TopRow * RowStride + HighestRowOffset;
     /// <summary>RENDER_LAYER_TOP - 1 (cursor preview ghost / grid preview): above the board, below UI.</summary>
     public const int CursorPreview = HighestBoardZ + 1;

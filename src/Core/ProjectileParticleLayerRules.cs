@@ -53,34 +53,35 @@ namespace PVZGodotZP.Core;
 /// </summary>
 public static class ProjectileParticleLayerRules
 {
-    public const int RowStride = 10;
-    public const int PlantSlot = 0;
-    public const int ZombieSlot = 1;
-    /// <summary>row*10+2: the first integer slot above the zombie body. Shared with mower and zombie sublayers by tree order (see class remarks).</summary>
-    public const int HitParticleSlot = 2;
+    public const int RowStride = RowBandZ.Stride;
+    public const int PlantSlot = RowBandZ.PlantSlot;
+    public const int ZombieSlot = RowBandZ.ZombieBodySlot;
+    /// <summary>R14-V01 round30: hit-particle layer slot65, above all same-row actors and mower,
+    /// below particle70/dust75/health; never shares Dancer head/body/arm slots.</summary>
+    public const int HitParticleSlot = RowBandZ.HitParticleSlot;
     /// <summary>Highest per-row offset used by any board node (fire impact / fwoosh).</summary>
-    public const int HighestRowOffset = 8;
+    public const int HighestRowOffset = RowBandZ.HighestRowOffset;
     public const int RowCount = BoardGeometry.MaxRows;
-    /// <summary>First slot of the next row's band: (row+1)*10-3 ice/crater/grave; strictly above +8 of this row.</summary>
-    public const int NextRowFirstOffset = RowStride - 3;
+    /// <summary>First slot of the next row's band: next-row ice; strictly above +85 of this row.</summary>
+    public const int NextRowFirstOffset = RowBandZ.Stride + RowBandZ.IceOffset;
 
     /// <summary>Battle-row layers are indexed by the zombie-lane row (ProjectileParticleSprite.Row = projectile.Row).</summary>
     public static bool IsBattleRow(int row) => row >= 0 && row < RowCount;
 
     /// <summary>EntityRoot-relative ZIndex of the hit-particle layer that draws sprites of this row. Add LevelLayerZ.EntityRoot(5) for the effective value.</summary>
-    public static int RowLayerZ(int row) => row * RowStride + HitParticleSlot;
+    public static int RowLayerZ(int row) => RowBandZ.HitParticle(row);
 
     /// <summary>A row layer only ever draws sprites whose Row equals its own row (no cross-row bleed; an out-of-range row is drawn by no layer).</summary>
     public static bool Draws(int layerRow, int spriteRow) => layerRow == spriteRow;
 
-    /// <summary>Effective (absolute CanvasItem) ZIndex for a row layer: EntityRoot(5) + row*10+2.</summary>
+    /// <summary>Effective (absolute CanvasItem) ZIndex for a row layer: EntityRoot(5) + RowBandZ.HitParticle(row).</summary>
     public static int EffectiveRowLayerZ(int row) => 5 + RowLayerZ(row);
 
     /// <summary>Relative ZIndex of the first possible item of the next row. Row5 has no next row.</summary>
-    public static int NextRowFirstZ(int row) => (row + 1) * RowStride - 3;
+    public static int NextRowFirstZ(int row) => RowBandZ.Ice(row + 1);
 
-    /// <summary>True when the hit-particle layer is strictly above every same-row plant and zombie body node.</summary>
-    public static bool AboveSameRowZombie(int row) => RowLayerZ(row) > row * RowStride + ZombieSlot;
+    /// <summary>True when the hit-particle layer is strictly above every same-row actor incl Dancer arm.</summary>
+    public static bool AboveSameRowZombie(int row) => RowBandZ.HitParticleSlot > RowBandZ.HighestActorSlot;
 
     /// <summary>True when the row layer stays inside its own row band: above its zombie, below the next row's first board slot (always true for row5 = last row).</summary>
     public static bool StaysInsideOwnRowBand(int row) => AboveSameRowZombie(row) && RowLayerZ(row) < NextRowFirstZ(row);

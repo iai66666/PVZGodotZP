@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
@@ -270,7 +271,7 @@ public sealed partial class ZombieActor
             _diggerTunnelAnchorValid = false;
             // AddAttachedParticle passes renderOrder 0 and AttachmentDraw runs inside Zombie::Draw,
             // after the body. The sibling is appended after the actor at the zombie's own layer.
-            _diggerTunnelNode = SpawnActorParticle(spec.TunnelParticle, anchor.X, anchor.Y, State.Row * 10 + 1);
+            _diggerTunnelNode = SpawnActorParticle(spec.TunnelParticle, anchor.X, anchor.Y, RowBandZ.ZombieBody(State.Row));
             if (_diggerTunnelNode is null) return;
             _diggerTunnelAnchor = anchor;
             _diggerTunnelAnchorValid = true;

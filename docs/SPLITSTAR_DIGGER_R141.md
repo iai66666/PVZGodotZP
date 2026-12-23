@@ -234,3 +234,8 @@ Normal Mower skips TakeShieldDamage shield_hit foley/state (Z07 READY T cue exac
 ## 22. Round28 r174 — independent review13 R13-D01/M01/V01/M02
 
 RollWalkAnimation always consumes Rand(2) even walk=null (Ladder; OnSpawn guards keep routed spawn RNG unchanged); independent cloned RNG Core oracle + true-window Scene J two-draw hash passes. Snorkel PlayDeathAnim-only DieNoLoot gated !mowerKill; Walking/IntoPool mower get 51-tick squash (Core + Scene K; head snorkle_head + generic arm, 2 cues). Dancer/Backup high-offset body slot4 (24); Dancer DropHead slot3 (23) > ordinary body21/head22/all plants20 and < own/Backup body24; Core pure slots + Scene G mower & Scene I normal death with real old/new plants pass. Verification build0; Core1878/0; R164 probe79/0 both; validate crossIssues0; gates189/170; selftest239/0; capability current; golden30/0. Docs W4_REVIEW13_RNG_SNORKEL_DANCERZ_R174.md. No commit.
+
+
+## 23. Round30 r14 — independent review14 cross-layer RowBandZ expansion
+
+New Core RowBandZ stride100: ice-10/crater-6/grave-3<plant0<ordinary body10<head11<Dancer head12<body13<arm14<hit45<projectile50<mower60<particle70<dust75<health80/82<highest85<next-row ice90. Backup ordinary (SetRow offset4); only Lead Dancer high. Level seam HighestBoardZ590/CursorPreview591/TopUi592. R14-T1 IntoPool Core fixture now asserts puff (EnteringPool), Walking 51-tick retained. Core1878/0; R164 80/0 both incl Scene L real P18/projectile/mower/hit/plant/Backup effectives; R131 matrix 4:3 103/0; selftest239/0; golden30/0; gates190/171; capability current; validate crossIssues0. Docs W4_REVIEW14_ROWZ_EXPANSION_R30.md. No commit. Older R124/R134/R139/R120/R60/R92 numeric visual probes not yet migrated (disclosed).

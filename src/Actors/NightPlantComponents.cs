@@ -135,7 +135,7 @@ public sealed class GraveConsumeComponent : IActorComponent
                 actor.StateTimer = _eatTicks;
                 if (_startParticle.Length > 0)
                     context.ReportParticle(_startParticle, actor.X + _startParticleOffsetX,
-                        actor.Y + _startParticleOffsetY, actor.Row * 10 + _startParticleZOffset);
+                        actor.Y + _startParticleOffsetY, RowBandZ.Dust(actor.Row));
                 return;
 
             case StateEating:
@@ -152,7 +152,7 @@ public sealed class GraveConsumeComponent : IActorComponent
                 context.Host.TryConsumeGraveStoneAt(actor.X, actor.Row);
                 if (_clearedParticle.Length > 0)
                     context.ReportParticle(_clearedParticle, actor.X + _clearedParticleOffsetX,
-                        actor.Y + _clearedParticleOffsetY, actor.Row * 10 + _clearedParticleZOffset);
+                        actor.Y + _clearedParticleOffsetY, RowBandZ.Dust(actor.Row));
                 actor.RequestRemove();
                 // GOTY Plant.cpp:1128: Die() then unconditional DropLootPiece(mX+40,mY,12),
                 // even when the cell no longer held a grave. The request point is the source

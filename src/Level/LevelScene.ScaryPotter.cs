@@ -76,7 +76,7 @@ public sealed partial class LevelScene
                 Name = $"ScaryPotLayer_{row}",
                 MouseFilter = MouseFilterEnum.Ignore,
                 Size = new Vector2(ReferenceWidth, ReferenceHeight),
-                ZIndex = row * 10 - 1,
+                ZIndex = RowBandZ.Grave(row),
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 DrawAction = canvas => DrawScaryPotRow(canvas, rowCopy),
             };
@@ -94,7 +94,7 @@ public sealed partial class LevelScene
                 Name = $"ScaryPotHighlightLayer_{row}",
                 MouseFilter = MouseFilterEnum.Ignore,
                 Size = new Vector2(ReferenceWidth, ReferenceHeight),
-                ZIndex = row * 10 - 1,
+                ZIndex = RowBandZ.Grave(row),
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
                 DrawAction = canvas => DrawScaryPotHighlightRow(canvas, rowCopy),
@@ -237,7 +237,7 @@ public sealed partial class LevelScene
             player.Visible = true;
             // GridItem mRenderOrder = MakeRenderOrder(GRAVE_STONE,row,9): same band as the pot
             // draw layers (row*10-1) while this layer is a later sibling, drawn after them.
-            player.ZIndex = rake.Row * 10 - 1;
+            player.ZIndex = RowBandZ.Grave(rake.Row);
             player.Position = new Vector2(
                 BoardGeometry.GridToPixelX(rake.Column) + ScaryPotterRakeRules.RakeReanimXOffset,
                 BoardGeometry.GridToPixelY(rake.Column, rake.Row, _plan.Terrain));

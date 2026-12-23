@@ -286,7 +286,7 @@ public static partial class ActorSimulation
                     actor.ActorId, 0, 0, 0, 0, actor.X + IceTrapRules.ReleaseParticleOffsetX,
                     actor.Y + IceTrapRules.ReleaseParticleOffsetY));
                 host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle,
-                    actor.ActorId, 0, actor.Row * 10 + 2, 0, 0,
+                    actor.ActorId, 0, RowBandZ.Particle(actor.Row), 0, 0,
                     actor.X + IceTrapRules.ReleaseParticleOffsetX,
                     actor.Y + IceTrapRules.ReleaseParticleOffsetY, 0, IceTrapRules.ReleaseParticle));
             }
@@ -621,7 +621,7 @@ public static partial class ActorSimulation
             if (explosionParticle.Length > 0)
             {
                 host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
-                    actor.Row * 10 + 2, 0, 0,
+                    RowBandZ.Particle(actor.Row), 0, 0,
                     actor.X + zamboniProfile.GetFloat("explosionOffsetX", 80f),
                     actor.Y + zamboniProfile.GetFloat("explosionOffsetY", 60f), 0, explosionParticle));
             }
@@ -1128,7 +1128,7 @@ public static partial class ActorSimulation
             var py = charm?.ParticleOffsetY ?? 40f;
             var pz = charm?.ParticleZOffset ?? 1;
             host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, zombie.Handle, zombie.ActorId, 0,
-                zombie.Row * 10 + 1 + pz, 0, 0, zombie.X + px, zombie.Y + py, 0, particle));
+                pz >= 3 ? RowBandZ.Dust(zombie.Row) : RowBandZ.Particle(zombie.Row), 0, 0, zombie.X + px, zombie.Y + py, 0, particle));
         }
         return true;
     }
@@ -1186,7 +1186,7 @@ public static partial class ActorSimulation
     private static void ReportNewspaperSurprise(ActorInstance actor, IActorHost host)
     {
         host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId, 0,
-            actor.Row * 10 + 1, 0, 0, actor.X - 11f, actor.Y, 0, "Zombie_surprise||12|0", Attached: true));
+            RowBandZ.ZombieLimb(actor.Row), 0, 0, actor.X - 11f, actor.Y, 0, "Zombie_surprise||12|0", Attached: true));
     }
 
     /// <summary>

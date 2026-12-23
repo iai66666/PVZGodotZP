@@ -286,7 +286,7 @@ public sealed class SquashComponent : IActorComponent
             // r118 residual-b B-01: the real REANIM_SPLASH (Plant.cpp 1556) replaces the
             // pool_splash particle stand-in; offset/scale 1/1/renderOrder+1 are source values.
             context.Splash(actor.X + _waterLandParticleOffsetX, actor.Y + _waterLandParticleOffsetY,
-                actor.Row * 10 + _waterLandParticleZOffset, 1f, 1f);
+                RowBandZ.Particle(actor.Row), 1f, 1f);
             if (_waterLandCue.Length > 0)
                 context.Cue(_waterLandCue);
             if (_waterSplashCue.Length > 0)
@@ -304,7 +304,7 @@ public sealed class SquashComponent : IActorComponent
             context.Cue(_landCue);
         if (_landParticle.Length > 0)
             context.ReportParticle(_landParticle, actor.X + _landParticleOffsetX,
-                actor.Y + _landParticleOffsetY, actor.Row * 10 + _landParticleZOffset);
+                actor.Y + _landParticleOffsetY, RowBandZ.Dust(actor.Row));
     }
 
     /// <summary>

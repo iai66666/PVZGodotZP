@@ -119,7 +119,7 @@ public partial class R162OrdinaryRakeProbe : Node2D
             var player = players.Count > 0 ? players[0] as ReanimPlayer : null;
             Check("ordinary-level view: RAKE ReanimPlayer exists/visible, Rake/anim_all 8 frames at col7+20,row2, z=row*10-1",
                 player != null && player.Visible && player.CurrentAnimation?.Name == "anim_all" && player.CurrentAnimation.FrameCount == 8 &&
-                Math.Abs(player.Position.X - (BoardGeometry.GridToPixelX(7) + 20f)) < 0.01f && player.ZIndex == 2 * 10 - 1,
+                Math.Abs(player.Position.X - (BoardGeometry.GridToPixelX(7) + 20f)) < 0.01f && player.ZIndex == RowBandZ.Grave(2),
                 $"visible={player?.Visible} anim={player?.CurrentAnimation?.Name} pos={player?.Position} z={player?.ZIndex}");
             await Frames(2);
             var img = GetViewport().GetTexture()?.GetImage();

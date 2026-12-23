@@ -218,10 +218,10 @@ public sealed class SnorkelComponent : IActorComponent
         {
             actor.SnorkelSplashTriggered = true;
             context.Splash(actor.X + _enterSplashReanimOffsetX, actor.Y + _enterSplashReanimOffsetY,
-                actor.Row * 10 + _enterSplashZOffset, _enterSplashReanimScaleX, _enterSplashReanimScaleY);
+                RowBandZ.Particle(actor.Row), _enterSplashReanimScaleX, _enterSplashReanimScaleY);
             if (_splashParticle.Length > 0)
                 context.ReportParticle(_splashParticle, actor.X + _enterSplashOffsetX,
-                    actor.Y + _enterSplashOffsetY, actor.Row * 10 + _enterSplashZOffset);
+                    actor.Y + _enterSplashOffsetY, RowBandZ.Particle(actor.Row));
             if (_enterCue.Length > 0)
                 context.Cue(_enterCue);
         }
@@ -282,10 +282,10 @@ public sealed class SnorkelComponent : IActorComponent
         actor.InPool = true; // stays true (and submerged-drawn) until OUT_OF_POOL completes
         actor.WalkDeltaX = 0f;
         context.Splash(actor.X + _exitSplashOffsetX, actor.Y + _exitSplashOffsetY,
-            actor.Row * 10 + _exitSplashZOffset, _exitSplashScaleX, _exitSplashScaleY);
+            RowBandZ.Particle(actor.Row), _exitSplashScaleX, _exitSplashScaleY);
         if (_exitSplashParticle.Length > 0)
             context.ReportParticle(_exitSplashParticle, actor.X + _exitPlantingOffsetX,
-                actor.Y + _exitPlantingOffsetY, actor.Row * 10 + _exitSplashZOffset);
+                actor.Y + _exitPlantingOffsetY, RowBandZ.Particle(actor.Row));
         if (_exitCue.Length > 0)
             context.Cue(_exitCue);
         // StartWalkAnim(0): PickRandomSpeed (.66..68) then the unconditional Rand(2) roll,

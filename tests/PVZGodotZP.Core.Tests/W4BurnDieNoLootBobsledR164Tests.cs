@@ -995,25 +995,24 @@ public class W4BurnDieNoLootBobsledR164Tests
     }
 
     [Fact]
-    public void R13_M01_SnorkelWalkingOrIntoPool_MowerGets51TickSquash_NotImmediateDieNoLoot()
+    public void R13_M01_SnorkelWalking_MowerGets51TickSquash_IntoPoolIsPuffRow()
     {
-        foreach (var phase in new[] { SnorkelPhase.Walking, SnorkelPhase.IntoPool })
         {
-            var host = new TestHost(phase == SnorkelPhase.Walking ? 0x25A01u : 0x25A02u);
+            var host = new TestHost(0x25A01u);
             var z = Spawn(host, "Z_12", -17f, 2, 971);
-            z.SnorkelPhase = phase; z.AiEnabled = false;
+            z.SnorkelPhase = SnorkelPhase.Walking; z.AiEnabled = false;
             host.Events.Clear(); host.Cues.Clear();
-            Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host), phase.ToString());
-            Assert.True(z.MowerSquashStarted, "mower squash must start for " + phase);
+            Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host));
+            Assert.True(z.MowerSquashStarted, "mower squash must start for Walking");
             Assert.Equal(ActorPhase.Dying, z.Phase);
             Assert.False(z.RemoveRequested);
             Assert.False(z.ImmediateBodyRemoval);
             Assert.Equal(0, z.Health);
             Assert.Equal(0, host.Cues.Count(c => c == "zombie_died")); // no T head drop for Snorkel
-            for (var i = 0; i < 50; i++) { Step(host, z); Assert.False(z.RemoveRequested, phase.ToString()); }
+            for (var i = 0; i < 50; i++) { Step(host, z); Assert.False(z.RemoveRequested); }
             Assert.Equal(50, z.MowerSquashTicks);
             Step(host, z);
-            Assert.True(z.RemoveRequested, phase.ToString());
+            Assert.True(z.RemoveRequested);
             Assert.Equal(51, z.MowerSquashTicks);
             Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
             Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
@@ -1021,6 +1020,14 @@ public class W4BurnDieNoLootBobsledR164Tests
             Assert.Equal("reanim/Zombie_snorkle_head.png", z.Definition.MowerSquash!.HeadParticle!.Image);
             Assert.Equal("particles/ZombieArm.png", z.Definition.MowerSquash!.ArmParticle!.Image);
         }
+        // R14-T1: INTO_POOL is the source 8590 puff row, never a 51-tick squash. The real mower
+        // loop tests snapshot.IsMowDownPuff before ApplyDamage; synthetic ApplyDamage(Mower) is
+        // unreachable for it. Set the real EnteringPool phase and assert the pure puff predicate.
+        var poolHost = new TestHost(0x25A02u);
+        var intoPool = Spawn(poolHost, "Z_12", -17f, 2, 970);
+        intoPool.SnorkelPhase = SnorkelPhase.IntoPool; intoPool.Phase = ActorPhase.EnteringPool; intoPool.InPool = false;
+        Assert.True(CombatEligibility.IsMowDownPuff(intoPool.IsAlive, false, false, intoPool.InPool, false, false, intoPool.Phase));
+        Assert.False(intoPool.MowerSquashStarted);
         // Ordinary lethal damage (not Mower) must keep the source PlayDeathAnim Snorkel
         // immediate DieNoLoot special.
         var normalHost = new TestHost(0x25A03u);
@@ -1045,16 +1052,31 @@ public class W4BurnDieNoLootBobsledR164Tests
         var ordinaryHead = ordinaryBody + ActorRenderOrderRules.DropHeadLimbZOffset(ordinary);
         var dancerHead = dancerBody + ActorRenderOrderRules.DropHeadLimbZOffset(dancer);
         var backupHead = backupBody + ActorRenderOrderRules.DropHeadLimbZOffset(backup);
-        Assert.Equal(row * 10 + 1, ordinaryBody);
-        Assert.Equal(row * 10 + 4, dancerBody);
-        Assert.Equal(row * 10 + 4, backupBody);
-        Assert.Equal(row * 10 + 2, ordinaryHead);
-        Assert.Equal(row * 10 + 3, dancerHead);
-        Assert.Equal(row * 10 + 5, backupHead);
+        var dancerArm = dancerBody + 1;
+        Assert.Equal(RowBandZ.ZombieBody(row), ordinaryBody);
+        Assert.Equal(RowBandZ.DancerBody(row), dancerBody);
+        Assert.Equal(RowBandZ.ZombieBody(row), backupBody); // R14-M02: summoned Backup SetRow offset4 -> ordinary
+        Assert.False(ActorRenderOrderRules.IsHighOffsetZombie(backup));
+        Assert.Equal(RowBandZ.ZombieLimb(row), ordinaryHead);
+        Assert.Equal(RowBandZ.DancerHead(row), dancerHead);
+        Assert.Equal(RowBandZ.ZombieLimb(row), backupHead);
+        Assert.Equal(RowBandZ.DancerArm(row), dancerArm);
         Assert.True(dancerHead > ordinaryBody);
         Assert.True(dancerHead > ordinaryHead);
-        Assert.True(dancerHead > row * 10 + ActorRenderOrderRules.PlantSlot); // all old/new plants slot0
+        Assert.True(dancerHead > backupHead);
+        Assert.True(dancerHead > RowBandZ.Plant(row)); // all old/new plants slot0
         Assert.True(dancerHead < dancerBody);
-        Assert.True(dancerHead < backupBody);
+        Assert.True(dancerBody < dancerArm);
+        // R14-V01 round30 cross-layer: all higher source layers are strictly above Dancer arm.
+        Assert.True(RowBandZ.Projectile(row) > dancerArm);
+        Assert.True(RowBandZ.Mower(row) > RowBandZ.Projectile(row));
+        Assert.True(RowBandZ.HitParticle(row) > dancerArm);
+        Assert.True(RowBandZ.HitParticle(row) < RowBandZ.Projectile(row));
+        Assert.True(RowBandZ.Mower(row) > RowBandZ.Projectile(row));
+        Assert.True(RowBandZ.Particle(row) > RowBandZ.Mower(row));
+        Assert.True(RowBandZ.Dust(row) > RowBandZ.Particle(row));
+        Assert.True(RowBandZ.PlantHealth(row) > RowBandZ.Dust(row));
+        Assert.True(RowBandZ.HighestEffect(row) > RowBandZ.ZombieHealth(row));
+        Assert.True(RowBandZ.Ice(row + 1) > RowBandZ.HighestEffect(row));
     }
 }

@@ -1129,12 +1129,12 @@ public partial class LevelScene
         Check("mower shadow is source top-left cel rect",
             MowerShadowRect(10f, 300f, 0f) == new Rect2(3f, 347f, MowerShadowWidth, MowerShadowHeight));
         Check("mower z interleaves by row: above same-row zombie, below next-row actors and HUD",
-            _mowerLayer.ZIndex == 5 && _hudLayer.ZIndex > 5 + 4 * 10 + 2 &&
+            _mowerLayer.ZIndex == 5 && _hudLayer.ZIndex > 5 + RowBandZ.Mower(4) &&
             _mowerNodes.Count > 0 && _mowerNodes.All(pair =>
                 pair.Value.GetParent() == _mowerLayer &&
-                pair.Value.ZIndex == pair.Key * 10 + 2 &&
-                5 + pair.Value.ZIndex > 5 + pair.Key * 10 + 1 &&
-                5 + pair.Value.ZIndex < 5 + (pair.Key + 1) * 10));
+                pair.Value.ZIndex == RowBandZ.Mower(pair.Key) &&
+                5 + pair.Value.ZIndex > 5 + RowBandZ.DancerArm(pair.Key) &&
+                5 + pair.Value.ZIndex < 5 + RowBandZ.Plant(pair.Key + 1)));
         Check("selected packet uses full cooldown dark, no outline",
             CardDarkHeight(selected: true, cooldownTicks: 0, rechargeTicks: 0) == SeedPacketHeight &&
             CardDarkHeight(selected: false, cooldownTicks: 750, rechargeTicks: 750) == SeedPacketHeight &&
@@ -1578,7 +1578,7 @@ public partial class LevelScene
             _runtime.BoardShiftX == 0f && _runtime.HouseEntryTicks == 0 && _houseDoorTopLayer.Visible);
         Check("WalkIntoHouse forces row2/y250/z21, clips x<-123 and hides before ShowZombieWalking",
             houseActor != null && houseActor.State.Row == 2 && houseActor.State.Y == 250f &&
-            houseActor.ZIndex == 21 && !houseActor.Visible && _houseEntryClip.ClipContents &&
+            houseActor.ZIndex == RowBandZ.ZombieBody(2) && !houseActor.Visible && _houseEntryClip.ClipContents &&
             _houseEntryClip.Position == new Vector2(-123f, 0f) &&
             _houseEntryClip.Size == new Vector2(800f, 600f) &&
             _houseDoorTopLayer.GetParent() == _entityRoot && _houseDoorTopLayer.ZIndex == 29);

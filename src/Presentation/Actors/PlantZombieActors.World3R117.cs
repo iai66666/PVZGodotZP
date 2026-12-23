@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Presentation.Actors;
 
@@ -91,7 +92,7 @@ public sealed partial class ZombieActor
             var node = new ParticleEffectNode
             {
                 Name = "ParticleEffect_zamboni_smoke_attached",
-                ZIndex = State.Row * 10 + 2,
+                ZIndex = RowBandZ.Dust(State.Row),
             };
             node.Configure(state, Assets, Host, Host.Tick);
             var parent = GetParent();

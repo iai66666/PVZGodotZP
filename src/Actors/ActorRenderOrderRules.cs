@@ -33,26 +33,25 @@ namespace PVZGodotZP.Actors;
 /// </summary>
 public static class ActorRenderOrderRules
 {
-    public const int RowStride = 10;
-    public const int PlantSlot = 0;
-    public const int ZombieSlot = 1;
-    /// <summary>R13-V01/M02: source Dancer/Backup Dancer render offset is 8 (body 303008), normal
-    /// zombies are 4 (303004) and normal limbs/heads 303005. Compressed ordinary body slot1 /
-    /// ordinary limb slot2, then Dancer head slot3 (source Dancer mRenderOrder-1 = 303007),
-    /// Dancer/Backup body slot4 (303008). This gives Dancer head strictly above every normal
-    /// body/head and plant, and strictly below its own/Backup body. Slots3/4 are also the
-    /// existing compressed particle/dust bands (source particle layer 307000 sits above these
-    /// zombie offsets anyway; ties there remain the pre-existing compressed-layer limitation).</summary>
-    public const int HighOffsetZombieSlot = 4;
-    /// <summary>Compressed equivalent of MakeRenderOrder(RENDER_LAYER_PARTICLE,row,0) (EntityRoot-relative, same slot r65/r116 gave the grave-rise particles).</summary>
-    public const int ParticleSlot = 3;
+    /// <summary>R14-V01 round30: all compressed row slots now live in Core RowBandZ.Stride=100.
+    /// These aliases remain the actor-facing names; runtime code must use RowBandZ.At / helpers.</summary>
+    public const int RowStride = RowBandZ.Stride;
+    public const int PlantSlot = RowBandZ.PlantSlot;
+    public const int ZombieSlot = RowBandZ.ZombieBodySlot;
+    public const int DancerBodySlot = RowBandZ.DancerBodySlot;
+    public const int HighOffsetZombieSlot = DancerBodySlot; // compatibility alias; only lead Dancer
+    public const int ParticleSlot = RowBandZ.ParticleSlot;
 
+    /// <summary>R14-M02: only the lead Dancing Zombie has source aRenderOffset=8 (303008).
+    /// ZOMBIE_BACKUP_DANCER initializes offset8 but natural SummonBackupDancer calls SetRow,
+    /// resetting mRenderOrder to offset4 (303004); its body/head use ordinary slots10/11.
+    /// Directly spawned Backup Dancer follows the same natural post-SetRow representation.</summary>
     public static bool IsHighOffsetZombie(ActorInstance actor) =>
-        actor.IsZombie && (actor.Definition.Dancer is not null || actor.Definition.BackupDancer is not null);
+        actor.IsZombie && actor.Definition.Dancer is not null;
 
-    /// <summary>R13-V01/M02: DropHead normal limb z is actor+1; only Dancing Zombie (not Backup)
-    /// uses source mRenderOrder-1. With Dancer/Backup body at high-offset slot4, Dancer head
-    /// = slot3: above ordinary body/head and every plant, below own/Backup body.</summary>
+    /// <summary>Source DropHead: normal +1; only lead Dancer uses mRenderOrder-1. With its
+    /// high-offset body at slot13 this yields Dancer head slot12; ordinary/Backup heads 10+1=11.
+    /// Arms still use actor+1 (Dancer slot14).</summary>
     public static int DropHeadLimbZOffset(ActorInstance actor) => actor.Definition.Dancer is not null ? -1 : 1;
 
     /// <summary>Plant.cpp:1521-1523: true exactly on the tick mState enters STATE_SQUASH_RISING and stays true through FALLING / DONE_FALLING (until Die).</summary>
@@ -63,8 +62,8 @@ public static class ActorRenderOrderRules
     /// <summary>Battle actor root ZIndex relative to EntityRoot (add LevelLayerZ.EntityRoot=5 for the absolute CanvasItem ZIndex).</summary>
     public static int BattleZIndex(ActorInstance actor) =>
         UsesRaisedRenderOrder(actor)
-            ? actor.Row * RowStride + ParticleSlot
+            ? RowBandZ.Particle(actor.Row)
             : IsHighOffsetZombie(actor)
-                ? actor.Row * RowStride + HighOffsetZombieSlot
-                : actor.Row * RowStride + (actor.IsZombie ? ZombieSlot : PlantSlot);
+                ? RowBandZ.DancerBody(actor.Row)
+                : RowBandZ.At(actor.Row, actor.IsZombie ? RowBandZ.ZombieBodySlot : RowBandZ.PlantSlot);
 }

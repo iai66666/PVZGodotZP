@@ -166,10 +166,10 @@ public sealed class TangleKelpComponent : IActorComponent
         {
             // r118 residual-b B-01: Plant.cpp 1248-1249 REANIM_SPLASH at (mX-23,mY+7), 1.3x1.3.
             context.Splash(actor.X + _deathSplashOffsetX, actor.Y + _deathSplashOffsetY,
-                actor.Row * 10 + _deathSplashZOffset, _deathSplashScaleX, _deathSplashScaleY);
+                RowBandZ.Particle(actor.Row), _deathSplashScaleX, _deathSplashScaleY);
             if (_deathParticle.Length > 0)
                 context.ReportParticle(_deathParticle, actor.X + _deathParticleOffsetX,
-                    actor.Y + _deathParticleOffsetY, actor.Row * 10 + _deathParticleZOffset);
+                    actor.Y + _deathParticleOffsetY, RowBandZ.Particle(actor.Row));
             if (_deathCue.Length > 0)
                 context.Cue(_deathCue);
         }
@@ -223,10 +223,10 @@ public sealed class TangleKelpComponent : IActorComponent
         }
         // r118 residual-b B-01: Zombie::PoolSplash(false) 6914 REANIM_SPLASH, OverrideScale(.8,.8).
         context.Splash(target.X + _splashOffsetX + dx, target.Y + _splashOffsetY + dy,
-            target.Row * 10 + _splashZOffset, _splashScaleX, _splashScaleY);
+            RowBandZ.Particle(target.Row), _splashScaleX, _splashScaleY);
         if (_plantingParticle.Length > 0)
             context.ReportParticle(_plantingParticle, target.X + _plantingOffsetX + dx,
-                target.Y + _plantingOffsetY + dy, target.Row * 10 + _plantingZOffset);
+                target.Y + _plantingOffsetY + dy, RowBandZ.Particle(target.Row));
         if (_splashCue.Length > 0)
             context.Cue(_splashCue);
     }

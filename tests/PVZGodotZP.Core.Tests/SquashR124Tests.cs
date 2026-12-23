@@ -291,26 +291,26 @@ public class SquashR124Tests
     {
         var host = new NullActorHost(0x12440u);
         var squash = SpawnPlant(host, "P_18", 4, 2);
-        Assert.Equal(20, ActorRenderOrderRules.BattleZIndex(squash)); // NotReady: normal plant row*10
+        Assert.Equal(RowBandZ.Plant(2), ActorRenderOrderRules.BattleZIndex(squash)); // NotReady: normal plant row2 slot
         foreach (var state in new[] { SquashComponent.StateLook, SquashComponent.StatePreLaunch })
         {
             squash.State = state;
             Assert.False(ActorRenderOrderRules.UsesRaisedRenderOrder(squash));
-            Assert.Equal(20, ActorRenderOrderRules.BattleZIndex(squash));
+            Assert.Equal(RowBandZ.Plant(2), ActorRenderOrderRules.BattleZIndex(squash));
         }
         foreach (var state in new[] { SquashComponent.StateRising, SquashComponent.StateFalling, SquashComponent.StateDoneFalling })
         {
             squash.State = state;
             Assert.True(ActorRenderOrderRules.UsesRaisedRenderOrder(squash));
-            Assert.Equal(23, ActorRenderOrderRules.BattleZIndex(squash)); // 20 + ParticleSlot 3
+            Assert.Equal(RowBandZ.Particle(2), ActorRenderOrderRules.BattleZIndex(squash)); // raised uses expanded particle slot70
         }
         // OnSpawn of a fresh Squash resets the state and therefore the slot (no permanent z).
         var comp = squash.Components.Single(c => c.Type == "squash");
         comp.OnSpawn(squash, new ActorContext(squash, host));
         Assert.Equal(SquashComponent.StateNotReady, squash.State);
-        Assert.Equal(20, ActorRenderOrderRules.BattleZIndex(squash));
+        Assert.Equal(RowBandZ.Plant(2), ActorRenderOrderRules.BattleZIndex(squash));
         var fresh = SpawnPlant(host, "P_18", 4, 2, 90);
-        Assert.Equal(20, ActorRenderOrderRules.BattleZIndex(fresh));
+        Assert.Equal(RowBandZ.Plant(2), ActorRenderOrderRules.BattleZIndex(fresh));
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public class SquashR124Tests
         {
             var plant = SpawnPlant(host, id, 3, 1, 100 + id[^1]);
             var before = ActorRenderOrderRules.BattleZIndex(plant);
-            Assert.Equal(10 + 0, before);
+            Assert.Equal(RowBandZ.Plant(1), before);
             // Scramble through several integer states: only a 'squash' component may raise z.
             foreach (var state in new[] { 1, 2, 3, 4, 5 })
             {
@@ -333,7 +333,7 @@ public class SquashR124Tests
         for (var row = 0; row <= 4; row++)
         {
             var z = SpawnZombie(host, "Z_01", 350f, row, 500 + row);
-            Assert.Equal(row * 10 + 1, ActorRenderOrderRules.BattleZIndex(z));
+            Assert.Equal(RowBandZ.ZombieBody(row), ActorRenderOrderRules.BattleZIndex(z));
         }
     }
 
@@ -346,22 +346,25 @@ public class SquashR124Tests
             var squash = SpawnPlant(host, "P_18", 4, row, 1000 + row);
             squash.State = SquashComponent.StateRising;
             var raised = ActorRenderOrderRules.BattleZIndex(squash);
-            Assert.Equal(row * 10 + 3, raised);
-            // Same row: plant 0, zombie 1, armor/limb sublayer & mower 2 -> all below.
-            Assert.True(raised > row * 10 + 2);
-            // Own dust particle at source renderOrder+4 stays above (row*10+4).
-            Assert.True(raised < row * 10 + 4);
-            // The highest compressed slot of the previous row is (row-1)*10+8 = row*10-2.
-            if (row > 0) Assert.True(raised > (row - 1) * 10 + 8);
-            // Next row's lowest slot (ice (row+1)*10-3) and its plants/zombies are above.
+            Assert.Equal(RowBandZ.Particle(row), raised);
+            // Same row: all actor layers, projectile, mower and hit particle are below raised Squash.
+            Assert.True(raised > RowBandZ.DancerArm(row));
+            Assert.True(raised > RowBandZ.Projectile(row));
+            Assert.True(raised > RowBandZ.Mower(row));
+            Assert.True(raised > RowBandZ.HitParticle(row));
+            // Own dust particle at source renderOrder+4 stays above.
+            Assert.True(raised < RowBandZ.Dust(row));
+            // The highest compressed slot of the previous row stays below this row.
+            if (row > 0) Assert.True(raised > RowBandZ.HighestEffect(row - 1));
+            // Next row's lowest slot (ice) and its plants/zombies are above.
             if (row < 5)
             {
-                Assert.True(raised < (row + 1) * 10 - 3);
-                Assert.True(raised < (row + 1) * 10 + 0); // next-row plant
-                Assert.True(raised < (row + 1) * 10 + 1); // next-row zombie
+                Assert.True(raised < RowBandZ.Ice(row + 1));
+                Assert.True(raised < RowBandZ.Plant(row + 1));
+                Assert.True(raised < RowBandZ.ZombieBody(row + 1));
             }
-            // Never the cursor-preview / HUD band: highest raised row-5 = 53 < 64 < 65.
-            Assert.True(raised <= 53);
+            // Never the cursor-preview / HUD band: highest raised row-5 = 570 < 591 < 592.
+            Assert.True(raised <= RowBandZ.Particle(5));
         }
     }
 
@@ -388,8 +391,8 @@ public class SquashR124Tests
         Step(host, plant); // 126: STATE_SQUASH_RISING is assigned in this very step
         Assert.Equal(SquashComponent.StateRising, plant.State);
         Assert.Equal(50, plant.StateTimer);
-        Assert.Equal(3, ActorRenderOrderRules.BattleZIndex(plant)); // same tick, not one tick later
-        var expectedRaised = 3;
+        Assert.Equal(RowBandZ.Particle(0), ActorRenderOrderRules.BattleZIndex(plant)); // same tick, not one tick later
+        var expectedRaised = RowBandZ.Particle(0);
         for (var i = 127; i <= 180; i++)
         {
             Step(host, plant);
@@ -417,6 +420,6 @@ public class SquashR124Tests
         var replant = SpawnPlant(host, "P_18", 4, 0, 42);
         Assert.Equal(SquashComponent.StateNotReady, replant.State);
         Assert.Equal(0, ActorRenderOrderRules.BattleZIndex(replant));
-        Assert.Equal(1, ActorRenderOrderRules.BattleZIndex(zombie)); // zombies unaffected
+        Assert.Equal(RowBandZ.ZombieBody(0), ActorRenderOrderRules.BattleZIndex(zombie)); // ordinary zombies use expanded body slot10
     }
 }

@@ -247,7 +247,7 @@ public partial class R161RakeProbe : Node2D
             var player = players.Count > 0 ? players[0] as ReanimPlayer : null;
             Check("view: live REANIM_RAKE player uses Rake/anim_all 8 frames, positioned at (GridToPixelX+20, GridToPixelY), z=row*10-1",
                 player != null && player.Visible && player.CurrentAnimation?.Name == "anim_all" &&
-                player.CurrentAnimation.FrameCount == 8 && player.ZIndex == rake.Row * 10 - 1 &&
+                player.CurrentAnimation.FrameCount == 8 && player.ZIndex == RowBandZ.Grave(rake.Row) &&
                 Math.Abs(player.Position.X - origin.X) < 0.01f && Math.Abs(player.Position.Y - origin.Y) < 0.01f,
                 $"players={players.Count} visible={player?.Visible} anim={player?.CurrentAnimation?.Name}/{player?.CurrentAnimation?.FrameCount} " +
                 $"pos={player?.Position} expected={origin} z={player?.ZIndex}");

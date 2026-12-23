@@ -161,7 +161,7 @@ public sealed class FuseExplosionComponent : IActorComponent
                 }
                 var fwoosh = new FwooshSpec(actor.Row, _fwooshReanim, _fwooshAnimation,
                     _fwooshDoneAnimation, _fwooshDoneRateFps, _fwooshCountdownTicks, _fwooshFadeTicks,
-                    actor.Row * 10 + _fwooshZOffset, flames);
+                    RowBandZ.HighestEffect(actor.Row), flames);
                 context.Host.FwooshRequest(actor, in fwoosh);
             }
             if (_shakeTicks > 0)

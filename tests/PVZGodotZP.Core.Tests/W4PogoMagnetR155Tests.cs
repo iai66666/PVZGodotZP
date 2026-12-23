@@ -353,11 +353,11 @@ public class W4PogoMagnetR155Tests
         Assert.Equal("tall_nut_block", block.Text);
         Assert.Equal(tall.X + 60f, block.X, 2);
         Assert.Equal(tall.Y - 20f, block.Y, 2);
-        Assert.Equal(p.Row * 10 + 1, block.A);
+        Assert.Equal(RowBandZ.Dust(p.Row), block.A);
         // PogoBreak(0) drops the stick: PARTICLE_ZOMBIE_POGO at the stick track (fallback: actor origin)
         var stick = host.Events.Skip(eventsBefore).FirstOrDefault(e => e.Type == ActorEventType.Particle && e.Text == "zombie_pogo");
         Assert.Equal("zombie_pogo", stick.Text);
-        Assert.Equal(p.Row * 10 + 2, stick.A);
+        Assert.Equal(RowBandZ.Particle(p.Row), stick.A);
         // Altitude now falls by 1 per tick (HEIGHT_FALLING), and the walker moves normally.
         var x = p.X;
         var bonkAlt = p.Altitude;

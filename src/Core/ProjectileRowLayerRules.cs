@@ -54,12 +54,13 @@ namespace PVZGodotZP.Core;
 /// </summary>
 public static class ProjectileRowLayerRules
 {
-    public const int RowStride = 10;
-    public const int PlantSlot = 0;
-    public const int ZombieSlot = 1;
-    /// <summary>row*10+2: first integer slot above the zombie body; shared with mower, zombie sublayers and r131 hit particles (tree order decides the ties, this layer is after the hit layers and before mower/splash).</summary>
-    public const int ProjectileSlot = 2;
-    public const int HighestRowOffset = 8;
+    public const int RowStride = RowBandZ.Stride;
+    public const int PlantSlot = RowBandZ.PlantSlot;
+    public const int ZombieSlot = RowBandZ.ZombieBodySlot;
+    /// <summary>R14-V01 round30: dedicated projectile slot50, strictly above every same-row
+    /// actor incl Dancer arm14, and below mower60/hit65/particle70/health85.</summary>
+    public const int ProjectileSlot = RowBandZ.ProjectileSlot;
+    public const int HighestRowOffset = RowBandZ.HighestRowOffset;
     public const int RowCount = BoardGeometry.MaxRows;
     /// <summary>Legacy global LevelProjectileLayer ZIndex under EntityRoot. r134 keeps the controller node at this value for old probes/API, but it no longer draws; its row children carry negative relative z that sums to row*10+2.</summary>
     public const int LegacyGlobalZ = 44;
@@ -68,22 +69,22 @@ public static class ProjectileRowLayerRules
     public static bool IsBattleRow(int row) => row >= 0 && row < RowCount;
 
     /// <summary>EntityRoot-relative ZIndex of the projectile layer that draws this row's projectiles. Add LevelLayerZ.EntityRoot(5) for the effective value.</summary>
-    public static int RowLayerZ(int row) => row * RowStride + ProjectileSlot;
+    public static int RowLayerZ(int row) => RowBandZ.Projectile(row);
 
-    /// <summary>ZIndex of the row layer child relative to the legacy controller at Z=LegacyGlobalZ(44): row0..5 = -42,-32,-22,-12,-2,+8; 44+that = RowLayerZ(row).</summary>
+    /// <summary>ZIndex of the row layer child relative to the legacy controller at Z=LegacyGlobalZ(44): 44+that = RowLayerZ(row).</summary>
     public static int ChildZRelativeToLegacyController(int row) => RowLayerZ(row) - LegacyGlobalZ;
 
-    /// <summary>Effective (absolute CanvasItem) ZIndex for a row layer: EntityRoot(5) + row*10+2.</summary>
+    /// <summary>Effective (absolute CanvasItem) ZIndex for a row layer: EntityRoot(5) + RowBandZ.Projectile(row).</summary>
     public static int EffectiveRowLayerZ(int row) => 5 + RowLayerZ(row);
 
     /// <summary>A row layer only draws projectiles whose Row equals its own row (no cross-row bleed; out-of-band rows are drawn by no layer).</summary>
     public static bool Draws(int layerRow, int projectileRow) => layerRow == projectileRow;
 
     /// <summary>True when the projectile layer is strictly above every same-row plant and zombie body node.</summary>
-    public static bool AboveSameRowActors(int row) => RowLayerZ(row) > row * RowStride + ZombieSlot;
+    public static bool AboveSameRowActors(int row) => RowBandZ.ProjectileSlot > RowBandZ.HighestActorSlot;
 
-    /// <summary>First slot of the next row's band ((row+1)*10-3 = ice/crater/grave); row5 = last row has no next row.</summary>
-    public static int NextRowFirstZ(int row) => (row + 1) * RowStride - 3;
+    /// <summary>First slot of the next row's band (next-row ice = (row+1)*100-10).</summary>
+    public static int NextRowFirstZ(int row) => RowBandZ.Ice(row + 1);
 
     /// <summary>True when the row layer stays inside its own row band: above its zombie, below the next row's first board slot.</summary>
     public static bool StaysInsideOwnRowBand(int row) => AboveSameRowActors(row) && RowLayerZ(row) < NextRowFirstZ(row);

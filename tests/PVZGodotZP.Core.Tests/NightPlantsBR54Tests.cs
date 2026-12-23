@@ -257,7 +257,7 @@ public class NightPlantsBR54Tests
         host.Tick++; ActorSimulation.Step(plant, host); // step landTicks
         Assert.Equal(1, plant.State); Assert.Equal(400, plant.StateTimer);
         var start = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "grave_buster");
-        Assert.Equal(480f, start.X); Assert.Equal(280f, start.Y); Assert.Equal(24, start.A);
+        Assert.Equal(480f, start.X); Assert.Equal(280f, start.Y); Assert.Equal(RowBandZ.Dust(plant.Row), start.A);
         Assert.Equal(plant.Handle, start.ActorHandle);
 
         for (var i = 0; i < 200; i++) StepAll(host);
@@ -270,7 +270,7 @@ public class NightPlantsBR54Tests
         Assert.False(plant.IsAlive); Assert.True(plant.RemoveRequested); Assert.True(grave.Completed);
         Assert.DoesNotContain((5, 2), host.Graves); Assert.Equal(1, host.GravesConsumed); Assert.Equal(1, host.GraveConsumeAttempts);
         var die = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "grave_buster_die");
-        Assert.Equal(480f, die.X); Assert.Equal(320f, die.Y); Assert.Equal(24, die.A);
+        Assert.Equal(480f, die.X); Assert.Equal(320f, die.Y); Assert.Equal(RowBandZ.Dust(plant.Row), die.A);
         Assert.Single(host.Cues, c => c == "gravebusterchomp");
     }
 
@@ -337,7 +337,7 @@ public class NightPlantsBR54Tests
         var mc = Assert.Single(host.Events, e => e.Type == ActorEventType.MindControlled);
         Assert.Equal(zombie.Handle, mc.ActorHandle);
         var particle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "mind_control");
-        Assert.Equal(zombie.X + 60f, particle.X); Assert.Equal(zombie.Y + 40f, particle.Y); Assert.Equal(zombie.Row * 10 + 2, particle.A);
+        Assert.Equal(zombie.X + 60f, particle.X); Assert.Equal(zombie.Y + 40f, particle.Y); Assert.Equal(RowBandZ.Particle(zombie.Row), particle.A);
 
         // StopEating -> StartWalkAnim rerolls speed with the ordinary PickRandomSpeed range.
         var xAtCharm = zombie.X;
@@ -482,7 +482,7 @@ public class NightPlantsBR54Tests
         var released = Assert.Single(host.Events, e => e.Type == ActorEventType.IceTrapReleased);
         Assert.Equal(zombie.Handle, released.ActorHandle);
         var releaseParticle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "ice_trap_release");
-        Assert.Equal(xBeforeThawStep + 75f, releaseParticle.X); Assert.Equal(zombie.Y + 106f, releaseParticle.Y); Assert.Equal(zombie.Row * 10 + 2, releaseParticle.A);
+        Assert.Equal(xBeforeThawStep + 75f, releaseParticle.X); Assert.Equal(zombie.Y + 106f, releaseParticle.Y); Assert.Equal(RowBandZ.Particle(zombie.Row), releaseParticle.A);
         Assert.True(zombie.ChilledTicks > 0); // freeze range (300..599) < 2000 chill, so chill remains at thaw
         Assert.True(zombie.ChilledTicks <= 2000);
         Assert.True(zombie.IsAlive);

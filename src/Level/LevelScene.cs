@@ -692,7 +692,7 @@ public partial class LevelScene : Control
             {
                 Name = $"GraveLayer_{row}",
                 MouseFilter = MouseFilterEnum.Ignore,
-                ZIndex = row * 10 - 1,
+                ZIndex = RowBandZ.Grave(row),
                 // r87: pixel-art graves sample with nearest at the canvas' integer/fractional stretch;
                 // no atlas/matte/scale/placement change (r84 audit: white fringe not reproducible).
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
@@ -708,7 +708,7 @@ public partial class LevelScene : Control
             {
                 Name = $"CraterLayer_{row}",
                 MouseFilter = MouseFilterEnum.Ignore,
-                ZIndex = row * 10 - 2,
+                ZIndex = RowBandZ.Crater(row),
                 // r107: crater.png/crater_fading.png retain RGB in low-alpha edge texels.
                 // Linear sampling there produced the reported pale fringe at 1280x720; the
                 // original 800px software blit and our r87 grave layers use whole texels.
@@ -832,7 +832,7 @@ public partial class LevelScene : Control
             var layer = new ParticleStateLayer
             {
                 Name = $"GraveRiseParticles_{row}",
-                ZIndex = row * 10 + 3,
+                ZIndex = RowBandZ.Particle(row),
                 TextureResolver = _assets.Texture,
                 Source = () => _runtime.GraveRiseParticlesForRow(row),
             };
@@ -1379,7 +1379,7 @@ public partial class LevelScene : Control
                 Visible = false,
                 // r83: same-row mower is above that row's zombie (row*10+1) and
                 // below the next row's actors (row*10+10), matching original row bands.
-                ZIndex = row * 10 + 2,
+                ZIndex = RowBandZ.Mower(row),
             };
             _mowerLayer.AddChild(player);
             try

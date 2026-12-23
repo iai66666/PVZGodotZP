@@ -364,7 +364,7 @@ public class World3TallNutR119Tests
         var particle = host.Events.Skip(eventsBefore).Single(e => e.Type == ActorEventType.Particle && e.Text == "tall_nut_block");
         Assert.Equal(tall.X + 60f, particle.X, 3);
         Assert.Equal(tall.Y - 20f, particle.Y, 3);
-        Assert.Equal(2 * 10 + 1, particle.A);
+        Assert.Equal(RowBandZ.Dust(z.Row), particle.A);
         Assert.Equal(z.Handle, particle.ActorHandle);
         Assert.Equal(200f + 60f, particle.X, 3);
         // Zombie::GetAttackRect after aJumpEnds: back to the ordinary melee rect (50,20,115).
@@ -434,7 +434,7 @@ public class World3TallNutR119Tests
         var particle = host.Events.Skip(eventsBefore).Single(e => e.Type == ActorEventType.Particle && e.Text == "tall_nut_block");
         Assert.Equal(420f, particle.X, 3);
         Assert.Equal(tall.Y - 20f, particle.Y, 3);
-        Assert.Equal(2 * 10 + 1, particle.A);
+        Assert.Equal(RowBandZ.Dust(z.Row), particle.A);
         Assert.Equal(z.Handle, particle.ActorHandle);
         // HEIGHT_FALLING: 30 -> 0 one per tick; CheckIfPreyCaught is blocked until it ends.
         Step(host, z);

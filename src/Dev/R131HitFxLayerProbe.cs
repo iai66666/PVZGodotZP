@@ -399,28 +399,32 @@ public partial class R131HitFxLayerProbe : Node2D
             {
                 var layer = row < layers.Count ? layers[row] : null;
                 var ok = layer is ProjectileParticleLayer ppl && layer.Name == "ProjectileParticlesRow_" + row &&
-                         FilterOf(layer) == row && ppl.ZIndex == row * 10 + 2 && layer.GetParent() == entityLayer &&
-                         EffectiveZ(layer) == 5 + row * 10 + 2 && ppl.Source != null && ppl.TextureResolver != null &&
+                         FilterOf(layer) == row && ppl.ZIndex == RowBandZ.HitParticle(row) && layer.GetParent() == entityLayer &&
+                         EffectiveZ(layer) == 5 + RowBandZ.HitParticle(row) && ppl.Source != null && ppl.TextureResolver != null &&
                          ppl.Position == Vector2.Zero && layer.Visible;
                 layersGood &= ok;
-                Check("T: row" + row + " layer = name ProjectileParticlesRow_" + row + ", RowFilter=" + row + ", ZIndex=" + (row * 10 + 2) +
-                      ", eff=" + (5 + row * 10 + 2) + ", parent EntityLayer, zero position, Source+TextureResolver set", ok,
+                Check("T: row" + row + " layer = name ProjectileParticlesRow_" + row + ", RowFilter=" + row + ", ZIndex=" + RowBandZ.HitParticle(row) +
+                      ", eff=" + (5 + RowBandZ.HitParticle(row)) + ", parent EntityLayer, zero position, Source+TextureResolver set", ok,
                     layer == null ? "missing" : "name=" + layer.Name + " filter=" + (FilterOf(layer)?.ToString() ?? "none(old)") + " z=" + layer.ZIndex + "/eff" + EffectiveZ(layer) + " parent=" + layer.GetParent()?.Name);
             }
             var allLayers = layers.Count == 6 ? layers : new List<CanvasItem>();
             var zTableOk = allLayers.Count == 6;
             foreach (var layer in allLayers)
             {
-                var row = layer.ZIndex / 10;
-                zTableOk &= layer.ZIndex == row * 10 + 2 && layer.ZIndex > row * 10 && layer.ZIndex > row * 10 + 1 &&
-                            layer.ZIndex < (row + 1) * 10 - 3 && layer.ZIndex < (row + 1) * 10 && layer.ZIndex < row * 10 + 3 &&
-                            layer.ZIndex < row * 10 + 8 && EffectiveZ(layer) < 64 && EffectiveZ(layer) < 65 && EffectiveZ(layer) < 63 + 1;
+                var row = layer.ZIndex / RowBandZ.Stride;
+                zTableOk &= layer.ZIndex == RowBandZ.HitParticle(row) && layer.ZIndex > RowBandZ.DancerArm(row) &&
+                            layer.ZIndex > RowBandZ.ZombieBody(row) && layer.ZIndex > RowBandZ.Plant(row) &&
+                            layer.ZIndex < RowBandZ.Projectile(row) && layer.ZIndex < RowBandZ.Mower(row) &&
+                            layer.ZIndex < RowBandZ.Particle(row) && layer.ZIndex < RowBandZ.Dust(row) &&
+                            layer.ZIndex < RowBandZ.NextRowFirstBoardSlot(row) &&
+                            EffectiveZ(layer) < LevelLayerZ.CursorPreview && EffectiveZ(layer) < LevelLayerZ.Hud &&
+                            EffectiveZ(layer) < LevelLayerZ.HighestBoardZ + 1;
             }
-            Check("T: Z table row0..5 = rel 2,12,22,32,42,52 / eff 7,17,27,37,47,57: above own plant(+0) & zombie(+1), below next-row first slot(+7 of own row), below +3 grave-rise/rising Squash, +8 fire impact, preview 64 and HUD 65",
+            Check("T: R14 expanded Z table row0..5 hit rel45,145,.. / eff50,150,..: above own plant/ordinary/Dancer arm, below hit<projectile50<mower60<particle70<dust75<health, next-row ice, preview/HUD",
                 zTableOk, "rel=[" + string.Join(",", allLayers.Select(l => l.ZIndex)) + "] eff=[" + string.Join(",", allLayers.Select(EffectiveZ)) + "]");
-            Check("T: board/UI seam constants unchanged (HighestBoardZ=63 CursorPreview=64 Hud=65 EntityRoot=5 RowStride=10)",
-                LevelLayerZ.HighestBoardZ == 63 && LevelLayerZ.CursorPreview == 64 && LevelLayerZ.Hud == 65 && LevelLayerZ.TopUi == 65 &&
-                LevelLayerZ.EntityRoot == 5 && LevelLayerZ.RowStride == 10,
+            Check("T: R14 expanded board/UI seam constants (HighestBoardZ=590 CursorPreview=591 Hud=592 EntityRoot=5 RowStride=100, HitSlot45)",
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.Hud == 592 && LevelLayerZ.TopUi == 592 &&
+                LevelLayerZ.EntityRoot == 5 && LevelLayerZ.RowStride == 100 && RowBandZ.HitParticleSlot == 45,
                 "highest=" + LevelLayerZ.HighestBoardZ + " preview=" + LevelLayerZ.CursorPreview + " hud=" + LevelLayerZ.Hud);
 
             Check("T: legacy global EntityRoot/ProjectileParticles layer is no longer installed (row layers are the only hit-particle draw path)",
@@ -433,7 +437,7 @@ public partial class R131HitFxLayerProbe : Node2D
             var preview = Fld<CanvasItem>(scene, "_plantPreviewLayer");
             Check("T: foreign layers untouched: PARTICLE_PLANTING PlantingParticles z=45 RowFilter=null under EntityRoot, ProjectileTrail z=45, ProjectileLayer controller z=44/eff49 (r134: non-drawing controller, row children draw), HUD z65, preview z64",
                 planting.ZIndex == 45 && planting.GetParent() == entityRoot && FilterOf(planting) == null && planting.Source != null &&
-                trail.ZIndex == 45 && projLayer.ZIndex == 44 && EffectiveZ(projLayer) == 49 && hud.ZIndex == 65 && preview.ZIndex == 64,
+                trail.ZIndex == 45 && projLayer.ZIndex == 44 && EffectiveZ(projLayer) == 49 && hud.ZIndex == LevelLayerZ.Hud && preview.ZIndex == LevelLayerZ.CursorPreview,
                 "planting=z" + planting.ZIndex + "/filter=" + (FilterOf(planting)?.ToString() ?? "null") + " trail=" + trail.ZIndex + " proj=" + projLayer.ZIndex +
                 " hud=" + hud.ZIndex + " preview=" + preview.ZIndex);
 
@@ -448,10 +452,10 @@ public partial class R131HitFxLayerProbe : Node2D
             if (allLayers.Count == 6)
             {
                 foreach (var kv in mowers)
-                    mowerOk &= kv.Value.ZIndex == kv.Key * 10 + 2 && kv.Value.GetParent() == mowerLayer &&
-                               EffectiveZ(kv.Value) == EffectiveZ(allLayers[kv.Key]) && kv.Value.ZIndex == allLayers[kv.Key].ZIndex;
+                    mowerOk &= kv.Value.ZIndex == RowBandZ.Mower(kv.Key) && kv.Value.GetParent() == mowerLayer &&
+                               EffectiveZ(kv.Value) == 5 + RowBandZ.Mower(kv.Key) && EffectiveZ(kv.Value) > EffectiveZ(allLayers[kv.Key]);
             }
-            Check("T: every Mower{row} ReanimPlayer has ZIndex=row*10+2, parent _mowerLayer, and the SAME effective z as that row's hit layer (tie => mower later tree order => mower stays on top)",
+            Check("T: every Mower{row} ReanimPlayer has expanded ZIndex=row*100+60 (relative), parent _mowerLayer, strictly above that row's hit layer45 and below particle70",
                 mowerOk, "mowerZ=[" + string.Join(",", mowers.OrderBy(k => k.Key).Select(k => k.Value.ZIndex + "/eff" + EffectiveZ(k.Value))) + "]");
 
             // Actors are children of EntityLayer. The row layers were inserted in EnsureLayers,
@@ -468,8 +472,8 @@ public partial class R131HitFxLayerProbe : Node2D
                 actorChildren.Count >= 2 && allLayers.Count == 6 && allLayers.All(l => l.GetIndex() < minActorIdx) && firstRowLayerIdx < minActorIdx &&
                 allLayers.All(l => l.GetParent() == entityLayer),
                 "actors=" + actorChildren.Count + " minActorIdx=" + minActorIdx + " layerIdx=[" + string.Join(",", allLayers.Select(l => l.GetIndex())) + "]");
-            Check("T: the frozen row5 Z_01 and Peashooter actors themselves are at row*10+1 / row*10 (51/50) - not touched",
-                zH != 0 && planted && ActorNode(scene, zH)?.ZIndex == 51 && actorChildren.Any(a => a.ZIndex == 50),
+            Check("T: the frozen row5 Z_01 and Peashooter actors themselves are at expanded zombie body slot10 / plant slot0 (510/500)",
+                zH != 0 && planted && ActorNode(scene, zH)?.ZIndex == RowBandZ.ZombieBody(5) && actorChildren.Any(a => a.ZIndex == RowBandZ.Plant(5)),
                 "zombieZ=" + ActorNode(scene, zH)?.ZIndex + " actorZs=[" + string.Join(",", actorChildren.Select(a => a.ZIndex)) + "]");
 
             // Legacy API: the one-call single all-rows layer (used by external/legacy callers) still exists unchanged.
@@ -482,8 +486,8 @@ public partial class R131HitFxLayerProbe : Node2D
             scratch.Free();
 
             for (var row = 0; row < 6; row++)
-                L("ZTABLE row=" + row + " plantEff=" + (5 + row * 10) + " zombieEff=" + (5 + row * 10 + 1) + " hitLayerRel=" + (row * 10 + 2) + " hitLayerEff=" + (5 + row * 10 + 2) +
-                  " nextRowFirstRel=" + ((row + 1) * 10 - 3) + " nextRowFirstEff=" + (5 + (row + 1) * 10 - 3) + " mowerEff=" + (mowers.TryGetValue(row, out var m) ? EffectiveZ(m) : -1) +
+                L("ZTABLE row=" + row + " plantEff=" + (5 + RowBandZ.Plant(row)) + " zombieEff=" + (5 + RowBandZ.ZombieBody(row)) + " hitLayerRel=" + RowBandZ.HitParticle(row) + " hitLayerEff=" + (5 + RowBandZ.HitParticle(row)) +
+                  " nextRowFirstRel=" + RowBandZ.NextRowFirstBoardSlot(row) + " nextRowFirstEff=" + (5 + RowBandZ.Ice(row + 1)) + " mowerEff=" + (mowers.TryGetValue(row, out var m) ? EffectiveZ(m) : -1) +
                   " mowerRootLater=" + (entityRoot.GetIndex() < mowerLayer.GetIndex()));
         }
         finally { scene.QueueFree(); await Frames(3); }
@@ -738,13 +742,13 @@ public partial class R131HitFxLayerProbe : Node2D
             // If the oracle is meaningful the opaque-next overlap pixels now flip to visible.
             var layer = layers[row];
             var originalZ = layer.ZIndex;
-            layer.ZIndex = row * 10 + 22;
+            layer.ZIndex = RowBandZ.Projectile(row + 1);
             await Frames(1);
             var wrong = await CaptureAsync(name + "_negctrl_layerRaisedAboveNextRow_both");
             layer.ZIndex = originalZ;
             await Frames(1);
             var ctl = NextRowBreakdown(wrong, noParticle, targetOnly, bg, particleOnly, nextOnly, nextPlusParticle);
-            L("NEGCTRL " + name + " raised row" + row + " layer Z " + originalZ + " -> " + (row * 10 + 22) + " (above next-row zombie): opaqueNextOverlap=" + ctl.Opaque +
+            L("NEGCTRL " + name + " raised row" + row + " layer Z " + originalZ + " -> " + RowBandZ.Projectile(row + 1) + " (above next-row zombie): opaqueNextOverlap=" + ctl.Opaque +
               " opaqueVisible=" + ctl.OpaqueVisible + " partial=" + ctl.Partial + " partialVisible=" + ctl.PartialVisible);
             Check(name + ": NEGATIVE CONTROL - raising ONLY the row" + row + " hit layer above the next row flips the opaque next-row oracle to visible (opaqueVisible>0, >80% of opaque overlap)",
                 ctl.Opaque > 0 && ctl.OpaqueVisible > 0 && ctl.OpaqueVisible * 5 >= ctl.Opaque * 4,
@@ -785,8 +789,8 @@ public partial class R131HitFxLayerProbe : Node2D
             await Frames(2);
             var targetActor = targetH != 0 ? ActorNode(scene, targetH) : null;
             var nextActor = nextH != 0 ? ActorNode(scene, nextH) : null;
-            Check(name + ": target Z_01 (row" + row + ") at actor z=" + (row * 10 + 1) + " and next-row Z_01 (row" + (row + 1) + ") at z=" + ((row + 1) * 10 + 1),
-                targetActor != null && nextActor != null && targetActor.ZIndex == row * 10 + 1 && nextActor.ZIndex == (row + 1) * 10 + 1,
+            Check(name + ": target Z_01 (row" + row + ") at actor z=" + RowBandZ.ZombieBody(row) + " and next-row Z_01 (row" + (row + 1) + ") at z=" + RowBandZ.ZombieBody(row + 1),
+                targetActor != null && nextActor != null && targetActor.ZIndex == RowBandZ.ZombieBody(row) && nextActor.ZIndex == RowBandZ.ZombieBody(row + 1),
                 "target=" + (targetActor == null ? "null" : "h" + targetH + "/z" + targetActor.ZIndex) + " next=" + (nextActor == null ? "null" : "h" + nextH + "/z" + nextActor.ZIndex));
             var pea = RequestProjectile(rt, "PEA", 297f, row);
             Check(name + ": manual host request created a real PeaProjectile row=" + row + " x=297 y=" + F(rowY + 40f),
@@ -827,14 +831,14 @@ public partial class R131HitFxLayerProbe : Node2D
             var (plantH, plantS) = ActorAtCell(rt, 2, 5, false);
             await Frames(2);
             Check(name + ": " + seedId + " planted on the bottom land lane (col2,row5) as a real actor at z=50",
-                planted && plantH != 0 && plantS != null && ActorNode(scene, plantH)?.ZIndex == 50,
+                planted && plantH != 0 && plantS != null && ActorNode(scene, plantH)?.ZIndex == RowBandZ.Plant(5),
                 "planted=" + planted + " h=" + plantH + " z=" + ActorNode(scene, plantH)?.ZIndex);
             var (zH, zS) = SpawnAt(scene, rt, "Z_01", 480f, 5);
             Freeze(rt, zH);
             if (zS != null) SetProp(zS, "Health", 100000);
             await Frames(2);
             var targetActor = zH != 0 ? ActorNode(scene, zH) : null;
-            Check(name + ": frozen row5 Z_01 at x=480, actor z=51", zH != 0 && targetActor != null && targetActor.ZIndex == 51 && zS != null,
+            Check(name + ": frozen row5 Z_01 at x=480, actor z=51", zH != 0 && targetActor != null && targetActor.ZIndex == RowBandZ.ZombieBody(5) && zS != null,
                 "h=" + zH + " z=" + targetActor?.ZIndex + " stateX=" + (zS == null ? "?" : F(zS.X)));
             if (targetActor == null) return;
             BattleProjectile? shot = null;
@@ -865,8 +869,8 @@ public partial class R131HitFxLayerProbe : Node2D
             var st = await RunHitExperimentAsync(name, scene, targetActor, null);
             Check(name + ": PIXEL ORACLE - row5 " + expectedId + " hit particle is PAINTED ON TOP of the row5 zombie (target-exclusive overlap visible, >80% and hidden<visible); no next row exists (nextOverlap must be 0)",
                 AboveOwnZombie(st) && st.NextOverlap == 0, StatFields(st));
-            Check(name + ": row5 hit layer (eff57) stays below CursorPreview 64 and HUD 65 (LevelLayerZ.HighestBoardZ still 63)",
-                LevelLayerZ.HighestBoardZ == 63 && LevelLayerZ.CursorPreview == 64 && LevelLayerZ.Hud == 65 && 5 + 5 * 10 + 2 < 64 && 5 + 5 * 10 + 2 < 65);
+            Check(name + ": row5 hit layer eff550 stays below CursorPreview591 and HUD592 (expanded HighestBoardZ590)",
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.Hud == 592 && 5 + RowBandZ.HitParticle(5) < LevelLayerZ.CursorPreview && 5 + RowBandZ.HitParticle(5) < LevelLayerZ.Hud);
         }
         finally { scene.QueueFree(); await Frames(3); }
     }

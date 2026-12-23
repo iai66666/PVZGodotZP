@@ -418,7 +418,7 @@ public partial class R151SplitStarDiggerProbe : Node2D
             Check("r152 TUNNELING->RISING: attached digger_tunnel hidden/freed; one world digger_rise at (x+60,y+118), z=actor z+1",
                 tunnelAfterDetach == null && tunnelVisibleAfter == 0 &&
                 (tunnelNode == null || !GodotObject.IsInstanceValid(tunnelNode) || !tunnelNode.Visible) &&
-                riseNode != null && riseNode.ZIndex == dn.ZIndex + 1 &&
+                riseNode != null && riseNode.ZIndex == RowBandZ.Particle(dz.Row) &&
                 MathF.Abs(riseNode.State!.CenterX - (dz.X + 60f)) < 0.05f &&
                 MathF.Abs(riseNode.State.CenterY - (dz.Y + 118f)) < 0.05f,
                 $"after={tunnelAfterDetach?.Name ?? "null"} visibleTunnel={tunnelVisibleAfter} rise={(riseNode == null ? "none" : $"{F(riseNode.State!.CenterX)},{F(riseNode.State!.CenterY)} z={riseNode.ZIndex}")} expected=({F(dz.X + 60f)},{F(dz.Y + 118f)}) actorZ={dn.ZIndex}");

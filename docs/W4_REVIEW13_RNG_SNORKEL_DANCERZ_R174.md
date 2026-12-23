@@ -60,3 +60,8 @@
 - Z22 Ladder and other dataOnly actors still lack full reanim/DamageStates visual implementation; R13-D01 is fixed at RNG/model+Core+true-window RNG level.
 - Dancer head uses pure compressed slot3/4 overlay; other high-offset/source sublayer nuances (e.g. Digger offset7) remain existing compressed-layer residuals; particle/dust layers sharing numeric slots3/4 rely on existing ordering.
 - Other pre-existing residuals unchanged.
+
+
+## Round30 supersedes the Round28 z/R13-T1 boundaries
+
+RowBandZ stride100 expansion replaces the slot3/4/5 Dancer scheme; Dancer body13/head12/arm14 below hit45/projectile50/mower60/particle70; Backup ordinary. R14-T1 IntoPool Core fixture corrected to puff. See W4_REVIEW14_ROWZ_EXPANSION_R30.md.

@@ -764,7 +764,7 @@ public sealed partial class PlantActor : Actor
                         SpawnParticleEffect(riseParticle,
                             State.X + mine.GetFloat("riseParticleOffsetX", 0f),
                             State.Y + mine.GetFloat("riseParticleOffsetY", 0f),
-                            State.Row * 10 + mine.GetInt("riseParticleZIndex", 1));
+                            RowBandZ.At(State.Row, RowBandZ.EffectSlotFromLegacyOffset(mine.GetInt("riseParticleZIndex", 1))));
                     }
                 }
                 return;
@@ -927,7 +927,7 @@ public sealed partial class PlantActor : Actor
             return;
         if (stage.Particle.Length > 0)
             SpawnParticleEffect(stage.Particle, State.X + stage.ParticleOffsetX, State.Y + stage.ParticleOffsetY,
-                State.Row * 10 + stage.ParticleZOffset);
+                RowBandZ.At(State.Row, RowBandZ.EffectSlotFromLegacyOffset(stage.ParticleZOffset)));
         if (stage.SoundCue.Length > 0)
             Host.PlayCue(stage.SoundCue);
     }
