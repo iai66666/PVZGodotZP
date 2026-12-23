@@ -159,4 +159,12 @@ public sealed class LevelMidlevelSnapshot
     /// Omitted from JSON when 0 so legacy recaptures stay byte-identical (golden behaviorHash).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int WaveSpawnStaggerTicks { get; set; }
+    /// <summary>r141 review6 F-08 follow-up: true when this snapshot was captured from a runtime
+    /// whose Battle transition tick also performed the first full Battle update (BattleTick=1 on
+    /// the tick that enters Battle). Missing/false in every older payload = the legacy port
+    /// convention where that tick left BattleTick at 0 and the first UpdateBattle ran on the next
+    /// Step. Omitted from JSON when false so legacy recaptures stay byte-identical (golden
+    /// behaviorHash) and old fixtures keep replaying with their original tick semantics.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BattleUpdateOnTransitionTick { get; set; }
 }

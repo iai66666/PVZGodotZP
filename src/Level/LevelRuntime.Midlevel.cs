@@ -92,6 +92,7 @@ public sealed partial class LevelRuntime
                 : new List<string>(),
             // r109: record the same-wave stagger this run actually used (0 for a legacy replay).
             WaveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0 : _waveSpawnStaggerTicks,
+            BattleUpdateOnTransitionTick = _battleUpdateOnTransitionTick,
         };
         // r50: stamp the capture moment immediately before measuring real player progress.
         captured.FoleyCapturedUnixMsec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -122,6 +123,11 @@ public sealed partial class LevelRuntime
         _legacyWaveSpawnTiming = snapshot.WaveSpawnStaggerTicks <= 0;
         _replayedWaveSpawnStaggerTicks = snapshot.WaveSpawnStaggerTicks;
         _waveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0 : snapshot.WaveSpawnStaggerTicks;
+        // r141 review6 F-08 follow-up: absent/false = legacy snapshot captured before the
+        // transition tick ran the full Battle update. Replaying it with the new convention would
+        // add one extra BattleTick (state mismatch) and shift the Dave frozen-wait alignment by
+        // one tick (chooser levels then reach Chooser before the recorded chooser action tick).
+        _battleUpdateOnTransitionTick = snapshot.BattleUpdateOnTransitionTick;
         _pendingWaveSpawns.Clear();
         if (!string.Equals(snapshot.LevelId, Plan.Id, StringComparison.Ordinal))
         {
@@ -218,7 +224,7 @@ public sealed partial class LevelRuntime
             // makes legacy 1-5 snapshots resume instead of rejecting 'shovel' at its action tick.
             var replayShovelTutorial =
                 snapshot.Actions.Any(action => (action.Kind == "shovel" || action.Kind == "dig") &&
-                    action.AtTick < snapshot.TargetTick - snapshot.BattleTick);
+                    action.AtTick < LevelMidlevelCodec.BattleStartGlobalTick(snapshot));
             while (Tick < snapshot.TargetTick)
             {
                 Step();
@@ -267,12 +273,13 @@ public sealed partial class LevelRuntime
                             }
                             // A real player may have spent extra frozen Intro ticks reading dialogue or
                             // shovelling. Tick still advances during those waits (100 Hz wall-clock),
-                            // and the snapshot knows the Battle start global tick as TargetTick-BattleTick.
+                            // and the snapshot knows the Battle start global tick through the codec
+                            // (new: TargetTick-BattleTick+1; legacy: TargetTick-BattleTick).
                             // Align that wait budget in place before resuming normal Step progression so
                             // action AtTick values and all later hammer/replay timing stay aligned.
                             if (snapshot.Phase == nameof(LevelPhase.Battle) && snapshot.BattleTick >= 0)
                             {
-                                AlignReplayFrozenIntroWait(snapshot.TargetTick - snapshot.BattleTick,
+                                AlignReplayFrozenIntroWait(LevelMidlevelCodec.BattleStartGlobalTick(snapshot),
                                     ReplayStepsToBattleAfterDaveSkip(), beforeSkipTick, "expectedBattleStart");
                             }
                             else if (snapshot.Phase == nameof(LevelPhase.Chooser) && snapshot.BattleTick == 0 && ChooserEnabled)

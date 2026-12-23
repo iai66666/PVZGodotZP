@@ -149,3 +149,11 @@ pwsh tools/save_golden/run-save-golden.ps1 -GodotBin <path to Godot_..._console.
 #    R70WalletSyncProbe: 真窗 R70WalletSyncProbe.tscn --r70-out=<dir>
 #    R90 chooser/R85 reward harness: 见 work/r90-chooser-selection/REPORT.md、work/r85-reward-exit/REPORT.md
 ```
+
+## 9. r141 F-08 转场 tick 增量字段（additive，2026-12-24，HEAD=3f30b15 工作区）
+
+- 背景：r141 review6 F-08 让进入 Battle 的转场 tick 同时执行第一个完整 `UpdateBattle`（该 tick `BattleTick=1`，`mMainCounter` 与之相等）。旧 v1 快照是在“转场 tick 仍 `BattleTick=0`、下一 Step 才首次 UpdateBattle”的约定下捕获的。
+- 新可选字段 `LevelMidlevelSnapshot.BattleUpdateOnTransitionTick`（bool，`[JsonIgnore(WhenWritingDefault)]`）：新 capture 写 `true`；**缺失/false = 旧转场约定**（旧 payload 保持原语义）。false 时 JSON 不含该字段，所以旧 golden 的 recapture 字节与 `behaviorHash` 不变。`CurrentVersion` 仍为 1，属于 §5“兼容地追加可选字段”，旧 fixtures / manifest / expected 均未改。
+- `LevelMidlevelCodec.BattleStartGlobalTick(snapshot)`：Battle 相位且字段 true → `TargetTick - BattleTick + 1`；否则 `TargetTick - BattleTick`（Intro/Chooser 不加偏移）。`ReplayMidlevelSnapshot` 用它做 Dave 冻结等待预算和 shovel 教程动作阈值，并在恢复后的会话中记住该约定（legacy 恢复后 recapture 仍 false→省略；Chooser 旧档之后进入 Battle 也按旧约定）。`Step()` 的 F-08 块只在 `_battleUpdateOnTransitionTick=true` 时执行；false 时保留 `cutsceneFogTick` 旧路径。
+- 回归事故：F-08 初次落地时未同步该公式/旧语义 → R69/R70 重放错位（chooser 提前 1 tick 卡死 / battle=4/3），且 golden 3/27 红。修复与实测见 `docs/W4_RESUME_REGRESSION_R141.md`；golden 30/0（未改 manifest）、Core 1857/0、R69 207/0×2、R70 83/0×2、R159 61/0×2。
+- 以后改 `Step()` 的转场/冻结/BattleTick 语义时：**先想让旧快照如何在旧语义下重放**，再跑 golden 与 R69/R70（含 16:9）。

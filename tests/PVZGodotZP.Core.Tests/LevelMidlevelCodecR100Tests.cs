@@ -64,6 +64,56 @@ public class LevelMidlevelCodecR100Tests
         Assert.Equal(expectedSha256, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant());
     }
 
+    // r141 review6 F-08 -> r141-resume-regression: the transition tick now also performs the first
+    // full Battle update (BattleTick=1 on that tick). The snapshot records this with an additive
+    // optional bool: omitted (false) for legacy payloads / legacy restores, written true for new
+    // captures. BattleStartGlobalTick is the single place that turns TargetTick/BattleTick back
+    // into the global Tick at which Battle began.
+    [Fact]
+    public void TransitionTickContract_IsAdditiveOptional_AndBattleStartTickMatchesBothConventions()
+    {
+        var legacy = new LevelMidlevelSnapshot
+        {
+            LevelId = "2-1", TargetTick = 1193, TimelineTick = 11880, BattleTick = 3,
+            Phase = nameof(LevelPhase.Battle),
+        };
+        Assert.False(legacy.BattleUpdateOnTransitionTick);
+        var legacyJson = LevelMidlevelCodec.Serialize(legacy);
+        Assert.DoesNotContain("BattleUpdateOnTransitionTick", legacyJson);
+        Assert.True(LevelMidlevelCodec.TryParse(legacyJson, out var parsedLegacy, out var legacyErr), legacyErr);
+        Assert.False(parsedLegacy.BattleUpdateOnTransitionTick);
+        Assert.Equal(1190, LevelMidlevelCodec.BattleStartGlobalTick(parsedLegacy));
+
+        var current = new LevelMidlevelSnapshot
+        {
+            LevelId = "2-1", TargetTick = 1193, TimelineTick = 11880, BattleTick = 3,
+            Phase = nameof(LevelPhase.Battle), BattleUpdateOnTransitionTick = true,
+        };
+        var currentJson = LevelMidlevelCodec.Serialize(current);
+        Assert.Contains("\"BattleUpdateOnTransitionTick\":true", currentJson);
+        Assert.True(LevelMidlevelCodec.TryParse(currentJson, out var parsedCurrent, out var currentErr), currentErr);
+        Assert.True(parsedCurrent.BattleUpdateOnTransitionTick);
+        Assert.Equal(1191, LevelMidlevelCodec.BattleStartGlobalTick(parsedCurrent));
+
+        // A snapshot captured on the transition tick itself (BattleTick=1) maps back to its own tick.
+        var atTransition = new LevelMidlevelSnapshot
+        {
+            LevelId = "1-1", Phase = nameof(LevelPhase.Battle), TargetTick = 1110, BattleTick = 1,
+            BattleUpdateOnTransitionTick = true,
+        };
+        Assert.Equal(1110, LevelMidlevelCodec.BattleStartGlobalTick(atTransition));
+        // Before Battle (Intro/Chooser) BattleTick is 0 and no transition-tick offset applies.
+        Assert.Equal(675, LevelMidlevelCodec.BattleStartGlobalTick(new LevelMidlevelSnapshot
+        {
+            LevelId = "2-1", Phase = nameof(LevelPhase.Chooser), TargetTick = 675, BattleTick = 0,
+            BattleUpdateOnTransitionTick = true,
+        }));
+        Assert.Equal(20, LevelMidlevelCodec.BattleStartGlobalTick(new LevelMidlevelSnapshot
+        {
+            LevelId = "1-1", Phase = nameof(LevelPhase.Intro), TargetTick = 20, BattleTick = 0,
+        }));
+    }
+
     [Fact]
     public void Validate_RejectionsKeepTheirExactHistoricalMessages()
     {

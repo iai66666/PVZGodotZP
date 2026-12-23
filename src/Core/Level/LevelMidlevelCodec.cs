@@ -73,6 +73,16 @@ public static class LevelMidlevelCodec
     public static string Serialize(LevelMidlevelSnapshot snapshot) =>
         JsonSerializer.Serialize(snapshot, ResumeJsonOptions);
 
+    /// <summary>r141 review6 F-08 follow-up: the global Tick at which the captured Battle began.
+    /// Live runs since F-08 enter Battle inside Step and immediately run the first full Battle
+    /// update on that same tick (BattleTick=1), so BattleTick counts that tick:
+    /// BattleStart = TargetTick - BattleTick + 1. Legacy payloads (field absent/false) counted
+    /// BattleTick from the following Step, so their exact original formula is TargetTick - BattleTick.
+    /// Before Battle starts (Intro/Chooser) BattleTick is 0 and no offset applies.</summary>
+    public static int BattleStartGlobalTick(LevelMidlevelSnapshot snapshot) =>
+        snapshot.TargetTick - snapshot.BattleTick +
+        (snapshot.Phase == nameof(LevelPhase.Battle) && snapshot.BattleUpdateOnTransitionTick ? 1 : 0);
+
     public static bool Validate(LevelMidlevelSnapshot snapshot, out string error)
     {
         error = string.Empty;

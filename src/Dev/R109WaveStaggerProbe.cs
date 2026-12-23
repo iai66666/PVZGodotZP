@@ -508,6 +508,12 @@ public partial class R109WaveStaggerProbe : Node2D
             FoleyReleases = new(), FoleyPending = new(), FoleyLiveVoices = new(),
             FoleyCapturedUnixMsec = 0, Dave = snap.Dave, ChooserSelection = new(),
             WaveSpawnStaggerTicks = 0,
+            // r141 F-08 resume compat: this artificial pre-r109 payload is built from a snapshot
+            // captured on the current transition-tick convention (TargetTick/BattleTick keep the
+            // new BattleTick=1-on-transition relationship). Only the wave-stagger field is being
+            // made legacy here, so keep the snapshot's transition convention as captured; a real
+            // pre-F-08 payload omits both fields and replays with the legacy tick convention too.
+            BattleUpdateOnTransitionTick = snap.BattleUpdateOnTransitionTick,
         };
         var oldPayload = LevelRuntime.SerializeMidlevelSnapshot(oldSnap);
         var oldParsed = new LevelMidlevelSnapshot();

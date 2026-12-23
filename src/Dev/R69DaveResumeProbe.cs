@@ -14,6 +14,7 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
+using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Dev;
@@ -379,7 +380,13 @@ public partial class R69DaveResumeProbe : Node
                 else
                 {
                     var rect = (Rect2)(Invoke(rig.Level, "ShovelButtonRect") ?? default(Rect2));
-                    Click(rig, rect.GetCenter());
+                    // r141-resume-regression: 16:9 draws the left-anchored HUD at (rect - O) in
+                    // content-root-local space and HandleDaveIntroClick maps a local pointer back
+                    // with WsLeftHud(+O). Feed the drawn button center the way a real viewport click
+                    // arrives (4:3 O=0 is the old plain rect center). TryUseShovelAt below still gets
+                    // plant/world coordinates, which are content-local in both modes.
+                    var offsetX = WidescreenLayout.ContentOffset(rig.Level.GetViewport().GetVisibleRect().Size).X;
+                    Click(rig, rect.GetCenter() - new Vector2(offsetX, 0f));
                     trace.ShovelPicks++;
                 }
                 continue;

@@ -154,7 +154,10 @@ public sealed partial class LevelRuntime
         // CutScene::Update returned before AnimateBoard, so cutsceneFogTick is suppressed for
         // this tick (no double fog decrement). BattleTick now equals mMainCounter (1 on this
         // first Battle update tick); wave countdown and conveyor counter both go 200 -> 199.
-        if (Phase == LevelPhase.Battle && !ranBattleStep)
+        // r141 F-08 compat: a legacy snapshot replay (and the session restored from it) uses the
+        // old convention where this tick left BattleTick at 0 and the first UpdateBattle waited
+        // for the next Step. cutsceneFogTick then stays true exactly like the pre-F-08 code path.
+        if (Phase == LevelPhase.Battle && !ranBattleStep && _battleUpdateOnTransitionTick)
         {
             cutsceneFogTick = false;
             BattleTick++;

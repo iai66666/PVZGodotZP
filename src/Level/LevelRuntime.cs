@@ -430,6 +430,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     // -1 = not a snapshot replay (use Plan.Waves.SpawnStaggerTicks); >=0 = interval recorded
     // by the replayed snapshot (applied when the replay reaches Battle/InitializeBattle).
     private int _replayedWaveSpawnStaggerTicks = -1;
+    // r141 review6 F-08 follow-up: true for a fresh/live runtime and snapshots captured from it
+    // (the Battle transition tick also performs the first full Battle update: BattleTick=1 on
+    // that tick). A legacy snapshot (missing BattleUpdateOnTransitionTick) is replayed with the
+    // pre-F-08 transition-tick convention; the restored session keeps that convention so its
+    // BattleTick/global Tick relationship stays the one the snapshot was captured with.
+    private bool _battleUpdateOnTransitionTick = true;
     private readonly record struct PendingWaveSpawn(int Handle, int WaveIndex, int ReleaseTick, int OrderInWave);
     // r40: Board::PickRowForNewZombie (FUN_0040dc50) smooth 6-row array + mWaveRowGotLawnMowered.
     // Shared by every level; rebuilt in InitializeBattle (Board::Init: last=second=0, mowerWave=-100).
