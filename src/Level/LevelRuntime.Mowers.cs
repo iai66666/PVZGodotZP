@@ -232,6 +232,13 @@ public sealed partial class LevelRuntime
     {
         foreach (var mower in _mowers.Values)
         {
+            // LawnMower.cpp 209-236 walks zombies ONCE per tick. The port has separate READY and
+            // Running passes; remember the target that just triggered READY so the now-Running
+            // pass cannot dispatch MowZombie to the same zombie a second time in this tick
+            // (R9-M01: data-driven MowerSquashStarted skip is the first line, this is the direct
+            // single-pass guard even if a snapshot is stale during same-tick mutations).
+            var hasReadiedTarget = false;
+            long readiedHandle = 0;
             if (mower.Phase == MowerPhase.Idle)
             {
                 // FUN_004586E0: a zombie whose GetZombieRect overlaps GetLawnMowerAttackRect
@@ -248,6 +255,8 @@ public sealed partial class LevelRuntime
                     StartMower(mower, snapshot.X);
                     mower.ChompTicks = 25;
                     MowZombie(mower, snapshot, combat);
+                    hasReadiedTarget = true;
+                    readiedHandle = snapshot.Handle;
                     break;
                 }
             }
@@ -264,7 +273,8 @@ public sealed partial class LevelRuntime
                 // update calls, 2 per tick: EffectSystem auto-update + Zombie::UpdateReanim), so the
                 // overlap test must use the sticky MOWERED state rather than re-triggering
                 // MowZombie (which would reset ChompTicks to 50 every tick).
-                if (snapshot.MowerSquashStarted || !MowerOverlapsZombie(mower, snapshot))
+                if ((hasReadiedTarget && snapshot.Handle == readiedHandle) ||
+                    snapshot.MowerSquashStarted || !MowerOverlapsZombie(mower, snapshot))
                     continue;
                 mower.ChompTicks = 50;
                 MowZombie(mower, snapshot, combat);

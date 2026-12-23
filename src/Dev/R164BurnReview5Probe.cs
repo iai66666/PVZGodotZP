@@ -749,6 +749,93 @@ public partial class R164BurnReview5Probe : Node2D
                 noFollowValid && noEffect!.IsFollowAttached && MathF.Abs(noAx - (noState.X - 11f)) < 0.01f && MathF.Abs(noAy - noState.Y) < 0.01f,
                 $"movedX {F(noStartX)}->{F(noState.X)} node=({F(noAx)},{F(noAy)}) expected=({F(noState.X - 11f)},{F(noState.Y)}) valid={noFollowValid}");
 
+            // ---------- Scene E: Round20 R9-V/R9-V2 death-start surprise kill + R9-M01 Z_06 51-tick mower squash ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (se, rte) = await OpenBattle("r164_burn_e_" + _tag); scene = se; await Frames(2);
+            var hoste = (IActorHost)rte.Bridge;
+            var zmActorNode = SpawnZ(rte, "Z_06", -17f, mowerRow);
+            await Frames(2); zmActorNode.Z.SyncVisualFrame();
+            var zmState = zmActorNode.Z.State;
+            var zmKillsBefore = rte.MowerKills(mowerRow);
+            var zmPhase0 = rte.MowerPhaseFor(mowerRow);
+            AssertProbe(zmState.Health == 270 && zmState.ShieldHealth == 150 && zmState.IsAlive && zmPhase0 == MowerPhase.Idle,
+                "R9-M01 full hp/shield Z_06 READY mower fixture");
+            rte.Step();
+            await Frames(2);
+            var zmSurprise = LastSurpriseNode(se);
+            var zmPuffCount = OneShotNodes(se).Count(e => e.ReanimName == "Puff");
+            Check("R20/R9-M01 full-shield Z_06 READY mower: single ordinary MowDown -> 51-tick LawnMowered squash Dying, no Puff, kills+1, attached surprise at raw",
+                zmState.MowerSquashStarted && zmState.Phase == ActorPhase.Dying && !zmState.RemoveRequested &&
+                !zmState.ImmediateBodyRemoval && zmState.Health == 0 && zmState.ShieldHealth == 0 && zmState.ShieldType == 0 &&
+                rte.MowerKills(mowerRow) == zmKillsBefore + 1 && zmPuffCount == 0 && zmSurprise != null &&
+                zmSurprise.IsFollowAttached && MathF.Abs(zmSurprise.Position.X - (zmState.X - 11f)) < 0.02f &&
+                MathF.Abs(zmSurprise.Position.Y - zmState.Y) < 0.02f,
+                $"before={zmPhase0} squash={zmState.MowerSquashStarted} phase={zmState.Phase} removed={zmState.RemoveRequested} immediate={zmState.ImmediateBodyRemoval} hp={zmState.Health} shield={zmState.ShieldHealth}/{zmState.ShieldType} kills={rte.MowerKills(mowerRow)}/{zmKillsBefore} puffNodes={zmPuffCount} surprise={(zmSurprise == null ? "none" : "attached=" + zmSurprise.IsFollowAttached + " pos=" + F(zmSurprise.Position.X) + "," + F(zmSurprise.Position.Y) + " exp=" + F(zmState.X - 11f) + "," + F(zmState.Y))}");
+            for (var i = 0; i < 50; i++) rte.Step();
+            await Frames(2);
+            Check("R20/R9-M01 Z_06 LawnMowered squash remains for 50 ticks (not immediate removal), attached surprise still alive, kills still +1",
+                zmState.MowerSquashStarted && !zmState.RemoveRequested && zmState.MowerSquashTicks == 50 &&
+                rte.MowerKills(mowerRow) == zmKillsBefore + 1 && zmSurprise != null && GodotObject.IsInstanceValid(zmSurprise) &&
+                SurpriseNodeCount(se) == 1,
+                $"squash={zmState.MowerSquashStarted} ticks={zmState.MowerSquashTicks} removed={zmState.RemoveRequested} kills={rte.MowerKills(mowerRow)}/{zmKillsBefore} surpriseValid={zmSurprise != null && GodotObject.IsInstanceValid(zmSurprise)} surpriseNodes={SurpriseNodeCount(se)}");
+            rte.Step();
+            await Frames(3);
+            Check("R20/R9-M01 Z_06 LawnMowered squash completes at tick 51: actor removed once (kills still +1), attached surprise dies with actor",
+                zmState.RemoveRequested && zmState.Phase == ActorPhase.Dead && rte.MowerKills(mowerRow) == zmKillsBefore + 1 &&
+                SurpriseNodeCount(se) == 0 && (zmSurprise == null || !GodotObject.IsInstanceValid(zmSurprise)),
+                $"removed={zmState.RemoveRequested} phase={zmState.Phase} ticks={zmState.MowerSquashTicks} kills={rte.MowerKills(mowerRow)}/{zmKillsBefore} surpriseNodes={SurpriseNodeCount(se)} surpriseValid={zmSurprise != null && GodotObject.IsInstanceValid(zmSurprise)}");
+
+            // R9-V: normal break -> 12 ticks visible surprise -> ordinary lethal damage must kill old attached surprise at death start.
+            var (rvActor, rvNode) = SpawnZ(rte, "Z_06", 1500f, 4);
+            await Frames(2); rvNode.SyncVisualFrame();
+            var rvState = rvNode.State;
+            rvState.AiEnabled = false;
+            var rvBase = SurpriseNodeCount(se);
+            AssertProbe(!ActorSimulation.ApplyDamage(rvState, rvState.ShieldHealth, DamageKind.Normal, hoste), "R9-V shield break fixture alive");
+            await Frames(2);
+            var rvBroken = LastSurpriseNode(se);
+            for (var i = 0; i < 12; i++) rte.Step();
+            await Frames(2);
+            var rvPlayer = rvBroken?.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
+            var rvCursorBefore = rvPlayer?.Cursor ?? -1f;
+            var rvCountBeforeDeath = SurpriseNodeCount(se);
+            var rvDied = ActorSimulation.ApplyDamage(rvState, 10000, DamageKind.Normal, hoste);
+            var rvCountAtDeath = SurpriseNodeCount(se);
+            var rvRemovedNow = rvBroken == null || !GodotObject.IsInstanceValid(rvBroken) || rvBroken.IsQueuedForDeletion();
+            Check("R20/R9-V death PlayDeathAnim 8956 immediately kills old attached surprise: node count back to baseline at death tick, no new surprise nodes",
+                rvDied && rvState.Phase == ActorPhase.Dying && rvCountBeforeDeath == rvBase + 1 && rvCountAtDeath == rvBase &&
+                rvRemovedNow && rvCursorBefore > 1.0f,
+                $"died={rvDied} phase={rvState.Phase} base={rvBase} beforeDeath={rvCountBeforeDeath} atDeath={rvCountAtDeath} oldQueuedOrInvalid={rvRemovedNow} cursorBefore={F(rvCursorBefore)}");
+            await Frames(2);
+            for (var i = 0; i < 12; i++) rte.Step();
+            await Frames(2);
+            Check("R20/R9-V old surprise stays gone over the next 12 dying ticks and is never drawn again (node invalid, count baseline)",
+                (rvBroken == null || !GodotObject.IsInstanceValid(rvBroken)) && SurpriseNodeCount(se) == rvBase &&
+                rvState.Phase == ActorPhase.Dying,
+                $"oldValid={rvBroken != null && GodotObject.IsInstanceValid(rvBroken)} count={SurpriseNodeCount(se)} base={rvBase} phase={rvState.Phase}");
+
+            // R9-V2: 1 HP + shield150, one HitsShieldAndBody 150 hit kills through shield; source new surprise is killed same stack -> zero frames.
+            var (v2Actor, v2Node) = SpawnZ(rte, "Z_06", 1500f, 3);
+            await Frames(2); v2Node.SyncVisualFrame();
+            var v2State = v2Node.State;
+            var v2Base = SurpriseNodeCount(se);
+            AssertProbe(!ActorSimulation.ApplyDamage(v2State, v2State.Health - 1, DamageKind.Normal, hoste, DamageFlags.BypassShield) &&
+                        v2State.Health == 1 && v2State.ShieldHealth == 150 && v2State.IsAlive, "R9-V2 1HP+150shield fixture");
+            var v2RipBefore = rte.Audio.CueLog.Count(c => c == "newspaper_rip");
+            var v2Died = ActorSimulation.ApplyDamage(v2State, 150, DamageKind.Normal, hoste, DamageFlags.HitsShieldAndBody);
+            var v2CountAtDeath = SurpriseNodeCount(se);
+            var v2RipAfter = rte.Audio.CueLog.Count(c => c == "newspaper_rip");
+            Check("R20/R9-V2 lethal HitsShieldAndBody same-stack shield-break+death: zero surprise nodes at death tick (new surprise suppressed), rip cue still kept",
+                v2Died && v2State.Phase == ActorPhase.Dying && v2State.Health == 0 && v2State.ShieldHealth == 0 && v2State.ShieldType == 0 &&
+                v2CountAtDeath == v2Base && v2RipAfter > v2RipBefore,
+                $"died={v2Died} phase={v2State.Phase} hp={v2State.Health} shield={v2State.ShieldHealth}/{v2State.ShieldType} base={v2Base} atDeath={v2CountAtDeath} rip {v2RipBefore}->{v2RipAfter}");
+            await Frames(2);
+            for (var i = 0; i < 12; i++) rte.Step();
+            await Frames(2);
+            Check("R20/R9-V2 lethal same-hit surprise stays absent for 12 dying ticks (no hidden 125-tick node)",
+                SurpriseNodeCount(se) == v2Base && v2State.Phase == ActorPhase.Dying,
+                $"count={SurpriseNodeCount(se)} base={v2Base} phase={v2State.Phase}");
+
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
         }

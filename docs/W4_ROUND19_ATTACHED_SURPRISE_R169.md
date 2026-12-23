@@ -48,3 +48,8 @@
 
 - Attached follow applies only to the three normal Newspaper DropShield Zombie_surprise events by explicit flag; all other OneShot events keep existing static/add-reanimation behavior (review scope).
 - Source AttachmentDie kills the attachment with the zombie; port frees attached nodes when the actor is invalid/queued (SyncVisualFrame or _Process next check). No separate new unresolved visible gap identified in this round.
+
+
+## Round20 r170 supersedes the follow-only residual above
+
+Death now invokes PlayDeathAnim 8956 AttachmentReanimTypeDie for Zombie_surprise: BeginDeath kills old attached surprise nodes immediately; lethal same-hit shield-break surprise is suppressed (source same-stack death); ordinary Z_06 mower path now has source mowerSquash and 51-tick squash. See docs/W4_REVIEW9_ATTACHED_DEATH_MOWER_R170.md.

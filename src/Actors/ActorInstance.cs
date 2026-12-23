@@ -1301,6 +1301,11 @@ public sealed partial class ActorInstance
         if (DeathStarted || MowerSquashStarted || RemoveRequested)
             return;
 
+        // Zombie.cpp 8956: PlayDeathAnim first unconditionally kills attachments of type
+        // REANIM_ZOMBIE_SURPRISE (AttachmentReanimTypeDie -> ReanimationDie). This must happen
+        // before the later DropShield(1U) of PlayDeathAnim, which may create a fresh surprise.
+        host.AttachmentReanimTypeDie(Handle, "Zombie_surprise");
+
         var stoppedEating = _eatingWhenKilled;
         _eatingWhenKilled = false;
         // r116 3-3 Zombie::StopEating 6811: Snorkel never calls StartWalkAnim (no speed / clip

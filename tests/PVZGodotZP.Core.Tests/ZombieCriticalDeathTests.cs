@@ -79,7 +79,11 @@ public class ZombieCriticalDeathTests
         Assert.NotNull(catalog.Get("Z_05").MowerSquash);
         Assert.NotNull(catalog.Get("Z_06").DamageStates);
         Assert.NotNull(catalog.Get("Z_06").Death);
-        Assert.Null(catalog.Get("Z_06").MowerSquash);
+        // R20/R9-M01: Z_06 now carries the same source generic LawnMoweredZombie
+        // mowerSquash overlay as Z_01 (8 frames, 101 updates, 51 ticks), not the old fallback.
+        Assert.NotNull(catalog.Get("Z_06").MowerSquash);
+        Assert.Equal(8, catalog.Get("Z_06").MowerSquash!.Frames.Count);
+        Assert.Equal(51, catalog.Get("Z_06").MowerSquash!.DurationTicks);
         Assert.NotNull(catalog.Get("Z_07").DamageStates);
         Assert.NotNull(catalog.Get("Z_07").Death);
         Assert.Equal("Zombie", catalog.Get("Z_07").Reanim!.Body);

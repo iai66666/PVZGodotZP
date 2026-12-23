@@ -196,6 +196,29 @@ public abstract partial class Actor : Node2D
 
     private readonly System.Collections.Generic.List<OneShotReanimEffect> _attachedOneShots = new();
 
+    /// <summary>R20: source Zombie::PlayDeathAnim 8956 AttachmentReanimTypeDie(mAttachmentID,
+    /// REANIM_ZOMBIE_SURPRISE): immediately kill every attached one-shot of this reanimation
+    /// type (normal newspaper DropShield surprise), not ordinary AddReanimation one-shots.</summary>
+    public int KillAttachedOneShotReanim(string reanimName)
+    {
+        var killed = 0;
+        for (var i = _attachedOneShots.Count - 1; i >= 0; i--)
+        {
+            var effect = _attachedOneShots[i];
+            if (!GodotObject.IsInstanceValid(effect) || effect.IsQueuedForDeletion())
+            {
+                _attachedOneShots.RemoveAt(i);
+                continue;
+            }
+            if (!string.Equals(effect.ReanimName, reanimName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            effect.ReanimationDie();
+            _attachedOneShots.RemoveAt(i);
+            killed++;
+        }
+        return killed;
+    }
+
     private void SyncAttachedOneShots()
     {
         if (_attachedOneShots.Count == 0) return;

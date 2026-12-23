@@ -209,3 +209,8 @@ MowDown newspaper puff DropShield(0) no longer draws a visible Zombie_surprise (
 ## 17. Round19 r169 — attached follow for normal Newspaper surprise
 
 Normal three DropShield paths emit ActorEvent.OneShotReanim with Attached:true; Actor tracks and syncs these nodes after raw Position updates, OneShotReanimEffect follows actor.X-11,actor.Y each tick, keeps 125tick lifetime, frees on source disappearance. Ordinary OneShots (Digger dirt/surprise, Puff) remain non-attached and static. Verification: build0; Core 1864/0; R164 probe 56/0 both windows; validate crossIssues0; gates189/170; selftest239/0. Details docs/W4_ROUND19_ATTACHED_SURPRISE_R169.md. No commit.
+
+
+## 18. Round20 r170 — independent review9 R9-V/V2/M01 fixes
+
+BeginDeath invokes IActorHost.AttachmentReanimTypeDie(handle,"Zombie_surprise") before StopEating/DropShield; bridge calls Actor.KillAttachedOneShotReanim -> OneShotReanimEffect.ReanimationDie (hide, RemoveChild, QueueFree immediate; zero nodes at death tick). Lethal HitsShieldAndBody shield-break no longer emits transient surprise; ordinary 51-tick MowerSquash path still emits its DropShield(0) attached surprise until actor removal. Z_06 actors.json gets verified generic LawnMoweredZombie mowerSquash (8 frames/101 updates/51 ticks); mower Running pass skips the READY-triggered handle same tick -> no double dispatch/killsDelta1. Verification: build0; Core1867/0; R164 probe63/0 both; validate crossIssues0; gates189/170; selftest239/0; capability current; golden30/0. Docs W4_REVIEW9_ATTACHED_DEATH_MOWER_R170.md. No commit.

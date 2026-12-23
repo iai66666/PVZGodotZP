@@ -15,6 +15,8 @@ public class W4BurnDieNoLootBobsledR164Tests
     private sealed class TestHost : NullActorHost, IActorHost
     {
         private int _nextHandle = 1000;
+        public List<(long Handle, string Reanim)> AttachmentDies { get; } = new();
+        public void AttachmentReanimTypeDie(long actorHandle, string reanimName) => AttachmentDies.Add((actorHandle, reanimName));
         public TestHost(uint seed = 0x164u) : base(seed) { }
         long IActorHost.SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot)
         {
@@ -610,5 +612,84 @@ public class W4BurnDieNoLootBobsledR164Tests
             0, "Digger_rising_dirt||24|0");
         Assert.False(ordinary.Attached);
         Assert.False(ordinary.Equals(ordinary with { Attached = true }));
+    }
+
+    [Fact]
+    public void R20_DeathStart_KillsOldAttachedSurprise_NoNewOnLaterLethal()
+    {
+        var host = new TestHost(0x20A01u);
+        var z = Spawn(host, "Z_06", 500f, 0, 901);
+        Assert.False(ActorSimulation.ApplyDamage(z, z.ShieldHealth, DamageKind.Normal, host));
+        var oldSurprise = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
+        Assert.True(oldSurprise.Attached);
+        host.Events.Clear(); host.AttachmentDies.Clear(); host.Cues.Clear();
+        Assert.True(ActorSimulation.ApplyDamage(z, 10000, DamageKind.Normal, host));
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.Single(host.AttachmentDies, x => x.Handle == z.Handle && x.Reanim == "Zombie_surprise");
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.OneShotReanim);
+        Assert.Equal(0, z.ShieldHealth);
+    }
+
+    [Fact]
+    public void R20_LethalHitsShieldAndBody_SameStackDie_NoVisibleSurprise()
+    {
+        var host = new TestHost(0x20A02u);
+        var z = Spawn(host, "Z_06", 500f, 1, 902);
+        Assert.False(ActorSimulation.ApplyDamage(z, z.Health - 1, DamageKind.Normal, host, DamageFlags.BypassShield));
+        Assert.Equal(1, z.Health);
+        Assert.Equal(150, z.ShieldHealth);
+        host.Events.Clear(); host.AttachmentDies.Clear(); host.Cues.Clear();
+        Assert.True(ActorSimulation.ApplyDamage(z, 150, DamageKind.Normal, host, DamageFlags.HitsShieldAndBody));
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.Equal(0, z.Health);
+        Assert.Equal(0, z.ShieldHealth);
+        Assert.Equal(0, z.ShieldType);
+        Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
+        Assert.Single(host.AttachmentDies, x => x.Handle == z.Handle && x.Reanim == "Zombie_surprise");
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.OneShotReanim);
+    }
+
+    [Fact]
+    public void R20_Z06_HasGenericMowerSquash_51TicksOnce_WithVisibleSurpriseUntilEnd()
+    {
+        var host = new TestHost(0x20A03u);
+        var z = Spawn(host, "Z_06", -17f, 2, 903);
+        var squash = z.Definition.MowerSquash;
+        Assert.NotNull(squash);
+        Assert.Equal(8f, squash!.RateFps);
+        Assert.Equal(101, squash.UpdateTicks);
+        Assert.Equal(51, squash.DurationTicks);
+        Assert.Equal(8, squash.Frames.Count);
+        var z1Squash = Catalog.Get("Z_01").MowerSquash!;
+        for (var frame = 0; frame < 8; frame++)
+        {
+            var a = squash.Frames[frame]; var b = z1Squash.Frames[frame];
+            Assert.Equal(b.X, a.X); Assert.Equal(b.Y, a.Y); Assert.Equal(b.Kx, a.Kx); Assert.Equal(b.Sx, a.Sx); Assert.Equal(b.Sy, a.Sy);
+        }
+        host.Events.Clear(); host.Cues.Clear();
+        Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host));
+        Assert.True(z.MowerSquashStarted);
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.False(z.RemoveRequested);
+        Assert.Equal(0, z.Health);
+        Assert.Equal(0, z.ShieldHealth);
+        Assert.Equal(0, z.ShieldType);
+        // Ordinary MowDown with a Newspaper shield: DropShield(0) creates the attached surprise;
+        // this is the 51-tick squash path, not the same-stack lethal PlayDeathAnim path.
+        var surprise = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
+        Assert.True(surprise.Attached);
+        Assert.Equal(0, host.AttachmentDies.Count); // BeginDeath / death-start cleanup not entered
+        for (var tick = 0; tick < 50; tick++)
+        {
+            Step(host, z);
+            Assert.False(z.RemoveRequested);
+            Assert.True(z.MowerSquashStarted);
+            Assert.Equal(tick + 1, z.MowerSquashTicks);
+        }
+        Step(host, z);
+        Assert.True(z.RemoveRequested);
+        Assert.Equal(ActorPhase.Dead, z.Phase);
+        Assert.Equal(51, z.MowerSquashTicks);
+        Assert.Equal(101, z.MowerSquashUpdates);
     }
 }

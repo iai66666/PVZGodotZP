@@ -576,7 +576,14 @@ public static partial class ActorSimulation
             host.PlayCue(ArmorFoley.NewspaperRipCue);
             // Zombie.cpp 7586-7590: DropShield(NEWSPAPER) flags 0 also calls
             // AddAttachedReanim(-11, 0, REANIM_ZOMBIE_SURPRISE) at raw mPos (no visual root).
-            ReportNewspaperSurprise(actor, host);
+            // R9-V2: if this same hit also killed the body (PlayDeathAnim), source creates the
+            // surprise in TakeShieldDamage but PlayDeathAnim 8956 kills it before any draw.
+            // Suppress that zero-frame new node. EXCEPTION: DamageKind.Mower with mowerSquash data
+            // is the ordinary 51-tick MowDown (DropShield(0) then LawnMoweredZombie overlay,
+            // no PlayDeathAnim until UpdateMowered completes), where the new surprise is visible
+            // and dies with the actor at squash completion.
+            if (!died || (kind == DamageKind.Mower && actor.Definition.MowerSquash is not null))
+                ReportNewspaperSurprise(actor, host);
         }
         if (kind == DamageKind.Eaten && actor.IsPlant)
             actor.RecentlyEatenSetTick = host.Tick;

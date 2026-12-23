@@ -1637,6 +1637,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// <summary>r166 R6-D1: run MowDown puff branch DropHead(0)/DropArm(0)/DropHelm(0)/DropShield(0)
     /// on the live node before the same-tick DieWithLoot, then SyncVisualFrame so limb and armor
     /// particles are created while the body tracks still exist (they outlive the removed actor).</summary>
+    /// <summary>R20: presentation half of Zombie::PlayDeathAnim 8956 AttachmentReanimTypeDie.
+    /// Not an ActorSceneEvent: no golden save event stream change; directly kills the attached
+    /// one-shots of the requested source reanimation type on the live actor.</summary>
+    public void AttachmentReanimTypeDie(long actorHandle, string reanimName)
+    {
+        if (_actors.TryGetValue(actorHandle, out var actor) && GodotObject.IsInstanceValid(actor))
+            actor.KillAttachedOneShotReanim(reanimName);
+    }
+
     public bool ApplyMowDownPuffDropParts(int handle)
     {
         if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))

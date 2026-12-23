@@ -25,12 +25,17 @@ public partial class OneShotReanimEffect : Node2D
     /// DropShield Zombie_surprise). Ordinary AddReanimation one-shots are not attached.</summary>
     public bool IsFollowAttached => _followSource is not null;
 
+    /// <summary>R20: source reanimation type key (e.g. "Zombie_surprise") for type-selective
+    /// AttachmentReanimTypeDie. Set by Configure from the event spec.</summary>
+    public string ReanimName { get; private set; } = "";
+
     public bool Configure(ReanimAssetLibrary assets, string reanim, string animation, float rateFps, bool loop)
     {
         ReanimDefinition def;
         try { def = assets.LoadDefinition(reanim); }
         catch (Exception ex) { GD.PushWarning($"OneShotReanim '{reanim}': {ex.Message}"); return false; }
         var player = new ReanimPlayer { Name = "OneShot", AutoAdvance = false };
+        ReanimName = reanim;
         _rateFps = rateFps;
         _loop = loop;
         _frameCount = Math.Max(1, def.TimelineFrames);
@@ -82,10 +87,22 @@ public partial class OneShotReanimEffect : Node2D
         if (_followSource is null) return;
         if (!GodotObject.IsInstanceValid(_followSource) || _followSource.IsQueuedForDeletion())
         {
-            if (!IsQueuedForDeletion()) QueueFree();
+            ReanimationDie();
             return;
         }
         Position = GetParent() == _followSource ? _followOffset : _followSource.Position + _followOffset;
+    }
+
+    /// <summary>R20: Reanimation::ReanimationDie — immediately stop drawing and detach/free.
+    /// Detaching immediately makes the death-start kill observable as zero nodes in the scene
+    /// tree (not merely queued until frame end); Visible=false guarantees no draw even before
+    /// the queued free is processed. Used by death PlayDeathAnim 8956 AttachmentReanimTypeDie.</summary>
+    public void ReanimationDie()
+    {
+        if (IsQueuedForDeletion()) return;
+        Visible = false;
+        GetParent()?.RemoveChild(this);
+        QueueFree();
     }
 
     public override void _Process(double delta)
@@ -93,7 +110,7 @@ public partial class OneShotReanimEffect : Node2D
         _ = delta;
         if (_player is null || _tick is null) return;
         SyncFollowNow();
-        if (IsQueuedForDeletion()) return;
+        if (IsQueuedForDeletion() || !IsInsideTree()) return;
         var elapsed = _tick() - _startTick;
         if (elapsed < 0) elapsed = 0;
         // R7-V1: source Reanimation::Update/GetFrameTime PLAY_ONCE mapping is

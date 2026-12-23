@@ -26,6 +26,11 @@ public enum ZombieLootReason
 public interface IActorHost
 {
     int Tick { get; }
+    /// <summary>R20: Zombie::PlayDeathAnim 8956 AttachmentReanimTypeDie(mAttachmentID,
+    /// REANIM_ZOMBIE_SURPRISE) — immediately kill presentation one-shots attached to this actor
+    /// with this source reanimation type (before any new DropShieldAtDeath surprise). Bare
+    /// simulation hosts inherit no-op.</summary>
+    void AttachmentReanimTypeDie(long actorHandle, string reanimName) { }
     /// <summary>r118: Board::mMainCounter - 0 before the battle, +1 per 100 Hz Battle tick.
     /// Read only by presentation phases (PlantDrawHeightOffset pool floating sine); never RNG/logic.</summary>
     int MainCounter => Tick;
