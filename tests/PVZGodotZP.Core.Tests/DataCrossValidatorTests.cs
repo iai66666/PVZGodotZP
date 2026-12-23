@@ -103,7 +103,7 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(39, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
+        Assert.Equal(40, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
             level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&

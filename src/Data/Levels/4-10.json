@@ -1,56 +1,33 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 40,
   "id": "4-10",
   "area": 4,
   "sub": 10,
   "type": "adventure",
+  "capabilities": {
+    "levelScene": true
+  },
   "terrain": {
     "kind": "fog",
-    "rows": 6
+    "rows": 6,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "poolRise": {
+    "count": 3
   },
   "startingSun": 50,
   "coinDropEnabled": true,
   "seedBank": {
-    "mode": "chooser",
-    "capacity": 10,
-    "chooser": {
-      "required": 6,
-      "pool": [
-        "PEASHOOTER",
-        "SUNFLOWER",
-        "CHERRY_BOMB",
-        "WALL_NUT",
-        "POTATO_MINE",
-        "SNOW_PEA",
-        "CHOMPER",
-        "REPEATER",
-        "PUFF_SHROOM",
-        "SUN_SHROOM",
-        "FUME_SHROOM",
-        "GRAVE_BUSTER",
-        "HYPNO_SHROOM",
-        "SCAREDY_SHROOM",
-        "ICE_SHROOM",
-        "DOOM_SHROOM",
-        "LILY_PAD",
-        "SQUASH",
-        "THREEPEATER",
-        "TANGLE_KELP",
-        "JALAPENO",
-        "SPIKEWEED",
-        "TORCHWOOD",
-        "TALL_NUT",
-        "SEA_SHROOM",
-        "PLANTERN",
-        "CACTUS",
-        "BLOVER",
-        "SPLIT_PEA",
-        "STARFRUIT",
-        "PUMPKIN",
-        "MAGNET_SHROOM"
-      ]
-    }
+    "mode": "conveyor",
+    "capacity": 10
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -61,10 +38,11 @@
     "DIGGER_ZOMBIE",
     "POGO_ZOMBIE"
   ],
+  "firstCountdownReplay": 200,
   "waves": {
     "mode": "points",
     "count": 20,
-    "firstCountdown": 1800,
+    "firstCountdown": 200,
     "points": {
       "pointMultiplier": 3,
       "flagWaves": [
@@ -73,6 +51,11 @@
       ],
       "flagWaveEvery": 0,
       "zombiePool": "allowedZombies",
+      "introduction": {
+        "zombie": "",
+        "addAtHalf": false,
+        "addAtFinal": false
+      },
       "budgets": [
         {
           "index": 0,
@@ -228,13 +211,11 @@
           "pointsAfterFlag": 4,
           "pointMultiplier": 3,
           "pointsAfterMultiplier": 12,
-          "introZombie": "ZOMBIE_YETI",
-          "forcedZombies": [
-            "ZOMBIE_YETI"
-          ],
+          "introZombie": null,
+          "forcedZombies": [],
           "missingZombies": [],
-          "pointsAfterMissing": 8,
-          "spendBudget": 8
+          "pointsAfterMissing": 12,
+          "spendBudget": 12
         },
         {
           "index": 11,
@@ -356,7 +337,7 @@
           "pointsAfterFlag": 9,
           "pointMultiplier": 3,
           "pointsAfterMultiplier": 27,
-          "introZombie": "ZOMBIE_YETI",
+          "introZombie": null,
           "forcedZombies": [
             "ZOMBIE",
             "ZOMBIE",
@@ -365,8 +346,7 @@
             "ZOMBIE",
             "ZOMBIE",
             "ZOMBIE",
-            "FLAG_ZOMBIE",
-            "ZOMBIE_YETI"
+            "FLAG_ZOMBIE"
           ],
           "missingZombies": [
             "CONEHEAD_ZOMBIE",
@@ -376,25 +356,227 @@
             "DIGGER_ZOMBIE",
             "POGO_ZOMBIE"
           ],
-          "pointsAfterMissing": 4,
-          "spendBudget": 4
+          "pointsAfterMissing": 8,
+          "spendBudget": 8
         }
       ]
     }
   },
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "",
+    "loopOffsetSeconds": 0
   },
   "ui": {
     "label": "Level 4-10"
   },
   "presentation": {
     "gameOverArt": "gameover_1_2.png",
-    "showShovel": true
+    "showShovel": true,
+    "background": "background4.jpg",
+    "backgroundOffsetX": -220,
+    "seedBankSlots": 10
+  },
+  "background": {
+    "texture": "background4.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 8380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02",
+        "Z_03",
+        "Z_16",
+        "Z_17",
+        "Z_18",
+        "Z_19",
+        "Z_20"
+      ],
+      "capacity": 18,
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ]
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_BACKYARD",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 6550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "conveyorMode": "weighted_pool",
+  "conveyor": {
+    "enabled": true,
+    "free": true,
+    "slotCapacity": 10,
+    "initialCards": [],
+    "startCountdownTicks": 200,
+    "speedMultiplier": 1,
+    "spawnIntervalTicks": {
+      "byOnBeltCount": [
+        {
+          "max": 4,
+          "ticks": 400
+        },
+        {
+          "max": 6,
+          "ticks": 425
+        },
+        {
+          "max": 8,
+          "ticks": 500
+        },
+        {
+          "max": 10,
+          "ticks": 1000
+        }
+      ]
+    },
+    "pool": [
+      {
+        "cardId": "LILY_PAD",
+        "weight": 25,
+        "countWeightRamp": {
+          "minCount": 0,
+          "maxCount": 18,
+          "endWeight": 1
+        }
+      },
+      {
+        "cardId": "SEA_SHROOM",
+        "weight": 10
+      },
+      {
+        "cardId": "MAGNET_SHROOM",
+        "weight": 5
+      },
+      {
+        "cardId": "BLOVER",
+        "weight": 5
+      },
+      {
+        "cardId": "CACTUS",
+        "weight": 15
+      },
+      {
+        "cardId": "STARFRUIT",
+        "weight": 25
+      },
+      {
+        "cardId": "SPLIT_PEA",
+        "weight": 5
+      },
+      {
+        "cardId": "PUMPKIN",
+        "weight": 10
+      }
+    ],
+    "crowdWeightRule": {
+      "minCountFor5": 3,
+      "minCountFor1": 4
+    },
+    "lastCardHalfWeight": true,
+    "entryOffsetX": 515,
+    "spacingPx": 51,
+    "slideTicksPerPixel": 4
+  },
+  "stormyNight": {
+    "enabled": true
+  },
+  "fog": {
+    "enabled": false,
+    "leftColumn": -1
+  },
+  "dave": {
+    "variants": [
+      {
+        "id": "stormy-1101",
+        "startKey": 1101,
+        "hooks": []
+      }
+    ]
   },
   "nextLevel": "5-1",
   "reward": {
+    "kind": "seed",
     "seeds": [
       "CABBAGE_PULT"
     ],

@@ -87,6 +87,41 @@ public static class LevelValidator
         ValidateV3(definition, source, rows, problems);
         ValidateDave(definition, source, problems);
         ValidateFog(definition, source, problems);
+        ValidateStormyNight(definition, source, problems);
+    }
+
+    /// <summary>
+    /// r141 4-10 Stormy Night: an explicit stormyNight block is the per-level switch for the
+    /// Challenge storm state machine / DrawWeather / no-BGM battle. enabled=true needs the
+    /// source combination background-4 terrain (kind=fog) with StageHasFog disabled, the
+    /// conveyor seed bank (HasConveyorBeltSeedBank) and empty battle music (StopAllMusic).
+    /// </summary>
+    private static void ValidateStormyNight(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        var stormy = definition.StormyNight;
+        if (stormy is null)
+            return;
+        if (definition.SchemaVersion < FirstV3SchemaVersion)
+            problems.Add(new LevelProblem(source, "$.stormyNight", "stormyNight requires schemaVersion >= 3"));
+        if (!stormy.Enabled)
+            return;
+        if (!string.Equals(definition.Terrain?.Kind, "fog", StringComparison.Ordinal))
+            problems.Add(new LevelProblem(source, "$.stormyNight.enabled",
+                "stormyNight.enabled=true requires terrain.kind=\"fog\" (Stormy Night uses background 4)"));
+        if (definition.Fog is null || definition.Fog.Enabled)
+            problems.Add(new LevelProblem(source, "$.stormyNight.enabled",
+                "stormyNight.enabled=true requires fog.enabled=false (Board::StageHasFog excludes Stormy Night)"));
+        if (definition.SeedBank is null || !string.Equals(definition.SeedBank.Mode, "conveyor", StringComparison.Ordinal))
+            problems.Add(new LevelProblem(source, "$.stormyNight.enabled",
+                "stormyNight.enabled=true requires seedBank.mode=conveyor (HasConveyorBeltSeedBank)"));
+        if (definition.Waves is null || !string.Equals(definition.Waves.Mode, "points", StringComparison.Ordinal))
+            problems.Add(new LevelProblem(source, "$.waves.mode", "stormyNight requires waves.mode=points"));
+        if (!string.IsNullOrWhiteSpace(definition.Music?.Track))
+            problems.Add(new LevelProblem(source, "$.music.track",
+                "stormyNight battle music must be empty (Music.cpp StopAllMusic)"));
+        if (definition.Completion is { FinishesAdventure: true })
+            problems.Add(new LevelProblem(source, "$.completion.finishesAdventure",
+                "a Stormy Night level is not the adventure finale (FINAL_LEVEL=50 owns the trophy; 4-10 is level 40)"));
     }
 
     /// <summary>
@@ -1308,7 +1343,10 @@ public static class LevelValidator
 
         if (string.IsNullOrWhiteSpace(definition.Music.Track))
         {
-            problems.Add(new LevelProblem(source, "$.music.track", "track must not be empty"));
+            // r141 4-10: Stormy Night plays no battle BGM (Music::StartGameMusic -> StopAllMusic),
+            // so its data carries an explicitly empty track; all other levels still require one.
+            if (definition.StormyNight is not { Enabled: true })
+                problems.Add(new LevelProblem(source, "$.music.track", "track must not be empty"));
         }
 
         if (definition.Music.LoopOffsetSeconds is < 0 or > 86_400)

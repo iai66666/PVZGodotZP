@@ -645,6 +645,8 @@ public partial class LevelScene : Control
         // r141 RENDER_LAYER_FOG: later sibling at the same z=64 -> paints over the cursor preview,
         // below HudLayer (65). Hidden/no draw for levels without StageHasFog.
         EnsureFogLayer();
+        // r141 Stormy Night 4-10: same RENDER_LAYER_FOG z as fog, later sibling, below HUD 65.
+        EnsureStormyLayer();
 
         _decorLayer = new Node2D { Name = "DecorLayer", ZIndex = 4 };
         _decorLayer.ProcessMode = ProcessModeEnum.Pausable;
@@ -2773,6 +2775,7 @@ public partial class LevelScene : Control
         _projectileLayer.QueueRedraw();
         _stageLayer.QueueRedraw();
         QueueFogRedraw();
+        QueueStormyRedraw();
         _poolCausticLayer.QueueRedraw();
         foreach (var graveLayer in _graveLayers)
             graveLayer.QueueRedraw();
@@ -2866,6 +2869,8 @@ public partial class LevelScene : Control
         // r141 fog is stage-absolute like EntityRoot: same camera / house-entry shift / shake.
         if (_fogLayer != null)
             _fogLayer.Position = entityOffset;
+        if (_stormLayer != null)
+            _stormLayer.Position = entityOffset;
         _hudLayer.Position = offset;
         _tooltipLayer.Position = offset;
         _overlayLayer.Position = offset;
@@ -2924,6 +2929,10 @@ public partial class LevelScene : Control
         // Almanac dialog (r86) freezes the board the same way while it owns input.
         if (!_paused && !_resumePrompt && !_inLevelAlmanacOpen)
             _runtime.Advance(delta);
+        else if (_paused)
+            // Board::Update still calls mChallenge->Update()->UpdateStormyNight while paused
+            // (Challenge.cpp 1890-1903); AdvancePaused runs only that 100 Hz state machine.
+            _runtime.AdvancePaused(delta);
     }
 
     private void UpdateDecorNodes()

@@ -138,6 +138,101 @@ public static class WaveReplayRules
         };
     }
 
+    /// <summary>
+    /// r141 4-10 Stormy Night replay schedule: source Board::PickZombieWaves for
+    /// HasFinishedAdventure + mLevel=40 (CanSpawnYetis true): 20 + 10 = 30 waves
+    /// (Board.cpp:612-615), base points aWave*2/5+1 (673), same flag rules as replay, ×3
+    /// point multiplier (708-711). The introduced zombie is ZOMBIE_YETI; it is put into the
+    /// wave only at aWave == mNumWaves/2 (index 15, 730) and not at the final wave; its
+    /// value 4 is subtracted from that wave's spend budget (PutZombieInWave). Missing-zombie
+    /// final-wave fill skips YETI (PutInMissingZombies) and allowed zombies remain the 7
+    /// non-Yeti types. The returned budget at index15 is the replay formula with Yeti forced
+    /// (spend 21-4=17); index29 is a 30-wave flag wave with the usual six missing types.
+    /// NOTE: helper-only (r141): Yeti actor gameplay is dataOnly, so LevelRuntime does not
+    /// yet select this schedule; see docs/W4_LEVEL410_R141.md residual list.
+    /// </summary>
+    public static LevelWaveSchedule BuildFinishedAdventureStormySchedule(LevelWaveSchedule first, GameData data)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(data);
+        var baseSchedule = BuildFinishedAdventureSchedule(first, data);
+        var yeti = data.Zombies.FirstOrDefault(zombie =>
+            string.Equals(zombie.Id, "ZOMBIE_YETI", StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("ZOMBIE_YETI definition missing; cannot build a Stormy replay schedule");
+        var rules = baseSchedule.Points!;
+        var waveCount = baseSchedule.WaveCount;
+        var half = waveCount / 2;
+        var budgets = new List<PlannedWaveBudget>(rules.Budgets.Count);
+        foreach (var budget in rules.Budgets)
+        {
+            if (budget.Index != half)
+            {
+                budgets.Add(budget);
+                continue;
+            }
+            var forced = new List<int>(budget.ForcedZombieTypeIndices) { yeti.TypeIndex };
+            var afterMissing = budget.PointsAfterMissing - yeti.Value;
+            budgets.Add(new PlannedWaveBudget
+            {
+                Index = budget.Index,
+                IsFlag = budget.IsFlag,
+                BasePoints = budget.BasePoints,
+                PlainNormals = budget.PlainNormals,
+                PointsAfterFlag = budget.PointsAfterFlag,
+                PointMultiplier = budget.PointMultiplier,
+                PointsAfterMultiplier = budget.PointsAfterMultiplier,
+                IntroZombieTypeIndex = yeti.TypeIndex,
+                ForcedZombieTypeIndices = forced.ToArray(),
+                MissingZombieTypeIndices = budget.MissingZombieTypeIndices.ToArray(),
+                PointsAfterMissing = afterMissing,
+                SpendBudget = afterMissing,
+            });
+        }
+        var replayRules = new ResolvedPointRules
+        {
+            PointMultiplier = rules.PointMultiplier,
+            Budgets = budgets,
+            BasePoints = rules.BasePoints,
+            PointsEveryWaves = rules.PointsEveryWaves,
+            PointsStep = rules.PointsStep,
+            PointsByWave = rules.PointsByWave,
+            MaxZombiesPerWave = rules.MaxZombiesPerWave,
+            FlagWaveIndices = rules.FlagWaveIndices,
+            FlagWaveEvery = rules.FlagWaveEvery,
+            FlagPointMultiplier = rules.FlagPointMultiplier,
+            FlagPlainZombieCap = rules.FlagPlainZombieCap,
+            FlagPlainZombieTypeIndex = rules.FlagPlainZombieTypeIndex,
+            FlagZombieTypeIndex = rules.FlagZombieTypeIndex,
+            FinalWaveAddAllAllowed = rules.FinalWaveAddAllAllowed,
+            AddIntroducedAtHalf = true,
+            AddIntroducedAtFinal = false,
+            IntroducedZombieTypeIndex = yeti.TypeIndex,
+            NormalCountdown = rules.NormalCountdown,
+            CountdownRandomRange = rules.CountdownRandomRange,
+            AfterFlagCountdown = rules.AfterFlagCountdown,
+            AllowedZombieTypeIndices = rules.AllowedZombieTypeIndices,
+        };
+        return new LevelWaveSchedule
+        {
+            Mode = WaveMode.Points,
+            WaveCount = waveCount,
+            FirstCountdownTicks = baseSchedule.FirstCountdownTicks,
+            FirstCountdownReplayTicks = baseSchedule.FirstCountdownReplayTicks,
+            ScriptWaves = Array.Empty<PlannedWave>(),
+            Points = replayRules,
+            Flags = baseSchedule.Flags,
+            HugeWaves = baseSchedule.HugeWaves,
+            HugeWaveWarningTicks = baseSchedule.HugeWaveWarningTicks,
+            HugeWaveTriggerCountdown = baseSchedule.HugeWaveTriggerCountdown,
+            HugeWaveWarningTextKey = baseSchedule.HugeWaveWarningTextKey,
+            HealthMinFraction = baseSchedule.HealthMinFraction,
+            HealthMaxFraction = baseSchedule.HealthMaxFraction,
+            HealthFloorCountdown = baseSchedule.HealthFloorCountdown,
+            HealthMinElapsedTicks = baseSchedule.HealthMinElapsedTicks,
+            SpawnStaggerTicks = baseSchedule.SpawnStaggerTicks,
+        };
+    }
+
     /// <summary>First-time schedule rebuilt from the same source arithmetic. Used by tests to
     /// prove the budget generator matches the shipped first-time tables before trusting the
     /// 30-wave replay one.</summary>

@@ -171,6 +171,9 @@ public sealed class LevelPlan
     /// <summary>r141: interpreted fog block; null = StageHasFog()==false (no fog state at all).</summary>
     public FogPlan? Fog { get; init; }
 
+    /// <summary>r141 4-10: interpreted stormyNight block; null = not a Stormy Night level.</summary>
+    public StormyNightPlan? StormyNight { get; init; }
+
     /// <summary>入场墓碑升起阶段时长（tick）；无 graves 时为 0。</summary>
     public int GraveRevealTicks { get; init; }
 
@@ -228,6 +231,12 @@ public sealed class FogPlan
     public int? RollInTickOverride { get; init; }
     /// <summary>r141 optional CutScene mFogTime override (null = FogRules.FogTimeTicks formula).</summary>
     public int? FogTimeTicksOverride { get; init; }
+}
+
+/// <summary>r141 interpreted LevelDefinition.StormyNight (enabled flag only; source timings live in Core.StormyNightRules).</summary>
+public sealed class StormyNightPlan
+{
+    public bool Enabled { get; init; }
 }
 
 /// <summary>r141 Scary Potter / Vasebreaker 已解析参数（全部来自 scaryPotter JSON block）。</summary>
@@ -465,6 +474,7 @@ public static class LevelInterpreter
             PoolRiseZombies = ResolvePoolRisingZombies(definition, data),
             GraveRevealTicks = definition.Graves is { } graves ? Math.Max(0, graves.RevealTicks) : 0,
             Fog = ResolveFog(definition, terrain, id),
+            StormyNight = ResolveStormyNight(definition, terrain, id),
             StartingSun = definition.StartingSun,
             SkySunEnabled = skySunEnabled,
             RollsInitialSkySun = rollsInitialSkySun,
@@ -665,6 +675,24 @@ public static class LevelInterpreter
             RollInTickOverride = fog.RollInTick,
             FogTimeTicksOverride = fog.FogTimeTicks,
         };
+    }
+
+    /// <summary>
+    /// r141 4-10 Stormy Night: enabled requires terrain.kind=fog with fog.enabled=false.
+    /// Board::StageHasFog() (8760-8763) is false when IsStormyNightLevel(), while background 4
+    /// still provides the six rows with 2/3 as POOL (Board.cpp 1054-1062).
+    /// </summary>
+    private static StormyNightPlan? ResolveStormyNight(LevelDefinition definition, TerrainKind terrain, string id)
+    {
+        if (definition.StormyNight is not { Enabled: true })
+            return null;
+        if (terrain != TerrainKind.Fog)
+            throw new LevelInterpretationException(id,
+                "stormyNight.enabled=true requires terrain.kind=\"fog\" (background 4 Stormy night: bg4 rows 2/3 pool)");
+        if (definition.Fog is { Enabled: true })
+            throw new LevelInterpretationException(id,
+                "stormyNight.enabled=true requires fog.enabled=false (Board::StageHasFog excludes Stormy Night)");
+        return new StormyNightPlan { Enabled = true };
     }
 
     private static IReadOnlyList<GraveSitePlan> ResolveGraves(LevelDefinition definition)

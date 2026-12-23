@@ -403,7 +403,10 @@ public sealed partial class LevelRuntime
         if (_battleMusicStarted)
         {
             var music = Definition.Music;
-            Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
+            if (IsStormyNight)
+                Audio.StopMusic(0f);
+            else
+                Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
         }
         else if (snapshot.Phase == nameof(LevelPhase.Chooser))
         {

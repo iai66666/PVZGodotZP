@@ -495,7 +495,7 @@ public class World3SquashR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(40).Definition, data));
-        for (var index = 40; index <= 40; index++) Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(41).Definition, data));
+        for (var index = 41; index <= 41; index++) Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
     }
 }

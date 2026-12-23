@@ -88,6 +88,9 @@ public sealed partial class LevelRuntime
             TryFinishScaryPotterIfComplete();
             UpdateScaryPotterEndSequence();
         }
+        // Challenge::Update is called at the end of Board::Update: UpdateStormyNight runs after
+        // UpdateGame/UpdateFog, including SCENE_ZOMBIES_WON set by a zombie entering the house.
+        UpdateStormyNightTick(paused: false);
     }
 
     /// <summary>

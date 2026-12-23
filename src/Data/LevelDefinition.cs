@@ -73,6 +73,13 @@ public sealed class LevelDefinition
     /// </summary>
     public LevelFogDefinition? Fog { get; set; }
 
+    /// <summary>
+    /// r141 4-10 Stormy Night block (LawnApp::IsStormyNightLevel). enabled=true selects the
+    /// Challenge storm state machine + DrawWeather + conveyor-stage semantics; terrain stays
+    /// fog-like bg4 rows 2/3 pool but fog.enabled MUST be false (Board::StageHasFog excludes it).
+    /// </summary>
+    public LevelStormyNightDefinition? StormyNight { get; set; }
+
     [JsonRequired] public int StartingSun { get; set; }
 
     /// <summary>
@@ -252,6 +259,17 @@ public sealed class LevelFogDefinition
     /// mSodTime 0, so 1400 with the default 550 mower entry). Ignored when Enabled=false.
     /// </summary>
     public int? FogTimeTicks { get; set; }
+}
+
+/// <summary>
+/// r141 4-10 Stormy Night flag (Board StageHasFog excludes IsStormyNightLevel; Challenge.cpp
+/// 124-129 / 200-204 / 1712-1762 state machine; DrawWeather 2777-2865; Music::StartGameMusic
+/// 584-585 StopAllMusic). The source constants themselves live in Core.StormyNightRules;
+/// this block is the per-level capability switch (never inferred from terrain alone).
+/// </summary>
+public sealed class LevelStormyNightDefinition
+{
+    public bool Enabled { get; set; } = true;
 }
 
 /// <summary>Gravestones for one board column.</summary>

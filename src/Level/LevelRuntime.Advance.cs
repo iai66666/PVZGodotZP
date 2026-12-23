@@ -56,6 +56,9 @@ public sealed partial class LevelRuntime
             // CutScene::UpdateZombiesWon: the board/actor bridge is frozen; only the
             // 11000 ms loss cutscene advances (pan / chomp / scream / reanim / shake).
             ResetScreenEffects(); // r114: board shake/flash never freezes over the loss cutscene
+            // Board::Update -> Challenge::Update still runs in SCENE_ZOMBIES_WON: stormy
+            // counter==0 selects FLASH_3 (100..200) instead of the playing branch.
+            UpdateStormyNightTick(paused: false);
             UpdateHouseEntry();
             // r141: SCENE_ZOMBIES_WON still calls Board::UpdateGame's fog offset block (non-intro
             // branch, before its early return) and Board::UpdateFog; only countdown-- is skipped.
@@ -133,6 +136,10 @@ public sealed partial class LevelRuntime
         }
         if (Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
             AdvanceGraveTimelineTick();
+        // CutScene::Update -> AnimateBoard storm flash: immediately after the timeline advance
+        // (aTimePanRightEnd-1000 and aTimePanLeftEnd, both shifted by mCrazyDaveTime).
+        if (Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
+            CheckStormyNightCutsceneFlash();
         // r141 fog, original per-100Hz-tick order: CutScene::Update decrements the roll-in
         // countdown (only while the cutscene timeline really advanced) BEFORE Board::UpdateGame
         // evaluates the intro offset curve, then Board::UpdateFog refills/clears the grid after it.
@@ -148,6 +155,10 @@ public sealed partial class LevelRuntime
             UpdateFogOffsetStep(isIntro: true);
             UpdateFogGridStep();
         }
+        // Board::Update always calls mChallenge->Update -> UpdateStormyNight, including the
+        // whole SCENE_LEVEL_INTRO cutscene (any cutscene tick that did not just start Battle).
+        if (IsStormyNight && Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
+            UpdateStormyNightTick(paused: false);
     }
 
     private void AdvanceAudioTimeline()
@@ -263,10 +274,20 @@ public sealed partial class LevelRuntime
         {
             _battleMusicStarted = true;
             InitializeBattle();
-            var music = Definition.Music;
-            if (!ResumeAudioSilent)
-                Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
-            GD.Print($"LEVEL battle music track={music.Track} loopOffset={music.LoopOffsetSeconds:F6}");
+            StartStormyNightBattle();
+            if (IsStormyNight)
+            {
+                // Music::StartGameMusic 584-585: IsStormyNightLevel -> StopAllMusic(), no BGM.
+                if (!ResumeAudioSilent) Audio.StopMusic(0f);
+                GD.Print("LEVEL battle music none (Stormy Night StopAllMusic)");
+            }
+            else
+            {
+                var music = Definition.Music;
+                if (!ResumeAudioSilent)
+                    Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
+                GD.Print($"LEVEL battle music track={music.Track} loopOffset={music.LoopOffsetSeconds:F6}");
+            }
         }
     }
 

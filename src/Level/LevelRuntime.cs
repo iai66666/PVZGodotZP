@@ -164,6 +164,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // r141 Board::InitLevel -> Challenge::InitLevel -> ScaryPotterPopulate (stage 0) runs
         // after InitZombieWaves (the composed wave table above) and before CutScene previews.
         InitializeScaryPotterLevel();
+        // r141 Board::InitLevel → Challenge::InitLevel (stormy FLASH_2/100 + FOLEY_RAIN) runs
+        // after the composed wave table and before CutScene preview placement.
+        InitializeStormyNightLevel();
         // 选卡策略（默认 unlock-count；可切 first-time）：由存档快照在运行时派生，
         // 不再读取静态 chooser.enabled。未提供存档快照时保留原静态 seedBank 回退（Core 测试用）。
         if (UsesSeedChooser)

@@ -84,6 +84,9 @@ public sealed partial class LevelRuntime
     public bool UsesSkySun => _conveyor == null && _boardMode.UsesSkySun;
     public bool UsesSeedChooser => _conveyor == null && _boardMode.UsesSeedChooser;
     public int ConveyorBeltFrame => _conveyor?.BeltFrame ?? 0;
+    /// <summary>r141 diagnostic: current conveyor spawn countdown (mConveyorBeltCounter).</summary>
+    public int ConveyorCounter => _conveyor?.Counter ?? 0;
+    public int ConveyorCapacity => _conveyor?.Capacity ?? 0;
     public LevelWallnutBowlingDefinition WallnutBowlingConfig =>
         Definition.WallnutBowling ?? new LevelWallnutBowlingDefinition();
 
@@ -607,6 +610,9 @@ public sealed partial class LevelRuntime
 
         public void Tick()
         {
+            // Challenge::UpdateConveyorBelt 1379: if (mBoard->HasLevelAwardDropped()) return;
+            if (_host._levelAwardActive || _host._levelAwardCollecting || _host.Phase == LevelPhase.Won)
+                return;
             _beltCounter++;
             var slideEvery = Math.Max(1, _config.SlideTicksPerPixel);
             if (_beltCounter % slideEvery == 0)

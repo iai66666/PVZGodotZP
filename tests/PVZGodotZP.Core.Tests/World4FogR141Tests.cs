@@ -506,7 +506,7 @@ public class World4FogR141Tests
     public void Embedded4x_RemainingLegacyUnrouted_And4_1IsRoutedWithExplicitFog()
     {
         var data = Data;
-        for (var index = 40; index <= 40; index++)
+        for (var index = 41; index <= 41; index++)
         {
             var level = data.GetLevel(index);
             if (level.Id == "4-5")
