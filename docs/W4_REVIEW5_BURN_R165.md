@@ -54,3 +54,8 @@ Probe invocation: --scene=res://src/Dev/R164BurnReview5Probe.tscn --out=...work/
 - MowDown puff branch calls existing KillActorWithLoot/DieWithLoot (immediate removal, DropLoot); it does not emulate the source DropHead(0)/DropArm(0)/DropHelm(0)/DropShield(0) calls inside that same-tick puff branch beyond what the actor already dropped before dying/burning (puff is short-lived, actor removed same tick). Pool cleaner branch not separately asserted in true window; regular mower on Dying and burned asserted.
 - Backup-dancer burned animation/age uses same shared IsBurnedPhase path as Dancer but was not separately spawned/asserted in the probe (Dancer Z_09 asserted).
 - Existing known residuals remain: Digger aRenderOffset=7 compression; Zombie_surprise world-position equivalent; DIGGER_TUNNEL pixel mask; normal-death StepDeath sound stop timing; Dancer group StopZombieSound branch not dynamic.
+
+
+## Round13 r166 supersedes the R6 residuals listed above
+
+R6-V1 fixed OneShotReanimEffect definition binding (Puff/digger dirt/surprise actually draw; R164 probe now 41/0 both windows). R6-01 full MowDown Puff predicate for alive Digger/Yeti/Dolphin/Flying/sled/InPool/Vault etc.; R6-02 mower gates EffectedByDamage(127)/TangleKelp/Boss; R6-D1 DropHead/Arm/Helm/Shield guards + sync-before-remove + decoded mower_cloud particle system merged from MowerCloud.xml.compiled. Details docs/W4_REVIEW6_ONESHOT_MOWER_R166.md.

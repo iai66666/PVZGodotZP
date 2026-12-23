@@ -277,8 +277,8 @@ public partial class R160World4YetiReplayProbe : Node2D
             // ---------- to battle using the normal timeline (no state shortcut) ----------
             var guard = 0;
             while (rt.Phase != LevelPhase.Battle && guard++ < 40000) rt.SeekTo(rt.TimelineTick + 1);
-            Check("replay reaches Battle through timeline; BattleTick0 waveCd200, 30-wave WaveCount, schedule not reset",
-                rt.Phase == LevelPhase.Battle && rt.BattleTick == 0 && rt.WaveCountdown == 200 && rt.WaveIndex == 0 &&
+            Check("replay reaches Battle through timeline; BattleTick1 full transition UpdateBattle, wcd199/200, 30-wave WaveCount, schedule not reset",
+                rt.Phase == LevelPhase.Battle && rt.BattleTick == 1 && rt.WaveCountdown == 199 && rt.WaveIndex == 0 &&
                 rt.WaveCount == 30 && rt.TimelineTick == 10880,
                 $"phase={rt.Phase} bt={rt.BattleTick} wcd={rt.WaveCountdown} waveCount={rt.WaveCount} timeline={rt.TimelineTick} guard={guard}");
             // Again clear the Stormy flash fill (StartBattle set Flash1/400 in the transition tick)

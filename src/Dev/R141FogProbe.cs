@@ -272,7 +272,7 @@ public partial class R141FogProbe : Node2D
             }
             var battleOffset = rt.FogOffset;
             Check("Battle reached at timeline 9780 (6000+550 mower+1400 fog+1830 ready, no sod): countdown=0, offset frozen tiny, cards=[PLANTERN,TORCHWOOD,LILY_PAD,SEA_SHROOM]",
-                rt.Phase == LevelPhase.Battle && rt.TimelineTick == 9780 && rt.BattleTick == 0 && rt.FogBlownCountDown == 0 &&
+                rt.Phase == LevelPhase.Battle && rt.TimelineTick == 9780 && rt.BattleTick == 1 && rt.FogBlownCountDown == 0 &&
                 battleOffset < 0.02f && rt.BattleCards.Count == 4 && rt.BattleCards.Any(c => c.SeedId == "PLANTERN") && rt.BattleCards.Any(c => c.SeedId == "TORCHWOOD") &&
                 rt.BattleCards.Any(c => c.SeedId == "LILY_PAD") && rt.BattleCards.Any(c => c.SeedId == "SEA_SHROOM"),
                 $"t={rt.TimelineTick} bt={rt.BattleTick} cd={rt.FogBlownCountDown} off={Fm(battleOffset)} cards=[{string.Join(",", rt.BattleCards.Select(c => c.SeedId))}]");
@@ -281,7 +281,7 @@ public partial class R141FogProbe : Node2D
 
             for (var i = 0; i < 50; i++) rt.Step();
             Check("battle +50 ticks without fog events: countdown stays 0, offset frozen (block skipped), grid maxed",
-                rt.BattleTick == 50 && rt.FogBlownCountDown == 0 && Near(rt.FogOffset, battleOffset, 1e-6f) && rt.FogOpacityAt(5, 0) == 200 && rt.FogOpacityAt(8, 6) == 255);
+                rt.BattleTick == 51 && rt.FogBlownCountDown == 0 && Near(rt.FogOffset, battleOffset, 1e-6f) && rt.FogOpacityAt(5, 0) == 200 && rt.FogOpacityAt(8, 6) == 255);
 
             // r141 follow-up: fog rows 2/3 are Board::StageHasPool water rows (like Pool rows 2/3).
             Check("fog water rows: BoardGeometry.IsWaterRow(Fog,2/3)=true, 0/1/4/5=false; runtime Layout.IsWaterRow(2)=true; HasPool(Fog)=true",
@@ -573,7 +573,7 @@ public partial class R141FogProbe : Node2D
             }
             await Frames(3);
             Check("real LevelScene Battle reached at timeline 9780 (fog shift 1400 + ready 1830): fog grid saturated (5,0)=200 (8,6)=255, battle digest logged",
-                rt.Phase == LevelPhase.Battle && rt.FogOpacityAt(5, 0) == 200 && rt.FogOpacityAt(8, 6) == 255 && rt.TimelineTick == 9780 && rt.BattleTick == 0 &&
+                rt.Phase == LevelPhase.Battle && rt.FogOpacityAt(5, 0) == 200 && rt.FogOpacityAt(8, 6) == 255 && rt.TimelineTick == 9780 && rt.BattleTick == 1 &&
                 rt.FogShiftTicks == 1400 && rt.BattleStartTick == 9780,
                 $"phase={rt.Phase} t={rt.TimelineTick} bt={rt.BattleTick} shift={rt.FogShiftTicks} battleStart={rt.BattleStartTick} (5,0)={rt.FogOpacityAt(5, 0)} (8,6)={rt.FogOpacityAt(8, 6)}");
             Check("battle: FogLayer.Position == EntityRoot.Position (0 at camera 0); global==root offset; not a screen-pixel position",

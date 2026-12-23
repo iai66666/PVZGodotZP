@@ -38,23 +38,6 @@ public partial class R129PoolPreviewProbe : Node2D
     private bool _reopen = true;
     private int _passed, _failed;
 
-    private static readonly (string Id, int Count)[][] ExpectedPoolMix =
-    {
-        // r149/R4-D2: source CutScene.cpp 555-558 StageHasPool forces one DUCKY_TUBE (Z_11)
-        // at TypeIndex 10 on every pool level; r132 gave 3-5 its LittleTrouble capacity 15;
-        // 3-10 is the adventure MiniBoss with capacity 18 (LawnApp.cpp 2147-2153 level 30).
-        new[] { ("Z_01", 5), ("Z_02", 4), ("Z_11", 1) }, // 3-1
-        new[] { ("Z_01", 6), ("Z_02", 2), ("Z_03", 1), ("Z_06", 1), ("Z_08", 1), ("Z_11", 1) }, // 3-2
-        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_11", 1), ("Z_12", 1) }, // 3-3
-        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_05", 1), ("Z_03", 1), ("Z_06", 1), ("Z_11", 1), ("Z_12", 1) }, // 3-4
-        new[] { ("Z_01", 6), ("Z_02", 4), ("Z_08", 1), ("Z_11", 1), ("Z_12", 2) }, // 3-5 (LittleTrouble capacity 15)
-        new[] { ("Z_13", 1), ("Z_01", 6), ("Z_02", 3), ("Z_11", 1) }, // 3-6 (Bobsled excluded from preview)
-        new[] { ("Z_13", 1), ("Z_01", 6), ("Z_02", 1), ("Z_03", 1), ("Z_11", 1), ("Z_12", 1) }, // 3-7
-        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_11", 1), ("Z_15", 1) }, // 3-8
-        new[] { ("Z_13", 1), ("Z_01", 5), ("Z_02", 1), ("Z_05", 1), ("Z_03", 1), ("Z_11", 1), ("Z_15", 1) }, // 3-9
-        new[] { ("Z_13", 1), ("Z_01", 7), ("Z_02", 3), ("Z_03", 2), ("Z_11", 1), ("Z_12", 1), ("Z_15", 1) }, // 3-10 (MiniBoss capacity 18)
-    };
-
     private static readonly Dictionary<string, (string Body, string[] Idle, string KeyTrack)> VisualSpecs = new()
     {
         ["Z_01"] = ("Zombie", new[] { "anim_idle", "anim_idle2" }, ""),
@@ -284,10 +267,44 @@ public partial class R129PoolPreviewProbe : Node2D
         return masks;
     }
 
-    private static string ExpectedIds(string levelId)
+    /// <summary>R6-P1: the old ExpectedPoolMix arrays were a default-seed (20261213) snapshot
+    /// and failed on seed 424243. Recompute the expected preview mix from the ACTUAL composed
+    /// wave table of this run (rt.WaveZombiePlan) using CutScene::PlaceStreetZombies 505-591:
+    /// count all waves skipping FLAG, non-stormy YETI and pool BOBSLED; Bungee/Bobsled cap 1;
+    /// StageHasPool forces DUCKY_TUBE count=1 (total already fixed); capacity comes from the
+    /// level's streetZombies.capacity (10/15 LittleTrouble/18 MiniBoss data); large pass
+    /// (Zamboni) places one first; small pass in ascending TypeIndex does clamp(count*cap/total,
+    /// 1, count). This is an independent source-formula expectation, not a copy of plan.Entries.</summary>
+    private static List<(string Id, int Count)> ExpectedPoolMixForCurrentSeed(LevelRuntime rt)
     {
-        var index = int.Parse(levelId.Split('-')[1], CultureInfo.InvariantCulture) - 1;
-        return string.Join(",", ExpectedPoolMix[index].SelectMany(part => Enumerable.Repeat(part.Id, part.Count)));
+        var data = rt.Data;
+        var street = rt.Definition.Intro!.StreetZombies!;
+        var flagType = data.GetZombie("FLAG_ZOMBIE").TypeIndex;
+        var bungeeType = data.GetZombie("BUNGEE_ZOMBIE").TypeIndex;
+        var counts = new Dictionary<int, int>();
+        var total = 0;
+        foreach (var wave in rt.WaveZombiePlan)
+        foreach (var typeIndex in wave)
+        {
+            if (typeIndex == flagType) continue;
+            if (!rt.IsStormyNight && typeIndex == StreetPreviewRules.LegacyZombieYeti) continue;
+            if (StreetPreviewRules.IsSkippedPoolCandidate(typeIndex)) continue; // pool BOBSLED
+            counts[typeIndex] = counts.TryGetValue(typeIndex, out var c) ? c + 1 : 1;
+            total++;
+            if (typeIndex == bungeeType || typeIndex == StreetPreviewRules.LegacyZombieBobsled) counts[typeIndex] = 1;
+        }
+        counts[StreetPreviewRules.LegacyZombieDuckyTube] = 1; // 555-558 StageHasPool overwrite
+        var result = new List<(string Id, int Count)>();
+        foreach (var pair in counts.OrderBy(p => p.Key))
+            if (StreetPreviewRules.IsLargeStreetPreviewZombie(pair.Key) && pair.Value > 0)
+                result.Add((data.GetZombie(pair.Key).ActorId, 1));
+        foreach (var pair in counts.OrderBy(p => p.Key))
+        {
+            if (StreetPreviewRules.IsLargeStreetPreviewZombie(pair.Key) || pair.Value <= 0) continue;
+            var n = Math.Clamp(pair.Value * street.Capacity / Math.Max(1, total), 1, pair.Value);
+            result.Add((data.GetZombie(pair.Key).ActorId, n));
+        }
+        return result;
     }
 
     private async Task<(int Count, string Ids, string Slots)> VerifyPoolAsync(string levelId, LevelScene scene, LevelRuntime rt)
@@ -310,12 +327,15 @@ public partial class R129PoolPreviewProbe : Node2D
         Check($"{levelId} preview real+{(chooserLevel ? "chooser interactive" : "conveyor-intro no-chooser")}+english",
             realInteractiveOrConveyor && !rt.Assets.Localization.IsChinese,
             $"display={DisplayServer.GetName()} phase={rt.Phase} chooser={chooserLevel} usesChooser={rt.UsesSeedChooser} conveyor={rt.IsConveyorActive} ui={ChooserUiPhase(scene)} zh={rt.Assets.Localization.IsChinese} tick={rt.TimelineTick} camera={rt.CameraX:F1} introEnd={rt.IntroEndTick}");
-        var expectedIds = ExpectedIds(levelId);
-        var expectedMix = string.Join(",", ExpectedPoolMix[int.Parse(levelId.Split('-')[1], CultureInfo.InvariantCulture) - 1]
-            .Select(part => $"{part.Id}x{part.Count}"));
+        // R6-P1: expected mix is recomputed from the current seed's composed wave table via
+        // the source formula; no default-seed hardcoded snapshot. (Previously 9 mix + 9 reopen
+        // failures on seed 424243 because ExpectedIds returned the default-seed actor list.)
+        var expectedMixEntries = ExpectedPoolMixForCurrentSeed(rt);
+        var expectedIds = string.Join(",", expectedMixEntries.SelectMany(part => Enumerable.Repeat(part.Id, part.Count)));
+        var expectedMix = string.Join(",", expectedMixEntries.Select(part => $"{part.Id}x{part.Count}"));
         var actualMix = string.Join(",", plan.Entries.Where(entry => entry.Count > 0).Select(entry => $"{entry.ActorId}x{entry.Count}"));
-        Check($"{levelId} plan mix is the source-rule snapshot", actualMix == expectedMix && string.Join(",", plan.ActorIds) == expectedIds,
-            $"count={plan.Count} mix=[{actualMix}] expected=[{expectedMix}]") ;
+        Check($"{levelId} plan mix equals source-formula recomputation for current seed", actualMix == expectedMix && string.Join(",", plan.ActorIds) == expectedIds,
+            $"seed={_seed} count={plan.Count} mix=[{actualMix}] expected=[{expectedMix}]");
         var bobsledType = data.GetZombie("ZOMBIE_BOBSLED_TEAM").TypeIndex;
         var rawBobsled = rt.WaveZombiePlan.Sum(wave => wave.Count(type => type == bobsledType));
         Check($"{levelId} Bobsled is present in raw waves but absent from preview", !plan.ActorIds.Contains("Z_14") &&

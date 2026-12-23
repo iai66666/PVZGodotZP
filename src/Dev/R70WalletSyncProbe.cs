@@ -559,7 +559,7 @@ public partial class R70WalletSyncProbe : Node
         Check("main: simply reaching Battle/chooser after YES did not answer again or save again",
             answers.Count == 1 && FileSha(path) == hashAfterYes && File.GetLastWriteTimeUtc(path) == mtimeAfterYes,
             "answers=" + answers.Count + " hashEqual=" + (FileSha(path) == hashAfterYes) + " mtimeEqual=" + (File.GetLastWriteTimeUtc(path) == mtimeAfterYes));
-        for (var i = 0; i < 3; i++) rt.Step();
+        for (var i = 0; i < 2; i++) rt.Step(); // r141 F-08: transition tick is BattleTick1; 2 more steps => BattleTick3
         var live = CaptureState(rig);
         Check("main: live battle state @BattleTick3 has wallet525 earned600 packet1 chooser(1,7,7) bank7 Dave(525/1/0)",
             live.Phase == "Battle" && live.BattleTick == 3 && live.TimelineTick == 11880 && live.BattleStartTick == 11880 &&
@@ -645,7 +645,7 @@ public partial class R70WalletSyncProbe : Node
             rtReopen.BattleCards.Count == 7 && noAnswers.Count == 1 && FileSha(path) == hashAfterNo &&
             File.GetLastWriteTimeUtc(path) == mtimeAfterNo,
             "confirms=" + noBattle.ChooserConfirms + " req=" + noBattle.ChooserRequiredAtConfirm + " cards=" + rtReopen.BattleCards.Count);
-        for (var i = 0; i < 3; i++) rtReopen.Step();
+        for (var i = 0; i < 2; i++) rtReopen.Step(); // r141 F-08: transition tick is BattleTick1; 2 more steps => BattleTick3
         var liveNo = CaptureState(rigReopen);
         Check("later-NO live battle: wallet525 earned600 packet1 chooser(1,7,7) bank7 Dave(525/1/1)",
             liveNo.Phase == "Battle" && liveNo.BattleTick == 3 && liveNo.WalletCoins == 525 && liveNo.PacketUpgrades == 1 &&
@@ -699,7 +699,7 @@ public partial class R70WalletSyncProbe : Node
             battle2.Picks.Split(',').Length == 8 && rtTier2.BattleCards.Count == 8 && yes2Answers.Count == 1 &&
             FileSha(path) == hashAfterYes2 && File.GetLastWriteTimeUtc(path) == mtimeAfterYes2,
             "confirms=" + battle2.ChooserConfirms + " req=" + battle2.ChooserRequiredAtConfirm + " cards=" + rtTier2.BattleCards.Count);
-        for (var i = 0; i < 3; i++) rtTier2.Step();
+        for (var i = 0; i < 2; i++) rtTier2.Step(); // r141 F-08: transition tick is BattleTick1; 2 more steps => BattleTick3
         var liveYes2 = CaptureState(rigTier2);
         Check("later-YES tier8 live battle: wallet25 earned600 packet2 chooser(2,8,8) bank8 Dave(25/2/1)",
             liveYes2.Phase == "Battle" && liveYes2.BattleTick == 3 && liveYes2.WalletCoins == 25 && liveYes2.PacketUpgrades == 2 &&
@@ -871,7 +871,7 @@ public partial class R70WalletSyncProbe : Node
             answers.Count == 1 && FileSha(path) == hashAfterYes && File.GetLastWriteTimeUtc(path) == mtimeAfterYes,
             "sawChooser=" + battle.SawChooser + " confirms=" + battle.ChooserConfirms + " cards=[" +
             string.Join(",", rt.BattleCards.Select(c => c.SeedId)) + "]");
-        for (var i = 0; i < 3; i++) rt.Step();
+        for (var i = 0; i < 2; i++) rt.Step(); // r141 F-08: transition tick is BattleTick1; 2 more steps => BattleTick3
         var live = CaptureState(rig);
         Check("flip7 live battle: wallet525 earned600 packet1 chooser show=false purchases1 cap7 required0 bank7 cards7",
             live.Phase == "Battle" && live.BattleTick == 3 && live.WalletCoins == 525 && live.PacketUpgrades == 1 &&

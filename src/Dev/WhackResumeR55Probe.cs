@@ -367,7 +367,7 @@ public partial class WhackResumeR55Probe : Node
                 $"accepted={earlyHammer} phase={rt.Phase} swings={rt.HammerSwingCount} recorded={rt.ResumeActionCount}");
             var bootGuard = AdvanceToBattle(rt);
             Check("2-5 real LevelScene boots through Dave whack tutorial into Battle at shifted 9050 timeline",
-                rt.Phase == LevelPhase.Battle && rt.WhackAZombieActive && rt.Tick == 455 && rt.TimelineTick == 9050 && rt.BattleTick == 0 &&
+                rt.Phase == LevelPhase.Battle && rt.WhackAZombieActive && rt.Tick == 455 && rt.TimelineTick == 9050 && rt.BattleTick == 1 &&
                 rt.IntroEndTick == 8500 && rt.DaveShiftTicks == 2500 && rt.DaveVariantId == "whack-any-round" &&
                 rt.DaveTutorialState == 0 && !rt.ReadySetPlantEnabled,
                 $"phase={rt.Phase} active={rt.WhackAZombieActive} guard={bootGuard} tick={rt.Tick}/455 timeline={rt.TimelineTick}/9050 introEnd={rt.IntroEndTick} shift={rt.DaveShiftTicks} battle={rt.BattleTick} variant={rt.DaveVariantId} tutorial={rt.DaveTutorialState} sun={rt.Sun}");

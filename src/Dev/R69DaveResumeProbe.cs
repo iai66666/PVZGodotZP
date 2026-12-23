@@ -614,7 +614,7 @@ public partial class R69DaveResumeProbe : Node
                 Check(sc.Name + ": no shovel tutorial for this level", !trace.SawTutorial && rt.DaveTutorialState == 0,
                     $"saw={trace.SawTutorial} state={rt.DaveTutorialState}");
             }
-            for (var i = 0; i < 3; i++) rt.Step(); // snapshot at BattleTick 3, not the exact boundary
+            for (var i = 0; i < 2; i++) rt.Step(); // r141 F-08: transition tick is BattleTick1; 2 more steps => snapshot at BattleTick3
             live = CaptureState(rig);
             Check(sc.Name + ": live real LevelScene reached Battle with expected shifted timeline and Dave tutorial state",
                 live.Phase == "Battle" && live.Tick > 0 && live.BattleTick == 3 && live.TimelineTick == expectedBattleStart &&

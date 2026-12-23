@@ -259,8 +259,8 @@ public partial class R132LittleTroubleProbe : Node2D
                 rt.SeekTo(rt.TimelineTick + 1);
             L($"battle reached guard={guard} {Describe(rt)} introEnd={rt.IntroEndTick}");
             Check("3-5 reaches Battle with no chooser interaction (pure timeline)", rt.Phase == LevelPhase.Battle, Describe(rt));
-            Check("battle init: btick=0, wave 0/20, countdown 200, empty belt, sun 50",
-                rt.BattleTick == 0 && rt.WaveIndex == 0 && rt.WaveCount == 20 && rt.WaveCountdown == 200 &&
+            Check("battle init: btick=1 full transition UpdateBattle, wave 0/20, countdown 199/200, empty belt, sun 50",
+                rt.BattleTick == 1 && rt.WaveIndex == 0 && rt.WaveCount == 20 && rt.WaveCountdown == 199 &&
                 rt.WaveCountdownStart == 200 && rt.BattleCards.Count == 0 && rt.Sun == 50, Describe(rt));
             Check("3-5 battle uses conveyor HUD (no sun counter / no standard seed bank) and no sky sun",
                 rt.IsConveyorActive && !rt.UsesStandardSeedBankHud && !rt.UsesSunCounter && !rt.UsesSkySun && !rt.UsesSeedChooser,

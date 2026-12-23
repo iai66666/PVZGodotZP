@@ -218,9 +218,25 @@ public readonly record struct ActorSnapshot(
     /// Boarding/Crashing/Burned). GridItem::RakeFindZombie 600 rejects the whole team with it.
     /// Necessary because the bobsled LEADER is Phase=Walking and passes EffectedByDamage(Ground)
     /// with its -50..275 sled body; only followers are Phase=SledRiding.</summary>
-    bool IsBobsledTeamWithSled = false)
+    bool IsBobsledTeamWithSled = false,
+    // r166 Round13: source MowDown / mower gates (Zombie.cpp 8586-8617, LawnMower.cpp 219-235).
+    /// <summary>PHASE_RISING_FROM_GRAVE / PHASE_DANCER_RISING (graveyard or backup-dancer rise).</summary>
+    bool GraveRising = false,
+    /// <summary>Source mInPool; a puff-branch condition for pool zombies.</summary>
+    bool InPool = false,
+    /// <summary>Zombie::IsTangleKelpTarget() = locked/dragged by TangleKelp; mower must skip it.</summary>
+    bool IsTangleKelpTarget = false,
+    /// <summary>Definition-level MowDown Puff types: Digger/Yeti/DolphinRider/Gargantuar/RedEye/Bungee/Imp.</summary>
+    bool MowDownPuffType = false,
+    /// <summary>Original ZOMBIE_BOSS type: mower loop and MowDown skip it.</summary>
+    bool IsBoss = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
+    /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all
+    /// alive listed phases/types). The caller separately excludes MOWERED/Boss/TangleKelp and
+    /// checks EffectedByDamage(127) before overlap (LawnMower.cpp 219-235).</summary>
+    public bool IsMowDownPuff => CombatEligibility.IsMowDownPuff(IsAlive, MowDownPuffType, GraveRising, InPool,
+        Flying, IsBobsledTeamWithSled, Phase);
     public bool HasShield => ShieldHealth > 0;
     public bool Frozen => IceTrapTicks > 0;
     /// <summary>Data horizontal body footprint used by every snapshot-based hit rule.</summary>
@@ -273,6 +289,10 @@ public interface IActorCombatBridge
     /// kills such as Chomper and the whack_a_zombie hammer. Returns true when the actor died.
     /// </summary>
     bool KillActorWithLoot(int handle) => ApplyDamageToActor(handle, 1_000_000, DamageKind.Normal);
+    /// <summary>r166: Zombie::MowDown puff-branch DropHead/Arm/Helm/Shield before immediate DieWithLoot.
+    /// The scene bridge applies the part flags, reports Head/ArmDropped events and syncs visuals
+    /// so limb/armor particles exist before removal. Default no-op for non-scene bridges.</summary>
+    bool ApplyMowDownPuffDropParts(int handle) => false;
     /// <summary>
     /// Generic pixel-circle area damage: living zombies in rows |row - spec.Row| &lt;= RowSpan
     /// whose body rect overlaps (inclusive) the circle receive spec.Damage with spec.Kind/Flags.

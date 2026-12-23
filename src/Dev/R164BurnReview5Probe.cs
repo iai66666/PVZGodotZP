@@ -11,6 +11,7 @@ using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Dev;
 
@@ -29,6 +30,10 @@ public partial class R164BurnReview5Probe : Node2D
     {
         if (ok) _passed++; else _failed++;
         GD.Print((ok ? "R164 BURN PASS " : "R164 BURN FAIL ") + name + (detail.Length > 0 ? " detail=" + detail : ""));
+    }
+    private void AssertProbe(bool ok, string name)
+    {
+        if (!ok) Check(name, false);
     }
     private async Task Frames(int n)
     {
@@ -347,6 +352,9 @@ public partial class R164BurnReview5Probe : Node2D
             var mState = mNode.State;
             var mDmg = ActorSimulation.ApplyDamage(mState, 10000, DamageKind.Normal, hostc);
             mNode.SyncVisualFrame(); await Frames(2);
+            var mHeadBeforePuff = mState.HeadDropped;
+            var mArmBeforePuff = mState.ArmDropped;
+            var armEventsBeforePuff = rtc.ActorEvents.Count(e => e.Kind == "ArmDropped");
             var killsBeforeMowDying = rtc.MowerKills(mowerRow);
             var puffsBefore = rtc.ActorEvents.Count(e => e.Kind == "OneShotReanim");
             var mowerGuardD = 0;
@@ -356,11 +364,35 @@ public partial class R164BurnReview5Probe : Node2D
                 mDmg && mState.RemoveRequested && mState.Phase == ActorPhase.Dead && mState.ImmediateBodyRemoval &&
                 !mState.MowerSquashStarted && rtc.MowerKills(mowerRow) > killsBeforeMowDying && puffsAfter > puffsBefore,
                 $"puffs {puffsBefore}->{puffsAfter} dmg={mDmg} removed={mState.RemoveRequested} phase={mState.Phase} immediate={mState.ImmediateBodyRemoval} squash={mState.MowerSquashStarted} kills={rtc.MowerKills(mowerRow)} before={killsBeforeMowDying} guard={mowerGuardD} mowerX={F(rtc.MowerX(mowerRow))}");
+            var armEventsAfterPuff = rtc.ActorEvents.Count(e => e.Kind == "ArmDropped");
+            Check("R6-D1 dying mower puff DropArm(0): pre-existing HeadDropped kept, ArmDropped false->true + ArmDropped event",
+                mHeadBeforePuff && !mArmBeforePuff && mState.HeadDropped && mState.ArmDropped &&
+                armEventsAfterPuff > armEventsBeforePuff,
+                $"head {mHeadBeforePuff}->{mState.HeadDropped} arm {mArmBeforePuff}->{mState.ArmDropped} armReq={mState.ArmDropParticleRequested} armEvents {armEventsBeforePuff}->{armEventsAfterPuff}");
+            await Frames(2);
+            var puffNode = sc.FindChildren("OneShotReanim_Puff_*", "", true, false).OfType<OneShotReanimEffect>().LastOrDefault();
+            var puffPlayer = puffNode?.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
+            var puffCursor0 = puffPlayer?.Cursor ?? -1f;
+            var cloudNode = sc.FindChildren("ParticleEffect_mower_cloud_*", "", true, false).OfType<ParticleEffectNode>().LastOrDefault();
+            for (var i = 0; i < 3; i++) rtc.Step();
+            await Frames(2);
+            var puffCursor1 = puffPlayer?.Cursor ?? -1f;
+            Check("R6-V1 mower Puff OneShot node exists with bound ReanimPlayer Definition/anim_puff, non-empty draw and advancing cursor",
+                puffNode != null && puffNode.Visible && puffPlayer != null && puffPlayer.Definition?.Name == "Puff" &&
+                puffPlayer.CurrentAnimation?.Name == "anim_puff" && puffPlayer.Visible && puffPlayer.LastDrawnPartCount > 0 &&
+                puffCursor1 > puffCursor0 + 0.001f,
+                puffNode == null ? "no OneShotReanim_Puff node" :
+                    $"children={puffNode.GetChildCount()} def={puffPlayer?.Definition?.Name} anim={puffPlayer?.CurrentAnimation?.Name} parts={puffPlayer?.LastDrawnPartCount} cursor {F(puffCursor0)}->{F(puffCursor1)} vis={puffPlayer?.Visible}");
+            Check("R6-D1 mower puff emits decoded mower_cloud particle at (X+110,Y,z=row*10+1) and draws",
+                cloudNode != null && cloudNode.State?.Name == "mower_cloud" && cloudNode.Visible && cloudNode.DrawnItemCount > 0,
+                cloudNode == null ? "no ParticleEffect_mower_cloud node" :
+                    $"name={cloudNode.State?.Name} visible={cloudNode.Visible} drawn={cloudNode.DrawnItemCount} pos={cloudNode.Position}");
 
             var burnedMowerX = MathF.Min(740f, rtc.MowerX(mowerRow) + 160f);
             var (bActor, bNode) = SpawnZ(rtc, "Z_01", burnedMowerX, mowerRow);
             await Frames(2); bNode.SyncVisualFrame();
             var bState = bNode.State;
+            var bArmBeforePuff = bState.ArmDropped;
             var bDmg = ActorSimulation.ApplyDamage(bState, 200, DamageKind.Normal, hostc);
             bNode.SyncVisualFrame(); await Frames(2);
             var bBurn = ActorSimulation.ApplyBurn(bState, hostc);
@@ -370,11 +402,97 @@ public partial class R164BurnReview5Probe : Node2D
             while (!bState.RemoveRequested && rtc.MowerPhaseFor(mowerRow) == MowerPhase.Running && mowerGuardB++ < 300) rtc.Step();
             Check("R5-02 running mower puff-kills burning IsBurnedPhase zombie: IsBurnedPhase/ImmediateBodyRemoval, no MowerSquash, kills+1",
                 bDmg == false && bBurn && bState.RemoveRequested && bState.Phase == ActorPhase.Dead && bState.ImmediateBodyRemoval &&
-                bState.IsBurnedPhase && !bState.MowerSquashStarted && rtc.MowerKills(mowerRow) > killsBeforeMowBurned,
+                bState.IsBurnedPhase && !bState.MowerSquashStarted && rtc.MowerKills(mowerRow) > killsBeforeMowBurned &&
+                !bArmBeforePuff && bState.ArmDropped,
                 $"dmg={bDmg} burn={bBurn} removed={bState.RemoveRequested} phase={bState.Phase} immediate={bState.ImmediateBodyRemoval} burned={bState.IsBurnedPhase} squash={bState.MowerSquashStarted} kills={rtc.MowerKills(mowerRow)} before={killsBeforeMowBurned} guard={mowerGuardB} mowerX={F(rtc.MowerX(mowerRow))}");
 
-            GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
+            // R6-01: alive Digger is in the MowDown Puff table -> immediate Puff+Drop*+DieWithLoot, no 51-tick squash.
+            var aliveDiggerX = MathF.Min(740f, rtc.MowerX(mowerRow) + 160f);
+            var (dgActor, dgNode) = SpawnZ(rtc, "Z_18", aliveDiggerX, mowerRow);
+            await Frames(2); dgNode.SyncVisualFrame();
+            var dgState = dgNode.State;
+            var dgAliveBefore = dgState.IsAlive;
+            var dgHeadBefore = dgState.HeadDropped;
+            var dgArmBefore = dgState.ArmDropped;
+            var dgHelmTypeBefore = dgState.HelmetType;
+            var dgKillsBefore = rtc.MowerKills(mowerRow);
+            var dgGuard = 0;
+            while (!dgState.RemoveRequested && rtc.MowerPhaseFor(mowerRow) == MowerPhase.Running && dgGuard++ < 300) rtc.Step();
+            var dgPuffNode = sc.FindChildren("OneShotReanim_Puff_*", "", true, false).OfType<OneShotReanimEffect>().LastOrDefault();
+            Check("R6-01 alive Digger mower hit takes Puff+DropHead/Arm/Helm+DieWithLoot immediately (no MowerSquash), Puff node exists",
+                dgAliveBefore && dgState.RemoveRequested && dgState.Phase == ActorPhase.Dead && dgState.ImmediateBodyRemoval &&
+                !dgState.MowerSquashStarted && rtc.MowerKills(mowerRow) > dgKillsBefore && dgGuard < 300 &&
+                !dgHeadBefore && !dgArmBefore && dgState.HeadDropped && dgState.ArmDropped &&
+                (dgHelmTypeBefore == 0 || (dgState.HelmetHealth == 0 && dgState.HelmetType == 0)) && dgPuffNode != null,
+                $"aliveBefore={dgAliveBefore} removed={dgState.RemoveRequested} phase={dgState.Phase} immediate={dgState.ImmediateBodyRemoval} squash={dgState.MowerSquashStarted} kills={rtc.MowerKills(mowerRow)} before={dgKillsBefore} guard={dgGuard} head {dgHeadBefore}->{dgState.HeadDropped} arm {dgArmBefore}->{dgState.ArmDropped} helm {dgHelmTypeBefore}->{dgState.HelmetType}/{dgState.HelmetHealth} puff={(dgPuffNode != null)}");
+
             sc.QueueFree(); await Frames(3); scene = null;
+
+            // ---------- Scene D: R6-02 mower gates + R6-V1 Digger_rising_dirt/Zombie_surprise OneShots ----------
+            var (sd2, rtd) = await OpenBattle("r164_burn_d_" + _tag); scene = sd2; await Frames(2);
+            var hostd = (IActorHost)rtd.Bridge;
+            var (mcActor, mcNode) = SpawnZ(rtd, "Z_01", -30f, mowerRow);
+            await Frames(2); mcNode.SyncVisualFrame();
+            var mcState = mcNode.State;
+            var mcCtl = ActorSimulation.StartMindControlled(mcState, hostd);
+            var mcKillsBefore = rtd.MowerKills(mowerRow);
+            for (var i = 0; i < 12; i++) rtd.Step();
+            Check("R6-02 mower EffectedByDamage(127) rejects MindControlled: row1 mower stays Idle/kills0, MC zombie alive despite overlap",
+                mcCtl && mcState.MindControlled && mcState.IsAlive && !mcState.RemoveRequested &&
+                rtd.MowerKills(mowerRow) == mcKillsBefore && rtd.MowerPhaseFor(mowerRow) == MowerPhase.Idle,
+                $"ctl={mcCtl} mc={mcState.MindControlled} alive={mcState.IsAlive} removed={mcState.RemoveRequested} x={F(mcState.X)} kills={rtd.MowerKills(mowerRow)}/{mcKillsBefore} mower={rtd.MowerPhaseFor(mowerRow)}");
+            // Remove the MC actor without the mower, then reuse the same Idle row for the TangleKelp gate.
+            AssertProbe(ActorSimulation.DieWithLoot(mcState, hostd), "MC gate actor removable after gate check");
+            for (var i = 0; i < 3; i++) rtd.Step();
+
+            var (tkActor, tkNode) = SpawnZ(rtd, "Z_01", -30f, mowerRow);
+            await Frames(2); tkNode.SyncVisualFrame();
+            var tkState = tkNode.State;
+            tkState.TangleKelpGrabberHandle = 424242;
+            tkState.TangleKelpDraggedUnder = true;
+            tkState.AiEnabled = false;
+            var tkKillsBefore = rtd.MowerKills(mowerRow);
+            for (var i = 0; i < 6; i++) rtd.Step();
+            Check("R6-02 mower skips IsTangleKelpTarget (locked/dragged) while physically overlapping: row0 Idle/kills0, target alive",
+                tkState.IsTangleKelpTarget && tkState.IsAlive && !tkState.RemoveRequested &&
+                rtd.MowerKills(mowerRow) == tkKillsBefore && rtd.MowerPhaseFor(mowerRow) == MowerPhase.Idle,
+                $"tangle={tkState.IsTangleKelpTarget} alive={tkState.IsAlive} removed={tkState.RemoveRequested} x={F(tkState.X)} kills={rtd.MowerKills(mowerRow)}/{tkKillsBefore} mower={rtd.MowerPhaseFor(mowerRow)}");
+
+            var (oneShotActor, oneShotNode) = SpawnZ(rtd, "Z_01", 300f, 3);
+            await Frames(2); oneShotNode.SyncVisualFrame();
+            var os = oneShotNode.State;
+            oneShotNode.OnActorEvent(new ActorEvent(ActorEventType.OneShotReanim, os.Handle, os.ActorId,
+                0, os.Row * 10 + 2, 0, 0, os.X, os.Y, 0, "Digger_rising_dirt||24|0"));
+            await Frames(2);
+            var dirtNode = sd2.FindChildren("OneShotReanim_Digger_rising_dirt_*", "", true, false).OfType<OneShotReanimEffect>().LastOrDefault();
+            var dirtPlayer = dirtNode?.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
+            var dirtCursor0 = dirtPlayer?.Cursor ?? -1f;
+            for (var i = 0; i < 3; i++) rtd.Step();
+            await Frames(2);
+            var dirtCursor1 = dirtPlayer?.Cursor ?? -1f;
+            Check("R6-V1 Digger_rising_dirt OneShot really spawns: node exists, child ReanimPlayer bound to Definition/timeline, draws, cursor advances",
+                dirtNode != null && dirtNode.GetChildCount() > 0 && dirtPlayer != null && dirtPlayer.Definition != null &&
+                dirtPlayer.CurrentAnimation != null && dirtPlayer.LastDrawnPartCount > 0 && dirtCursor1 > dirtCursor0 + 0.001f,
+                dirtNode == null ? "no OneShotReanim_Digger_rising_dirt node" :
+                    $"children={dirtNode.GetChildCount()} def={dirtPlayer?.Definition?.Name} anim={dirtPlayer?.CurrentAnimation?.Name} parts={dirtPlayer?.LastDrawnPartCount} cursor {F(dirtCursor0)}->{F(dirtCursor1)}");
+
+            oneShotNode.OnActorEvent(new ActorEvent(ActorEventType.OneShotReanim, os.Handle, os.ActorId,
+                0, os.Row * 10 + 2, 0, 0, os.X, os.Y, 0, "Zombie_surprise||12|0"));
+            await Frames(2);
+            var surpriseNode = sd2.FindChildren("OneShotReanim_Zombie_surprise_*", "", true, false).OfType<OneShotReanimEffect>().LastOrDefault();
+            var surprisePlayer = surpriseNode?.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
+            var surpriseCursor0 = surprisePlayer?.Cursor ?? -1f;
+            for (var i = 0; i < 12; i++) rtd.Step();
+            await Frames(2);
+            var surpriseCursor1 = surprisePlayer?.Cursor ?? -1f;
+            Check("R6-V1 Zombie_surprise OneShot really spawns: node exists, child ReanimPlayer bound to Definition/timeline, draws, cursor advances",
+                surpriseNode != null && surpriseNode.GetChildCount() > 0 && surprisePlayer != null && surprisePlayer.Definition != null &&
+                surprisePlayer.CurrentAnimation != null && surprisePlayer.LastDrawnPartCount > 0 && surpriseCursor1 > surpriseCursor0 + 0.001f,
+                surpriseNode == null ? "no OneShotReanim_Zombie_surprise node" :
+                    $"children={surpriseNode.GetChildCount()} def={surprisePlayer?.Definition?.Name} anim={surprisePlayer?.CurrentAnimation?.Name} parts={surprisePlayer?.LastDrawnPartCount} cursor {F(surpriseCursor0)}->{F(surpriseCursor1)}");
+
+            GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
         }
         catch (Exception ex)
         {

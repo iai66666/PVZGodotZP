@@ -1012,6 +1012,10 @@ public partial class AudioDirector : Node
     // While this guard is set, SyncTreePause does not mirror the tree pause to StreamPaused.
     // PauseMusic(paused) for the pause menu is unchanged; Foley pause state still follows the tree.
     private bool _musicKeepsPlayingInTreePause;
+    // r141 review6 N-02: source Board::Pause 4687-4691 skips BOTH GamePause and GameMusicPause
+    // when pausing inside SCENE_LEVEL_INTRO. LevelScene.SetPaused holds this bypass only for
+    // an Intro pause (4-10 DaveCanPause window), so music and MUTE_ON_PAUSE foley keep playing.
+    private bool _treePauseAudioBypass;
     private bool _foleyPauseObserved;
     // r50: UTC ms at which the current tree pause was first observed (0 = not paused).
     // Used to reconstruct PauseCandidate for a pause that began after a snapshot was captured.
@@ -1235,6 +1239,16 @@ public partial class AudioDirector : Node
     /// <summary>r92: true while an in-level overlay (Suburban Almanac) has paused the board but
     /// the current music must keep playing. Read by probes / LevelAudioBridge.</summary>
     public bool MusicKeepsPlayingInTreePause => _musicKeepsPlayingInTreePause;
+    public bool TreePauseAudioBypass => _treePauseAudioBypass;
+
+    /// <summary>r141 review6 N-02: bypass the tree pause for audio (Board::Pause SCENE_LEVEL_INTRO).</summary>
+    public void SetTreePauseAudioBypass(bool bypass)
+    {
+        if (_treePauseAudioBypass == bypass) return;
+        _treePauseAudioBypass = bypass;
+        SyncTreePause();
+        GD.Print($"[AUDIO] tree-pause audio bypass={(bypass ? "on" : "off")} treePaused={GetTree().Paused} musicPaused={_musicPaused}");
+    }
 
     /// <summary>r92: let the Music bus keep playing while GetTree().Paused is true. The
     /// in-level Almanac sets this only for the pause it owns and clears it right after
@@ -1260,9 +1274,10 @@ public partial class AudioDirector : Node
     private void SyncTreePause()
     {
         var paused = GetTree().Paused;
-        var musicPaused = paused && !_musicKeepsPlayingInTreePause;
+        var pausedForAudio = PauseAudioRules.ShouldApplyPauseAudio(paused, _treePauseAudioBypass);
+        var musicPaused = PauseAudioRules.ShouldPauseMusic(paused, _musicKeepsPlayingInTreePause, _treePauseAudioBypass);
         if (_musicPaused != musicPaused) PauseMusic(musicPaused);
-        SyncFoleyPauseState(paused);
+        SyncFoleyPauseState(pausedForAudio);
     }
 
     public void DuckMusic(float targetDb, float fadeSeconds = 0.25f)

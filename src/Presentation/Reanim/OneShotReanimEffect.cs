@@ -29,14 +29,22 @@ public partial class OneShotReanimEffect : Node2D
         _frameCount = Math.Max(1, def.TimelineFrames);
         if (string.IsNullOrWhiteSpace(animation))
         {
-            if (!player.PlayFrameRange("full", 0, _frameCount - 1, loop, 1f))
+            // R6-V1: ReanimPlayer.PlayFrameRange requires _definition bound first. Use
+            // ConfigureFrameRange so both the definition and the full global timeline are set.
+            if (!player.ConfigureFrameRange(def, "full", 0, _frameCount - 1, loop, 1f))
                 return false;
         }
         else
         {
             var anim = def.FindAnimation(animation);
-            if (anim is null || !player.TryPlay(anim.Name, loop, 1f))
+            if (anim is null)
+            {
+                GD.PushWarning($"OneShotReanim '{reanim}': animation '{animation}' not found");
                 return false;
+            }
+            // R6-V1: bind the loaded definition before TryPlay/Play (the old new ReanimPlayer
+            // never got Configure, so _definition stayed null and every one-shot was dropped).
+            player.Configure(def, anim.Name, loop, 1f);
             _frameCount = Math.Max(1, anim.FrameCount);
         }
         AddChild(player);

@@ -1531,7 +1531,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant,
             state.Altitude, state.Flying, state.Underground, state.OffGroundOnly,
             state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"),
-            state.IsBobsledTeamWithSled);
+            state.IsBobsledTeamWithSled, state.GraveRising, state.InPool, state.IsTangleKelpTarget,
+            state.IsMowDownPuffType, state.IsBossZombie);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1575,7 +1576,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.Underground != state.Underground || s.OffGroundOnly != state.OffGroundOnly ||
             s.StarEarlyDiggerSkip != (state.Definition.Digger is not null) ||
             s.IsPumpkinPlant != state.Definition.HasComponent("pumpkin") ||
-            s.IsBobsledTeamWithSled != state.IsBobsledTeamWithSled)
+            s.IsBobsledTeamWithSled != state.IsBobsledTeamWithSled ||
+            s.GraveRising != state.GraveRising || s.InPool != state.InPool ||
+            s.IsTangleKelpTarget != state.IsTangleKelpTarget ||
+            s.MowDownPuffType != state.IsMowDownPuffType || s.IsBoss != state.IsBossZombie)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);
@@ -1623,6 +1627,20 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         if (!ActorSimulation.DieWithLoot(actor.State, this))
             return false;
         // Same visual sync as ChompRequest: sprite+shadow hide on this tick before QueueFree.
+        actor.SyncVisualFrame();
+        return true;
+    }
+
+    /// <summary>r166 R6-D1: run MowDown puff branch DropHead(0)/DropArm(0)/DropHelm(0)/DropShield(0)
+    /// on the live node before the same-tick DieWithLoot, then SyncVisualFrame so limb and armor
+    /// particles are created while the body tracks still exist (they outlive the removed actor).</summary>
+    public bool ApplyMowDownPuffDropParts(int handle)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return false;
+        if (!actor.State.IsZombie || actor.State.RemoveRequested || actor.State.Phase == ActorPhase.Dead)
+            return false;
+        ActorSimulation.ApplyMowDownPuffDropParts(actor.State, this);
         actor.SyncVisualFrame();
         return true;
     }

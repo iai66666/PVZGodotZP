@@ -214,7 +214,7 @@ public partial class R146VasebreakerProbe : Node2D
             }
             Check("4-5 Intro Dave2500 lines 2500,2501,2502 then Battle at TimelineTick9050 (8500+550 mower, no fog/ready)",
                 rt.Phase == LevelPhase.Battle && trace.SequenceEqual(new[] { 2500, 2501, 2502 }) &&
-                rt.BattleStartTick == 9050 && rt.TimelineTick == 9050 && rt.BattleTick == 0,
+                rt.BattleStartTick == 9050 && rt.TimelineTick == 9050 && rt.BattleTick == 1,
                 $"phase={rt.Phase} trace=[{string.Join(",", trace)}] start={rt.BattleStartTick} timeline={rt.TimelineTick} guard={guard}");
             Check("4-5 Battle start: seed bank hidden Y=-87; 1 CHERRYBOMB card; sun0; no chooser/sky; six mowers idle",
                 rt.SeedBankSlideOffsetY == -87f && rt.BattleCards.Count == 1 && rt.BattleCards[0].SeedId == "CHERRY_BOMB" &&

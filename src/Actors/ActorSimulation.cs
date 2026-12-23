@@ -1078,6 +1078,41 @@ public static partial class ActorSimulation
         return true;
     }
 
+    /// <summary>Zombie::MowDown 8603-8616 puff branch, non-pool rows: DropHead(0), DropArm(0),
+    /// DropHelm(0), DropShield(0) BEFORE DieWithLoot. Sets the same persistent/pending flags as
+    /// the damage-threshold drops and reports the HeadDropped/ArmDropped events + limb-pop cue;
+    /// the bridge then syncs visuals so limb and armor particles are created before the body is
+    /// removed on the same tick. Guarded by the actor drop methods (CanLoseBodyParts etc).
+    /// Pool rows skip all four Drop* calls exactly like source mPlantRow==PLANTROW_POOL.</summary>
+    public static bool ApplyMowDownPuffDropParts(ActorInstance actor, IActorHost host)
+    {
+        if (actor is null || !actor.IsZombie || host is null)
+            return false;
+        if (host.IsWaterRow(actor.Row))
+            return false;
+        var any = false;
+        var cue = actor.Definition.DamageStates?.SoundCue;
+        if (actor.DropHeadForMowDownPuff())
+        {
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.HeadDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
+            if (cue is { Length: > 0 } headCue) host.PlayCue(headCue);
+            if (actor.Definition.Pogo is not null)
+                actor.GetComponent<PogoComponent>()?.PogoBreak(actor, new ActorContext(actor, host), false);
+            any = true;
+        }
+        if (actor.DropArmForMowDownPuff())
+        {
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.ArmDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
+            if (cue is { Length: > 0 } armCue) host.PlayCue(armCue);
+            any = true;
+        }
+        if (actor.DropHelmForMowDownPuff()) any = true;
+        if (actor.DropShieldForMowDownPuff()) any = true;
+        return any;
+    }
+
     /// <summary>
     /// Zombie::DieWithLoot for instant-removal attacks (Chomper bite; local 1.0.0.1051
     /// 0x4614f9 calls 0x5302f0). No damage pipeline, no death timeline, no limb/armor drops:

@@ -142,6 +142,17 @@ public sealed class LevelAudioBridge
         }
     }
     public int DeferredPreviewStops { get; private set; }
+    /// <summary>r141 review6 N-02: Source Board::Pause 4687-4691 skips GamePause/GameMusicPause
+    /// for an Intro pause. Forwarded to AudioDirector.SetTreePauseAudioBypass.</summary>
+    public bool TreePauseAudioBypass
+    {
+        get => _director is AudioDirector audio && GodotObject.IsInstanceValid(audio) && audio.TreePauseAudioBypass;
+        set
+        {
+            if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio))
+                audio.SetTreePauseAudioBypass(value);
+        }
+    }
 
     /// <summary>预览音乐：从曲首（startAt=0），循环点由数据提供。</summary>
     public void PlayPreviewMusic(string track, double loopOffsetSeconds, float volumeDb, float fadeSeconds,

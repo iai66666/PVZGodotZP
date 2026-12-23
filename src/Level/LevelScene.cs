@@ -370,6 +370,8 @@ public partial class LevelScene : Control
     private bool _outcomeResumeCleared;
     private LevelMidlevelSnapshot? _pendingResume;
     private bool _treePaused;
+    // r141 review6 N-02: an ESC pause during Intro owns the Board::Pause SCENE_LEVEL_INTRO audio exception.
+    private bool _introPauseAudioBypass;
     private bool _pauseLeftHeld;
     private int _pauseSliderActive = -1;
     private bool _pauseSliderDragging;
@@ -5513,7 +5515,21 @@ public partial class LevelScene : Control
         _pauseSliderActive = -1;
         _pauseSliderDragging = false;
         _treePaused = paused;
+        if (paused && _runtime.Phase == LevelPhase.Intro)
+        {
+            // Board::Pause 4687-4691: pausing in SCENE_LEVEL_INTRO skips GamePause/GameMusicPause.
+            // Set the bypass BEFORE GetTree().Paused so AudioDirector never sees paused && !bypass.
+            _introPauseAudioBypass = true;
+            _audio.TreePauseAudioBypass = true;
+        }
         GetTree().Paused = paused;
+        if (!paused && _introPauseAudioBypass)
+        {
+            // Clear only after the tree pause is gone (mirror of Almanac guard teardown): music was
+            // never StreamPaused and MuteOnPause Foley slots were never marked PausedForGamePause.
+            _introPauseAudioBypass = false;
+            _audio.TreePauseAudioBypass = false;
+        }
         _pauseLayer.QueueRedraw();
         _pauseTextLayer.QueueRedraw();
         UpdatePauseDialogZombie(0.0);
@@ -5851,6 +5867,11 @@ public partial class LevelScene : Control
         {
             _almanacOverlayOwnsTreePause = false;
             if (_audio != null) _audio.MusicKeepsPlayingInTreePause = false;
+        }
+        if (_introPauseAudioBypass)
+        {
+            _introPauseAudioBypass = false;
+            if (_audio != null) _audio.TreePauseAudioBypass = false;
         }
     }
 

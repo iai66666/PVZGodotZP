@@ -341,4 +341,23 @@ public class W4Level410R141Tests
         var composedFirst = WaveBudgetComposer.ComposeSchedule(plan.Waves, data, new Mt19937(20261213u));
         Assert.Equal(20, composedFirst.Count); Assert.All(composedFirst, w => Assert.DoesNotContain(yetiType, w));
     }
+
+    [Fact]
+    public void PauseAudioRules_IntroPauseSkipsGamePauseAndMusicPauseOnlyForIntroException()
+    {
+        // Board::Pause 4687-4691: !thePause || mGameScene != SCENE_LEVEL_INTRO calls both pause funcs.
+        Assert.False(PauseAudioRules.ShouldApplyPauseAudio(treePaused: true, introPauseBypass: true));
+        Assert.False(PauseAudioRules.ShouldPauseMusic(treePaused: true, musicKeepsPlayingInTreePause: false, introPauseBypass: true));
+        // Battle pause / general scene pause keeps F-05 behavior.
+        Assert.True(PauseAudioRules.ShouldApplyPauseAudio(true, false));
+        Assert.True(PauseAudioRules.ShouldPauseMusic(true, false, false));
+        // Existing Almanac keep-music guard wins for music but Foley still follows tree pause.
+        Assert.True(PauseAudioRules.ShouldApplyPauseAudio(true, false));
+        Assert.False(PauseAudioRules.ShouldPauseMusic(true, musicKeepsPlayingInTreePause: true, introPauseBypass: false));
+        // Unpaused tree is never paused regardless of bypass flag.
+        Assert.False(PauseAudioRules.ShouldApplyPauseAudio(false, false));
+        Assert.False(PauseAudioRules.ShouldPauseMusic(false, false, false));
+        Assert.False(PauseAudioRules.ShouldApplyPauseAudio(false, true));
+        Assert.False(PauseAudioRules.ShouldPauseMusic(false, true, true));
+    }
 }

@@ -146,6 +146,22 @@ public sealed partial class LevelRuntime
                 if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
                 break;
         }
+        // r141 review6 F-08: source CutScene::Update calls StartPlaying() (Board::StartLevel,
+        // mGameScene=PLAYING) and RETURNS; Board::Update then continues in the SAME tick:
+        // mEffectSystem->Update, UpdateGame (mMainCounter++, UpdateZombieSpawning -> mZombieCountDown--),
+        // UpdateFog, mChallenge->Update (stormy -> rain -> conveyor). Every transition into
+        // Battle from a cutscene/ready phase therefore runs the first full Battle update here.
+        // CutScene::Update returned before AnimateBoard, so cutsceneFogTick is suppressed for
+        // this tick (no double fog decrement). BattleTick now equals mMainCounter (1 on this
+        // first Battle update tick); wave countdown and conveyor counter both go 200 -> 199.
+        if (Phase == LevelPhase.Battle && !ranBattleStep)
+        {
+            cutsceneFogTick = false;
+            BattleTick++;
+            ranBattleStep = true;
+            UpdateBattle();
+            if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
+        }
         // CutScene::AnimateBoard 1225-1228: at aTimePanLeftStart (= TimePanLeftStart 4500 +
         // mCrazyDaveTime) PlaceLawnItems -> PlaceRake for chooser levels. mPlacedLawnItems is
         // the one-shot guard; no-chooser/non-scrolling levels already ran it in the ctor.
@@ -174,12 +190,9 @@ public sealed partial class LevelRuntime
             UpdateFogGridStep();
         }
         // Board::Update always ends with mChallenge->Update: UpdateStormyNight → UpdateRain →
-        // (if PLAYING) UpdateConveyorBelt. This also runs on the ReadySetPlant→Battle
-        // transition tick after Board::StartLevel: source Board::Update continues after
-        // CutScene::Update called StartPlaying, so FLASH_1/400 immediately decrements once
-        // to 399 and UpdateRain also runs (r141 review F-08). The port keeps its established
-        // transition-tick convention for UpdateGame/waves/conveyor (first UpdateBattle is
-        // BattleTick1), so only the Challenge weather block is added on the transition tick.
+        // (if PLAYING) UpdateConveyorBelt. On the transition tick the full UpdateBattle block
+        // above has already run, so UpdateWaves/ice/fog counters and stormy/rain/conveyor all
+        // step in source order on this same tick (r141 review6 F-08).
         if (IsStormyNight && Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant or LevelPhase.Battle)
         {
             UpdateStormyNightTick(paused: false);

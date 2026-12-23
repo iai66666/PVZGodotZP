@@ -231,7 +231,7 @@ public partial class R150TacoEndToEndProbe : Node2D
 
         var battle = await PumpToBattle(scene, rt);
         Check("real 4-4 reaches Battle via chooser/ready (timeline 9780, 6 cards, 20 waves, no Dave)",
-            battle && rt.Phase == LevelPhase.Battle && rt.TimelineTick == 9780 && rt.BattleTick == 0 &&
+            battle && rt.Phase == LevelPhase.Battle && rt.TimelineTick == 9780 && rt.BattleTick == 1 &&
             rt.BattleCards.Count == 6 && rt.WaveCount == 20 && def.Dave == null,
             $"phase={rt.Phase} timeline={rt.TimelineTick} btick={rt.BattleTick} cards={rt.BattleCards.Count} waves={rt.WaveCount}");
 

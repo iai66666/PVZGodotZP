@@ -189,3 +189,8 @@ R4-01 ApplyBurn !mHasHead/Yeti generic PHASE_ZOMBIE_BURNED 300-tick branch (no c
 ## 13. Round11 r165 — independent review5 burn fixes
 
 R5-01 balloon shared IsBurnedPhase/IsAlive false; R5-02 dying immediate DieWithLoot + area/row/mower Dying flag paths + RemoveColdEffects; R5-V1/V2/V3 burned black body+shield, limb particles stepping, health overlay visible, Dancer hold/Age, ice cleanup, eating door-arm pose. Full details docs/W4_REVIEW5_BURN_R165.md. Verification: build0; Core 1851/0; R164BurnReview5Probe 33/0 both windows; validate crossIssues0; gates 187/168 PASS; selftest239/0. No commit. Residual MOWER_CLOUD asset absent (Puff reanim emitted).
+
+
+## 14. Round13 r166 — independent review6 R6-V1/R6-01/R6-02/R6-D1 fixes
+
+OneShotReanimEffect definition binding fixed (Puff/Digger_rising_dirt/Zombie_surprise real nodes now draw); full MowDown Puff predicate for alive special types; mower gates EffectedByDamage(127)+!IsTangleKelpTarget+Boss; DropHead/Arm/Helm/Shield before immediate DieWithLoot with bridge sync; decoded mower_cloud particle system merged from MowerCloud.xml.compiled. Verification: build0; Core 1856/0; R164BurnReview5Probe 41/0 both windows; validate crossIssues0; gates 188/169 PASS; selftest239/0. No commit. Details docs/W4_REVIEW6_ONESHOT_MOWER_R166.md.

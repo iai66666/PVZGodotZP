@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Level;
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
@@ -394,5 +395,94 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.Equal(timer0, z.StateTimer);
         Assert.Equal(290, z.BurnedPhaseCounter);
         Assert.False(z.RemoveRequested);
+    }
+
+    [Fact]
+    public void R6_01_MowDownPuffPredicate_CoversAliveSpecialTypesAndPhases()
+    {
+        static bool Puff(bool alive = true, bool puffType = false, bool grave = false, bool inPool = false,
+            bool flying = false, bool sled = false, ActorPhase phase = ActorPhase.Walking) =>
+            CombatEligibility.IsMowDownPuff(alive, puffType, grave, inPool, flying, sled, phase);
+        Assert.False(Puff());
+        Assert.True(Puff(puffType: true));
+        foreach (var phase in new[] { ActorPhase.Vaulting, ActorPhase.EnteringPool, ActorPhase.BalloonPopping, ActorPhase.Dying })
+            Assert.True(Puff(phase: phase), "phase " + phase);
+        Assert.True(Puff(grave: true));
+        Assert.True(Puff(inPool: true));
+        Assert.True(Puff(flying: true));
+        Assert.True(Puff(sled: true));
+        Assert.True(Puff(alive: false));
+        // Catalog data types map to the source type list.
+        var host = new TestHost(0x16601u);
+        Assert.True(Spawn(host, "Z_18", 500, 0, 601).IsMowDownPuffType); // Digger
+        Assert.True(Spawn(host, "Z_20", 500, 0, 602).IsMowDownPuffType); // Yeti
+        Assert.True(Spawn(host, "Z_15", 500, 0, 603).IsMowDownPuffType); // Dolphin Rider
+        Assert.False(Spawn(host, "Z_01", 500, 0, 604).IsMowDownPuffType);
+    }
+
+    [Fact]
+    public void R6_02_MowerRangeGate_ExcludesMindControlled_AndTangleKelpIsMarked()
+    {
+        Assert.False(CombatEligibility.EffectedByDamage(ActorPhase.Walking, true, DamageRangeFlags.All));
+        Assert.True(CombatEligibility.EffectedByDamage(ActorPhase.Walking, false, DamageRangeFlags.All));
+        var host = new TestHost(0x16602u);
+        var z = Spawn(host, "Z_01", 500, 0, 605);
+        Assert.False(z.IsTangleKelpTarget);
+        z.TangleKelpGrabberHandle = 777;
+        Assert.True(z.IsTangleKelpTarget);
+        z.TangleKelpGrabberHandle = 0;
+        z.TangleKelpDraggedUnder = true;
+        Assert.True(z.IsTangleKelpTarget);
+    }
+
+    [Fact]
+    public void R6_D1_MowDownPuffDrops_LethalHeadDroppedAddsArmDropBeforeDieWithLoot()
+    {
+        var host = new TestHost(0x16603u);
+        var z = Spawn(host, "Z_01", 500, 0, 606);
+        Assert.True(ActorSimulation.ApplyDamage(z, 10000, DamageKind.Normal, host));
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.True(z.HeadDropped);
+        Assert.False(z.ArmDropped);
+        host.Events.Clear(); host.StopCues.Clear();
+        Assert.True(ActorSimulation.ApplyMowDownPuffDropParts(z, host));
+        Assert.True(z.ArmDropped);
+        Assert.True(z.ArmDropParticleRequested);
+        Assert.Contains(host.Events, e => e.Type == ActorEventType.ArmDropped);
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.HeadDropped); // already lost
+        Assert.True(ActorSimulation.DieWithLoot(z, host));
+        Assert.True(z.RemoveRequested);
+        Assert.Equal(ActorPhase.Dead, z.Phase);
+    }
+
+    [Fact]
+    public void R6_D1_MowDownPuffDrops_AliveHelmetAndShieldClearWithArmGuard()
+    {
+        var host = new TestHost(0x16604u);
+        var cone = Spawn(host, "Z_02", 500, 0, 607);
+        Assert.True(cone.HelmetHealth > 0 && cone.HelmetType != 0);
+        host.Events.Clear();
+        Assert.True(ActorSimulation.ApplyMowDownPuffDropParts(cone, host));
+        Assert.True(cone.HeadDropped);
+        Assert.True(cone.ArmDropped);
+        Assert.True(cone.HeadDropParticleRequested);
+        Assert.True(cone.ArmDropParticleRequested);
+        Assert.Equal(0, cone.HelmetHealth);
+        Assert.Equal(0, cone.HelmetType);
+        Assert.Contains(host.Events, e => e.Type == ActorEventType.HeadDropped);
+        Assert.Contains(host.Events, e => e.Type == ActorEventType.ArmDropped);
+
+        var door = Spawn(host, "Z_07", 500, 1, 608);
+        Assert.True(door.ShieldHealth > 0 && door.ShieldType != 0);
+        host.Events.Clear();
+        Assert.True(ActorSimulation.ApplyMowDownPuffDropParts(door, host));
+        Assert.True(door.HeadDropped);
+        // Source DropArm runs BEFORE DropShield and DOOR shield blocks it; shield then drops.
+        Assert.False(door.ArmDropped);
+        Assert.Equal(0, door.ShieldHealth);
+        Assert.Equal(0, door.ShieldType);
+        Assert.Contains(host.Events, e => e.Type == ActorEventType.HeadDropped);
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.ArmDropped);
+        Assert.True(ParticleCatalog.TryGet("mower_cloud", out _));
     }
 }

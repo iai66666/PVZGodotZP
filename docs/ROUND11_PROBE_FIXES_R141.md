@@ -73,3 +73,6 @@ R129 真窗重跑（seed 20261213，默认全 3-1..3-10）：
 - 未对其它 chooser level/随机种子逐一重跑 R129；默认 seed + 两窗已绿，3-5/3-10 采用数据决定模式。
 - boundary <=16 仅是 Z_05 右缘杆尖容差；若未来真实像素边界变化需复核 source placement。
 - R161 HD run 使用 review5 runner 的隔离 HD profile（与 review5 同 tag 规则）；它不是默认配置回归。
+
+
+Round13 后续：R129 的 default-seed 硬编码 ExpectedPoolMix/ExpectedIds 已删除，改为按当前 seed 的 WaveZombiePlan 用 source formula 重算；HD+seed424243 双窗 412/0、default 双窗 404/0（见 docs/ROUND13_R129_SEEDED_MIX_R141.md）。

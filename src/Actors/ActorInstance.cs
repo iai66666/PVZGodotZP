@@ -523,6 +523,15 @@ public sealed partial class ActorInstance
         (IsAlive || IsBobsledBurned || IsBurnedPhase || (MowerSquashStarted && Phase == ActorPhase.Dying));
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
     public bool IsPlant => Definition.Kind == ActorKind.Plant;
+    /// <summary>Zombie::MowDown 8586-8617 type branches that take the Puff immediate path:
+    /// Gargantuar/RedEye/Bungee/Imp plus the data-typed Digger/Yeti/DolphinRider subtypes.
+    /// (Boss is excluded by MowDown 8567 and mower loop 213 before this predicate; Catapult/
+    /// Zamboni have their own explosion branch 8570-8584 before the Puff table.)</summary>
+    public bool IsMowDownPuffType => Definition.Digger is not null || Definition.Yeti is not null ||
+        Definition.DolphinRider is not null ||
+        Definition.LegacyId is "GARGANTUAR" or "REDEYE_GARGANTUAR" or "BUNGEE_ZOMBIE" or "IMP";
+    /// <summary>Original ZOMBIE_BOSS type (BossDie excluded from MowDown/mower).</summary>
+    public bool IsBossZombie => Definition.LegacyIndex == 0x19 || Definition.LegacyId == "BOSS";
 
     public void Initialize(ActorDefinition definition, long handle, float x, float y, int row, int column,
         bool aiEnabled, bool isPreview = false)
@@ -1182,6 +1191,71 @@ public sealed partial class ActorInstance
         ShieldHealth = 0;
         ShieldType = 0;
         return shieldType;
+    }
+
+    /// <summary>Zombie::CanLoseBodyParts 3493-3505: part drops are skipped for vehicles,
+    /// bungee/gargantuar/boss types, flying zombies and the sled team. Data decides whether
+    /// this actor has head/arm tracks at all (DamageStates != null).</summary>
+    public bool CanLoseBodyPartsForDrop => Definition.DamageStates is not null && !Flying && !IsBobsledTeamWithSled &&
+        !Definition.HasComponent("zamboni") && !Definition.HasComponent("catapult") &&
+        Definition.LegacyId is not ("BUNGEE_ZOMBIE" or "GARGANTUAR" or "REDEYE_GARGANTUAR" or "BOSS");
+
+    /// <summary>Zombie::DropHead(0) for the MowDown puff branch (R6-D1): all guards of
+    /// CanLoseBodyParts and mHasHead; sets the same persistent/pending/particle flags as the
+    /// normal damage threshold drop so the next SyncVisualFrame creates the head particle.</summary>
+    public bool DropHeadForMowDownPuff()
+    {
+        if (!CanLoseBodyPartsForDrop || HeadDropped)
+            return false;
+        HeadDropped = true;
+        HeadDropPending = true;
+        HeadDropParticleRequested = true;
+        if (Definition.Reanim?.Companion?.Drop is not null)
+            _flagDropTriggered = true;
+        return true;
+    }
+
+    /// <summary>Zombie::DropArm(0) for the MowDown puff branch: sources 3885-3909 guards
+    /// (CanLoseBodyParts, DOOR/NEWSPAPER shield attached blocks, Snorkel IntoPool / all
+    /// DolphinRider phases / newspaper reading) plus mHasArm.</summary>
+    public bool DropArmForMowDownPuff()
+    {
+        if (!CanLoseBodyPartsForDrop || ArmDropped)
+            return false;
+        if (ArmorFoley.BlocksArmDrop(ShieldType))
+            return false;
+        if (SnorkelPhase == SnorkelPhase.IntoPool || Definition.DolphinRider is not null)
+            return false;
+        if (Definition.Newspaper is not null && State == NewspaperComponent.StateReading && ShieldHealth > 0)
+            return false;
+        ArmDropped = true;
+        ArmDropPending = true;
+        ArmDropParticleRequested = true;
+        return true;
+    }
+
+    /// <summary>Zombie::DropHelm(0) for the MowDown puff branch: clears attached helmet, letting
+    /// ApplyArmorAppearance observe the depleted stage and emit the source armor particle.</summary>
+    public bool DropHelmForMowDownPuff()
+    {
+        if (HelmetType == 0)
+            return false;
+        HelmetHealth = 0;
+        HelmetType = 0;
+        HelmetDropParticleSuppressed = false;
+        return true;
+    }
+
+    /// <summary>Zombie::DropShield(0) for the MowDown puff branch: detaches any attached shield,
+    /// allowing ApplyArmorAppearance to emit its depleted particle (flags 0 do not suppress).</summary>
+    public bool DropShieldForMowDownPuff()
+    {
+        if (ShieldType == 0)
+            return false;
+        ShieldHealth = 0;
+        ShieldType = 0;
+        ShieldDropParticleSuppressed = false;
+        return true;
     }
 
     public bool ConsumeArmDropPending()

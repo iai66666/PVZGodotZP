@@ -132,6 +132,15 @@ public static class CombatEligibility
     /// only by the Dying bit, exactly like source).</summary>
     public static bool CanReceiveAreaDamage(bool isZombie, bool isAlive, ActorPhase phase, DamageRangeFlags rangeFlags) =>
         isZombie && phase != ActorPhase.Dead && (isAlive || rangeFlags.HasFlag(DamageRangeFlags.Dying));
+
+    /// <summary>Zombie::MowDown 8586-8617 Puff table as a pure predicate. Includes !IsAlive
+    /// (DYING/BURNED and any other dead-phase immediate removal), alive source phase classes
+    /// (Vaulting/EnteringPool/BalloonPopping), grave/dancer rising, InPool, Flying, sled team,
+    /// and the data type classes Digger/Yeti/DolphinRider/Gargantuar/RedEye/Bungee/Imp.</summary>
+    public static bool IsMowDownPuff(bool isAlive, bool puffType, bool graveRising, bool inPool, bool flying,
+        bool isBobsledWithSled, ActorPhase phase) =>
+        !isAlive || puffType || graveRising || inPool || flying || isBobsledWithSled ||
+        phase is ActorPhase.Dying or ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.BalloonPopping;
 }
 /// <summary>
 /// Generic pixel-geometry area damage (original Board::KillAllZombiesInRadius): an inclusive

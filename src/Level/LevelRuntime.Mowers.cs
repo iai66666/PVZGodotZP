@@ -326,8 +326,12 @@ public sealed partial class LevelRuntime
         // LawnMower::Update gate: only mDead/MOWERED are excluded; Dying and the burned phases
         // still overlap/are reachable through DAMAGES_DYING (127 includes bit5). Phase Dead is
         // this port's mDead; Phase Dying / IsBurnedPhase / IsBobsledBurned have IsAlive=false.
-        if (!zombie.IsZombie || zombie.Phase == ActorPhase.Dead || zombie.MowerSquashStarted ||
-            zombie.Row != mower.Row)
+        // LawnMower.cpp 211-223: skip mDead, Boss, different row, MOWERED, TangleKelp targets,
+        // and anything EffectedByDamage(127) rejects (notably MindControlled: mask 127 has no
+        // DAMAGES_ONLY_MINDCONTROLLED bit, so a hypnotized zombie cannot trigger/be hit by mower).
+        if (!zombie.IsZombie || zombie.Phase == ActorPhase.Dead || zombie.IsBoss || zombie.MowerSquashStarted ||
+            zombie.Row != mower.Row || zombie.IsTangleKelpTarget ||
+            !zombie.EffectedByDamage(DamageRangeFlags.All))
             return false;
         // r119: use the mower state mPosY. On flat rows it is rowTop+23 (and r118 PoolCleaner
         // idle/running draw anchors are unchanged); on roof READY keeps its initialized mPosY
@@ -382,15 +386,27 @@ public sealed partial class LevelRuntime
         // Zombie::MowDown 8586-8616: DYING and PHASE_ZOMBIE_BURNED take the puff branch:
         // no LawnMoweredZombie overlay, immediate DieWithLoot (DropLoot) at once. The normal
         // TakeDamage path would reject IsDeadOrDying at 7979, so MowZombie must dispatch here.
-        if (!snapshot.IsAlive)
+        // Zombie::MowDown 8586-8617 Puff table is NOT only !IsAlive: alive Vaulting/grave/
+        // dancer-rise/Snorkel-dive/Digger/Yeti/Dolphin/Gargantuar/Imp/Bungee/sled/Flying/InPool
+        // also puff+Drop*+DieWithLoot immediately (no 51-tick MowerSquash overlay).
+        if (snapshot.IsMowDownPuff)
         {
-            // Zombie::MowDown 8603-8606: AddReanimation(mPosX-73,mPosY-56,mRenderOrder+2,
-            // REANIM_PUFF) + AddPvzpParticle(MOWER_CLOUD). The original Puff reanim exists in
-            // the startup slice (anim_puff); the MOWER_CLOUD particle system is not decoded yet.
+            // Source 8603-8606: REANIM_PUFF at (X-73,Y-56,row z+2) and PARTICLE_MOWER_CLOUD
+            // at (X+110,Y,row z+1). Puff|anim_puff bound by R6-V1; mower_cloud is decoded from
+            // EN MowerCloud.xml.compiled and merged into particles.json (r166).
             if (combat is IActorHost fxHost)
+            {
                 fxHost.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim,
                     snapshot.Handle, new ActorId(snapshot.ActorId), 0, snapshot.Row * 10 + 2, 0, 0,
                     snapshot.X - 73f, snapshot.Y - 56f, 0, "Puff|anim_puff|12|0"));
+                fxHost.ReportActorEvent(new ActorEvent(ActorEventType.Particle,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, snapshot.Row * 10 + 1, 0, 0,
+                    snapshot.X + 110f, snapshot.Y, 0, "mower_cloud"));
+            }
+            // Source 8607-8613 non-pool rows: DropHead(0), DropArm(0), DropHelm(0), DropShield(0)
+            // before DieWithLoot. The bridge sets flags/reports drops and syncs visuals so the
+            // limb/armor particle nodes survive the body's same-tick removal.
+            combat.ApplyMowDownPuffDropParts(snapshot.Handle);
             var puffKilled = combat.KillActorWithLoot(snapshot.Handle);
             if (puffKilled) mower.Kills++;
             GD.Print($"LEVEL mower puff kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +

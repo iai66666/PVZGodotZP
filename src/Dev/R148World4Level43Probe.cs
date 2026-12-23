@@ -120,14 +120,14 @@ public partial class R148World4Level43Probe : Node2D
                 rt.SeekTo(rt.TimelineTick + 1);
             }
             Check("4-3 Intro -> Chooser -> after confirm reaches ReadySetPlant -> Battle (normal 4-3, not a conveyor)", rt.Phase == LevelPhase.Battle && sawChooser && sawReady, $"phase={rt.Phase} chooser={sawChooser} ready={sawReady} lawn={sawLawn} guard={guard} timeline={rt.TimelineTick}");
-            Check("4-3 no-Dave Intro timing/fog shift: Battle start at TimelineTick 9780 (6000+550+1400+1830), BattleTick0, seed cards=6, wave start1800", rt.BattleTick == 0 && rt.TimelineTick == 9780 && rt.BattleCards.Count == 6 && rt.WaveCountdown == 1800 && rt.WaveCountdownStart == 1800, $"btick={rt.BattleTick} timeline={rt.TimelineTick} cards={rt.BattleCards.Count} cd={rt.WaveCountdown}/{rt.WaveCountdownStart}");
+            Check("4-3 no-Dave Intro timing/fog shift: Battle start at TimelineTick 9780 (6000+550+1400+1830), BattleTick1 full UpdateGame on transition tick, seed cards=6, wcd1799/1800", rt.BattleTick == 1 && rt.TimelineTick == 9780 && rt.BattleCards.Count == 6 && rt.WaveCountdown == 1799 && rt.WaveCountdownStart == 1800, $"btick={rt.BattleTick} timeline={rt.TimelineTick} cards={rt.BattleCards.Count} cd={rt.WaveCountdown}/{rt.WaveCountdownStart}");
             Check("4-3 Battle start fog state after cutscene roll-in: countdown0, no fog columns <5 yet, fog is left-column 5..8 after update (transition tick offset may still be last intro value)", rt.FogBlownCountDown == 0 && Math.Abs(rt.FogOffset) <= 0.02f && Enumerable.Range(0, 5).All(c => rt.FogOpacityAt(c, 0) == 0), $"cd={rt.FogBlownCountDown} offset={rt.FogOffset} fog={string.Join(",", Enumerable.Range(0,9).Select(c=>rt.FogOpacityAt(c,0)))}");
             Check("4-3 water rows are StageHasPool pool rows 2/3; action row layout on fog equals pool", BoardGeometry.IsWaterRow(rt.Plan.Terrain, 2) && BoardGeometry.IsWaterRow(rt.Plan.Terrain, 3) && !BoardGeometry.IsWaterRow(rt.Plan.Terrain, 1) && rt.Plan.Fog!.Enabled, $"rows {d.Terrain.Rows}");
             await Shot("4-3_battle_start_fog");
 
             rt.Step();
             Check("Battle tick fog matches source order: after CutScene decremented countdown to0, UpdateGame skips the >0 offset block, so the last tiny residual stays (not forced to0)", rt.FogBlownCountDown == 0 && rt.FogOffset > 0f && rt.FogOffset < 0.02f, $"offset={rt.FogOffset} cd={rt.FogBlownCountDown}");
-            for (var i = 0; i < 99; i++) rt.Step();
+            for (var i = 0; i < 98; i++) rt.Step();
             Check("after 100 Battle ticks fog opacity is populated only from leftColumn5 (5..8 >0, 0..4=0), main counter/offset settled", Enumerable.Range(0, 5).All(c => rt.FogOpacityAt(c, 0) == 0) && Enumerable.Range(5, 4).All(c => rt.FogOpacityAt(c, 0) > 0), string.Join(",", Enumerable.Range(0,9).Select(c=>rt.FogOpacityAt(c,0))));
             await Shot("4-3_battle_fog_100ticks");
 

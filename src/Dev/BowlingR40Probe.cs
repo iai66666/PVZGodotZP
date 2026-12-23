@@ -362,7 +362,7 @@ public partial class BowlingR40Probe : Node
             $"Ready disabled: no held/deferred preview stop (held={audio.PreviewMusicHeld} deferred={audio.DeferredPreviewStops} pending={audio.PreviewStopPending})");
         Check(!audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)),
             "Ready disabled: no readysetplant cue emitted during the 1-5 Dave tutorial timeline");
-        Check(runtime.Phase == LevelPhase.Battle && runtime.TimelineTick == 9050 && runtime.BattleTick == 0,
+        Check(runtime.Phase == LevelPhase.Battle && runtime.TimelineTick == 9050 && runtime.BattleTick == 1,
             $"1-5 reaches Battle at Dave-shifted timeline 9050 (phase={runtime.Phase} timeline={runtime.TimelineTick} battleTick={runtime.BattleTick})");
         Check(runtime.BattleMusicStarted && audio.LastMusicTrack == "loonboon" && Near((float)audio.LastMusicLoopOffset, 0f),
             $"Battle music request = loonboon loopOffset 0 (got {audio.LastMusicTrack}/{audio.LastMusicLoopOffset})");

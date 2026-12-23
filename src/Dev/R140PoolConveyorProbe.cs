@@ -128,8 +128,8 @@ public partial class R140PoolConveyorProbe : Node2D
             Check("3-10 Intro/ReadySetPlant goes to Battle with NO Chooser phase and no seed chooser UI (not normal pick-6)",
                 rt.Phase == LevelPhase.Battle && !sawChooser && sawReadySetPlant && !rt.UsesSeedChooser,
                 $"phase={rt.Phase} guard={guard} sawChooser={sawChooser} sawReady={sawReadySetPlant} timeline={rt.TimelineTick} battle={rt.BattleTick}");
-            Check("3-10 battle init: BattleTick0, waveCount30, countdownStart100, empty conveyor (no initial cards), conveyor HUD active with no sun/sky-sun",
-                rt.BattleTick == 0 && rt.WaveCount == 30 && rt.WaveCountdownStart == 100 && rt.WaveCountdown == 100 &&
+            Check("3-10 battle init: BattleTick1 full UpdateBattle on transition tick, waveCount30, countdownStart100, countdown99, empty conveyor (no initial cards), conveyor HUD active with no sun/sky-sun",
+                rt.BattleTick == 1 && rt.WaveCount == 30 && rt.WaveCountdownStart == 100 && rt.WaveCountdown == 99 &&
                 rt.BattleCards.Count == 0 && rt.IsConveyorActive && !rt.UsesStandardSeedBankHud && !rt.UsesSunCounter && !rt.UsesSkySun,
                 $"tick={rt.BattleTick} cd={rt.WaveCountdown}/{rt.WaveCountdownStart} cards={rt.BattleCards.Count} conv={rt.IsConveyorActive} stdHud={rt.UsesStandardSeedBankHud} sunHud={rt.UsesSunCounter}");
             await Shot("battle_start_conveyor");

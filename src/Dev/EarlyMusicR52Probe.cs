@@ -177,7 +177,7 @@ public partial class EarlyMusicR52Probe : Node
             }
             runtime.Step();
             steps++;
-            if (!sawBattle && runtime.Phase == LevelPhase.Battle && runtime.BattleTick == 0)
+            if (!sawBattle && runtime.Phase == LevelPhase.Battle && runtime.BattleTick == 1)
             {
                 sawBattle = true;
                 countdownAtBattle = runtime.WaveCountdown;
@@ -220,8 +220,9 @@ public partial class EarlyMusicR52Probe : Node
                 $"1-1 data: firstCountdown=1600 compensates 2s sod prelude; replay stays 1800; BattleStart stays 10380 (got {r11.FirstCountdown}/{r11.FirstCountdownReplay}/{r11.BattleStart})");
             Check(r12.FirstCountdown == 1600 && r12.FirstCountdownReplay == 1800 && r12.BattleStart == 10380,
                 $"1-2 data: firstCountdown=1600 replaces tutorial 5000; replay stays 1800; BattleStart stays 10380 (got {r12.FirstCountdown}/{r12.FirstCountdownReplay}/{r12.BattleStart})");
-            Check(r16.OverallTickFirstSpawn == 2638 && r11.OverallTickFirstSpawn == 2638 && r12.OverallTickFirstSpawn == 2638,
-                $"ordinary target is overall Tick 2638 (26.38s): 1-6={r16.OverallTickFirstSpawn}, 1-1={r11.OverallTickFirstSpawn}, 1-2={r12.OverallTickFirstSpawn}");
+            // r141 F-08: transition tick itself is BattleTick1/UpdateGame tick, so overall Tick at first spawn is one earlier than pre-fix 2638.
+            Check(r16.OverallTickFirstSpawn == 2637 && r11.OverallTickFirstSpawn == 2637 && r12.OverallTickFirstSpawn == 2637,
+                $"ordinary target is overall Tick 2637 (26.37s, F-08 transition tick counts): 1-6={r16.OverallTickFirstSpawn}, 1-1={r11.OverallTickFirstSpawn}, 1-2={r12.OverallTickFirstSpawn}");
             Check(r11.OverallTickFirstSpawn == r16.OverallTickFirstSpawn,
                 $"1-1 first wave enters at the same wall-clock step as 1-6 (got {r11.OverallTickFirstSpawn} vs {r16.OverallTickFirstSpawn})");
             Check(r12.OverallTickFirstSpawn == r16.OverallTickFirstSpawn,
