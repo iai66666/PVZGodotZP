@@ -251,9 +251,9 @@ public class World3JalapenoR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(34).Definition, data));
-        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(34).Definition, data));
-        Assert.Equal(34, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(36).Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(36).Definition, data));
+        Assert.Equal(35, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]

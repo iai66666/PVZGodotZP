@@ -151,3 +151,20 @@
 - 可显式：`awardAction:"openStore"`, `awardStoreIntro:601`, `awardButtonLabelKey:"CONTINUE_BUTTON"`, `awardTitleKey:"FOUND_TACO"`, `awardNameKey:"TACO"`, `awardDescriptionKey:"TACO_DESCRIPTION"`, `awardArt:"Taco.png"`, `awardArtY:160`。
 - **不要写 seeds**（验证器拒绝）；`unlockIds` 空。4-4 仍要按 v3 迁移（schemaVersion 3 + capabilities.levelScene + intro 等，由 lead 做）；本任务没有改任何 JSON。
 - 资源：`assets_local/generated/startup_slice/images/Taco.png` 必须存在（sha256 `90C625B6…46EF`）。
+
+## 7. 补测 r150：真实 4-4 → 4-5 端到端（lead 迁 4-4 v3 后，2026-12-23）
+
+- 探针：`src/Dev/R150TacoEndToEndProbe.cs` / `.tscn`；真实窗口 **800×600 EN，seed=20261213**；日志 `work/w4-research/taco-reward-r141/e2e/probe-e2e.log`；**34 PASS / 0 FAIL，exit 0**；8 张截图同目录 `r150-44-e2e_*.png`（01 4-4 final wave living、02 COIN_TACO landed、03 FOUND_TACO AwardScreen、04 store 601、05 diamond scored、06 4-5 intro、07 4-5 ScaryPotter stage0、08 4-5 SPLIT_PEA AwardScreen）。
+- 用**真实 shipped 4-4.json**（未改任何数据；profile Level=34、AdventureFinished=false、all plant unlocks、seed 20261213）走真实 LevelScene：Intro→chooser（6 picks: PEASHOOTER/SUNFLOWER/WALL_NUT/LILY_PAD/SEA_SHROOM/TORCHWOOD）→Battle（timeline 9780、6 cards、20 waves）→用 wave 状态直接触发第 20 波（index19）→PendingWaveSpawn 全释放（15 living：Z_15/Z_02/Z_04/Z_01/Z_17）→`KillActorWithLoot` 除最后一只外全灭 → 最后一只也 `KillActorWithLoot` → **COIN_TACO 在最后僵尸 rect 中心掉出**（pos=(860.452,240) = tracked+40,+20；kind=taco、seed=""）。
+- COIN_TACO 落地 52 tick：80×80 at coin origin (712,258)、hit=(712,258,80,80)、pickup (752,238)、collect centre (752,298)；**真实鼠标点中心** → collecting，cues=[coin_collected, sfx:tap2.ogg, win]（无 seedlift）→ 600 tick 白场 → Won。
+- 落盘：Level 35、NeedsMagicTacoReward=true、MagicTacoRewardLevel=35、AdventureFinished=false、coins=31（4-4 的 mower payout）、earned=31、Unlocks 不增（all unlocks 数不变）。
+- AwardScreen（220 tick 后）：layer 可见/fade 隐藏；EN title/name/desc/button 精确；real click CONTINUE → 真实 AwardStoreOverlay，IntroMode/IntroDialogIndex=601、Profile.Level 35、flag true、`_awardNextLevelRequested=false`。
+- Store：`DevAdvanceTicks(200)`→601（raw `YOU FOUND MY MAGIC TACO!! {SCREAM2}`，hatch closed/locked）；603：flag/target 清盘、active diamond age0 pos(65,505)、coins 仍 31、paid 0；604..606 trace `[601,602,603,604,605,606]`，606 hatch 150；606 后点击结束对话，循环到 paying：paid=1、coins=31→131、earned 31→131、IsInteractive=true。
+- 点 Back：**未设 selfTest** → `_awardNextLevelRequested=true`、`_awardNextLevelId="4-5"`、StartupTransition.IsTransitioning=true、PendingLevelId="4-5"；盘上 flag=false、coins=131、Level=35。
+- 真实 `ChangeSceneToFile(LevelSceneRoute.ScenePath)`：root 级 observer 在第 34 帧看到新 CurrentScene=LevelScene，`_runtime.Definition.Id=="4-5"`、phase=Intro；等真实 fade-in 到 Idle（30 帧）后冻结时钟（4-5 timeline=550）。
+- 4-5 启动：v3 night、ScaryPotter active、MinigameMode=scary_potter、stage0 **15 pots**、Dave variants 含 2500、background2/HOUSE；profile 仍 Level 35、flag=false、target=0、coins=131（进入 4-5 不再加钻石）。
+- 4-5 Dave 2500：真实 intro 点击推进，trace **`[2500,2501,2502]`** → Battle，**BattleStartTick=9050**；Battle start：stage0 15 pots、seed bank 隐藏（Y=−87、1 张 CHERRYBOMB、sun=0）、6 mowers idle。
+- 4-5 全 3 阶段真实 ScaryPotter 打完（ops: ScaryPotterOpenPot × all、zombie damage、Dave 2700/2800 dialogue clicks；1401 loop）：stage=2、pots=0、zombies=0、最终 **SPLIT_PEA** seed award → Won、AwardScreen 标题 NEW PLANT / Split Pea / NEXT LEVEL（截图 08）。
+- 4-5 结束后：**Level 36**、flag=false、target=0、AdventureFinished=false；`rt.DiamondsCollected==0`、`after.Coins==131+rt.CoinsCollected(40)==171`、earned 131→171（+40 = 6 mower×5=30 + 4-5 loot 10）、`rt.WalletCoins==after.Coins`，没有 +100 钻石；`AwardStoreOverlay==null`、无 taco 601 重触发；4-5 reward=seed SPLIT_PEA、next=4-6。
+- 本轮对**游戏代码**无改动；只写 E2E 探针（并修了探针自身两处循环：Dave leaving 时不可只调 HandleBattleClick、Collect 中不可重复 CollectLevelAward），跑完 **Core 1733 passed / 0 failed**（`core-tests-after-44-migration.log`；与 lead 的 1733 口径一致）、build 0 errors。lead 的 4-4 v3 迁移/4-5 ScaryPotter 流程在真实窗口中未被破坏。
+

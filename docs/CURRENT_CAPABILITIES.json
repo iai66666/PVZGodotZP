@@ -10,8 +10,8 @@
   },
   "levels": {
     "total": 50,
-    "routedCount": 34,
-    "pendingCount": 16,
+    "routedCount": 35,
+    "pendingCount": 15,
     "routedIds": [
       "1-1",
       "1-2",
@@ -46,10 +46,10 @@
       "4-1",
       "4-2",
       "4-3",
+      "4-4",
       "4-5"
     ],
     "pendingIds": [
-      "4-4",
       "4-6",
       "4-7",
       "4-8",
@@ -67,13 +67,13 @@
       "5-10"
     ],
     "schemaVersionCounts": {
-      "2": 15,
-      "3": 35
+      "2": 14,
+      "3": 36
     },
     "levelSceneDeclarations": {
-      "true": 34,
+      "true": 35,
       "false": 1,
-      "unspecified": 15
+      "unspecified": 14
     },
     "byArea": [
       {
@@ -134,18 +134,18 @@
           "night"
         ],
         "total": 10,
-        "routed": 4,
+        "routed": 5,
         "schemaVersionCounts": {
-          "2": 6,
-          "3": 4
+          "2": 5,
+          "3": 5
         },
         "levelSceneDeclarations": {
-          "true": 4,
+          "true": 5,
           "false": 0,
-          "unspecified": 6
+          "unspecified": 5
         },
         "unsupportedReasons": {
-          "schemaVersion 2 is legacy; LevelScene needs v3+": 6
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 5
         }
       },
       {
@@ -638,14 +638,14 @@
         "id": "4-4",
         "area": 4,
         "terrain": "fog",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "handler": "adventure",
         "minigameMode": "",
         "conveyorMode": "",
-        "declaresLevelScene": null,
+        "declaresLevelScene": true,
         "finishesAdventure": false,
-        "routable": false,
-        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+        "routable": true,
+        "unsupportedReason": null
       },
       {
         "index": 35,
