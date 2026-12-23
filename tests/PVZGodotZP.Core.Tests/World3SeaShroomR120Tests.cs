@@ -11,7 +11,8 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>r116 world-3 step 10 (3-10, the last pool level): v3 migration with original x3
-/// budgets, SEA_SHROOM (P_25) award presentation metadata only (status stays dataOnly),
+/// budgets, r140 corrected to the original MiniBoss conveyor-belt (no chooser), SEA_SHROOM
+/// (P_25) award presentation metadata only (status stays dataOnly),
 /// route 30 (3-1..3-10) with 4-1..5-9 still legacy pending, and the seed-20261213 golden
 /// composition of the 30 waves. Real-window evidence: R116World3R120Probe.</summary>
 public class World3SeaShroomR120Tests
@@ -20,7 +21,7 @@ public class World3SeaShroomR120Tests
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
 
     [Fact]
-    public void Level310_V3Migration_KeepsChooserWavesTripleBudgetsSeaShroomRewardAndNextPending()
+    public void Level310_V3Migration_KeepsConveyorWavesTripleBudgetsSeaShroomRewardAndNextPending()
     {
         var data = Data;
         var def = data.GetLevel(30).Definition;
@@ -38,7 +39,7 @@ public class World3SeaShroomR120Tests
         Assert.Equal(0, def.Background?.CameraX);
         Assert.Equal("background3.jpg", def.Presentation?.Background);
         Assert.Equal(-220, def.Presentation?.BackgroundOffsetX);
-        Assert.Equal(6, def.Presentation?.SeedBankSlots);
+        Assert.Equal(10, def.Presentation?.SeedBankSlots);
         Assert.Equal("gameover_1_2.png", def.Presentation?.GameOverArt);
         Assert.True(def.Presentation?.ShowShovel);
         Assert.Equal(8380, def.Intro?.DurationTicks);
@@ -48,24 +49,35 @@ public class World3SeaShroomR120Tests
         Assert.Empty(def.Lawn.SodRows);
         Assert.True(def.ReadySetPlant?.Enabled);
         Assert.Equal(1830, def.ReadySetPlant?.DurationTicks);
-        Assert.Equal(1800, def.FirstCountdownReplay);
+        Assert.Equal(100, def.FirstCountdownReplay);
         Assert.Equal(50, def.StartingSun);
         Assert.True(def.CoinDropEnabled);
 
-        var pool = def.SeedBank.Chooser!.Pool;
-        var pool39 = data.GetLevel(29).Definition.SeedBank.Chooser!.Pool;
-        Assert.Equal(24, pool.Count);
-        Assert.Equal(pool39, pool);
-        Assert.Equal("TALL_NUT", pool[^1]);
-        Assert.Equal(6, def.SeedBank.Chooser.Required);
+        // r140: original Challenge.cpp 1409-1463 / LawnApp IsMiniBossLevel(): level 30 is
+        // conveyor-belt (no normal seed chooser). The old 24-card chooser copied from 3-9 was
+        // wrong. Pool order/weights are the source's aSeedPickArray for mLevel == 30.
+        Assert.Equal("conveyor", def.SeedBank.Mode);
         Assert.Equal(10, def.SeedBank.Capacity);
-        Assert.Equal("chooser", def.SeedBank.Mode);
+        Assert.Null(def.SeedBank.Chooser);
         Assert.Empty(def.SeedBank.Seeds);
+        Assert.Equal("weighted_pool", def.ConveyorMode);
+        Assert.NotNull(def.Conveyor);
+        Assert.True(def.Conveyor!.Enabled && def.Conveyor.Free);
+        Assert.Equal(10, def.Conveyor.SlotCapacity);
+        Assert.Equal(200, def.Conveyor.StartCountdownTicks);
+        Assert.Equal(new[] { "LILY_PAD", "SQUASH", "THREEPEATER", "TANGLE_KELP", "JALAPENO", "SPIKEWEED", "TORCHWOOD", "TALL_NUT" },
+            def.Conveyor.Pool.Select(e => e.CardId).ToArray());
+        Assert.Equal(new[] { 25, 5, 25, 5, 10, 10, 10, 10 }, def.Conveyor.Pool.Select(e => e.Weight).ToArray());
+        Assert.Equal(18, def.Conveyor.Pool[0].CountWeightRamp!.MaxCount);
+        Assert.Equal(1, def.Conveyor.Pool[0].CountWeightRamp!.EndWeight);
+        Assert.Equal(3, def.Conveyor.CrowdWeightRule!.MinCountFor5);
+        Assert.Equal(4, def.Conveyor.CrowdWeightRule!.MinCountFor1);
+        Assert.True(def.Conveyor.LastCardHalfWeight);
 
         Assert.Equal(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "SNORKEL_ZOMBIE", "ZOMBONI", "ZOMBIE_BOBSLED_TEAM", "DOLPHIN_RIDER_ZOMBIE" }, def.AllowedZombies.ToArray());
         Assert.Equal("4-1", def.NextLevel);
-        Assert.Equal("waterygraves_pool", def.Music.Track);
-        Assert.Equal(0, def.Music.LoopOffsetSeconds);
+        Assert.Equal("conveyer", def.Music.Track);
+        Assert.Equal(15.998549d, def.Music.LoopOffsetSeconds, 6);
         Assert.Equal("Level 3-10", def.Ui.Label);
 
         var reward = def.Reward!;
@@ -82,7 +94,7 @@ public class World3SeaShroomR120Tests
         Assert.Equal(new[] { "SEA_SHROOM" }, reward.GetUnlockSeedIds().ToArray());
 
         Assert.Equal(30, plan.Waves.WaveCount);
-        Assert.Equal(1800, plan.Waves.FirstCountdownTicks);
+        Assert.Equal(100, plan.Waves.FirstCountdownTicks);
         Assert.Equal(new[] { 9, 19, 29 }, plan.Waves.Points!.FlagWaveIndices.ToArray());
         var budgets = plan.Waves.Points!.Budgets;
         Assert.Equal(30, budgets.Count);
@@ -183,7 +195,9 @@ public class World3SeaShroomR120Tests
         Assert.Contains("anim_waterline", almanac.CacheHiddenTracks);
         Assert.True(almanac.Aquatic);
         Assert.True(almanac.Nocturnal);
-        Assert.Empty(Data.GetLevel(30).Definition.SeedBank.Chooser!.Pool.Where(id => id == "SEA_SHROOM"));
+        var def310 = Data.GetLevel(30).Definition;
+        Assert.DoesNotContain("SEA_SHROOM", def310.SeedBank.Seeds);
+        Assert.DoesNotContain(def310.Conveyor!.Pool, e => e.CardId == "SEA_SHROOM");
     }
 
     [Fact]

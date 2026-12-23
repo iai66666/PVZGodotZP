@@ -583,7 +583,7 @@
         "schemaVersion": 3,
         "handler": "adventure",
         "minigameMode": "",
-        "conveyorMode": "",
+        "conveyorMode": "weighted_pool",
         "declaresLevelScene": true,
         "finishesAdventure": false,
         "routable": true,

@@ -146,7 +146,7 @@ public partial class R118FreezeIceProbe : Node2D
         if (!rt.TryPlant(slot, col, row)) return false;
         var st = Snap(rt).Where(s => s.IsPlant && s.IsAlive && !beforePlants.Contains(s.Handle)).Select(s => StateOf(rt, s.Handle)).FirstOrDefault();
         if (st is null) return false;
-        // 3-10 is a daytime pool board: the nocturnal Ice-shroom is asleep after planting
+        // 3-9 is a daytime pool board: the nocturnal Ice-shroom is asleep after planting
         // (PlantSleepRules). Wake it (Coffee Bean's effect in the source) so the real
         // IceBlastComponent countdown runs in the probe.
         st.Sleeping = false;
@@ -439,14 +439,14 @@ public partial class R118FreezeIceProbe : Node2D
         for (var i = 0; i < 140; i++) rt.Step();
         var g = 0; while (rt.IceTrapCounter > 0 && g++ < 500) rt.Step();
         var baseTotal = rt.PoolRiseSpawnedTotal;
-        Check("3-10 poolRise data: count 3", rt.Plan.PoolRiseCount == 3, "count=" + rt.Plan.PoolRiseCount);
-        Check("3-10 poolRise candidates NORMAL/CONE/PAIL weights 4000/4000/3000",
+        Check("3-9 poolRise data: count 3", rt.Plan.PoolRiseCount == 3, "count=" + rt.Plan.PoolRiseCount);
+        Check("3-9 poolRise candidates NORMAL/CONE/PAIL weights 4000/4000/3000",
             rt.Plan.PoolRiseZombies.Count == 3 && rt.Plan.PoolRiseZombies[0].Weight == 4000 &&
             rt.Plan.PoolRiseZombies[1].Weight == 4000 && rt.Plan.PoolRiseZombies[2].Weight == 3000);
         // (a) the real final-wave countdown path (mRiseFromGraveCounter 200 -> 0 -> SpawnZombiesFromGraves -> pool pass)
         SetFld(rt, "_riseFromGraveCounter", 6);
         for (var i = 0; i < 20 && rt.PoolRiseSpawnedTotal <= baseTotal; i++) rt.Step();
-        Check("final-wave rise counter 0 triggers 3 pool risers (3-10)", rt.PoolRiseSpawnedTotal == baseTotal + 3,
+        Check("final-wave rise counter 0 triggers 3 pool risers (3-9)", rt.PoolRiseSpawnedTotal == baseTotal + 3,
             "total=" + rt.PoolRiseSpawnedTotal + " was " + baseTotal);
         var handles = rt.PoolRiseSpawnedHandles.Skip(baseTotal).ToList();
         foreach (var hh in handles)
@@ -496,14 +496,14 @@ public partial class R118FreezeIceProbe : Node2D
         {
             Directory.CreateDirectory(_outDir);
             Engine.TimeScale = 0.0;
-            OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile("r118_" + _tag, 30, Pool310));
-            var (scene, rt) = await BootAsync("3-10");
+            OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile("r118_" + _tag, 29, Pool310));
+            var (scene, rt) = await BootAsync("3-9");
             var guard = 0;
             while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 200000) rt.Step();
             if (rt.Phase == LevelPhase.Chooser) ConfirmThroughScene(scene, Picks);
             guard = 0;
             while (rt.Phase != LevelPhase.Battle && guard++ < 200000) rt.Step();
-            Check("3-10 battle reached", rt.Phase == LevelPhase.Battle, "tick=" + rt.Tick + " cards=" + rt.BattleCards.Count);
+            Check("3-9 battle reached", rt.Phase == LevelPhase.Battle, "tick=" + rt.Tick + " cards=" + rt.BattleCards.Count);
             FreezeWaves(rt);
             SetFld(rt, "_battleSun", 999999);
             await RunDancerAsync(scene, rt);

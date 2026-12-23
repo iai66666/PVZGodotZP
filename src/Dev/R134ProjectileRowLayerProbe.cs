@@ -20,7 +20,7 @@ namespace PVZGodotZP.Dev;
 
 /// <summary>
 /// r134 real-window probe (non-headless). Drives the real res://src/Scenes/LevelScene.tscn in
-/// 3-1 / 3-10 (six-row pool) with Engine.TimeScale=0 and explicit runtime.Step() ticks only.
+/// 3-1 / 3-9 (six-row pool) with Engine.TimeScale=0 and explicit runtime.Step() ticks only.
 ///   T   topology: legacy _projectileLayer controller keeps Z=44/eff49, name, Source/Visuals and
 ///       Visible but is non-drawing (RowLayered=true); six child layers ProjectileLayerRow_0..5
 ///       have RowFilter=row and child Z = -42,-32,-22,-12,-2,+8 => effective 7,17,27,37,47,57;
@@ -35,7 +35,7 @@ namespace PVZGodotZP.Dev;
 ///       Z_01 at x=255 in row r and row r+1: six-state visible-toggle oracle for same-row zombie
 ///       above + opaque next-row zombie below, plus a probe-only NEGATIVE CONTROL raising the row
 ///       layer above the next row (restored).
-///   F   3-10 natural PEASHOOTER at (1,5) -> row5 TORCHWOOD at (3,5) -> real FIRE_PEA
+///   F   3-9 natural PEASHOOTER at (1,5) -> row5 TORCHWOOD at (3,5) -> real FIRE_PEA
 ///       (REANIM_FIRE_PEA ReanimPlayer) over a row5 WALL_NUT at (4,5) and near a frozen row5
 ///       Z_01 at x=760: the FirePea reanim must be visible above the plant/zombie after r134
 ///       (before: Z=44/eff49 below row5 plant 50/55 and zombie 51/56).

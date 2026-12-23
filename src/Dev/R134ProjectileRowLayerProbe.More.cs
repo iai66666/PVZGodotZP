@@ -437,13 +437,13 @@ public partial class R134ProjectileRowLayerProbe
         finally { scene.QueueFree(); await Frames(3); }
     }
 
-    // ------------------------------------------------------------------ F: 3-10 FIRE_PEA through Torchwood on row5
+    // ------------------------------------------------------------------ F: 3-9 FIRE_PEA through Torchwood on row5
 
     private async Task FirePea310Async()
     {
         const string name = "row5_310_firepea_torchwood";
-        L("=== " + name + ": real 3-10; PEASHOOTER (1,5) -> TORCHWOOD (3,5) -> FIRE_PEA; WALL_NUT (4,5); frozen Z_01 x=640 row5 ===");
-        var (scene, rt) = await BootBattleAsync("r134_" + name, "3-10", 30, Picks310);
+        L("=== " + name + ": real 3-9; PEASHOOTER (1,5) -> TORCHWOOD (3,5) -> FIRE_PEA; WALL_NUT (4,5); frozen Z_01 x=640 row5 ===");
+        var (scene, rt) = await BootBattleAsync("r134_" + name, "3-9", 29, Picks310);
         try
         {
             var peaOk = Plant(rt, "PEASHOOTER", 1, 5);
@@ -458,7 +458,7 @@ public partial class R134ProjectileRowLayerProbe
             await Frames(2);
             var wallActor = wallH != 0 ? ActorNode(scene, wallH) : null;
             var targetActor = zH != 0 ? ActorNode(scene, zH) : null;
-            Check(name + ": 3-10 real Battle (6-row pool): PEASHOOTER(1,5)=" + peaOk + " TORCHWOOD(3,5)=" + twOk + " WALL_NUT(4,5)=" + wallOk + " + frozen Z_01@640 row5; all plants z=50, zombie z=51",
+            Check(name + ": 3-9 real Battle (6-row pool): PEASHOOTER(1,5)=" + peaOk + " TORCHWOOD(3,5)=" + twOk + " WALL_NUT(4,5)=" + wallOk + " + frozen Z_01@640 row5; all plants z=50, zombie z=51",
                 peaOk && twOk && wallOk && shH != 0 && twH != 0 && wallH != 0 && zH != 0 && wallActor?.ZIndex == 50 && targetActor?.ZIndex == 51 && twS != null && wallS != null,
                 "sh=" + shH + " tw=" + twH + " wall=" + wallH + " z=" + zH + " wallZ=" + wallActor?.ZIndex + " zombieZ=" + targetActor?.ZIndex);
             if (wallActor == null || targetActor == null) return;
@@ -505,7 +505,7 @@ public partial class R134ProjectileRowLayerProbe
                 overWall, "x=" + F(fire.X));
             if (overWall)
             {
-                var st = await RunCoverExperimentAsync(name + "_over_wallnut", scene, wallActor, "3-10 row5 WALL_NUT at (4,5)");
+                var st = await RunCoverExperimentAsync(name + "_over_wallnut", scene, wallActor, "3-9 row5 WALL_NUT at (4,5)");
                 Check(name + ": PIXEL ORACLE - row5 FIRE_PEA fireball reanim is PAINTED ON TOP of the row5 WALL_NUT (overlap>0, visible>=2/3, hidden<visible)",
                     AboveCover(st), CoverFields(st));
             }
@@ -522,7 +522,7 @@ public partial class R134ProjectileRowLayerProbe
                 nearZ, "x=" + F(fire.X) + " " + ProjSummary(rt));
             if (nearZ)
             {
-                var st = await RunCoverExperimentAsync(name + "_over_zombie", scene, targetActor, "3-10 row5 Z_01 at x=640");
+                var st = await RunCoverExperimentAsync(name + "_over_zombie", scene, targetActor, "3-9 row5 Z_01 at x=640");
                 Check(name + ": PIXEL ORACLE - row5 FIRE_PEA fireball reanim is PAINTED ON TOP of the row5 zombie (overlap>0, visible>=2/3, hidden<visible)",
                     AboveCover(st), CoverFields(st));
                 var gHit = 0;

@@ -26,37 +26,8 @@
   "startingSun": 50,
   "coinDropEnabled": true,
   "seedBank": {
-    "mode": "chooser",
-    "capacity": 10,
-    "chooser": {
-      "required": 6,
-      "pool": [
-        "PEASHOOTER",
-        "SUNFLOWER",
-        "CHERRY_BOMB",
-        "WALL_NUT",
-        "POTATO_MINE",
-        "SNOW_PEA",
-        "CHOMPER",
-        "REPEATER",
-        "PUFF_SHROOM",
-        "SUN_SHROOM",
-        "FUME_SHROOM",
-        "GRAVE_BUSTER",
-        "HYPNO_SHROOM",
-        "SCAREDY_SHROOM",
-        "ICE_SHROOM",
-        "DOOM_SHROOM",
-        "LILY_PAD",
-        "SQUASH",
-        "THREEPEATER",
-        "TANGLE_KELP",
-        "JALAPENO",
-        "SPIKEWEED",
-        "TORCHWOOD",
-        "TALL_NUT"
-      ]
-    }
+    "mode": "conveyor",
+    "capacity": 10
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -67,11 +38,11 @@
     "ZOMBIE_BOBSLED_TEAM",
     "DOLPHIN_RIDER_ZOMBIE"
   ],
-  "firstCountdownReplay": 1800,
+  "firstCountdownReplay": 100,
   "waves": {
     "mode": "points",
     "count": 30,
-    "firstCountdown": 1800,
+    "firstCountdown": 100,
     "points": {
       "pointMultiplier": 3,
       "flagWaves": [
@@ -538,8 +509,8 @@
     }
   },
   "music": {
-    "track": "waterygraves_pool",
-    "loopOffsetSeconds": 0
+    "track": "conveyer",
+    "loopOffsetSeconds": 15.998549
   },
   "ui": {
     "label": "Level 3-10"
@@ -549,7 +520,7 @@
     "showShovel": true,
     "background": "background3.jpg",
     "backgroundOffsetX": -220,
-    "seedBankSlots": 6
+    "seedBankSlots": 10
   },
   "background": {
     "texture": "background3.jpg",
@@ -662,5 +633,83 @@
     ],
     "money": 0,
     "text": "You got a new plant!"
+  },
+  "isMinigame": false,
+  "minigameMode": "",
+  "conveyorMode": "weighted_pool",
+  "conveyor": {
+    "enabled": true,
+    "free": true,
+    "slotCapacity": 10,
+    "initialCards": [],
+    "startCountdownTicks": 200,
+    "speedMultiplier": 1,
+    "spawnIntervalTicks": {
+      "byOnBeltCount": [
+        {
+          "max": 4,
+          "ticks": 400
+        },
+        {
+          "max": 6,
+          "ticks": 425
+        },
+        {
+          "max": 8,
+          "ticks": 500
+        },
+        {
+          "max": 10,
+          "ticks": 1000
+        }
+      ]
+    },
+    "pool": [
+      {
+        "cardId": "LILY_PAD",
+        "weight": 25,
+        "countWeightRamp": {
+          "minCount": 0,
+          "maxCount": 18,
+          "endWeight": 1
+        }
+      },
+      {
+        "cardId": "SQUASH",
+        "weight": 5
+      },
+      {
+        "cardId": "THREEPEATER",
+        "weight": 25
+      },
+      {
+        "cardId": "TANGLE_KELP",
+        "weight": 5
+      },
+      {
+        "cardId": "JALAPENO",
+        "weight": 10
+      },
+      {
+        "cardId": "SPIKEWEED",
+        "weight": 10
+      },
+      {
+        "cardId": "TORCHWOOD",
+        "weight": 10
+      },
+      {
+        "cardId": "TALL_NUT",
+        "weight": 10
+      }
+    ],
+    "crowdWeightRule": {
+      "minCountFor5": 3,
+      "minCountFor1": 4
+    },
+    "lastCardHalfWeight": true,
+    "entryOffsetX": 515,
+    "spacingPx": 51,
+    "slideTicksPerPixel": 4
   }
 }

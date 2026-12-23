@@ -66,7 +66,7 @@
 | 27 | `3-7` | pool | v3 | `adventure` | — | true | 是 | — |
 | 28 | `3-8` | pool | v3 | `adventure` | — | true | 是 | — |
 | 29 | `3-9` | pool | v3 | `adventure` | — | true | 是 | — |
-| 30 | `3-10` | pool | v3 | `adventure` | — | true | 是 | — |
+| 30 | `3-10` | pool | v3 | `adventure` | `conveyor:weighted_pool` | true | 是 | — |
 | 31 | `4-1` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 32 | `4-2` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 33 | `4-3` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |

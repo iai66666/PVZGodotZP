@@ -20,7 +20,7 @@ namespace PVZGodotZP.Dev;
 
 /// <summary>
 /// r127 real-window (non-headless) probe: Threepeater cursor ghost + planting preview
-/// attachment layers and the port-only edge-lane compensation. Drives the real 3-3 / 3-10
+/// attachment layers and the port-only edge-lane compensation. Drives the real 3-3 / 3-9
 /// LevelScene / LevelRuntime / ActorSceneBridge / Actor / ReanimPlayer with Engine.TimeScale=0
 /// and explicit LevelRuntime.Step() (plus reflection only for read-only fields and the
 /// private preview entry point). No production state is modified.
@@ -36,10 +36,10 @@ namespace PVZGodotZP.Dev;
 ///     3 Shot events, 3 cues, same origin/speed/damage, HP -40 from two separate 20 hits
 ///     on the shooter-row zombie and -20 from the single neighbour pea, all three heads
 ///     play anim_shooting1/2/3; edge projectiles expire normally past the window.
-///   PART C (3-10): TORCHWOOD in the row: both straight peas (centre + compensated extra)
+///   PART C (3-9): TORCHWOOD in the row: both straight peas (centre + compensated extra)
 ///     convert to FIRE_PEA; the off-row Threepeater pea does not convert there (no Torchwood on
 ///     its row); damage 40+40 / 20.
-///   PART D (3-10, r143): TORCHWOOD on the adjacent row below the Threepeater. The off-row
+///   PART D (3-9, r143): TORCHWOOD on the adjacent row below the Threepeater. The off-row
 ///     ThreepeaterPea (mRow=1) converts to ThreepeaterFirePeaProjectile; mMotionType stays
 ///     THREEpeater, velY/decay/shadow and the original X/Y arc continue, damage 40, FireImpact.
 /// </summary>

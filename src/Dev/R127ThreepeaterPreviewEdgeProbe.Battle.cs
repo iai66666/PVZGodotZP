@@ -389,13 +389,13 @@ public partial class R127ThreepeaterPreviewEdgeProbe
 
     private async Task PartTorchwoodAsync()
     {
-        L("=== PART C (r136): 3-10 TORCHWOOD conversion of the centre straight pea and the compensated head-mouth-centred (top-left origin) straight pea ===");
+        L("=== PART C (r136): 3-9 TORCHWOOD conversion of the centre straight pea and the compensated head-mouth-centred (top-left origin) straight pea ===");
         var data = GameDataLoader.LoadEmbedded();
-        var pool = data.GetLevel(30).Definition.SeedBank.Chooser!.Pool;
-        var (scene, rt) = await BootBattleAsync("3-10", 30, pool, Picks310, "r127_torchwood");
+        var pool = data.GetLevel(29).Definition.SeedBank.Chooser!.Pool;
+        var (scene, rt) = await BootBattleAsync("3-9", 29, pool, Picks310, "r127_torchwood");
         var slot = Slot(rt, "THREEPEATER");
         var twSlot = Slot(rt, "TORCHWOOD");
-        Check("C1 3-10 chooser includes THREEPEATER + TORCHWOOD cards in the battle bank (six picks)", slot >= 0 && twSlot >= 0 && rt.BattleCards.Count == 6, "cards=" + string.Join(",", rt.BattleCards.Select(c => c.SeedId)));
+        Check("C1 3-9 chooser includes THREEPEATER + TORCHWOOD cards in the battle bank (six picks)", slot >= 0 && twSlot >= 0 && rt.BattleCards.Count == 6, "cards=" + string.Join(",", rt.BattleCards.Select(c => c.SeedId)));
         var reqMark = rt.ProjectileRequests.Count;
         Check("C2 plant THREEPEATER at (1,0)", Plant(rt, "THREEPEATER", 1, 0));
         var (h3, p3) = await WaitPlantAsync(rt, 1, 0);
@@ -519,8 +519,8 @@ public partial class R127ThreepeaterPreviewEdgeProbe
     {
         L("=== PART D (r143): TORCHWOOD on the adjacent lane converts the off-row Threepeater pea ===");
         var data = GameDataLoader.LoadEmbedded();
-        var pool = data.GetLevel(30).Definition.SeedBank.Chooser!.Pool;
-        var (scene, rt) = await BootBattleAsync("3-10", 30, pool, Picks310, "r127_side_torch");
+        var pool = data.GetLevel(29).Definition.SeedBank.Chooser!.Pool;
+        var (scene, rt) = await BootBattleAsync("3-9", 29, pool, Picks310, "r127_side_torch");
         var reqMark = rt.ProjectileRequests.Count;
         Check("D1 plant THREEPEATER at (1,0)", Plant(rt, "THREEPEATER", 1, 0));
         var (h3, p3) = await WaitPlantAsync(rt, 1, 0);

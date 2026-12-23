@@ -19,7 +19,7 @@ namespace PVZGodotZP.Dev;
 
 /// <summary>
 /// r122 plants animation audit probe (real window, non-headless). Engine.TimeScale=0 and explicit
-/// LevelRuntime.Step() drive the real 3-10 LevelScene / ActorSceneBridge / Actor / ReanimPlayer.
+/// LevelRuntime.Step() drive the real 3-9 LevelScene / ActorSceneBridge / Actor / ReanimPlayer.
 /// It renders every new plant P17..P24, poses the real ReanimPlayers at explicit source cursors and
 /// checks Threepeater's three attached heads against an independent matrix oracle computed from the
 /// ReanimDefinition frame tables (Reanimator.cpp GetAttachmentOverlayMatrix semantics).
@@ -181,10 +181,10 @@ public partial class R122PlantsAnimProbe : Node2D
 
     private async Task<(LevelScene Scene, LevelRuntime Rt)> BootBattleAsync(string profileName)
     {
-        OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile(profileName + "_" + _tag, 30, Pool310));
-        var (scene, rt) = await BootAsync("3-10");
+        OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile(profileName + "_" + _tag, 29, Pool310));
+        var (scene, rt) = await BootAsync("3-9");
         await ConfirmChooserAndBattle(scene, rt, PicksMixed);
-        Check(profileName + ": 3-10 real Battle with 10 cards", rt.Phase == LevelPhase.Battle && rt.BattleCards.Count == 10, Describe(rt));
+        Check(profileName + ": 3-9 real Battle with 10 cards", rt.Phase == LevelPhase.Battle && rt.BattleCards.Count == 10, Describe(rt));
         FreezeWaves(rt);
         SetFld(rt, "_battleSun", 999999);
         for (var r = 0; r < 6; r++) FinishMower(rt, r);
@@ -308,7 +308,7 @@ public partial class R122PlantsAnimProbe : Node2D
         P("SPIKEWEED", 4, 5);
         P("TORCHWOOD", 7, 4);
         P("TALL_NUT", 6, 1);
-        Check("family: all 8 new plants planted in the same real 3-10 battle", planted.Count == 9, "planted=[" + string.Join(" ", planted) + "] sun=" + rt.Sun);
+        Check("family: all 8 new plants planted in the same real 3-9 battle", planted.Count == 9, "planted=[" + string.Join(" ", planted) + "] sun=" + rt.Sun);
         await Frames(2);
         await Shot("family_all_new_plants");
         await Frames(1);

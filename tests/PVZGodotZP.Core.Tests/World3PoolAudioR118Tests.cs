@@ -6,8 +6,9 @@ using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
 
-/// <summary>r118 pool audio: 3-1..3-10 use the Watery Graves (pool daytime) tune, not the
-/// reused land day_grasswalk mainmusic; new pool Foley rows match the local 1.0.0.1051 table.</summary>
+/// <summary>r118 pool audio: ordinary 3-x use the Watery Graves (pool daytime) tune, 3-5 uses
+/// the original LittleTrouble loonboon and r140 restores 3-10 to the MiniBoss conveyer tune;
+/// new pool Foley rows match the local 1.0.0.1051 table.</summary>
 public class World3PoolAudioR118Tests
 {
     [Fact]
@@ -20,8 +21,9 @@ public class World3PoolAudioR118Tests
             Assert.Equal($"3-{i - 20}", def.Id);
             // r132: adventure 3-5 is the original LittleTrouble level; its battle tune is the
             // mini-game Loonboon (Music::StartGameMusic 578-580), not Watery Graves.
-            Assert.Equal(i == 25 ? "loonboon" : "waterygraves_pool", def.Music.Track);
-            Assert.Equal(0d, def.Music.LoopOffsetSeconds);
+            // r140: original Music.cpp 581-583: mLevel 10/20/30 (MiniBoss) => MUSIC_TUNE_CONVEYER.
+            Assert.Equal(i == 25 ? "loonboon" : i == 30 ? "conveyer" : "waterygraves_pool", def.Music.Track);
+            Assert.Equal(i == 30 ? 15.998549d : 0d, def.Music.LoopOffsetSeconds, 6);
             Assert.Equal("chooseyourseeds", def.Intro!.Music!.Track);
             Assert.Equal(3.598844d, def.Intro.Music.LoopOffsetSeconds, 6);
             Assert.Equal(150, def.Intro.Music.FadeOutTicks);
