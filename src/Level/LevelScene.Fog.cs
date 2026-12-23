@@ -20,6 +20,10 @@ public partial class LevelScene
     // column and the content-local right edge those copies cover on the latest DrawFog.
     private int _lastFogRightCopyCount;
     private float _lastFogCoveredRightX;
+    // r141 user-reported: hardware fog is a PopCap RGB .jpg + <name>_ alpha-mask pair
+    // (fog.jpg + fog_.jpg), just like pool_base/pool_shading. Using the raw opaque jpg drew
+    // hard rectangular tiles. Compose the RGBA once (luminance mask -> alpha).
+    private Texture2D? _fogHardwareComposed;
 
     /// <summary>Creates the single fog layer once (after PlantPreviewLayer: same z, later tree order).</summary>
     private void EnsureFogLayer()
@@ -58,7 +62,7 @@ public partial class LevelScene
             return;
         var is3D = MenuSettings.Acceleration3D;
         var relative = is3D ? "images/fog.jpg" : "images/fog_software.png";
-        var texture = _assets.Texture(relative);
+        var texture = is3D ? ComposedHardwareFogTexture() : _assets.Texture(relative);
         if (texture == null)
         {
             if (!string.Equals(_fogAssetWarning, relative, StringComparison.Ordinal))
@@ -114,6 +118,59 @@ public partial class LevelScene
                 }
             }
         }
+    }
+
+    /// <summary>r141: PopCap underscore-pair alpha load, as already required for pool water
+    /// (PoolWaterEffect.ComposeWithAlphaMask). IMAGE_FOG hardware is fog.jpg RGB + fog_.jpg
+    /// luminance alpha mask. Raw fog.jpg drew its opaque rectangular cells (hard checker grid),
+    /// whereas the mask gives the original billowy cloud edge. Software fog_software.png is
+    /// already RGBA (range includes alpha0..255) and is used directly.</summary>
+    private Texture2D? ComposedHardwareFogTexture()
+    {
+        if (_fogHardwareComposed != null)
+            return _fogHardwareComposed;
+        var rgbTexture = _assets?.Texture("images/fog.jpg");
+        if (rgbTexture == null)
+            return null;
+        var rgbImage = rgbTexture.GetImage();
+        if (rgbImage == null)
+            return rgbTexture;
+        if (rgbImage.IsCompressed())
+            rgbImage.Decompress();
+        if (rgbImage.GetFormat() != Image.Format.Rgb8)
+            rgbImage.Convert(Image.Format.Rgb8);
+        var maskTexture = _assets!.Texture("images/fog_.jpg");
+        var maskImage = maskTexture?.GetImage();
+        if (maskImage == null)
+        {
+            GD.PushWarning("LEVEL fog: alpha mask images/fog_.jpg missing; raw opaque fog.jpg has hard cell edges");
+            return rgbTexture;
+        }
+        if (maskImage.IsCompressed())
+            maskImage.Decompress();
+        if (maskImage.GetFormat() != Image.Format.Rgb8)
+            maskImage.Convert(Image.Format.Rgb8);
+        var width = rgbImage.GetWidth();
+        var height = rgbImage.GetHeight();
+        if (maskImage.GetWidth() != width || maskImage.GetHeight() != height)
+        {
+            GD.PushWarning($"LEVEL fog: images/fog_.jpg is {maskImage.GetWidth()}x{maskImage.GetHeight()}, expected {width}x{height}");
+            return rgbTexture;
+        }
+        var rgb = rgbImage.GetData();
+        var mask = maskImage.GetData();
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgba[i * 4] = rgb[i * 3];
+            rgba[i * 4 + 1] = rgb[i * 3 + 1];
+            rgba[i * 4 + 2] = rgb[i * 3 + 2];
+            rgba[i * 4 + 3] = mask[i * 3];
+        }
+        var composed = Image.CreateFromData(width, height, false, Image.Format.Rgba8, rgba);
+        _fogHardwareComposed = ImageTexture.CreateFromImage(composed);
+        GD.Print($"LEVEL fog hardware alpha mask composed fog.jpg+fog_.jpg {width}x{height}");
+        return _fogHardwareComposed;
     }
 
     private static void DrawFogCel(CanvasItem canvas, Texture2D texture, FogRules.FogCelDraw cel,

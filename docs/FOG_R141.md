@@ -181,3 +181,11 @@ else if (offset<aMax) offset = Curve(−5, aMax, offset*1.1f, 0, aMax, LINEAR)
 - 验证重跑：build 0 errors；Core 全量 **1806 passed / 0 failed**；`--validate-data` exit0（LEVELS OK crossIssues=0）；CoordinateGate PASS（185 files）/ LevelIdGate PASS（166 files）；R141FogProbe headless **35/0**、真窗 800×600 **66/0**、1280×720 wide **66/0**；digest 三态全等 battle `F4C94990584C30EA` / after `680669F1E4DD841E`；截图 `runs/r141-16x9_02_battle_full_fog.png` 目视右缘已由第 2 份 x=8 副本覆盖（右侧原亮边消失）。
 - 注：项目实测 `visible.X=1066`（非 1066.667 的浮点理论值）→ rootX=133、visibleRightLocal=933.0；证明里同时用 933 与 933.3333 两种边界，修复均覆盖。
 - 残留：只验证 16:9 战斗 camera0 截图；16:9 intro camera≠0 的副本数只做纯规则断言，未逐帧截图；此延伸不改 4:3 主战斗绘制。
+
+
+## r141 用户追报修复：硬件雾漏用 fog_.jpg alpha 蒙版（“边缘太生硬/又犯了泳池的错”）
+
+- 用户指出测试中的雾边缘是生硬矩形格块，原版并非如此。对照原版资源表 `resources.xml` `<Image id="FOG" path="fog" cols="8"/>`：PopCap 的 32-bit 图像使用 **RGB jpg + 同名`_`灰度蒙版** 约定（与 pool_base/pool_base_ / pool_shading/pool_shading_ 同族，见 PoolWaterEffect 的 r118 修复）。`asset-pipeline/en/images/fog_.jpg` 1680×190，白色云雾形状/黑色背景；`fog.jpg` 只是 RGB 云噪声；软件 `fog_software.png` 本身就是 RGBA（alpha0..255）。
+- 我们之前只加载 fog.jpg 直接画 → 整块 210×190 不透明矩形，形成硬边棋盘格。**§上文“块状观感即原版，不自行平滑”的判断错误，收回。**
+- 修复：`assets_local/generated/startup_slice/images/fog_.jpg` 从研究包原样复制并在 manifest.runtimeAssets 登记；`LevelScene.Fog.ComposedHardwareFogTexture()` 一次合成 RGBA：R,G,B=fog.jpg；A=fog_.jpg 的灰度；缓存。`DrawFog` 的 hardware 路径使用合成纹理（software 直接用原 RGBA png）。宽屏右缘副本逻辑不变（现在延伸的是带 alpha 的云朵，不是硬块）。
+- 回归：R141FogProbe 新增 comp 纹理 alphaRangeOk检测（1680×190，min<40,max>240）；800x600/1280x720 均 **66/0**；截图 `runs/lead_fogalpha_43/lead_fogalpha_43_02_battle_full_fog.png` 与 `...169` 确认云朵软边。Core 1811→（若加测）保持；其它数值/digest 不变。

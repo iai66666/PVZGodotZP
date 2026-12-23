@@ -657,6 +657,25 @@ public partial class R141FogProbe : Node2D
             await Frames(3);
             Check("software/hardware fog texture both load from startup_slice images (fog.jpg / fog_software.png)",
                 _assets?.Texture("images/fog.jpg") != null && _assets?.Texture("images/fog_software.png") != null);
+            // r141 user-reported: the hardware fog .jpg is a PopCap RGB+underscore-mask pair.
+            // A raw fog.jpg draw produced opaque rectangular cloud blocks with hard edges (the
+            // same omission class as the earlier pool_base/pool_shading alpha bug). The composed
+            // texture must have both transparent and opaque alpha from fog_.jpg.
+            var maskTex = _assets?.Texture("images/fog_.jpg");
+            var compTex = (Texture2D?)typeof(LevelScene).GetField("_fogHardwareComposed", F)?.GetValue(scene);
+            var compImg = compTex?.GetImage();
+            var alphaRangeOk = false;
+            if (compImg != null)
+            {
+                if (compImg.IsCompressed()) compImg.Decompress();
+                var data = compImg.GetData();
+                var minA = 255; var maxA = 0;
+                for (var i = 3; i < data.Length; i += 4) { minA = Math.Min(minA, data[i]); maxA = Math.Max(maxA, data[i]); }
+                alphaRangeOk = minA < 40 && maxA > 240;
+            }
+            Check("r141 fog hardware uses the PopCap fog_.jpg alpha mask: composed RGBA has soft cloud alpha (not opaque tile blocks)",
+                maskTex != null && compImg != null && compImg.GetWidth() == 1680 && compImg.GetHeight() == 190 && alphaRangeOk,
+                $"mask={(maskTex != null)} comp={(compImg != null)} alphaRangeOk={alphaRangeOk}");
         }
         finally
         {
