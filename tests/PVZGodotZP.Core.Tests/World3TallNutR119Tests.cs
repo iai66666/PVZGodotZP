@@ -184,11 +184,12 @@ public class World3TallNutR119Tests
         Assert.Equal(-1, b29.IntroZombieTypeIndex);
         Assert.All(budgets, b => Assert.Equal(-1, b.IntroZombieTypeIndex));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
-        Assert.Equal(31, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(32, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
-        Assert.Equal(3, data.GetLevel(31).Definition.SchemaVersion);
-        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
+        Assert.Equal(3, data.GetLevel(32).Definition.SchemaVersion);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(32).Definition, data));
     }
 
     [Fact]

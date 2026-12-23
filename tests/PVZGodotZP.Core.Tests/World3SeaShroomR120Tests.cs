@@ -132,11 +132,12 @@ public class World3SeaShroomR120Tests
         // Routing: the whole pool world 3-1..3-10 is routed (30); 4-1..5-9 stay legacy v2 pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(31, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(32, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
-        Assert.Equal(3, data.GetLevel(31).Definition.SchemaVersion);
-        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
-        for (var index = 32; index <= 49; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
+        Assert.Equal(3, data.GetLevel(32).Definition.SchemaVersion);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(32).Definition, data));
+        for (var index = 33; index <= 49; index++)
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data), data.GetLevel(index).Id);
     }
 
