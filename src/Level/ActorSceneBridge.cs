@@ -1530,7 +1530,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
             state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant,
             state.Altitude, state.Flying, state.Underground, state.OffGroundOnly,
-            state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"));
+            state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"),
+            state.IsBobsledTeamWithSled);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1573,7 +1574,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.Flying != state.Flying ||
             s.Underground != state.Underground || s.OffGroundOnly != state.OffGroundOnly ||
             s.StarEarlyDiggerSkip != (state.Definition.Digger is not null) ||
-            s.IsPumpkinPlant != state.Definition.HasComponent("pumpkin"))
+            s.IsPumpkinPlant != state.Definition.HasComponent("pumpkin") ||
+            s.IsBobsledTeamWithSled != state.IsBobsledTeamWithSled)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

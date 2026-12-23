@@ -235,6 +235,15 @@ public static partial class ActorSimulation
             StepBobsledBurn(actor, host);
             return;
         }
+        // Zombie::UpdateBurn 4302-4309: PHASE_ZOMBIE_BURNED (non-sled / Yeti / !mHasHead /
+        // flying branch) decrements mPhaseCounter then DieWithLoot at zero. UpdateBurn is
+        // the ONLY per-tick action for that phase in source Update (4332-4335); no component,
+        // walking, animation-rate or ambient-groan step runs while this flag is active.
+        if (actor.IsBurnedPhase)
+        {
+            StepBurnedPhase(actor, host);
+            return;
+        }
         // Dying actors still have an original 100 Hz corpse timeline (mZombieFade).
         if (!actor.IsAlive)
         {
@@ -767,6 +776,19 @@ public static partial class ActorSimulation
                 (int)DamageFlags.Burn));
             return true;
         }
+        // Zombie.cpp 8712-8730: ZombieType YETI / !mHasHead (and the unported Bungee/
+        // Zombotany) take the SAME PHASE_ZOMBIE_BURNED branch as IsFlying: SetAnimRate(0),
+        // phase BURNED, counter 300, JustGotShotCounter 0, DropLoot. The body stays alive-
+        // looking (Health untouched, no charred reanimation, no AshDeath, NO shared RNG
+        // RandRangeFloat(.9,1.1)); UpdateBurn counts down and DieWithLoot at zero.
+        if (actor.HeadDropped || actor.Definition.Yeti is not null)
+        {
+            BeginBurnedPhase(actor, host);
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, profile.Damage, 0, (int)kind, actor.X, actor.Y,
+                (int)DamageFlags.Burn));
+            return true;
+        }
         if (!actor.ApplyBurn())
             return false;
         var rate = profile.RateMin + (float)host.Rng.NextFloatRange(profile.RateMax - profile.RateMin);
@@ -1046,9 +1068,13 @@ public static partial class ActorSimulation
     public static bool DieWithLoot(ActorInstance actor, IActorHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        if (actor is null || !actor.DieWithLoot())
+        if (actor is null || !actor.IsZombie || !(actor.IsAlive || actor.IsBobsledBurned || actor.IsBurnedPhase))
             return false;
-        actor.GetComponent<DiggerComponent>()?.StopSoundIfPlaying(actor, host);
+        // Zombie::DieWithLoot = DieNoLoot(); DropLoot(). StopZombieSound runs before mDead=false
+        // in source DieNoLoot 7428; BobsledDie after mDead (7437-7440).
+        StopZombieSoundAtDieNoLoot(actor, host);
+        if (!actor.DieWithLoot())
+            return false;
         // DieNoLoot 7437-7440 -> BobsledDie 7333-7360: a sled-team member removed by
         // DieWithLoot kills the leader and all three followers too, without individual loot.
         KillBobsledTeamNoLoot(actor, host);
@@ -1060,16 +1086,48 @@ public static partial class ActorSimulation
         return true;
     }
 
-    /// <summary>Zombie::DieNoLoot 7426-7449 for the Yeti right-edge exit (CheckForBoardEdge
-    /// 4546-4549): remove the actor with no death animation and no DropLoot request (no
-    /// mKilledYeti, no diamonds). Used only where the source explicitly says DieNoLoot.</summary>
+    /// <summary>Zombie::DieNoLoot 7426-7449 (board-edge exit CheckForBoardEdge 4544-4550):
+    /// StopZombieSound -> AttachmentDie -> mDead=true -> BobsledDie, with NO DropLoot request
+    /// (no zombie loot RNG, no mKilledYeti diamonds). Unlike DieWithLoot, no RequestZombieLoot.</summary>
     private static void DieNoLoot(ActorInstance actor, IActorHost host)
     {
+        if (actor is null || !actor.IsZombie || !(actor.IsAlive || actor.IsBobsledBurned || actor.IsBurnedPhase))
+            return;
+        StopZombieSoundAtDieNoLoot(actor, host);
         if (!actor.DieWithLoot())
             return;
+        KillBobsledTeamNoLoot(actor, host);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex,
             actor.Row, 0, actor.X, actor.Y));
+    }
+
+    /// <summary>Zombie::StopZombieSound 7484-7524 as used by DieNoLoot/DieWithLoot (7428).
+    /// Dancer/Backup share FOLEY_DANCER: stop only when no headed, on-board, non-dead
+    /// Dancer/Backup remains in the live board list (the current actor still counts while
+    /// DieNoLoot runs, exactly like source's pre-mDead scan). Jack and Digger stop their own
+    /// song only when mPlayingSong (component flags) is true.</summary>
+    private static void StopZombieSoundAtDieNoLoot(ActorInstance actor, IActorHost host)
+    {
+        if (actor.Definition.Dancer is not null || actor.Definition.BackupDancer is not null)
+        {
+            var stopDancer = true;
+            var list = host.ZombieInstances;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var z = list[i];
+                if (z is null || !z.IsZombie || z.IsPreview || z.RemoveRequested || z.HeadDropped || !z.IsAlive)
+                    continue;
+                if (z.Definition.Dancer is null && z.Definition.BackupDancer is null)
+                    continue;
+                stopDancer = false;
+                break;
+            }
+            if (stopDancer)
+                host.StopCue("dancer");
+        }
+        actor.GetComponent<JackInTheBoxComponent>()?.StopSongIfPlaying(actor, host);
+        actor.GetComponent<DiggerComponent>()?.StopSoundIfPlaying(actor, host);
     }
 
     /// <summary>
@@ -1119,6 +1177,33 @@ public static partial class ActorSimulation
         actor.ComponentOwnsWalk = true;
         actor.JustGotShotCounter = 0;
         RequestZombieLoot(actor, host, ZombieLootReason.AshDeath);
+    }
+
+    /// <summary>Zombie.cpp 8712-8730 non-flying PHASE_ZOMBIE_BURNED branch (Yeti, !mHasHead,
+    /// bungee/zombotany): SetAnimRate(0), phase BURNED, mPhaseCounter=300, mJustGotShotCounter=0,
+    /// DropLoot at the transition. The body/Health stays (not charred, not removed), no
+    /// RandRangeFloat(.9,1.1) is consumed and no AshDeath is reported. UpdateBurn 4302-4309
+    /// decrements BurnedPhaseCounter and DieWithLoot at 0.</summary>
+    private static void BeginBurnedPhase(ActorInstance actor, IActorHost host)
+    {
+        actor.IsBurnedPhase = true;
+        actor.BurnedPhaseCounter = 300;
+        actor.JustGotShotCounter = 0;
+        // SetAnimRate(0) equivalent: Step returns before components/animation ticks; also
+        // hold the walker ownership/velocity so any presentational sync keeps the pose.
+        actor.WalkBlocked = true;
+        actor.ComponentOwnsWalk = true;
+        actor.WalkDeltaX = 0f;
+        RequestZombieLoot(actor, host, ZombieLootReason.AshDeath);
+    }
+
+    /// <summary>UpdateBurn 4302-4309: decrement; at zero DieWithLoot (DropLoot already sticky).</summary>
+    private static void StepBurnedPhase(ActorInstance actor, IActorHost host)
+    {
+        if (actor.BurnedPhaseCounter > 0)
+            actor.BurnedPhaseCounter--;
+        if (actor.BurnedPhaseCounter <= 0)
+            DieWithLoot(actor, host);
     }
 
     /// <summary>r116 3-4: one 100 Hz zombie tick for a TangleKelp target. The attached

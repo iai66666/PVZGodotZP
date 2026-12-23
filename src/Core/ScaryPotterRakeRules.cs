@@ -97,6 +97,16 @@ public static class ScaryPotterRakeRules
         return Math.Min(rakeLeft + RakeRectWidth, zombieRight) - Math.Max(rakeLeft, zombieLeft) >= 0;
     }
 
+    /// <summary>GridItem::RakeFindZombie 600 guard (all clauses except the horizontal overlap):
+    /// skip mDead (caller snapshot IsAlive=false), IsDeadOrDying/phases, IsBobsledTeamWithSled(),
+    /// mRow-mGridY==0, and EffectedByDamage(1U). IsBobsledTeamWithSled must be supplied from
+    /// ActorInstance.IsBobsledTeamWithSled: the sled LEADER is Phase=Walking and passes the
+    /// Ground damage gate with BodyLeft -50 / Width 275, so EffectedByDamage alone is not enough
+    /// (only followers are Phase=SledRiding).</summary>
+    public static bool IsRakeFindZombieCandidate(bool isZombie, bool isAlive, bool isBobsledTeamWithSled,
+        int zombieRow, int rakeRow, bool effectedByGround) =>
+        isZombie && isAlive && !isBobsledTeamWithSled && zombieRow == rakeRow && effectedByGround;
+
     /// <summary>One GridItem::Update tick (reanimation advance first, then UpdateRake).
     /// zombieInRakeRect is the result of RakeFindZombie for the snapshot at the start of this
     /// grid-item update. The caller applies 1800 Normal damage when HitLanded is true.

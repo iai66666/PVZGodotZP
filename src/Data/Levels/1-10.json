@@ -434,6 +434,7 @@
         "Z_05",
         "Z_03"
       ],
+      "capacity": 18,
       "gridColumns": 5,
       "gridRows": 5,
       "originX": 830,

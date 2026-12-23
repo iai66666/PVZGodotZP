@@ -218,4 +218,27 @@ public class ScaryPotterRakeRulesR141Tests
         Assert.Equal(oracle.StateHash(), rng.StateHash());
     }
 
+
+    [Fact]
+    public void RakeFindZombieEligibility_BobsledTeamWithSledExcluded_EvenWhenLeaderWalkingAndGroundEffectable()
+    {
+        // Round9 R4-D1: Bobsled leader is Phase=Walking, EffectedByDamage(Ground)=true, body -50..275.
+        // GridItem::RakeFindZombie 600 also requires !IsBobsledTeamWithSled -> whole team skipped.
+        Assert.False(ScaryPotterRakeRules.IsRakeFindZombieCandidate(
+            isZombie: true, isAlive: true, isBobsledTeamWithSled: true,
+            zombieRow: 2, rakeRow: 2, effectedByGround: true)); // leader with sled
+        Assert.False(ScaryPotterRakeRules.IsRakeFindZombieCandidate(
+            isZombie: true, isAlive: true, isBobsledTeamWithSled: true,
+            zombieRow: 2, rakeRow: 2, effectedByGround: false)); // follower (SledRiding)
+        // After the sled is gone (Burned/Board released slots) IsBobsledTeamWithSled=false and a
+        // normal walking zombie with body overlap becomes eligible again.
+        Assert.True(ScaryPotterRakeRules.IsRakeFindZombieCandidate(
+            isZombie: true, isAlive: true, isBobsledTeamWithSled: false,
+            zombieRow: 2, rakeRow: 2, effectedByGround: true));
+        Assert.False(ScaryPotterRakeRules.IsRakeFindZombieCandidate(true, false, false, 2, 2, true)); // dead
+        Assert.False(ScaryPotterRakeRules.IsRakeFindZombieCandidate(true, true, false, 3, 2, true)); // row
+        Assert.False(ScaryPotterRakeRules.IsRakeFindZombieCandidate(false, true, false, 2, 2, true)); // plant
+        Assert.False(ScaryPotterRakeRules.IsRakeFindZombieCandidate(true, true, false, 2, 2, false)); // damage gate
+    }
+
 }

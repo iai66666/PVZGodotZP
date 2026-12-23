@@ -931,10 +931,15 @@ public sealed partial class LevelRuntime
         var rakeX = BoardGeometry.GridToPixelX(rake.Column);
         foreach (var z in snapshots)
         {
-            if (!z.IsZombie || !z.IsAlive || z.Row != rake.Row) continue;
-            if (!z.EffectedByDamage(DamageRangeFlags.Ground)) continue;
-            // GridItem::RakeFindZombie 600 also rejects IsBobsledTeamWithSled(); 4-5 has no
-            // bobsled team, and ActorSnapshot.SledRiding already fails EffectedByDamage above.
+            // GridItem::RakeFindZombie 592-611 600: !IsDeadOrDying && !IsBobsledTeamWithSled()
+            // && mRow==mGridY && EffectedByDamage(1U) before the horizontal GetRectOverlap.
+            // Round9 R4-D1: the Bobsled LEADER is Phase=Walking and passes EffectedByDamage
+            // (Ground) with its -50..275 sled Body; ActorSnapshot.IsBobsledTeamWithSled mirrors
+            // ActorInstance.IsBobsledTeamWithSled (whole team while the sled exists) so the
+            // leader and every sled follower are skipped exactly like the source.
+            if (!ScaryPotterRakeRules.IsRakeFindZombieCandidate(z.IsZombie, z.IsAlive, z.IsBobsledTeamWithSled,
+                    z.Row, rake.Row, z.EffectedByDamage(DamageRangeFlags.Ground)))
+                continue;
             if (ScaryPotterRakeRules.RakeRectOverlapsZombie(rakeX, z.X, z.Body.Left, z.Body.Width))
                 return z;
         }

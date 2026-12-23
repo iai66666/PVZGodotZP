@@ -1,6 +1,6 @@
 # VASEBREAKER_R141 — 4-5 Vasebreaker / Scary Potter 严格还原（含 Round6/8 RAKE 修复）
 
-状态：**self-audited / lead 工作区（基于 476aaa1，Round8 修复未 commit）**；第三轮独立复核复审待 lead 做。Round8 修复 INDEPENDENT_REVIEW3_DATA_R141 R3-D2 与 VISUAL R3-V4。
+状态：**self-audited / lead 工作区（基于 a990d3d，Round9 修复未 commit）**；第四轮独立复核复审待 lead 做。Round8 修 R3-D2/R3-V4；Round9 修 INDEPENDENT_REVIEW4_DATA_R141 R4-D1 与 VISUAL R4-P1。
 
 ## 1. 范围与结论
 
@@ -9,7 +9,7 @@
 - 4-5：night rows5（playable0..4）、无 fog/pool/graves、无普通波；sun0；seedBank locked cap1 CHERRY_BOMB（隐藏永不下滑）；三阶段 pot 15/20/25（禁用列6/5/4、LEAF伪装0/2/3）；6 mower；Dave2500 非滚动→Battle@9050；reward SPLIT_PEA（**仅元数据**，本体未实现）；next 4-6；cerebrawl。
 - 第二轮收尾：RAKE 逻辑/可见 reanim（Round6 修精确，见 §3）、pot hover highlight、usable packet fade alpha、AdventureFinished 30-wave replay；Plantern 透明看罐按可达性判定不在 4-5 实现。
 - **RAKE Round6**：删除 counter==40 近似；改为原版 Reanimation::mAnimTime + ShouldTriggerTimedEvent(0.8f) 精确状态机 + 绘制 REANIM_RAKE。详见 §3。
-- Round8 实跑汇总：Core **1836/0**，validate exit0 crossIssues0，CoordinateGate(187)/LevelIdGate(168) PASS，R146 双窗各 **54/0**，R161 RAKE 双窗各 **33/0**，R162 ordinary RAKE 双窗各 **13/0**，1-1 selftest 239/0（见 §5/§7）。
+- Round9 实跑汇总：Core **1840/0**，validate exit0 crossIssues0，CoordinateGate(187)/LevelIdGate(168) PASS，R146 双窗各 **54/0**，R161 RAKE 双窗各 **33/0**，R162 ordinary RAKE 双窗各 **14/0**，R163 bobsled reflection harness 双窗各 **9/0**，1-1 selftest 239/0（见 §5/§9）。
 
 ## 2. 主证据 → 实现（PvZ-Portable d8be0dc；EN 1.0.0.1051 解包资产）
 
@@ -119,12 +119,13 @@
 | 项 | 结果 |
 |---|---|
 | dotnet build PVZGodotZP.csproj | 0 error |
-| Core 全量 `dotnet test ...` | **1836 passed / 0 failed**（本任务 tests：VasebreakerR141Tests 12 + ScaryPotterRakeRulesR141Tests 11 =23；既有 golden/save tests 通过） |
+| Core 全量 `dotnet test ...` | **1840 passed / 0 failed**（本任务 tests：VasebreakerR141Tests 12 + ScaryPotterRakeRulesR141Tests 12 =24；既有 golden/save tests 通过） |
 | Godot `--headless -- --validate-data` | **exit0**：`LEVELS OK levels=50 plants=49 zombies=33 waveTable=50 actors=82 actorPlants=49 actorZombies=33 projectiles=8 almanacPlants=49 almanacZombies=26 cards=50 crossIssues=0` |
 | CoordinateGate.ps1 / LevelIdGate.ps1 | **PASS**：187 files / 168 files scanned |
 | R146VasebreakerProbe @800x600 / @1280x720 | **54 pass / 0 fail exit0** 双窗；RAKE=3（stage0/1/2 三次自然放置） |
 | R161RakeProbe @800x600 / @1280x720 | **33 pass / 0 fail exit0** 双窗；mapped pixel region（§7.3） |
-| R162OrdinaryRakeProbe @800x600 / @1280x720 | **13 pass / 0 fail exit0** 双窗；1-1 自然普通关 + chooser 4-1 |
+| R162OrdinaryRakeProbe @800x600 / @1280x720 | **14 pass / 0 fail exit0** 双窗；1-1 自然普通关 + chooser 4-1；wave attract 截图已 await Frames2 并走入视野 |
+| R163RakeBobsledProbe @800x600 / @1280x720 | **9 pass / 0 fail exit0** 双窗；真实 FindRakeZombie 反射 harness（Bobsled leader 排除） |
 | 1-1 selftest | 239 pass / 0 fail exit0（备份 config→临时 auto_collect=false→finally 原样恢复，未污染设置） |
 
 R146 覆盖摘要（保留）：v3/night行/无 fog·pool·graves·waves；背景/房名/Dave2500；3阶段组成/禁用列/leaf；stage0 placement oracle；preview；Battle@9050；隐藏 bank/CHERRY_BOMB/6 mower/sun0；锤 20tick/19 hold/20 开；usable seed→hand→0阳种下；阶段计数 500/300/100 与 Dave 2700/2800/2702/2801 populate；Jack；SPLIT_PEA award→Won；hover/rake persist/AdventureFinished 30-wave replay。Round8 新增/改为 RAKE=3 + stage0 intro/stage1 2702/stage2 2801 三处自然放置断言。
@@ -134,7 +135,7 @@ R146 覆盖摘要（保留）：v3/night行/无 fog·pool·graves·waves；背�
 - **独立复核**：Round8 修复为作者自审；`INDEPENDENT_REVIEW3_DATA_R141.md` 的 R3-D2 与 VISUAL R3-V4 结论需 lead 重新复核。此前 Round6 RAKE 逻辑/动画在 round3 复核中已是 PASS。
 - Round8按 lead 要求复跑：Core、validate、gates、R146/R161/R162 双窗与 1-1 selftest（239/0）。没有改 Cactus/Digger 等其它文件。
 - 1.0.0.1051 直接反编译/视频帧测未做：RAKE 时间线基于 PvZ-Portable 源公式 + EN 1.0.0.1051 解包 Rake.json（fps20/frames8/track frames0..7）+ Core 精确 float 模拟 + 真窗 R161；不是实机逐帧录像比对。1.0.0.1051 与 Portable 若有差异只能以后续[O]核对补。
-- RAKE 未做：Rake.reanim 的 attachment flag 语义（mIsAttachment=true 没有外部附着目标；DrawGridItem 内联 draw 已覆盖显示）、rare edges（被铲/被吃）；RakeFindZombie 的 `IsBobsledTeamWithSled` 在4-5无 bobsled可命中，没单独造快照字段（SledRiding已被EffectedByDamage拒）。4-5 所有僵尸 body height基本不影响 GetRectOverlap（Y不参与），未新增vertical field。
+- RAKE 未做：Rake.reanim 的 attachment flag 语义（mIsAttachment=true 没有外部附着目标；DrawGridItem 内联 draw 已覆盖显示）、rare edges（被铲/被吃）。`IsBobsledTeamWithSled` 的 ActorSnapshot 字段已在 Round9 补上（见 §9）；4-5 自身无 bobsled。4-5 所有僵尸 body height基本不影响 GetRectOverlap（Y不参与）。
 - SPLIT_PEA 本体/卡槽/图鉴未实现（仅 metadata）。
 - 30-wave replay 仅4-5，其它关和 replay 的 save/resume 不建模。
 - assets_local 的 Rake.json/3贴图是本地未跟踪资源；如果打包环境只取 git 跟踪文件，需要 lead 同步这些文件（来自 research）。
@@ -146,3 +147,33 @@ R146 覆盖摘要（保留）：v3/night行/无 fog·pool·graves·waves；背�
 - 普通关 RAKE 的触发→伤害→200tick死亡沿用同一已 Core 验证状态机并在 R162 验证 ATTRACTING→WAITING/拉行；普通关的完整 hit/death 真窗未单独跑（4-5 已跑）。
 - 未做的罕见路径：被铲/被吃、同屏多 rake（PlaceRake 每次只有一盘一个 rake；多 charge 是跨阶段不是同时）、普通关 rake 的 save/resume 真窗（只代码/字段闭环+既有 golden）。
 - 既有限制仍在：SPLIT_PEA 仅 metadata；30-wave replay 仅 4-5；无 1.0.0.1051 实机逐帧；Plantern 透明看罐不可达未实现；assets_local 的 Rake 素材 gitignored 需 lead 随包带。
+
+
+## 9. Round9：R4-D1 Bobsled 排除 + R4-P1 R162 截图帧等待
+
+### 9.1 R4-D1（源 GridItem.cpp:600）
+- 源条件：`!IsDeadOrDying() && !IsBobsledTeamWithSled() && mRow==mGridY && EffectedByDamage(1U)` 后才 GetRectOverlap。Bobsled 队长是 Phase=Walking、EffectedByDamage(Ground)=true、Body -50..275（BobsledComponent.OnSpawn），所以只看 EffectedByDamage 会误中；整个雪橇队（leader+followers）在 sled 存在时 IsBobsledTeamWithSled()==true。
+- 实现：
+  - `ActorSnapshot`（src/Level/ActorSceneContracts.cs）新可选尾字段 `bool IsBobsledTeamWithSled=false`。
+  - `ActorSceneBridge.MakeActorSnapshot` 传 `state.IsBobsledTeamWithSled`（ActorInstance.World3R116.cs：BobsledSlot>=0 && state Sliding/Boarding/Crashing/Burned）；`MatchesCached` 也对比此字段，确保只变 sled 状态时 snapshot cache 会失效重建。
+  - Core `ScaryPotterRakeRules.IsRakeFindZombieCandidate(isZombie,isAlive,isBobsledTeamWithSled,zombieRow,rakeRow,effectedByGround)` 纯判定；`LevelRuntime.FindRakeZombie` 用它替代旧三条件，`IsBobsledTeamWithSled` 与 EffectedByDamage 并列；旧的“4-5无bobsled/SledRiding已拒”注释已删除。
+  - Core tests 12（新增 `RakeFindZombieEligibility_BobsledTeamWithSledExcluded_EvenWhenLeaderWalkingAndGroundEffectable`：leader flag true→false；follower→false；sled后 flag false→true；dead/row/plant/ground gates）。
+- **R163 反射 harness**（src/Dev/R163RakeBobsledProbe.cs/.tscn，真实 LevelScene 实例，反射调用私有 LevelRuntime.FindRakeZombie）：双窗各 **9/0 exit0**。实测：
+  - leader 快照（Handle7, Z_14, X=650, Row2, Phase=Walking, BodyLeft=-50/Width275, IsAlive=true, EffectedDamage(Ground)=true, flag=true）→ **null**；同一快照 flag=false → 返回 Handle7（harness sensitivity，旧 bug 可复现）。
+  - follower（SledRiding+flag）→ null；混合列表 [leader,follower,normal Handle9 X570 body36/42]→ 返回 Handle9；sled后 flag=false + body36/42 → 返回 Handle7。
+  - 对真实 live ActorInstance 设 BobsledSlot0/Sliding/Walking/SetBodySpanOverride(-50,275)：Bridge SnapshotActors 的 flag 从 false→true（缓存失效验证），该真实 state snapshot 经 FindRakeZombie → null。
+  - 限制：本轮未做 3-6/3-7/3-9/3-10 的 full-live Zomboni造冰→Bobsled滑到耙 真窗动画；但真实生产方法 FindRakeZombie 已被反射执行、真实 ActorInstance 状态到快照字段已实测，源排除条件完整。可达关 3-6/3-7/3-9/3-10 allowed 含 bobsled 由 review4 数据审计确认。
+
+### 9.2 R4-P1 R162 截图 stale frame
+- 原 R162 在 `rt.Step()` 后立即 `GetViewport().GetTexture().GetImage()`；渲染帧未刷新→截图还是 Intro。另：wave spawn tick Z_01 在 x=784（800宽边缘外），即使渲染刷新也可能看不到；故修正为：
+  1. wave spawn 断言后，让已被拉入 row2 的 Z_01 继续走到 X<=650（`approach` 循环，800 run approach=1148，nearX=649.8454；此时 rake 仍 WAITING(27)、charges0 used1、无新 draw/charge）；
+  2. `await Frames(2);` 后再 GetImage 保存 `_ordinary_rake_wave_attract.png`。
+- 结果：R162 双窗各 **14/0 exit0**（新增 walks-into-view 断言）。人工看图确认 800及1280两张 `r162-rake11..._ordinary_rake_wave_attract.png`：真实 Battle HUD（sun250/两卡/Level1-1/progress bar）+ Z_01 站在 row2 耙右侧（绿草行、耙可见）。R4-P1不复现。
+
+### 9.3 Round9 验证
+- build 0 error；Core 全量 **1840/0**（RakeRules 12，Vasebreaker12）；
+- validate exit0 LEVELS OK crossIssues0；CoordinateGate PASS(187 files)；LevelIdGate PASS(168 files)；
+- R146 800/1280 **54/0**；R161 800/1280 **33/0**；R162 800/1280 **14/0**；R163 800/1280 **9/0**；所有 final logs 无 ERROR。
+- 1-1 selftest **239/0**（备份 menu_settings.cfg→临时 auto_collect=false→finally原样恢复，未污染）。
+- 新文件：src/Dev/R163RakeBobsledProbe.cs/.tscn；修改：ActorSceneContracts.cs、ActorSceneBridge.cs、ScaryPotterRakeRules.cs、LevelRuntime.ScaryPotter.cs、R162OrdinaryRakeProbe.cs、ScaryPotterRakeRulesR141Tests.cs、docs、card。未 commit。
+- 仍未做：full-live 3-6/3-7/3-9/3-10 冰道 Bobsled 真窗；其余既有未证不变（R4-D2 非本任务/其它代理；SPLIT_PEA metadata；30-wave仅4-5；无1.0.0.1051实机逐帧）。

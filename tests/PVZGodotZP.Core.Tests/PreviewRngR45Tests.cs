@@ -265,8 +265,14 @@ public class PreviewRngR45Tests
         var street = level.Intro!.StreetZombies!;
         const uint seed = 20261216u;
         var preview = StreetPreviewInterpreter.Interpret(street, plan.Waves, data, seed);
-        Assert.Equal(8, preview.Count);
-        Assert.Equal(new[] { "Z_01", "Z_01", "Z_01", "Z_01", "Z_02", "Z_02", "Z_05", "Z_03" },
+        // R4-D2/r149: 1-10 is the adventure MiniBoss with capacity 18 (CutScene.cpp 566-569);
+        // seed 20261216 composes 17 previews: Z_01x8, Z_02x4, Z_05x2, Z_03x3.
+        Assert.Equal(17, preview.Count);
+        Assert.Equal(new[]
+        {
+            "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_01",
+            "Z_02", "Z_02", "Z_02", "Z_02", "Z_05", "Z_05", "Z_03", "Z_03", "Z_03",
+        },
             preview.ActorIds);
 
         // Same shared-RNG start as LevelRuntime: wave schedule composition is the first consumer.
@@ -300,9 +306,9 @@ public class PreviewRngR45Tests
         }
         // First and last slots pin the expected interleaved stream for this seed/level.
         Assert.Equal((2, 3, 953f, 351f), (actual[0].Slot.Column, actual[0].Slot.Row, actual[0].Slot.X, actual[0].Slot.Y));
-        Assert.Equal((3, 2, 1011f, 294f), (actual[7].Slot.Column, actual[7].Slot.Row, actual[7].Slot.X, actual[7].Slot.Y));
-        Assert.Equal(2541710910u, oracleRng.NextUInt32());
-        Assert.Equal(2541710910u, rng.NextUInt32());
+        Assert.Equal((3, 4, 1003f, 462f), (actual[16].Slot.Column, actual[16].Slot.Row, actual[16].Slot.X, actual[16].Slot.Y));
+        Assert.Equal(1790231492u, oracleRng.NextUInt32());
+        Assert.Equal(1790231492u, rng.NextUInt32());
 
         // The old runtime consumed all grid picks + Y/X jitter before spawning any actor.
         var oldRng = new Mt19937(seed);
@@ -311,7 +317,7 @@ public class PreviewRngR45Tests
             street.OriginX, street.OriginY, street.StepX, street.StepY, street.OddColumnYOffset,
             street.JitterX, street.JitterY, oldRng);
         var oldNext = oldRng.Clone().NextUInt32();
-        Assert.NotEqual(2541710910u, oldNext);
+        Assert.NotEqual(1790231492u, oldNext);
         Assert.NotEqual(
             string.Join(";", actual.Select(item => $"{item.Slot.X},{item.Slot.Y}")),
             string.Join(";", oldSlots.Select(slot => $"{slot.X},{slot.Y}")));
@@ -333,7 +339,9 @@ public class PreviewRngR45Tests
             var plan = LevelInterpreter.Interpret(level, data);
             var street = level.Intro!.StreetZombies!;
             var preview = StreetPreviewInterpreter.Interpret(street, plan.Waves, data, seed);
-            Assert.True(preview.Count >= 8 && preview.Count <= 10, $"{level.Id} preview count {preview.Count}");
+            // R4-D2/r149: 1-10 (MiniBoss) takes capacity 18; 1-6..1-9 remain default 10.
+            Assert.True(preview.Count >= 8 && preview.Count <= preview.Capacity,
+                $"{level.Id} preview count {preview.Count}/{preview.Capacity}");
             if (preview.ActorIds.Any(id => id == "Z_05")) seenZ05++;
             if (preview.ActorIds.Distinct().Count() >= 2) seenMixedTypes++;
 

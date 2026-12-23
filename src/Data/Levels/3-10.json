@@ -566,6 +566,7 @@
         "Z_14",
         "Z_15"
       ],
+      "capacity": 18,
       "gridColumns": 5,
       "gridRows": 5,
       "originX": 830,

@@ -40,16 +40,19 @@ public partial class R129PoolPreviewProbe : Node2D
 
     private static readonly (string Id, int Count)[][] ExpectedPoolMix =
     {
-        new[] { ("Z_01", 5), ("Z_02", 4) }, // 3-1
-        new[] { ("Z_01", 6), ("Z_02", 2), ("Z_03", 1), ("Z_06", 1), ("Z_08", 1) }, // 3-2
-        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_12", 1) }, // 3-3
-        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_05", 1), ("Z_03", 1), ("Z_06", 1), ("Z_12", 1) }, // 3-4
-        new[] { ("Z_01", 4), ("Z_02", 3), ("Z_08", 1), ("Z_12", 1) }, // 3-5
-        new[] { ("Z_13", 1), ("Z_01", 6), ("Z_02", 3) }, // 3-6 (Bobsled excluded from preview)
-        new[] { ("Z_13", 1), ("Z_01", 6), ("Z_02", 1), ("Z_03", 1), ("Z_12", 1) }, // 3-7
-        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_15", 1) }, // 3-8
-        new[] { ("Z_13", 1), ("Z_01", 5), ("Z_02", 1), ("Z_05", 1), ("Z_03", 1), ("Z_15", 1) }, // 3-9
-        new[] { ("Z_13", 1), ("Z_01", 4), ("Z_02", 1), ("Z_03", 1), ("Z_12", 1), ("Z_15", 1) }, // 3-10
+        // r149/R4-D2: source CutScene.cpp 555-558 StageHasPool forces one DUCKY_TUBE (Z_11)
+        // at TypeIndex 10 on every pool level; r132 gave 3-5 its LittleTrouble capacity 15;
+        // 3-10 is the adventure MiniBoss with capacity 18 (LawnApp.cpp 2147-2153 level 30).
+        new[] { ("Z_01", 5), ("Z_02", 4), ("Z_11", 1) }, // 3-1
+        new[] { ("Z_01", 6), ("Z_02", 2), ("Z_03", 1), ("Z_06", 1), ("Z_08", 1), ("Z_11", 1) }, // 3-2
+        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_11", 1), ("Z_12", 1) }, // 3-3
+        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_05", 1), ("Z_03", 1), ("Z_06", 1), ("Z_11", 1), ("Z_12", 1) }, // 3-4
+        new[] { ("Z_01", 6), ("Z_02", 4), ("Z_08", 1), ("Z_11", 1), ("Z_12", 2) }, // 3-5 (LittleTrouble capacity 15)
+        new[] { ("Z_13", 1), ("Z_01", 6), ("Z_02", 3), ("Z_11", 1) }, // 3-6 (Bobsled excluded from preview)
+        new[] { ("Z_13", 1), ("Z_01", 6), ("Z_02", 1), ("Z_03", 1), ("Z_11", 1), ("Z_12", 1) }, // 3-7
+        new[] { ("Z_01", 5), ("Z_02", 2), ("Z_11", 1), ("Z_15", 1) }, // 3-8
+        new[] { ("Z_13", 1), ("Z_01", 5), ("Z_02", 1), ("Z_05", 1), ("Z_03", 1), ("Z_11", 1), ("Z_15", 1) }, // 3-9
+        new[] { ("Z_13", 1), ("Z_01", 7), ("Z_02", 3), ("Z_03", 2), ("Z_11", 1), ("Z_12", 1), ("Z_15", 1) }, // 3-10 (MiniBoss capacity 18)
     };
 
     private static readonly Dictionary<string, (string Body, string[] Idle, string KeyTrack)> VisualSpecs = new()
@@ -63,6 +66,9 @@ public partial class R129PoolPreviewProbe : Node2D
         ["Z_12"] = ("Zombie_snorkle", new[] { "anim_idle" }, ""),
         ["Z_13"] = ("Zombie_zamboni", new[] { "anim_drive" }, "Zombie_zamboni_1"),
         ["Z_15"] = ("Zombie_dolphinrider", new[] { "anim_idle" }, "Zombie_dolphinrider_dolphinbody1"),
+        // r144: StageHasPool forced Ducky preview reuses the Zombie reanim and its always-active
+        // ducky type arm; the key track proves the ducky tube is visible in the real window.
+        ["Z_11"] = ("Zombie", new[] { "anim_idle", "anim_idle2" }, "Zombie_duckytube"),
     };
 
     private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
@@ -366,7 +372,11 @@ public partial class R129PoolPreviewProbe : Node2D
     {
         var plan = rt.StreetPreview ?? throw new InvalidOperationException("legacy preview missing");
         var actors = PreviewActors(scene);
-        var expected = levelId == "1-10" ? new[] { "Z_01", "Z_01", "Z_01", "Z_02", "Z_02", "Z_02", "Z_05", "Z_03" } : Array.Empty<string>();
+        // r149/R4-D2: 1-10 is the adventure MiniBoss level 10 and takes capacity 18
+        // (CutScene.cpp 566-569). Source count 15 = Z_01x6, Z_02x5, Z_05x2, Z_03x2.
+        var expected = levelId == "1-10"
+            ? new[] { "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_02", "Z_02", "Z_02", "Z_02", "Z_02", "Z_05", "Z_05", "Z_03", "Z_03" }
+            : Array.Empty<string>();
         var ok = rt.Phase == LevelPhase.Intro && actors.Count == plan.Count &&
                  actors.Select(a => a.State.ActorId.Value).SequenceEqual(plan.ActorIds) &&
                  (expected.Length == 0 || plan.ActorIds.SequenceEqual(expected));
@@ -380,6 +390,7 @@ public partial class R129PoolPreviewProbe : Node2D
     private async Task SweepImplementedReanimsAsync(LevelRuntime rt)
     {
         var catalog = ActorCatalog.LoadEmbedded();
+        var implementedCount = catalog.Zombies.Count(zombie => zombie.Status == ActorImplementationStatus.Implemented);
         var library = rt.Assets.ReanimLibrary ?? throw new InvalidOperationException("no reanim library");
         var layer = new Node2D { Name = "R129CatalogSweep", Visible = false };
         AddChild(layer);
@@ -401,7 +412,7 @@ public partial class R129PoolPreviewProbe : Node2D
         }
         layer.QueueFree();
         await Frames(2);
-        Check("all 14 implemented zombie reanims load and instantiate", count == 14 && good == 14, $"good={good}/{count}");
+        Check($"all {implementedCount} implemented zombie reanims load and instantiate", count == implementedCount && good == implementedCount, $"good={good}/{count}");
     }
 
     private async Task RunAsync()

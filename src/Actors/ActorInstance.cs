@@ -424,6 +424,14 @@ public sealed partial class ActorInstance
     public bool OffGroundOnly { get; set; }
     /// <summary>Zombie::HasShadow excludes the digger tunnel/rise phases. Set by DiggerComponent.</summary>
     public bool HideGroundShadow { get; set; }
+    /// <summary>Zombie::PHASE_ZOMBIE_BURNED (300-tick Countdown from ApplyBurn for
+    /// IsFlying(), ZOMBIE_YETI, !mHasHead, etc). Unlike the charred branch the body stays,
+    /// Health is untouched, no RandRangeFloat(.9,1.1) is drawn; UpdateBurn 4302-4309 decrements
+    /// BurnedPhaseCounter then DieWithLoot. IsAlive is false while this phase is active
+    /// (source IsDeadOrDying includes BURNED), but DieWithLoot accepts it and Step handles it
+    /// before the ordinary IsAlive return.</summary>
+    public bool IsBurnedPhase { get; set; }
+    public int BurnedPhaseCounter { get; set; }
     /// <summary>Digger burn charred corpse extra X / animation (walking backwards +14, noaxe clip).</summary>
     public float AshCorpseExtraOffsetX { get; set; }
     public string AshAnimationOverride { get; set; } = string.Empty;
@@ -491,7 +499,7 @@ public sealed partial class ActorInstance
     public float SleepReanimY { get; set; }
 
     public IReadOnlyList<IActorComponent> Components => _components;
-    public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead) && !IsBobsledBurned;
+    public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead) && !IsBobsledBurned && !IsBurnedPhase;
     /// <summary>Zombie.cpp 8466-8473 IsFireResistant: CATAPULT/ZAMBONI/Door/Ladder.
     /// Component/shield class only; no actor id or level id. Ladder and door keep the
     /// resistance while that shield layer is actually present.</summary>
@@ -512,7 +520,7 @@ public sealed partial class ActorInstance
         !(Definition.HasComponent("bobsled") && BobsledState == (int)BobsledPhase.Boarding) &&
         // r122 HasShadow does NOT exclude PHASE_ZOMBIE_BURNED: the 300-tick sled-team burn keeps
         // the (black) members and their ground shadows until BobsledDie/DieWithLoot.
-        (IsAlive || IsBobsledBurned || (MowerSquashStarted && Phase == ActorPhase.Dying));
+        (IsAlive || IsBobsledBurned || IsBurnedPhase || (MowerSquashStarted && Phase == ActorPhase.Dying));
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
     public bool IsPlant => Definition.Kind == ActorKind.Plant;
 
@@ -622,6 +630,8 @@ public sealed partial class ActorInstance
         HideGroundShadow = false;
         AshCorpseExtraOffsetX = 0f;
         AshAnimationOverride = string.Empty;
+        IsBurnedPhase = false;
+        BurnedPhaseCounter = 0;
         Flying = false;
         FlyingHealth = 0;
         FlyingMaxHealth = 0;
@@ -1086,7 +1096,7 @@ public sealed partial class ActorInstance
     /// </summary>
     public bool DieWithLoot()
     {
-        if ((!IsAlive && !IsBobsledBurned) || !IsZombie)
+        if ((!IsAlive && !IsBobsledBurned && !IsBurnedPhase) || !IsZombie)
             return false;
         Health = 0;
         ArmDropPending = false;

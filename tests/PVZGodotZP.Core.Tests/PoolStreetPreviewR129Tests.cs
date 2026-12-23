@@ -54,7 +54,9 @@ public class PoolStreetPreviewR129Tests
             Assert.Equal("Z_01", street.Type);
             Assert.Null(street.Count);
             // r132: LittleTrouble 3-5 previews with original capacity 15 (CutScene.cpp:562-565).
-            Assert.Equal(level.Id == "3-5" ? 15 : 10, street.Capacity);
+            // r149/R4-D2: 3-10 is the adventure MiniBoss (LawnApp.cpp:2147-2153, level 30) → 18;
+            // the other 3-x levels keep the CutScene.cpp:561 default 10.
+            Assert.Equal(level.Id == "3-5" ? 15 : level.Id == "3-10" ? 18 : 10, street.Capacity);
             Assert.Equal(5, street.GridColumns);
             Assert.Equal(5, street.GridRows);
             Assert.All(street.Types, id => Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get(id).Status));
@@ -99,7 +101,7 @@ public class PoolStreetPreviewR129Tests
             Assert.Equal(plan.Entries.Sum(entry => entry.CandidateCount), plan.CandidateCount);
             Assert.Equal(plan.Count, plan.DerivedCount);
             Assert.False(plan.IsDataOverride);
-            Assert.Equal(level.Id == "3-5" ? 15 : 10, plan.Capacity);
+            Assert.Equal(level.Id == "3-5" ? 15 : level.Id == "3-10" ? 18 : 10, plan.Capacity);
 
             var allowed = level.AllowedZombies.Select(id => data.GetZombie(id)).ToArray();
             var activeEntries = plan.Entries.Where(entry => entry.Count > 0).ToArray();
@@ -170,7 +172,9 @@ public class PoolStreetPreviewR129Tests
                 ["3-7"] = (11, "Z_13x1,Z_01x6,Z_02x1,Z_03x1,Z_11x1,Z_12x1", 93, 8),
                 ["3-8"] = (9, "Z_01x5,Z_02x2,Z_11x1,Z_15x1", 59, 0),
                 ["3-9"] = (11, "Z_13x1,Z_01x5,Z_02x1,Z_05x1,Z_03x1,Z_11x1,Z_15x1", 100, 6),
-                ["3-10"] = (10, "Z_13x1,Z_01x4,Z_02x1,Z_03x1,Z_11x1,Z_12x1,Z_15x1", 199, 17),
+                // R4-D2 / r149: 3-10 is adventure MiniBoss → capacity 18 (CutScene.cpp 566-569,
+                // LawnApp.cpp 2147-2153 level 30). Same candidates 199 + forced Ducky; count 16.
+                ["3-10"] = (16, "Z_13x1,Z_01x7,Z_02x3,Z_03x2,Z_11x1,Z_12x1,Z_15x1", 199, 17),
             };
         for (var index = 21; index <= 30; index++)
         {
@@ -302,15 +306,24 @@ public class PoolStreetPreviewR129Tests
     }
 
     [Fact]
-    public void LegacyNonPoolPreviews_StillUsePreviousPlanAndLayout()
+    public void LegacyNonPoolPreview_1_10_UsesMiniBossCapacity18_AndNeverPoolCellRules()
     {
         var data = Data;
         var level = data.GetLevel(10).Definition;
         var waves = LevelInterpreter.Interpret(level, data).Waves;
         var plan = StreetPreviewInterpreter.Interpret(level.Intro!.StreetZombies!, waves, data, 20261216u);
-        Assert.Equal(8, plan.Count);
-        Assert.Equal(new[] { "Z_01", "Z_01", "Z_01", "Z_01", "Z_02", "Z_02", "Z_05", "Z_03" }, plan.ActorIds);
+        // R4-D2/r149: 1-10 is the adventure MiniBoss level 10, so capacity is 18
+        // (CutScene.cpp 566-569; LawnApp.cpp 2147-2153). At seed 20261216 the source-rule
+        // composition gives 17 previews: Z_01x8, Z_02x4, Z_05x2, Z_03x3 (no pool → no Ducky).
+        Assert.Equal(18, plan.Capacity);
+        Assert.Equal(17, plan.Count);
+        Assert.Equal(new[]
+        {
+            "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_01", "Z_01",
+            "Z_02", "Z_02", "Z_02", "Z_02", "Z_05", "Z_05", "Z_03", "Z_03", "Z_03",
+        }, plan.ActorIds);
         Assert.All(plan.Entries, entry => Assert.NotEqual("Z_13", entry.ActorId));
+        Assert.DoesNotContain("Z_11", plan.ActorIds);
         // 1-10 still uses the legacy generic cell rule and never picks up the pool-only rules.
         Assert.True(StreetPreviewRules.CanUseGridCell(StreetPreviewRules.LegacyZombieZamboni, 5, 5, 1, 2, poolStage: false));
         Assert.True(StreetPreviewRules.CanUseGridCell(StreetPreviewRules.LegacyZombiePoleVaulter, 5, 5, 0, 2, poolStage: false));

@@ -132,9 +132,11 @@ public sealed class BobsledComponent : IActorComponent
 
     private void MoveAndIce(ActorInstance actor, ActorContext context)
     {
-        // UpdateZombieWalking 4119-4133: IsBobsledTeamWithSled() uses aSpeed=mVelX, no chill.
-        actor.X -= actor.Speed;
-        actor.WalkDeltaX = -actor.Speed;
+        // UpdateZombieWalking 4119-4133: IsBobsledTeamWithSled() uses aSpeed=mVelX, no chill;
+        // 4147-4154: IsWalkingBackwards (mind control first line) -> mPosX += aSpeed else -=.
+        var direction = ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f;
+        actor.X -= actor.Speed * direction;
+        actor.WalkDeltaX = -actor.Speed * direction;
         // UpdateZombieBobsled 2693: mIceTimer[row] = max(500, mIceTimer[row]).
         context.Host.EnsureIceTimerAtLeast(actor.Row, 500);
         // 2694-2697: the lead takes TakeDamage(6, 8U) once past the ice start. 8 is
@@ -245,9 +247,11 @@ public sealed class BobsledComponent : IActorComponent
         if (actor.BobsledPhaseCounter > 0)
         {
             // UpdateZombieWalking runs later in the same source tick while the sled still
-            // exists: IsBobsledTeamWithSled() selects mVelX (leader speed shared by the team).
-            actor.X -= actor.Speed;
-            actor.WalkDeltaX = -actor.Speed;
+            // exists: IsBobsledTeamWithSled() selects mVelX (leader speed shared by the team);
+            // IsWalkingBackwards (mind control) uses mPosX += aSpeed, else -= (4147-4154).
+            var direction = ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f;
+            actor.X -= actor.Speed * direction;
+            actor.WalkDeltaX = -actor.Speed * direction;
             // r122: end-of-tick UpdateReanim for anim_walk (crash tick and every crashing tick).
             AdvanceCrashCursor(actor);
             return;

@@ -169,6 +169,27 @@ public partial class R162OrdinaryRakeProbe : Node2D
                 rt.ScaryPotterRakeChargesUsed == 1 && rt.ScaryPotterRakeCharges == 0 &&
                 rt.ScaryPotterRakes[0].Column == 7 && rt.ScaryPotterRakes[0].Row == 2,
                 $"used={rt.ScaryPotterRakeChargesUsed} col={rt.ScaryPotterRakes[0].Column} row={rt.ScaryPotterRakes[0].Row}");
+            // R4-P1: at the spawn tick Z_01 is still at x~784 (off the 800px view). Let the
+            // already row-pulled (WAITING) zombie walk into view, then wait for actual rendered
+            // frames before GetImage so the capture is the real Battle HUD + Z_01, not Intro.
+            var zHandle = zombies.First(z => z.Row == 2).Handle;
+            var approach = 0; var nearX = 9999f;
+            while (approach++ < 3000)
+            {
+                if (rt.Bridge is IActorCombatBridge cs)
+                {
+                    var near = cs.SnapshotActors().FirstOrDefault(z => z.Handle == zHandle && z.IsZombie);
+                    nearX = near.X;
+                    if (near.IsAlive && near.Row == 2 && near.X <= 650f) break;
+                }
+                rt.Step();
+            }
+            Check("row-attracted Z_01 walks into view at x<=650 (still row2, alive, rake WAITING, no extra charge)",
+                nearX <= 650f && rt.ScaryPotterRakeChargesUsed == 1 && rt.ScaryPotterRakeCharges == 0 &&
+                rt.ScaryPotterRakes.Count == 1 && rt.ScaryPotterRakes[0].Phase == ScaryPotterRakePhase.Waiting &&
+                (rt.Bridge is IActorCombatBridge cn && cn.SnapshotActors().Any(z => z.Handle == zHandle && z.IsAlive && z.Row == 2)),
+                $"approach={approach} nearX={nearX} phase={(int)rt.ScaryPotterRakes[0].Phase}");
+            await Frames(2);
             var shot2 = Path.Combine(_outDir, _tag + "_ordinary_rake_wave_attract.png");
             var img2 = GetViewport().GetTexture()?.GetImage();
             Check("capture ordinary 1-1 RAKE wave attract frame", img2 != null && img2.SavePng(shot2) == Error.Ok, shot2);

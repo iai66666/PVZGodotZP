@@ -179,3 +179,8 @@ R151 真窗覆盖 (4:3/16:9 各一次): real window/visible; 数据; particles/c
 - F-04：StarTargetRules.FindStarFruitTarget rectY = BodyTop + (int)(Y + BodyTopOffset − Altitude)，rectX/width 用镜像 span。Pogo alt55 例 13.4° 不再误索敌；PogoBreak BodyTopOffset17 有专门边界测试+真窗 PASS。
 - BACK_PEA×Torchwood：BattleProjectile.IsTorchwoodPeaType（PeaProjectile true；Snow/Fire/Spike false）；ApplyTorchwoodConversion 按类型而非 id/motion；BackwardsFirePeaProjectile 分支复活（FIRE_PEA、Motion Backwards、dmg40、flags 随 fireResistant）；FirePeaProjectile.ReanimOffsetX/ReanimMirroredX 与 LevelScene.SyncFirePeaNodes 实现 −25+80=+55、Y−25、Scale(-1,1)，ResolveDraw 同步。真窗 back 转换 tick846 / 前向 control tick881；活视觉 FirePea anim_all 3 parts @ (265.3903,155.7)= (X+55,Y−25), Scale(-1,1)。
 - 完整细节（行号、公式、探针数值、改动文件）见 docs/SPLITSTAR_DIGGER_REVIEW_FIX_R151.md。
+
+
+## 12. Round9 r164 — independent review4 R4-01/R4-02/R4-03 fixes
+
+R4-01 ApplyBurn !mHasHead/Yeti generic PHASE_ZOMBIE_BURNED 300-tick branch (no charred, no AshDeath, no rate RNG; Step countdown then DieWithLoot); R4-02 DieNoLoot StopZombieSound (Digger/Jack/Dancer group) + BobsledDie; R4-03 Bobsled MoveAndIce/TickCrashing IsWalkingBackwards MC rightward. Details docs/W4_REVIEW4_BURN_DIENOOT_BOBSLED_R164.md. New Core class W4BurnDieNoLootBobsledR164Tests 6/6; full Core 1846/0; build0; validate crossIssues0; gates PASS 187/168; selftest239/0. No commit; 真窗未跑。

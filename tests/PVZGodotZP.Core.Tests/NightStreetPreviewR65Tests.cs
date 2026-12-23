@@ -156,16 +156,19 @@ public class NightStreetPreviewR65Tests
     }
 
     [Fact]
-    public void DayStreetPreviews_KeepDefaultCapacityTen()
+    public void DayStreetPreviews_FollowSourcePreviewCapacity()
     {
         var data = Data;
         for (var index = 1; index <= 10; index++)
         {
             var level = data.GetLevel(index).Definition;
-            Assert.Equal(10, level.Intro!.StreetZombies!.Capacity);
+            // R4-D2/r149: CutScene.cpp 560-569: default 10, but adventure MiniBoss level 10
+            // (LawnApp.cpp 2147-2153) takes capacity 18. The other day levels stay 10.
+            var expected = index == 10 ? 18 : 10;
+            Assert.Equal(expected, level.Intro!.StreetZombies!.Capacity);
             var plan = StreetPreviewInterpreter.Interpret(
                 level.Intro.StreetZombies!, LevelInterpreter.Interpret(level, data).Waves, data, 20261213u);
-            Assert.Equal(10, plan.Capacity);
+            Assert.Equal(expected, plan.Capacity);
         }
     }
 

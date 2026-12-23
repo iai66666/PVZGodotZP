@@ -212,7 +212,13 @@ public readonly record struct ActorSnapshot(
     bool StarEarlyDiggerSkip = false,
     /// <summary>r153 P_31: this plant occupies the pumpkin slot (Board::GetPlantsOnLawn
     /// 2223-2227: SEED_PUMPKINSHELL). Data-derived from the pumpkin component.</summary>
-    bool IsPumpkinPlant = false)
+    bool IsPumpkinPlant = false,
+    /// <summary>r141 Round9: Zombie::IsBobsledTeamWithSled() (GetBobsledPosition()!=-1 while the
+    /// sled exists: ActorInstance.IsBobsledTeamWithSled = BobsledSlot>=0 and state Sliding/
+    /// Boarding/Crashing/Burned). GridItem::RakeFindZombie 600 rejects the whole team with it.
+    /// Necessary because the bobsled LEADER is Phase=Walking and passes EffectedByDamage(Ground)
+    /// with its -50..275 sled body; only followers are Phase=SledRiding.</summary>
+    bool IsBobsledTeamWithSled = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;

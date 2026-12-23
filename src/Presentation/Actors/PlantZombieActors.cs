@@ -2930,6 +2930,9 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnSimulationTick()
     {
+        // Zombie::ApplyBurn PHASE_ZOMBIE_BURNED sets SetAnimRate(0); Update only runs
+        // UpdateBurn. Hold all tick-driven body/limb/propeller cursors for the 300 ticks.
+        if (State.IsBurnedPhase) return;
         // W4 Z_19 POGO: tick-driven anim_pogo bounce clip (one Reanimation::Update per tick).
         if (State.Definition.Pogo is not null) AdvancePogoVisualTick();
         // W4 Z_18 DIGGER: tick-driven tunnel/rise/stun clips (Reanimation::Update once per tick).

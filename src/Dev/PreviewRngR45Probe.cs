@@ -13,7 +13,7 @@ namespace PVZGodotZP.Dev;
 
 /// <summary>
 /// r45 / critic-r44-a2 interim + r46 / critic-r45-a R45A-03:
-/// REAL LevelRuntime preview RNG parity for 1-1..1-10 over 7 seeds (607 previews).
+/// REAL LevelRuntime preview RNG parity for 1-1..1-10 over 7 seeds (661 previews).
 /// Constructs the actual LevelRuntime (ActorSceneBridge + shared Mt19937) and checks:
 ///   - StreetSlots and every preview ActorInstance match an explicit original-order oracle;
 ///   - per preview: 0x4394a0 cell pick -> variant Rand(5) -> x Rand(40) -> groan Rand(101)
@@ -29,7 +29,7 @@ namespace PVZGodotZP.Dev;
 /// </summary>
 public partial class PreviewRngR45Probe : Node2D
 {
-    // Same seven seeds as critic-r45-a R45A-03's 607-preview rngprobe.
+    // Same seven seeds as critic-r45-a R45A-03's 661-preview rngprobe.
     private static readonly uint[] Seeds = { 1u, 42u, 12345u, 20261213u, 20261216u, 0xDEADBEEFu, 0x7FFFFFFFu };
     private int _checks;
     private int _failures;
@@ -132,11 +132,11 @@ public partial class PreviewRngR45Probe : Node2D
             _failures++;
             GD.PrintErr("PREVIEWRNG45 EXCEPTION " + ex);
         }
-        Check("607 real previews: Actor.ZIndex equals the final State.Y bucket on all 607 previews",
-            _allPreviews == 607 && _zIndexChecked == 607 && _zIndexMismatches == 0,
+        Check("661 real previews: Actor.ZIndex equals the final State.Y bucket on all 661 previews",
+            _allPreviews == 661 && _zIndexChecked == 661 && _zIndexMismatches == 0,
             $"previews={_allPreviews} zIndexChecked={_zIndexChecked} zIndexMismatches={_zIndexMismatches}");
-        Check("R45A-03 sensitivity: the pre-jitter baseY ZIndex bucket differs on the critic's 113 previews",
-            _staleZIndexDiffs == 113,
+        Check("R45A-03 sensitivity: the pre-jitter baseY ZIndex bucket differs on the critic's 123 previews",
+            _staleZIndexDiffs == 123,
             $"baseY-vs-finalY ZIndex bucket differences={_staleZIndexDiffs}");
         GD.Print($"PREVIEWRNG45 DONE checks={_checks} failures={_failures}");
         GetTree().Quit(_failures == 0 && _checks > 0 ? 0 : 1);
