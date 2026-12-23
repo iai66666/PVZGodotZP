@@ -229,3 +229,8 @@ Source table enumeration: normal branch23 rows all now mowerSquash-complete (add
 ## 21. Round26 r173 — independent review12 M12-01 mower shield_hit + Ladder RNG + Dancer-z
 
 Normal Mower skips TakeShieldDamage shield_hit foley/state (Z07 READY T cue exact [mower,mower_splat]); ordinary shield damage still shield_hit. Ladder DropShield->DetachShield StartWalkAnim(0) PickRandomSpeed+Rand(2) modeled for non-eating; no RNG if eating; Core hash matches. Dancer DropHead z = actor ZIndex-1 (source mRenderOrder-1), normal heads/arms remain +1; true-window 20 vs21. Verification build0; Core1876/0; R164 probe72/0 both; validate crossIssues0; gates189/170; selftest239/0; capability current; golden30/0. Docs W4_REVIEW12_MOWER_CUE_ZORDER_R173.md. No commit.
+
+
+## 22. Round28 r174 — independent review13 R13-D01/M01/V01/M02
+
+RollWalkAnimation always consumes Rand(2) even walk=null (Ladder; OnSpawn guards keep routed spawn RNG unchanged); independent cloned RNG Core oracle + true-window Scene J two-draw hash passes. Snorkel PlayDeathAnim-only DieNoLoot gated !mowerKill; Walking/IntoPool mower get 51-tick squash (Core + Scene K; head snorkle_head + generic arm, 2 cues). Dancer/Backup high-offset body slot4 (24); Dancer DropHead slot3 (23) > ordinary body21/head22/all plants20 and < own/Backup body24; Core pure slots + Scene G mower & Scene I normal death with real old/new plants pass. Verification build0; Core1878/0; R164 probe79/0 both; validate crossIssues0; gates189/170; selftest239/0; capability current; golden30/0. Docs W4_REVIEW13_RNG_SNORKEL_DANCERZ_R174.md. No commit.

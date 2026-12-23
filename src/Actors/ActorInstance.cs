@@ -1071,7 +1071,11 @@ public sealed partial class ActorInstance
             // r116 3-3 Zombie::PlayDeathAnim 8923-8927: a Snorkel killed on land
             // (PHASE_SNORKEL_WALKING) or while diving (PHASE_SNORKEL_INTO_POOL) DieNoLoot()s
             // at once — no death clip, no limb/armor particles, not a corpse.
-            if (Definition.HasComponent("snorkel") &&
+            // R13-M01: that is the ordinary PlayDeathAnim branch ONLY. Ordinary MowDown normal
+            // branch (mowerKill) adds LawnMoweredZombie and sets MOWERED; it never calls
+            // PlayDeathAnim before UpdateMowered's 51-tick DieWithLoot. Do not let the Snorkel
+            // immediate-DieNoLoot special swallow the mower squash.
+            if (!mowerKill && Definition.HasComponent("snorkel") &&
                 SnorkelPhase is SnorkelPhase.Walking or SnorkelPhase.IntoPool)
             {
                 ArmDropPending = false;

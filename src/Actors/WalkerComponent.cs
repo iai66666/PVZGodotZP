@@ -845,14 +845,18 @@ public sealed class WalkerComponent : IActorComponent
     private void RollWalkAnimation(ActorInstance actor, IActorHost host, WalkDefinition? walk = null)
     {
         walk ??= _walk;
-        if (walk is null)
-            return;
-        actor.WalkAnimation = walk.Animation;
+        // R13-D01: source StartWalkAnim always calls Rand(2) after PickRandomSpeed before
+        // checking TrackExists(anim_walk2)/anim_walk. A dataOnly walker row may have _walk ==
+        // null (e.g. Z22 Ladder); that must still consume the single NextBelow(2) draw even
+        // though there is no port walk definition to assign. (The body-reanim existence guard
+        // is source-side; real Ladder has a body reanim. OnSpawn only calls this when a
+        // spawn walk exists, so routed Z13/Z14 spawn RNG is not changed.)
+        if (walk is not null)
+            actor.WalkAnimation = walk.Animation;
         if (actor.WalkVariantRollDisabled)
             return;
-        // StartWalkAnim always consumes Rand(2) before checking TrackExists(anim_walk2).
         var roll = host.Rng.NextBelow(2);
-        if ((roll == 0 || walk.ForceAlternative) && !string.IsNullOrWhiteSpace(walk.AlternativeAnimation))
+        if (walk is not null && (roll == 0 || walk.ForceAlternative) && !string.IsNullOrWhiteSpace(walk.AlternativeAnimation))
             actor.WalkAnimation = walk.AlternativeAnimation;
     }
 

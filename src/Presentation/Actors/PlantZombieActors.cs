@@ -2941,9 +2941,9 @@ public sealed partial class ZombieActor : Actor
         {
             Name = $"AshCorpse_{State.ActorId.Value}_{State.Handle}",
             // original AddReanimation(..., mRenderOrder, charred): same render order as the zombie
-            // (row*10+1, the deterministic battle ZIndex assigned by SyncVisualFrame; the transient
-            // SceneBridge spawn z=5+row*10 is replaced on the first sync).
-            ZIndex = State.Row * 10 + 1,
+            // (deterministic battle ZIndex assigned by SyncVisualFrame; Dancer/Backup use the
+            // R13 high-offset slot4, ordinary zombies slot1; transient spawn z is replaced first sync).
+            ZIndex = ActorRenderOrderRules.BattleZIndex(State),
         };
         // r132 LittleTrouble: Zombie::ApplyBurn 8788-8801 scales the charred reanim by
         // mScaleZombie and shifts the overlay origin by (20*(1-s), 120*(1-s)) around its pivot.
@@ -3112,7 +3112,7 @@ public sealed partial class ZombieActor : Actor
         // ZOMBIE_DANCER (Dancing Zombie, not Backup Dancer). Normal limb particles use
         // mRenderOrder + 1 (compressed actor ZIndex + 1); Dancer's head particle therefore
         // uses actor ZIndex - 1, below its same-row zombie/upper slots, including at mower T+51.
-        var headZIndexOffset = State.Definition.Dancer is not null ? -1 : 1;
+        var headZIndexOffset = ActorRenderOrderRules.DropHeadLimbZOffset(State);
         if (spawnParticle)
         {
             SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop,

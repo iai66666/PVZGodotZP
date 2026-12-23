@@ -36,8 +36,24 @@ public static class ActorRenderOrderRules
     public const int RowStride = 10;
     public const int PlantSlot = 0;
     public const int ZombieSlot = 1;
+    /// <summary>R13-V01/M02: source Dancer/Backup Dancer render offset is 8 (body 303008), normal
+    /// zombies are 4 (303004) and normal limbs/heads 303005. Compressed ordinary body slot1 /
+    /// ordinary limb slot2, then Dancer head slot3 (source Dancer mRenderOrder-1 = 303007),
+    /// Dancer/Backup body slot4 (303008). This gives Dancer head strictly above every normal
+    /// body/head and plant, and strictly below its own/Backup body. Slots3/4 are also the
+    /// existing compressed particle/dust bands (source particle layer 307000 sits above these
+    /// zombie offsets anyway; ties there remain the pre-existing compressed-layer limitation).</summary>
+    public const int HighOffsetZombieSlot = 4;
     /// <summary>Compressed equivalent of MakeRenderOrder(RENDER_LAYER_PARTICLE,row,0) (EntityRoot-relative, same slot r65/r116 gave the grave-rise particles).</summary>
     public const int ParticleSlot = 3;
+
+    public static bool IsHighOffsetZombie(ActorInstance actor) =>
+        actor.IsZombie && (actor.Definition.Dancer is not null || actor.Definition.BackupDancer is not null);
+
+    /// <summary>R13-V01/M02: DropHead normal limb z is actor+1; only Dancing Zombie (not Backup)
+    /// uses source mRenderOrder-1. With Dancer/Backup body at high-offset slot4, Dancer head
+    /// = slot3: above ordinary body/head and every plant, below own/Backup body.</summary>
+    public static int DropHeadLimbZOffset(ActorInstance actor) => actor.Definition.Dancer is not null ? -1 : 1;
 
     /// <summary>Plant.cpp:1521-1523: true exactly on the tick mState enters STATE_SQUASH_RISING and stays true through FALLING / DONE_FALLING (until Die).</summary>
     public static bool UsesRaisedRenderOrder(ActorInstance actor) =>
@@ -48,5 +64,7 @@ public static class ActorRenderOrderRules
     public static int BattleZIndex(ActorInstance actor) =>
         UsesRaisedRenderOrder(actor)
             ? actor.Row * RowStride + ParticleSlot
-            : actor.Row * RowStride + (actor.IsZombie ? ZombieSlot : PlantSlot);
+            : IsHighOffsetZombie(actor)
+                ? actor.Row * RowStride + HighOffsetZombieSlot
+                : actor.Row * RowStride + (actor.IsZombie ? ZombieSlot : PlantSlot);
 }

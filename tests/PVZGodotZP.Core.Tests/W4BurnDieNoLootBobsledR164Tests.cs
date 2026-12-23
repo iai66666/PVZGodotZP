@@ -956,22 +956,32 @@ public class W4BurnDieNoLootBobsledR164Tests
     }
 
     [Fact]
-    public void R12_M01_LadderMower_DetachShieldStartWalkAnimRng_NonEatingMatchesControl_EatingDrawsNone()
+    public void R13_D01_LadderMower_StartWalkAnimRng_IndependentTwoDrawOracle_EatingDrawsNone()
     {
         var seed = 0x24A03u;
         var hostMower = new TestHost(seed);
         var zMower = Spawn(hostMower, "Z_22", -17f, 2, 963);
-        var hostControl = new TestHost(seed);
-        var zControl = Spawn(hostControl, "Z_22", -17f, 2, 963);
-        Assert.Equal(hostMower.Rng.StateHash(), hostControl.Rng.StateHash());
+        Assert.Null(zMower.Definition.Walk);
+        // R13-D01 independent oracle: clone the RNG and replay the source order directly:
+        // PickRandomSpeed NextFloatRange(0.37-0.23), then StartWalkAnim Rand(2) NextBelow(2).
+        // Never call the port's WalkerComponent.StartWalkAnim to produce the expected value.
+        var rng0 = hostMower.Rng.Clone();
+        var two = rng0.Clone();
+        var expectedSpeedRoll = two.NextFloatRange(0.37 - 0.23);
+        two.NextBelow(2);
+        var expectedTwoHash = two.StateHash();
+        var one = rng0.Clone();
+        one.NextFloatRange(0.37 - 0.23);
+        var oneDrawHash = one.StateHash();
+        Assert.NotEqual(oneDrawHash, expectedTwoHash);
         zMower.AiEnabled = false;
-        zMower.GetComponent<WalkerComponent>()!.StartWalkAnim(zControl, hostControl);
-        var expectedHash = hostControl.Rng.StateHash();
         Assert.True(ActorSimulation.ApplyDamage(zMower, 1800, DamageKind.Mower, hostMower));
         Assert.True(zMower.MowerSquashStarted);
         Assert.Equal(0, zMower.ShieldHealth);
         Assert.Equal(0, zMower.ShieldType);
-        Assert.Equal(expectedHash, hostMower.Rng.StateHash());
+        Assert.Equal(expectedTwoHash, hostMower.Rng.StateHash());
+        Assert.NotEqual(oneDrawHash, hostMower.Rng.StateHash());
+        Assert.Equal(0.23f + (float)expectedSpeedRoll, zMower.Speed, 3);
         Assert.DoesNotContain("shield_hit", hostMower.Cues);
 
         var hostEat = new TestHost(0x24A04u);
@@ -982,5 +992,69 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.True(ActorSimulation.ApplyDamage(zEat, 1800, DamageKind.Mower, hostEat));
         Assert.True(zEat.MowerSquashStarted);
         Assert.Equal(eatBefore, hostEat.Rng.StateHash()); // eating: only PlayZombieReanim anim_eat, no StartWalkAnim
+    }
+
+    [Fact]
+    public void R13_M01_SnorkelWalkingOrIntoPool_MowerGets51TickSquash_NotImmediateDieNoLoot()
+    {
+        foreach (var phase in new[] { SnorkelPhase.Walking, SnorkelPhase.IntoPool })
+        {
+            var host = new TestHost(phase == SnorkelPhase.Walking ? 0x25A01u : 0x25A02u);
+            var z = Spawn(host, "Z_12", -17f, 2, 971);
+            z.SnorkelPhase = phase; z.AiEnabled = false;
+            host.Events.Clear(); host.Cues.Clear();
+            Assert.True(ActorSimulation.ApplyDamage(z, 1800, DamageKind.Mower, host), phase.ToString());
+            Assert.True(z.MowerSquashStarted, "mower squash must start for " + phase);
+            Assert.Equal(ActorPhase.Dying, z.Phase);
+            Assert.False(z.RemoveRequested);
+            Assert.False(z.ImmediateBodyRemoval);
+            Assert.Equal(0, z.Health);
+            Assert.Equal(0, host.Cues.Count(c => c == "zombie_died")); // no T head drop for Snorkel
+            for (var i = 0; i < 50; i++) { Step(host, z); Assert.False(z.RemoveRequested, phase.ToString()); }
+            Assert.Equal(50, z.MowerSquashTicks);
+            Step(host, z);
+            Assert.True(z.RemoveRequested, phase.ToString());
+            Assert.Equal(51, z.MowerSquashTicks);
+            Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.HeadDropped));
+            Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.ArmDropped));
+            Assert.Equal(2, host.Cues.Count(c => c == "zombie_died"));
+            Assert.Equal("reanim/Zombie_snorkle_head.png", z.Definition.MowerSquash!.HeadParticle!.Image);
+            Assert.Equal("particles/ZombieArm.png", z.Definition.MowerSquash!.ArmParticle!.Image);
+        }
+        // Ordinary lethal damage (not Mower) must keep the source PlayDeathAnim Snorkel
+        // immediate DieNoLoot special.
+        var normalHost = new TestHost(0x25A03u);
+        var normal = Spawn(normalHost, "Z_12", 500f, 2, 972);
+        Assert.True(ActorSimulation.ApplyDamage(normal, 10000, DamageKind.Normal, normalHost));
+        Assert.True(normal.RemoveRequested);
+        Assert.True(normal.ImmediateBodyRemoval);
+        Assert.False(normal.MowerSquashStarted);
+    }
+
+    [Fact]
+    public void R13_V01_M02_DancerHeadZ_AboveOrdinaryBodyHeadAndPlants_BelowOwnHighOffsetBody()
+    {
+        var host = new TestHost(0x25B01u);
+        var ordinary = Spawn(host, "Z_01", 330f, 2, 973);
+        var dancer = Spawn(host, "Z_09", 300f, 2, 974);
+        var backup = Spawn(host, "Z_10", 360f, 2, 975);
+        var row = 2;
+        var ordinaryBody = ActorRenderOrderRules.BattleZIndex(ordinary);
+        var dancerBody = ActorRenderOrderRules.BattleZIndex(dancer);
+        var backupBody = ActorRenderOrderRules.BattleZIndex(backup);
+        var ordinaryHead = ordinaryBody + ActorRenderOrderRules.DropHeadLimbZOffset(ordinary);
+        var dancerHead = dancerBody + ActorRenderOrderRules.DropHeadLimbZOffset(dancer);
+        var backupHead = backupBody + ActorRenderOrderRules.DropHeadLimbZOffset(backup);
+        Assert.Equal(row * 10 + 1, ordinaryBody);
+        Assert.Equal(row * 10 + 4, dancerBody);
+        Assert.Equal(row * 10 + 4, backupBody);
+        Assert.Equal(row * 10 + 2, ordinaryHead);
+        Assert.Equal(row * 10 + 3, dancerHead);
+        Assert.Equal(row * 10 + 5, backupHead);
+        Assert.True(dancerHead > ordinaryBody);
+        Assert.True(dancerHead > ordinaryHead);
+        Assert.True(dancerHead > row * 10 + ActorRenderOrderRules.PlantSlot); // all old/new plants slot0
+        Assert.True(dancerHead < dancerBody);
+        Assert.True(dancerHead < backupBody);
     }
 }

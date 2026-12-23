@@ -49,3 +49,8 @@
 - Z22 Ladder remains dataOnly (no reanim/DamageStates); StartWalkAnim RNG is modeled and Core-verified, no R164 visual actor fixture for it.
 - Dancer compressed z mapping uses actor-1 = row*10 (same numeric slot as row plant; Godot insertion/order naturally places the later-spawned limb above plant and below zombies) because compressed 10-slot scale has no distinct source sub-zombie-layer slot; tested actor-relative -1 vs normal +1.
 - Other pre-existing residuals unchanged (Digger aRenderOffset, normal-death sound timing, dataOnly types visual completeness).
+
+
+## Round28 r174 supersedes the Round26 z/RNG boundaries
+
+Ladder null-walk StartWalkAnim now consumes both source draws (independent RNG oracle); Snorkel Walking/IntoPool mower squash fixed; Dancer actor uses high-offset slot4 with head slot3, above ordinary body/head/all plants and below own/Backup body. See W4_REVIEW13_RNG_SNORKEL_DANCERZ_R174.md.

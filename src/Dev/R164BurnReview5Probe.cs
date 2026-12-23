@@ -961,6 +961,11 @@ public partial class R164BurnReview5Probe : Node2D
             AssertProbe(rtg.MowerPhaseFor(mowerRow) == MowerPhase.Idle && !balState.Flying && pogState.HasObject &&
                         sdState.IsAlive && fbState.IsAlive && dnState.IsAlive && bkState.IsAlive,
                 "R11-O1/O2 Scene G six normal-branch targets overlap READY mower");
+            var gPlantRowY = (float)BoardGeometry.GridToPixelY(0, mowerRow, rtg.Plan.Terrain);
+            var gOldPlantHandle = rtg.Bridge.Spawn(new ActorSpawnRequest("P_01", 520f, gPlantRowY, mowerRow, true, false, string.Empty, Array.Empty<string>()));
+            await Frames(2);
+            var gOldPlantNode = NodeFor(rtg, gOldPlantHandle.Id);
+            var gOldPlantZ = gOldPlantNode?.ZIndex ?? -999;
             var gKillsBefore = rtg.MowerKills(mowerRow);
             var gCueBefore = rtg.Audio.CueLog.Count(c => c == "zombie_died");
             var gCueLogBefore = rtg.Audio.CueLog.Count;
@@ -1022,6 +1027,13 @@ public partial class R164BurnReview5Probe : Node2D
             var gDancerHead = gLimbsEnd.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieDancerHead.png");
             var gBackupHead = gLimbsEnd.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieBackupDancerHead.png");
             var gCueEnd = rtg.Audio.CueLog.Count(c => c == "zombie_died");
+            // R13-V01/M02: spawn a REAL new plant after the Dancer head exists; compressed z must
+            // keep Dancer head strictly above both the old and later plant, normal body/head,
+            // while still below its own (and Backup) high-offset body.
+            var gNewPlantHandle = rtg.Bridge.Spawn(new ActorSpawnRequest("P_01", 400f, gPlantRowY, mowerRow, true, false, string.Empty, Array.Empty<string>()));
+            await Frames(2);
+            var gNewPlantNode = NodeFor(rtg, gNewPlantHandle.Id);
+            var gNewPlantZ = gNewPlantNode?.ZIndex ?? -999;
             var gArmsOk = gArmNodes.Count == 6 && gArmNodes.All(l => l.State is { } ad && ad.Definition.GroundOffsetY == 0f && ad.Definition.LaunchAngleMin == 190f && ad.Definition.SpinAngleDegrees == -90f && ad.Definition.EmitterOffsetX == 30f && ad.Definition.DurationTicks == 60);
             Check("R11-O2 T+51: Z07/Z08/Z09/Z10 all squash complete 51 with own type head+arm images (Backup scale .84), Balloon/Pogo only arms; 10 limb cues (4 delayed heads + 6 arms; total12); old T heads alive",
                 balState.RemoveRequested && pogState.RemoveRequested && sdState.RemoveRequested && fbState.RemoveRequested && dnState.RemoveRequested && bkState.RemoveRequested &&
@@ -1032,13 +1044,19 @@ public partial class R164BurnReview5Probe : Node2D
                 gGenericHead != null && gFootballHead != null && gDancerHead != null && gBackupHead != null &&
                 gDancerHead!.ZIndex == gDancerActorZ - 1 && gBackupHead!.ZIndex == gBackupActorZ + 1 &&
                 gGenericHead!.ZIndex == gScreenDoorActorZ + 1 &&
+                gDancerActorZ == mowerRow * 10 + 4 && gBackupActorZ == mowerRow * 10 + 4 && gScreenDoorActorZ == mowerRow * 10 + 1 &&
+                gDancerHead.ZIndex == mowerRow * 10 + 3 && gDancerHead.ZIndex > gScreenDoorActorZ &&
+                gDancerHead.ZIndex > gGenericHead.ZIndex && gDancerHead.ZIndex > gOldPlantZ && gDancerHead.ZIndex > gNewPlantZ &&
+                gDancerHead.ZIndex < gDancerActorZ && gDancerHead.ZIndex < gBackupActorZ &&
+                gOldPlantZ == mowerRow * 10 && gNewPlantZ == mowerRow * 10 &&
+                gOldPlantHandle.Id != 0 && gNewPlantHandle.Id != 0 &&
                 gBackupHead.State!.Definition.Scale == 0.84f && gDancerHead.State!.Definition.Scale == 0.8f &&
                 gBalHead != null && GodotObject.IsInstanceValid(gBalHead) && gBalHat != null && GodotObject.IsInstanceValid(gBalHat) &&
                 gBalProp != null && GodotObject.IsInstanceValid(gBalProp) && gPogHead != null && GodotObject.IsInstanceValid(gPogHead) &&
                 gPogGlasses != null && GodotObject.IsInstanceValid(gPogGlasses) &&
                 gLimbsEnd.Count(l => l.State?.Definition.Image == "particles/ZombieHead.png") == 1 &&
                 sdState.HeadDropped && fbState.HeadDropped && dnState.HeadDropped && bkState.HeadDropped && balState.ArmDropped && pogState.ArmDropped,
-                $"removed={balState.RemoveRequested}/{pogState.RemoveRequested}/{sdState.RemoveRequested}/{fbState.RemoveRequested}/{dnState.RemoveRequested}/{bkState.RemoveRequested} ticks={balState.MowerSquashTicks}/{pogState.MowerSquashTicks}/{sdState.MowerSquashTicks}/{fbState.MowerSquashTicks}/{dnState.MowerSquashTicks}/{bkState.MowerSquashTicks} cues {gCueBefore}->{gCueT}->{gCueEnd} arms={gArmNodes.Count} armCounts outer={GArm("reanim/Zombie_outerarm_hand.png")}/football={GArm("reanim/Zombie_football_leftarm_hand.png")}/dancer={GArm("reanim/Zombie_Jackson_outerarm_hand.png")}/backup={GArm("reanim/Zombie_dancer_innerarm_hand.png")}/generic={GArm("particles/ZombieArm.png")} armsOk={gArmsOk} genericHead={(gGenericHead != null)} fbHead={(gFootballHead != null)} dancerHead={(gDancerHead != null)} backupHead={(gBackupHead != null)} backupScale={F(gBackupHead?.State?.Definition.Scale ?? -1)} z dancer={gDancerHead?.ZIndex}/{gDancerActorZ}-1 backup={gBackupHead?.ZIndex}/{gBackupActorZ}+1 generic={gGenericHead?.ZIndex}/{gScreenDoorActorZ}+1 oldHeadsAlive={(gBalHead != null && GodotObject.IsInstanceValid(gBalHead))}/{(gBalHat != null && GodotObject.IsInstanceValid(gBalHat))}/{(gBalProp != null && GodotObject.IsInstanceValid(gBalProp))}/{(gPogHead != null && GodotObject.IsInstanceValid(gPogHead))}/{(gPogGlasses != null && GodotObject.IsInstanceValid(gPogGlasses))}");
+                $"removed={balState.RemoveRequested}/{pogState.RemoveRequested}/{sdState.RemoveRequested}/{fbState.RemoveRequested}/{dnState.RemoveRequested}/{bkState.RemoveRequested} ticks={balState.MowerSquashTicks}/{pogState.MowerSquashTicks}/{sdState.MowerSquashTicks}/{fbState.MowerSquashTicks}/{dnState.MowerSquashTicks}/{bkState.MowerSquashTicks} cues {gCueBefore}->{gCueT}->{gCueEnd} arms={gArmNodes.Count} armCounts outer={GArm("reanim/Zombie_outerarm_hand.png")}/football={GArm("reanim/Zombie_football_leftarm_hand.png")}/dancer={GArm("reanim/Zombie_Jackson_outerarm_hand.png")}/backup={GArm("reanim/Zombie_dancer_innerarm_hand.png")}/generic={GArm("particles/ZombieArm.png")} armsOk={gArmsOk} genericHead={(gGenericHead != null)} fbHead={(gFootballHead != null)} dancerHead={(gDancerHead != null)} backupHead={(gBackupHead != null)} backupScale={F(gBackupHead?.State?.Definition.Scale ?? -1)} z dancer={gDancerHead?.ZIndex}/{gDancerActorZ}-1 backup={gBackupHead?.ZIndex}/{gBackupActorZ}+1 generic={gGenericHead?.ZIndex}/{gScreenDoorActorZ}+1 plantsOld={gOldPlantZ} plantsNew={gNewPlantZ} oldHeadsAlive={(gBalHead != null && GodotObject.IsInstanceValid(gBalHead))}/{(gBalHat != null && GodotObject.IsInstanceValid(gBalHat))}/{(gBalProp != null && GodotObject.IsInstanceValid(gBalProp))}/{(gPogHead != null && GodotObject.IsInstanceValid(gPogHead))}/{(gPogGlasses != null && GodotObject.IsInstanceValid(gPogGlasses))}");
 
             // ---------- Scene H: R12-M01 isolated Z07 ScreenDoor READY mower T exact cue log (no TakeShieldDamage shield_hit) ----------
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
@@ -1061,6 +1079,107 @@ public partial class R164BurnReview5Probe : Node2D
                 shCuesT.Count(c => c == "mower_splat") == 1 && shCuesT.Count == 2 &&
                 shCuesT.SequenceEqual(new[] { "mower", "mower_splat" }),
                 $"squash={sdHState.MowerSquashStarted} phase={sdHState.Phase} shield={sdHState.ShieldHealth}/{sdHState.ShieldType} kills={rth.MowerKills(mowerRow)}/{shKillsBefore} cueLogBefore={shCueLogBefore} newCues=[{string.Join(",", shCuesT)}]");
+
+            // ---------- Scene I: R13-V01/M02 Dancer DropHead z-order with ordinary, old plant and later new plant ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (si, rti) = await OpenBattle("r164_burn_i_" + _tag); scene = si; await Frames(2);
+            var hosti = (IActorHost)rti.Bridge;
+            var (oiActor, oiNode) = SpawnZ(rti, "Z_01", 330f, mowerRow);
+            await Frames(2); oiNode.SyncVisualFrame();
+            var (diActor, diNode) = SpawnZ(rti, "Z_09", 300f, mowerRow);
+            await Frames(2); diNode.SyncVisualFrame();
+            oiNode.State.AiEnabled = false; diNode.State.AiEnabled = false;
+            var iPlantY = (float)BoardGeometry.GridToPixelY(0, mowerRow, rti.Plan.Terrain);
+            var iOldPlantHandle = rti.Bridge.Spawn(new ActorSpawnRequest("P_01", 300f, iPlantY, mowerRow, true, false, string.Empty, Array.Empty<string>()));
+            await Frames(2);
+            var iOldPlantNode = NodeFor(rti, iOldPlantHandle.Id);
+            var iOldPlantZ = iOldPlantNode?.ZIndex ?? -999;
+            var iOrdinaryBodyZ = oiNode.ZIndex; var iDancerBodyZ = diNode.ZIndex;
+            AssertProbe(iOldPlantHandle.Id != 0 && iOrdinaryBodyZ == mowerRow * 10 + 1 && iDancerBodyZ == mowerRow * 10 + 4 && iOldPlantZ == mowerRow * 10,
+                "R13-V01/M02 normal-death fixture ordinary body21, Dancer body24, old plant20");
+            AssertProbe(ActorSimulation.ApplyDamage(oiNode.State, 10000, DamageKind.Normal, hosti), "ordinary normal lethal for z fixture");
+            AssertProbe(ActorSimulation.ApplyDamage(diNode.State, 10000, DamageKind.Normal, hosti), "Dancer normal lethal for z fixture");
+            oiNode.SyncVisualFrame(); diNode.SyncVisualFrame();
+            await Frames(2);
+            var iLimbs = LimbNodes(si);
+            var iOrdHead = iLimbs.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieHead.png");
+            var iDancerHead = iLimbs.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieDancerHead.png");
+            var iNewPlantHandle = rti.Bridge.Spawn(new ActorSpawnRequest("P_01", 340f, iPlantY, mowerRow, true, false, string.Empty, Array.Empty<string>()));
+            await Frames(2);
+            var iNewPlantNode = NodeFor(rti, iNewPlantHandle.Id);
+            var iNewPlantZ = iNewPlantNode?.ZIndex ?? -999;
+            Check("R13-V01/M02 normal death Dancer head is above ordinary body/head and both old & later new same-row plants, while below its own high-offset body",
+                iOrdHead != null && iDancerHead != null && iOrdHead.ZIndex == mowerRow * 10 + 2 && iDancerHead.ZIndex == mowerRow * 10 + 3 &&
+                iOrdinaryBodyZ == mowerRow * 10 + 1 && iDancerBodyZ == mowerRow * 10 + 4 &&
+                iDancerHead.ZIndex > iOrdinaryBodyZ && iDancerHead.ZIndex > iOrdHead.ZIndex &&
+                iDancerHead.ZIndex > iOldPlantZ && iDancerHead.ZIndex > iNewPlantZ && iDancerHead.ZIndex < iDancerBodyZ &&
+                iOldPlantZ == mowerRow * 10 && iNewPlantZ == mowerRow * 10,
+                $"ordinaryBodyZ={iOrdinaryBodyZ} ordinaryHeadZ={iOrdHead?.ZIndex} dancerBodyZ={iDancerBodyZ} dancerHeadZ={iDancerHead?.ZIndex} oldPlantZ={iOldPlantZ} newPlantZ={iNewPlantZ} dancerHeadIndex={iDancerHead?.GetIndex()} newPlantIndex={iNewPlantNode?.GetIndex()} traderParent={(iDancerHead?.GetParent()?.Name ?? "")} newPlantParent={(iNewPlantNode?.GetParent()?.Name ?? "")}");
+
+            // ---------- Scene J: R13-D01 true-window Z22 Ladder RNG independent cloned two-draw oracle ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (sj, rtj) = await OpenBattle("r164_burn_j_" + _tag); scene = sj; await Frames(2);
+            var hostj = (IActorHost)rtj.Bridge;
+            var (lzActor, lzNode) = SpawnZ(rtj, "Z_22", 520f, mowerRow);
+            await Frames(2); lzNode.SyncVisualFrame();
+            var lzState = lzNode.State; lzState.AiEnabled = false;
+            AssertProbe(lzState.IsAlive && lzState.ShieldHealth == 500 && lzState.ShieldType == ArmorFoley.ShieldLadder &&
+                        lzState.Definition.Walk is null && lzState.Definition.MowerSquash is not null, "R13-D01 Z22 Ladder dataOnly walk=null shield500/3 fixture");
+            var jRng0 = hostj.Rng.Clone();
+            var jTwo = jRng0.Clone();
+            var jRoll = jTwo.NextFloatRange(0.37 - 0.23);
+            jTwo.NextBelow(2);
+            var jExpectedTwo = jTwo.StateHash();
+            var jOne = jRng0.Clone();
+            jOne.NextFloatRange(0.37 - 0.23);
+            var jExpectedOne = jOne.StateHash();
+            var jBeforeHash = hostj.Rng.StateHash();
+            var jDied = ActorSimulation.ApplyDamage(lzState, 1800, DamageKind.Mower, hostj);
+            var jActual = hostj.Rng.StateHash();
+            Check("R13-D01 true-window Z22 Ladder mower StartWalkAnim consumes exact source two draws (PickRandomSpeed then Rand(2)); not old one-draw port behavior",
+                jDied && lzState.MowerSquashStarted && jActual == jExpectedTwo && jActual != jExpectedOne && jActual != jBeforeHash &&
+                MathF.Abs(lzState.Speed - (0.23f + (float)jRoll)) < 0.001f,
+                $"died={jDied} squash={lzState.MowerSquashStarted} actual={jActual} expectedTwo={jExpectedTwo} expectedOne={jExpectedOne} before={jBeforeHash} speed={F(lzState.Speed)} expectedSpeed={F(0.23f + (float)jRoll)}");
+            for (var i = 0; i < 50; i++) rtj.Step();
+            await Frames(2);
+            Check("R13-D01 Z22 Ladder still normal 51-tick squash after RNG fix (ticks50 not removed)", lzState.MowerSquashStarted && lzState.MowerSquashTicks == 50 && !lzState.RemoveRequested, $"ticks={lzState.MowerSquashTicks} removed={lzState.RemoveRequested}");
+            rtj.Step(); await Frames(2);
+            Check("R13-D01 Z22 Ladder completes at T+51 removed", lzState.RemoveRequested && lzState.MowerSquashTicks == 51, $"ticks={lzState.MowerSquashTicks} removed={lzState.RemoveRequested}");
+
+            // ---------- Scene K: R13-M01 true-window Z12 Snorkel Walking READY mower gets 51-tick squash, not immediate DieNoLoot ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (sk, rtk) = await OpenBattle("r164_burn_k_" + _tag); scene = sk; await Frames(2);
+            var hostk = (IActorHost)rtk.Bridge;
+            var (snkActor, snkNode) = SpawnZ(rtk, "Z_12", -17f, mowerRow);
+            await Frames(2); snkNode.SyncVisualFrame();
+            var skState = snkNode.State; skState.AiEnabled = false;
+            AssertProbe(skState.IsAlive && skState.SnorkelPhase == SnorkelPhase.Walking &&
+                        skState.Definition.MowerSquash is not null && rtk.MowerPhaseFor(mowerRow) == MowerPhase.Idle,
+                "R13-M01 Z12 Snorkel Walking READY mower fixture");
+            var skKillsBefore = rtk.MowerKills(mowerRow);
+            var skCueBefore = rtk.Audio.CueLog.Count(c => c == "zombie_died");
+            rtk.Step();
+            await Frames(2);
+            Check("R13-M01 true-window Z12 Snorkel Walking READY mower enters ordinary MowDown 51-tick squash at T (not immediate DieNoLoot/Dead/removed)",
+                skState.MowerSquashStarted && skState.Phase == ActorPhase.Dying && !skState.RemoveRequested && !skState.ImmediateBodyRemoval &&
+                skState.Health == 0 && rtk.MowerKills(mowerRow) == skKillsBefore + 1 && rtk.MowerPhaseFor(mowerRow) == MowerPhase.Running &&
+                !skState.HeadDropped && !skState.ArmDropped && rtk.Audio.CueLog.Count(c => c == "zombie_died") == skCueBefore,
+                $"squash={skState.MowerSquashStarted} phase={skState.Phase} removed={skState.RemoveRequested} immediate={skState.ImmediateBodyRemoval} hp={skState.Health} kills={rtk.MowerKills(mowerRow)}/{skKillsBefore} mower={rtk.MowerPhaseFor(mowerRow)} head={skState.HeadDropped} arm={skState.ArmDropped} cues={rtk.Audio.CueLog.Count(c => c == "zombie_died")}/{skCueBefore}");
+            for (var i = 0; i < 50; i++) rtk.Step();
+            await Frames(2);
+            Check("R13-M01 Z12 Snorkel squash remains at T+50 ticks50, not removed, no head/arm yet", skState.MowerSquashStarted && skState.MowerSquashTicks == 50 && !skState.RemoveRequested && !skState.HeadDropped && !skState.ArmDropped,
+                $"squash={skState.MowerSquashStarted} ticks={skState.MowerSquashTicks} removed={skState.RemoveRequested} head={skState.HeadDropped} arm={skState.ArmDropped}");
+            rtk.Step();
+            await Frames(3);
+            var kLimbs = LimbNodes(sk);
+            var kHead = kLimbs.FirstOrDefault(l => l.State?.Definition.Image == "reanim/Zombie_snorkle_head.png");
+            var kArm = kLimbs.FirstOrDefault(l => l.State?.Definition.Image == "particles/ZombieArm.png");
+            var kCueAfter = rtk.Audio.CueLog.Count(c => c == "zombie_died");
+            Check("R13-M01 T+51 Snorkel squash completes: removed ticks51, head reanim/Zombie_snorkle_head.png + arm particles/ZombieArm.png, two limbs cues; normal death special not used",
+                skState.RemoveRequested && skState.MowerSquashTicks == 51 && skState.HeadDropped && skState.ArmDropped &&
+                kHead != null && kHead.State?.Definition.GroundOffsetY == 0f && kArm != null && kArm.State?.Definition.GroundOffsetY == 0f &&
+                kCueAfter == skCueBefore + 2,
+                $"removed={skState.RemoveRequested} ticks={skState.MowerSquashTicks} head={skState.HeadDropped} arm={skState.ArmDropped} headNode={(kHead == null ? "none" : kHead.State?.Definition.Image + "/g" + F(kHead.State?.Definition.GroundOffsetY ?? -1))} armNode={(kArm == null ? "none" : kArm.State?.Definition.Image + "/g" + F(kArm.State?.Definition.GroundOffsetY ?? -1))} cues={skCueBefore}->{kCueAfter}");
 
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
