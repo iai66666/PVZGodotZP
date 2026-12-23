@@ -170,3 +170,9 @@ mptrender.exe mainmusic.mo3 --subsong 10 --start-order 177 --max-frames 4337472 
 5. loop 以第 1 遍 render 为循环体（libopenmpt 第 2 遍首 0.75 s 有 tail ring-in 差；实测 0.75s 后差归 0）；无交叉淡化（原版重跳 order 本身也无 fade）。以第一遍 render 做循环与既有 day/pool 方法一致。
 6. ~~R118PoolAudioProbe 因 3-1 Intro 未前进失败~~ → 已查明是**探针陈旧 profile/断言**，不是真实流程 bug；修后真窗 24/0（§7.1）。1-1 selftest lead 复跑 239/0。golden 30/0 的日志是别的代理 19:01 运行，未由我重跑。三遍独立验证未做。
 7. 4:3/16:9 新 fog 曲的真窗回放未单独跑（headless 已测；无 viewport 依赖，gate PASS）。
+
+## 9. Round16 r141 follow-up（2026-12-24，HEAD a6f84d3）
+
+- 关闭两个旧红：**AudioRngR45Probe 33/1 → 33/0**（`AudioDirector.Cues` 补登记既有 Foley 行 `vase_breaking` type35/−5、`pogo_zombie` type26/4、`magnetshroom` type42/2，均由 `Foley(...)` 从 FoleyCueTable 读取；`AudioDirector.cs:889-898`）；**FoleyLiveProgressR50Probe 20/4 → 20/0**（探针墙钟假设：ReplayMidlevelSnapshot 现 3ms 而历史 270ms；M2 手写 300ms 等 voice 结束不够 → 改为等真实 voice 结束有界 1200ms；legacy self-heal 前等 120ms 让 measured pos >0.05。非产品 bug）。
+- 新文档 [ROUND16_AUDIO_REDFIX_R141.md](./ROUND16_AUDIO_REDFIX_R141.md)。
+- 复跑：build 0 errors；Core 1860/0；validate exit0 crossIssues=0；CoordinateGate 189 PASS / LevelIdGate 170 PASS；1-1 selftest 隔离 APPDATA 239/0（未隔离时共享 menu_settings auto_collect=true 导致 237/2，非产品）；R45 33/0 ×3；R50 20/0 ×3。

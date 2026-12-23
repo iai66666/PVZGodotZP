@@ -485,4 +485,62 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.ArmDropped);
         Assert.True(ParticleCatalog.TryGet("mower_cloud", out _));
     }
+
+    [Fact]
+    public void R7_V1_OneShotFramePosition_UsesSourcePlayOnceMapping()
+    {
+        static void Near(float expected, float actual) => Assert.True(MathF.Abs(expected - actual) < 0.0001f, $"expected {expected} got {actual}");
+        Assert.Equal(75, OneShotReanimRules.TotalUpdates(9, 12f));
+        Near(0.10666667f, OneShotReanimRules.FramePosition(1, 9, 12f, false));
+        Near(0.32f, OneShotReanimRules.FramePosition(3, 9, 12f, false));
+        Near(1.06666667f, OneShotReanimRules.FramePosition(10, 9, 12f, false));
+        Near(2.13333333f, OneShotReanimRules.FramePosition(20, 9, 12f, false));
+        Near(3.94666667f, OneShotReanimRules.FramePosition(37, 9, 12f, false));
+        Near(5.33333333f, OneShotReanimRules.FramePosition(50, 9, 12f, false));
+        Near(6.4f, OneShotReanimRules.FramePosition(60, 9, 12f, false));
+        Near(7.46666667f, OneShotReanimRules.FramePosition(70, 9, 12f, false));
+        Near(7.89333333f, OneShotReanimRules.FramePosition(74, 9, 12f, false));
+        Near(8f, OneShotReanimRules.FramePosition(75, 9, 12f, false));
+        Near(0.6912f, OneShotReanimRules.FramePosition(3, 25, 24f, false));
+        Assert.Equal(105, OneShotReanimRules.TotalUpdates(25, 24f));
+        Near(1.344f, OneShotReanimRules.FramePosition(12, 15, 12f, false));
+        Assert.Equal(125, OneShotReanimRules.TotalUpdates(15, 12f));
+        // LOOP wraps mAnimTime at 1 and maps span N-1.
+        Near(0f, OneShotReanimRules.FramePosition(75, 9, 12f, true));
+        Near(0.10666667f, OneShotReanimRules.FramePosition(76, 9, 12f, true));
+    }
+
+    [Fact]
+    public void R7_01_MowerReadyAndBalloonOverlapRules()
+    {
+        Assert.True(CombatEligibility.MowerReadyCanTrigger(false, false));
+        Assert.False(CombatEligibility.MowerReadyCanTrigger(true, false));
+        Assert.False(CombatEligibility.MowerReadyCanTrigger(false, true));
+        Assert.False(CombatEligibility.MowerReadyCanTrigger(true, true));
+        Assert.Equal(20f, CombatEligibility.MowerOverlapThreshold(true));
+        Assert.Equal(0f, CombatEligibility.MowerOverlapThreshold(false));
+    }
+
+    [Fact]
+    public void R7_02_NewspaperHeadlessBurnPuff_DropShieldEmitsRipAndSurprise()
+    {
+        var host = new TestHost(0x16701u);
+        var z = Spawn(host, "Z_06", 500, 0, 701);
+        Assert.True(z.ShieldHealth > 0);
+        Assert.False(ActorSimulation.ApplyDamage(z, z.Health - 70, DamageKind.Normal, host, DamageFlags.BypassShield));
+        Assert.True(z.HeadDropped);
+        Assert.True(z.IsAlive);
+        Assert.True(z.ShieldHealth > 0);
+        var shieldType = z.ShieldType;
+        Assert.True(ActorSimulation.ApplyBurn(z, host));
+        Assert.True(z.IsBurnedPhase);
+        host.Cues.Clear(); host.Events.Clear();
+        Assert.True(ActorSimulation.ApplyMowDownPuffDropParts(z, host));
+        Assert.Equal(0, z.ShieldHealth);
+        Assert.Equal(0, z.ShieldType);
+        Assert.True(shieldType == ArmorFoley.ShieldNewspaper);
+        Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
+        Assert.Contains(host.Events, e => e.Type == ActorEventType.OneShotReanim && e.Text == "Zombie_surprise||12|0");
+        Assert.True(z.IsBurnedPhase);
+    }
 }

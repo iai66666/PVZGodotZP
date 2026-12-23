@@ -1109,7 +1109,23 @@ public static partial class ActorSimulation
             any = true;
         }
         if (actor.DropHelmForMowDownPuff()) any = true;
-        if (actor.DropShieldForMowDownPuff()) any = true;
+        var droppedShield = actor.DropShieldForMowDownPuff();
+        if (droppedShield != 0)
+        {
+            any = true;
+            // Zombie::DropShield NEWSPAPER branch 7564-7590: StopEating/MADDENING/anim_gasp
+            // are moot when MowDown calls DieWithLoot later this same tick, but the flags=0
+            // side effects PlayFoley(FOLEY_NEWSPAPER_RIP) and attached REANIM_ZOMBIE_SURPRISE are
+            // audible/visible and must still be emitted (R7-02). Shield particle/hide is
+            // owned by ApplyArmorAppearance via the depleted stage.
+            if (droppedShield == ArmorFoley.ShieldNewspaper)
+            {
+                host.PlayCue(ArmorFoley.NewspaperRipCue);
+                host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId,
+                    0, actor.Row * 10 + 2, 0, 0, actor.X + actor.Definition.VisualRootOffsetX - 11f,
+                    actor.Y + actor.Definition.VisualRootOffsetY, 0, "Zombie_surprise||12|0"));
+            }
+        }
         return any;
     }
 

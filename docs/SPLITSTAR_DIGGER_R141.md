@@ -194,3 +194,8 @@ R5-01 balloon shared IsBurnedPhase/IsAlive false; R5-02 dying immediate DieWithL
 ## 14. Round13 r166 — independent review6 R6-V1/R6-01/R6-02/R6-D1 fixes
 
 OneShotReanimEffect definition binding fixed (Puff/Digger_rising_dirt/Zombie_surprise real nodes now draw); full MowDown Puff predicate for alive special types; mower gates EffectedByDamage(127)+!IsTangleKelpTarget+Boss; DropHead/Arm/Helm/Shield before immediate DieWithLoot with bridge sync; decoded mower_cloud particle system merged from MowerCloud.xml.compiled. Verification: build0; Core 1856/0; R164BurnReview5Probe 41/0 both windows; validate crossIssues0; gates 188/169 PASS; selftest239/0. No commit. Details docs/W4_REVIEW6_ONESHOT_MOWER_R166.md.
+
+
+## 15. Round16 r167 — independent review7 fixes
+
+R7-V1 OneShot PLAY_ONCE frame position now elapsed*rate/100*(N-1)/N (N=9 Puff samples 37/50/60/70=3.9467/5.3333/6.4/7.4667, lifetime75); R7-01/D1 mower READY headless/Bungee gate + Balloon overlap>20; R7-02 newspaper DropShield rip+surprise; R7-D2 Catapult/Zamboni MowDown explosion special (catapult_explosion imported 6 emitters + 3 image mappings + pole_damage texture from research). Verification: build0; Core 1860/0; R164 probe 48/0 both; validate crossIssues0; gates189/170 PASS; selftest239/0. Details docs/W4_REVIEW7_ONESHOT_MOWER_R167.md. No commit.

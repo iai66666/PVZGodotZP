@@ -886,6 +886,16 @@ public partial class AudioDirector : Node
         ["explosion"] = Foley("explosion"),
         ["tire_pop"] = Foley("tire_pop"),
         ["squish"] = Foley("squish"),
+        // r16 round16 directory closure: these three W4 Foley rows already existed in
+        // FoleyCueTable and in the asset directory (vase_breaking.ogg / pogo_zombie.ogg /
+        // magnetshroom.ogg) but were missing from the legacy AudioDirector.Cues diagnostics
+        // map checked exhaustively by AudioRngR45Probe.  Foley(...) copies their exact
+        // candidates/pitchRange/preCore/type from FoleyCueTable (type 35 pitch -5,
+        // type 26 pitch 4, type 42 pitch 2; all 0 dB) so both the exhaustive table check and
+        // the actual shared-RNG PlayCue path see identical metadata.
+        ["vase_breaking"] = Foley("vase_breaking"),
+        ["pogo_zombie"] = Foley("pogo_zombie"),
+        ["magnetshroom"] = Foley("magnetshroom"),
     };
 
     public static AudioDirector? Instance { get; private set; }

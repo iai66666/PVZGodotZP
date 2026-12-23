@@ -283,7 +283,15 @@ public partial class FoleyLiveProgressR50Probe : Node2D
                 rp2 != null && rp2.Voices.Count == 1 && rp2.IsSounded(0) &&
                 normalPlayFinish2 == resumedPlayFinish2 && posDelta2 < 0.18,
                 $"ok={ok2} err={errR2} replayMs={replayMs2} normalPlay={normalPlayFinish2} resumedPlay={resumedPlayFinish2} delta={posDelta2:F3} normalPos={normalFinishPos2:F3} resumedPos={resumedFinishPos2:F3}");
-            await WaitUntil(ps2b, 300);
+            // r16: ReplayMidlevelSnapshot can now return in ~3 ms (historical passing logs ~270 ms).
+            // The 0.755 s plant voice restored at the captured measured position (~0.282 s) needs its
+            // remaining real audio time (~0.47 s) to end during this pause; a fixed 300 ms wait only
+            // sufficed while replay itself consumed >~170 ms of wall time. Wait for the two real
+            // voices to finish, bounded by slightly more than one clip length (a wrongly frozen voice
+            // still fails this check / the following pending-release assertions).
+            while ((np2.Voices[0].Playing || rp2!.Voices[0].Playing) &&
+                   (long)Time.GetTicksMsec() - ps2b < 1200)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             bool nEnd2 = !np2.Voices[0].Playing; bool rEnd2 = !(rp2!.Voices[0].Playing);
             bool candN2 = np2.IsPauseCandidate(0); bool candR2 = rp2.IsPauseCandidate(0);
             GetTree().Paused = false; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -390,6 +398,12 @@ public partial class FoleyLiveProgressR50Probe : Node2D
             bool okSyn = oldSyn.R.ReplayMidlevelSnapshot(synRead!, out var errSyn);
             oldSyn.A.FoleyBank!.TryGetPool(7, out var sp);
             GD.Print($"FOLEYLIVEPROGRESS50 LEGACY SYN48 ok={okSyn} err={errSyn} pool=[{PlantPool(oldSyn, T4)}] {Pos(oldSyn, 7)}");
+            // r16: a fast replay returns with the migrated audible body just started (actual position
+            // ~0.008 s). Let the real audio clock run 120 ms during the pause so the next capture's
+            // measured-progress self-heal is legitimately >0.05 s; the voice is still alive
+            // (~0.12 s of its 0.755 s clip), so this changes only the probe wait, not any expectation.
+            long healWait0 = (long)Time.GetTicksMsec();
+            await WaitUntil(healWait0, 120);
             bool synAudible = okSyn && sp != null && sp.IsSounded(0) && sp.Voices[0].Playing && sp.IsPauseCandidate(0) &&
                               sp.Starts.SequenceEqual(new[] { T4 }) && sp.ExpiresAt[0] == T4 + 76L && sp.Lifetimes[0] == 76 && oldSyn.R.Rng.StateHash() == normal4.R.Rng.StateHash();
             Check("synthetic r48 (FoleyLiveVoices deleted, timestamp kept) migrates its tick-live replay slot to a tick-implied audible body advanced by elapsed: Sounded=true, Playing=true, PauseCandidate=true, same tick schedule/hash",

@@ -229,7 +229,14 @@ public readonly record struct ActorSnapshot(
     /// <summary>Definition-level MowDown Puff types: Digger/Yeti/DolphinRider/Gargantuar/RedEye/Bungee/Imp.</summary>
     bool MowDownPuffType = false,
     /// <summary>Original ZOMBIE_BOSS type: mower loop and MowDown skip it.</summary>
-    bool IsBoss = false)
+    bool IsBoss = false,
+    /// <summary>R7-01: READY/Idle mower cannot be triggered by a Bungee zombie.</summary>
+    bool IsBungee = false,
+    /// <summary>R7-D1: ZOMBIE_BALLOON requires mower horizontal overlap &gt;20 (not &gt;0).</summary>
+    bool IsBalloon = false,
+    /// <summary>R7-D2 source MowDown 8570-8584 special explosion branches before the Puff table.</summary>
+    bool IsCatapult = false,
+    bool IsZamboni = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all

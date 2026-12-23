@@ -62,3 +62,8 @@
 - Newspaper DropShield's MADDENING subphase is not separately entered because the same-tick DieWithLoot removes the actor; shield depletion state/particle path is implemented via ArmorAppearance.
 - R164 probe's direct dirt/surprise checks use public Actor.OnActorEvent on the real ZombieActor (same bridge dispatch path as actual Digger events); the full R151 60-check prose was not rerun this round. Full Core includes existing Digger/Yeti suites.
 - Prior residuals remain: Digger aRenderOffset=7 compression; normal-death sound stop timing nuance; some Probe/other-agent scope outside our task untouched.
+
+
+## Round16 r167 supersedes the R7 residuals listed above
+
+Catapult/Zamboni MowDown explosion specials are now implemented (catapult_explosion decoded system imported; Z_13/Z_23 true-window tests pass). OneShot frame-position mapping fixed to source PLAY_ONCE formula (R7-V1); mower READY head/Bungee + Balloon>20 gates and newspaper rip/surprise fixed (R7-01/R7-02/R7-D1). Details docs/W4_REVIEW7_ONESHOT_MOWER_R167.md.

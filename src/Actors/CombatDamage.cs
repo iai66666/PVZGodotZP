@@ -141,6 +141,14 @@ public static class CombatEligibility
         bool isBobsledWithSled, ActorPhase phase) =>
         !isAlive || puffType || graveRising || inPool || flying || isBobsledWithSled ||
         phase is ActorPhase.Dying or ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.BalloonPopping;
+
+    /// <summary>LawnMower.cpp 229-232 READY gate: a mower that is still Idle/READY cannot be
+    /// triggered by a headless zombie or a Bungee zombie (running mowers can hit them).</summary>
+    public static bool MowerReadyCanTrigger(bool headDropped, bool isBungee) => !headDropped && !isBungee;
+
+    /// <summary>LawnMower.cpp 226-227 GetRectOverlap threshold: Balloon needs horizontal
+    /// overlap &gt;20, every other zombie &gt;0.</summary>
+    public static float MowerOverlapThreshold(bool isBalloon) => isBalloon ? 20f : 0f;
 }
 /// <summary>
 /// Generic pixel-geometry area damage (original Board::KillAllZombiesInRadius): an inclusive

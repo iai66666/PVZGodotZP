@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.Actors;
 
 namespace PVZGodotZP.Presentation.Reanim;
 
@@ -49,7 +50,7 @@ public partial class OneShotReanimEffect : Node2D
         }
         AddChild(player);
         _player = player;
-        _totalUpdates = Math.Max(1, (int)MathF.Ceiling(_frameCount * 100f / Math.Max(0.001f, rateFps)));
+        _totalUpdates = OneShotReanimRules.TotalUpdates(_frameCount, rateFps);
         return true;
     }
 
@@ -65,10 +66,14 @@ public partial class OneShotReanimEffect : Node2D
         if (_player is null || _tick is null) return;
         var elapsed = _tick() - _startTick;
         if (elapsed < 0) elapsed = 0;
-        var cursor = elapsed * _rateFps / 100f;
-        if (_loop) cursor %= Math.Max(1, _frameCount);
+        // R7-V1: source Reanimation::Update/GetFrameTime PLAY_ONCE mapping is
+        // mAnimTime = elapsed*rate/(frameCount*100), framePos = mAnimTime*(frameCount-1).
+        // The old elapsed*rate/100 skipped the (N-1)/N factor and was N/(N-1) too fast
+        // (Puff +12.5%, reached its invisible last frame ~8 ticks early). Keep totalUpdates=
+        // ceil(N*100/rate) unchanged.
+        var cursor = OneShotReanimRules.FramePosition(elapsed, _frameCount, _rateFps, _loop);
         _player.AutoAdvance = false;
-        _player.SeekFramePosition(Math.Min(_frameCount - 1f, cursor));
+        _player.SeekFramePosition(cursor);
         if (!_loop && elapsed >= _totalUpdates)
             QueueFree();
     }

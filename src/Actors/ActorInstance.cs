@@ -532,6 +532,10 @@ public sealed partial class ActorInstance
         Definition.LegacyId is "GARGANTUAR" or "REDEYE_GARGANTUAR" or "BUNGEE_ZOMBIE" or "IMP";
     /// <summary>Original ZOMBIE_BOSS type (BossDie excluded from MowDown/mower).</summary>
     public bool IsBossZombie => Definition.LegacyIndex == 0x19 || Definition.LegacyId == "BOSS";
+    public bool IsBungeeZombie => Definition.LegacyId == "BUNGEE_ZOMBIE";
+    public bool IsBalloonZombie => Definition.Balloon is not null;
+    public bool IsCatapultZombie => Definition.LegacyId == "CATAPULT_ZOMBIE" || Definition.HasComponent("catapult");
+    public bool IsZamboniZombie => Definition.LegacyId == "ZOMBONI" || Definition.HasComponent("zamboni");
 
     public void Initialize(ActorDefinition definition, long handle, float x, float y, int row, int column,
         bool aiEnabled, bool isPreview = false)
@@ -1248,14 +1252,15 @@ public sealed partial class ActorInstance
 
     /// <summary>Zombie::DropShield(0) for the MowDown puff branch: detaches any attached shield,
     /// allowing ApplyArmorAppearance to emit its depleted particle (flags 0 do not suppress).</summary>
-    public bool DropShieldForMowDownPuff()
+    public int DropShieldForMowDownPuff()
     {
-        if (ShieldType == 0)
-            return false;
+        var shieldType = ShieldType;
+        if (shieldType == 0)
+            return 0;
         ShieldHealth = 0;
         ShieldType = 0;
         ShieldDropParticleSuppressed = false;
-        return true;
+        return shieldType;
     }
 
     public bool ConsumeArmDropPending()

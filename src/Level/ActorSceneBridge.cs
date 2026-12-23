@@ -1532,7 +1532,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.Altitude, state.Flying, state.Underground, state.OffGroundOnly,
             state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"),
             state.IsBobsledTeamWithSled, state.GraveRising, state.InPool, state.IsTangleKelpTarget,
-            state.IsMowDownPuffType, state.IsBossZombie);
+            state.IsMowDownPuffType, state.IsBossZombie, state.IsBungeeZombie, state.IsBalloonZombie,
+            state.IsCatapultZombie, state.IsZamboniZombie);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1579,7 +1580,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.IsBobsledTeamWithSled != state.IsBobsledTeamWithSled ||
             s.GraveRising != state.GraveRising || s.InPool != state.InPool ||
             s.IsTangleKelpTarget != state.IsTangleKelpTarget ||
-            s.MowDownPuffType != state.IsMowDownPuffType || s.IsBoss != state.IsBossZombie)
+            s.MowDownPuffType != state.IsMowDownPuffType || s.IsBoss != state.IsBossZombie ||
+            s.IsBungee != state.IsBungeeZombie || s.IsBalloon != state.IsBalloonZombie ||
+            s.IsCatapult != state.IsCatapultZombie || s.IsZamboni != state.IsZamboniZombie)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

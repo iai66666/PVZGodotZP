@@ -47,3 +47,6 @@ M `src/Dev/R129PoolPreviewProbe.cs`；新增 `docs/ROUND13_R129_SEEDED_MIX_R141.
 ## 限制
 - 只实测 seed 20261213 与 424243 的 pool 全 3-* 两窗；动态公式按 source 推导，其余 seed 未逐一枚举（理论适用）。
 - 未跑其它 HD 组合/1920x1080；未动 F-08/N-02/burn mower 等其它席位。
+
+
+Round16 后续（R7-P1）：R129 的边界豁免已由 Z_05 actor-id 特例改为按源格位派生：仅最右街格列的右边缘可接触视口；seed987654321 双窗已由 406/2 修为 408/0；见 docs/ROUND16_R129_SOURCE_BOUNDARY_R141.md。

@@ -76,3 +76,6 @@ R129 真窗重跑（seed 20261213，默认全 3-1..3-10）：
 
 
 Round13 后续：R129 的 default-seed 硬编码 ExpectedPoolMix/ExpectedIds 已删除，改为按当前 seed 的 WaveZombiePlan 用 source formula 重算；HD+seed424243 双窗 412/0、default 双窗 404/0（见 docs/ROUND13_R129_SEEDED_MIX_R141.md）。
+
+
+Round16 后续（R7-P1）：原 Z_05-only/16px 边界豁免已移除，改为源格位推导（仅最右列且纯右缘可触边）；seed987654321 双窗 408/0，见 docs/ROUND16_R129_SOURCE_BOUNDARY_R141.md。

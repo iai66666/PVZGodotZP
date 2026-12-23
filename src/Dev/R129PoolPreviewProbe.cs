@@ -219,17 +219,22 @@ public partial class R129PoolPreviewProbe : Node2D
         return mask;
     }
 
-    /// <summary>R5-P3: the probe's previous absolute "no silhouette touches viewport edge" was
-    /// its own hypothesis, not a source gate. 3-4's Z_05 Pole Vaulter can legally occupy col4;
-    /// its pole tip reaches the right viewport edge (review5: boundaryHits 6 at 800 / 7 at 1280,
-    /// bbox right=799/1279). Allow only that right-edge pole tip for Z_05 with a small tolerance
-    /// (16 px); every other actor and every other edge still requires BoundaryHits==0.
-    /// The real assertion remains: actor visible with >=60 pixels, not blank/offscreen.</summary>
-    private static bool PreviewBoundaryAllowed(string actorId, PixelMask mask) =>
+    /// <summary>R5-P3/R7-P1 source-derived boundary allowance. The source (CutScene.cpp 130-180,
+    /// 219-264; PlaceAZombie 141/178-179) has no "silhouette must not touch viewport edge" rule.
+    /// Any ordinary (non-Zamboni/Bobsled/Pole) type may legally occupy the rightmost street
+    /// column gridX=4 with X=4*56+830+Rand(15)=1054..1068; depending on its art width and the
+    /// 800/1066-wide camera framing, its silhouette can legitimately reach the RIGHT viewport
+    /// edge (3-2 Z_08 Football at (4,3) X=1058 in seed987654321: bbox right799/1279). The old
+    /// actor-specific Z_05-only exemption (<=16px) was itself a seed-dependent probe hypothesis.
+    /// Now: boundary contact is allowed only on the right edge and only for an actor placed in
+    /// the rightmost legal street column. Any left/top/bottom contact, or right contact from
+    /// another column, still fails. pixels>=60 visibility assertion stays.
+    /// Caller passes the actor's real street slot column and the data gridColumns.</summary>
+    private static bool PreviewBoundaryAllowed(int slotColumn, int gridColumns, PixelMask mask) =>
         mask.BoundaryHits == 0 ||
-        (actorId == "Z_05" && mask.RightHits == mask.BoundaryHits && mask.BoundaryHits <= 16);
+        (slotColumn == gridColumns - 1 && mask.RightHits == mask.BoundaryHits);
 
-    private async Task<List<PixelMask>> MeasurePreviewPixelsAsync(string levelId, List<Actor> actors, Image finalImage)
+    private async Task<List<PixelMask>> MeasurePreviewPixelsAsync(string levelId, List<Actor> actors, Image finalImage, LevelRuntime rt)
     {
         foreach (var actor in actors) actor.Visible = false;
         var baseline = await GrabImageAsync();
@@ -246,8 +251,9 @@ public partial class R129PoolPreviewProbe : Node2D
             masks.Add(mask);
             actors[i].Visible = false;
             var actor = actors[i];
-            Check($"{levelId} visible pixels {actor.State.ActorId.Value}#{i}", mask.Pixels >= 60 && PreviewBoundaryAllowed(actor.State.ActorId.Value, mask),
-                $"pixels={mask.Pixels} bbox={mask.Box} boundaryHits={mask.BoundaryHits} rightHits={mask.RightHits}");
+            var slotColumn = i < rt.StreetSlots.Count ? rt.StreetSlots[i].Column : -1;
+            Check($"{levelId} visible pixels {actor.State.ActorId.Value}#{i}", mask.Pixels >= 60 && PreviewBoundaryAllowed(slotColumn, rt.Definition.Intro!.StreetZombies!.GridColumns, mask),
+                $"pixels={mask.Pixels} bbox={mask.Box} boundaryHits={mask.BoundaryHits} rightHits={mask.RightHits} col={slotColumn}");
         }
         foreach (var actor in actors) actor.Visible = true;
         await Frames(2);
@@ -407,12 +413,12 @@ public partial class R129PoolPreviewProbe : Node2D
             $"cells={cells.Count}/{actors.Count} slots=[{JoinSeq(rt.StreetSlots.Select(s => $"({s.Column},{s.Row})@{F(s.X)},{F(s.Y)}"))}]{slotDetail}");
 
         var finalImage = await CaptureAsync(levelId + "_chooser");
-        var masks = await MeasurePreviewPixelsAsync(levelId, actors, finalImage);
+        var masks = await MeasurePreviewPixelsAsync(levelId, actors, finalImage, rt);
         Check($"{levelId} all planned actors have visible pixels", masks.Count == actors.Count && masks.All(mask => mask.Pixels >= 60),
             $"masks=[{JoinSeq(masks.Select((m, i) => $"{actors[i].State.ActorId.Value}:{m.Pixels}"))}]");
         var boundaryViolations = Enumerable.Range(0, actors.Count)
-            .Where(i => !PreviewBoundaryAllowed(actors[i].State.ActorId.Value, masks[i])).ToList();
-        Check($"{levelId} no preview silhouette touches viewport edge (only Z_05 right-edge pole tip ≤16 px allowed)",
+            .Where(i => !PreviewBoundaryAllowed(rt.StreetSlots[i].Column, street.GridColumns, masks[i])).ToList();
+        Check($"{levelId} boundary contact only legal right edge from rightmost street column (source-derived; any actor type)",
             boundaryViolations.Count == 0,
             $"edgeHits=[{JoinSeq(masks.Select(m => m.BoundaryHits.ToString(CultureInfo.InvariantCulture)))}] rightHits=[{JoinSeq(masks.Select(m => m.RightHits.ToString(CultureInfo.InvariantCulture)))}] violations=[{JoinSeq(boundaryViolations.Select(i => actors[i].State.ActorId.Value + '#' + i))}]");
         var observation = (plan.Count, expectedIds, JoinSeq(rt.StreetSlots.Select(s => $"{s.Column},{s.Row}@{F(s.X)},{F(s.Y)}")));
@@ -434,7 +440,7 @@ public partial class R129PoolPreviewProbe : Node2D
                  (expected.Length == 0 || plan.ActorIds.SequenceEqual(expected));
         Check($"{levelId} legacy chooser plan/actors intact", ok, $"phase={rt.Phase} plan=[{JoinSeq(plan.ActorIds)}] actors={actors.Count} allowed=[{JoinSeq(rt.Definition.AllowedZombies)}]");
         var finalImage = await CaptureAsync(levelId + "_chooser");
-        var masks = await MeasurePreviewPixelsAsync(levelId, actors, finalImage);
+        var masks = await MeasurePreviewPixelsAsync(levelId, actors, finalImage, rt);
         Check($"{levelId} legacy actors visible in real window", masks.Count == actors.Count && masks.All(mask => mask.Pixels >= 60),
             $"masks=[{JoinSeq(masks.Select((m, i) => $"{actors[i].State.ActorId.Value}:{m.Pixels}"))}]");
     }

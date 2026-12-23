@@ -333,6 +333,10 @@ public sealed partial class LevelRuntime
             zombie.Row != mower.Row || zombie.IsTangleKelpTarget ||
             !zombie.EffectedByDamage(DamageRangeFlags.All))
             return false;
+        // LawnMower.cpp 229-232: a READY (Idle) mower cannot be triggered by a headless zombie
+        // or a Bungee zombie; a running mower can still hit them. (R7-01)
+        if (mower.Phase == MowerPhase.Idle && !CombatEligibility.MowerReadyCanTrigger(zombie.HeadDropped, zombie.IsBungee))
+            return false;
         // r119: use the mower state mPosY. On flat rows it is rowTop+23 (and r118 PoolCleaner
         // idle/running draw anchors are unchanged); on roof READY keeps its initialized mPosY
         // while TRIGGERED updates it from live mPosX in AdvanceMowerCombat.
@@ -343,7 +347,10 @@ public sealed partial class LevelRuntime
                        MathF.Max(mower.X, zombieLeft);
         var overlapY = MathF.Min(mowerY + MowerAttackHeight, zombieTop + ProjectileCollision.ZombieBodyHeight) -
                        MathF.Max(mowerY, zombieTop);
-        return overlapX > 0f && overlapY > 0f;
+        // LawnMower.cpp 226-227 GetRectOverlap is horizontal only; Balloon requires >20,
+        // every other zombie >0. Port also keeps its existing >0 vertical-touch check.
+        var minOverlap = CombatEligibility.MowerOverlapThreshold(zombie.IsBalloon);
+        return overlapX > minOverlap && overlapY > 0f;
     }
 
     private void StartMower(MowerRuntime mower, float zombieX)
@@ -386,6 +393,26 @@ public sealed partial class LevelRuntime
         // Zombie::MowDown 8586-8616: DYING and PHASE_ZOMBIE_BURNED take the puff branch:
         // no LawnMoweredZombie overlay, immediate DieWithLoot (DropLoot) at once. The normal
         // TakeDamage path would reject IsDeadOrDying at 7979, so MowZombie must dispatch here.
+        // Zombie::MowDown 8570-8584: CATAPULT and ZAMBONI explode immediately BEFORE the Puff
+        // table and never get LawnMoweredZombie squash: AddParticle(CATAPULT_EXPLOSION at
+        // X+80,Y+60,z=row+1 / ZAMBONI_EXPLOSION), PlayFoley(FOLEY_EXPLOSION), DieWithLoot.
+        if (snapshot.IsCatapult || snapshot.IsZamboni)
+        {
+            if (combat is IActorHost specialFxHost)
+            {
+                specialFxHost.ReportActorEvent(new ActorEvent(ActorEventType.Particle,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, snapshot.Row * 10 + 1, 0, 0,
+                    snapshot.X + 80f, snapshot.Y + 60f, 0,
+                    snapshot.IsCatapult ? "catapult_explosion" : "zamboni_explosion"));
+                specialFxHost.PlayCue("explosion");
+            }
+            var exploded = combat.KillActorWithLoot(snapshot.Handle);
+            if (exploded) mower.Kills++;
+            GD.Print($"LEVEL mower special explosion kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +
+                     $"chomp={mower.ChompTicks} killed={exploded} type={(snapshot.IsCatapult ? "catapult" : "zamboni")}");
+            return;
+        }
+
         // Zombie::MowDown 8586-8617 Puff table is NOT only !IsAlive: alive Vaulting/grave/
         // dancer-rise/Snorkel-dive/Digger/Yeti/Dolphin/Gargantuar/Imp/Bungee/sled/Flying/InPool
         // also puff+Drop*+DieWithLoot immediately (no 51-tick MowerSquash overlay).
