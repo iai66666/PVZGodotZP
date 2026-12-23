@@ -46,6 +46,9 @@ public enum ActorEventType
     MindControlled,
     /// <summary>Zombie ice trap expired (mIceTrapCounter reached 0): attached ICE_TRAP_RELEASE at mX+75,mY+106.</summary>
     IceTrapReleased,
+    /// <summary>W4 Z_18: source AddReanimation/AddAttachedReanim one-shot effect (Digger_rising_dirt,
+    /// Zombie_surprise). Text = "reanim|animation|rateFps|loop"; A = ZIndex; X/Y world.</summary>
+    OneShotReanim,
 }
 
 /// <summary>Presentation-facing event. The LevelScene bridge maps this to its own event queue.</summary>

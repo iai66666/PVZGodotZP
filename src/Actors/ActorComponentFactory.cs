@@ -46,6 +46,9 @@ public static class ActorComponentFactory
             "cactus" => new CactusComponent(definition, actor, catalog),
             "blover" => new BloverComponent(definition, actor),
             "balloon" => new BalloonComponent(definition, actor),
+            "splitpea" => new SplitPeaComponent(definition, actor, catalog),
+            "starfruit" => new StarfruitComponent(definition, actor, catalog),
+            "digger" => new DiggerComponent(definition, actor),
             _ => null,
         };
     }

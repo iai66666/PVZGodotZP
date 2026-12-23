@@ -33,7 +33,8 @@ public sealed partial class LevelRuntime
         shadowY += request.ShadowOffsetY;
         var projectile = BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
             request.Row, request.VelocityX, request.Damage, shadowY, onHighGround, request.RangeFlags,
-            request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay);
+            request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay, request.RotationSpeed,
+            Plan.Terrain, Plan.Rows);
         _projectiles.Add(projectile);
         SpawnProjectileTrail(projectile);
     }

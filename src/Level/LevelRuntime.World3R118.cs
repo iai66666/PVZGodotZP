@@ -197,7 +197,7 @@ public sealed partial class LevelRuntime
             {
                 var target = targets[i];
                 var damage = hit is { } main && target.Handle == main.Handle ? directDamage : splashDamage;
-                combat.ApplyDamageToActor(target.Handle, damage, DamageKind.Normal, FirePeaProjectile.DamageFlagsFor(target.FireResistant));
+                combat.ApplyDamageToActor(target.Handle, damage, DamageKind.Normal, projectile.DamageFlagsOnHit(target.FireResistant));
             }
         }
         else if (hit is { } directTarget)
@@ -208,7 +208,7 @@ public sealed partial class LevelRuntime
             foreach (var impactCue in impactCues)
                 Audio.PlayCue(impactCue);
             combat.ApplyDamageToActor(directTarget.Handle, projectile.Damage, DamageKind.Normal,
-                FirePeaProjectile.DamageFlagsFor(true));
+                projectile.DamageFlagsOnHit(true));
         }
 
         if (definition.ImpactReanim.Length > 0)

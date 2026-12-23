@@ -260,6 +260,14 @@ public sealed partial class PlantActor : Actor
         // r147 P_28 BLOVER: in-play anim_blow (20 frames PLAY_ONCE_AND_HOLD @20fps) then anim_loop.
         if (State.Definition.FindComponent("blover") is { } blover && ApplyBloverVisual(blover))
             return;
+        // W4 P_29 SPLIT_PEA: two independent attached heads (anim_shooting 45fps 25f /
+        // anim_splitpea_shooting 35fps 13f) seeked from SplitPeaFront/BackShotTick.
+        if (State.Definition.SplitPea is { } splitPea && ApplySplitPeaVisual(splitPea))
+            return;
+        // W4 P_30 STARFRUIT: body anim_shoot is seeked by Actor.SyncVisualFrame; this only
+        // guards PlayPlantIdle during the clip and blends back when it finishes.
+        if (State.Definition.Starfruit is { } starfruit && ApplyStarfruitVisual(starfruit))
+            return;
         if (ApplyStateAnimation())
             return;
         PlayPlantIdle();
@@ -2048,6 +2056,9 @@ public sealed partial class ZombieActor : Actor
         // holds the current pose (SetAnimRate(0)) for the simulation's 300-tick counter.
         if (State.Definition.Balloon is { } balloonSpec && ApplyBalloonVisual(balloonSpec)) return;
 
+        // W4 Z_18 DIGGER: TUNNELING/RISING/PAUSE_WITHOUT_AXE/RISE_WITHOUT_AXE/STUNNED clips.
+        if (State.Definition.Digger is { } diggerSpec && ApplyDiggerVisual(diggerSpec)) return;
+
         // W4 4-1 Z_16 JACK_IN_THE_BOX_ZOMBIE POPPING: UpdateZombieJackInTheBox 2042-2047
         // PlayZombieReanim("anim_pop", PLAY_ONCE_AND_HOLD, 20, 28.0f). Play once and hold from
         // the 100 Hz state timer: elapsed=0 on the transition tick, decrementing with
@@ -2843,7 +2854,8 @@ public sealed partial class ZombieActor : Actor
         // r132 LittleTrouble: Zombie::ApplyBurn 8788-8801 scales the charred reanim by
         // mScaleZombie and shifts the overlay origin by (20*(1-s), 120*(1-s)) around its pivot.
         var corpseScale = State.ZombieScale;
-        if (!node.Configure(Assets, burn, State.AshRateFactor, Host.Tick, corpseScale))
+        var animationOverride = string.IsNullOrWhiteSpace(State.AshAnimationOverride) ? null : State.AshAnimationOverride;
+        if (!node.Configure(Assets, burn, State.AshRateFactor, Host.Tick, corpseScale, animationOverride))
         {
             node.QueueFree();
             return;
@@ -2852,7 +2864,7 @@ public sealed partial class ZombieActor : Actor
         var rootY = State.Definition.VisualRootOffsetY;
         var pivotX = 20f * (1f - corpseScale);
         var pivotY = 120f * (1f - corpseScale);
-        var world = new Vector2(State.X + rootX + burn.OffsetX + pivotX, State.Y + rootY + burn.OffsetY + pivotY);
+        var world = new Vector2(State.X + rootX + burn.OffsetX + State.AshCorpseExtraOffsetX + pivotX, State.Y + rootY + burn.OffsetY + pivotY);
         var parent = GetParent();
         if (parent is not null)
         {
@@ -2869,6 +2881,8 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnSimulationTick()
     {
+        // W4 Z_18 DIGGER: tick-driven tunnel/rise/stun clips (Reanimation::Update once per tick).
+        if (State.Definition.Digger is not null) AdvanceDiggerVisualTick();
         // W4 Z_17 BALLOON: tick-driven body idle loop while FLYING and the attached propeller
         // layer (Reanimation::Update once per 100Hz tick; AutoAdvance off for both). POPPING is
         // seeked from StateTimer in SyncVisualFrame; BURNED holds (SetAnimRate 0).

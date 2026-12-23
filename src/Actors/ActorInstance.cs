@@ -393,6 +393,26 @@ public sealed partial class ActorInstance
     /// consumes it once to snapshot the idle frame-0 pose even when a state switch or a new shot
     /// starts in the same tick; cleared without any visual effect after consumption.</summary>
     public bool CactusIdleSnapshotPending { get; set; }
+    /// <summary>W4 P_29 SPLIT_PEA: front head shot loopType PLAY_ONCE_AND_HOLD / elapsed ticks.
+    /// -1 = idle. Presentation seeks the head clips from these fields; simulation fires directly.
+    /// </summary>
+    public int SplitPeaFrontShotTick { get; set; } = -1;
+    public int SplitPeaBackShotTick { get; set; } = -1;
+    /// <summary>W4 P_30 STARFRUIT: secondary shot state is actor.ShotActive/ActiveShoot (same as
+    /// Cactus); StarfruitComponent holds the body anim_shoot clip until it completes.</summary>
+    /// <summary>W4 Z_18 DIGGER: source Digger phase (32..39) and mHasObject (pickaxe) flag.</summary>
+    public int DiggerPhase { get; set; }
+    public bool HasPickaxe { get; set; }
+    /// <summary>Zombie::EffectedByDamage input: PHASE_DIGGER_TUNNELING (only DAMAGES_UNDERGROUND).</summary>
+    public bool Underground { get; set; }
+    /// <summary>Zombie::EffectedByDamage input: DIGGER_RISING / TUNNELING_PAUSE_WITHOUT_AXE /
+    /// RISE_WITHOUT_AXE need DAMAGES_OFF_GROUND (16).</summary>
+    public bool OffGroundOnly { get; set; }
+    /// <summary>Zombie::HasShadow excludes the digger tunnel/rise phases. Set by DiggerComponent.</summary>
+    public bool HideGroundShadow { get; set; }
+    /// <summary>Digger burn charred corpse extra X / animation (walking backwards +14, noaxe clip).</summary>
+    public float AshCorpseExtraOffsetX { get; set; }
+    public string AshAnimationOverride { get; set; } = string.Empty;
 
     /// <summary>_ground gait cursor in source REANIM_LOOP frame-time units:
     /// mAnimTime * (FrameCount - 1), so WalkLocalFrame spans [0, FrameCount - 1) like
@@ -471,7 +491,7 @@ public sealed partial class ActorInstance
     /// DieWithLoot removes the actor at removeRequested. The implemented game has no
     /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
     public bool ShowsGroundShadow =>
-        IsZombie && Definition.Shadow is not null && !RemoveRequested && !GraveRising && !InPool &&
+        IsZombie && Definition.Shadow is not null && !RemoveRequested && !GraveRising && !InPool && !HideGroundShadow &&
         Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool) &&
         // r122 HasShadow 9306-9317: PHASE_BOBSLED_BOARDING never draws a ground shadow for any
         // of the four members (leader Phase stays Walking, followers SledRiding).
@@ -579,6 +599,15 @@ public sealed partial class ActorInstance
         ActiveShotRangeFlags = null;
         PendingShotRangeFlags = null;
         CactusIdleSnapshotPending = false;
+        SplitPeaFrontShotTick = -1;
+        SplitPeaBackShotTick = -1;
+        DiggerPhase = 0;
+        HasPickaxe = false;
+        Underground = false;
+        OffGroundOnly = false;
+        HideGroundShadow = false;
+        AshCorpseExtraOffsetX = 0f;
+        AshAnimationOverride = string.Empty;
         Flying = false;
         FlyingHealth = 0;
         FlyingMaxHealth = 0;

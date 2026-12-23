@@ -1244,6 +1244,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             rangeFlags, projectile));
     }
 
+    /// <summary>W4 P_30: Starfruit PROJECTILE_STAR request with independent velocityX/velocityY
+    /// and the shared-RNG rolled rotationSpeed.</summary>
+    void IActorHost.SpawnStarfruitProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
+        float x, float y, int row, float velocityX, float velocityY, DamageRangeFlags rangeFlags, float rotationSpeed)
+    {
+        _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
+            velocityX, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue,
+            rangeFlags, projectile, velocityY, 0f, false, 0.97f, rotationSpeed));
+    }
+
     /// <summary>r116 3-3: Threepeater off-row pea (MOTION_THREEPEATER) request with the source
     /// initial velocityY, shadowY delta and per-tick decay; see ActorProjectileRequest.</summary>
     public void SpawnThreepeaterProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
@@ -1528,7 +1539,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
             state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant,
-            state.Altitude, state.Flying);
+            state.Altitude, state.Flying, state.Underground, state.OffGroundOnly,
+            state.Definition.Digger is not null);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1568,7 +1580,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.SourceSubmerged != state.IsSubmergedForDamage ||
             s.FireResistant != state.IsFireResistant ||
             !s.Altitude.Equals(state.Altitude) ||
-            s.Flying != state.Flying)
+            s.Flying != state.Flying ||
+            s.Underground != state.Underground || s.OffGroundOnly != state.OffGroundOnly ||
+            s.StarEarlyDiggerSkip != (state.Definition.Digger is not null))
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

@@ -81,6 +81,10 @@ public static class BoardGeometry
     /// <summary>Original Board::PixelToGridXKeepOnBoard: PixelToGridX clamped to column 0 minimum.</summary>
     public static int PixelToGridXKeepOnBoard(int x) => System.Math.Max(PixelToGridX(x), 0);
 
+    /// <summary>Original Board::PixelToGridYKeepOnBoard 8920-8924: PixelToGridY(max(x,80),y) clamped to &gt;= 0.</summary>
+    public static int PixelToGridYKeepOnBoard(int x, int y, TerrainKind terrain, int rows) =>
+        System.Math.Max(PixelToGridY(System.Math.Max(x, 80), y, terrain, rows), 0);
+
     public static int PixelToGridY(int x, int y, TerrainKind terrain, int rows)
     {
         var gridX = PixelToGridX(x);

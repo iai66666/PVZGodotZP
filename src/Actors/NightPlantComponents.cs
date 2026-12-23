@@ -231,7 +231,7 @@ public static class IceTrapRules
     /// pole vaulter (altitude 30) are still chilleable in the source.</summary>
     public static bool CanBeChilled(ActorInstance? zombie) =>
         zombie is not null && zombie.IsZombie && zombie.IsAlive && !zombie.MindControlled &&
-        !zombie.GraveRising &&
+        !zombie.GraveRising && !zombie.Underground && !zombie.OffGroundOnly &&
         !zombie.Definition.HasComponent("zamboni") &&
         !zombie.IsBobsledTeamWithSled;
 

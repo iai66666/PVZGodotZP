@@ -39,7 +39,7 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27"
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27", "P_29", "P_30"
         }, visible);
         // Original reanims without an anim_blink layer have no overlay. P_19 is now in the list:
         // r118 A-15 wires its three per-head anim_blink1/2/3 clips and Rand(3).
@@ -186,7 +186,7 @@ public class BlinkClipsR58Tests
             Assert.Equal(1, blink.CompletedBlinks);
             Assert.Equal(quietHash, host.Rng.StateHash()); // clip progress / EndBlink never draw
         }
-        Assert.Equal(18, checkedCount); // all plain ClipRoll=0 single-clip species (r144 adds P_27 CACTUS; P_04 nut + P_05 mine are separate)
+        Assert.Equal(19, checkedCount); // r150: + P_30 STARFRUIT plain ClipRoll=0 single clip (P_29 SPLIT_PEA has ClipRoll=2) — r144 18
     }
 
     [Fact]

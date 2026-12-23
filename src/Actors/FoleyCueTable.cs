@@ -80,6 +80,8 @@ public static class FoleyCueTable
     public const int Fume = 30;
     public const int Coin = 31;
     public const int Digger = 33;
+    /// <summary>W4 Z_18: local 1.0.0.1051 FoleyType 0x53 (83) FOLEY_WAKEUP, pitch 0, one candidate wakeup.ogg.</summary>
+    public const int Wakeup = 83;
     public const int ShieldHit = 46;
     // r118 pool/world3 rows from the local 1.0.0.1051 table 0x69fad0 (same enum order as
     // PvZ-Portable PvzpFoley.h; pitchRange/flags/candidate counts verified row-by-row):
@@ -185,6 +187,7 @@ public static class FoleyCueTable
         ["shovel"] = new(Shovel, new[] { "shovel.ogg" }, 5f),                           // 0x4B FOLEY_SHOVEL
         ["use_shovel"] = new(UseShovel, new[] { "plant2.ogg" }, 0f),                    // 0x08 FOLEY_USE_SHOVEL
         ["foley_digger"] = new(Digger, new[] { "digger_zombie.ogg" }, 0f, loop: true, oneAtATime: true), // 0x21 FOLEY_DIGGER flags 0x07
+    ["wakeup"] = new(Wakeup, new[] { "wakeup.ogg" }, 0f),
         // r46 / R45A-02: pole-vaulter anim_jump timed-event Foley (local 0x526086/0x5260f3).
         // Table rows 74/78: pitchRange 2.0/5.0, flags 0, one candidate each. Both call
         // PlayFoleyPitch after a caller RandFloat(pitchRange) and consume Rand(1) when accepted.

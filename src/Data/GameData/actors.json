@@ -17,7 +17,10 @@
       "trailParticle": "puff_shroom_trail",
       "trailOffsetX": 13.0,
       "trailOffsetY": 13.0,
-      "fireCues": ["shoot", "puff"],
+      "fireCues": [
+        "shoot",
+        "puff"
+      ],
       "evidence": "r61 D1: Plant.cpp:4510-4513 fires ProjectileType::PROJECTILE_PUFF for Puff/Scaredy/Sea, but Plant.cpp:4740-4743 sets MOTION_PUFF only for Puff/Sea; Scaredy keeps the Projectile.cpp:78 default MOTION_STRAIGHT. age>=75 death (Projectile.cpp:266-272) is MOTION_PUFF only; straight expires at mPosX > WIDE_BOARD_WIDTH(800, GameConstants.h:32) or mPosX + mWidth(40) < 0 (Projectile.cpp:274). Same PUFF body/visual as PUFF: :132-136 PuffShroomTrail at +13,+13; :888-891 PuffSplat; :1005-1008 static IMAGE_PUFFSHROOM_PUFF1 32x27 scaled linear .3..1 over age0..30; :1129-1130 no shadow; :1169-1196 plain 40x40 rect; :198-204 torchwood only PEA/SNOW_PEA. Plant::GetDamageRangeFlags:605-640 has no Scaredy case -> default 1 (Ground)."
     },
     {
@@ -29,7 +32,9 @@
       "damageRangeFlags": 1,
       "image": "images/ProjectilePea.png",
       "tint": "#FFFFFFFF",
-      "fireCues": ["shoot"],
+      "fireCues": [
+        "shoot"
+      ],
       "evidence": "docs/TECH_BASELINE_1.0.0.1051.md §10: 3.33 px/tick, 20 damage; r64: Projectile.cpp:274 / EN 0x46ce9d CheckForCollision dies at mPosX > WIDE_BOARD_WIDTH(800) before collision, left mPosX + mWidth(40) < 0"
     },
     {
@@ -43,7 +48,10 @@
       "tint": "#FFFFFFFF",
       "chillTicks": 1000,
       "chillSpeedFactor": 0.4,
-      "fireCues": ["shoot", "snow_pea_sparkles"],
+      "fireCues": [
+        "shoot",
+        "snow_pea_sparkles"
+      ],
       "chillCue": "frozen",
       "evidence": "EN 1.0.0.1051 Projectile::Draw FUN_0046e540: type1 (0x46e5ac..) loads IMAGE_PROJECTILESNOWPEA from [0x6a7408], distinct from IMAGE_PROJECTILEPEA; ProjectileInitialize FUN_0046c730 writes mFrame=0, mNumFrames=1 and only attaches the SnowPeaTrail particle for type1 (static 28x28 image, no flipbook). Plant::Fire FUN_00466e00 0x466f72..0x466ffe plays FOLEY_THROW(3) then FOLEY_SNOW_PEA_SPARKLES(0x1b) for seed 5. Zombie::ApplyChill FUN_00530950: on mChilledCounter==0 plays FOLEY_FROZEN(0x12), sets 1000 (0x3e8) ticks, max with remaining, UpdateAnimSpeed; DrawReanim FUN_0052bf60 0x52c23b builds Color(75,75,255,alpha) = #4B4BFFFF and draws normal + additive. docs/TECH_BASELINE_1.0.0.1051.md §§5,10: chill 1000 ticks, speed x0.4; r64: Projectile.cpp:274 / EN 0x46ce9d CheckForCollision dies at mPosX > WIDE_BOARD_WIDTH(800) before collision, left mPosX + mWidth(40) < 0"
     },
@@ -76,10 +84,13 @@
       "trailParticle": "puff_shroom_trail",
       "trailOffsetX": 13.0,
       "trailOffsetY": 13.0,
-      "fireCues": ["shoot", "puff"],
+      "fireCues": [
+        "shoot",
+        "puff"
+      ],
       "evidence": "EN 1.0.0.1051 Projectile.cpp:44 def damage20; :132-136 ProjectileInitialize adds PARTICLE_PUFFSHROOM_TRAIL at (mPosX+13,mPosY+13), AttachParticle(13,13); :266-272 MOTION_PUFF age>=75 dies BEFORE collision; :274 / 0x46ce9d board right mPosX > WIDE_BOARD_WIDTH(800) or left mPosX + mWidth(40) < 0; :718-721 speed 3.33; :888-890 DoImpact PUFF splat mPos-8,+12 PARTICLE_PUFF_SPLAT; :1005-1008 Draw = static IMAGE_PUFFSHROOM_PUFF1 32x27 centred (mPosX+16,mPosY+13.5), scale linear(age 0..30, .3..1); :1129-1130 DrawShadow PUFF returns (no shadow); :1154-1161 Die crossfades trail FadeOut; Plant.cpp:4543-4551 FOLEY_THROW then FOLEY_PUFF; :4740-4743 MOTION_PUFF. Puff.reanim/anim_puff is the zombie head-drop smoke, NOT this projectile. r60 independent PuffProjectile (no Pea reuse). r64: core shared hard board bounds=800/40 applies to Puff too, age75 retained."
     },
-{
+    {
       "id": "FIRE_PEA",
       "family": "fireball",
       "damage": 40,
@@ -107,6 +118,38 @@
       "impactReanimScaleY": 0.4,
       "clearColdOnHit": true,
       "evidence": "r116 3-8 FIRE_PEA (PROJECTILE_FIREBALL): Projectile.cpp 39-54 gProjectileDefinition FIREBALL damage 40; 1199-1221 ConvertToFireball: type=FIREBALL, HitTorchwoodGridX=plantCol, FOLEY_FIREPEA, attached REANIM_FIRE_PEA at (mPos-25,-25), mLoopType=LOOP, mAnimRate=RandRangeFloat(50,80); 996-998 Draw: no static image, the attached FirePea reanim is the whole visual; DrawShadow 1138-1140 aScale=1.4 with the ordinary PEA shadow cel; GetProjectileRect 1185-1188 (mX,mY,mWidth-10=30,mHeight=40); DoImpact 825-940: direct target RemoveColdEffects + DoSplashDamage, fireball always IsSplashDamage (392-401), splash rect width 100 same row only (428-460), 40 direct / 40/3=13 splash with max 40 (477-490), damage flags HITS_SHIELD_AND_BODY (403-426); FOLEY_IGNITE impact cue (794-799); impact REANIM_JALAPENO_FIRE at (mPos+38,mPos-20) renderOrder+1 animTime=.25 rate=24 scale .7,.4 (874-884)."
+    },
+    {
+      "id": "STAR",
+      "family": "star",
+      "damage": 20,
+      "speed": 3.33,
+      "hitRadius": 40,
+      "maxX": 800,
+      "damageRangeFlags": 1,
+      "motion": "star",
+      "image": "images/Projectile_star.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": [
+        "shoot"
+      ],
+      "evidence": "r150 W4 P_30 STARFRUIT: Projectile.cpp 47 damage20, 1002-1004 IMAGE_PROJECTILE_STAR (EN main.pak entry; images/Projectile_star.png), 673-683 MOTION_STAR, 142-149 shadowY+=15/rotationSpeed RandRangeFloat(.05,.1)+sign Rand(2), 415-418 left-moving star bypasses shield, 295-304 Y>600/<40 die + shadow-delta>90 skip, 246-249 early right star skips Digger."
+    },
+    {
+      "id": "BACK_PEA",
+      "family": "pea",
+      "damage": 20,
+      "speed": 3.33,
+      "hitRadius": 40,
+      "maxX": 800,
+      "damageRangeFlags": 1,
+      "motion": "backwards",
+      "image": "images/ProjectilePea.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": [
+        "shoot"
+      ],
+      "evidence": "r150 W4 P_29 SPLIT_PEA secondary projectile: Plant.cpp 4744-4747 sets MOTION_BACKWARDS on the normal PROJECTILE_PEA; Projectile.cpp 644-647 mPosX -= 3.33; GetDamageFlags 411-414 => DAMAGE_BYPASSES_SHIELD (flags=1)."
     }
   ],
   "plants": [
@@ -332,7 +375,6 @@
         "zIndex": 0,
         "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
-
       "reanim": {
         "body": "CherryBomb",
         "head": "",
@@ -391,8 +433,7 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [
-        ],
+        "clips": [],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: CherryBomb.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
@@ -424,7 +465,6 @@
         "zIndex": 0,
         "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
-
       "reanim": {
         "body": "Wallnut",
         "head": "",
@@ -482,8 +522,8 @@
         "particle": "wallnut_eat_small",
         "emitterOffsetX": 37,
         "emitterOffsetY": 40,
-            "particleZIndex": 44,
-            "evidence": "Zombie::AnimateChewSound (PvZ-Portable Zombie.cpp:4863-4866): target Wallnut/Tallnut/PumpkinShell -> FOLEY_CHOMP_SOFT (chompsoft.ogg, pitchRange 4). AnimateChewEffect (:4901-4934): target Wallnut/Tallnut -> AddPvzpParticle(mPosX+37, mPosY+40+mBodyY, makeRenderOrder(RENDER_LAYER_PROJECTILE,row,0), PARTICLE_WALLNUT_EAT_SMALL). Actor coordinates: actor.X=mPosX, actor.Y=mPosY (reanim origin, rowTop-40), bodyY=0 for the plain zombie -> emitter = eater actor origin + (37, 40). Timed events at eat reanim normalized .14/.68 (WalkerComponent)."
+        "particleZIndex": 44,
+        "evidence": "Zombie::AnimateChewSound (PvZ-Portable Zombie.cpp:4863-4866): target Wallnut/Tallnut/PumpkinShell -> FOLEY_CHOMP_SOFT (chompsoft.ogg, pitchRange 4). AnimateChewEffect (:4901-4934): target Wallnut/Tallnut -> AddPvzpParticle(mPosX+37, mPosY+40+mBodyY, makeRenderOrder(RENDER_LAYER_PROJECTILE,row,0), PARTICLE_WALLNUT_EAT_SMALL). Actor coordinates: actor.X=mPosX, actor.Y=mPosY (reanim origin, rowTop-40), bodyY=0 for the plain zombie -> emitter = eater actor origin + (37, 40). Timed events at eat reanim normalized .14/.68 (WalkerComponent)."
       },
       "blink": {
         "rateFps": 15.0,
@@ -517,7 +557,6 @@
         ],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-866,1164-1165): body rate RandRangeFloat(10,15), then generic mBlinkCountdown=Rand(400)+400, then the nut-family switch override Rand(1000)+1000. UpdateBlink 0x464410/0x464230 (ghidra_r21_plantall.txt:4875-4916,4948-4973 / GOTY Plant.cpp:3015-3050,3067-3089): DoBlink first draws 400+Rand(400), then the nut-family override 1000+Rand(1000), then AttachBlinkAnim 0x463f30 selects a clip with Rand(10) weights twitch 1 / twice 6 / thrice 3 (twitch falls back to twice when absent). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD: anim_blink_twitch 17..21 (5f), anim_blink_twice 23..29 (7f), anim_blink_thrice 31..41 (11f); attached to body anim_face, hides anim_eye prefix. All draws use the shared board RNG at the simulation tick. r58: clipRoll=10 records the one Rand(10) selection draw (weights 1/6/3); plain species declare clipRoll 0 and consume no clip-selection draw."
       },
-
       "components": [
         {
           "type": "health"
@@ -844,7 +883,11 @@
             "bitingExtraRange": 60.0,
             "eatingExtraRange": 60.0,
             "biteCue": "bigchomp",
-            "biteResistantLegacyIndices": [23, 32, 25],
+            "biteResistantLegacyIndices": [
+              23,
+              32,
+              25
+            ],
             "biteResistantDamage": 40,
             "biteResistantCue": "splat"
           }
@@ -861,8 +904,7 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [
-        ],
+        "clips": [],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: Chomper.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
@@ -1162,9 +1204,20 @@
         "scaleX": 1.0,
         "scaleY": 1.0,
         "stageScales": [
-          { "state": 0, "scale": 0.5 },
-          { "state": 1, "scaleStart": 0.5, "scaleEnd": 1.0, "animateWithBody": true },
-          { "state": 2, "scale": 1.0 }
+          {
+            "state": 0,
+            "scale": 0.5
+          },
+          {
+            "state": 1,
+            "scaleStart": 0.5,
+            "scaleEnd": 1.0,
+            "animateWithBody": true
+          },
+          {
+            "state": 2,
+            "scale": 1.0
+          }
         ],
         "zIndex": 0,
         "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,42) + height 0 => actor-local draw parameter (-3.0,42.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
@@ -1391,7 +1444,9 @@
       "speedMax": 0.0,
       "attackInterval": 0,
       "projectile": "NONE",
-      "placement": { "requiresGrave": true },
+      "placement": {
+        "requiresGrave": true
+      },
       "muzzle": null,
       "shoot": null,
       "reanim": {
@@ -1413,8 +1468,18 @@
       "attachment": null,
       "appearance": null,
       "stateAnimations": [
-        { "state": 0, "animation": "anim_land", "loop": false },
-        { "state": 1, "animation": "anim_idle", "loop": true, "rateFps": 12.0, "enterBlendTicks": 10 }
+        {
+          "state": 0,
+          "animation": "anim_land",
+          "loop": false
+        },
+        {
+          "state": 1,
+          "animation": "anim_idle",
+          "loop": true,
+          "rateFps": 12.0,
+          "enterBlendTicks": 10
+        }
       ],
       "components": [
         {
@@ -1457,8 +1522,7 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [
-        ],
+        "clips": [],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: Gravebuster.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
@@ -1519,7 +1583,16 @@
       },
       "attachment": null,
       "appearance": null,
-      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 51.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png." },
+      "shadow": {
+        "nightTexture": "plantshadow2.png",
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 51.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
+      },
       "components": [
         {
           "type": "health"
@@ -1550,8 +1623,7 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [
-        ],
+        "clips": [],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: Hypnoshroom.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
@@ -1787,7 +1859,16 @@
       },
       "attachment": null,
       "appearance": null,
-      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 51.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png." },
+      "shadow": {
+        "nightTexture": "plantshadow2.png",
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 51.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
+      },
       "components": [
         {
           "type": "health"
@@ -1893,9 +1974,23 @@
       },
       "attachment": null,
       "appearance": null,
-      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 51.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png." },
+      "shadow": {
+        "nightTexture": "plantshadow2.png",
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 51.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
+      },
       "stateAnimations": [
-        { "state": 1, "animation": "anim_explode", "loop": false, "rateFps": 23.0 }
+        {
+          "state": 1,
+          "animation": "anim_explode",
+          "loop": false,
+          "rateFps": 23.0
+        }
       ],
       "components": [
         {
@@ -1936,8 +2031,7 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [
-        ],
+        "clips": [],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: DoomShroom.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
@@ -2253,9 +2347,21 @@
         "preRollJitterTicks": 400,
         "clipRoll": 3,
         "clips": [
-          { "animation": "anim_blink1", "frames": 3, "weight": 1 },
-          { "animation": "anim_blink2", "frames": 3, "weight": 1 },
-          { "animation": "anim_blink3", "frames": 3, "weight": 1 }
+          {
+            "animation": "anim_blink1",
+            "frames": 3,
+            "weight": 1
+          },
+          {
+            "animation": "anim_blink2",
+            "frames": 3,
+            "weight": 1
+          },
+          {
+            "animation": "anim_blink3",
+            "frames": 3,
+            "weight": 1
+          }
         ],
         "evidence": "r118 A-15 GOTY Plant.cpp 2912-2936 Three-peater: DoBlink unconditionally draws 400+Rand(400), then AttachBlinkAnim's aHit=Rand(3) chooses anim_blink1/2/3 (each 3 frames) attached to head anim_face1/2/3 (head layer blinkAnimation/faceTrack in reanim.attachmentLayers); 15fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD. No second clip draw."
       },
@@ -2308,39 +2414,39 @@
         {
           "type": "tangleKelp",
           "params": {
-              "grabTicks": 100,
-              "dragUnderAtTimer": 50,
-              "splashAtTimer": 20,
-              "attackOffsetX": 0,
-              "plantWidth": 80,
-              "damageRangeFlags": 5,
-              "grabCue": "floop",
-              "splashCue": "plant_water",
-              "deathCue": "zombie_entering_water",
-              "splashParticle": "pool_splash",
-              "splashOffsetX": 23,
-              "splashOffsetY": 78,
-              "splashZOffset": 1,
-              "plantingParticle": "planting_pool",
-              "plantingOffsetX": 60,
-              "plantingOffsetY": 120,
-              "plantingZOffset": 1,
-              "deathSplashParticle": "pool_splash",
-              "deathSplashOffsetX": -23,
-              "deathSplashOffsetY": 7,
-              "deathSplashZOffset": 1,
-              "deathParticle": "planting_pool",
-              "deathParticleOffsetX": 31,
-              "deathParticleOffsetY": 64,
-              "deathParticleZOffset": 1,
-              "grabReanim": "Tanglekelp",
-              "grabAnimation": "anim_grab",
-              "grabRateFps": 24,
-              "grabFrames": 5,
-              "grabOffsetX": -13,
-              "grabOffsetY": 15,
-              "snorkelGrabOffsetX": -43,
-              "snorkelGrabOffsetY": 55
+            "grabTicks": 100,
+            "dragUnderAtTimer": 50,
+            "splashAtTimer": 20,
+            "attackOffsetX": 0,
+            "plantWidth": 80,
+            "damageRangeFlags": 5,
+            "grabCue": "floop",
+            "splashCue": "plant_water",
+            "deathCue": "zombie_entering_water",
+            "splashParticle": "pool_splash",
+            "splashOffsetX": 23,
+            "splashOffsetY": 78,
+            "splashZOffset": 1,
+            "plantingParticle": "planting_pool",
+            "plantingOffsetX": 60,
+            "plantingOffsetY": 120,
+            "plantingZOffset": 1,
+            "deathSplashParticle": "pool_splash",
+            "deathSplashOffsetX": -23,
+            "deathSplashOffsetY": 7,
+            "deathSplashZOffset": 1,
+            "deathParticle": "planting_pool",
+            "deathParticleOffsetX": 31,
+            "deathParticleOffsetY": 64,
+            "deathParticleZOffset": 1,
+            "grabReanim": "Tanglekelp",
+            "grabAnimation": "anim_grab",
+            "grabRateFps": 24,
+            "grabFrames": 5,
+            "grabOffsetX": -13,
+            "grabOffsetY": 15,
+            "snorkelGrabOffsetX": -43,
+            "snorkelGrabOffsetY": 55
           }
         }
       ],
@@ -2488,8 +2594,18 @@
       "actorId": "P_22",
       "plantDrawHeightOffsetY": 15.0,
       "plantRowDrawOffsets": [
-        { "row": 5, "fromColumn": 0, "toColumn": 6, "offsetY": 12.0 },
-        { "row": 5, "fromColumn": 7, "toColumn": 8, "offsetY": 1.0 }
+        {
+          "row": 5,
+          "fromColumn": 0,
+          "toColumn": 6,
+          "offsetY": 12.0
+        },
+        {
+          "row": 5,
+          "fromColumn": 7,
+          "toColumn": 8,
+          "offsetY": 1.0
+        }
       ],
       "kind": "plant",
       "legacyId": "SPIKEWEED",
@@ -2573,7 +2689,7 @@
       "status": "implemented",
       "evidence": "r116 3-7 P_22 SPIKEWEED implemented: Plant.cpp 1268-1312 UpdateSpikeweed (NOTREADY -> anim_attack 18fps/PLAY_ONCE_AND_HOLD blend20 + throw sample, state ATTACKING countdown 100; countdown 75 -> DoRowAreaDamage(20,33), countdown 0 -> NOTREADY and no immediate re-attack; anim loopCount>0 -> PlayIdleAnim(RandRangeFloat(12,15))). Attack rect 5177-5178 [X+20,X+50]x80, damage range flags 1, flags 33=BYPASSES_SHIELD|SPIKE (TakeDamage 7977-8004: shields bypassed, helmet then body). DoRowAreaDamage 674-718 scans every living same-row EffectedByDamage(1) zombie with strictly positive body overlap; ZOMBONI/CATAPULT (Z_13 spikeReaction 1800/destroysPlant) lose 1800 and plain Spikeweed Die()s (component self-removes). Spikeweed is low-profile: CanTargetPlant 6366-6374, CheckSquish 6573, SquishAllInSquare 6491 skip IsSpiky; TryGetPlantTarget/SquishRequest bridge skip the spikeweed component. onlyOnGround matches Board::CanPlantAt 2814-2820 (no pool/roof/under-plant: needs ground; pool rows 2/3 and LilyPad rejected). PlantDrawHeightOffset 3631-3668: pool 6 rows default 15, bottom row col<7 12, bottom row col>=7 1 (plantDrawHeightOffsetY + plantRowDrawOffsets, live actor only). Cost 100 / recharge 750 / health 300 from plants.json; Caltrop anim_idle/anim_attack 10 frames, blink anim_blink 3 frames. Bobsled: 20 per hit on the leader 300 helm (no DAMAGE_SPIKE special in source) -> 15 hits -> helm 0 -> existing DropHelm/BobsledCrash -> 4 riders; no instant pop exists in the source."
     },
-{
+    {
       "actorId": "P_23",
       "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
@@ -3182,12 +3298,12 @@
       "status": "implemented",
       "evidence": "W4 P_28 BLOVER implemented (r147). Plant.cpp 77 cost100/recharge750/NORMAL launchRate0; 202-218 special countdown 50 + anim_blow@20 (anim_loop after the 20f clip) + preview anim_idle@10; 4259-4277 BlowAwayFliers (only flying balloons get mBlowingAway; SOUND_BLOVER; fog=4000); 4300-4307 DoSpecial; 1613-1621 UpdateBlover animation switch; 2519-2527/2583-2590 disappear 200 ticks after DOINGSPECIAL; Zombie.cpp 7079-7089 eaten trigger; DrawShadow default (-3,51) scale1; Blink countdown draws with zero clips (no anim_blink track). Evidence card docs/BLOWER_BALLOON_R141.md",
       "awakeChewImmune": true,
-    "nocturnal": false,
+      "nocturnal": false,
       "bodyRate": {
         "initialMinFps": 10,
         "initialMaxFps": 15,
         "fixedFps": 20,
-      "evidence": "Plant.cpp 162-168: every in-play body-reanim plant draws mAnimRate=RandRangeFloat(10,15) first; the BLOVER switch 208-212 then sets anim_blow + PLAY_ONCE_AND_HOLD + mAnimRate=20.0f (no extra draw). PlantAnimationRates.FixedFps=20 holds that final in-play rate; previews are not Plant objects (no draws)."
+        "evidence": "Plant.cpp 162-168: every in-play body-reanim plant draws mAnimRate=RandRangeFloat(10,15) first; the BLOVER switch 208-212 then sets anim_blow + PLAY_ONCE_AND_HOLD + mAnimRate=20.0f (no extra draw). PlantAnimationRates.FixedFps=20 holds that final in-play rate; previews are not Plant objects (no draws)."
       },
       "blink": {
         "rateFps": 15,
@@ -3243,18 +3359,139 @@
       "speedMax": 0.0,
       "attackInterval": 150,
       "projectile": "PEA",
-      "muzzle": null,
+      "muzzle": {
+        "follow": "body",
+        "track": "anim_idle",
+        "offsetX": 24.0,
+        "offsetY": -33.0,
+        "offsetInPixels": true,
+        "fallbackX": 24.0,
+        "fallbackY": -33.0,
+        "evidence": "Plant::GetPeaHeadOffset 3673-3691: SplitPea body has no anim_stem so falls back to body anim_idle raw mTransX/mTransY. Plant::Fire 4610-4624 adds +24 (primary) / -64 (secondary) X and -33 Y."
+      },
       "shoot": null,
-      "reanim": null,
-      "attachment": null,
+      "reanim": {
+        "body": "SplitPea",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "attachmentLayers": [
+          {
+            "attachTrack": "anim_idle",
+            "idleAnimation": "anim_splitpea_idle",
+            "shootAnimation": "anim_splitpea_shooting",
+            "blinkAnimation": "anim_SplitPea_blink",
+            "faceTrack": "anim_face"
+          }
+        ],
+        "evidence": "SplitPea.json fps12 timeline132: anim_idle 7..31(25f), anim_head_idle 82..106(25f), anim_shooting 107..131(25f), anim_splitpea_idle 32..56(25f), anim_splitpea_shooting 57..69(13f), anim_blink 1..3, anim_SplitPea_blink 4..6, anim_face 82..131. PlantInitialize 240-260: body rate RandRangeFloat(15,20); head1 anim_head_idle attached body anim_idle at mRenderOrder+2; head2 anim_splitpea_idle attached body anim_idle; both rate=body rate."
+      },
+      "attachment": {
+        "target": "head",
+        "track": "anim_idle",
+        "evidence": "Plant.cpp 249 & 256: both heads AttachToAnotherReanimation(aBodyReanim, \"anim_idle\")."
+      },
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "splitpea"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "W4 r150 SPLIT_PEA implemented (P_29 / legacy index 28): cost125 recharge750 SUBCLASS_SHOOTER launch150 HP300; dual heads; back head fires twice per cycle (PVZGG note: backwards Repeater, forward Peashooter; wiki precise hit delays 25/50 left vs 25 right); BACK_PEA MOTION_BACKWARDS bypasses shields; front straight PEA does not. Evidence card docs/SPLITSTAR_DIGGER_R141.md.",
+      "blink": {
+        "rateFps": 15.0,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTo": "head",
+        "attachTrack": "anim_face",
+        "clipRoll": 2,
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "frames": 3,
+            "weight": 1
+          },
+          {
+            "animation": "anim_SplitPea_blink",
+            "frames": 3,
+            "weight": 1
+          }
+        ],
+        "evidence": "Plant::AttachBlinkAnim 2937-2951: SPLITPEA Rand(2)==0 picks anim_blink/anim_face on mHeadReanimID else anim_blink2/anim_face2 on mHeadReanimID2. SplitPea.json anim_blink 1..3, anim_SplitPea_blink 4..6 (3 frames each), anim_face exists."
+      },
+      "bodyRate": {
+        "initialMinFps": 10.0,
+        "initialMaxFps": 15.0,
+        "overrideMinFps": 15.0,
+        "overrideMaxFps": 20.0,
+        "evidence": "Plant.cpp 162-168 generic RandRangeFloat(10,15) then PlantInitialize 244 SPLITPEA re-rolls RandRangeFloat(15,20) and sets both heads to that rate."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3.0,
+        "offsetY": 51.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "Plant::DrawShadow default: aShadowOffsetX=-3, aShadowOffsetY=51, scale1; PlantDrawHeightOffset=0; night plantshadow2."
+      },
+      "splitPea": {
+        "frontShoot": {
+          "layer": "head",
+          "animation": "anim_shooting",
+          "startFrame": 107,
+          "endFrame": 131,
+          "frameCount": 25,
+          "rate": 45.0,
+          "counter": 26,
+          "evidence": "Plant.cpp 752-764: head anim_shooting, StartBlend(20), PLAY_ONCE_AND_HOLD, rate45, mShootingCounter=26."
+        },
+        "backShoot": {
+          "layer": "head",
+          "animation": "anim_splitpea_shooting",
+          "startFrame": 57,
+          "endFrame": 69,
+          "frameCount": 13,
+          "rate": 35.0,
+          "counter": 26,
+          "evidence": "Plant.cpp 743-751: secondary head2 StartBlend(20), PLAY_ONCE_AND_HOLD, rate35, anim_splitpea_shooting, mShootingCounter=26."
+        },
+        "backProjectileId": "BACK_PEA",
+        "frontDamageRangeFlags": 1,
+        "backDamageRangeFlags": 1,
+        "attackOffsetX": 60.0,
+        "attackWidth": 800.0,
+        "backAttackRightOffset": 16.0,
+        "launchRate": 150,
+        "launchResetJitter": 15,
+        "backOriginDeltaX": -88.0,
+        "blendTicks": 20,
+        "frontIdleAnimation": "anim_head_idle",
+        "backIdleAnimation": "anim_splitpea_idle",
+        "bodyIdleAnimation": "anim_idle",
+        "idleSyncTrack": "anim_idle",
+        "frontRequiresLaunchCounterAbove25": true,
+        "throwCue": "shoot",
+        "bodyIdleFps": 12.0,
+        "evidence": "Plant.cpp 946-998 UpdateShooter SPLITPEA: launch expiry runs FindTargetAndFire(PRIMARY) then SECONDARY (PvZ-Portable 961-965); mLaunchCounter==25 runs SECONDARY again (993-996). GetPlantAttackRect 5168-5171. Projectile.cpp 411-414, 644-647, 4744-4747; GetPeaHeadOffset 3673-3691."
+      }
     },
     {
       "actorId": "P_30",
@@ -3271,17 +3508,99 @@
       "attackInterval": 150,
       "projectile": "STAR",
       "muzzle": null,
-      "shoot": null,
-      "reanim": null,
+      "shoot": {
+        "layer": "body",
+        "animation": "anim_shoot",
+        "startFrame": 22,
+        "endFrame": 38,
+        "frameCount": 17,
+        "rate": 28.0,
+        "counter": 40,
+        "originX": 25.0,
+        "originY": 25.0,
+        "evidence": "Plant.cpp 913-920 LaunchStarFruit: if FindStarFruitTarget() PlayBodyReanim(\"anim_shoot\", PLAY_ONCE_AND_HOLD, 20, 28.0f); mShootingCounter=40; UpdateShooting 3248/3303-3306 fires at counter==1 (39 ticks) -> StarFruitFire 922-944."
+      },
+      "reanim": {
+        "body": "Starfruit",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "anim_shoot",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Starfruit.json fps12 timeline39: anim_blink 0..4(5f), anim_idle 5..21(17f), anim_shoot 22..38(17f), anim_face 5..38; textures in startup_slice."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "starfruit"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "W4 r150 STARFRUIT implemented: cost125 recharge750 SHOOTER launch150 HP300; 5 PROJECTILE_STAR at (mX+25,mY+25) directions left/up/down/+30/-30 at speed 3.33; target scan angles; left-moving stars bypass shields; right-moving star <25 ticks skips Digger; bounds/shadow rules. Evidence card docs/SPLITSTAR_DIGGER_R141.md.",
+      "shadow": null,
+      "blink": {
+        "rateFps": 15.0,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTo": "body",
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "frames": 5,
+            "weight": 1
+          }
+        ],
+        "evidence": "Plant::AttachBlinkAnim default body branch: anim_blink attached to anim_face; Starfruit.json anim_blink 0..4 = 5f."
+      },
+      "bodyRate": {
+        "initialMinFps": 10.0,
+        "initialMaxFps": 15.0,
+        "evidence": "Plant.cpp 162-168 generic in-play body rate RandRangeFloat(10,15); no STARFRUIT override."
+      },
+      "starfruit": {
+        "shoot": {
+          "layer": "body",
+          "animation": "anim_shoot",
+          "startFrame": 22,
+          "endFrame": 38,
+          "frameCount": 17,
+          "rate": 28.0,
+          "counter": 40,
+          "originX": 25.0,
+          "originY": 25.0,
+          "evidence": "Plant.cpp 913-920 LaunchStarFruit: if FindStarFruitTarget() PlayBodyReanim(\"anim_shoot\", PLAY_ONCE_AND_HOLD, 20, 28.0f); mShootingCounter=40; UpdateShooting 3248/3303-3306 fires at counter==1 (39 ticks) -> StarFruitFire 922-944."
+        },
+        "damageRangeFlags": 1,
+        "launchRate": 150,
+        "launchResetJitter": 15,
+        "starSpeed": 3.33,
+        "starAngleDegrees": 30.0,
+        "fireOriginX": 25.0,
+        "fireOriginY": 25.0,
+        "targetCenterOffsetX": 40.0,
+        "targetCenterOffsetY": 40.0,
+        "diggerTargetWidthBonus": 10.0,
+        "diggerEarlyRightSkipAge": 25,
+        "bodyIdleFps": 12.0,
+        "blendTicks": 20,
+        "throwCue": "shoot",
+        "evidence": "Plant.cpp 859-944 FindStarFruitTarget/LaunchStarFruit/StarFruitFire; Projectile.cpp 142-149, 295-304, 415-418, 645-683, 1002-1004, 1115-1117; GetPlantAttackRect default 5187; GetDamageRangeFlags default 1."
+      }
     },
     {
       "actorId": "P_31",
@@ -3837,7 +4156,7 @@
     }
   ],
   "zombies": [
-        {
+    {
       "actorId": "Z_01",
       "kind": "zombie",
       "canGoInPool": true,
@@ -3848,7 +4167,13 @@
       },
       "legacyId": "ZOMBIE",
       "poolCapable": true,
-      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
+      "melee": {
+        "bodyLeft": 36.0,
+        "bodyWidth": 42.0,
+        "attackLeft": 20.0,
+        "attackWidth": 50.0,
+        "width": 120.0
+      },
       "legacyIndex": 0,
       "displayNameKey": "ZOMBIE",
       "health": 270,
@@ -3878,7 +4203,50 @@
         "endFrame": 291,
         "frameCount": 42,
         "distance": 49.80000019073486,
-        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "groundX": [
+          -9.800000190734863,
+          -8.399999618530273,
+          -7,
+          -5.599999904632568,
+          -4.099999904632568,
+          -2.700000047683716,
+          -1.2999999523162842,
+          0,
+          1.399999976158142,
+          2.799999952316284,
+          4.199999809265137,
+          5.699999809265137,
+          7.099999904632568,
+          7.900000095367432,
+          8.800000190734863,
+          9.699999809265137,
+          10.5,
+          10.600000381469727,
+          10.800000190734863,
+          10.899999618530273,
+          11,
+          11,
+          11,
+          11,
+          11,
+          13.399999618530273,
+          15.800000190734863,
+          18.100000381469727,
+          20.5,
+          22.799999237060547,
+          25.200000762939453,
+          27.600000381469727,
+          29.899999618530273,
+          31.100000381469727,
+          32.29999923706055,
+          33.5,
+          34.599998474121094,
+          35.900001525878906,
+          37,
+          38.20000076293945,
+          39.400001525878906,
+          40
+        ],
         "scale": 1.0,
         "pixelsPerUnit": 1.0,
         "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
@@ -4044,18 +4412,43 @@
         ],
         "visibleTracks": [],
         "poolWaterAppearance": {
-          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
-          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
-          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
-          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "showTrackPrefixes": [
+            "Zombie_duckytube",
+            "Zombie_whitewater"
+          ],
+          "ignoreColorOverrideTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreExtraAdditiveTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreClipRectTracks": [
+            "Zombie_duckytube",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3",
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "riseClippedTracks": [
+            "Zombie_duckytube",
+            "Zombie_whitewater",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3"
+          ],
+          "waterDeathClippedTracks": [
+            "Zombie_duckytube"
+          ],
           "landDeathKeep": {
             "enabled": true,
             "track": "Zombie_duckytube",
             "anchorTrack": "Zombie_body",
             "referenceFrame": 177,
-            "clips": ["anim_death", "anim_death2"],
+            "clips": [
+              "anim_death",
+              "anim_death2"
+            ],
             "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
           },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
@@ -4064,9 +4457,21 @@
           "particle": "zombie_seaweed",
           "particleScale": 1.0,
           "attachments": [
-            {"track": "anim_head1", "x": 30, "y": 20},
-            {"track": "Zombie_outerarm_upper", "x": 5, "y": 5},
-            {"track": "Zombie_duckytube", "x": 77, "y": 20}
+            {
+              "track": "anim_head1",
+              "x": 30,
+              "y": 20
+            },
+            {
+              "track": "Zombie_outerarm_upper",
+              "x": 5,
+              "y": 5
+            },
+            {
+              "track": "Zombie_duckytube",
+              "x": 77,
+              "y": 20
+            }
           ],
           "evidence": "r123 PvZ-Portable Zombie.cpp RiseFromGrave pool branch 8204-8249 (local _src/PvZ-Portable): after the ReanimIgnoreClipRect resets the source creates 3 PARTICLE_ZOMBIE_SEAWEED systems (particles/Zombie_seaweed.xml), calls OverrideParticleScale(aParticle) -> OverrideScale(nullptr, mScaleZombie)=1 for these types, and attaches: anim_cone(37,20) for ZOMBIE_TRAFFIC_CONE, anim_bucket(37,20) for ZOMBIE_PAIL, else anim_head1(30,20); Zombie_outerarm_upper(5,5); Zombie_duckytube(77,20). AttachParticleToTrack stores the offset in track space; Reanimation::Update moves the system to UpdateAndSetMatrix -> Attachment::SetMatrix -> SystemMove each 100Hz tick (the particle follows because flag bit PARTICLE_PARTICLES_DONT_FOLLOW is not set). RenderGroup draws it right after its host track, even if the host track has no cel (mDontDrawIfParentHidden=false), but the host track render group must not be HIDDEN: DropHead hides anim_head1, DropHelm hides anim_cone/anim_bucket. Source attaches only here; no phase show/hide; ice-cancelled pool rise spawns nothing. This is a particle, not a reanim file; no zombie type is added, no stat/RNG changes."
         }
@@ -4169,14 +4574,70 @@
         "updateTicks": 101,
         "durationTicks": 51,
         "frames": [
-          { "x": 0.0, "y": 0.0, "kx": 0.0, "ky": 0.0, "sx": 1.0010000467300415, "sy": 1.0 },
-          { "x": 70.80000305175781, "y": -7.900000095367432, "kx": 32.599998474121094, "ky": 32.599998474121094, "sx": 0.9990000128746033, "sy": 0.9990000128746033 },
-          { "x": 134.89999389648438, "y": 22.799999237060547, "kx": 65.19999694824219, "ky": 65.19999694824219, "sx": 0.9990000128746033, "sy": 0.9990000128746033 },
-          { "x": 172.5, "y": 82.9000015258789, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 1.0, "sy": 1.0 },
-          { "x": 175.5, "y": 92.19999694824219, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.8149999976158142, "sy": 1.0099999904632568 },
-          { "x": 178.6999969482422, "y": 101.4000015258789, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.6309999823570251, "sy": 1.0199999809265137 },
-          { "x": 181.8000030517578, "y": 110.5999984741211, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.44699999690055847, "sy": 1.031000018119812 },
-          { "x": 184.89999389648438, "y": 119.80000305175781, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.2630000114440918, "sy": 1.0420000553131104 }
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
         ],
         "headParticle": {
           "image": "particles/ZombieHead.png",
@@ -4262,7 +4723,13 @@
       },
       "legacyId": "CONEHEAD_ZOMBIE",
       "poolCapable": true,
-      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
+      "melee": {
+        "bodyLeft": 36.0,
+        "bodyWidth": 42.0,
+        "attackLeft": 20.0,
+        "attackWidth": 50.0,
+        "width": 120.0
+      },
       "legacyIndex": 2,
       "displayNameKey": "CONEHEAD_ZOMBIE",
       "health": 270,
@@ -4292,7 +4759,50 @@
         "endFrame": 291,
         "frameCount": 42,
         "distance": 49.80000019073486,
-        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "groundX": [
+          -9.800000190734863,
+          -8.399999618530273,
+          -7,
+          -5.599999904632568,
+          -4.099999904632568,
+          -2.700000047683716,
+          -1.2999999523162842,
+          0,
+          1.399999976158142,
+          2.799999952316284,
+          4.199999809265137,
+          5.699999809265137,
+          7.099999904632568,
+          7.900000095367432,
+          8.800000190734863,
+          9.699999809265137,
+          10.5,
+          10.600000381469727,
+          10.800000190734863,
+          10.899999618530273,
+          11,
+          11,
+          11,
+          11,
+          11,
+          13.399999618530273,
+          15.800000190734863,
+          18.100000381469727,
+          20.5,
+          22.799999237060547,
+          25.200000762939453,
+          27.600000381469727,
+          29.899999618530273,
+          31.100000381469727,
+          32.29999923706055,
+          33.5,
+          34.599998474121094,
+          35.900001525878906,
+          37,
+          38.20000076293945,
+          39.400001525878906,
+          40
+        ],
         "scale": 1.0,
         "pixelsPerUnit": 1.0,
         "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
@@ -4460,18 +4970,43 @@
           "anim_cone"
         ],
         "poolWaterAppearance": {
-          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
-          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
-          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
-          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "showTrackPrefixes": [
+            "Zombie_duckytube",
+            "Zombie_whitewater"
+          ],
+          "ignoreColorOverrideTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreExtraAdditiveTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreClipRectTracks": [
+            "Zombie_duckytube",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3",
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "riseClippedTracks": [
+            "Zombie_duckytube",
+            "Zombie_whitewater",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3"
+          ],
+          "waterDeathClippedTracks": [
+            "Zombie_duckytube"
+          ],
           "landDeathKeep": {
             "enabled": true,
             "track": "Zombie_duckytube",
             "anchorTrack": "Zombie_body",
             "referenceFrame": 177,
-            "clips": ["anim_death", "anim_death2"],
+            "clips": [
+              "anim_death",
+              "anim_death2"
+            ],
             "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
           },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
@@ -4480,9 +5015,21 @@
           "particle": "zombie_seaweed",
           "particleScale": 1.0,
           "attachments": [
-            {"track": "anim_cone", "x": 37, "y": 20},
-            {"track": "Zombie_outerarm_upper", "x": 5, "y": 5},
-            {"track": "Zombie_duckytube", "x": 77, "y": 20}
+            {
+              "track": "anim_cone",
+              "x": 37,
+              "y": 20
+            },
+            {
+              "track": "Zombie_outerarm_upper",
+              "x": 5,
+              "y": 5
+            },
+            {
+              "track": "Zombie_duckytube",
+              "x": 77,
+              "y": 20
+            }
           ],
           "evidence": "r123 PvZ-Portable Zombie.cpp RiseFromGrave pool branch 8204-8249 (local _src/PvZ-Portable): after the ReanimIgnoreClipRect resets the source creates 3 PARTICLE_ZOMBIE_SEAWEED systems (particles/Zombie_seaweed.xml), calls OverrideParticleScale(aParticle) -> OverrideScale(nullptr, mScaleZombie)=1 for these types, and attaches: anim_cone(37,20) for ZOMBIE_TRAFFIC_CONE, anim_bucket(37,20) for ZOMBIE_PAIL, else anim_head1(30,20); Zombie_outerarm_upper(5,5); Zombie_duckytube(77,20). AttachParticleToTrack stores the offset in track space; Reanimation::Update moves the system to UpdateAndSetMatrix -> Attachment::SetMatrix -> SystemMove each 100Hz tick (the particle follows because flag bit PARTICLE_PARTICLES_DONT_FOLLOW is not set). RenderGroup draws it right after its host track, even if the host track has no cel (mDontDrawIfParentHidden=false), but the host track render group must not be HIDDEN: DropHead hides anim_head1, DropHelm hides anim_cone/anim_bucket. Source attaches only here; no phase show/hide; ice-cancelled pool rise spawns nothing. This is a particle, not a reanim file; no zombie type is added, no stat/RNG changes."
         }
@@ -4641,14 +5188,70 @@
         "updateTicks": 101,
         "durationTicks": 51,
         "frames": [
-          { "x": 0.0, "y": 0.0, "kx": 0.0, "ky": 0.0, "sx": 1.0010000467300415, "sy": 1.0 },
-          { "x": 70.80000305175781, "y": -7.900000095367432, "kx": 32.599998474121094, "ky": 32.599998474121094, "sx": 0.9990000128746033, "sy": 0.9990000128746033 },
-          { "x": 134.89999389648438, "y": 22.799999237060547, "kx": 65.19999694824219, "ky": 65.19999694824219, "sx": 0.9990000128746033, "sy": 0.9990000128746033 },
-          { "x": 172.5, "y": 82.9000015258789, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 1.0, "sy": 1.0 },
-          { "x": 175.5, "y": 92.19999694824219, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.8149999976158142, "sy": 1.0099999904632568 },
-          { "x": 178.6999969482422, "y": 101.4000015258789, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.6309999823570251, "sy": 1.0199999809265137 },
-          { "x": 181.8000030517578, "y": 110.5999984741211, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.44699999690055847, "sy": 1.031000018119812 },
-          { "x": 184.89999389648438, "y": 119.80000305175781, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.2630000114440918, "sy": 1.0420000553131104 }
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
         ],
         "headParticle": {
           "image": "particles/ZombieHead.png",
@@ -4736,7 +5339,13 @@
       },
       "legacyId": "BUCKETHEAD_ZOMBIE",
       "poolCapable": true,
-      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
+      "melee": {
+        "bodyLeft": 36.0,
+        "bodyWidth": 42.0,
+        "attackLeft": 20.0,
+        "attackWidth": 50.0,
+        "width": 120.0
+      },
       "legacyIndex": 4,
       "displayNameKey": "BUCKETHEAD_ZOMBIE",
       "health": 270,
@@ -4766,7 +5375,50 @@
         "endFrame": 291,
         "frameCount": 42,
         "distance": 49.80000019073486,
-        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "groundX": [
+          -9.800000190734863,
+          -8.399999618530273,
+          -7,
+          -5.599999904632568,
+          -4.099999904632568,
+          -2.700000047683716,
+          -1.2999999523162842,
+          0,
+          1.399999976158142,
+          2.799999952316284,
+          4.199999809265137,
+          5.699999809265137,
+          7.099999904632568,
+          7.900000095367432,
+          8.800000190734863,
+          9.699999809265137,
+          10.5,
+          10.600000381469727,
+          10.800000190734863,
+          10.899999618530273,
+          11,
+          11,
+          11,
+          11,
+          11,
+          13.399999618530273,
+          15.800000190734863,
+          18.100000381469727,
+          20.5,
+          22.799999237060547,
+          25.200000762939453,
+          27.600000381469727,
+          29.899999618530273,
+          31.100000381469727,
+          32.29999923706055,
+          33.5,
+          34.599998474121094,
+          35.900001525878906,
+          37,
+          38.20000076293945,
+          39.400001525878906,
+          40
+        ],
         "scale": 1.0,
         "pixelsPerUnit": 1.0,
         "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
@@ -4934,18 +5586,43 @@
           "anim_bucket"
         ],
         "poolWaterAppearance": {
-          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
-          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
-          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
-          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "showTrackPrefixes": [
+            "Zombie_duckytube",
+            "Zombie_whitewater"
+          ],
+          "ignoreColorOverrideTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreExtraAdditiveTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreClipRectTracks": [
+            "Zombie_duckytube",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3",
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "riseClippedTracks": [
+            "Zombie_duckytube",
+            "Zombie_whitewater",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3"
+          ],
+          "waterDeathClippedTracks": [
+            "Zombie_duckytube"
+          ],
           "landDeathKeep": {
             "enabled": true,
             "track": "Zombie_duckytube",
             "anchorTrack": "Zombie_body",
             "referenceFrame": 177,
-            "clips": ["anim_death", "anim_death2"],
+            "clips": [
+              "anim_death",
+              "anim_death2"
+            ],
             "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
           },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
@@ -4954,9 +5631,21 @@
           "particle": "zombie_seaweed",
           "particleScale": 1.0,
           "attachments": [
-            {"track": "anim_bucket", "x": 37, "y": 20},
-            {"track": "Zombie_outerarm_upper", "x": 5, "y": 5},
-            {"track": "Zombie_duckytube", "x": 77, "y": 20}
+            {
+              "track": "anim_bucket",
+              "x": 37,
+              "y": 20
+            },
+            {
+              "track": "Zombie_outerarm_upper",
+              "x": 5,
+              "y": 5
+            },
+            {
+              "track": "Zombie_duckytube",
+              "x": 77,
+              "y": 20
+            }
           ],
           "evidence": "r123 PvZ-Portable Zombie.cpp RiseFromGrave pool branch 8204-8249 (local _src/PvZ-Portable): after the ReanimIgnoreClipRect resets the source creates 3 PARTICLE_ZOMBIE_SEAWEED systems (particles/Zombie_seaweed.xml), calls OverrideParticleScale(aParticle) -> OverrideScale(nullptr, mScaleZombie)=1 for these types, and attaches: anim_cone(37,20) for ZOMBIE_TRAFFIC_CONE, anim_bucket(37,20) for ZOMBIE_PAIL, else anim_head1(30,20); Zombie_outerarm_upper(5,5); Zombie_duckytube(77,20). AttachParticleToTrack stores the offset in track space; Reanimation::Update moves the system to UpdateAndSetMatrix -> Attachment::SetMatrix -> SystemMove each 100Hz tick (the particle follows because flag bit PARTICLE_PARTICLES_DONT_FOLLOW is not set). RenderGroup draws it right after its host track, even if the host track has no cel (mDontDrawIfParentHidden=false), but the host track render group must not be HIDDEN: DropHead hides anim_head1, DropHelm hides anim_cone/anim_bucket. Source attaches only here; no phase show/hide; ice-cancelled pool rise spawns nothing. This is a particle, not a reanim file; no zombie type is added, no stat/RNG changes."
         }
@@ -5266,7 +5955,13 @@
       },
       "legacyId": "FLAG_ZOMBIE",
       "poolCapable": true,
-      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
+      "melee": {
+        "bodyLeft": 36.0,
+        "bodyWidth": 42.0,
+        "attackLeft": 20.0,
+        "attackWidth": 50.0,
+        "width": 120.0
+      },
       "legacyIndex": 1,
       "displayNameKey": "FLAG_ZOMBIE",
       "health": 270,
@@ -5296,7 +5991,50 @@
         "endFrame": 291,
         "frameCount": 42,
         "distance": 49.80000019073486,
-        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "groundX": [
+          -9.800000190734863,
+          -8.399999618530273,
+          -7,
+          -5.599999904632568,
+          -4.099999904632568,
+          -2.700000047683716,
+          -1.2999999523162842,
+          0,
+          1.399999976158142,
+          2.799999952316284,
+          4.199999809265137,
+          5.699999809265137,
+          7.099999904632568,
+          7.900000095367432,
+          8.800000190734863,
+          9.699999809265137,
+          10.5,
+          10.600000381469727,
+          10.800000190734863,
+          10.899999618530273,
+          11,
+          11,
+          11,
+          11,
+          11,
+          13.399999618530273,
+          15.800000190734863,
+          18.100000381469727,
+          20.5,
+          22.799999237060547,
+          25.200000762939453,
+          27.600000381469727,
+          29.899999618530273,
+          31.100000381469727,
+          32.29999923706055,
+          33.5,
+          34.599998474121094,
+          35.900001525878906,
+          37,
+          38.20000076293945,
+          39.400001525878906,
+          40
+        ],
         "scale": 1.0,
         "pixelsPerUnit": 1.0,
         "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
@@ -5467,18 +6205,43 @@
           "Zombie_innerarm_screendoor"
         ],
         "poolWaterAppearance": {
-          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
-          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
-          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
-          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "showTrackPrefixes": [
+            "Zombie_duckytube",
+            "Zombie_whitewater"
+          ],
+          "ignoreColorOverrideTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreExtraAdditiveTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreClipRectTracks": [
+            "Zombie_duckytube",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3",
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "riseClippedTracks": [
+            "Zombie_duckytube",
+            "Zombie_whitewater",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3"
+          ],
+          "waterDeathClippedTracks": [
+            "Zombie_duckytube"
+          ],
           "landDeathKeep": {
             "enabled": true,
             "track": "Zombie_duckytube",
             "anchorTrack": "Zombie_body",
             "referenceFrame": 177,
-            "clips": ["anim_death", "anim_death2"],
+            "clips": [
+              "anim_death",
+              "anim_death2"
+            ],
             "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
           },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
@@ -5655,14 +6418,70 @@
         "updateTicks": 101,
         "durationTicks": 51,
         "frames": [
-          { "x": 0.0, "y": 0.0, "kx": 0.0, "ky": 0.0, "sx": 1.0010000467300415, "sy": 1.0 },
-          { "x": 70.80000305175781, "y": -7.900000095367432, "kx": 32.599998474121094, "ky": 32.599998474121094, "sx": 0.9990000128746033, "sy": 0.9990000128746033 },
-          { "x": 134.89999389648438, "y": 22.799999237060547, "kx": 65.19999694824219, "ky": 65.19999694824219, "sx": 0.9990000128746033, "sy": 0.9990000128746033 },
-          { "x": 172.5, "y": 82.9000015258789, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 1.0, "sy": 1.0 },
-          { "x": 175.5, "y": 92.19999694824219, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.8149999976158142, "sy": 1.0099999904632568 },
-          { "x": 178.6999969482422, "y": 101.4000015258789, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.6309999823570251, "sy": 1.0199999809265137 },
-          { "x": 181.8000030517578, "y": 110.5999984741211, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.44699999690055847, "sy": 1.031000018119812 },
-          { "x": 184.89999389648438, "y": 119.80000305175781, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.2630000114440918, "sy": 1.0420000553131104 }
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
         ],
         "headParticle": {
           "image": "particles/ZombieHead.png",
@@ -5850,8 +6669,14 @@
         "jumpRateFps": 24.0,
         "jumpBlendTicks": 20,
         "timedCues": [
-          { "time": 0.2, "cue": "grassstep" },
-          { "time": 0.4, "cue": "polevault" }
+          {
+            "time": 0.2,
+            "cue": "grassstep"
+          },
+          {
+            "time": 0.4,
+            "cue": "polevault"
+          }
         ],
         "jumpDistanceOffsetX": 80.0,
         "preVaultAttackLeft": -29.0,
@@ -6164,7 +6989,13 @@
         "evidence": "r60: base body reanim overlay origin=(mPosX+15,mPosY-8) (Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0); no local GetDrawPos type offset for NEWSPAPER. Actor state stays raw mPos; sprite/ground shadow/corpse follow state+visualRootOffset. Ground shadow actor-local (14,104) => world draw parameter (mPosX+29,mPosY+96)."
       },
       "legacyId": "NEWSPAPER_ZOMBIE",
-      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
+      "melee": {
+        "bodyLeft": 36.0,
+        "bodyWidth": 42.0,
+        "attackLeft": 20.0,
+        "attackWidth": 50.0,
+        "width": 120.0
+      },
       "legacyIndex": 5,
       "displayNameKey": "NEWSPAPER_ZOMBIE",
       "health": 270,
@@ -6283,8 +7114,8 @@
         "paperWalkNoPaper": "anim_walk_nopaper",
         "paperEatNoPaper": "anim_eat_nopaper",
         "paperMadHeadTrack": "anim_head1",
-      "paperMadHeadImageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD",
-      "paperMadHeadImageFile": "reanim/Zombie_paper_madhead.png"
+        "paperMadHeadImageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD",
+        "paperMadHeadImageFile": "reanim/Zombie_paper_madhead.png"
       },
       "attachment": null,
       "appearance": {
@@ -6516,7 +7347,13 @@
         "evidence": "r60: base body reanim overlay origin=(mPosX+15,mPosY-8) (Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0); no local GetDrawPos type offset for SCREEN_DOOR. Actor state stays raw mPos; sprite/ground shadow/corpse follow state+visualRootOffset. Ground shadow actor-local (8,100) => world draw parameter (mPosX+23,mPosY+92)."
       },
       "legacyId": "SCREEN_DOOR_ZOMBIE",
-      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
+      "melee": {
+        "bodyLeft": 36.0,
+        "bodyWidth": 42.0,
+        "attackLeft": 20.0,
+        "attackWidth": 50.0,
+        "width": 120.0
+      },
       "legacyIndex": 6,
       "displayNameKey": "SCREEN_DOOR_ZOMBIE",
       "health": 270,
@@ -6706,18 +7543,43 @@
           "Zombie_outerarm_screendoor"
         ],
         "poolWaterAppearance": {
-          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
-          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
-          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
-          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "showTrackPrefixes": [
+            "Zombie_duckytube",
+            "Zombie_whitewater"
+          ],
+          "ignoreColorOverrideTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreExtraAdditiveTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreClipRectTracks": [
+            "Zombie_duckytube",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3",
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "riseClippedTracks": [
+            "Zombie_duckytube",
+            "Zombie_whitewater",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3"
+          ],
+          "waterDeathClippedTracks": [
+            "Zombie_duckytube"
+          ],
           "landDeathKeep": {
             "enabled": true,
             "track": "Zombie_duckytube",
             "anchorTrack": "Zombie_body",
             "referenceFrame": 177,
-            "clips": ["anim_death", "anim_death2"],
+            "clips": [
+              "anim_death",
+              "anim_death2"
+            ],
             "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
           },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
@@ -6944,7 +7806,15 @@
       "speedMax": 0.68,
       "attackInterval": 4,
       "projectile": "NONE",
-      "melee": { "bodyLeft": 50.0, "bodyWidth": 57.0, "attackLeft": 50.0, "attackWidth": 20.0, "width": 120.0, "squashOverlapThreshold": -20.0, "squashTargetShift": 60.0 },
+      "melee": {
+        "bodyLeft": 50.0,
+        "bodyWidth": 57.0,
+        "attackLeft": 50.0,
+        "attackWidth": 20.0,
+        "width": 120.0,
+        "squashOverlapThreshold": -20.0,
+        "squashTargetShift": 60.0
+      },
       "muzzle": null,
       "shadow": {
         "texture": "plantshadow.png",
@@ -7801,12 +8671,34 @@
         "visibleTracks": [],
         "poolWaterAppearance": {
           "alwaysActive": true,
-          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
-          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
-          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
-          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
-          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "showTrackPrefixes": [
+            "Zombie_duckytube",
+            "Zombie_whitewater"
+          ],
+          "ignoreColorOverrideTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreExtraAdditiveTracks": [
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "ignoreClipRectTracks": [
+            "Zombie_duckytube",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3",
+            "Zombie_whitewater",
+            "Zombie_whitewater2"
+          ],
+          "riseClippedTracks": [
+            "Zombie_duckytube",
+            "Zombie_whitewater",
+            "Zombie_outerarm_hand",
+            "Zombie_innerarm3"
+          ],
+          "waterDeathClippedTracks": [
+            "Zombie_duckytube"
+          ],
           "evidence": "PvZ-Portable d8be0dc Zombie.cpp 94 (gZombieDefs[ZOMBIE_DUCKY_TUBE].mReanimationType=REANIM_ZOMBIE), 257-259 (same LoadPlainZombieReanim call as NORMAL), 932-971 SetupReanimLayers hides the Zombie_duckytube prefix, 1014-1037 LoadPlainZombieReanim shows prefix zombie_duckytube and SetupWaterTrack(whitewater/whitewater2) when (pool row && mFromWave != CUTSCENE) || mZombieType == ZOMBIE_DUCKY_TUBE. alwaysActive is that second arm: it applies to the cutscene street preview (-2) and any row. The same block (without LandDeathKeep, an r128 pool-activated-only user deviation) is the source ducky/whitewater visibility. Preview-only visual metadata; Z_11 status stays dataOnly and no battle spawn is enabled."
         }
       },
@@ -8165,7 +9057,10 @@
           "Zombie_mustache"
         ],
         "visibleTracks": [],
-        "waterTracks": ["Zombie_snorkle_whitewater", "Zombie_snorkle_whitewater2"]
+        "waterTracks": [
+          "Zombie_snorkle_whitewater",
+          "Zombie_snorkle_whitewater2"
+        ]
       },
       "attachment": null,
       "appearance": {
@@ -8362,12 +9257,12 @@
             "iceMinXClamp": 25,
             "lowHealthThreshold": 200,
             "lowHealthDamage": 3,
-        "lowHealthChance": 5,
-        "lowHealthShakeAmplitude": 1.0,
-        "dyingShakeStart": 0.7,
-        "dyingShakeEnd": 1.0,
-        "spikeWheelie1Frames": 16,
-        "spikeWheelie2Frames": 33,
+            "lowHealthChance": 5,
+            "lowHealthShakeAmplitude": 1.0,
+            "dyingShakeStart": 0.7,
+            "dyingShakeEnd": 1.0,
+            "spikeWheelie1Frames": 16,
+            "spikeWheelie2Frames": 33,
             "spikeDeathTicks": 280,
             "spikeDeathCue": "tire_pop",
             "spikeTireParticle": "zamboni_tire",
@@ -8426,7 +9321,47 @@
         "endFrame": 53,
         "frameCount": 39,
         "distance": 61.3,
-        "groundX": [-59.79999923706055, -58.70000076293945, -57.599998474121094, -56.599998474121094, -55.5, -52.70000076293945, -49.900001525878906, -47.20000076293945, -45.900001525878906, -44.599998474121094, -43.29999923706055, -42.099998474121094, -40.900001525878906, -39.70000076293945, -38.5, -37.29999923706055, -36.099998474121094, -35.0, -33.79999923706055, -32.599998474121094, -31.200000762939453, -29.799999237060547, -28.399999618530273, -27.0, -25.600000381469727, -23.600000381469727, -21.5, -19.5, -17.399999618530273, -15.399999618530273, -13.300000190734863, -11.300000190734863, -9.199999809265137, -7.400000095367432, -5.599999904632568, -3.799999952316284, -2.0, -0.20000000298023224, 1.5],
+        "groundX": [
+          -59.79999923706055,
+          -58.70000076293945,
+          -57.599998474121094,
+          -56.599998474121094,
+          -55.5,
+          -52.70000076293945,
+          -49.900001525878906,
+          -47.20000076293945,
+          -45.900001525878906,
+          -44.599998474121094,
+          -43.29999923706055,
+          -42.099998474121094,
+          -40.900001525878906,
+          -39.70000076293945,
+          -38.5,
+          -37.29999923706055,
+          -36.099998474121094,
+          -35.0,
+          -33.79999923706055,
+          -32.599998474121094,
+          -31.200000762939453,
+          -29.799999237060547,
+          -28.399999618530273,
+          -27.0,
+          -25.600000381469727,
+          -23.600000381469727,
+          -21.5,
+          -19.5,
+          -17.399999618530273,
+          -15.399999618530273,
+          -13.300000190734863,
+          -11.300000190734863,
+          -9.199999809265137,
+          -7.400000095367432,
+          -5.599999904632568,
+          -3.799999952316284,
+          -2.0,
+          -0.20000000298023224,
+          1.5
+        ],
         "scale": 1.0,
         "pixelsPerUnit": 1.0,
         "evidence": "r118 A-10: Zombie_bobsled.json anim_walk frames 15..53, _ground x per global frame; [last]-[first]=61.3. Source UpdateZombieWalking 4134-4136 after crash uses _ground velocity because related/follower IDs have been cleared."
@@ -8599,7 +9534,7 @@
       "status": "implemented",
       "evidence": "r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM implemented: ZombieInitialize 524-582 (leader mPosX=880, sled helm 300 type HELMTYPE_BOBSLED(7), sled rect (-50,0,275,115), altitude -10; 3 followers at leader+50/100/150, altitude 9/-7/9, mVelX .6, phase SLIDING counter 500, anim_push 30fps); Board::AddZombieInRow spawns the 3 followers; UpdateZombieBobsled 2645-2698 (500 -> anim_jump BOARDING @20fps altitude curve; mIceTimer=max(500,...); leader past ice start TakeDamage(6,SPIKE)); EffectedByDamage 8137-8140 only leader while sled; DropHelm BOBSLED -> BobsledCrash 150 ticks -> 4 ordinary walkers; Board::SpawnZombieWave CanAddBobSled gate -> 4 ZOMBIE_NORMAL when no ice. Residual: post-crash walking uses the legacy walker fallback without _ground gait data (anim_walk at definition rate); Burn while sled uses the generic charred branch (source holds PHASE_ZOMBIE_BURNED 300 then BobsledDie); BobsledDie team propagation not modelled; damageStates/armor drop for crash walkers generic defaults."
     },
-{
+    {
       "actorId": "Z_15",
       "kind": "zombie",
       "visualRootOffset": {
@@ -9089,7 +10024,10 @@
           "Zombie_mustache"
         ],
         "visibleTracks": [],
-        "waterTracks": ["Zombie_dolphinrider_whitewater", "Zombie_dolphinrider_dolphininwater"]
+        "waterTracks": [
+          "Zombie_dolphinrider_whitewater",
+          "Zombie_dolphinrider_dolphininwater"
+        ]
       },
       "attachment": null,
       "appearance": {
@@ -9666,7 +10604,8 @@
         "attackLeft": 20,
         "attackWidth": 50,
         "width": 120,
-        "evidence": "Zombie.cpp 647-648 BALLOON: mZombieRect=Rect(36,30,42,115), mZombieAttackRect=Rect(20,30,50,115); mWidth defaults to 120 (Initialize 156). The port's melee contract stores the horizontal span only (BodyLeft/Width, AttackLeft/Width). The source rect TOP is 30 for both (not 0); the shared body-height constant has no per-actor top field yet - recorded as a residual geometry note, not silently treated as 0 in the evidence."
+        "evidence": "Zombie.cpp 647-648 BALLOON: mZombieRect=Rect(36,30,42,115), mZombieAttackRect=Rect(20,30,50,115); mWidth defaults to 120 (Initialize 156). The port's melee contract stores the horizontal span only (BodyLeft/Width, AttackLeft/Width). The source rect TOP is 30 for both (not 0); the shared body-height constant has no per-actor top field yet - recorded as a residual geometry note, not silently treated as 0 in the evidence.",
+        "bodyTop": 30.0
       },
       "damageStates": {
         "armNumerator": 2,
@@ -9963,9 +10902,88 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
-      "idle": null,
-      "reanim": null,
+      "walk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0,
+        "startFrame": 18,
+        "endFrame": 54,
+        "frameCount": 37,
+        "distance": 72.49999904632568,
+        "groundX": [
+          -59.79999923706055,
+          -58.099998474121094,
+          -56.400001525878906,
+          -54.599998474121094,
+          -52.900001525878906,
+          -50.0,
+          -47.099998474121094,
+          -44.20000076293945,
+          -41.29999923706055,
+          -39.79999923706055,
+          -38.29999923706055,
+          -36.70000076293945,
+          -35.20000076293945,
+          -32.599998474121094,
+          -30.0,
+          -27.5,
+          -24.899999618530273,
+          -21.799999237060547,
+          -18.799999237060547,
+          -15.699999809265137,
+          -12.699999809265137,
+          -10.699999809265137,
+          -8.800000190734863,
+          -6.800000190734863,
+          -4.900000095367432,
+          -3.799999952316284,
+          -2.799999952316284,
+          -1.7000000476837158,
+          -0.699999988079071,
+          0.8999999761581421,
+          2.5999999046325684,
+          4.400000095367432,
+          6.099999904632568,
+          7.800000190734863,
+          9.399999618530273,
+          11.0,
+          12.699999809265137
+        ],
+        "alternativeGroundX": [],
+        "plantedRanges": [],
+        "scale": 1,
+        "pixelsPerUnit": 1,
+        "evidence": "Zombie_digger.json _ground frames 18..54 (37 samples, x -59.8..12.7 -> distance 72.5). StartWalkAnim picks anim_walk (no anim_walk2) and consumes Rand(2)."
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0,
+        "animationRateMin": 12,
+        "animationRateMax": 18,
+        "variantRateMin": 0,
+        "variantRateMax": 0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim 1039-1067 off-board: Rand(4)>0 && no anim_idle2 -> anim_idle LOOP RandRangeFloat(12,18); mAnimTime RandRangeFloat(0,0.99)."
+      },
+      "reanim": {
+        "body": "Zombie_digger",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "eatFrameCount": 33,
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Zombie_digger.json fps16 timeline200 track31: anim_idle 0..17(18f), anim_walk 18..54(37f), anim_eat 55..87(33f), anim_death 88..127(40f), anim_dig 128..145(18f), anim_drill 146..164(19f), anim_landing 165..178(14f), anim_dizzy 179..199(21f), _ground 18..54."
+      },
       "attachment": null,
       "appearance": {
         "variantChance": 0.2,
@@ -10000,10 +11018,349 @@
             "chilledEatIntervalFactor": 2.0,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "digger"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "W4 r150 Z_18 DIGGER_ZOMBIE implemented: starting36 firstWave10 value4 weight1000; helmet DIGGER 100; tunneling speed .66...68 at anim_dig 12fps, x<10 -> rising 130 ticks (-120->20->0) -> stunned anim_dizzy 12fps (2 loops=350 ticks) -> walking right at .12; only DAMAGES_UNDERGROUND hits tunnel, rising/pause/rise-without-axe need OFF_GROUND; ice CanBeChilled false in those four; magnet hook DiggerLoseAxe -> pause200 -> rise-without-axe -> walking WITHOUT AXE normal .23...37 leftward; shadow hidden in four phases; sound foley_digger loop, dirt_rise+wakeup; particles digger_tunnel/digger_rise/headlight; charred_digger burn. Evidence card docs/SPLITSTAR_DIGGER_R141.md.",
+      "melee": {
+        "bodyLeft": 50.0,
+        "bodyWidth": 28.0,
+        "bodyTop": 0.0,
+        "attackLeft": 50.0,
+        "attackWidth": 20.0,
+        "width": 120.0,
+        "evidence": "Zombie.cpp 353-378 ZOMBIE_DIGGER Initialize: mZombieRect=Rect(50,0,28,115); default mZombieAttackRect=Rect(50,0,20,115), mWidth=120."
+      },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_outerarm_lower",
+        "armHideTracks": [
+          "Zombie_outerarm_lower",
+          "Zombie_outerarm_hand"
+        ],
+        "armUpperTrack": "Zombie_digger_outerarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_DIGGER_OUTERARM_UPPER2",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "particles/ZombieDiggerArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "particles/ZombieArm.xml.compiled: systemDuration/particleDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6"
+        },
+        "headParticle": {
+          "image": "particles/ZombieDiggerHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "particles/ZombieHead.xml.compiled: systemDuration/particleDuration 180, FIELD_ACCELERATION y=17, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 330*0.01, angle 150..185, spinSpeed -720..720 ->0 at t=0.4, scale 0.8, collisionReflect 0.3->0 by t=0.5, collisionSpin -3..-6 ->0 at t=0.4, systemAlpha 1->0 at t=0.95..1"
+        },
+        "evidence": "Zombie.cpp UpdateDamageStates 3911-3937 + SetupReanimForLostArm 3766-3768; DropHead 3628-3630 overrides image IMAGE_ZOMBIEDIGGERHEAD; DropArm 3868-3869 IMAGE_ZOMBIEDIGGERARM; particle textures copied to startup_slice/images/particles."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 40,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "waterAnimation": "",
+        "waterAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 18.0,
+        "rateMax": 18.0,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.85,
+        "alternativeFallingSoundTime": 0.71,
+        "superLongFallingSoundTime": 0.788,
+        "evidence": "Zombie::PlayDeathAnim 8995-8998: ZOMBIE_DIGGER aDeathAnimRate=18.0 fixed; Rand(100) anim_death2 absent -> anim_death 88..127 40 frames. Falling foley 9171-9173 aFallTime=0.85."
+      },
+      "mowerSquash": {
+        "rateFps": 8.0,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0.0,
+            "y": 0.0,
+            "kx": 0.0,
+            "ky": 0.0,
+            "sx": 1.0010000467300415,
+            "sy": 1.0
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1.0,
+            "sy": 1.0
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 8.0,
+        "backwardsOffsetX": -4,
+        "offsetY": 100.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "Zombie::DrawShadow default branch for DIGGER: actor-local (+8,+100) = world (mPosX+23,mPosY+92), backwards -4; night plantshadow2. HasShadow 9306-9317 false TUNNELING/RISING/PAUSE_WITHOUT_AXE/RISE_WITHOUT_AXE; STUNNED shadow shown."
+      },
+      "audio": null,
+      "armorAppearance": {
+        "helmet": {
+          "track": "Zombie_digger_hardhat",
+          "stages": [
+            {
+              "damageIndex": 1,
+              "healthBelowNumerator": 2,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_DIGGER_HARDHAT2",
+              "imageFile": "reanim/Zombie_digger_hardhat2.png"
+            },
+            {
+              "damageIndex": 2,
+              "healthBelowNumerator": 1,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_DIGGER_HARDHAT3",
+              "imageFile": "reanim/Zombie_digger_hardhat3.png"
+            }
+          ],
+          "depleted": {
+            "hideTracks": [
+              "Zombie_digger_hardhat"
+            ],
+            "particleTrack": "Zombie_digger_hardhat",
+            "particle": {
+              "image": "reanim/Zombie_digger_hardhat3.png",
+              "durationTicks": 50,
+              "particleDurationTicks": 100,
+              "gravityPerTick": 0.17,
+              "groundOffsetY": 90,
+              "launchSpeed": 2.0,
+              "launchAngleMin": 180,
+              "launchAngleMax": 240,
+              "spinSpeedMin": 200,
+              "spinSpeedMax": 400,
+              "spinSpeedStopAt": 0.4,
+              "scale": 0.8,
+              "alphaHoldUntil": 0.8,
+              "collisionReflect": 0.3,
+              "collisionReflectFadeStart": 1.0,
+              "collisionReflectStopAt": 2.0,
+              "collisionSpinMin": 3,
+              "collisionSpinMax": 6,
+              "collisionSpinStopAt": 1.0,
+              "collisionSpinEndFactor": 1.0,
+              "evidence": "particles/ZombieHeadLight.xml.compiled: IMAGE_REANIM_ZOMBIE_DIGGER_HARDHAT3, duration50/100, spawnMinActive1, scale .8, launchSpeed 2.0, angle180..240, spin 200..400->0 at .4, gravity .17, ground90, alpha1 until .8, reflect .3, collisionSpin3..6."
+            },
+            "evidence": "Zombie::DropHelm 7704-7709: HELMTYPE_DIGGER track Zombie_digger_hardhat hidden, PARTICLE_ZOMBIE_HEADLIGHT."
+          }
+        },
+        "evidence": "Zombie::GetHelmDamageIndex / TakeHelmDamage 7724-7808: thresholds <2/3 -> hardhat2, <1/3 -> hardhat3; mHelmHealth100."
+      },
+      "burn": {
+        "reanim": "Zombie_charred_digger",
+        "animation": "anim_crumble",
+        "offsetX": 7.0,
+        "offsetY": -2.0,
+        "rateMin": 0.9,
+        "rateMax": 1.1,
+        "evidence": "Zombie::ApplyBurn 8745-8781: REANIM_ZOMBIE_CHARRED_DIGGER; IsWalkingBackwards -> +14 X; WALKING_WITHOUT_AXE -> anim_crumble_noaxe else anim_crumble; (mPosX+22,mPosY-10) world -> actor-local (7,-2)."
+      },
+      "digger": {
+        "tunnelingState": 32,
+        "risingState": 33,
+        "pauseWithoutAxeState": 34,
+        "riseWithoutAxeState": 35,
+        "stunnedState": 36,
+        "walkingState": 37,
+        "walkingWithoutAxeState": 38,
+        "cutsceneState": 39,
+        "tunnelSpeedMin": 0.66,
+        "tunnelSpeedMax": 0.68,
+        "walkSpeed": 0.12,
+        "riseStartAltitude": -120.0,
+        "riseMidAltitude": 20.0,
+        "riseEndAltitude": 0.0,
+        "risingTicks": 130,
+        "landingCounter": 30,
+        "risingDrillRateFps": 20.0,
+        "animRateFps": 12.0,
+        "digAnimation": "anim_dig",
+        "drillAnimation": "anim_drill",
+        "landingAnimation": "anim_landing",
+        "dizzyAnimation": "anim_dizzy",
+        "dizzyFrames": 21,
+        "stunnedLoopCrossings": 2,
+        "pauseWithoutAxeTicks": 200,
+        "surpriseCounter": 150,
+        "tunnelDamageEligibleFlag": 64,
+        "tunnelSongCue": "foley_digger",
+        "dirtRiseCue": "dirt_rise",
+        "wakeupCue": "wakeup",
+        "tunnelParticle": "digger_tunnel",
+        "riseParticle": "digger_rise",
+        "tunnelParticleOffsetX": 60.0,
+        "tunnelParticleOffsetY": 100.0,
+        "raiseParticleOffsetX": 60.0,
+        "raiseParticleOffsetY": 118.0,
+        "dirtReanimOffsetX": 13.0,
+        "dirtReanimOffsetY": 97.0,
+        "dirtReanim": "Digger_rising_dirt",
+        "dirtReanimRateFps": 24.0,
+        "surpriseReanim": "Zombie_surprise",
+        "surpriseOffsetX": 23.0,
+        "surpriseOffsetY": 93.0,
+        "pickaxeTrack": "Zombie_digger_pickaxe",
+        "dirtTrack": "Zombie_digger_dirt",
+        "headLightParticle": "zombie_headlight",
+        "charredReanim": "Zombie_charred_digger",
+        "charredAnimation": "anim_crumble",
+        "charredNoAxeAnimation": "anim_crumble_noaxe",
+        "charredBackwardsOffsetX": 14.0,
+        "charredOffsetX": 7.0,
+        "charredOffsetY": -2.0,
+        "evidence": "Zombie.cpp 353-378 Initialize; 2700-2715 DiggerLoseAxe; 2717-2813 UpdateZombieDigger; 3940-3995 ZombieNotWalking; 5081-5109 IsWalkingBackwards; 6650-6702 UpdateAnimSpeed; 8039-8180 damage/ice reach; 9304-9317 HasShadow; 8995-8998 death rate18; 8745-8781 ash."
+      }
     },
     {
       "actorId": "Z_19",

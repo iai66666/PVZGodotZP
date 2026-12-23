@@ -261,6 +261,12 @@ public sealed class ActorDefinition
     /// 4259-4275 / 7810-7826 / 7977-8004 / 9582-9585). Null for every other actor; the
     /// BalloonComponent reads only this block and never branches on actor/legacy/level ids.</summary>
     public BalloonDefinition? Balloon { get; set; }
+    /// <summary>W4 P_29 SPLIT_PEA contract (Plant.cpp 240-260 / 743-764 / 946-998 / 3205-3418).</summary>
+    public SplitPeaDefinition? SplitPea { get; set; }
+    /// <summary>W4 P_30 STARFRUIT contract (Plant.cpp 859-944; Projectile.cpp star rules).</summary>
+    public StarfruitDefinition? Starfruit { get; set; }
+    /// <summary>W4 Z_18 DIGGER_ZOMBIE contract (Zombie.cpp 353-378 / 2700-2813).</summary>
+    public DiggerDefinition? Digger { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -2090,6 +2096,8 @@ public sealed class ZombieMeleeRectDefinition
     public float Width { get; set; } = 120f;
     public float BodyLeft { get; set; } = 36f;
     public float BodyWidth { get; set; } = 42f;
+    /// <summary>Source mZombieRect.mY top (0 for ordinary; Balloon 30). Used by Starfruit targeting.</summary>
+    public float BodyTop { get; set; }
     public float AttackLeft { get; set; } = 50f;
     public float AttackWidth { get; set; } = 20f;
     /// <summary>r116 3-2 Squash damage threshold vs this zombie's body rect: source Plant::DoSquashDamage

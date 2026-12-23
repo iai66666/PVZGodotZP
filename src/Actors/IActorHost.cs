@@ -172,6 +172,15 @@ public interface IActorHost
         SpawnProjectileRequest(owner, projectile, x, y, row, 1);
     }
 
+    /// <summary>W4 P_30 STARFRUIT (Plant.cpp 922-944): PROJECTILE_STAR with independent
+    /// velocityX/velocityY and the per-projectile rotationSpeed already rolled from the shared
+    /// board RNG (+-RandRangeFloat(.05,.1)). Bare hosts fall back to a straight spawn.</summary>
+    void SpawnStarfruitProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
+        float x, float y, int row, float velocityX, float velocityY, DamageRangeFlags rangeFlags, float rotationSpeed)
+    {
+        SpawnProjectileRequest(owner, projectile, x, y, row, velocityX < 0f ? -1 : 1, rangeFlags);
+    }
+
     /// <summary>
     /// Fume-shroom generic row-area attack (Plant::DoRowAreaDamage called from Fire).
     /// Applies <paramref name="spec"/> to every living zombie of the source's row whose body
@@ -613,6 +622,13 @@ public class NullActorHost : IActorHost
     {
         Projectiles.Add(new ProjectileRequest(owner.Handle, owner.ActorId, projectile.Id, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage, x, y, row, direction));
     }
+
+    public readonly record struct StarShot(long Owner, string ProjectileId, float X, float Y, int Row,
+        float VelocityX, float VelocityY, DamageRangeFlags RangeFlags, float RotationSpeed);
+    public List<StarShot> StarShots { get; } = new();
+    public void SpawnStarfruitProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
+        float x, float y, int row, float velocityX, float velocityY, DamageRangeFlags rangeFlags, float rotationSpeed) =>
+        StarShots.Add(new StarShot(owner.Handle, projectile.Id, x, y, row, velocityX, velocityY, rangeFlags, rotationSpeed));
 
     public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind) =>
         DamageRequests.Add((source, target, damage));

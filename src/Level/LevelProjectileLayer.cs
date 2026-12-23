@@ -156,8 +156,23 @@ public partial class LevelProjectileLayer : Node2D
                 // (X,Y) native size. Puff: static puff1 centered at (X+16,Y+13.5), scaled
                 // linearly from .3 to 1 over ages 0..30 (Projectile::Draw PUFF branch).
                 var frame = projectile.ResolveDraw(texture.GetWidth(), texture.GetHeight());
-                DrawTextureRectRegion(texture, new Rect2(frame.X, frame.Y, frame.Width, frame.Height),
-                    new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), tint);
+                var rotation = projectile.DrawRotationRadians;
+                if (MathF.Abs(rotation) > 0.000001f)
+                {
+                    // W4 P_30 PROJECTILE_STAR: Projectile::Draw 1057-1063 rotates the full
+                    // 30x30 cel about its centre; DrawImage top-left otherwise.
+                    var center = new Vector2(frame.X + frame.Width * 0.5f, frame.Y + frame.Height * 0.5f);
+                    DrawSetTransform(center, rotation, Vector2.One);
+                    DrawTextureRectRegion(texture,
+                        new Rect2(-frame.Width * 0.5f, -frame.Height * 0.5f, frame.Width, frame.Height),
+                        new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), tint);
+                    DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+                }
+                else
+                {
+                    DrawTextureRectRegion(texture, new Rect2(frame.X, frame.Y, frame.Width, frame.Height),
+                        new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), tint);
+                }
             }
             else
                 DrawCircle(new Vector2(projectile.X, projectile.Y), 8f, new Color(0.55f, 0.9f, 0.2f));

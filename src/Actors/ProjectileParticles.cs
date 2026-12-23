@@ -15,6 +15,7 @@ public enum ProjectileSplatKind
     Pea,
     SnowPea,
     Puff,
+    Star,
 }
 
 /// <summary>One decoded float-track node. Original dist 0 = constant low, 1 = random low..high.</summary>
@@ -193,11 +194,48 @@ public static class ProjectileParticleCatalog
         BitsRadiusMax = 10f,
     };
 
+
+    // StarSplat.xml.compiled: ImageStarSplats 96x24 = 4 cels of 24x24; Star_particles 33x11 = 3 cels of
+    // 11x11; both emitters 20 ticks; splat scale .4-.6 -> .8-1.2, alpha .9->0; bits 6..10, launch 150,
+    // friction 0..0.1 after 40%, acceleration y 10, spin +-200*0.01, scale .8..1.2.
+    private static readonly ProjectileParticleProfile Star = new()
+    {
+        Id = "STAR",
+        SplatTexture = "Star_splats.png",
+        SplatCelWidth = 24,
+        SplatCelHeight = 24,
+        SplatFrames = 4,
+        SplatDuration = 20,
+        SplatScale = new(new ParticleTrackNode(0f, 0.4f, 0.6f, true), new ParticleTrackNode(1f, 0.8f, 1.2f, true)),
+        SplatAlpha = new(new ParticleTrackNode(0f, 0.9f, 0.9f, false),
+            new ParticleTrackNode(0.7f, 0.9f, 0.9f, false), new ParticleTrackNode(1f, 0f, 0f, false)),
+        SplatOffsetX = 0f,
+        SplatOffsetY = 12f,
+        BitsTexture = "Star_particles.png",
+        BitsCelWidth = 11,
+        BitsCelHeight = 11,
+        BitsFrames = 3,
+        BitsDuration = 20,
+        BitsCountMin = 6f,
+        BitsCountMax = 10f,
+        BitsLaunchSpeed = new(new ParticleTrackNode(0f, 150f, 150f, false)),
+        BitsScale = new(new ParticleTrackNode(0f, 0.8f, 1.2f, true)),
+        BitsAlpha = new(new ParticleTrackNode(0f, 1f, 1f, false),
+            new ParticleTrackNode(0.8f, 1f, 1f, false), new ParticleTrackNode(1f, 0f, 0f, false)),
+        BitsFrictionX = new(new ParticleTrackNode(0.4f, 0f, 0f, false), new ParticleTrackNode(1f, 0.1f, 0.1f, false)),
+        BitsFrictionY = new(new ParticleTrackNode(0.4f, 0f, 0f, false), new ParticleTrackNode(1f, 0.1f, 0.1f, false)),
+        BitsAccelerationX = ParticleTrack.Empty,
+        BitsAccelerationY = new(new ParticleTrackNode(0f, 10f, 10f, false)),
+        BitsSpinSpeed = new(new ParticleTrackNode(0f, -200f, 200f, true)),
+        BitsRadiusMax = 10f,
+    };
+
     public static ProjectileParticleProfile? Get(ProjectileSplatKind kind) => kind switch
     {
         ProjectileSplatKind.Pea => Pea,
         ProjectileSplatKind.SnowPea => SnowPea,
         ProjectileSplatKind.Puff => Puff,
+        ProjectileSplatKind.Star => Star,
         _ => null,
     };
 
@@ -218,6 +256,8 @@ public static class ProjectileParticleCatalog
             return ProjectileSplatKind.None;
         if (definition.Family == ProjectileFamily.Spore || definition.Motion == ProjectileMotionKind.Puff)
             return ProjectileSplatKind.Puff;
+        if (definition.Family == ProjectileFamily.Star || definition.Motion == ProjectileMotionKind.Star)
+            return ProjectileSplatKind.Star;
         if (definition.ChillTicks > 0)
             return ProjectileSplatKind.SnowPea;
         return ProjectileSplatKind.Pea;

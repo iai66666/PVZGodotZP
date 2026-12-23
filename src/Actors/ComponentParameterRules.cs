@@ -216,6 +216,10 @@ public static class ComponentParameterRules
             // W4 P_28 BLOVER / Z_17 BALLOON: all behaviour data lives in the top-level blocks.
             ["blover"] = Specs(),
             ["balloon"] = Specs(),
+            // W4 P_29 SPLIT_PEA / P_30 STARFRUIT / Z_18 DIGGER: all behaviour data lives in the top-level blocks.
+            ["splitpea"] = Specs(),
+            ["starfruit"] = Specs(),
+            ["digger"] = Specs(),
         };
 
     /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>

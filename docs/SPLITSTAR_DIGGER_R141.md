@@ -1,0 +1,154 @@
+# W4-CARD — SPLIT_PEA P_29 / STARFRUIT P_30 / DIGGER_ZOMBIE Z_18 (r150/r151)
+
+- Timeline: tree=tree-cfd2d76d909797a1 / task=w4-actor-splitstar-digger
+- 对象: P_29 SPLIT_PEA (SeedType 28), P_30 STARFRUIT (SeedType 29), Z_18 DIGGER_ZOMBIE (ZombieType 17)
+- 状态: self-audited (未独立验证); status=implemented (行为/数据/表现已落盘)
+- 基线: HEAD de0f15a + lead 的 4-4 v3 工作区改动 (不改/不覆盖); 未 commit.
+- 源码: [S] PvZ-Portable, 实际路径 D:/all/项目/DSH工作区/work/pvz_research/_src/PvZ-Portable/src (PVZGodotZP/work 下没有 _src); 辅以本地 EN Ghidra 证据 source-r21-evidence/ghidra_r21_plantall.txt.
+- 二进制/资源: EN 1.0.0.1051 main.pak, pakSha256=437ac2f28f26a40b957360d6a78f4c7c6d29dbbb210c4ddc58156b04d99fbb35; asset-pipeline en/reanim, en/images, en/particles, en/sounds, out/reanim_all, out/particles.
+
+## 1. 原版证据 (函数 / 行号 / 常量)
+
+### 1.1 P_29 SPLIT_PEA
+| 函数 / 文件 | 行号 | 常量 / 分支 |
+| --- | ---: | --- |
+| Plant.cpp gPlantDefinition | 76-79 | seed 28: cost 125 / recharge 750 / SUBCLASS_SHOOTER / mLaunchRate 150; HP 300 |
+| Plant.cpp PlantInitialize | 240-260 | body mAnimRate=RandRangeFloat(15,20); head1 anim_head_idle 附 body anim_idle @ mRenderOrder+2; head2 anim_splitpea_idle 同挂载; 两头 rate=body rate |
+| Plant.cpp FindTargetAndFire | 733-764 | 先 EndBlink; secondary: head2 StartBlend(20), PLAY_ONCE_AND_HOLD, rate 35, anim_splitpea_shooting, mShootingCounter=26; primary: head1 anim_shooting, 种子28 分支改 rate45, counter26 |
+| Plant.cpp UpdateShooter | 946-998 | mLaunchCounter--; <=0 reset=150-Rand(15) (136..150); Portable 961-965 SPLITPEA 调 PRIMARY 后 SECONDARY; 993-996 mLaunchCounter==25 再调 SECONDARY; 每次 FindTargetAndFire 都把共享 counter 置 26 |
+| Plant.cpp UpdateShooting | 3205-3418 (3271-3282,3350-3372) | counter>0 先 --; ==1: front 若 loopType==PLAY_ONCE_AND_HOLD (Portable 另加 mLaunchCounter>25) -> Fire PRIMARY; back 同条件 -> Fire SECONDARY; 到0后各头 loopCount>0 恢复 anim_head_idle / anim_splitpea_idle (blend20, rate=body rate, time=body time) |
+| Plant.cpp GetPlantAttackRect | 5161-5187 | PRIMARY 默认 Rect(mX+60,mY,800,mH); SECONDARY(SplitPea) 5168-5171 Rect(0,mY,mX+16,mH) |
+| Plant.cpp GetPeaHeadOffset | 3673-3691 | 读 body anim_stem (无则 anim_idle) mTransX/mTransY; SplitPea 用 anim_idle |
+| Plant.cpp Plant::Fire | 4610-4624, 4744-4747 | PRIMARY origin=(mX+aOffsetX+24,mY+aOffsetY-33); SECONDARY=(mX+aOffsetX-64, 同Y); secondary 设 MOTION_BACKWARDS; FOLEY_THROW |
+| Projectile.cpp | 644-647, 411-414 | BACKWARDS mPosX-=3.33; backwards -> DAMAGE_BYPASSES_SHIELD; 直 PEA 0 flags |
+| Plant.cpp AttachBlinkAnim | 2937-2951 | SplitPea Rand(2)==0 -> anim_blink/anim_face on head1; else head2 (reanim key anim_SplitPea_blink) |
+| Plant.cpp DrawShadow | 3810-3936 | 默认 branch: plantshadow (-3,51) scale1; night plantshadow2 |
+
+**版本分歧处置**: 本地 EN Ghidra 0x45F8A0 显示 expiry->SECONDARY only、==25->PRIMARY+SECONDARY。该顺序会产生前后同时有敌时 front 多打一发的 PC Split Repeater glitch; PVZGG 明确该 glitch 不在 GOTY; wiki 命中延迟只给 前向25, 左向25/50。实现采用 PvZ-Portable/GOTY 语义 (expiry->PRIMARY+SECONDARY; ==25->SECONDARY), 并保留 frontRequiresLaunchCounterAbove25 数据。
+
+### 1.2 P_30 STARFRUIT
+| 函数 / 文件 | 行号 | 常量 / 分支 |
+| --- | ---: | --- |
+| Plant.cpp gPlantDefinition | 79-81 | seed29 cost125 recharge750 SHOOTER launch150 HP300 |
+| Plant.cpp LaunchStarFruit | 913-920 | if FindStarFruitTarget(): PlayBodyReanim("anim_shoot",PLAY_ONCE_AND_HOLD,20,28.0f); mShootingCounter=40 |
+| Plant.cpp UpdateShooting | 3248,3303-3306,3411-3417 | counter==1 -> Fire -> 4490-4493 StarFruitFire() (仅 FOLEY_THROW); body clip loopCount>0 -> PlayIdleAnim(def mFPS=12) |
+| Plant.cpp StarFruitFire | 922-944 | 5x PROJECTILE_STAR at (mX+25,mY+25); vel (-3.33,0),(0,+3.33),(0,-3.33),(+2.883865,+1.665),(+2.883865,-1.665) |
+| Plant.cpp FindStarFruitTarget | 859-911 | RecentlyEaten>0 true; flags1; boss col>=5 true; same row: rect.right<mX+40 -> true; 不同row: Digger width+10; time=Distance2D(centerStar,rectCenter)/3.33; hitX=int(ZombieTargetLeadX(time)-width/2); hitX+width>centerStarX && hitX<centerStarX -> true; angle=atan2(int(centerZY-centerSY),int(centerZX-centerSX))*180/pi; abs(rowdiff)<2: (20,40) or (-45,-25); else (25,35) or (-38,-28); 严格不等式 |
+| Zombie.cpp ZombieTargetLeadX | 3939-3958 | speed=mVelX; chilled*0.4; walkingBackwards 取负; NotWalking->0; center int; center-speed*time |
+| Projectile.cpp | 142-149 | star mShadowY+=15; rotationSpeed=RandRangeFloat(.05,.1), Rand(2)==0 取负; mWidth/mHeight=40 |
+| Projectile.cpp UpdateNormalMotion/Update | 673-683,971 | posY+=velY; posX+=velX; shadowY+=velY; velY!=0 时 row=PixelToGridYKeepOnBoard(mPosX,mPosY); mRotation+=rotationSpeed/tick |
+| Projectile.cpp CheckForCollision/FindCollisionTarget/GetProjectileRect/GetDamageFlags | 246-249,295-304,415-418,1193-1196 | star age<25 && velX>=0 skip Digger; Y>600 or Y<40 -> Die; PEA|STAR shadowY-Y>90 skip hit; STAR velX<0 -> BYPASSES_SHIELD; rect 40x40 no left extend |
+| Projectile.cpp Draw/DrawShadow | 1002-1004,1057-1063,1115-1117 | IMAGE_PROJECTILE_STAR 绕 cel 中心旋转; shadow offsetX+=7, scale1, PEA_SHADOWS |
+| Plant.cpp PlantInitialize/DrawShadow | 162-168,3810-3936 | body rate 10..15 (no override); PlantDrawHeightOffset=10; STARFRUIT early-return 无影子; blink anim_blink 0..4(5f) attach anim_face 15fps |
+
+### 1.3 Z_18 DIGGER_ZOMBIE
+| 函数 / 文件 | 行号 | 常量 / 分支 |
+| --- | ---: | --- |
+| Zombie.cpp gZombieDefs | 99-102 | ZOMBIE_DIGGER value4 startingLevel36 firstAllowedWave10 weight1000 |
+| Zombie.cpp ZombieInitialize | 353-378 | helmType DIGGER, helmHealth100, mVariant=false, mHasObject=true, mZombieRect=(50,0,28,115), SetTruncateDisappearingFrames(false); on-board phase TUNNELING(32), AddAttachedParticle(60,100,DiggerTunnel), renderOffset=7, PlayZombieReanim(anim_dig,LOOP_FULL_LAST_FRAME,0,12), PickRandomSpeed -> .66...68; off-board CUTSCENE(39) |
+| Zombie.cpp PickRandomSpeed | 1176-1186,1204-1208 | WALKING->0.12 (IZombie .23); TUNNELING -> RandRangeFloat(.66,.68); WALKING_WITHOUT_AXE 落普通 .23...37 |
+| Zombie.cpp UpdateZombieDigger | 2717-2813 | TUNNELING posX<10 -> RISING pc130 alt-120 anim_drill LOOP 20fps + FOLEY_DIRT_RISE/FOLEY_WAKEUP + detach + DiggerRise particle (X+60,Y+118) + Digger_rising_dirt reanim (X+13,Y+97,rate24); RISING pc>40 AnimateCurve(130,40,pc,-120,20,EASE_OUT), pc<=40 AnimateCurve(30,0,pc,20,0,EASE_IN); pc30 anim_landing blend0 rate12; pc0 STUNNED anim_dizzy LOOP blend10 rate12; STUNNED loopCount>1 -> WALKING StartWalkAnim(20); PAUSE pc150 AddAttachedReanim(23,93,Zombie_surprise), pc0 RISE_WITHOUT_AXE pc130 alt-120 anim_landing rate0; pc30 landing blend20 rate12; pc0 WALKING_WITHOUT_AXE StartWalkAnim(20) |
+| Zombie.cpp DiggerLoseAxe | 2700-2715 | TUNNELING -> PAUSE pc200 SetAnimRate(0) UpdateAnimSpeed detach StopZombieSound; 一律 mHasObject=false, hide Zombie_digger_pickaxe/dirt |
+| Zombie.cpp UpdateZombieWalking/ZombieNotWalking/IsWalkingBackwards | 3940-3995,4111-4154,5081-5109 | TUNNELING 用 mVelX; RISING/PAUSE/RISE_WITHOUT_AXE/STUNNED NotWalking true; IsWalkingBackwards: RISING/STUNNED/WALKING true -> walk mPosX+=speed; WALKING_WITHOUT_AXE 不在表 -> 向左 |
+| Zombie.cpp UpdateAnimSpeed | 6649-6702 | TUNNELING _ground Δ0 保留 rate12; WALKING rate=mVelX*(37/dist)*47; eat 20fps; 冻 rate0 |
+| Zombie.cpp EffectedByDamage | 8039-8180 | CanBeChilled false: TUNNELING/RISING/PAUSE/RISE_WITHOUT_AXE; off-ground 只受 OFF_GROUND(16); TUNNELING 仅受 UNDERGROUND(64); STUNNED/WALKING 正常 |
+| Zombie.cpp HasShadow | 9304-9317 | false: TUNNELING/RISING/PAUSE/RISE_WITHOUT_AXE; STUNNED true |
+| Zombie.cpp UpdateDamageStates/DropArm/DropHead/SetupReanimForLostArm | 3911-3937,3628-3630,3766-3768,3868-3869 | head<1/3 DropHead+Loot+StopZombieSound; arm<2/3 DropArm; armUpperImage IMAGE_REANIM_ZOMBIE_DIGGER_OUTERARM_UPPER2 (Zombie_digger_outerarm_upper); Digger head/arm particle images IMAGE_ZOMBIEDIGGERHEAD/ARM |
+| Zombie.cpp PlayDeathAnim/UpdateDeath | 8995-8998,9171-9173 | Digger death rate 固定 18.0; falling 0.85; 仍抽 Rand(100) anim_death2 (reanim 无 -> anim_death 40f) |
+| Zombie.cpp ApplyBurn | 8668-8781 | Digger TUNNELING/RISING/PAUSE/RISE_WITHOUT_AXE -> DieWithLoot 立即 (无 Rand(.9,1.1)/无 AshDeath); 其它 charred: REANIM_ZOMBIE_CHARRED_DIGGER, IsWalkingBackwards +14 X, WALKING_WITHOUT_AXE anim_crumble_noaxe else anim_crumble |
+| Zombie.cpp StartZombieSound/StopZombieSound | 7467-7524; calls 2709,2731,3925,7428,8417,8562 | TUNNELING -> FOLEY_DIGGER loop; LoseAxe/rising/DropHead threshold/DieNoLoot/HitIceTrap/RemoveColdEffects 停 |
+| Zombie.cpp DropHelm digger | 7704-7709 | HELMTYPE_DIGGER GetTrackPosition(Zombie_digger_hardhat), HIDDEN, PARTICLE_ZOMBIE_HEADLIGHT; helm stage hardhat2/3 |
+
+## 2. 植吧 / PDF / wiki 证据
+
+- 贴吧 PDF 文本 work/pvz_research/tieba_track_reading.txt (2049 行): 检索词 裂荚/双向/杨桃/星星果/矿工/Digger/Split/Starfruit。裂荚/杨桃/星星果无专门机制条目; 矿工命中为轨道策略语境 ("分离炸炸掉当前波矿工, 上一波矿工起身冰住" 1917-1920; 1935 等), 仅作"起身后矿工可被冰冻"侧证, 未用其数值。
+- wiki.pvz1.com 技术:精确数据 (https://wiki.pvz1.com/doku.php?id=技术:精确数据): 命中延迟表 "豌豆射手、寒冰射手、仙人掌 34; 双发射手、裂荚射手(左向)、反向双发射手 25、50; ... 裂荚射手(右向) 25; ... 杨桃 39"; "星星的斜前方向与水平方向成30度角, 横坐标每厘秒加2.883865, 纵坐标每厘秒减或加1.665"; "直线类子弹每厘秒3.33 (两位小数)"; "星星...击中范围 +40~+80". 据此确认前1后2发与角度/速度, 并解决 GOTY 顺序。
+- PVZ Game Guide Split Pea (https://raw.githubusercontent.com/NitroQ/PVZGG/refs/heads/main/plants/fog/splitpea.html): "backwards head can shoot peas twice as fast as forwards"; Trivia: "When it is firing from both heads, a glitch occurs that causes the front head to also fire two peas... This glitch does not happen in the Xbox Live Arcade version and Game of the Year versions."
+- 萌娘百科 矿工僵尸 (https://zh.moegirl.org.cn/植物大战僵尸:矿工僵尸): 出土时间1.5秒、出土后僵直3.5秒、行走7秒/格、挖掘1.2秒/格。与 130/350 tick、0.12 px/tick 及源动画相符 (仅旁证, 数值以源码为准)。
+
+## 3. 冷门特性核对 (原版有/没有)
+
+| 项 | 结论 | 证据 |
+| --- | --- | --- |
+| 前向 PEA 不绕盾、后向 BACK_PEA 绕盾 | 有(仅后向) | Projectile.cpp 411-414; DamageFlagsOnHit |
+| SplitPea ==25 再后向一发 | 有 | 993-996; 单测 counter=26 |
+| 两头共享 mShootingCounter, 独立 loopType | 有 | 743-764 + 3205-3418 |
+| GOTY 无 front 双发 glitch | 取 Port/GOTY 顺序 | PVZGG Trivia; wiki 25/50 |
+| 后方攻击矩形 (0,0,mX+16,H) | 有 | 5168-5171 |
+| Starfruit 同排只向左, 斜向窄角窗 | 有 | 859-911 |
+| Starfruit 异 row Digger 宽+10 (只影响水平窗) | 有 | 885-894 |
+| 星 age<25 && velX>=0 跳过 Digger; 左向不跳 | 有 | Projectile.cpp 246-249 |
+| 左移星绕盾; 其它不绕 | 有 | 415-418 |
+| 星 Y>600/Y<40 消除; shadowDelta>90 跳过命中 | 有 | 295-304 |
+| 星无影子, heightOffset10 | 有 | DrawShadow early-return / 3595-3610 |
+| Digger 隧道仅受 UNDERGROUND(64) | 有 | 8169-8173 |
+| Digger RISING/PAUSE/RISE_WITHOUT_AXE 仅 OFF_GROUND(16) | 有 | 8142-8155 |
+| 四相位不可 chill/freeze; STUNNED/WALKING 可 | 有 | 8047-8053 + 测试 |
+| 起身僵直 350 tick; 冰冻可打断 UpdateActions | 有 | anim_dizzy 21f@12fps loopCount>1; 2*21*100/12=350 |
+| 无镐 WALKING_WITHOUT_AXE 普通 .23...37 向左 | 有 | 1176-1215 + 5081-5109 |
+| Digger DropHelm headlight/hardhat2/3/arm/head 图 | 有 | 7704-7709,7766-7774,3628-3630,3868-3869 |
+| Digger 死亡固定18fps | 有 | 8995-8998 |
+| Digger burn 隧道系立即Die; STUNNED charred_digger(+14/noaxe) | 有 | 8694-8781 |
+| 四相位无影子; STUNNED 有 | 有 | 9304-9317 |
+| 磁铁 hook DiggerLoseAxe | 保留hook (磁铁未实现) | TryLoseAxeForMagnet + 单测 |
+
+## 4. 我们的映射
+
+- 数据 src/Data/GameData/actors.json: P_29/P_30/Z_18 dataOnly -> implemented; 新增 projectile BACK_PEA (motion backwards, damage20, speed3.33, flags1) 与 STAR (motion star, family star, damage20, speed3.33, images/Projectile_star.png); Z_17 melee.bodyTop=30 (源值, 仅 Starfruit Y中心用)。新增顶层块 splitPea/starfruit/digger; 重写 reanim/attachmentLayers/blink/muzzle/shadow/bodyRate/damageStates/death/armorAppearance/burn/walk/idle/melee。
+- 定义/组件: src/Actors/World4SplitStar.cs (SplitPeaDefinition, SplitPeaComponent, StarfruitDefinition, StarfruitComponent, StarTargetRules); src/Actors/World4Digger.cs (DiggerDefinition, DiggerComponent, 32..39, 源 EaseOut/EaseIn, TryLoseAxeForMagnet, sound stop hooks).
+- 通用接线: ActorDefinitions (新增 blocks + ZombieMeleeRectDefinition.BodyTop); ActorInstance (SplitPeaFront/BackShotTick, DiggerPhase, HasPickaxe, Underground, OffGroundOnly, HideGroundShadow, AshCorpseExtraOffsetX, AshAnimationOverride); ActorComponentFactory; ActorCatalog (KnownComponentTypes + ValidateComponents); ComponentParameterRules (空参数表); CombatDamage (EffectedByDamage underground/offGround); ActorSceneContracts (ActorSnapshot 新字段 Underground/OffGroundOnly/StarEarlyDiggerSkip + ActorProjectileRequest.RotationSpeed); ActorSceneBridge; NightPlantComponents (CanBeChilled 排除); ActorSimulation (ApplyBurn immediate/ash override, DropHead/DieWithLoot/StepDeath StopZombieSound, board edge walkingBackwards).
+- 弹道: BattleProjectiles (motion Backwards/Star; family Star; DamageFlagsOnHit; DrawRotationRadians; BackwardsPeaProjectile, BackwardsFirePeaProjectile, StarProjectile; ConvertTo 保留 backwards; Create terrain/rows/rotationSpeed); FirePeaProjectile.DamageFlagsOnHit; BoardGeometry.PixelToGridYKeepOnBoard; ProjectileParticles (SplatKind.Star + StarSplat profile); LevelRuntime.Host/Update (star request, flags passed to ApplyDamageToActor, early Digger skip, star rotation); LevelProjectileLayer (绕中心旋转绘制).
+- 表现: Presentation/Actors/PlantZombieActors.World4R150.cs (ApplySplitPeaVisual 双头 seek, ApplyStarfruitVisual, ApplyDiggerVisual + AdvanceDiggerVisualTick, 隐藏 pickaxe/dirt); PlantZombieActors.cs 调用 + OnSimulationTick; Actor.cs OneShotReanim 事件; Presentation/Reanim/OneShotReanimEffect.cs; AshCorpseNode.Configure animationOverride; ApplyAshDeath offset.
+- 音频: FoleyCueTable Wakeup=83 + "wakeup" (wakeup.ogg); AudioDirector "wakeup" -> Foley("wakeup"); 既有 foley_digger/dirt_rise 复用.
+- 粒子: src/Data/GameData/particles.json 加 digger_tunnel/digger_rise (asset-pipeline JSON verbatim, sourceEntrySha256 保留); images 加 IMAGE_REANIM_ZOMBIE_DIGGER_HARDHAT3.
+- 素材: 见 §6; startup_slice 新复制文件与 asset-pipeline 原字节相同 (copy_assets_r150.py same 校验). manifest legacy runtimeAssets 未改 (沿用 Cactus r144).
+- 测试: tests/PVZGodotZP.Core.Tests/W4SplitStarDiggerR150Tests.cs (14 facts); 旧 dataOnly gate SPLIT_PEA->PUMPKIN(P_31), DIGGER->POGO(Z_19) (只换仍 dataOnly 的示例, 不删断言); 计数 28->30 plants, 16->17 zombies, 32->35 component types, 6->8 projectiles, 18->19 blink plain species; shadows 等; PlantRateRngR56 增加 splitpea/starfruit cooldown 抽签期望。
+- 真窗探针: src/Dev/R151SplitStarDiggerProbe.cs/.tscn (Taco 已占 R150; lead 指示命名 R151)。
+
+## 5. 完整表现清单
+
+- SplitPea: body idle 15..20fps; 双头 idle (anim_head_idle + anim_splitpea_idle, rate=body, attach body anim_idle); shot front anim_shooting 25f@45fps / back anim_splitpea_shooting 13f@35fps, blend20, PLAY_ONCE_AND_HOLD; fire at tick25; 恢复 idle blend20 + body rate/normalized time; blink Rand(2) (anim_blink / anim_SplitPea_blink); plantshadow (-3,51) p2 night; muzzle=body anim_idle 翻译; 前后 origin差88; 各带自身 flags; FOLEY_THROW.
+- Starfruit: body anim_idle 10..15fps; anim_shoot 17f@28fps PLAY_ONCE_AND_HOLD blend20 tick-driven; fire tick39; 5x STAR, 逐发 rotationSpeed+sign RNG; STAR 位置/velY/shadow/row 变化/旋转绘制; Y上下界/左右出界 cull; left star 绕盾; early Digger skip; 无 shadow; PlantDrawHeight10; blink anim_blink/anim_face; 恢复 idle blend20 + 12fps; STAR splat (Star_splats/Star_particles).
+- Digger: idle/walk/eat/death; tunnel anim_dig loop12fps 0.66..0.68 左移无影子; x<10 -> anim_drill 20fps alt -120..20..0 + dirt_rise/wakeup/StopDigger + digger_rise particle + Digger_rising_dirt reanim24; pc30 anim_landing; pc0 STUNNED anim_dizzy12 loop blend10 (shadow回), 350 tick -> WALKING right .12; 无镐: pause200 froze anim_dig, pc150 Zombie_surprise, rise_without_axe frozen->landing blend20@pc30->walking_without_axe 普通速度向左, hide pickaxe/dirt; helmet100 type4, hardhat2/3, DropHelm headlight, drop head/arm 专属粒子图, armUpper2 override; Drop/死亡: anim_death40f@18fps falling0.85; charred_digger (+14,noaxe); magnet DiggerLoseAxe hook.
+
+## 6. 本轮新增资源 SHA-256 (EN 1.0.1051 asset pipeline 原字节)
+
+| startup_slice 相对路径 | bytes | sha256 |
+| --- | ---: | --- |
+| images/Projectile_star.png | 1808 | 24e18dcbf0aad6fb04caabeb05aa19e918a8fedec447c6dd337a032afddcb50d |
+| images/particles/Star_splats.png | 4088 | a0d86c665a903a28f816d8794496a31bddaafcbe9efa4c8c8dc1a542802b9242 |
+| images/particles/Star_particles.png | 685 | a13f08f71ed573b76ad0ae9587524ea216f0a7de49e35d694dd95158c62919a5 |
+| images/particles/ZombieDiggerHead.png | 6912 | d18043550a703afa60e61301a38f35cf5e3650dbf2e6f62b313356732e832018 |
+| images/particles/ZombieDiggerArm.png | 3741 | f06a4cd978e00768f7347a358810383eb0c56448626d8e9efa32d45cbfedd3fb |
+| sounds/wakeup.ogg | 11356 | b44bc24fdcdfe3c25c21222da240fbb15031792d3c3d32611a398b548d86340e |
+| reanim/textures/reanim/Zombie_digger_hardhat2.png | 5499 | fa3f8ed2dbe387edb36a90aa92b17420d30cfaea7add1a42173a1d2b5ff44519 |
+| reanim/textures/reanim/Zombie_digger_hardhat3.png | 4598 | 2ceae791f77ace0d1c4c72f21c3b7468cd867c366aee029b5ad99b6410c1fe32 |
+| reanim/json/Digger_rising_dirt.json | 3039 | f68e8f065e41faa002b4c8641e464766526a5906f741fe0df77197e12a68da79 |
+| reanim/json/Zombie_surprise.json | 3352 | 06fe4d2985bc56ec76a73171ed0e8e25a4985355bd796830084c63541eb95148 |
+| reanim/json/Zombie_charred_digger.json | 26279 | 36596c4bbe020310a4a2f1bfe177dd0a661e2cbc64148e93f1eddb81e7ba8c07 |
+
+另: Digger_rising_dirt 9 张、Zombie_surprise 1 张、Zombie_charred_digger 20 张纹理逐个复制 (sha same); SplitPea/Starfruit/Zombie_digger 原 reanim JSON 与全部原 digger 32 张纹理、SplitPea/Starfruit 纹理原已在 startup_slice, 未动。manifest legacy runtimeAssets 未改。
+
+## 7. 验证结果 (实际执行)
+
+| 检查 | 结果 | 证据 |
+| --- | --- | --- |
+| dotnet build PVZGodotZP.csproj | 0 errors (既有 warnings) | 本会话 |
+| Core 全量 dotnet test | **1747/0** (原 1733 基线 + 新 14) | 本会话 (改前另跑 1733/0) |
+| 新测试 --filter W4SplitStarDiggerR150Tests | **14/14** | 本会话 |
+| R151 真窗 4:3 (800x600, Windows 800x600) | **32 PASS / 0 FAIL**, exit0 | D:/all/项目/DSH工作区/work/r151-probe-43.log; 截图 work/w4-research/r151-splitstar-digger-probe/r151_43_*.png |
+| R151 真窗 16:9 (1280x720, visible 1066x600) | **32 PASS / 0 FAIL**, exit0 | .../work/r151-probe-169.log; 截图 r151_169_*.png |
+| 双窗 digest | 完全相同: tick=817, spX=200, spMuzzle=61.6, frontHealth=50, backHealth=50, starX=280, diggerX=10.528, diggerState=37 | 两个 log 的 R151 DIGEST 逐字相同 |
+| godot --headless --validate-data (isolated APPDATA) | exit0; LEVELS OK levels=50 plants=49 zombies=33 projectiles=8 crossIssues=0 | .../work/r151-validate-data.log |
+| CoordinateGate.ps1 | exit0 PASS (179 files) | .../work/r151-coordinate-gate.log |
+| LevelIdGate.ps1 | exit0 PASS (160 files) | .../work/r151-levelid-gate.log |
+| 1-1 selftest (isolated APPDATA) | **passes=239 failures=0**, exit0 | .../work/r151-selftest.log |
+| CURRENT_CAPABILITIES --write | plants implemented 30 / zombies 17 | docs/CURRENT_CAPABILITIES.{md,json} |
+
+R151 真窗覆盖 (4:3/16:9 各一次): real window/visible; 数据; particles/cues/assets; 真 4-1 LevelScene; bridge 生成 P_29/P_30/Z_18; SplitPea body+双头 idle、shot tick0、anim_shooting/anim_splitpea_shooting 45/35fps seek blend<=20、tick25 真池出现直 PEA + BackwardsPeaProjectile (origin 差 88+6.66n; flags 不同; 两边真僵尸掉血); Starfruit anim_shoot 28fps、tick39 真池 5 StarProjectile 五速度、rotation 速度 [.05,.1] 互异、左绕盾/右不绕、tick61 清 ShotActive+rate12、初始五边星全部离池; Digger state32/Underground/helmet100/pickaxe/速度/foley_digger、真 snapshot reach、真 PEA 穿过隧道无伤; x=9.5 -> RISING pc130 alt-120/cue dirt_rise+wakeup+OneShotReanim、anim_drill 20fps; pc30 alt20/anim_landing; pc0 STUNNED pc350 anim_dizzy12、shadow 恢复、Ground 可达; 350 tick 后 WALKING right .12 anim_walk 真 X 增加。
+
+## 8. 已知边界 / residual
+
+- Digger 的 PARTICLE_DIGGER_TUNNEL 源为 AddAttachedParticle (跟随 actor); 当前项目只有一次性 world-position ReportParticle 通路: 组件在 spawn 时按源偏移 (60,100) 发出 digger_tunnel 粒子系统, 但 ParticleEffectNode 没有 actor 跟随接口, dust 不随隧道移动 (按自身 duration 结束)。逻辑/判定/其它粒子/表现使用源码常量。后续可补 attached particle (来源偏移已记录)。
+- Z_17 melee 增 bodyTop=30 纯数据补全 (现有源码证据已在 melee; 仅 Starfruit 角度/Y 中心使用); 未改 Z_17 其它逻辑。
+- 未改 4-4 schema / LevelRuntime 奖励 / Store / Taco; 未打开/改 4-6 JSON; 未 git commit。

@@ -34,6 +34,7 @@ public class FirePeaProjectile : PeaProjectile
     public override float CollisionRightExtend => ProjectileCollision.BodySize - 10f;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
     public override bool SuppressHitTest => false;
+    public override DamageFlags DamageFlagsOnHit(bool fireResistant) => DamageFlagsFor(fireResistant);
 
     /// <summary>Projectile::GetDamageFlags 403-426: IsSplashDamage(FIREBALL) always sets
     /// DAMAGE_HITS_SHIELD_AND_BODY(2); no FREEZE bit for a fireball.</summary>

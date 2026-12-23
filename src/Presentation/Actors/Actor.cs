@@ -686,6 +686,9 @@ public abstract partial class Actor : Node2D
                 // evt.A = ZIndex, evt.X/Y = world position already resolved by the component.
                 SpawnActorParticle(evt.Text, evt.X, evt.Y, evt.A);
                 break;
+            case ActorEventType.OneShotReanim:
+                SpawnOneShotReanim(evt.Text, evt.X, evt.Y, evt.A);
+                break;
         }
     }
 
@@ -695,6 +698,28 @@ public abstract partial class Actor : Node2D
     /// (the bridge also syncs ParticleEffectNodes at the end of every 100 Hz bridge tick).
     /// Shared by every actor type; no per-actor or per-level switch.
     /// </summary>
+    /// <summary>W4 Z_18: one-shot effect reanim (AddReanimation / AddAttachedReanim). Tick-driven
+    /// by Host.Tick and removed when its timeline finishes. Text format reanim|animation|rateFps|loop.</summary>
+    protected OneShotReanimEffect? SpawnOneShotReanim(string spec, float worldX, float worldY, int zIndex)
+    {
+        if (string.IsNullOrWhiteSpace(spec)) return null;
+        var parts = spec.Split('|');
+        if (parts.Length < 4) return null;
+        var reanim = parts[0];
+        var animation = parts[1];
+        _ = float.TryParse(parts[2], System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var rate);
+        if (rate <= 0f) rate = 12f;
+        var loop = parts[3] == "1";
+        var node = new OneShotReanimEffect { Name = $"OneShotReanim_{reanim}_{_particleOrdinal++}", ZIndex = ParticleCanvasZ(zIndex) };
+        if (!node.Configure(Assets, reanim, animation, rate, loop)) { node.QueueFree(); return null; }
+        var parent = GetParent();
+        if (parent is not null && IsInsideTree()) { parent.AddChild(node); node.Position = new Vector2(worldX, worldY); }
+        else { AddChild(node); node.Position = new Vector2(worldX - State.X, worldY - State.Y); }
+        node.Begin(() => Host.Tick, Host.Tick);
+        return node;
+    }
+
     protected ParticleEffectNode? SpawnActorParticle(string particle, float worldX, float worldY, int zIndex)
     {
         if (string.IsNullOrWhiteSpace(particle))

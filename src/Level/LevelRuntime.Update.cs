@@ -499,6 +499,11 @@ public sealed partial class LevelRuntime
                 // mid-vault zombie; mind-controlled zombies only for OnlyMindControlled sources.
                 if (!snapshot.EffectedByDamage(projectile.RangeFlags))
                     continue;
+                // Projectile::FindCollisionTarget 246-249: a STAR younger than 25 ticks with
+                // mVelX >= 0 skips Digger targets (all of left-moving vx<0 is exempt).
+                if (projectile is StarProjectile starShot && snapshot.StarEarlyDiggerSkip &&
+                    StarTargetRules.SkipsEarlyDigger(starShot.AgeTicks, starShot.VelocityX))
+                    continue;
                 // GetProjectileRect() vs GetZombieRect(): the subclass owns the collision rect
                 // (pea family extends 15 px left; Puff is a plain 40x40 rect, no left extend).
                 // Touch (overlap == 0) counts, as in the original >= 0 test.
@@ -546,7 +551,8 @@ public sealed partial class LevelRuntime
                     if (newlyChilled && !string.IsNullOrWhiteSpace(projectile.ChillCue))
                         Audio.PlayCue(projectile.ChillCue);
                 }
-                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
+                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal,
+                    projectile.DamageFlagsOnHit(zombie.FireResistant));
                 SpawnProjectileHitParticles(projectile, projectile.X, zombie);
                 DetachProjectileTrail(projectile.Id);
                 _projectiles.RemoveAt(i);

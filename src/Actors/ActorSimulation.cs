@@ -372,6 +372,7 @@ public static partial class ActorSimulation
         if (actor.Health <= 0 && actor.Phase != ActorPhase.Dying && !actor.RemoveRequested)
         {
             actor.GetComponent<JackInTheBoxComponent>()?.StopSongIfPlaying(actor, host);
+            actor.GetComponent<DiggerComponent>()?.StopSoundIfPlaying(actor, host);
             actor.MarkDying();
             actor.BeginDeath(host);
             // r66: PlayDeathAnim -> DropLoot for the direct-health-zero path (original TakeDamage
@@ -387,7 +388,9 @@ public static partial class ActorSimulation
 
         // GOTY Zombie::CheckForBoardEdge: a backwards-walking (mind-controlled) zombie that
         // passes x=850 leaves the board with DieNoLoot (no corpse, no normal death clip).
-        if (actor.IsZombie && actor.IsAlive && actor.MindControlled && actor.X > MindControlledBoardExitX)
+        if (actor.IsZombie && actor.IsAlive &&
+            (actor.MindControlled || actor.Definition.Digger is not null && DiggerComponent.IsWalkingBackwards(actor)) &&
+            actor.X > MindControlledBoardExitX)
             DieWithLoot(actor, host);
         // r122 Zombie::UpdateReanim tail (5310-5327): the ZOMBIE_ZAMBONI body overlay shake
         // draws two RandRangeFloat values from the shared board RNG on every tick where it
@@ -410,6 +413,7 @@ public static partial class ActorSimulation
         }
         // Zombie::DieNoLoot 7428 StopZombieSound also covers a death that skips the Step tail.
         actor.GetComponent<JackInTheBoxComponent>()?.StopSongIfPlaying(actor, host);
+        actor.GetComponent<DiggerComponent>()?.StopSoundIfPlaying(actor, host);
         if (actor.IsPlant)
         {
             // Plant::Die (GOTY Plant.cpp:4932-4965) has no animation/fade; the board drops
@@ -634,7 +638,11 @@ public static partial class ActorSimulation
         // A lethal hit that crosses the threshold in the same TakeDamage reuses this one roll
         // (mDroppedLoot); a later DropLoot after PlayDeathAnim is then a no-op.
         if (actor.IsZombie && actor.HeadDropped && !headBeforeDamage)
+        {
             RequestZombieLoot(actor, host, ZombieLootReason.HeadThreshold);
+            // W4 Z_18: Zombie::UpdateDamageStates 3925 StopZombieSound on DropHead.
+            actor.GetComponent<DiggerComponent>()?.StopSoundIfPlaying(actor, host);
+        }
 
         if (died)
         {
@@ -748,6 +756,15 @@ public static partial class ActorSimulation
             return false;
         var rate = profile.RateMin + (float)host.Rng.NextFloatRange(profile.RateMax - profile.RateMin);
         actor.SetAshRateFactor(rate);
+        if (actor.Definition.Digger is { } diggerBurn)
+        {
+            // W4 Z_18 Zombie::ApplyBurn 8745-8781: walking backwards shifts the charred X +14;
+            // WALKING_WITHOUT_AXE selects anim_crumble_noaxe, otherwise anim_crumble.
+            actor.AshCorpseExtraOffsetX = DiggerComponent.IsWalkingBackwards(actor)
+                ? diggerBurn.CharredBackwardsOffsetX : 0f;
+            actor.AshAnimationOverride = actor.State == DiggerComponent.StateWalkingWithoutAxe
+                ? diggerBurn.CharredNoAxeAnimation : diggerBurn.CharredAnimation;
+        }
         // r66 Zombie::ApplyBurn charred branch: after the RandRangeFloat(0.9,1.1) rate roll,
         // DieWithLoot() at the end of the branch raises DropLoot. Heavy/boss branch went through
         // ApplyDamage above and was already covered by the ordinary death call sites.
@@ -771,7 +788,8 @@ public static partial class ActorSimulation
     /// PHASE_DOLPHIN_RIDING, PHASE_SNORKEL_INTO_POOL, PHASE_ZOMBIE_MOWERED, or mInPool.
     /// (Unimplemented digger/imp/bungee phases have no actor in the roster.)</summary>
     private static bool ApplyBurnDiesImmediately(ActorInstance actor) =>
-        actor.InPool || actor.GraveRising || actor.Phase is ActorPhase.Vaulting or ActorPhase.Dying
+        actor.InPool || actor.GraveRising || actor.Underground || actor.OffGroundOnly ||
+        actor.Phase is ActorPhase.Vaulting or ActorPhase.Dying
             or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool or ActorPhase.DolphinRiding
             or ActorPhase.DolphinInJump;
 
@@ -1015,6 +1033,7 @@ public static partial class ActorSimulation
         ArgumentNullException.ThrowIfNull(host);
         if (actor is null || !actor.DieWithLoot())
             return false;
+        actor.GetComponent<DiggerComponent>()?.StopSoundIfPlaying(actor, host);
         // DieNoLoot 7437-7440 -> BobsledDie 7333-7360: a sled-team member removed by
         // DieWithLoot kills the leader and all three followers too, without individual loot.
         KillBobsledTeamNoLoot(actor, host);

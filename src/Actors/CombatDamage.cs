@@ -82,16 +82,21 @@ public enum DamageRangeFlags
 /// </summary>
 public static class CombatEligibility
 {
-    public static bool EffectedByDamage(ActorPhase phase, bool mindControlled, DamageRangeFlags rangeFlags, bool sourceSubmerged = false, bool flying = false)
+    public static bool EffectedByDamage(ActorPhase phase, bool mindControlled, DamageRangeFlags rangeFlags, bool sourceSubmerged = false, bool flying = false, bool underground = false, bool offGroundOnly = false)
     {
         var onlyMindControlled = rangeFlags.HasFlag(DamageRangeFlags.OnlyMindControlled);
         if (onlyMindControlled ? !mindControlled : mindControlled)
             return false;
         if (phase == ActorPhase.SledRiding)
             return false; // Zombie::EffectedByDamage 8137-8140 (only the bobsled lead is hittable)
-        if (phase is ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.SledCrashing
+        // W4 Z_18: PHASE_DIGGER_RISING / TUNNELING_PAUSE_WITHOUT_AXE / RISE_WITHOUT_AXE
+        // (Zombie.cpp 8144-8155) are off-ground classes. PHASE_DIGGER_TUNNELING (8169-8173)
+        // is underground and is reached ONLY by DAMAGES_UNDERGROUND (64).
+        if (offGroundOnly || phase is ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.SledCrashing
             or ActorPhase.DolphinIntoPool or ActorPhase.DolphinInJump or ActorPhase.BalloonPopping)
             return rangeFlags.HasFlag(DamageRangeFlags.OffGround);
+        if (underground)
+            return rangeFlags.HasFlag(DamageRangeFlags.Underground);
         // r116 3-3 Zombie::EffectedByDamage 8163-8180: a submerged Snorkel is reached only by
         // sources carrying DAMAGES_SUBMERGED; GROUND-only (peas, fume 9, chomper 9), squash 13
         // and potato-mine 77 include the bit, ordinary shooters 1 do not.
@@ -117,7 +122,8 @@ public static class CombatEligibility
     /// <summary>Original EffectedByDamage against a live actor, including Snorkel mInPool and the
     /// generic IsFlying() input (r144: ActorInstance.Flying).</summary>
     public static bool EffectedByDamage(ActorInstance zombie, DamageRangeFlags rangeFlags) =>
-        EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage, zombie.Flying);
+        EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage, zombie.Flying,
+            zombie.Underground, zombie.OffGroundOnly);
 }
 /// <summary>
 /// Generic pixel-geometry area damage (original Board::KillAllZombiesInRadius): an inclusive

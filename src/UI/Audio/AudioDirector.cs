@@ -822,6 +822,7 @@ public partial class AudioDirector : Node
         ["shovel"] = Foley("shovel"),
         ["use_shovel"] = Foley("use_shovel"),
         ["foley_digger"] = Foley("foley_digger"),
+        ["wakeup"] = Foley("wakeup"),
         ["jackinthebox"] = Foley("jackinthebox"),
         ["jack_surprise"] = Foley("jack_surprise"),
         ["grassstep"] = Foley("grassstep"),

@@ -61,7 +61,7 @@ public partial class AshCorpseNode : Node2D
     /// reanim JSON or animation cannot be loaded (caller then leaves the actor harmlessly hidden).
     /// </summary>
     public bool Configure(ReanimAssetLibrary? library, BurnDefinition burn, float rateFactor, int startTick,
-        float zombieScale = 1f)
+        float zombieScale = 1f, string? animationOverride = null)
     {
         if (library is null || burn is null)
             return false;
@@ -77,7 +77,8 @@ public partial class AshCorpseNode : Node2D
             GD.PushWarning($"ASH corpse: reanim '{burn.Reanim}' load failed: {ex.Message}");
             return false;
         }
-        var animation = definition.FindAnimation(burn.Animation) ?? definition.FirstAnimation;
+        var wanted = string.IsNullOrWhiteSpace(animationOverride) ? burn.Animation : animationOverride!;
+        var animation = definition.FindAnimation(wanted) ?? definition.FirstAnimation;
         if (animation is null)
             return false;
         _definition = definition;

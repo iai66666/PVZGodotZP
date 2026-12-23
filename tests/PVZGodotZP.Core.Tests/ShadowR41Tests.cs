@@ -42,7 +42,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(28, implemented.Count); // r147: + P_28 BLOVER implemented (r144 CACTUS)
+        Assert.Equal(30, implemented.Count); // r150: + P_29 SPLIT_PEA, P_30 STARFRUIT (r147: + P_28 BLOVER)
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -59,6 +59,8 @@ public class ShadowR41Tests
                 // W4 4-1: SEASHROOM PlantDrawHeightOffset +28 (source 3599-3602); live doFloating
                 // is an additional runtime sine term not in the static shadow data.
                 "SEA_SHROOM" => 28f,
+                // W4 r150 P_30 STARFRUIT source PlantDrawHeightOffset 10 (Plant.cpp 3606-3610).
+                "STARFRUIT" => 10f,
                 // r116 3-3: Threepeater uses the generic PlantDrawHeightOffset 0 (no override).
                 _ => 0f,
             };
@@ -86,7 +88,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(23, shadowed.Count); // r147 adds P_28 BLOVER (-3,51) // r144 W4 adds PLANTERN/CACTUS; SEA_SHROOM no shadow
+        Assert.Equal(24, shadowed.Count); // r150: + P_29 SPLIT_PEA (-3,51); P_30 STARFRUIT has no shadow (DrawShadow early-return list) — r147 23
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;

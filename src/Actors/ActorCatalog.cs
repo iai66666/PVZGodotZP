@@ -62,6 +62,9 @@ public sealed class ActorCatalog
         "cactus",
         "blover",
         "balloon",
+        "splitpea",
+        "starfruit",
+        "digger",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -591,6 +594,29 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} jackInTheBox component requires a zombie with top-level jackInTheBox block.");
             if (component.Type.Equals("plantern", StringComparison.OrdinalIgnoreCase) && actor.Kind != ActorKind.Plant)
                 errors.Add($"{actor.Id} plantern component is plant-only.");
+            if (component.Type.Equals("splitpea", StringComparison.OrdinalIgnoreCase))
+            {
+                if (actor.Kind != ActorKind.Plant || actor.SplitPea is null)
+                    errors.Add($"{actor.Id} splitpea component requires a plant with top-level splitPea block.");
+                if (actor.Projectile is "" or "NONE" || !_projectiles.ContainsKey(actor.Projectile))
+                    errors.Add($"{actor.Id} splitpea requires a known projectile id.");
+                if (actor.AttackInterval <= 0) errors.Add($"{actor.Id} splitpea attackInterval must be > 0.");
+            }
+            if (component.Type.Equals("starfruit", StringComparison.OrdinalIgnoreCase))
+            {
+                if (actor.Kind != ActorKind.Plant || actor.Starfruit is null)
+                    errors.Add($"{actor.Id} starfruit component requires a plant with top-level starfruit block.");
+                if (actor.Projectile is "" or "NONE" || !_projectiles.ContainsKey(actor.Projectile))
+                    errors.Add($"{actor.Id} starfruit requires a known projectile id.");
+                if (actor.Shoot is null) errors.Add($"{actor.Id} starfruit requires ActorDefinition.Shoot.");
+                if (actor.AttackInterval <= 0) errors.Add($"{actor.Id} starfruit attackInterval must be > 0.");
+            }
+            if (component.Type.Equals("digger", StringComparison.OrdinalIgnoreCase))
+            {
+                if (actor.Kind != ActorKind.Zombie || actor.Digger is null)
+                    errors.Add($"{actor.Id} digger component requires a zombie with top-level digger block.");
+                if (actor.Walk is null) errors.Add($"{actor.Id} digger requires a WalkDefinition.");
+            }
             if (component.Type.Equals("cactus", StringComparison.OrdinalIgnoreCase))
             {
                 if (actor.Kind != ActorKind.Plant || actor.Cactus is null)

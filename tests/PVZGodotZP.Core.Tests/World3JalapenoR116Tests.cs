@@ -277,10 +277,10 @@ public class World3JalapenoR116Tests
         Assert.Contains(data.Plants.Single(p => p.Id == "SPIKEWEED").SeedIndex, data.GetLevel(27).Definition.SeedBank.Chooser!.Pool.Select(id => data.GetPlant(id).SeedIndex));
         // A dataOnly plant slipped into a routed chooser/card list is still rejected.
         var baseline = Data;
-        // r147: BLOVER P_28 is implemented too; SPLIT_PEA P_29 is still the dataOnly gate subject.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("SPLIT_PEA");
+        // r150: SPLIT_PEA P_29 / STARFRUIT P_30 are implemented too; PUMPKIN P_31 is the dataOnly gate subject.
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("PUMPKIN");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("SPLIT_PEA", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("PUMPKIN", StringComparison.Ordinal));
     }
 
     [Fact]

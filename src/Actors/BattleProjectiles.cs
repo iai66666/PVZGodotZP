@@ -13,6 +13,10 @@ public enum ProjectileMotionKind
     /// <summary>MOTION_THREEPEATER (Projectile.cpp:711-717): horizontal speed plus a vertical
     /// velocity that decays *0.97 per tick while the shadow tracks the same motion.</summary>
     Threepeater = 2,
+    /// <summary>W4 P_29: MOTION_BACKWARDS (Projectile.cpp 644-647 mPosX -= 3.33, GetDamageFlags 411-414 bypass shield).</summary>
+    Backwards = 3,
+    /// <summary>W4 P_30: MOTION_STAR (Projectile.cpp 673-683 own velX/velY, shadowY+=velY, row update when velY !=0).</summary>
+    Star = 4,
 }
 
 /// <summary>
@@ -32,6 +36,8 @@ public enum ProjectileFamily
     /// IMAGE_PROJECTILECACTUS, default pea-shadows-style ground shadow, never torchwood-convertible,
     /// DoImpact has no SPIKE splat particle (Projectile.cpp 48, 849-909, 999-1001, 1189-1192).</summary>
     Spike = 3,
+    /// <summary>W4 P_30 PROJECTILE_STAR: IMAGE_PROJECTILE_STAR, rotated about the cel centre, STAR splat.</summary>
+    Star = 4,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
@@ -82,7 +88,7 @@ public abstract class BattleProjectile
     public string ProjectileId { get; }
     public float X { get; set; }
     public float Y { get; protected set; }
-    public int Row { get; }
+    public int Row { get; protected set; }
     public float VelocityX { get; set; }
     public int Damage { get; }
     public float ShadowY { get; set; }
@@ -100,6 +106,11 @@ public abstract class BattleProjectile
     public int HitTorchwoodGridX { get; set; } = -1;
     /// <summary>r116 3-8: true for PROJECTILE_FIREBALL (FIRE_PEA).</summary>
     public virtual bool IsFireball => false;
+    /// <summary>W4 P_30 PROJECTILE_STAR cel rotation around (X+width/2,Y+height/2); 0 for all other types.</summary>
+    public virtual float DrawRotationRadians => 0f;
+    /// <summary>Projectile::GetDamageFlags(theZombie) 403-426. Pea/snow 0; backwards or LEFT-moving
+    /// star DAMAGE_BYPASSES_SHIELD; fireball splash DAMAGE_HITS_SHIELD_AND_BODY.</summary>
+    public virtual DamageFlags DamageFlagsOnHit(bool fireResistant) => DamageFlags.None;
     /// <summary>GetProjectileRect right edge relative to X: 40 for every projectile body, 30 for FIREBALL.</summary>
     public virtual float CollisionRightExtend => ProjectileCollision.BodySize;
 
@@ -185,9 +196,13 @@ public abstract class BattleProjectile
         // r143: ConvertToFireball/ConvertToPea change only mProjectileType. An off-row
         // Threepeater pea keeps its own motion state (velY, decay, shadowY) after converting.
         var three = this as ThreepeaterPeaProjectile;
-        var next = Create(Id, definition, X, Y, Row, VelocityX, definition.Damage, ShadowY, ShadowOnHighGround, RangeFlags,
-            velocityY: three?.VelocityY ?? 0f, threepeaterMotion: three is not null,
-            velocityYDecay: three?.VelocityYDecay ?? ThreepeaterPeaProjectile.SourceDecay);
+        BattleProjectile next;
+        if (Motion == ProjectileMotionKind.Backwards && definition.Family == ProjectileFamily.Fireball)
+            next = new BackwardsFirePeaProjectile(Id, definition, X, Y, Row, VelocityX, definition.Damage, ShadowY, ShadowOnHighGround, RangeFlags);
+        else
+            next = Create(Id, definition, X, Y, Row, VelocityX, definition.Damage, ShadowY, ShadowOnHighGround, RangeFlags,
+                velocityY: three?.VelocityY ?? 0f, threepeaterMotion: three is not null,
+                velocityYDecay: three?.VelocityYDecay ?? ThreepeaterPeaProjectile.SourceDecay);
         next.AgeTicks = AgeTicks;
         next.HitTorchwoodGridX = hitTorchwoodGridX;
         if (next is FirePeaProjectile fire)
@@ -203,9 +218,14 @@ public abstract class BattleProjectile
     /// </summary>
     public static BattleProjectile Create(int id, ProjectileDefinition definition, float x, float y, int row,
         float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
-        float velocityY = 0f, bool threepeaterMotion = false, float velocityYDecay = 0.97f)
+        float velocityY = 0f, bool threepeaterMotion = false, float velocityYDecay = 0.97f,
+        float rotationSpeed = 0f, TerrainKind terrain = TerrainKind.Day, int rows = 5)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Motion == ProjectileMotionKind.Backwards)
+            return new BackwardsPeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
+        if (definition.Motion == ProjectileMotionKind.Star)
+            return new StarProjectile(id, definition, x, y, row, velocityX, velocityY, damage, shadowY, shadowOnHighGround, rangeFlags, rotationSpeed, terrain, rows);
         if (threepeaterMotion && velocityY != 0f)
         {
             // ConvertToFireball only changes mProjectileType; mMotionType/mVelY stay THREEPEATER.
@@ -246,6 +266,8 @@ public class PeaProjectile : BattleProjectile
     public override int CollisionLeftExtend => (int)ProjectileCollision.PeaLeftExtend;
     public override bool CanConvertAtTorchwood => true;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Pea;
+    public override DamageFlags DamageFlagsOnHit(bool fireResistant) =>
+        Motion == ProjectileMotionKind.Backwards ? DamageFlags.BypassShield : DamageFlags.None;
 
     public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => ProjectileCollision.IsOutsideBoard(X, window);
 
@@ -393,6 +415,111 @@ public sealed class SpikeProjectile : PeaProjectile
 
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
         ProjectileShadow.TryAnchor(SpikeShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
+}
+
+/// <summary>W4 P_29: PROJECTILE_PEA with MOTION_BACKWARDS (Plant.cpp 4744-4747;
+/// Projectile.cpp 644-647 mPosX -= 3.33; GetDamageFlags 411-414 DAMAGE_BYPASSES_SHIELD).
+/// PeaAboutToHitTorchwood (198-204) requires MOTION_STRAIGHT so the skip is not applied,
+/// but Plant::UpdateTorchwood (1378-1403) converts by mProjectileType+row only (this
+/// subclass keeps Motion Backwards through ConvertTo).</summary>
+public sealed class BackwardsPeaProjectile : PeaProjectile
+{
+    public BackwardsPeaProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+    }
+
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Backwards;
+    public override DamageFlags DamageFlagsOnHit(bool fireResistant) => DamageFlags.BypassShield;
+}
+
+/// <summary>r150: BACK_PEA converted by a Torchwood. Source ConvertToFireball only changes
+/// mProjectileType; mMotionType stays MOTION_BACKWARDS (mPosX -= 3.33). GetDamageFlags:
+/// splash -> HITS_SHIELD_AND_BODY; fire-resistant target falls through to BACKWARDS ->
+/// DAMAGE_BYPASSES_SHIELD.</summary>
+public sealed class BackwardsFirePeaProjectile : FirePeaProjectile
+{
+    public BackwardsFirePeaProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+    }
+
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Backwards;
+    public override DamageFlags DamageFlagsOnHit(bool fireResistant) =>
+        fireResistant ? DamageFlags.BypassShield : DamageFlags.HitsShieldAndBody;
+}
+
+/// <summary>
+/// W4 P_30 PROJECTILE_STAR. Projectile.cpp:
+///  - 47: damage 20; ProjectileInitialize 142-149 star: mShadowY += 15,
+///    mRotationSpeed = RandRangeFloat(.05,.1) signed by Rand(2)==0 (the component supplies
+///    the already-rolled rotationSpeed); mWidth/mHeight 40;
+///  - Update 971: mRotation += mRotationSpeed every tick; Draw 1002-1004/1057-1063 rotates
+///    the full IMAGE_PROJECTILE_STAR cel about (mPosX + w/2, mPosY + h/2);
+///  - UpdateNormalMotion 673-683: mPosY += mVelY; mPosX += mVelX; mShadowY += mVelY; when
+///    mVelY != 0 mRow = PixelToGridYKeepOnBoard(mPosX, mPosY);
+///  - GetDamageFlags 415-418: mMotionType == STAR && mVelX < 0 -> DAMAGE_BYPASSES_SHIELD;
+///  - CheckForCollision 295-304: Y > 600 or Y < 40 -> Die; shadowY - Y > 90 skips hit;
+///  - GetProjectileRect 1193-1196: default (mX, mY, 40, 40), no left extend;
+///  - DrawShadow 1115-1117: aOffsetX += 7, scale 1, IMAGE_PEA_SHADOWS;
+///  - torchwood: only PEA/SNOW_PEA convert (198-204 / 1378-1403).
+/// </summary>
+public sealed class StarProjectile : BattleProjectile
+{
+    private static readonly ProjectileShadow.Style StarShadowStyle = new(7f, 1f, 1f);
+    private readonly TerrainKind _terrain;
+    private readonly int _rows;
+
+    public StarProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, float velocityY, int damage, float shadowY, bool shadowOnHighGround,
+        DamageRangeFlags rangeFlags, float rotationSpeed, TerrainKind terrain, int rows)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+        VelocityY = velocityY;
+        RotationSpeed = rotationSpeed;
+        _terrain = terrain;
+        _rows = Math.Max(1, rows);
+    }
+
+    public float VelocityY { get; private set; }
+    public float RotationSpeed { get; }
+    public float RotationRadians { get; private set; }
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Star;
+    public override bool HasGroundShadow => true;
+    public override int CollisionLeftExtend => 0;
+    public override bool CanConvertAtTorchwood => false;
+    public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Star;
+    public override bool SuppressHitTest => ShadowY - Y > 90f;
+    public override float DrawRotationRadians => RotationRadians;
+    public override DamageFlags DamageFlagsOnHit(bool fireResistant) =>
+        VelocityX < 0f ? DamageFlags.BypassShield : DamageFlags.None;
+
+    public override void AdvanceMotion()
+    {
+        if (Dead) return;
+        AgeTicks++;
+        RotationRadians += RotationSpeed;
+        X += VelocityX;
+        Y += VelocityY;
+        ShadowY += VelocityY;
+        if (VelocityY != 0f)
+            Row = BoardGeometry.PixelToGridYKeepOnBoard((int)MathF.Truncate(X), (int)MathF.Truncate(Y), _terrain, _rows);
+    }
+
+    public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window)
+    {
+        if (ProjectileCollision.IsOutsideBoard(X, window))
+            return true;
+        return Y > 600f || Y < 40f;
+    }
+
+    public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
+        ProjectileShadow.TryAnchor(StarShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
+
+    public override ProjectileDrawFrame ResolveDraw(float textureWidth, float textureHeight) =>
+        new(X, Y, textureWidth, textureHeight);
 }
 
 /// <summary>

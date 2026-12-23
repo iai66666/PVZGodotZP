@@ -124,7 +124,9 @@ public readonly record struct ActorProjectileRequest(
     float VelocityY = 0f,
     float ShadowOffsetY = 0f,
     bool ThreepeaterMotion = false,
-    float VelocityYDecay = 0.97f);
+    float VelocityYDecay = 0.97f,
+    /// <summary>W4 P_30 PROJECTILE_STAR initial mRotationSpeed (Plant.cpp 922-944; ProjectileInitialize 142-149).</summary>
+    float RotationSpeed = 0f);
 
 public readonly record struct ActorSceneEvent(string Kind, int ActorId, int Value, string Text);
 
@@ -199,7 +201,15 @@ public readonly record struct ActorSnapshot(
     float Altitude = 0f,
     /// <summary>r144: generic Zombie::IsFlying() input (ActorInstance.Flying). Cactus PRIMARY
     /// flags=2 is the first user; no actor id / type name is consulted.</summary>
-    bool Flying = false)
+    bool Flying = false,
+    /// <summary>W4 Z_18: PHASE_DIGGER_TUNNELING (only DAMAGES_UNDERGROUND reaches it).</summary>
+    bool Underground = false,
+    /// <summary>W4 Z_18: DIGGER_RISING / TUNNELING_PAUSE_WITHOUT_AXE / RISE_WITHOUT_AXE
+    /// (only DAMAGES_OFF_GROUND reaches them).</summary>
+    bool OffGroundOnly = false,
+    /// <summary>W4 P_30: this zombie is a Digger; Projectile::FindCollisionTarget 246-249
+    /// ignores PROJECTILE_STAR with age&lt;25 &amp;&amp; velX&gt;=0 against any Digger.</summary>
+    bool StarEarlyDiggerSkip = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;
@@ -208,7 +218,8 @@ public readonly record struct ActorSnapshot(
     public ZombieBodySpan Body => new(BodyLeft, BodyWidth);
     /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
     public bool EffectedByDamage(DamageRangeFlags rangeFlags) =>
-        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags, SourceSubmerged, Flying);
+        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags, SourceSubmerged, Flying,
+            Underground, OffGroundOnly);
 }
 
 /// <summary>r116 3-8 P_23 TORCHWOOD zone: one live torchwood plant's attack span, source row and

@@ -1,0 +1,67 @@
+using System;
+using Godot;
+
+namespace PVZGodotZP.Presentation.Reanim;
+
+/// <summary>
+/// W4 Z_18: one-shot source reanimation added by AddReanimation (Digger_rising_dirt /
+/// Zombie_surprise). Lifetime is driven by the host's 100 Hz tick so 30/60/144 render FPS
+/// sample the same frame. The node is a sibling of the actor and frees itself when finished.
+/// </summary>
+public partial class OneShotReanimEffect : Node2D
+{
+    private ReanimPlayer? _player;
+    private Func<int>? _tick;
+    private int _startTick;
+    private int _totalUpdates;
+    private int _frameCount;
+    private float _rateFps;
+    private bool _loop;
+
+    public bool Configure(ReanimAssetLibrary assets, string reanim, string animation, float rateFps, bool loop)
+    {
+        ReanimDefinition def;
+        try { def = assets.LoadDefinition(reanim); }
+        catch (Exception ex) { GD.PushWarning($"OneShotReanim '{reanim}': {ex.Message}"); return false; }
+        var player = new ReanimPlayer { Name = "OneShot", AutoAdvance = false };
+        _rateFps = rateFps;
+        _loop = loop;
+        _frameCount = Math.Max(1, def.TimelineFrames);
+        if (string.IsNullOrWhiteSpace(animation))
+        {
+            if (!player.PlayFrameRange("full", 0, _frameCount - 1, loop, 1f))
+                return false;
+        }
+        else
+        {
+            var anim = def.FindAnimation(animation);
+            if (anim is null || !player.TryPlay(anim.Name, loop, 1f))
+                return false;
+            _frameCount = Math.Max(1, anim.FrameCount);
+        }
+        AddChild(player);
+        _player = player;
+        _totalUpdates = Math.Max(1, (int)MathF.Ceiling(_frameCount * 100f / Math.Max(0.001f, rateFps)));
+        return true;
+    }
+
+    public void Begin(Func<int> tickProvider, int tick)
+    {
+        _tick = tickProvider;
+        _startTick = tick;
+    }
+
+    public override void _Process(double delta)
+    {
+        _ = delta;
+        if (_player is null || _tick is null) return;
+        var elapsed = _tick() - _startTick;
+        if (elapsed < 0) elapsed = 0;
+        var cursor = elapsed * _rateFps / 100f;
+        if (_loop) cursor %= Math.Max(1, _frameCount);
+        _player.AutoAdvance = false;
+        _player.SeekFramePosition(Math.Min(_frameCount - 1f, cursor));
+        if (!_loop && elapsed >= _totalUpdates)
+            QueueFree();
+    }
+}
