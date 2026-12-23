@@ -71,18 +71,32 @@ public static class BowlingRules
     /// compared and touching edges (overlap == 0) count as a hit. Y is deliberately
     /// absent: the alignment gate already decided the row, and the original helper
     /// never looks at the rectangles' Y fields.
+    /// r141 user-reported horizontal forgiveness: the original 1.0.0.1051 values are
+    /// 32-bit ints — Plant::mX (GameObject.h:42, updated via static_cast at 0x462d43)
+    /// and Zombie::mX = static_cast<int>(mPosX) (Zombie.cpp:896 etc.) — and GetRectOverlap
+    /// takes Rect ints. Keeping float coordinates shrank the effective contact window by
+    /// up to 1px per side (e.g. zombie at z+124.01 was not hit although original mX=124
+    /// makes edge overlap 0 count). Truncation here is deliberate source equivalence, not
+    /// a fudge factor: the attack rectangle is still the source [mX,mX+60).
     /// </summary>
     public static bool OverlapsAttackX(float nutX, float zombieX) =>
         OverlapsAttackX(nutX, zombieX, ZombieBodySpan.Default);
 
-    /// <summary>Same X-only inclusive test against the zombie's data body span.</summary>
+    /// <summary>Same X-only inclusive test against the zombie's data body span, using the
+    /// original integer rectangle arithmetic (truncate both mX operands toward zero).</summary>
     public static bool OverlapsAttackX(float nutX, float zombieX, ZombieBodySpan body)
     {
-        var zombieLeft = zombieX + body.Left;
-        var overlap = MathF.Min(nutX + AttackWidth, zombieLeft + body.Width) -
-                      MathF.Max(nutX, zombieLeft);
+        var n = (int)MathF.Truncate(nutX);
+        var zombieLeft = (int)MathF.Truncate(zombieX) + body.Left;
+        var overlap = MathF.Min(n + AttackWidth, zombieLeft + body.Width) -
+                      MathF.Max(n, zombieLeft);
         return overlap >= 0f;
     }
+
+    /// <summary>Plant::UpdateBowling 0x462d3c-0x462d4d / GOTY mX -= aSpeed with int mX:
+    /// the float subtraction is converted back to int (toward-zero truncation) every tick.
+    /// Keeping a float accumulator changed both the launch timing and the row-change phase.</summary>
+    public static int AdvanceNutMx(int mX, float aSpeed) => (int)MathF.Truncate(mX - aSpeed);
 
     /// <summary>
     /// Candidate gate shared by Plant::FindTargetZombie's row filter and

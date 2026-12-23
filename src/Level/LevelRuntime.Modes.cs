@@ -390,7 +390,7 @@ public sealed partial class LevelRuntime
                 var nut = Nuts[i];
                 // Plant::Update -> UpdateBowling: X root motion from _ground, then the
                 // UP/DOWN Y interpolation. Reanimation::Update advances the clock afterwards.
-                nut.X -= SampleGroundVelocity(nut);
+                nut.X = BowlingRules.AdvanceNutMx((int)nut.X, SampleGroundVelocity(nut));
                 AdvanceRollClock(nut);
                 // r113: 4:3 keeps the original X>800 cull; wide screens use the real visible world
                 // right edge + nut radius so the whole nut has left the screen before it is removed.
@@ -550,7 +550,12 @@ public sealed partial class LevelRuntime
                     continue;
                 if (!BowlingRules.OverlapsAttackX(nut.X, snapshot.X, snapshot.Body))
                     continue;
-                if (best == null || snapshot.X < best.Value.X)
+                // Original weight is -aZombieRect.mX (left edge of the BODY rect, including
+                // bodyLeft — not raw snapshot.X). Same-body race is unchanged, but different
+                // body spans (e.g. Football 50/57) now choose the true leftmost collision edge.
+                var candidateLeft = MathF.Truncate(snapshot.X) + snapshot.Body.Left;
+                var bestLeft = best is { } b ? MathF.Truncate(b.X) + b.Body.Left : float.PositiveInfinity;
+                if (candidateLeft < bestLeft)
                     best = snapshot;
             }
             return best;

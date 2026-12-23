@@ -173,7 +173,8 @@ public class FootballHitboxR61Tests
         Assert.True(BowlingRules.OverlapsAttackX(490f, 500f, football));
         Assert.False(BowlingRules.OverlapsAttackX(489.99f, 500f, football));
         Assert.True(BowlingRules.OverlapsAttackX(607f, 500f, football));
-        Assert.False(BowlingRules.OverlapsAttackX(607.01f, 500f, football));
+        Assert.True(BowlingRules.OverlapsAttackX(607.01f, 500f, football)); // truncates to 607 (same touching case)
+        Assert.False(BowlingRules.OverlapsAttackX(608f, 500f, football));
         // Old ordinary-body window is [476,578]: it hit 14px earlier on approach and stopped 29px earlier after.
         Assert.False(BowlingRules.OverlapsAttackX(480f, 500f, football));
         Assert.True(BowlingRules.OverlapsAttackX(480f, 500f, Ordinary));
@@ -183,7 +184,8 @@ public class FootballHitboxR61Tests
         Assert.True(BowlingRules.OverlapsAttackX(476f, 500f));
         Assert.False(BowlingRules.OverlapsAttackX(475.99f, 500f));
         Assert.True(BowlingRules.OverlapsAttackX(578f, 500f));
-        Assert.False(BowlingRules.OverlapsAttackX(578.01f, 500f));
+        Assert.True(BowlingRules.OverlapsAttackX(578.01f, 500f)); // truncates to 578 (same touching case)
+        Assert.False(BowlingRules.OverlapsAttackX(579f, 500f));
     }
 
     [Fact]

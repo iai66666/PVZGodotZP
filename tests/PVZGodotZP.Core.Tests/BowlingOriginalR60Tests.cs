@@ -32,10 +32,19 @@ public class BowlingOriginalR60Tests
     public void OverlapX_IsInclusive_AndNeverUsesY()
     {
         // Attack rect [100,160]; zombie body rect [zX+36, zX+78].
+        // r141: original 1.0.0.1051 rectangle arithmetic is INT (Plant/Zombie mX,
+        // GetRectOverlap takes Rect ints). A fractional zombie mPosX truncates to mX:
+        // zX124.01 -> 124 (body starts at 160) is the same touching case as 124.
         Assert.True(BowlingRules.OverlapsAttackX(100f, 124f));   // body starts at 160: overlap == 0 counts
-        Assert.False(BowlingRules.OverlapsAttackX(100f, 124.01f)); // 0.01px short of touching
+        Assert.True(BowlingRules.OverlapsAttackX(100f, 124.01f)); // truncates to 124, same touching case
+        Assert.False(BowlingRules.OverlapsAttackX(100f, 125f));   // zX125: body starts 161, 1px short
         Assert.True(BowlingRules.OverlapsAttackX(100f, 22f));    // body ends at 100: overlap == 0 counts
         Assert.False(BowlingRules.OverlapsAttackX(100f, 21.99f));
+        // Original Plant::UpdateBowling mX is int: (mX - aSpeed) is truncated to int each
+        // tick. This is faster than a float accumulator (2.8 -> moves 3/tick after truncation).
+        Assert.Equal(97, BowlingRules.AdvanceNutMx(100, 2.8f));
+        Assert.Equal(94, BowlingRules.AdvanceNutMx(97, 2.8f));
+        Assert.Equal(37, BowlingRules.AdvanceNutMx(40, 2.8f));
         // The helper takes only X (no Y parameter): original GetRectOverlap ignores Y.
     }
 
