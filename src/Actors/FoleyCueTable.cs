@@ -14,7 +14,7 @@ public sealed class FoleyCueSpec
 {
     public FoleyCueSpec(int foleyType, string[] candidates, float pitchRange,
         bool pitchBeforeCore = true, bool loop = false, bool oneAtATime = false,
-        bool usesMusicVolume = false)
+        bool usesMusicVolume = false, bool muteOnPause = false)
     {
         FoleyType = foleyType;
         Candidates = candidates;
@@ -23,6 +23,7 @@ public sealed class FoleyCueSpec
         Loop = loop;
         OneAtATime = oneAtATime;
         UsesMusicVolume = usesMusicVolume;
+        MuteOnPause = muteOnPause;
     }
 
     /// <summary>Local FoleyType id (= table index). Voice pools and the 10-update guard are per type.</summary>
@@ -39,6 +40,9 @@ public sealed class FoleyCueSpec
     public bool OneAtATime { get; }
     /// <summary>FOLEYFLAGS_USES_MUSIC_VOLUME (bit 3, 0x08): sample gain follows MusicVolume/SfxVolume (0x515460).</summary>
     public bool UsesMusicVolume { get; }
+    /// <summary>FOLEYFLAGS_MUTE_ON_PAUSE (bit 2, 0x04): PvzpFoley::GamePause 320-351 stops the voice on
+    /// pause entry and restarts it on exit. Local 1.0.0.1051 rows 14/33/49/54/100 carry it.</summary>
+    public bool MuteOnPause { get; }
     public int VariantCount => Candidates.Length;
 }
 
@@ -190,7 +194,7 @@ public static class FoleyCueTable
         ["drop"] = new(Drop, new[] { "tap2.ogg" }, 0f),                                 // 0x09 FOLEY_DROP (tap2.ogg)
         ["shovel"] = new(Shovel, new[] { "shovel.ogg" }, 5f),                           // 0x4B FOLEY_SHOVEL
         ["use_shovel"] = new(UseShovel, new[] { "plant2.ogg" }, 0f),                    // 0x08 FOLEY_USE_SHOVEL
-        ["foley_digger"] = new(Digger, new[] { "digger_zombie.ogg" }, 0f, loop: true, oneAtATime: true), // 0x21 FOLEY_DIGGER flags 0x07
+        ["foley_digger"] = new(Digger, new[] { "digger_zombie.ogg" }, 0f, loop: true, oneAtATime: true, muteOnPause: true), // 0x21 FOLEY_DIGGER flags 0x07
     ["wakeup"] = new(Wakeup, new[] { "wakeup.ogg" }, 0f),
         // r46 / R45A-02: pole-vaulter anim_jump timed-event Foley (local 0x526086/0x5260f3).
         // Table rows 74/78: pitchRange 2.0/5.0, flags 0, one candidate each. Both call
@@ -212,14 +216,14 @@ public static class FoleyCueTable
         ["foley_zombiesplash"] = new(ZombieSplash, new[] { "plant_water.ogg", "zombie_entering_water.ogg" }, 10f), // 0x13 PoolSplash(true) / pool cleaner entering water
         ["paper"] = new(Paper, new[] { "paper.ogg" }, 0f),                             // 0x56 AwardScreen paper note
         // W4 4-1 Z_16 Jack: PvzpFoley.cpp 47/67; rows 14 (loop+one-at-a-time+mute-on-pause) and 34.
-        ["jackinthebox"] = new(JackInTheBox, new[] { "jackinthebox.ogg" }, 0f, loop: true, oneAtATime: true),
+        ["jackinthebox"] = new(JackInTheBox, new[] { "jackinthebox.ogg" }, 0f, loop: true, oneAtATime: true, muteOnPause: true),
         ["jack_surprise"] = new(JackSurprise, new[] { "jack_surprise.ogg", "jack_surprise.ogg", "jack_surprise2.ogg" }, 1f),
         // W4 4-10 Stormy Night (Challenge.cpp:128 / 1730): FOLEY_RAIN and FOLEY_THUNDER.
         // Local 1.0.0.1051 table 0x69fad0: RAIN row 49 pitchRange 0 flags 0x05 (LOOP|MUTE_ON_PAUSE),
         // THUNDER row 17 pitchRange 10 flags 0; single SOUND_RAIN / SOUND_THUNDER candidates
         // (PvZ-Portable PvzpFoley.cpp:50,82). Loop is modelled by FoleyCueSpec.Loop; the MUTE_ON_PAUSE
-        // flag (also on rows 14/33/54/100) is not modelled by this project pause model yet.
-        ["rain"] = new(Rain, new[] { "rain.ogg" }, 0f, loop: true),
+        // flag (also on rows 14/33/54/100) is applied in AudioDirector.SyncFoleyPauseState (r141 review F-05).
+        ["rain"] = new(Rain, new[] { "rain.ogg" }, 0f, loop: true, muteOnPause: true),
         ["thunder"] = new(Thunder, new[] { "thunder.ogg" }, 10f),
 
         // --- zombie ambience / appear / death Foley ---
@@ -241,7 +245,7 @@ public static class FoleyCueTable
         // r54 Grave Buster PlantInitialize seed11: FOLEY_GRAVEBUSTERCHOMP 0x36 pitchRange 0,
         // one candidate (local table row 54; GOTY PvzpFoley.cpp:87). Hypno bite: FOLEY_FLOOP
         // 0x44 pitchRange 0, one candidate (row 68; GOTY PvzpFoley.cpp:101).
-        ["gravebusterchomp"] = new(GraveBusterChomp, new[] { "gravebusterchomp.ogg" }, 0f),
+        ["gravebusterchomp"] = new(GraveBusterChomp, new[] { "gravebusterchomp.ogg" }, 0f, muteOnPause: true),
         ["floop"] = new(Floop, new[] { "floop.ogg" }, 0f),
         ["juicy"] = new(Juicy, new[] { "juicy.ogg" }, 2f),                              // 0x41 FOLEY_JUICY
         // r116 3-6 JALAPENO DoSpecial / Plant::Squish / Zamboni explosion + tire pop.
@@ -269,7 +273,7 @@ public static class FoleyCueTable
         // r54 Dancer SummonBackupDancers: FOLEY_NEWSPAPER_RARRGH / FOLEY_DANCER; original
         // candidates keep duplicate rarrgh2 rows (shared Rand(3) picks 1/3 rarrgh, 2/3 rarrgh2).
         ["newspaper_rarrgh"] = new(NewspaperRarrgh, new[] { "newspaper_rarrgh.ogg", "newspaper_rarrgh2.ogg", "newspaper_rarrgh2.ogg" }, -2f),
-        ["dancer"] = new(Dancer, new[] { "dancer.ogg" }, 0f, oneAtATime: true), // flags 0x06 (ONE_AT_A_TIME + bit2)
+        ["dancer"] = new(Dancer, new[] { "dancer.ogg" }, 0f, oneAtATime: true, muteOnPause: true), // flags 0x06 (ONE_AT_A_TIME + bit2)
         ["mower"] = new(LawnMower, new[] { "lawnmower.ogg" }, 10f),                     // 0x02 FOLEY_LAWNMOWER
         ["win"] = new(WinMusic, new[] { "winmusic.ogg" }, 0f, usesMusicVolume: true),  // 0x3B FOLEY_WINMUSIC flags 0x08 USES_MUSIC_VOLUME
         ["finalfanfare"] = new(FinalFanfare, new[] { "finalfanfare.ogg" }, 0f),         // 0x65 FOLEY_FINAL_FANFARE
@@ -294,4 +298,12 @@ public static class FoleyCueTable
 
     public static FoleyCueSpec Get(string cue) =>
         TryGet(cue, out var spec) ? spec : throw new KeyNotFoundException("not a Foley cue: " + cue);
+
+    /// <summary>True when any cue row for this original FoleyType has FOLEYFLAGS_MUTE_ON_PAUSE (0x04).</summary>
+    public static bool IsMuteOnPauseType(int foleyType)
+    {
+        foreach (var spec in ByCue.Values)
+            if (spec.MuteOnPause && spec.FoleyType == foleyType) return true;
+        return false;
+    }
 }

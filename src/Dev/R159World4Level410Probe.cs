@@ -9,7 +9,9 @@ using System.Threading.Tasks;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Level;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Dev;
@@ -162,8 +164,10 @@ public partial class R159World4Level410Probe : Node2D
             scene = packed.Instantiate<LevelScene>();
             typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(scene, "4-10");
             typeof(LevelScene).GetField("_seed", Flags)!.SetValue(scene, _seed);
+            MenuSettings.Acceleration3D = true;
             AddChild(scene); await Frames(3);
             var rt = (LevelRuntime)typeof(LevelScene).GetField("_runtime", Flags)!.GetValue(scene)!;
+            float StageCameraNow() => (float)typeof(LevelScene).GetProperty("StageCameraX", Flags)!.GetValue(scene)!;
             Check("4-10 booted Intro v3; InitLevel state FLASH_2/100 before cutscene ticks",
                 rt.Phase == LevelPhase.Intro && rt.IsStormyNight && rt.StormyState == StormyNightState.Flash2 && rt.StormyStateCounter == 100 && rt.TimelineTick == 0 && rt.BattleTick == 0,
                 $"phase={rt.Phase} state={rt.StormyState} counter={rt.StormyStateCounter} timeline={rt.TimelineTick}");
@@ -173,6 +177,30 @@ public partial class R159World4Level410Probe : Node2D
             Check("first-time profile: no Yeti preview/spawn (street preview candidate types exclude Z_20; pool Ducky add allowed)",
                 rt.StreetPreview != null && rt.StreetPreview.CandidateTypeIndices.All(t => data.GetZombie(t).Id != "ZOMBIE_YETI") && rt.StreetPreview.Capacity == 18 && rt.StreetPreview.Count > 0 && rt.StreetPreview.ActorIds.All(id => id != "Z_20") && rt.StreetPreview.Entries.Any(en => en.ActorId == "Z_20" && en.Count == 0),
                 $"preview={rt.StreetPreview?.Count}/{rt.StreetPreview?.Capacity} cands=[{string.Join(",", rt.StreetPreview?.CandidateTypeIndices ?? Array.Empty<int>()).Replace("0", "normal")}] entries=[{string.Join(",", rt.StreetPreview?.Entries.Select(e => e.ActorId + "x" + e.Count) ?? Array.Empty<string>())}]");
+            Check("Init: mRainCounter=0, no rain effects/spawns before first Board::Update ticks; rain loop cue already requested",
+                rt.RainCounter == 0 && rt.RainSpawnCount == 0 && rt.RainEffects.Count == 0 && rt.StormyStateCounter == 100,
+                $"rainCounter={rt.RainCounter} spawns={rt.RainSpawnCount} effects={rt.RainEffects.Count}");
+            var cam0 = StageCameraNow();
+            var expectedMx0 = StormyNightRules.BoardMx(cam0, rt.BoardShiftX);
+            var expectedOff0 = StormyNightRules.BoardOffsetX(expectedMx0);
+            Check("Visual F2: DrawRain boardOffset uses complete intro mBoard.mX (StageCameraX): 4:3 t0 mX=+220 -> offset -200; formula matches at both widths",
+                scene.StormyLastRainTileCount == 126 && scene.StormyLastRainBoardOffsetX == expectedOff0 &&
+                MathF.Abs(scene.StormyLastRainBoardMx - expectedMx0) < 0.01f && (_wide || expectedOff0 == -200),
+                $"stageCam={cam0:F3} boardMx={scene.StormyLastRainBoardMx:F3} offset={scene.StormyLastRainBoardOffsetX} expectedOff={expectedOff0} tiles={scene.StormyLastRainTileCount}");
+            rt.Step();
+            Check("UpdateRain tick1 Intro: mRainCounter 0->-1; IsBeforePreloading suppresses spawn (counter stays -1, zero RNG); stormy 100->99",
+                rt.Tick == 1 && rt.RainCounter == -1 && rt.RainSpawnCount == 0 && rt.RainPreloadSkipCount == 1 && rt.RainEffects.Count == 0 && rt.StormyStateCounter == 99,
+                $"tick={rt.Tick} rainCounter={rt.RainCounter} spawns={rt.RainSpawnCount} skips={rt.RainPreloadSkipCount} stormy={rt.StormyStateCounter}");
+            rt.Step();
+            await Frames(2);
+            Check("UpdateRain tick2 Intro spawns: 13 shared-RNG draws, order splash/circle/splash, counter10..20, source overwrite ranges; 3 reanim nodes live",
+                rt.Tick == 2 && rt.RainSpawnCount == 1 && rt.RainSplashSpawnCount == 2 && rt.RainCircleSpawnCount == 1 && rt.RainEffects.Count == 3 &&
+                rt.RainRngDraws == 13 && rt.RainCounter is >= 10 and <= 20 && rt.RainLastSpawnTick == 2 &&
+                !rt.RainEffects[0].IsCircle && rt.RainEffects[0].ColorAlpha is >= 50 and <= 150 && rt.RainEffects[0].ScaleX is >= 0.7f and <= 1.1f &&
+                rt.RainEffects[1].IsCircle && rt.RainEffects[1].ColorAlpha == 255 && rt.RainEffects[1].ScaleX == 1f &&
+                !rt.RainEffects[2].IsCircle && rt.RainEffects[2].ColorAlpha is >= 100 and <= 200 && rt.RainEffects[2].ScaleX is >= 0.7f and <= 1.2f &&
+                scene.StormyRainVisualNodeCount == 3,
+                $"tick={rt.Tick} rainCounter={rt.RainCounter} spawns={rt.RainSpawnCount} splash={rt.RainSplashSpawnCount} circle={rt.RainCircleSpawnCount} effects={rt.RainEffects.Count} nodes={scene.StormyRainVisualNodeCount} alpha0={rt.RainEffects.FirstOrDefault()?.ColorAlpha}");
             await Shot("intro_init_flash2_100");
 
             var saw5000 = false; var saw6000 = false; var saw8500 = false; var guard = 0;
@@ -192,6 +220,14 @@ public partial class R159World4Level410Probe : Node2D
                     Check("unshifted 6000 is NOT a 4-10 AnimateBoard flash time (resetCount still1; state Flash2 with counter209)",
                         rt.StormyIntroFlashResetCount == 1 && rt.StormyState == StormyNightState.Flash2 && rt.StormyStateCounter == 209,
                         $"resets={rt.StormyIntroFlashResetCount} state={rt.StormyState}/{rt.StormyStateCounter}");
+                    await Frames(2);
+                    var cam6000 = StageCameraNow();
+                    var mx6000 = StormyNightRules.BoardMx(cam6000, rt.BoardShiftX);
+                    var off6000 = StormyNightRules.BoardOffsetX(mx6000);
+                    Check("Visual F2: TimelineTick6000 (effective camera3500 hold x380) 4:3 board mX=-380 -> DrawRain boardOffset +300; wide follows StageCameraX; UpdateRain ran during Intro (spawns>1, live effects)",
+                        scene.StormyLastRainBoardOffsetX == off6000 && MathF.Abs(scene.StormyLastRainBoardMx - mx6000) < 0.01f &&
+                        (_wide || off6000 == 300) && rt.RainSpawnCount > 1 && rt.RainEffects.Count > 0,
+                        $"stageCam={cam6000:F3} boardMx={scene.StormyLastRainBoardMx:F3} offset={scene.StormyLastRainBoardOffsetX} expected={off6000} spawns={rt.RainSpawnCount} live={rt.RainEffects.Count}");
                 }
                 if (!saw8500 && rt.TimelineTick >= 8500)
                 {
@@ -204,8 +240,8 @@ public partial class R159World4Level410Probe : Node2D
             Check("4-10 Intro(Dave+2500) -> lawn -> Ready -> Battle; no chooser; timings IntroEnd8500 LawnEnd9050 ReadyStart9050 BattleStart10880; BattleTick0",
                 rt.Phase == LevelPhase.Battle && rt.IntroEndTick == 8500 && rt.LawnEndTick == 9050 && rt.ReadySetPlantStartTick == 9050 && rt.BattleStartTick == 10880 && rt.TimelineTick == 10880 && rt.BattleTick == 0 && saw5000 && saw6000 && saw8500,
                 $"phase={rt.Phase} introEnd={rt.IntroEndTick} lawnEnd={rt.LawnEndTick} ready={rt.ReadySetPlantStartTick} battleStart={rt.BattleStartTick} timeline={rt.TimelineTick} bt={rt.BattleTick} guard={guard}");
-            Check("StartLevel: state FLASH_1 / counter400 at BattleTick0; wave countdown 200/200; conveyor 10 empty cards counter200; no BGM (StopAllMusic) and legacy mainmusic removed",
-                rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 400 && rt.WaveCountdown == 200 && rt.WaveCountdownStart == 200 &&
+            Check("F-08 StartLevel sets FLASH_1/400; same transition tick Challenge tick immediately decrements once -> FLASH_1/399 at BattleTick0; waveCd200/200, belt200 cards0; no BGM/StopAllMusic, mainmusic removed",
+                rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 399 && rt.WaveCountdown == 200 && rt.WaveCountdownStart == 200 &&
                 rt.BattleCards.Count == 0 && rt.ConveyorCounter == 200 && rt.ConveyorCapacity == 10 && rt.IsConveyorActive &&
                 rt.Audio.StopMusicCount > 0 && rt.Audio.LastMusicTrack != "mainmusic" && rt.Definition.Music.Track == "",
                 $"state={rt.StormyState}/{rt.StormyStateCounter} wcd={rt.WaveCountdown}/{rt.WaveCountdownStart} cards={rt.BattleCards.Count} belt={rt.ConveyorCounter} stopCount={rt.Audio.StopMusicCount} lastMusic={rt.Audio.LastMusicTrack}");
@@ -217,70 +253,95 @@ public partial class R159World4Level410Probe : Node2D
                 $"spec={StormyNightRules.FlashFor(rt.StormyState, rt.StormyStateCounter)} stormZ={GetMember<Control>(scene, "_stormLayer").ZIndex} hudZ={GetMember<Control>(scene, "_hudLayer").ZIndex} fogVisible={GetMember<Control>(scene, "_fogLayer").Visible}");
             MenuSettings.Acceleration3D = true;
             await Frames(2);
-            Check("DrawRain real draw in 3D acceleration at BattleTick0: 126 tiles (63 far +63 near); black branch drawn over it; fog layer is not drawn",
-                scene.StormyLastRainTileCount == 126 && scene.StormyLastDrawIsFlash == 0 && rt.StageHasFog == false,
-                $"rainTiles={scene.StormyLastRainTileCount} isFlash={scene.StormyLastDrawIsFlash} fog={rt.StageHasFog}");
+            Check("DrawRain real draw in 3D acceleration at BattleTick0: 126 tiles (63 far +63 near); black branch drawn over it; camera0 boardOffset0; fog not drawn",
+                scene.StormyLastRainTileCount == 126 && scene.StormyLastDrawIsFlash == 0 && rt.StageHasFog == false &&
+                scene.StormyLastRainBoardOffsetX == 0 && MathF.Abs(scene.StormyLastRainBoardMx) < 0.01f,
+                $"rainTiles={scene.StormyLastRainTileCount} isFlash={scene.StormyLastDrawIsFlash} fog={rt.StageHasFog} boardMx={scene.StormyLastRainBoardMx} offset={scene.StormyLastRainBoardOffsetX}");
             await Shot("battle_start_black_hud");
 
-            // Prevent wave spawning so conveyor/storm timings are isolated (original first wave also starts 200).
-            SetField(rt, "_waveCountdown", 10_000_000);
-            for (var i = 0; i < 99; i++) rt.Step();
-            Check("conveyor tick99: no card yet, counter101 (StartLevel counter200 -> decrements); Stormy 400->301, intro thunder baseline2",
-                rt.BattleTick == 99 && rt.BattleCards.Count == 0 && rt.ConveyorCounter == 101 && rt.StormyStateCounter == 301 && rt.StormyThunderCueCount == 2,
-                $"bt={rt.BattleTick} cards={rt.BattleCards.Count} belt={rt.ConveyorCounter} stormy={rt.StormyStateCounter} thunder={rt.StormyThunderCueCount}");
+            // r141 review F-03: do NOT disable waves. With live waves the conveyor now ticks
+            // after UpdateWaves, so wave0 and the first belt card both trigger at BattleTick200;
+            // the battle-order trace proves wave before conveyor. F-08: the transition tick already
+            // decremented stormy 400->399, so thunder thresholds fire one BattleTick earlier.
+            Check("F-03 setup BattleTick0: waves live WaveIndex0 WaveCountdown200, belt200 cards0, Stormy399, thunder total2 (intro baseline)",
+                rt.BattleTick == 0 && rt.WaveIndex == 0 && rt.WaveCountdown == 200 && rt.ConveyorCounter == 200 && rt.BattleCards.Count == 0 && rt.StormyStateCounter == 399 && rt.StormyThunderCueCount == 2,
+                $"bt={rt.BattleTick} waveIndex={rt.WaveIndex} wcd={rt.WaveCountdown} belt={rt.ConveyorCounter} cards={rt.BattleCards.Count} stormy={rt.StormyStateCounter} thunder={rt.StormyThunderCueCount}");
+            for (var i = 0; i < 98; i++) rt.Step();
+            Check("BattleTick98: Stormy 399-98=301, belt102, no card/wave yet, thunder still2",
+                rt.BattleTick == 98 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 301 && rt.ConveyorCounter == 102 && rt.BattleCards.Count == 0 && rt.WaveIndex == 0 && rt.StormyThunderCueCount == 2,
+                $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} belt={rt.ConveyorCounter} cards={rt.BattleCards.Count} wave={rt.WaveIndex} thunder={rt.StormyThunderCueCount}");
             rt.Step();
-            Check("conveyor tick100: still no card (counter100); Stormy 400->300 triggers battle FOLEY_THUNDER #1 (total3, stateFlash1)",
-                rt.BattleTick == 100 && rt.BattleCards.Count == 0 && rt.ConveyorCounter == 100 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 300 && rt.StormyThunderCueCount == 3 && rt.Audio.CueLog.Count(c => c == "thunder") == 3,
-                $"bt={rt.BattleTick} cards={rt.BattleCards.Count} belt={rt.ConveyorCounter} stormy={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount}");
-            Check("conveyor tick100 pre-spawn gate: no card exists before counter reaches0 at tick200 (no static seeds leaked)",
-                rt.BattleCards.Count == 0 && rt.AutoCardSeedIds.Count == 0 && !rt.UsesSeedChooser,
-                "cards=" + string.Join(",", rt.BattleCards.Select(c => c.SeedId)) + " auto=" + string.Join(",", rt.AutoCardSeedIds));
+            Check("BattleTick99: Stormy301->300 triggers battle FOLEY_THUNDER #1 (total3, Flash1); belt101; wave/card not yet; counter300 still full-black",
+                rt.BattleTick == 99 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 300 && rt.StormyThunderCueCount == 3 && rt.Audio.CueLog.Count(c => c == "thunder") == 3 &&
+                rt.ConveyorCounter == 101 && rt.BattleCards.Count == 0 && rt.WaveIndex == 0 && StormyNightRules.FlashFor(rt.StormyState, rt.StormyStateCounter).IsFlash == false,
+                $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount} belt={rt.ConveyorCounter} cards={rt.BattleCards.Count} wave={rt.WaveIndex}");
             await Frames(2);
-            Check("BattleTick100 counter300 is still full-black (needs <300); FlashFor says not flash",
-                scene.StormyLastDrawIsFlash == 0 && StormyNightRules.FlashFor(rt.StormyState, rt.StormyStateCounter).IsFlash == false,
-                $"isFlash={scene.StormyLastDrawIsFlash}");
+            Check("BattleTick99 counter300 is not flash (strict <300 required); draw stats isFlash0",
+                scene.StormyLastDrawIsFlash == 0, $"isFlash={scene.StormyLastDrawIsFlash}");
+            rt.Step();
+            await Frames(2);
+            Check("BattleTick100: counter299 -> Flash1 DrawStormFlash(counter-150=149, max255); belt100, cards0/wave0; thunder3; rain126",
+                rt.BattleTick == 100 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 299 && rt.StormyThunderCueCount == 3 && rt.ConveyorCounter == 100 && rt.BattleCards.Count == 0 && rt.WaveIndex == 0 &&
+                scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 149 && scene.StormyLastDrawMaxAmount == 255 && scene.StormyLastRainTileCount == 126,
+                $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} belt={rt.ConveyorCounter} cards={rt.BattleCards.Count} draw={scene.StormyLastDrawIsFlash}/{scene.StormyLastDrawTime}/{scene.StormyLastDrawMaxAmount} rain={scene.StormyLastRainTileCount}");
+            await Shot("battle_tick100_flash1_time149_rain");
             for (var i = 0; i < 100; i++) rt.Step();
             await Frames(2);
-            Check("BattleTick200: Flash1/200 -> Flash(counter-150=50, max255); rain126; conveyor tick200 adds first pool-only free card, next counter400; thunder total3",
-                rt.BattleTick == 200 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 200 && rt.StormyThunderCueCount == 3 &&
-                scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 50 && scene.StormyLastDrawMaxAmount == 255 && scene.StormyLastRainTileCount == 126 && rt.BattleCards.Count == 1 && rt.ConveyorCounter == 400 &&
-                rt.BattleCards.All(c => c.FromConveyor && PoolIds.Contains(c.SeedId) && c.Cost == 0 && c.CooldownTicks == 0),
-                $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} draw={scene.StormyLastDrawIsFlash}/{scene.StormyLastDrawTime}/{scene.StormyLastDrawMaxAmount} rain={scene.StormyLastRainTileCount} cards={rt.BattleCards.Count} belt={rt.ConveyorCounter}");
-            await Shot("battle_tick200_flash_deg170_rain");
+            var waveTrace = rt.BattleOrderTrace.IndexOf("wave0@200");
+            var conveyorTrace = rt.BattleOrderTrace.FindIndex(t => t.StartsWith("conveyor:", StringComparison.Ordinal) && t.EndsWith("@200", StringComparison.Ordinal));
+            Check("F-03 BattleTick200 with WAVES LIVE: UpdateWaves spawns wave0 then Challenge stormy->rain->conveyor adds first free pool card; WaveIndex1, cards1, belt400, Stormy199; trace wave0@200 before conveyor@200",
+                rt.BattleTick == 200 && rt.WaveIndex == 1 && rt.BattleCards.Count == 1 && rt.ConveyorCounter == 400 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 199 && rt.StormyThunderCueCount == 3 &&
+                rt.BattleCards.All(c => c.FromConveyor && PoolIds.Contains(c.SeedId) && c.Cost == 0 && c.CooldownTicks == 0) &&
+                waveTrace >= 0 && conveyorTrace >= 0 && waveTrace < conveyorTrace &&
+                scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 49 && scene.StormyLastDrawMaxAmount == 255 && scene.StormyLastRainTileCount == 126 && scene.StormyLastRainBoardOffsetX == 0,
+                $"bt={rt.BattleTick} waveIndex={rt.WaveIndex} cards={rt.BattleCards.Count} belt={rt.ConveyorCounter} stormy={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount} draw={scene.StormyLastDrawIsFlash}/{scene.StormyLastDrawTime}/{scene.StormyLastDrawMaxAmount} rain={scene.StormyLastRainTileCount} waveTrace={waveTrace} conveyorTrace={conveyorTrace} trace=[{string.Join(",", rt.BattleOrderTrace)}]");
+            await Shot("battle_tick200_flash1_time49_rain_wave");
             MenuSettings.Acceleration3D = false;
             await Frames(2);
             Check("software rendering (3D accel off): DrawRain skipped (0 tiles) while DrawStormNight still flash; screenshot no_rain",
-                scene.StormyLastRainTileCount == 0 && scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 50,
+                scene.StormyLastRainTileCount == 0 && scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 49,
                 $"rain={scene.StormyLastRainTileCount} flash={scene.StormyLastDrawIsFlash} time={scene.StormyLastDrawTime}");
             await Shot("battle_tick200_flash_software_norain");
             MenuSettings.Acceleration3D = true;
             await Frames(2);
             Check("3D acceleration restored: DrawRain resumes 126 tiles", scene.StormyLastRainTileCount == 126, $"rain={scene.StormyLastRainTileCount}");
-
             for (var i = 0; i < 49; i++) rt.Step();
-            Check("BattleTick249: counter151 (>150) uses max255 Flash(time1); no thunder yet",
-                rt.BattleTick == 249 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 151 && rt.StormyThunderCueCount == 3,
-                $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount}");
+            await Frames(2);
+            Check("BattleTick249: Stormy 399-249=150 triggers FOLEY_THUNDER #2 (total4); Flash1<=150 DrawStormFlash(150, max92); belt351 cards1",
+                rt.BattleTick == 249 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 150 && rt.StormyThunderCueCount == 4 && rt.Audio.CueLog.Count(c => c == "thunder") == 4 &&
+                rt.ConveyorCounter == 351 && rt.BattleCards.Count == 1 &&
+                scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 150 && scene.StormyLastDrawMaxAmount == 92,
+                $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount} draw={scene.StormyLastDrawIsFlash}/{scene.StormyLastDrawTime}/{scene.StormyLastDrawMaxAmount} belt={rt.ConveyorCounter}");
+            await Shot("battle_tick249_flash1_150_max92");
             rt.Step();
             await Frames(2);
-            Check("BattleTick250: counter151->150 triggers FOLEY_THUNDER #2; Flash1<=150 DrawStormFlash(150, max92)",
-                rt.BattleTick == 250 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 150 && rt.StormyThunderCueCount == 4 && rt.Audio.CueLog.Count(c => c == "thunder") == 4 &&
-                scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 150 && scene.StormyLastDrawMaxAmount == 92,
+            Check("BattleTick250: counter149 -> Flash(time149, max92); no extra thunder",
+                rt.BattleTick == 250 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 149 && rt.StormyThunderCueCount == 4 &&
+                scene.StormyLastDrawIsFlash == 1 && scene.StormyLastDrawTime == 149 && scene.StormyLastDrawMaxAmount == 92,
                 $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount} draw={scene.StormyLastDrawIsFlash}/{scene.StormyLastDrawTime}/{scene.StormyLastDrawMaxAmount}");
-            await Shot("battle_tick250_flash1_150_max92");
             for (var i = 0; i < 149; i++) rt.Step();
-            Check("BattleTick399: counter1 Flash1 still (flash time1 max92); no extra thunder; conveyor next spawn at600 not yet",
-                rt.BattleTick == 399 && rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 1 && rt.StormyThunderCueCount == 4 && rt.BattleCards.Count == 1,
-                $"bt={rt.BattleTick} stormy={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount} cards={rt.BattleCards.Count}");
-            rt.Step();
-            Check("BattleTick400: counter0 PLAYING no Yeti -> next state in 1..3, counter 450..900 (150+RandRangeInt(300, rand2?400:750)); no new thunder",
-                rt.BattleTick == 400 && rt.StormyState is StormyNightState.Flash1 or StormyNightState.Flash2 or StormyNightState.Flash3 && rt.StormyStateCounter is >= 450 and <= 900 && rt.StormyThunderCueCount == 4,
-                $"bt={rt.BattleTick} next={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount}");
+            Check("BattleTick399: counter0 PLAYING noYeti -> next state1..3, counter450..900; no new thunder; belt still one card before tick600 spawn",
+                rt.BattleTick == 399 && rt.StormyState is StormyNightState.Flash1 or StormyNightState.Flash2 or StormyNightState.Flash3 && rt.StormyStateCounter is >= 450 and <= 900 && rt.StormyThunderCueCount == 4 && rt.BattleCards.Count == 1,
+                $"bt={rt.BattleTick} next={rt.StormyState}/{rt.StormyStateCounter} thunder={rt.StormyThunderCueCount} cards={rt.BattleCards.Count}");
 
-            // --- pause specials through the real LevelScene AdvanceRuntime branch ---
+            // --- F-05 pause MUTE_ON_PAUSE (FOLEY_RAIN) + pause stormy specials through real LevelScene.AdvanceRuntime ---
+            AudioDirector.FoleyPool rainPool = null!;
+            rt.Audio.FoleyBank?.TryGetPool(FoleyCueTable.Rain, out rainPool);
+            var rainSlot = -1;
+            if (rainPool != null)
+                for (var i = 0; i < rainPool.SlotCount && i < rainPool.Voices.Count; i++)
+                    if (rainPool.IsSounded(i) && rainPool.Looping[i] && rainPool.Voices[i].Playing) { rainSlot = i; break; }
+            Check("F-05 before pause: runtime Foley bank has an audible looping RAIN(49) voice playing",
+                rainPool != null && rainSlot >= 0,
+                $"bank={(rt.Audio.FoleyBank != null)} pool={(rainPool != null)} slot={rainSlot} playing={(rainSlot >= 0 && rainPool!.Voices[rainSlot].Playing)}");
             var pauseClockBefore = rt.BattleTick; var ticksBeforePause = rt.Tick;
             rt.SetStormyStateForTest(StormyNightState.Flash1, 400);
             typeof(LevelScene).GetMethod("SetPaused", Flags, null, new[] { typeof(bool), typeof(bool) }, null)!.Invoke(scene, new object[] { true, false });
+            await Frames(2);
+            Check("F-05 pause entry: PvzpFoley::GamePause MUTE_ON_PAUSE stops RAIN voice; PausedForGamePause flag set, Sounded retained, PauseCandidate cleared; no game tick moved",
+                rainPool != null && rainSlot >= 0 && !rainPool.Voices[rainSlot].Playing && rainPool.PausedForGamePause[rainSlot] && rainPool.IsSounded(rainSlot) && !rainPool.IsPauseCandidate(rainSlot) &&
+                rt.StormyStateCounter == 400 && rt.BattleTick == pauseClockBefore && rt.Tick == ticksBeforePause,
+                $"playing={rainPool?.Voices[rainSlot].Playing} mutedFlag={rainPool?.PausedForGamePause[rainSlot]} sounded={rainPool?.IsSounded(rainSlot)} counter={rt.StormyStateCounter} bt={rt.BattleTick}/{pauseClockBefore}");
             var advanceRuntime = typeof(LevelScene).GetMethod("AdvanceRuntime", Flags)!;
             for (var i = 0; i < 10; i++) advanceRuntime.Invoke(scene, new object[] { 0.01 });
             Check("paused: LevelScene.AdvanceRuntime drives 100Hz UpdateStormyNight (Flash1 400 -> 390) while BattleTick/Tick frozen",
@@ -298,6 +359,10 @@ public partial class R159World4Level410Probe : Node2D
             Check("paused special: counter1 returns forever while paused (30 paused ticks stay 1)",
                 rt.StormyState == StormyNightState.Flash1 && rt.StormyStateCounter == 1, $"now={rt.StormyState}/{rt.StormyStateCounter}");
             typeof(LevelScene).GetMethod("SetPaused", Flags, null, new[] { typeof(bool), typeof(bool) }, null)!.Invoke(scene, new object[] { false, false });
+            await Frames(2);
+            Check("F-05 unpause: PvzpFoley::GamePause restarts the same audible RAIN loop slot; PausedForGamePause clears; Sounded retained",
+                rainPool != null && rainSlot >= 0 && rainPool.Voices[rainSlot].Playing && !rainPool.PausedForGamePause[rainSlot] && rainPool.IsSounded(rainSlot),
+                $"playing={rainPool?.Voices[rainSlot].Playing} mutedFlag={rainPool?.PausedForGamePause[rainSlot]} sounded={rainPool?.IsSounded(rainSlot)}");
             rt.Step();
             Check("unpause: counter1 decrements to0 and transitions (state1..3, counter450..900); no longer paused; BattleTick advances by1",
                 !GetTree().Paused && rt.BattleTick == pauseClockBefore + 1 && rt.StormyState is StormyNightState.Flash1 or StormyNightState.Flash2 or StormyNightState.Flash3 && rt.StormyStateCounter is >= 450 and <= 900,
@@ -333,11 +398,29 @@ public partial class R159World4Level410Probe : Node2D
                 ThunderAt(StormyNightState.Flash1, 301, true) && ThunderAt(StormyNightState.Flash2, 301, true) && ThunderAt(StormyNightState.Flash3, 301, false) &&
                 ThunderAt(StormyNightState.Flash1, 151, true) && ThunderAt(StormyNightState.Flash3, 151, true) && ThunderAt(StormyNightState.Flash2, 151, false),
                 "threshold matrix");
-            Check("DrawRain pure phases: far x=-(t%100), y=-100+5*(t%20) ints; near x=-100*(t%161)/161, y=-100+100*(t%33)/33 float, scale1.5; 126 tiles",
+            Check("F-06 DrawRain pure phases: far int x=-(t%100), y=-100+5*(t%20); near INT PvzpAnimateCurve offsets -1/-97 at t=1, -50/-52 at 80/16, -99/-3 at160/32; scale1.5; 126 tiles",
                 StormyNightRules.RainFarOffsetX(0) == 0 && StormyNightRules.RainFarOffsetX(50) == -50 && StormyNightRules.RainFarOffsetY(0) == -100 && StormyNightRules.RainFarOffsetY(19) == -5 && StormyNightRules.RainFarOffsetY(20) == -100 &&
-                MathF.Abs(StormyNightRules.RainNearOffsetX(161) - 0f) < 1e-4f && MathF.Abs(StormyNightRules.RainNearOffsetX(1) + 100f / 161f) < 1e-4f && MathF.Abs(StormyNightRules.RainNearOffsetY(33) + 100f) < 1e-4f &&
-                StormyNightRules.EnumerateRainTiles(0).Length == 126 && StormyNightRules.EnumerateRainTiles(0)[0].Scale == 1f && StormyNightRules.EnumerateRainTiles(0)[63].Scale == 1.5f,
-                "phases/tile count");
+                StormyNightRules.RainNearOffsetX(161) == 0 && StormyNightRules.RainNearOffsetX(1) == -1 && StormyNightRules.RainNearOffsetX(80) == -50 && StormyNightRules.RainNearOffsetX(160) == -99 &&
+                StormyNightRules.RainNearOffsetY(33) == -100 && StormyNightRules.RainNearOffsetY(1) == -97 && StormyNightRules.RainNearOffsetY(16) == -52 && StormyNightRules.RainNearOffsetY(32) == -3 &&
+                StormyNightRules.EnumerateRainTiles(0).Length == 126 && StormyNightRules.EnumerateRainTiles(0)[0].Scale == 1f && StormyNightRules.EnumerateRainTiles(0)[63].Scale == 1.5f &&
+                StormyNightRules.EnumerateRainTiles(1)[63].X == -1.5f && StormyNightRules.EnumerateRainTiles(1)[63].Y == -145.5f,
+                $"nearX1={StormyNightRules.RainNearOffsetX(1)} nearY1={StormyNightRules.RainNearOffsetY(1)} nearX80={StormyNightRules.RainNearOffsetX(80)} nearY16={StormyNightRules.RainNearOffsetY(16)} tile63=({StormyNightRules.EnumerateRainTiles(1)[63].X},{StormyNightRules.EnumerateRainTiles(1)[63].Y})");
+            {
+                const uint rainSeed = 20261224u; var rainRng = new Mt19937(rainSeed); var rainControl = new Mt19937(rainSeed);
+                float RF(float min, float max) => (float)(rainControl.NextUInt31() / 2147483647.0 * (max - min)) + min;
+                int RI(int min, int max) => rainControl.NextBelow(max - min + 1) + min;
+                var rx1 = RF(40f, 740f); var ry1 = RF(90f, 240f); var ra1 = RI(100, 200); var rs1 = RF(0.7f, 1.2f);
+                var rx2 = RF(40f, 740f); var ry2 = RF(290f, 410f); var ra2 = RI(50, 150); var rs2 = RF(0.7f, 1.1f);
+                var rx3 = RF(40f, 740f); var ry3 = RF(450f, 580f); var ra3 = RI(100, 200); var rs3 = RF(0.7f, 1.2f);
+                var rnext = RI(10, 20);
+                var rainRoll = StormyNightRules.RollRainSpawn(rainRng);
+                Check("F-01 UpdateRain pure roll: exactly13 shared draws in source order (4 x1,y1,alpha1,scale1 +4 x2,y2,alpha2,scale2 +4 x3,y3,alpha3,scale3 + next10..20); source aSplashReanim overwrite alpha2/scale2 on splash1; circle default",
+                    rainRoll.Reanims.Count == 3 && rainRoll.NextCounter == rnext && rainRng.StateHash() == rainControl.StateHash() &&
+                    !rainRoll.Reanims[0].IsCircle && rainRoll.Reanims[0].X == rx1 && rainRoll.Reanims[0].Y == ry1 && rainRoll.Reanims[0].ColorAlpha == ra2 && rainRoll.Reanims[0].Scale == rs2 &&
+                    rainRoll.Reanims[1].IsCircle && rainRoll.Reanims[1].X == rx2 && rainRoll.Reanims[1].Y == ry2 && rainRoll.Reanims[1].ColorAlpha == 255 && rainRoll.Reanims[1].Scale == 1f &&
+                    !rainRoll.Reanims[2].IsCircle && rainRoll.Reanims[2].X == rx3 && rainRoll.Reanims[2].Y == ry3 && rainRoll.Reanims[2].ColorAlpha == ra3 && rainRoll.Reanims[2].Scale == rs3,
+                    $"next={rainRoll.NextCounter}/{rnext} a2={ra2} gotAlpha0={rainRoll.Reanims[0].ColorAlpha} s2={rs2:F4} gotScale0={rainRoll.Reanims[0].Scale:F4} mapEq={rainRng.StateHash() == rainControl.StateHash()} a1cons={ra1:F0} s1cons={rs1:F4}");
+            }
             Check("DrawStormFlash noise: temp MTRand seeded mMainCounter/6; seed0->4357; Next(64) values0/5/6",
                 StormyNightRules.FlashNoise(0) == new Mt19937(4357u).NextBelow(64) && StormyNightRules.FlashNoise(5) == new Mt19937(4357u).NextBelow(64) && StormyNightRules.FlashNoise(6) == new Mt19937(1u).NextBelow(64),
                 $"noise0={StormyNightRules.FlashNoise(0)} expect4357={new Mt19937(4357u).NextBelow(64)} noise6={StormyNightRules.FlashNoise(6)} expect1={new Mt19937(1u).NextBelow(64)}");

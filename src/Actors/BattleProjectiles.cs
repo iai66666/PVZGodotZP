@@ -124,6 +124,12 @@ public abstract class BattleProjectile
     /// requires Motion == Straight, checked by the LevelRuntime helper.</summary>
     public virtual bool CanConvertAtTorchwood => false;
 
+    /// <summary>Plant::UpdateTorchwood 1386-1400 selects the PROJECTILE_PEA body by projectile
+    /// TYPE, never by mMotionType or the data id. BACK_PEA is a PeaProjectile with
+    /// Motion=Backwards and is therefore included; SNOW_PEA has its own branch, FIREBALL/SPIKE
+    /// are other types. Used by LevelRuntime.ApplyTorchwoodConversion and its unit regressions.</summary>
+    public virtual bool IsTorchwoodPeaType => false;
+
     /// <summary>Projectile::DoImpact splat/particle profile selected by this projectile's class.</summary>
     public abstract ProjectileSplatKind SplatKind { get; }
 
@@ -265,6 +271,8 @@ public class PeaProjectile : BattleProjectile
     public override bool HasGroundShadow => true;
     public override int CollisionLeftExtend => (int)ProjectileCollision.PeaLeftExtend;
     public override bool CanConvertAtTorchwood => true;
+    /// <summary>PROJECTILE_PEA (all motions: Straight, Backwards, Threepeater).</summary>
+    public override bool IsTorchwoodPeaType => true;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Pea;
     public override DamageFlags DamageFlagsOnHit(bool fireResistant) =>
         Motion == ProjectileMotionKind.Backwards ? DamageFlags.BypassShield : DamageFlags.None;
@@ -380,6 +388,7 @@ public sealed class SnowPeaProjectile : PeaProjectile
         ProjectileShadow.TryAnchor(SnowShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
 
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.SnowPea;
+    public override bool IsTorchwoodPeaType => false; // PROJECTILE_SNOWPEA: ConvertToPea branch instead
 }
 
 /// <summary>
@@ -409,6 +418,7 @@ public sealed class SpikeProjectile : PeaProjectile
 
     public override int CollisionLeftExtend => 25;
     public override bool CanConvertAtTorchwood => false;
+    public override bool IsTorchwoodPeaType => false; // PROJECTILE_SPIKE, not PEA
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
     /// <summary>Projectile.cpp 301 lists only PEA and STAR for the shadow-delta hit-test skip.</summary>
     public override bool SuppressHitTest => false;

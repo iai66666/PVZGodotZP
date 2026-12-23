@@ -1,10 +1,27 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 
 namespace PVZGodotZP.Level;
+
+/// <summary>One live Challenge::UpdateRain REANIM_RAIN_SPLASH / REANIM_RAIN_CIRCLE (4826-4854).</summary>
+public sealed class RainEffect
+{
+    public int Serial;
+    public bool IsCircle;
+    public float X;
+    public float Y;
+    /// <summary>mColorOverride.a (white RGB): splash 50..200 per source overwrite; circle default 255.</summary>
+    public int ColorAlpha = 255;
+    public float ScaleX = 1f;
+    public float ScaleY = 1f;
+    /// <summary>Source Reanimation::mAnimTime (REANIM_PLAY_ONCE, starts at 0).</summary>
+    public float AnimTime;
+    public int AgeTicks;
+}
 
 /// <summary>
 /// r141 4-10 Stormy Night runtime (Challenge.cpp 124-129 InitLevel, 200-204 StartLevel,
@@ -19,6 +36,11 @@ public sealed partial class LevelRuntime
     private StormyNightState _stormyState = StormyNightState.Normal;
     private int _stormyStateCounter;
     private SimClock? _stormyPauseClock;
+    // Challenge::mRainCounter: ctor 0; UpdateRain decrements every non-paused Stormy tick
+    // (including SCENE_LEVEL_INTRO and SCENE_ZOMBIES_WON) and spawns when it goes below 0.
+    private int _rainCounter;
+    private readonly List<RainEffect> _rainEffects = new();
+    private int _nextRainSerial;
 
     /// <summary>LawnApp::IsStormyNightLevel represented by the data block (never a level id).</summary>
     public bool IsStormyNight => Plan.StormyNight is { Enabled: true };
@@ -35,6 +57,21 @@ public sealed partial class LevelRuntime
     public bool StormyRainCueRequested { get; private set; }
     /// <summary>Original mEffectCounter driving DrawRain: one increment per simulated 100 Hz Board::Update tick.</summary>
     public int EffectCounter => Tick;
+    /// <summary>Live mRainCounter (Challenge.cpp:87 / UpdateRain 4826-4854).</summary>
+    public int RainCounter => _rainCounter;
+    public IReadOnlyList<RainEffect> RainEffects => _rainEffects;
+    public int RainSpawnCount { get; private set; }
+    public int RainSplashSpawnCount { get; private set; }
+    public int RainCircleSpawnCount { get; private set; }
+    /// <summary>Counter&lt;0 while IsBeforePreloading was true (no draw/spawn, counter not reset).</summary>
+    public int RainPreloadSkipCount { get; private set; }
+    /// <summary>13 shared-board RNG draws per spawn cycle: 4+4+4+1 (see RollRainSpawn).</summary>
+    public int RainRngDraws { get; private set; }
+    public int RainLastSpawnTick { get; private set; } = -1;
+    public int RainLastSpawnPhaseTick { get; private set; } = -1;
+    /// <summary>Battle-tick ordered diagnostic trace: wave/conveyor/rain events for ordering probes.</summary>
+    public List<string> BattleOrderTrace { get; } = new();
+    internal void RecordBattleOrder(string token) => BattleOrderTrace.Add($"{token}@{BattleTick}");
 
     /// <summary>
     /// Board::InitLevel → Challenge::InitLevel (called after PickZombieWaves and before the
@@ -51,6 +88,85 @@ public sealed partial class LevelRuntime
         Audio.PlayCue("rain");
         GD.Print($"LEVEL stormy init state={_stormyState} counter={_stormyStateCounter} foley=rain");
     }
+
+    /// <summary>
+    /// CutScene::IsBeforePreloading = mApp-&gt;mGameScene == SCENE_LEVEL_INTRO &amp;&amp; !mPreloaded.
+    /// CutScene::Update defers PreloadResources until mBoardUpdateCounter &gt; 1 (CutScene.cpp:1373-1379),
+    /// so on the first two Board::Update ticks (our Tick 1..2 at Intro) the rain spawn is suppressed
+    /// while mRainCounter still decrements; UpdateRain then starts spawning on update #2.
+    /// </summary>
+    private bool IsRainBeforePreloading() => Phase == LevelPhase.Intro && Tick <= 1;
+
+    /// <summary>
+    /// Challenge::UpdateRain 4826-4854: mRainCounter-- every non-paused Challenge::Update
+    /// (called after UpdateStormyNight and before the scene != PLAYING early return, so intro
+    /// and SCENE_ZOMBIES_WON also run it). When &lt;0 and not before preloading, consumes the
+    /// 13 shared-board RNG draws via StormyNightRules.RollRainSpawn and adds two rain splashes
+    /// and one rain circle at RENDER_LAYER_GROUND (source assignment-overwrite order preserved).
+    /// </summary>
+    internal void UpdateRainTick()
+    {
+        if (!IsStormyNight)
+            return;
+        _rainCounter--;
+        if (_rainCounter >= 0)
+            return;
+        if (IsRainBeforePreloading())
+        {
+            RainPreloadSkipCount++;
+            return;
+        }
+        var roll = StormyNightRules.RollRainSpawn(_rng);
+        RainSpawnCount++;
+        var spawnTick = BattleTick;
+        foreach (var reanim in roll.Reanims)
+        {
+            _rainEffects.Add(new RainEffect
+            {
+                Serial = ++_nextRainSerial,
+                IsCircle = reanim.IsCircle,
+                X = reanim.X,
+                Y = reanim.Y,
+                ColorAlpha = reanim.ColorAlpha,
+                ScaleX = reanim.Scale,
+                ScaleY = reanim.Scale,
+                AnimTime = 0f,
+                AgeTicks = 0,
+            });
+            if (reanim.IsCircle) RainCircleSpawnCount++; else RainSplashSpawnCount++;
+        }
+        _rainCounter = roll.NextCounter;
+        RainRngDraws += 13;
+        RainLastSpawnTick = Tick;
+        RainLastSpawnPhaseTick = Phase == LevelPhase.Battle ? spawnTick : TimelineTick;
+        if (Phase == LevelPhase.Battle)
+            RecordBattleOrder("rain");
+        GD.Print($"LEVEL stormy UpdateRain spawn n={RainSpawnCount} tick={Tick} phase={Phase} " +
+                 $"nextCounter={_rainCounter} x1y1=({roll.Reanims[0].X:F2},{roll.Reanims[0].Y:F2}) " +
+                 $"circle=({roll.Reanims[1].X:F2},{roll.Reanims[1].Y:F2}) x3y3=({roll.Reanims[2].X:F2},{roll.Reanims[2].Y:F2})");
+    }
+
+    /// <summary>EffectSystem::Update for live rain reanims (REANIM_PLAY_ONCE, fps 12 from the
+    /// EN 1.0.0.1051 Rain_splash (8 frames) / Rain_circle (19 frames) definitions). Newly added
+    /// reanims during Challenge::Update receive their first update on the next board tick,
+    /// because EffectSystem::Update runs earlier in Board::Update (line 5760 vs 5815).</summary>
+    private void AdvanceRainEffects()
+    {
+        for (var i = _rainEffects.Count - 1; i >= 0; i--)
+        {
+            var effect = _rainEffects[i];
+            effect.AgeTicks++;
+            var frames = effect.IsCircle ? 19f : 8f;
+            effect.AnimTime += 0.01f * 12f / frames;
+            if (!(effect.AnimTime >= 1f))
+                continue;
+            effect.AnimTime = 1f;
+            _rainEffects.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Test hook: one Challenge::UpdateRain tick without the rest of Board::Update.</summary>
+    public void StepRainForTest() => UpdateRainTick();
 
     /// <summary>Challenge::StartLevel 200-204: FLASH_1 / counter 400 at the first PLAYING frame.</summary>
     private void StartStormyNightBattle()

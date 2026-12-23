@@ -70,8 +70,14 @@ public sealed partial class LevelRuntime
                 continue;
             if (projectile.HitTorchwoodGridX == column)
                 continue;
-            var isSnow = string.Equals(projectile.ProjectileId, snowId, StringComparison.OrdinalIgnoreCase);
-            var isPea = string.Equals(projectile.ProjectileId, peaId, StringComparison.OrdinalIgnoreCase);
+            // Plant.cpp 1386-1400 matches mProjectileType PEA/SNOW_PEA, NEVER the motion.
+            // BACK_PEA is the same PROJECTILE_PEA body with Motion Backwards (Plant.cpp 4744-4747)
+            // and a different data id; id-only matching left it unconverted and made the
+            // BackwardsFirePea branch dead. Snow keeps its id/type; every other non-fire
+            // PeaProjectile is the source PEA type (Includes BackwardsPea + Threepeater).
+            var isSnow = string.Equals(projectile.ProjectileId, snowId, StringComparison.OrdinalIgnoreCase) ||
+                         projectile is SnowPeaProjectile;
+            var isPea = projectile.IsTorchwoodPeaType;
             if (!isSnow && !isPea)
                 continue;
             // Projectile::GetProjectileRect() for PEA/SNOW_PEA: (mX-15, mY, 55, 40).

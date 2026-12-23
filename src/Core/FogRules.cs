@@ -243,9 +243,12 @@ public static class FogRules
     /// <summary>
     /// Board::DrawFog 7408-7443 for one cell (x,y). look is the grid's mGridCelLook (0..19).
     /// The source truncates the float color variants to int; alpha is the raw mGridCelFog value.
+    /// duplicate=true keeps the original x==8 extra copy at +80 (rightCopyIndex=1 default);
+    /// rightCopyIndex &gt; 1 is the r141 F1 wide-screen presentation continuation (same cel/tint,
+    /// +80 each) used only to cover the visible content-right edge past the 4:3 board edge.
     /// </summary>
     public static FogCelDraw DrawCel(int column, int row, int look, int opacity, float fogOffset,
-        int mainCounter, bool is3DAccelerated, bool duplicate = false)
+        int mainCounter, bool is3DAccelerated, bool duplicate = false, int rightCopyIndex = 1)
     {
         var celCol = look % HardwareColumns;
         var posX = column * ColumnWidth + fogOffset + DrawOffsetX;
@@ -261,12 +264,41 @@ public static class FogRules
             colorVariant = 255;
             lightnessVariant = 255;
         }
-        if (duplicate) posX += ExtraRightCopyOffset;
+        if (duplicate) posX += ExtraRightCopyOffset * rightCopyIndex;
         return new FogCelDraw(posX, posY, celCol, colorVariant, colorVariant, lightnessVariant, opacity, duplicate);
     }
 
     /// <summary>Fog is drawn for every non-zero cell; the duplicate copy exists only on column 8.</summary>
     public static bool HasExtraRightCopy(int column) => column == Columns - 1;
+
+    /// <summary>
+    /// r141 F1: number of right-column copies (including the original Board::DrawFog x==8 +80 copy
+    /// as copy index 1) needed so the last fog cel reaches the visible content-right edge.
+    /// lastColumnBaseX is the non-duplicate x of the rightmost fog cell (DrawCel(8,...).X: stage
+    /// x*80+mFogOffset-15, +10 for the software image). Pure presentation coverage math: the fog
+    /// grid, look table, opacity, offset, timing and all gameplay columns stay the original 0..8
+    /// (FogRules.Columns=9) - nothing here feeds a coordinate used by simulation.
+    ///
+    /// Original 4:3: visible right=800 and one copy already reaches 915 (3D) / 904 (software), so
+    /// the result stays 1 and the 4:3 draw list is unchanged. 1280x720 wide: the 800 content root
+    /// is centered in a 1066.67 logical span, so content-right=933.33; one copy (915) leaves the
+    /// reported 18.33px uncovered column, a second copy (+160) reaches 995 (3D) / 984 (software).
+    /// </summary>
+    public static int RightColumnCopyCount(float lastColumnBaseX, int celWidth, float visibleRightEdge)
+    {
+        var copies = 1; // Board::DrawFog 7439-7442 always draws the x==8 extra copy (+80).
+        const int maxCopies = 64; // sanity bound; 933.33/r1280 needs 2, 1920x1080 same logical span.
+        while (copies < maxCopies &&
+               lastColumnBaseX + copies * ExtraRightCopyOffset + celWidth < visibleRightEdge)
+        {
+            copies++;
+        }
+        return copies;
+    }
+
+    /// <summary>Rightmost content pixel covered by the copies returned by RightColumnCopyCount.</summary>
+    public static float RightColumnCoveredRight(float lastColumnBaseX, int celWidth, int copyCount) =>
+        lastColumnBaseX + copyCount * ExtraRightCopyOffset + celWidth;
 
     /// <summary>Cel size of the two original images (fog.jpg 8 cols; fog_software.png 3 cols).</summary>
     public static (int Width, int Height) CelSize(bool is3DAccelerated) => is3DAccelerated

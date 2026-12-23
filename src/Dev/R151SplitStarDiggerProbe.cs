@@ -316,6 +316,29 @@ public partial class R151SplitStarDiggerProbe : Node2D
             Check("Starfruit up/down/diagonal stars leave the 40..600 Y band / board and are culled from the real pool",
                 stars.All(s => !rt.Projectiles.Contains(s)), $"ticks={starGoneTicks}");
 
+            // ---------------- F-04: Starfruit target rect includes Altitude + BodyTopOffset ----------------
+            var altSx = (float)BoardGeometry.GridToPixelX(1);
+            var altSy = (float)BoardGeometry.GridToPixelY(1, 2, terrain);
+            var altSh = bridge.Spawn(new ActorSpawnRequest("P_30", altSx, altSy, 2, true, false, string.Empty, Array.Empty<string>()));
+            var altStar = NodeFor(rt, altSh.Id)?.State;
+            var altPh = bridge.Spawn(new ActorSpawnRequest("Z_19", 300f, 0f, 3, false, false, string.Empty, Array.Empty<string>()));
+            var altPogo = NodeFor(rt, altPh.Id)?.State;
+            if (altStar is null || altPogo is null) { Check("altitude test actors missing", false); return; }
+            altPogo.Y = 335f;
+            altPogo.State = PogoComponent.StateHighBounce1;
+            altPogo.Speed = 0f;
+            altPogo.Altitude = 55f;
+            altPogo.BodyTopOffset = 0f;
+            var altReach = CombatEligibility.EffectedByDamage(altPogo, DamageRangeFlags.Ground);
+            var altWithAltitude = StarTargetRules.FindStarFruitTarget(altStar, altStar.Definition.Starfruit!, new[] { altPogo });
+            altPogo.Altitude = 0f;
+            var altControl = StarTargetRules.FindStarFruitTarget(altStar, altStar.Definition.Starfruit!, new[] { altPogo });
+            Check("F-04 real 4-1: P_30 col1/row2 center(160,290) vs Pogo row3 X300 Y335 alt55 -> rectY 280 centerY 337 angle 13.4 => no target; alt0 => target",
+                altReach && !altWithAltitude && altControl,
+                $"reach={altReach} withAlt={altWithAltitude} control={altControl} plant=({F(altStar.X)},{F(altStar.Y)}) pogo=({F(altPogo.X)},{F(altPogo.Y)})");
+            altStar.AiEnabled = false;
+            altPogo.AiEnabled = false;
+
             // ---------------- DIGGER ----------------
             var dh = bridge.Spawn(new ActorSpawnRequest("Z_18", 600f, 0f, 4, true, false, string.Empty, Array.Empty<string>()));
             var dn = NodeFor(rt, dh.Id);
@@ -342,7 +365,7 @@ public partial class R151SplitStarDiggerProbe : Node2D
             var p29Def = catalog.Get("P_29");
             var peaDef = catalog.GetProjectile("BACK_PEA");
             var dummyOwner = sp;
-            ((IActorHost)bridge).SpawnProjectileRequest(dummyOwner, catalog.GetProjectile("PEA"), dz.X - 100f, 0f, 4, 1, DamageRangeFlags.Ground);
+            ((IActorHost)bridge).SpawnProjectileRequest(dummyOwner, catalog.GetProjectile("PEA"), dz.X - 100f, (float)BoardGeometry.GridToPixelY(0, 4, terrain) + 10f, 4, 1, DamageRangeFlags.Ground);
             for (var i = 0; i < 40; i++) rt.Step();
             Check("real PEA passes tunneling Digger untouched (health270/helmet100); only underground damage reaches it",
                 dz.Health == 270 && dz.HelmetHealth == 100, $"hp={dz.Health} helmet={dz.HelmetHealth}");
@@ -379,6 +402,99 @@ public partial class R151SplitStarDiggerProbe : Node2D
                 dz.State == DiggerComponent.StateWalking && dz.WalkReverse && MathF.Abs(dz.Speed - 0.12f) < 0.001f &&
                 dz.X > dxBefore && dzbody.CurrentAnimation?.Name == "anim_walk",
                 $"state={dz.State} speed={F(dz.Speed)} dx={F(dz.X - dxBefore)} anim={dzbody.CurrentAnimation?.Name}");
+
+            // ---------------- F-02: mirrored Digger body flows into snapshot + real projectile hit ----------------
+            var mirrorSnap = combat.SnapshotActors().First(s => s.Handle == dz.Handle);
+            Check("F-02 real snapshot for WALKING Digger: BodyLeft 42 / BodyWidth 28 / right 70 = mWidth120-bodyLeft50-width28; shared span agrees",
+                mirrorSnap.BodyLeft == 42f && mirrorSnap.BodyWidth == 28f &&
+                MathF.Abs((mirrorSnap.BodyLeft + mirrorSnap.BodyWidth) - 70f) < 0.001f &&
+                ZombieBodySpan.From(dz).Left == 42f && ZombieAttackRules.IsWalkingBackwards(dz),
+                $"body={mirrorSnap.BodyLeft}/{mirrorSnap.BodyWidth} state={dz.State} span={ZombieBodySpan.From(dz)}");
+            bridge.SetAiEnabled(dh, false); // freeze state 37; isolate the horizontal boundary
+            dz.X = 100f;
+            var pinnedSnap = combat.SnapshotActors().First(s => s.Handle == dz.Handle);
+            // Y at the row anchor: mShadowY=rowY+67 => delta 67 < 90 so SuppressHitTest is false.
+            var row4ShotY = (float)BoardGeometry.GridToPixelY(0, 4, terrain);
+            // PEA at X=104.67 advances +3.33 to 108 on its first update: [X-15,X+40]=[93,148].
+            // Mirrored body [142,170] -> overlap; old [150,178] right threshold 150 > 148 -> no hit.
+            ((IActorHost)bridge).SpawnProjectileRequest(sp, catalog.GetProjectile("PEA"), 104.67f, row4ShotY, 4, 1, DamageRangeFlags.Ground);
+            rt.Step();
+            Check("F-02 real PEA at X=108 right edge 148 hits only the mirrored Digger body (left 142); helmet 100->80, body 270",
+                pinnedSnap.BodyLeft == 42f && pinnedSnap.BodyWidth == 28f && dz.HelmetHealth == 80 && dz.Health == 270,
+                $"body={pinnedSnap.BodyLeft}/{pinnedSnap.BodyWidth} helmet={dz.HelmetHealth} hp={dz.Health} proj={rt.Projectiles.Count}");
+
+            // ---------------- BACK_PEA x TORCHWOOD: ConvertToFireball keeps MOTION_BACKWARDS ----------------
+            sp.AiEnabled = false;
+            st.AiEnabled = false;
+            altStar.AiEnabled = false;
+            Fld<List<BattleProjectile>>(rt, "_projectiles").Clear(); // isolate from earlier test volleys
+            KillAllZombies(rt);
+            rt.Step();
+            var nth = bridge.Spawn(new ActorSpawnRequest("P_29", 360f, by, 1, true, false, string.Empty, Array.Empty<string>()));
+            var ntn = NodeFor(rt, nth.Id);
+            var nt = ntn?.State;
+            var tw1h = bridge.Spawn(new ActorSpawnRequest("P_23", 280f, by, 1, true, false, string.Empty, Array.Empty<string>()));
+            var tw2h = bridge.Spawn(new ActorSpawnRequest("P_23", 520f, by, 1, true, false, string.Empty, Array.Empty<string>()));
+            var tfbh = bridge.Spawn(new ActorSpawnRequest("Z_01", 640f, 0f, 1, false, false, string.Empty, Array.Empty<string>()));
+            var tbbh = bridge.Spawn(new ActorSpawnRequest("Z_01", 40f, 0f, 1, false, false, string.Empty, Array.Empty<string>()));
+            var tFront = NodeFor(rt, tfbh.Id)?.State;
+            var tBack = NodeFor(rt, tbbh.Id)?.State;
+            if (nt is null || tFront is null || tBack is null) { Check("torchwood regression actors missing", false); return; }
+            nt.AttackCooldown = 1;
+            rt.Step();
+            BackwardsFirePeaProjectile? backFire = null;
+            FirePeaProjectile? frontFire = null;
+            var backId = -1; var frontId = -1; var backConvertTick = -1; var frontConvertTick = -1; var backHpAtConvert = -1;
+            for (var i = 0; i < 180; i++)
+            {
+                rt.Step();
+                var b = rt.Projectiles.OfType<BackwardsFirePeaProjectile>().FirstOrDefault();
+                if (b != null && backFire == null)
+                {
+                    backFire = b; backConvertTick = rt.BattleTick; backHpAtConvert = tBack.Health;
+                }
+                var f = rt.Projectiles.OfType<FirePeaProjectile>().FirstOrDefault(q => q is not BackwardsFirePeaProjectile);
+                if (f != null && frontFire == null) { frontFire = f; frontConvertTick = rt.BattleTick; }
+                if (backId < 0)
+                {
+                    var p = rt.Projectiles.OfType<BackwardsPeaProjectile>().FirstOrDefault()
+                        ?? (BattleProjectile?)rt.Projectiles.OfType<BackwardsFirePeaProjectile>().FirstOrDefault();
+                    if (p != null) backId = p.Id;
+                }
+                if (frontId < 0)
+                {
+                    var p = rt.Projectiles.OfType<PeaProjectile>().FirstOrDefault(q => q is not BackwardsPeaProjectile && q is not FirePeaProjectile);
+                    if (p != null) frontId = p.Id;
+                }
+                if (backFire != null && frontFire != null) break;
+            }
+            var backCol = BoardGeometry.PixelToGridX(280);
+            Check("BACK_PEA x Torchwood: live BACK_PEA converts to BackwardsFirePeaProjectile (FIRE_PEA dmg40, Motion Backwards, hit-col = Torchwood column, rate 50..80, no reconvert)",
+                backFire != null && backFire.ProjectileId == "FIRE_PEA" && backFire.Definition.Id == "FIRE_PEA" &&
+                backFire.Damage == 40 && backFire.Motion == ProjectileMotionKind.Backwards && backFire.VelocityX < 0f &&
+                backFire.HitTorchwoodGridX == backCol && backFire.FireAnimRate >= 50f && backFire.FireAnimRate <= 80f &&
+                !backFire.CanConvertAtTorchwood && backFire.IsFireball && backHpAtConvert == 270,
+                backFire == null ? "not converted" : $"id={backFire.ProjectileId} motion={backFire.Motion} dmg={backFire.Damage} tick={backConvertTick} hpAtConvert={backHpAtConvert} vx={F(backFire.VelocityX)} col={backFire.HitTorchwoodGridX}");
+            Check("Torchwood control: straight PEA still converts to normal FirePeaProjectile (offset -25, no mirror); back->normal conversions are distinct",
+                frontFire != null && frontFire.Motion == ProjectileMotionKind.Straight && frontFire.ProjectileId == "FIRE_PEA" &&
+                frontFire.Damage == 40 && MathF.Abs(frontFire.ReanimOffsetX + 25f) < 0.01f && !frontFire.ReanimMirroredX &&
+                frontFire.FireAnimRate >= 50f && frontFire.FireAnimRate <= 80f && backFire != null &&
+                frontFire.Id != backFire.Id && backConvertTick < frontConvertTick,
+                frontFire == null ? "front not converted" : $"frontId={frontFire.Id} tick={frontConvertTick} backTick={backConvertTick} offset={F(frontFire.ReanimOffsetX)}");
+            await Frames(3);
+            ReanimPlayer? backFireVisual = null;
+            if (backFire != null)
+                backFireVisual = scene!.FindChildren($"FirePeaProjectile_{backFire.Id}", "", true, false).OfType<ReanimPlayer>().FirstOrDefault();
+            Check("Backwards fireball live visual: FirePea reanim player at X+55 (ConvertToFireball -25+80), Y-25, Scale(-1,1), real parts drawn",
+                backFire != null && backFireVisual != null && backFireVisual.Definition?.Name == "FirePea" &&
+                backFireVisual.LastDrawnPartCount > 0 && backFireVisual.Visible &&
+                MathF.Abs(backFireVisual.Position.X - (backFire.X + 55f)) < 0.05f &&
+                MathF.Abs(backFireVisual.Position.Y - (backFire.Y - 25f)) < 0.05f &&
+                backFireVisual.Scale.X < -0.99f && MathF.Abs(backFireVisual.Scale.Y - 1f) < 0.01f &&
+                backFire.ReanimOffsetX == 55f && backFire.ReanimMirroredX,
+                backFireVisual == null || backFire == null ? "no visual" :
+                    $"def={backFireVisual.Definition?.Name} pos={backFireVisual.Position} expect=({F(backFire.X + 55f)},{F(backFire.Y - 25f)}) scale={backFireVisual.Scale} parts={backFireVisual.LastDrawnPartCount}");
+            await Shot("splitpea_backwards_fireball");
 
             GD.Print($"R151 DIGEST tag={_tag} wide={_wide} tick={rt.BattleTick} spX={F(sp.X)} spMuzzle={F(sp.MuzzleLocalX)} " +
                 $"frontHealth={fz.Health} backHealth={bz.Health} starX={(st is null ? 0 : F(st.X))} diggerX={F(dz.X)} diggerState={dz.State}");

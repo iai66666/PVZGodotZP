@@ -29,8 +29,9 @@ public sealed partial class LevelScene
 
     /// <summary>
     /// r116 3-8 FIRE_PEA rendering. Projectile.cpp 996-998: aImage=nullptr for PROJECTILE_FIREBALL;
-    /// ConvertToFireball 1208-1220 attaches REANIM_FIRE_PEA with offset (-25,-25) (backwards adds
-    /// an X mirror + another +80: not used by PEA), mLoopType=LOOP and mAnimRate=RandRangeFloat(50,80).
+    /// ConvertToFireball 1208-1220 attaches REANIM_FIRE_PEA at (-25,-25); MOTION_BACKWARDS
+    /// (SPLIT_PEA BACK_PEA after r151 Torchwood conversion) adds +80 to that X and calls
+    /// OverrideScale(-1,1) -> position X+55, mirrored local X. mLoopType=LOOP, mAnimRate=RandRangeFloat(50,80).
     /// One ReanimPlayer per live FirePeaProjectile, explicitly seeked on the 100 Hz clock
     /// (FireElapsedTicks * FireAnimRate / 100 frames, wrapped over the full 25-frame timeline).
     /// </summary>
@@ -68,8 +69,9 @@ public sealed partial class LevelScene
                 _firePeaNodes[projectile.Id] = node;
             }
             var body = node.Player;
-            body.Position = new Vector2(projectile.X + fire.Definition.FireReanimOffsetX,
+            body.Position = new Vector2(projectile.X + fire.ReanimOffsetX,
                 projectile.Y + fire.Definition.FireReanimOffsetY);
+            body.Scale = fire.ReanimMirroredX ? new Vector2(-1f, 1f) : Vector2.One;
             var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
             var rate = fire.FireAnimRate > 0f ? fire.FireAnimRate : fire.Definition.FireReanimRateMin;
             // r118 residual-b B-06: Reanimation::Update adds 0.01*mAnimRate/mFrameCount per 100 Hz

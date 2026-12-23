@@ -88,9 +88,9 @@ public sealed partial class LevelRuntime
             TryFinishScaryPotterIfComplete();
             UpdateScaryPotterEndSequence();
         }
-        // Challenge::Update is called at the end of Board::Update: UpdateStormyNight runs after
-        // UpdateGame/UpdateFog, including SCENE_ZOMBIES_WON set by a zombie entering the house.
-        UpdateStormyNightTick(paused: false);
+        // r141 review F-03: the conveyor is NOT ticked here anymore. Board::Update order is
+        // UpdateGame(UpdateZombieSpawning)→UpdateFog→Challenge::Update(Stormy→Rain→Conveyor);
+        // Step calls UpdateStormyNightTick/UpdateRainTick/TickConveyorAfterWaves after fog.
     }
 
     /// <summary>

@@ -584,6 +584,23 @@ public partial class R141FogProbe : Node2D
             Check("left fog cell stage X = 5*80+offset-15 = 385 (same both windows); screen X = rootX+385",
                 Near(leftCellStageX, 385f, 0.02f) && Near(scene.Position.X + leftCellStageX, rootOffset.X + 385f, 0.05f),
                 $"stageX={Fm(leftCellStageX)} screenX={Fm(scene.Position.X + leftCellStageX)} want={Fm(rootOffset.X + 385f)}");
+            // r141 F1: 16:9 visible content-right = 933.33 while the original 4:3 single x==8 copy ends at 915.
+            var spanBattle = WidescreenLayout.VisibleSpanInContent(visible);
+            var visibleRightLocal = spanBattle.End.X - fogLayer!.Position.X;
+            var copiesDrawn = (int)typeof(LevelScene).GetField("_lastFogRightCopyCount", F)!.GetValue(scene)!;
+            var coveredRightX = (float)typeof(LevelScene).GetField("_lastFogCoveredRightX", F)!.GetValue(scene)!;
+            var hwBase = 8 * 80 + rt.FogOffset - 15f;
+            var hwWantedCopies = _wide ? 2 : 1;
+            var hwWantedCovered = FogRules.RightColumnCoveredRight(hwBase, FogRules.HardwareCelWidth, hwWantedCopies);
+            Check("r141 F1 wide fog right edge: 16:9 copies=2 covered>=visibleRightLocal (actual 933; single copy only 915.0166 leaves a gap); 4:3 copies=1 covered=915 (original formula unchanged)",
+                copiesDrawn == hwWantedCopies && Near(coveredRightX, hwWantedCovered, 0.01f) &&
+                (_wide
+                    ? coveredRightX >= visibleRightLocal - 0.01f && visibleRightLocal > 915.5f &&
+                      FogRules.RightColumnCoveredRight(hwBase, FogRules.HardwareCelWidth, 1) < visibleRightLocal
+                    : Near(coveredRightX, 915f, 0.05f) && Near(visibleRightLocal, 800f, 0.01f)),
+                $"wide={_wide} copies={copiesDrawn} coveredRight={Fm(coveredRightX)} visibleRightLocal={Fm(visibleRightLocal)} singleCopyRight={Fm(FogRules.RightColumnCoveredRight(hwBase, FogRules.HardwareCelWidth, 1))} hwBase={Fm(hwBase)} rootX={Fm(scene.Position.X)}");
+            Check("F1 coverage is render-only: fog logic columns/look/opacity untouched (columns=9, left=5, offset/grid digest same across windows)",
+                FogRules.Columns == 9 && rt.FogLeftColumn == 5 && rt.FogOpacityAt(8, 6) == 255 && Near(rt.FogOffset, 0.0166f, 0.01f));
             var digest = Digest(rt);
             GD.Print($"R141 DIGEST scene-battle {digest:X16} timeline={rt.TimelineTick} battleTick={rt.BattleTick} cd={rt.FogBlownCountDown} offsetBits={BitConverter.SingleToInt32Bits(rt.FogOffset)} left={rt.FogLeftColumn} wide={(_wide ? 1 : 0)} rootX={Fm(scene.Position.X)}");
             await Shot("02_battle_full_fog");
@@ -628,6 +645,14 @@ public partial class R141FogProbe : Node2D
             MenuSettings.Acceleration3D = false;
             await Frames(3);
             await Shot("07_software_fog");
+            var swCopies = (int)typeof(LevelScene).GetField("_lastFogRightCopyCount", F)!.GetValue(scene)!;
+            var swCovered = (float)typeof(LevelScene).GetField("_lastFogCoveredRightX", F)!.GetValue(scene)!;
+            var swBase = 8 * 80 + rt.FogOffset - 15f + 10f;
+            var swWantedCopies = _wide ? 2 : 1;
+            var swWantedCovered = FogRules.RightColumnCoveredRight(swBase, FogRules.SoftwareCelWidth, swWantedCopies);
+            Check("r141 F1 software fog (189w, +10) right-edge coverage: 16:9 copies=2 covered=984; 4:3 copies=1 covered=904; both cover visibleRightLocal",
+                swCopies == swWantedCopies && Near(swCovered, swWantedCovered, 0.03f) && swCovered >= visibleRightLocal - 0.01f,
+                $"wide={_wide} copies={swCopies} covered={Fm(swCovered)} wanted={Fm(swWantedCovered)} visibleRightLocal={Fm(visibleRightLocal)}");
             MenuSettings.Acceleration3D = accelBefore;
             await Frames(3);
             Check("software/hardware fog texture both load from startup_slice images (fog.jpg / fog_software.png)",

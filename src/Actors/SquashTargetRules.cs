@@ -55,9 +55,9 @@ public static class SquashTargetRules
         var speed = zombie.Speed;
         if (zombie.ChilledTicks > 0)
             speed *= zombie.ChillSpeedFactor;
-        if (zombie.MindControlled)
+        if (IsWalkingBackwards(zombie))
             speed = -speed;
-        if (zombie.IsEating || zombie.IceTrapTicks > 0 || zombie.WalkBlocked)
+        if (zombie.IsEating || zombie.IceTrapTicks > 0 || zombie.WalkBlocked || StarTargetRules.IsNotWalking(zombie))
             speed = 0f;
         var body = ZombieBodySpan.From(zombie);
         var currentCenter = ZombieIntegerX(zombie) + (int)MathF.Truncate(body.Left) +
@@ -66,17 +66,14 @@ public static class SquashTargetRules
     }
 
     /// <summary>
-    /// Zombie::IsWalkingBackwards (Zombie.cpp:5081-5109) as far as this runtime models it.
-    /// Source cases: mZombieType/mMindControlled; HEIGHT_ZOMBIQUARIUM with mVelZ outside
-    /// (pi/2, 3pi/2); ZOMBIE_DIGGER RISING/STUNNED/WALKING (and dying phases with mHasObject);
-    /// ZOMBIE_YETI with !mHasObject. The Zombiquarium height, Z_18 DIGGER and Z_20 YETI are
-    /// dataOnly / not modelled by any component here, so MindControlled is the only live
-    /// cause in this runtime. NOTE: IsWalkingBackwards does NOT by itself make a zombie a
-    /// Squash target: FindSquashTarget first calls EffectedByDamage(13) and flags 13 has no
-    /// DAMAGES_ONLY_MINDCONTROLLED bit, so a mind-controlled zombie is rejected there. The
-    /// OR-clause is still reproduced (and unit-tested with an ONLY_MINDCONTROLLED mask).
+    /// Zombie::IsWalkingBackwards (Zombie.cpp:5081-5109) for the modelled zombies: all
+    /// mind-controlled actors plus DIGGER RISING/STUNNED/WALKING (Z_18 implemented since r150).
+    /// Shared with ZombieBodySpan.From so the facing OR clause and mirror agree. The
+    /// Zombiquarium height and Z_20 YETI are not implemented. NOTE: IsWalkingBackwards does
+    /// NOT by itself make a zombie a Squash target: FindSquashTarget first calls
+    /// EffectedByDamage(13) and flags 13 has no DAMAGES_ONLY_MINDCONTROLLED bit.
     /// </summary>
-    public static bool IsWalkingBackwards(ActorInstance zombie) => zombie.MindControlled;
+    public static bool IsWalkingBackwards(ActorInstance zombie) => ZombieAttackRules.IsWalkingBackwards(zombie);
 
     /// <summary>
     /// Plant.cpp:1457-1463: aPlantX = attackRect.mX; then -= 60 when mZombiePhase is

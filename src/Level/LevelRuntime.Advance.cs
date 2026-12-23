@@ -36,6 +36,10 @@ public sealed partial class LevelRuntime
             return;
         }
         Tick++;
+        // EffectSystem::Update (Board.cpp:5760) advances live rain splash/circle reanims before
+        // this tick's Challenge::Update spawns new ones; newly spawned effects first advance
+        // next tick. Runs for every non-paused simulated phase.
+        AdvanceRainEffects();
         // r118: MessageWidget::Update decrements a plain HINT_FAST label once per Board::Update.
         if (BoardAdviceTicksRemaining > 0 && !BoardAdviceSticky)
         {
@@ -59,6 +63,7 @@ public sealed partial class LevelRuntime
             // Board::Update -> Challenge::Update still runs in SCENE_ZOMBIES_WON: stormy
             // counter==0 selects FLASH_3 (100..200) instead of the playing branch.
             UpdateStormyNightTick(paused: false);
+            UpdateRainTick();
             UpdateHouseEntry();
             // r141: SCENE_ZOMBIES_WON still calls Board::UpdateGame's fog offset block (non-intro
             // branch, before its early return) and Board::UpdateFog; only countdown-- is skipped.
@@ -74,6 +79,7 @@ public sealed partial class LevelRuntime
         AdvanceMowers();
 
         var cutsceneFogTick = false;
+        var ranBattleStep = false;
         switch (Phase)
         {
             case LevelPhase.Intro:
@@ -127,6 +133,7 @@ public sealed partial class LevelRuntime
             case LevelPhase.Battle:
                 TimelineTick = Math.Max(TimelineTick, _battleStartTick);
                 BattleTick++;
+                ranBattleStep = true;
                 UpdateBattle();
                 // Original Music::UpdateMusicBurst uses CountZombiesOnScreen, not
                 // all active actors; plants must not start the drum burst. Step() is
@@ -155,10 +162,20 @@ public sealed partial class LevelRuntime
             UpdateFogOffsetStep(isIntro: true);
             UpdateFogGridStep();
         }
-        // Board::Update always calls mChallenge->Update -> UpdateStormyNight, including the
-        // whole SCENE_LEVEL_INTRO cutscene (any cutscene tick that did not just start Battle).
-        if (IsStormyNight && Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
+        // Board::Update always ends with mChallenge->Update: UpdateStormyNight → UpdateRain →
+        // (if PLAYING) UpdateConveyorBelt. This also runs on the ReadySetPlant→Battle
+        // transition tick after Board::StartLevel: source Board::Update continues after
+        // CutScene::Update called StartPlaying, so FLASH_1/400 immediately decrements once
+        // to 399 and UpdateRain also runs (r141 review F-08). The port keeps its established
+        // transition-tick convention for UpdateGame/waves/conveyor (first UpdateBattle is
+        // BattleTick1), so only the Challenge weather block is added on the transition tick.
+        if (IsStormyNight && Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant or LevelPhase.Battle)
+        {
             UpdateStormyNightTick(paused: false);
+            UpdateRainTick();
+        }
+        if (ranBattleStep && Phase == LevelPhase.Battle)
+            TickConveyorAfterWaves();
     }
 
     private void AdvanceAudioTimeline()

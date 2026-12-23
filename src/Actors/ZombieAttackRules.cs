@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace PVZGodotZP.Actors;
 
@@ -25,10 +26,22 @@ public readonly record struct ZombieBodySpan(float Left, float Width)
         return new ZombieBodySpan(melee.BodyLeft, melee.BodyWidth);
     }
 
-    public static ZombieBodySpan From(ActorInstance zombie) =>
-        zombie.HasBodySpanOverride
+    public static ZombieBodySpan From(ActorInstance zombie)
+    {
+        var span = zombie.HasBodySpanOverride
             ? new ZombieBodySpan(zombie.BodySpanLeftOverride, zombie.BodySpanWidthOverride)
             : From(zombie.Definition);
+        // Zombie::GetZombieRect 8305-8323 mirrors mZombieRect around mWidth whenever
+        // IsWalkingBackwards() is true (mind-controlled, or DIGGER RISING/STUNNED/WALKING).
+        // Every targeting / projectile-hit / AoE caller reads this single span, so the
+        // mirror lands in snapshots and all other paths at once: Digger 120-50-28 = 42..70.
+        if (ZombieAttackRules.IsWalkingBackwards(zombie))
+        {
+            var width = zombie.Definition.Melee?.Width ?? 120f;
+            span = new ZombieBodySpan(width - span.Left - span.Width, span.Width);
+        }
+        return span;
+    }
 }
 
 /// <summary>
@@ -54,6 +67,28 @@ public static class ZombieAttackRules
     public const float DefaultAttackHeight = 115f;
 
     private static readonly ZombieMeleeRectDefinition DefaultMelee = new();
+
+    /// <summary>Zombie::IsWalkingBackwards 5081-5109 for the modelled zombies: all
+    /// mind-controlled actors plus DIGGER phases 33/36/37 (DiggerComponent.IsWalkingBackwards).</summary>
+    public static bool IsWalkingBackwards(ActorInstance zombie) =>
+        DiggerComponent.IsWalkingBackwards(zombie);
+
+    /// <summary>Resolve the live mirrored body span for a legacy ActorTarget (the default
+    /// IActorHost geometric fallbacks carry only Definition). Hosts that expose ZombieInstances
+    /// get the IsWalkingBackwards-aware span; old synthetic hosts without a list keep data span.</summary>
+    public static ZombieBodySpan BodyForTarget(ActorTarget target, IReadOnlyList<ActorInstance>? zombies)
+    {
+        if (zombies is not null)
+        {
+            for (var i = 0; i < zombies.Count; i++)
+            {
+                var z = zombies[i];
+                if (z is not null && z.Handle == target.Handle)
+                    return ZombieBodySpan.From(z);
+            }
+        }
+        return ZombieBodySpan.From(target.Definition);
+    }
 
     /// <summary>Ordinary zombie mZombieRect/mZombieAttackRect data (Football overrides).</summary>
     public static ZombieMeleeRectDefinition MeleeOf(ActorInstance zombie) =>
@@ -108,10 +143,11 @@ public static class ZombieAttackRules
     public static bool OverlapsPlantForTarget(ActorInstance zombie, float plantX) =>
         PlantOverlap(zombie, plantX) >= MinPlantOverlap;
 
-    /// <summary>Original GetZombieRect horizontal span: data bodyLeft/bodyWidth from integer mX.</summary>
+    /// <summary>Original GetZombieRect horizontal span: data bodyLeft/bodyWidth from integer mX
+    /// (with the IsWalkingBackwards mirror supplied by ZombieBodySpan.From(zombie)).</summary>
     public static (float Left, float Right) GetWorldBodySpan(ActorInstance zombie)
     {
-        var body = ZombieBodySpan.From(zombie.Definition);
+        var body = ZombieBodySpan.From(zombie);
         var mX = MathF.Truncate(zombie.X);
         return (mX + body.Left, mX + body.Right);
     }

@@ -124,7 +124,7 @@ public interface IActorHost
         if (target.Row != actor.Row)
             return false;
         return RangedAttackTargetRules.Qualifies(attackLeft, attackRight, target.X,
-            ZombieBodySpan.From(target.Definition));
+            ZombieAttackRules.BodyForTarget(target, ZombieInstances));
     }
 
     /// <summary>
@@ -238,7 +238,7 @@ public interface IActorHost
     {
         if (!TryGetZombieTarget(actor, out target))
             return false;
-        var body = ZombieBodySpan.From(target.Definition);
+        var body = ZombieAttackRules.BodyForTarget(target, ZombieInstances);
         var zombieLeft = target.X + body.Left;
         var overlap = MathF.Min(attackRight, zombieLeft + body.Width) - MathF.Max(attackLeft, zombieLeft);
         return overlap >= 0f;
@@ -260,7 +260,7 @@ public interface IActorHost
             return false;
         var allowed = MathF.Max(MathF.Max(0f, extraRange), MathF.Max(0f, eatingExtraRange));
         return MeleeTargetRules.IsInRange(attackLeft, attackRight, target.X, allowed,
-            ZombieBodySpan.From(target.Definition));
+            ZombieAttackRules.BodyForTarget(target, ZombieInstances));
     }
 
     /// <summary>Zombie-side query: the plant this walker should eat.</summary>
@@ -663,7 +663,7 @@ public class NullActorHost : IActorHost
         if (target.Row != actor.Row)
             return false;
         return RangedAttackTargetRules.Qualifies(attackLeft, attackRight, target.X,
-            ZombieBodySpan.From(target.Definition));
+            ZombieAttackRules.BodyForTarget(target, ZombieInstances));
     }
 
     public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)

@@ -244,10 +244,7 @@ public static class StarTargetRules
     public static bool SkipsEarlyDigger(int projectileAge, float velocityX) =>
         projectileAge < 25 && velocityX >= 0f;
 
-    public static bool IsWalkingBackwards(ActorInstance zombie) =>
-        zombie.MindControlled ||
-        (zombie.Definition.Digger is not null && zombie.State is DiggerComponent.StateRising
-            or DiggerComponent.StateStunned or DiggerComponent.StateWalking);
+    public static bool IsWalkingBackwards(ActorInstance zombie) => ZombieAttackRules.IsWalkingBackwards(zombie);
 
     public static bool IsNotWalking(ActorInstance zombie) =>
         zombie.Phase == ActorPhase.Attacking || zombie.IceTrapTicks > 0 ||
@@ -285,12 +282,15 @@ public static class StarTargetRules
                 continue;
             if (!CombatEligibility.EffectedByDamage(z, flags))
                 continue;
-            var body = ZombieBodySpan.From(z);
+            var body = ZombieBodySpan.From(z); // already mirrored for IsWalkingBackwards
             var width = ((int)body.Width);
             var zX = (int)z.X;
-            var zY = (int)z.Y;
             var rectX = zX + (int)body.Left;
-            var rectY = zY + (int)(z.Definition.Melee?.BodyTop ?? 0f);
+            // Zombie::GetZombieRect 8305-8323: mZombieRect.mY (Melee.BodyTop; PogoBreak 17 in
+            // BodyTopOffset) + Offset(..., mY + mBodyY) where GetDrawPos mBodyY=-mAltitude.
+            // Rect is int: bodyTop + (int)(mY + bodyTopOffset - altitude).
+            var rectY = (int)(z.Definition.Melee?.BodyTop ?? 0f) +
+                (int)(z.Y + z.BodyTopOffset - z.Altitude);
             if (z.Row == plant.Row)
             {
                 if (rectX + width < centerX)

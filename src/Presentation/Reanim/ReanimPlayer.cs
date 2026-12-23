@@ -386,6 +386,19 @@ public partial class ReanimPlayer : Node2D
         Play(initialAnimation, loop, speed);
     }
 
+    /// <summary>
+    /// r141 review F-01: configure a definition that has no named anim_* clips (original
+    /// Rain_splash / Rain_circle reanims: animations map empty) and play its full global
+    /// timeline as a frame range. Same assignment sequence as Configure(), without Play(name).
+    /// </summary>
+    public bool ConfigureFrameRange(ReanimDefinition definition, string name, int startFrame, int endFrame,
+        bool loop = true, float speed = 1f)
+    {
+        _definition = definition;
+        TextureFilter = TextureFilterEnum.Linear;
+        return PlayFrameRange(name, startFrame, endFrame, loop, speed);
+    }
+
     public bool TryPlay(string animationName, bool loop = true, float speed = 1f)
     {
         if (_definition?.FindAnimation(animationName) == null)

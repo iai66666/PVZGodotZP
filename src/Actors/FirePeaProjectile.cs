@@ -29,6 +29,7 @@ public class FirePeaProjectile : PeaProjectile
 
     public override bool IsFireball => true;
     public override bool CanConvertAtTorchwood => false;
+    public override bool IsTorchwoodPeaType => false; // PROJECTILE_FIREBALL
     public override int CollisionLeftExtend => 0;
     /// <summary>GetProjectileRect right edge = mX + mWidth-10 = X+30.</summary>
     public override float CollisionRightExtend => ProjectileCollision.BodySize - 10f;
@@ -62,6 +63,11 @@ public class FirePeaProjectile : PeaProjectile
 
     /// <summary>REANIM_FIRE_PEA mAnimRate rolled by ConvertToFireball: RandRangeFloat(50,80).</summary>
     public float FireAnimRate { get; set; }
+    /// <summary>Projectile.cpp 1208-1215: normal fireball reanim offset X = definition -25;
+    /// MOTION_BACKWARDS adds +80 (to +55) and calls OverrideScale(-1,1).</summary>
+    public float ReanimOffsetX => Definition.FireReanimOffsetX +
+        (Motion == ProjectileMotionKind.Backwards ? 80f : 0f);
+    public bool ReanimMirroredX => Motion == ProjectileMotionKind.Backwards;
     /// <summary>100 Hz ticks elapsed since the conversion tick (0 on the conversion tick).</summary>
     public int FireElapsedTicks { get; set; }
 
@@ -83,5 +89,5 @@ public class FirePeaProjectile : PeaProjectile
 
     /// <summary>Draw replacement for the texture layer: the FirePea reanim itself is the visual.</summary>
     public override ProjectileDrawFrame ResolveDraw(float textureWidth, float textureHeight) =>
-        new(X + Definition.FireReanimOffsetX, Y + Definition.FireReanimOffsetY, textureWidth, textureHeight);
+        new(X + ReanimOffsetX, Y + Definition.FireReanimOffsetY, textureWidth, textureHeight);
 }

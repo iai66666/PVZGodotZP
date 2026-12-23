@@ -582,10 +582,10 @@ public static class ZombieMeleeRules
         var self = actor.Definition.Melee ?? Default;
         var target = other.Definition.Melee ?? Default;
         var selfLeft = self.AttackLeft;
-        if (actor.MindControlled)
+        if (ZombieAttackRules.IsWalkingBackwards(actor))
             selfLeft = self.Width - selfLeft - self.AttackWidth;
         var targetLeft = target.BodyLeft;
-        if (other.MindControlled)
+        if (ZombieAttackRules.IsWalkingBackwards(other))
             targetLeft = target.Width - targetLeft - target.BodyWidth;
         var selfRight = actor.X + selfLeft + self.AttackWidth;
         var targetRight = other.X + targetLeft + target.BodyWidth;

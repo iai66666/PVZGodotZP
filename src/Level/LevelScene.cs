@@ -2787,6 +2787,7 @@ public partial class LevelScene : Control
         SyncFirePeaNodes();
         SyncFireImpactNodes();
         SyncSplashNodes();
+        SyncRainEffectNodes();
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
         _waveWarningLayer.QueueRedraw();

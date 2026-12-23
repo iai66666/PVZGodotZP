@@ -152,3 +152,11 @@ R151 真窗覆盖 (4:3/16:9 各一次): real window/visible; 数据; particles/c
 - Digger 的 PARTICLE_DIGGER_TUNNEL 源为 AddAttachedParticle (跟随 actor); 当前项目只有一次性 world-position ReportParticle 通路: 组件在 spawn 时按源偏移 (60,100) 发出 digger_tunnel 粒子系统, 但 ParticleEffectNode 没有 actor 跟随接口, dust 不随隧道移动 (按自身 duration 结束)。逻辑/判定/其它粒子/表现使用源码常量。后续可补 attached particle (来源偏移已记录)。
 - Z_17 melee 增 bodyTop=30 纯数据补全 (现有源码证据已在 melee; 仅 Starfruit 角度/Y 中心使用); 未改 Z_17 其它逻辑。
 - 未改 4-4 schema / LevelRuntime 奖励 / Store / Taco; 未打开/改 4-6 JSON; 未 git commit。
+
+## 9. review1-fix-actors-visible (r151) — F-02 / F-04 / BACK_PEA×Torchwood 已修
+
+- 本段 supersedes §7 的旧计数：Core 全量 **1811/0**（含其他 agent 并发测试）；W4SplitStarDiggerR150Tests **17/17**；R151 真窗 4:3 **39/0**、16:9 **39/0**，两窗 DIGEST 同为 tick=881 spX=200 spMuzzle=61.6 frontHealth=0 backHealth=0 starX=280 diggerX=100 diggerState=37；validate crossIssues=0；CoordinateGate 185 files PASS；LevelIdGate 166 files PASS；1-1 selftest **239/0**；build 0 errors。
+- F-02：ZombieAttackRules.IsWalkingBackwards + ZombieBodySpan.From(instance) 统一镜像（Digger 33/36/37 → 42..70；普通 mindcontrolled → 42..84），snapshot / 全部 target / projectile / area / mower / coin / magnet 自动受益；GetWorldBodySpan、legacy IActorHost BodyForTarget、Squash facing/lead、ZombieMeleeRules 同步修正。
+- F-04：StarTargetRules.FindStarFruitTarget rectY = BodyTop + (int)(Y + BodyTopOffset − Altitude)，rectX/width 用镜像 span。Pogo alt55 例 13.4° 不再误索敌；PogoBreak BodyTopOffset17 有专门边界测试+真窗 PASS。
+- BACK_PEA×Torchwood：BattleProjectile.IsTorchwoodPeaType（PeaProjectile true；Snow/Fire/Spike false）；ApplyTorchwoodConversion 按类型而非 id/motion；BackwardsFirePeaProjectile 分支复活（FIRE_PEA、Motion Backwards、dmg40、flags 随 fireResistant）；FirePeaProjectile.ReanimOffsetX/ReanimMirroredX 与 LevelScene.SyncFirePeaNodes 实现 −25+80=+55、Y−25、Scale(-1,1)，ResolveDraw 同步。真窗 back 转换 tick846 / 前向 control tick881；活视觉 FirePea anim_all 3 parts @ (265.3903,155.7)= (X+55,Y−25), Scale(-1,1)。
+- 完整细节（行号、公式、探针数值、改动文件）见 docs/SPLITSTAR_DIGGER_REVIEW_FIX_R151.md。

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Level;
 using PVZGodotZP.Simulation;
 using Xunit;
@@ -232,11 +233,14 @@ public class W4Level410R141Tests
         var colors = StormyNightRules.FlashColors(149, 255, 600);
         Assert.Equal(Math.Clamp(StormyNightRules.AnimateCurveInt(150, 0, 149, 0, 255) + StormyNightRules.FlashNoise(600) - 32, 0, 255), colors.DarkAlpha);
         Assert.Equal(252, colors.WhiteAlpha);
-        // Rain: far 9x7 (100px, int offsets), near 9x7 (1.5x, float offsets); phases are mEffectCounter mod 100/20 & 161/33.
+        // Rain: far 9x7 (100px, int offsets), near 9x7 (1.5x, INT PvzpAnimateCurve offsets — review F-06);
+        // phases are mEffectCounter mod 100/20 & 161/33.
         Assert.Equal(0, StormyNightRules.RainFarOffsetX(0)); Assert.Equal(-50, StormyNightRules.RainFarOffsetX(50)); Assert.Equal(0, StormyNightRules.RainFarOffsetX(100));
         Assert.Equal(-100, StormyNightRules.RainFarOffsetY(0)); Assert.Equal(-5, StormyNightRules.RainFarOffsetY(19)); Assert.Equal(-100, StormyNightRules.RainFarOffsetY(20));
-        Assert.Equal(0f, StormyNightRules.RainNearOffsetX(161)); Assert.Equal(-100f / 161f, StormyNightRules.RainNearOffsetX(1), 4);
-        Assert.Equal(-100f, StormyNightRules.RainNearOffsetY(33)); Assert.Equal(-100f + 100f / 33f, StormyNightRules.RainNearOffsetY(1), 4);
+        Assert.Equal(0, StormyNightRules.RainNearOffsetX(161)); Assert.Equal(-1, StormyNightRules.RainNearOffsetX(1));
+        Assert.Equal(-50, StormyNightRules.RainNearOffsetX(80)); Assert.Equal(-99, StormyNightRules.RainNearOffsetX(160));
+        Assert.Equal(-100, StormyNightRules.RainNearOffsetY(33)); Assert.Equal(-97, StormyNightRules.RainNearOffsetY(1));
+        Assert.Equal(-52, StormyNightRules.RainNearOffsetY(16)); Assert.Equal(-3, StormyNightRules.RainNearOffsetY(32));
         var tiles = StormyNightRules.EnumerateRainTiles(0, 0);
         Assert.Equal(126, tiles.Length);
         Assert.All(tiles.Take(63), t => Assert.Equal(1f, t.Scale)); Assert.All(tiles.Skip(63), t => Assert.Equal(1.5f, t.Scale));
@@ -244,8 +248,63 @@ public class W4Level410R141Tests
         Assert.Equal(100, tiles[62].X); Assert.Equal(0, tiles[62].Y); // far last hor1, ver1: -100+100=0
         Assert.Equal(0 * 100 * 1.5f, tiles[63].X); Assert.Equal(-100f * 1.5f, tiles[63].Y); // near hor0, ver0
         Assert.Equal(8 * 100 * 1.5f, tiles[125].X); Assert.Equal((6 * 100 - 100) * 1.5f, tiles[125].Y);
+        var tiles1 = StormyNightRules.EnumerateRainTiles(1, 0);
+        Assert.Equal(-1.5f, tiles1[63].X); Assert.Equal(-97f * 1.5f, tiles1[63].Y); // int(-1,-97) then *1.5
         Assert.Equal(-200, StormyNightRules.BoardOffsetX(220f)); Assert.Equal(0, StormyNightRules.BoardOffsetX(99f)); Assert.Equal(-100, StormyNightRules.BoardOffsetX(100f));
         var shifted = StormyNightRules.EnumerateRainTiles(0, -100); Assert.Equal(tiles[0].X - 100, shifted[0].X); Assert.Equal(tiles[63].X - 100, shifted[63].X);
+        // Complete board mX = -StageCameraX (intro pan) + house-entry BoardShiftX (review F2):
+        // t0 camera -220 -> board mX +220 -> boardOffset -200; pan end camera 380 -> mX -380 -> +300.
+        Assert.Equal(220f, StormyNightRules.BoardMx(-220f, 0f)); Assert.Equal(-380f, StormyNightRules.BoardMx(380f, 0f));
+        Assert.Equal(-200, StormyNightRules.BoardOffsetX(StormyNightRules.BoardMx(-220f, 0f)));
+        Assert.Equal(300, StormyNightRules.BoardOffsetX(StormyNightRules.BoardMx(380f, 0f)));
+        Assert.Equal(-200, StormyNightRules.BoardOffsetX(StormyNightRules.BoardMx(0f, 220f)));
+        Assert.Equal(0, StormyNightRules.BoardOffsetX(StormyNightRules.BoardMx(0f, 0f)));
+    }
+
+    [Fact]
+    public void StormyRules_UpdateRainRoll_13Draws_ExactOrder_SourceSplashOverwrite()
+    {
+        const uint seed = 20261224u;
+        var rng = new Mt19937(seed);
+        var control = new Mt19937(seed);
+        float RF(float min, float max) => (float)(control.NextUInt31() / 2147483647.0 * (max - min)) + min;
+        int RI(int min, int max) => control.NextBelow(max - min + 1) + min;
+        var x1 = RF(40f, 740f); var y1 = RF(90f, 240f); var alpha1 = RI(100, 200); var scale1 = RF(0.7f, 1.2f);
+        var x2 = RF(40f, 740f); var y2 = RF(290f, 410f); var alpha2 = RI(50, 150); var scale2 = RF(0.7f, 1.1f);
+        var x3 = RF(40f, 740f); var y3 = RF(450f, 580f); var alpha3 = RI(100, 200); var scale3 = RF(0.7f, 1.2f);
+        var nextCounter = RI(10, 20);
+        var roll = StormyNightRules.RollRainSpawn(rng);
+        Assert.Equal(3, roll.Reanims.Count);
+        Assert.Equal(nextCounter, roll.NextCounter);
+        Assert.Equal(control.StateHash(), rng.StateHash()); // exactly the same 13 consecutive draws
+        Assert.False(roll.Reanims[0].IsCircle); Assert.Equal(x1, roll.Reanims[0].X, 3); Assert.Equal(y1, roll.Reanims[0].Y, 3);
+        // PvZ-Portable UpdateRain 4841/4843 writes group 2's alpha/scale through aSplashReanim (group 1).
+        Assert.Equal(alpha2, roll.Reanims[0].ColorAlpha); Assert.Equal(scale2, roll.Reanims[0].Scale, 4);
+        Assert.NotEqual(alpha1.ToString() + "/" + scale1.ToString("R"), roll.Reanims[0].ColorAlpha + "/" + roll.Reanims[0].Scale.ToString("R"));
+        Assert.True(roll.Reanims[1].IsCircle); Assert.Equal(x2, roll.Reanims[1].X, 3); Assert.Equal(y2, roll.Reanims[1].Y, 3);
+        Assert.Equal(255, roll.Reanims[1].ColorAlpha); Assert.Equal(1f, roll.Reanims[1].Scale); // circle untouched default
+        Assert.False(roll.Reanims[2].IsCircle); Assert.Equal(x3, roll.Reanims[2].X, 3); Assert.Equal(y3, roll.Reanims[2].Y, 3);
+        Assert.Equal(alpha3, roll.Reanims[2].ColorAlpha); Assert.Equal(scale3, roll.Reanims[2].Scale, 4);
+        Assert.InRange(roll.NextCounter, 10, 20);
+        // Different seed: still 13 draws and independent values.
+        var rng2 = new Mt19937(7u); var control2 = new Mt19937(7u); var roll2 = StormyNightRules.RollRainSpawn(rng2);
+        for (var i = 0; i < 13; i++) control2.NextUInt31();
+        Assert.Equal(control2.StateHash(), rng2.StateHash()); Assert.Equal(3, roll2.Reanims.Count); Assert.InRange(roll2.NextCounter, 10, 20);
+    }
+
+    [Fact]
+    public void FoleyCueTable_MuteOnPause_Flags_RainAndKnownRows()
+    {
+        Assert.True(FoleyCueTable.TryGet("rain", out var rain));
+        Assert.True(rain.MuteOnPause); Assert.True(rain.Loop); Assert.Equal(FoleyCueTable.Rain, rain.FoleyType);
+        Assert.True(FoleyCueTable.TryGet("thunder", out var thunder));
+        Assert.False(thunder.MuteOnPause); Assert.Equal(FoleyCueTable.Thunder, thunder.FoleyType);
+        Assert.True(FoleyCueTable.IsMuteOnPauseType(FoleyCueTable.Rain));
+        Assert.False(FoleyCueTable.IsMuteOnPauseType(FoleyCueTable.Thunder));
+        Assert.True(FoleyCueTable.Get("jackinthebox").MuteOnPause);
+        Assert.True(FoleyCueTable.Get("foley_digger").MuteOnPause);
+        Assert.True(FoleyCueTable.Get("gravebusterchomp").MuteOnPause);
+        Assert.True(FoleyCueTable.Get("dancer").MuteOnPause);
     }
 
     [Fact]

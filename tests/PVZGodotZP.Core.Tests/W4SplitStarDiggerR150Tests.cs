@@ -476,7 +476,10 @@ public class W4SplitStarDiggerR150Tests
         host.Zombies.Clear();
         var digger = Spawn(host, "Z_18", 159f, 100f, 1, 0, 6);
         digger.Y = 100f;
-        digger.State = DiggerComponent.StateStunned;
+        // WALKING_WITHOUT_AXE is NOT IsWalkingBackwards (source 5081-5109), so its body
+        // remains the unmirrored data rect 50..78 and the width+10 check below still isolates
+        // only the horizontal overlap. STUNNED/WALKING would now be mirrored to 42..70.
+        digger.State = DiggerComponent.StateWalkingWithoutAxe;
         digger.Underground = false; digger.OffGroundOnly = false; digger.IceTrapTicks = 1; digger.Speed = 0f;
         Assert.True(StarTargetRules.FindStarFruitTarget(plant, plant.Definition.Starfruit!, host.ZombieInstances));
         host.Zombies.Clear();
@@ -708,5 +711,179 @@ public class W4SplitStarDiggerR150Tests
         Assert.Equal(83, wake.FoleyType);
         Assert.Equal(new[] { "wakeup.ogg" }, wake.Candidates);
         Assert.Equal("wakeup", z.Digger!.WakeupCue);
+    }
+
+    // ---------------------------------------------------------------- r151 review fixes (F-02 / F-04 / BACK_PEA x Torchwood)
+
+    [Fact]
+    public void Digger_IsWalkingBackwards_MirrorsSharedBodySpan_ForHitsTargetsAndSquashFacing()
+    {
+        var host = new TestHost(0x1807u);
+        var z = Spawn(host, "Z_18", 300f, 0f, 2, 0, 1);
+        // TUNNELING(32) is not IsWalkingBackwards -> unmirrored data body 50..78.
+        Assert.False(ZombieAttackRules.IsWalkingBackwards(z));
+        Assert.Equal(new ZombieBodySpan(50f, 28f), ZombieBodySpan.From(z));
+
+        // Source Zombie.cpp 5081-5109: DIGGER RISING(33)/STUNNED(36)/WALKING(37) are backwards.
+        // Zombie.cpp 8305-8323: mWidth 120 - bodyLeft 50 - width 28 = 42 -> [mX+42, mX+70].
+        foreach (var state in new[] { DiggerComponent.StateRising, DiggerComponent.StateStunned, DiggerComponent.StateWalking })
+        {
+            z.State = state;
+            Assert.True(ZombieAttackRules.IsWalkingBackwards(z), "state " + state);
+            Assert.True(SquashTargetRules.IsWalkingBackwards(z), "squash facing gate state " + state);
+            var body = ZombieBodySpan.From(z);
+            Assert.Equal(42f, body.Left);
+            Assert.Equal(28f, body.Width);
+            Assert.Equal(70f, body.Right);
+            var (left, right) = ZombieAttackRules.GetWorldBodySpan(z);
+            Assert.Equal(342f, left);
+            Assert.Equal(370f, right);
+            // Snapshot assembly shares the same span helper.
+            Assert.Equal(body, ZombieBodySpan.From(z));
+        }
+        foreach (var state in new[]
+                 {
+                     DiggerComponent.StateTunneling, DiggerComponent.StatePauseWithoutAxe,
+                     DiggerComponent.StateRiseWithoutAxe, DiggerComponent.StateWalkingWithoutAxe,
+                     DiggerComponent.StateCutscene,
+                 })
+        {
+            z.State = state;
+            Assert.False(ZombieAttackRules.IsWalkingBackwards(z), "state " + state);
+            Assert.Equal(new ZombieBodySpan(50f, 28f), ZombieBodySpan.From(z));
+        }
+
+        // Hit path: a PEA at X=303 has [X-15, X+40] = [288,343]. It reaches the mirrored body
+        // [342,370] but not the old unmirrored [350,378]. This is the boundary a real projectile
+        // loses when only some callers mirror.
+        z.State = DiggerComponent.StateWalking;
+        var pea = BattleProjectile.Create(1, Catalog.GetProjectile("PEA"), 303f, 0f, 2,
+            3.33f, 20, 0f, false, DamageRangeFlags.Ground);
+        var unmirrored = new ZombieBodySpan(50f, 28f);
+        Assert.False(pea.OverlapsZombieBody(z.X, unmirrored));
+        Assert.True(pea.OverlapsZombieBody(z.X, ZombieBodySpan.From(z)));
+        // Squash lead shares IsWalkingBackwards (mirrored center 300+42+14=356): WALKING
+        // negates speed -> 356 - (-.12*100)=368; STUNNED is ZombieNotWalking -> 356.
+        z.Speed = 0.12f;
+        z.State = DiggerComponent.StateWalking;
+        Assert.Equal(368f, SquashTargetRules.ZombieTargetLeadX(z, 100f), 3);
+        z.State = DiggerComponent.StateStunned;
+        Assert.Equal(356f, SquashTargetRules.ZombieTargetLeadX(z, 100f), 3);
+
+        // Mind control is the first source IsWalkingBackwards branch: ordinary 120-36-42=42..84.
+        var hostMc = new TestHost(0x1808u);
+        var ordinary = Spawn(hostMc, "Z_01", 300f, 0f, 0, 0, 2);
+        Assert.Equal(new ZombieBodySpan(36f, 42f), ZombieBodySpan.From(ordinary));
+        Assert.True(ActorSimulation.StartMindControlled(ordinary, hostMc));
+        Assert.True(ZombieAttackRules.IsWalkingBackwards(ordinary));
+        var mcBody = ZombieBodySpan.From(ordinary);
+        Assert.Equal(42f, mcBody.Left);
+        Assert.Equal(84f, mcBody.Right);
+        Assert.Equal((342f, 384f), ZombieAttackRules.GetWorldBodySpan(ordinary));
+
+        // Starfruit same-row branch uses the mirrored right edge: P_30 X=40 centerX=80;
+        // WALKING Digger X=9.5 -> int-mX 9 + 42 + 28 = 79 < 80 (old 50..78 gave 87 -> no target).
+        var host2 = new TestHost(0x1809u);
+        var starPlant = Spawn(host2, "P_30", 40f, 0f, 0, 1, 11);
+        var digger = Spawn(host2, "Z_18", 9.5f, 0f, 0, 0, 12);
+        digger.State = DiggerComponent.StateWalking;
+        digger.Underground = false;
+        digger.OffGroundOnly = false;
+        digger.HideGroundShadow = false;
+        digger.Speed = 0f;
+        digger.IceTrapTicks = 1;
+        Assert.True(CombatEligibility.EffectedByDamage(digger, DamageRangeFlags.Ground));
+        Assert.True(StarTargetRules.FindStarFruitTarget(starPlant, starPlant.Definition.Starfruit!, host2.ZombieInstances));
+    }
+
+    [Fact]
+    public void Starfruit_FindStarFruitTarget_UsesZombieRectY_WithAltitudeAndBodyTopOffset()
+    {
+        var host = new TestHost(0x3003u);
+        var plant = Spawn(host, "P_30", 120f, 250f, 2, 1, 1); // centerStar (160,290)
+        var pogo = Spawn(host, "Z_19", 300f, 0f, 3, 0, 2);
+        pogo.Y = 335f;
+        pogo.State = PogoComponent.StateHighBounce1; // source 21, speed 0 at this point
+        pogo.Speed = 0f;
+        pogo.Altitude = 55f;
+        pogo.BodyTopOffset = 0f;
+        Assert.True(CombatEligibility.EffectedByDamage(pogo, DamageRangeFlags.Ground));
+
+        // Source GetZombieRect: rectY = mZombieRect.mY(0) + (mY 335 + mBodyY -55) = 280,
+        // centerY 337, dx 197, dy 47 -> 13.4deg outside the 20..40 adjacent-row window.
+        // Before r151 the altitude was omitted: rectY 335 centerY 392 angle 27.4 -> true.
+        Assert.False(StarTargetRules.FindStarFruitTarget(plant, plant.Definition.Starfruit!, host.ZombieInstances));
+
+        // Control: grounded Pogo at the same X/Y is targeted (angle 27.4).
+        pogo.Altitude = 0f;
+        Assert.True(StarTargetRules.FindStarFruitTarget(plant, plant.Definition.Starfruit!, host.ZombieInstances));
+
+        // PogoBreak mutates mZombieRect.mY to 17 (BodyTopOffset). At Y=299, dx 197:
+        // with offset rectY 316 -> centerY 373 -> dy 83 -> angle 22.8 -> inside 20..40;
+        // without the offset angle 18.5 -> outside. This isolates BodyTopOffset from altitude.
+        pogo.Altitude = 0f;
+        pogo.State = PogoComponent.StateNormal;
+        pogo.Y = 299f;
+        pogo.BodyTopOffset = 17f;
+        Assert.True(StarTargetRules.FindStarFruitTarget(plant, plant.Definition.Starfruit!, host.ZombieInstances));
+        pogo.BodyTopOffset = 0f;
+        Assert.False(StarTargetRules.FindStarFruitTarget(plant, plant.Definition.Starfruit!, host.ZombieInstances));
+    }
+
+    [Fact]
+    public void SplitPea_BackPea_IsProjectilePeaType_AndConvertsToBackwardsFireball()
+    {
+        var peaDef = Catalog.GetProjectile("PEA");
+        var backDef = Catalog.GetProjectile("BACK_PEA");
+        var snowDef = Catalog.GetProjectile("SNOW_PEA");
+        var spikeDef = Catalog.GetProjectile("SPIKE");
+        var fireDef = Catalog.GetProjectile("FIRE_PEA");
+
+        var back = BattleProjectile.Create(1, backDef, 300f, 100f, 1, -3.33f, 20, 60f, false, DamageRangeFlags.Ground);
+        Assert.IsType<BackwardsPeaProjectile>(back);
+        Assert.True(back.CanConvertAtTorchwood);
+        Assert.True(back.IsTorchwoodPeaType); // PROJECTILE_PEA, motion only Backwards
+
+        var straight = BattleProjectile.Create(2, peaDef, 300f, 100f, 1, 3.33f, 20, 60f, false, DamageRangeFlags.Ground);
+        Assert.True(straight.IsTorchwoodPeaType);
+        Assert.True(straight.CanConvertAtTorchwood);
+        var snow = BattleProjectile.Create(3, snowDef, 300f, 100f, 1, 3.33f, 20, 60f, false, DamageRangeFlags.Ground);
+        Assert.False(snow.IsTorchwoodPeaType); // PROJECTILE_SNOWPEA -> ConvertToPea branch
+        Assert.True(snow.CanConvertAtTorchwood);
+        var spike = BattleProjectile.Create(4, spikeDef, 300f, 100f, 1, 3.33f, 20, 60f, false, DamageRangeFlags.Ground);
+        Assert.False(spike.IsTorchwoodPeaType);
+        Assert.False(spike.CanConvertAtTorchwood);
+
+        // Plant::UpdateTorchwood 1386-1400 -> ConvertToFireball 1199-1221. The old dead branch
+        // now is the live product of BACK_PEA x Torchwood.
+        var fire = Assert.IsType<BackwardsFirePeaProjectile>(back.ConvertTo(fireDef, 2, 63.5f));
+        Assert.Equal("FIRE_PEA", fire.ProjectileId);
+        Assert.Equal(40, fire.Damage);
+        Assert.Equal(ProjectileMotionKind.Backwards, fire.Motion);
+        Assert.True(fire.IsFireball);
+        Assert.False(fire.CanConvertAtTorchwood);
+        Assert.False(fire.IsTorchwoodPeaType);
+        Assert.Equal(2, fire.HitTorchwoodGridX);
+        Assert.Equal(63.5f, fire.FireAnimRate);
+        Assert.Equal(55f, fire.ReanimOffsetX); // -25 + 80 (Projectile.cpp 1211-1215)
+        Assert.True(fire.ReanimMirroredX);
+        Assert.Equal(DamageFlags.HitsShieldAndBody, fire.DamageFlagsOnHit(false));
+        Assert.Equal(DamageFlags.BypassShield, fire.DamageFlagsOnHit(true));
+
+        var x0 = fire.X;
+        fire.AdvanceMotion(); // keeps MOTION_BACKWARDS: X -= 3.33, not +3.33
+        Assert.Equal(x0 - 3.33f, fire.X, 3);
+        Assert.Equal(1, fire.AgeTicks);
+        Assert.Equal(1, fire.FireElapsedTicks);
+        Assert.Equal(x0 - 3.33f + 55f, fire.ResolveDraw(1f, 1f).X, 3);
+
+        var normalFire = Assert.IsType<FirePeaProjectile>(straight.ConvertTo(fireDef, 2, 60f));
+        Assert.False(normalFire.ReanimMirroredX);
+        Assert.Equal(-25f, normalFire.ReanimOffsetX);
+        Assert.Equal(ProjectileMotionKind.Straight, normalFire.Motion);
+        var snowPea = snow.ConvertTo(peaDef, 2);
+        Assert.IsNotType<SnowPeaProjectile>(snowPea);
+        Assert.Equal("PEA", snowPea.ProjectileId);
+        Assert.True(snowPea.IsTorchwoodPeaType);
     }
 }

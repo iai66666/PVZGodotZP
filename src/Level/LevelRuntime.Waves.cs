@@ -199,6 +199,7 @@ public sealed partial class LevelRuntime
 
     private void SpawnWave(int waveIndex)
     {
+        RecordBattleOrder("wave" + waveIndex);
         // r41/B17: use the table precomposed at init (original PickZombieWaves / mZombiesInWave).
         // SpawnWave must not spend composition RNG: only row/x/threshold/countdown draws remain,
         // identical to the original battle consuming the already-filled wave table.

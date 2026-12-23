@@ -13,6 +13,7 @@ public sealed partial class LevelRuntime
     // ---------------------------------------------------------------------
     private void InitializeBattle()
     {
+        BattleOrderTrace.Clear();
         _battleCards.Clear();
         _suns.Clear();
         ResetCoinsForBattle();

@@ -609,4 +609,70 @@ public class World4FogR141Tests
         LevelValidator.ValidateStructure(bad, "r141-fogTimeTicks-bad", badProblems);
         Assert.Contains(badProblems, q => q.Path == "$.fog.fogTimeTicks");
     }
+
+    // ---------------------------------------------------------------- r141 F1: 16:9 fog right-edge coverage
+
+    [Fact]
+    public void WideVisibleRight_933_33_NeedsSecondLastColumnCopy_While4x3StaysOriginalOneCopy()
+    {
+        // Visible content root at 1280x720: WidescreenLayout visible=1066.6667 logical, the 800 root
+        // is centered at O=133.333 -> content-visible span [-133.333, 933.333]. At 4:3 it is [0,800].
+        const float wideRight = 800f + (1066.6667f - 800f) / 2f;
+        Assert.Equal(933.3333f, wideRight, 2);
+        var hw = FogRules.DrawCel(8, 0, 5, 255, 0f, 0, is3DAccelerated: true);
+        var sw = FogRules.DrawCel(8, 0, 5, 255, 0f, 0, is3DAccelerated: false);
+        Assert.Equal(8 * 80 - 15f, hw.X, 3); // 625
+        Assert.Equal(8 * 80 - 15f + 10f, sw.X, 3); // 635 (software +10)
+        Assert.Equal(210, FogRules.CelSize(true).Width);
+        Assert.Equal(189, FogRules.CelSize(false).Width);
+
+        // 4:3 Battle: original single x==8 extra copy (+80) covers to 915 / 904 >= 800 -> 1 copy.
+        Assert.Equal(1, FogRules.RightColumnCopyCount(hw.X, 210, 800f));
+        Assert.Equal(1, FogRules.RightColumnCopyCount(sw.X, 189, 800f));
+        Assert.Equal(915f, FogRules.RightColumnCoveredRight(hw.X, 210, 1), 3);
+        Assert.Equal(904f, FogRules.RightColumnCoveredRight(sw.X, 189, 1), 3);
+
+        // 16:9 Battle: the original one copy ends at 915 (hardware) / 904 (software), short of 933.33;
+        // a second +80 copy reaches 995 / 984 and covers the visible right edge.
+        Assert.True(FogRules.RightColumnCoveredRight(hw.X, 210, 1) < wideRight);
+        Assert.True(FogRules.RightColumnCoveredRight(sw.X, 189, 1) < wideRight);
+        Assert.Equal(2, FogRules.RightColumnCopyCount(hw.X, 210, wideRight));
+        Assert.Equal(2, FogRules.RightColumnCopyCount(sw.X, 189, wideRight));
+        Assert.True(FogRules.RightColumnCoveredRight(hw.X, 210, 2) >= wideRight);
+        Assert.True(FogRules.RightColumnCoveredRight(sw.X, 189, 2) >= wideRight);
+        Assert.Equal(995f, FogRules.RightColumnCoveredRight(hw.X, 210, 2), 3);
+        Assert.Equal(984f, FogRules.RightColumnCoveredRight(sw.X, 189, 2), 3);
+
+        // It also scales with camera-drifted wide spans: 16:9 intro camera 380 -> local right 1313.33.
+        Assert.Equal(6, FogRules.RightColumnCopyCount(hw.X, 210, wideRight + 380f));
+        Assert.Equal(7, FogRules.RightColumnCopyCount(sw.X, 189, wideRight + 380f));
+        // Battle Blover open offset 665 pushes the right column to 1290: already covers -> 1.
+        Assert.Equal(1, FogRules.RightColumnCopyCount(1290f, 210, wideRight));
+
+        // The same wide logical span as 1920x1080 (same 16:9 content coords) -> same 2 copies.
+        Assert.Equal(2, FogRules.RightColumnCopyCount(hw.X, 210, 933.3333f));
+    }
+
+    [Fact]
+    public void RightCopyIndex_RepeatsLastCelAt80Step_WithSameColourAndCel_LogicColumnsUnchanged()
+    {
+        Assert.Equal(9, FogRules.Columns);
+        Assert.Equal(7, FogRules.FogRows);
+        var own = FogRules.DrawCel(8, 4, 7, 200, 0f, 100, true);
+        var copy1 = FogRules.DrawCel(8, 4, 7, 200, 0f, 100, true, duplicate: true, rightCopyIndex: 1);
+        var copy2 = FogRules.DrawCel(8, 4, 7, 200, 0f, 100, true, duplicate: true, rightCopyIndex: 2);
+        Assert.Equal(own.X + 80f, copy1.X, 3);
+        Assert.Equal(own.X + 160f, copy2.X, 3);
+        Assert.Equal(own.Y, copy2.Y);
+        Assert.Equal(own.CelColumn, copy2.CelColumn);
+        Assert.Equal((own.Red, own.Green, own.Blue, own.Alpha), (copy2.Red, copy2.Green, copy2.Blue, copy2.Alpha));
+        Assert.True(copy2.Duplicate);
+        // default rightCopyIndex is 1: previous API stays the original +80 duplicate.
+        Assert.Equal(copy1.X, FogRules.DrawCel(8, 4, 7, 200, 0f, 100, true, duplicate: true).X);
+        // software copy 2 is also +160 from its +10 shifted base.
+        var ownSw = FogRules.DrawCel(8, 4, 7, 200, 0f, 100, false);
+        var copy2Sw = FogRules.DrawCel(8, 4, 7, 200, 0f, 100, false, duplicate: true, rightCopyIndex: 2);
+        Assert.Equal(ownSw.X + 160f, copy2Sw.X, 3);
+        Assert.Equal((255, 255, 255, 200), (copy2Sw.Red, copy2Sw.Green, copy2Sw.Blue, copy2Sw.Alpha));
+    }
 }

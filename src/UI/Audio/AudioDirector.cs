@@ -106,6 +106,9 @@ public partial class AudioDirector : Node
         /// <summary>r48: an audible candidate that was found !Playing at unpause; the next
         /// same-type request performs 0x514f70 release on it before the guard.</summary>
         public List<bool> PendingRelease { get; } = new();
+        /// <summary>r141 F-05: audible slot stopped on pause entry because its FoleyType has
+        /// FOLEYFLAGS_MUTE_ON_PAUSE; PvzpFoley::GamePause restarts it on unpause.</summary>
+        public List<bool> PausedForGamePause { get; } = new();
 
         /// <summary>Slots present in both legacy lists (external probes may clear Voices+Starts together).</summary>
         public int SlotCount => Math.Min(Voices.Count, Starts.Count);
@@ -117,6 +120,7 @@ public partial class AudioDirector : Node
                 ExpiresAt.Add(0L); Lifetimes.Add(0); Looping.Add(false); MusicVolume.Add(false);
                 Files.Add(string.Empty); Pitches.Add(1f); Sounded.Add(false);
                 PauseCandidate.Add(false); PendingRelease.Add(false);
+                PausedForGamePause.Add(false);
             }
         }
 
@@ -151,6 +155,7 @@ public partial class AudioDirector : Node
             MusicVolume[slot] = false;
             PauseCandidate[slot] = false;
             PendingRelease[slot] = false;
+            PausedForGamePause[slot] = false;
         }
 
         public int ActiveCount(int updateCount)
@@ -181,6 +186,7 @@ public partial class AudioDirector : Node
         }
         public bool TryGetPool(int foleyType, out FoleyPool pool) => _pools.TryGetValue(foleyType, out pool!);
         public IEnumerable<FoleyPool> Pools => _pools.Values;
+        public IEnumerable<KeyValuePair<int, FoleyPool>> PoolsByType => _pools;
 
         internal int NextTypeRequestIndex(int foleyType)
         {
@@ -1790,6 +1796,7 @@ public partial class AudioDirector : Node
             starts[slot] = updateCount;
             pool.PendingRelease[slot] = false;
             pool.PauseCandidate[slot] = false;
+            pool.PausedForGamePause[slot] = false;
             LastFoleyExpiresAt = pool.ExpiresAt[slot];
             LastFoleyLifetimeUpdates = pool.Lifetimes[slot];
             LastFoleyLoop = pool.Looping[slot];
@@ -1843,6 +1850,7 @@ public partial class AudioDirector : Node
         pool.Sounded[slot] = audible;
         pool.PendingRelease[slot] = false;
         pool.PauseCandidate[slot] = false;
+        pool.PausedForGamePause[slot] = false;
         pool.Files[slot] = file;
         pool.Pitches[slot] = attempt.PitchDrawn ? attempt.PitchSemitones : 0f;
         LastFoleyExpiresAt = expiresAt;
@@ -1906,12 +1914,62 @@ public partial class AudioDirector : Node
             _foleyPauseStartedUnixMsec = NowUnixMsec();
             MarkPauseCandidates(DefaultBank);
             for (var b = 0; b < _banks.Count; b++) MarkPauseCandidates(_banks[b]);
+            MuteOnPauseFoley(DefaultBank);
+            for (var b = 0; b < _banks.Count; b++) MuteOnPauseFoley(_banks[b]);
         }
         else
         {
             _foleyPauseStartedUnixMsec = 0;
+            ResumeOnPauseFoley(DefaultBank);
+            for (var b = 0; b < _banks.Count; b++) ResumeOnPauseFoley(_banks[b]);
             ResolvePauseCandidates(DefaultBank);
             for (var b = 0; b < _banks.Count; b++) ResolvePauseCandidates(_banks[b]);
+        }
+    }
+
+    /// <summary>
+    /// r141 review F-05: PvzpFoley::GamePause 320-351. On pause entry every audible instance of
+    /// a FoleyType carrying FOLEYFLAGS_MUTE_ON_PAUSE (local rows 14/33/49/54/100: jackinthebox,
+    /// foley_digger, rain, gravebusterchomp, dancer) is stopped. These slots clear PauseCandidate
+    /// so the normal PendingRelease logic cannot synthesize an ended voice from the deliberate
+    /// Stop. On unpause the same still-live slot replays its stream (Play()); non-muted FoleyTypes
+    /// keep the pre-existing r48 pause candidate behaviour.
+    /// </summary>
+    private static void MuteOnPauseFoley(FoleyBank bank)
+    {
+        foreach (var pair in bank.PoolsByType)
+        {
+            if (!FoleyCueTable.IsMuteOnPauseType(pair.Key)) continue;
+            var pool = pair.Value;
+            var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+            if (count > 0) pool.EnsureMetadata(count - 1);
+            for (var i = 0; i < count; i++)
+            {
+                if (!pool.IsSounded(i) || !pool.IsPauseCandidate(i)) continue;
+                pool.PausedForGamePause[i] = true;
+                pool.PauseCandidate[i] = false;
+                if (i < pool.Voices.Count && GodotObject.IsInstanceValid(pool.Voices[i]))
+                    pool.Voices[i].Stop();
+                else
+                    pool.PausedForGamePause[i] = false;
+            }
+        }
+    }
+
+    private static void ResumeOnPauseFoley(FoleyBank bank)
+    {
+        foreach (var pair in bank.PoolsByType)
+        {
+            if (!FoleyCueTable.IsMuteOnPauseType(pair.Key)) continue;
+            var pool = pair.Value;
+            for (var i = 0; i < pool.PausedForGamePause.Count; i++)
+            {
+                if (!pool.PausedForGamePause[i]) continue;
+                pool.PausedForGamePause[i] = false;
+                if (!pool.IsSounded(i) || i >= pool.Voices.Count) continue;
+                var voice = pool.Voices[i];
+                if (GodotObject.IsInstanceValid(voice)) voice.Play();
+            }
         }
     }
 
@@ -2033,6 +2091,7 @@ public partial class AudioDirector : Node
             if (i < pool.Sounded.Count) pool.Sounded[i] = false;
             if (i < pool.PauseCandidate.Count) pool.PauseCandidate[i] = false;
             if (i < pool.PendingRelease.Count) pool.PendingRelease[i] = false;
+            if (i < pool.PausedForGamePause.Count) pool.PausedForGamePause[i] = false;
             var voice = pool.Voices[i];
             if (GodotObject.IsInstanceValid(voice))
                 voice.Stop();
@@ -2069,6 +2128,7 @@ public partial class AudioDirector : Node
             pool.Sounded.Clear();
             pool.PauseCandidate.Clear();
             pool.PendingRelease.Clear();
+            pool.PausedForGamePause.Clear();
         }
     }
 

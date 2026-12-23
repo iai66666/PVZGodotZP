@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace PVZGodotZP.Core;
 
@@ -27,6 +28,23 @@ public readonly record struct StormFlashColors(int DarkAlpha, int WhiteAlpha);
 
 /// <summary>One rain image draw (source Challenge::DrawRain 2786-2834).</summary>
 public readonly record struct RainTile(float X, float Y, float Scale);
+
+/// <summary>One REANIM_RAIN_SPLASH / REANIM_RAIN_CIRCLE added by Challenge::UpdateRain 4826-4854.</summary>
+/// <remarks>ColorAlpha is the source mColorOverride alpha (white RGB); the circle row leaves the
+/// default color override untouched (255 opaque, scale 1). ScaleX==ScaleY.</remarks>
+public readonly record struct StormRainReanim(bool IsCircle, float X, float Y, int ColorAlpha, float Scale);
+
+/// <summary>Result of one UpdateRain spawn cycle: 3 reanims in source AddReanimation order and the next mRainCounter.</summary>
+public sealed class StormRainRoll
+{
+    public StormRainRoll(IReadOnlyList<StormRainReanim> reanims, int nextCounter)
+    {
+        Reanims = reanims;
+        NextCounter = nextCounter;
+    }
+    public IReadOnlyList<StormRainReanim> Reanims { get; }
+    public int NextCounter { get; }
+}
 
 /// <summary>
 /// r141 4-10 Stormy Night (Challenge.cpp InitLevel 124-129, StartLevel 200-204,
@@ -216,8 +234,17 @@ public static class StormyNightRules
     public static StormFlashColors FlashColors(int time, int maxAmount, int mainCounter) =>
         new(FlashDarkAlpha(time, maxAmount, FlashNoise(mainCounter)), FlashWhiteAlpha(time, maxAmount));
 
-    /// <summary>mBoard->mX / 100 * -100 (mX integer; our BoardShiftX is the same logical offset).</summary>
-    public static int BoardOffsetX(float boardShiftX) => ((int)boardShiftX / 100) * -100;
+    /// <summary>mBoard->mX / 100 * -100 (C++ int division; mX is the original board widget X).</summary>
+    public static int BoardOffsetX(float boardMx) => ((int)boardMx / 100) * -100;
+
+    /// <summary>
+    /// The original mBoard-&gt;mX during the adventure cutscene: CutScene mBoard-&gt;Move sets
+    /// mX=-cameraX (4-10: +220 at t=0 -&gt; -380 at t=3500, +220 boardOffset=-200 / +300).
+    /// In this port the drawn stage offset is -StageCameraX (widescreen-remapped) plus the
+    /// house-entry BoardShiftX; DrawRain uses that same complete board mX instead of only
+    /// BoardShiftX (visual review R141 F2).
+    /// </summary>
+    public static float BoardMx(float stageCameraX, float boardShiftX) => boardShiftX - stageCameraX;
 
     public static int RainFarOffsetX(int effectCounter) =>
         AnimateCurveInt(0, 100, ((effectCounter % 100) + 100) % 100, 0, -100);
@@ -225,11 +252,13 @@ public static class StormyNightRules
     public static int RainFarOffsetY(int effectCounter) =>
         AnimateCurveInt(0, 20, ((effectCounter % 20) + 20) % 20, -100, 0);
 
-    public static float RainNearOffsetX(int effectCounter) =>
-        AnimateCurveFloat(0, 161, ((effectCounter % 161) + 161) % 161, 0f, -100f);
+    // r141 review F-06: Challenge.cpp:2821-2822 calls the int-returning PvzpAnimateCurve overload
+    // (FloatRoundToInt), not the float one: t=1 gives -1 and -97, not -0.6211/-96.9697.
+    public static int RainNearOffsetX(int effectCounter) =>
+        AnimateCurveInt(0, 161, ((effectCounter % 161) + 161) % 161, 0, -100);
 
-    public static float RainNearOffsetY(int effectCounter) =>
-        AnimateCurveFloat(0, 33, ((effectCounter % 33) + 33) % 33, -100f, 0f);
+    public static int RainNearOffsetY(int effectCounter) =>
+        AnimateCurveInt(0, 33, ((effectCounter % 33) + 33) % 33, -100, 0);
 
     /// <summary>
     /// DrawRain images in source order: distant rain 9x7 (hor 9..1, ver 7..1, 100px, scale 1)
@@ -253,6 +282,50 @@ public static class StormyNightRules
                     (ver * 100 + nearY) * RainNearScale,
                     RainNearScale);
         return tiles;
+    }
+
+    /// <summary>Sexy::Rand(float range) = (float)(NextNoAssert()/0x7FFFFFFF * range).</summary>
+    public static float RandRangeFloat(Mt19937 rng, float min, float max)
+    {
+        if (rng is null) throw new ArgumentNullException(nameof(rng));
+        if (min > max) throw new ArgumentOutOfRangeException(nameof(max));
+        var draw = (float)(rng.NextUInt31() / 2147483647.0 * (max - min));
+        return draw + min;
+    }
+
+    /// <summary>
+    /// Challenge::UpdateRain 4826-4854 spawn cycle, faithful to the PvZ-Portable source order
+    /// including its aSplashReanim overwrite:
+    ///   RandRangeFloat x1, y1; alpha1 RandRangeInt(100,200); scale1 RandRangeFloat(.7,1.2);
+    ///   x2, y2; alpha2 RandRangeInt(50,150); scale2 RandRangeFloat(.7,1.1);
+    ///   x3, y3; alpha3 RandRangeInt(100,200); scale3 RandRangeFloat(.7,1.2);
+    ///   mRainCounter = RandRangeInt(10,20).
+    /// [S] assigns group 2 and group 3 alphas/scales through aSplashReanim (group 1), so group 1
+    /// ends up with alpha2/scale2 and the circle keeps its defaults. All 13 shared board draws
+    /// are consumed in this exact order regardless.
+    /// </summary>
+    public static StormRainRoll RollRainSpawn(Mt19937 rng)
+    {
+        var x1 = RandRangeFloat(rng, 40f, 740f);
+        var y1 = RandRangeFloat(rng, 90f, 240f);
+        var alpha1 = RandRangeInclusive(rng, 100, 200);
+        var scale1 = RandRangeFloat(rng, 0.7f, 1.2f);
+        var x2 = RandRangeFloat(rng, 40f, 740f);
+        var y2 = RandRangeFloat(rng, 290f, 410f);
+        var alpha2 = RandRangeInclusive(rng, 50, 150);
+        var scale2 = RandRangeFloat(rng, 0.7f, 1.1f);
+        var x3 = RandRangeFloat(rng, 40f, 740f);
+        var y3 = RandRangeFloat(rng, 450f, 580f);
+        var alpha3 = RandRangeInclusive(rng, 100, 200);
+        var scale3 = RandRangeFloat(rng, 0.7f, 1.2f);
+        var nextCounter = RandRangeInclusive(rng, 10, 20);
+        _ = alpha1; _ = scale1; // consumed; overwritten on the same aSplashReanim pointer in source
+        return new StormRainRoll(new[]
+        {
+            new StormRainReanim(false, x1, y1, alpha2, scale2),
+            new StormRainReanim(true, x2, y2, 255, 1f),
+            new StormRainReanim(false, x3, y3, alpha3, scale3),
+        }, nextCounter);
     }
 
     /// <summary>LawnApp::CanSpawnYetis (2423-2427) reduced to the single bool profile flag this port keeps:

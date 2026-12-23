@@ -16,6 +16,10 @@ public partial class LevelScene
 {
     private LevelDrawLayer? _fogLayer;
     private string _fogAssetWarning = string.Empty;
+    // r141 F1 presentation instrumentation (no gameplay reads): copies drawn for the last fog
+    // column and the content-local right edge those copies cover on the latest DrawFog.
+    private int _lastFogRightCopyCount;
+    private float _lastFogCoveredRightX;
 
     /// <summary>Creates the single fog layer once (after PlantPreviewLayer: same z, later tree order).</summary>
     private void EnsureFogLayer()
@@ -69,6 +73,17 @@ public partial class LevelScene
         var offset = _runtime.FogOffset;
         var left = _runtime.FogLeftColumn;
         var (celWidth, celHeight) = FogRules.CelSize(is3D);
+        // r141 F1: at 16:9 the centered 800 content root exposes extra world to the right
+        // (WsSpan().End.X=933.33 at 1280x720). This is a render-only coverage edge in the fog
+        // layer's local (stage) coordinates: content-local visible right edge minus the layer's
+        // own content-root translation (same entityOffset as EntityRoot: -camera + shift + shake).
+        // 4:3 never enters this branch: its original Board::DrawFog draw list (one x==8 +80
+        // copy) is unchanged; the extra copies never touch runtime state, opacity or timing.
+        var span = WsSpan();
+        _lastFogRightCopyCount = 0;
+        _lastFogCoveredRightX = 0f;
+        var extendForWide = span.End.X > ReferenceWidth + 0.01f;
+        var visibleRightLocal = span.End.X - (_fogLayer?.Position.X ?? 0f);
         for (var x = left; x < FogRules.Columns; x++)
         {
             for (var y = 0; y < FogRules.FogRows; y++)
@@ -81,8 +96,21 @@ public partial class LevelScene
                 DrawFogCel(canvas, texture, cel, celWidth, celHeight);
                 if (FogRules.HasExtraRightCopy(x))
                 {
-                    var copy = FogRules.DrawCel(x, y, look, opacity, offset, mainCounter, is3D, duplicate: true);
-                    DrawFogCel(canvas, texture, copy, celWidth, celHeight);
+                    // Copy #1 is the original Board::DrawFog x==8 +80 duplicate. In widescreen,
+                    // continue the same cel/tint at +160, +240 ... until the visible content
+                    // right edge is covered (RightColumnCopyCount: 2 for both fog atlases at
+                    // 1280x720; the same rule scales with the actual visible span).
+                    var copies = extendForWide
+                        ? FogRules.RightColumnCopyCount(cel.X, celWidth, visibleRightLocal)
+                        : 1;
+                    for (var copyIndex = 1; copyIndex <= copies; copyIndex++)
+                    {
+                        var copy = FogRules.DrawCel(x, y, look, opacity, offset, mainCounter, is3D,
+                            duplicate: true, rightCopyIndex: copyIndex);
+                        DrawFogCel(canvas, texture, copy, celWidth, celHeight);
+                    }
+                    _lastFogRightCopyCount = copies;
+                    _lastFogCoveredRightX = FogRules.RightColumnCoveredRight(cel.X, celWidth, copies);
                 }
             }
         }

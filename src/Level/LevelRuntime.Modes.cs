@@ -152,6 +152,18 @@ public sealed partial class LevelRuntime
     private void TickModeBattle()
     {
         _boardMode.Tick();
+    }
+
+    /// <summary>
+    /// r141 review F-03: Board::Update runs UpdateGame(UpdateZombieSpawning)→UpdateFog→
+    /// Challenge::Update(UpdateStormyNight→UpdateRain→UpdateConveyorBelt 1377-1405).
+    /// Conveyor therefore ticks after UpdateWaves/ice/fog (not before UpdateWaves).
+    /// Called from Step after the Challenge stormy+rain tick; transition-tick convention:
+    /// the first UpdateBattle (BattleTick1) is the first tick to tick the belt/countdown, so
+    /// wave0 and the first belt card still coincide at BattleTick200 as in the first-time data.
+    /// </summary>
+    private void TickConveyorAfterWaves()
+    {
         _conveyor?.Tick();
     }
 
@@ -763,6 +775,7 @@ public sealed partial class LevelRuntime
                 FromConveyor = true,
                 OffsetX = offset,
             });
+            _host.RecordBattleOrder("conveyor:" + identity.Id);
             GD.Print($"LEVEL conveyor add card={identity.Id} count={n + 1}/{Capacity} offsetX={offset:F1} " +
                      $"nextCounter={_counter}");
             return true;

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Core;
+using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Level;
@@ -25,6 +27,13 @@ public partial class LevelScene
     public int StormyLastDrawIsFlash { get; private set; } = -1;
     public int StormyLastDrawTime { get; private set; } = -1;
     public int StormyLastDrawMaxAmount { get; private set; } = -1;
+    /// <summary>DrawRain aBoardOffsetX / complete board mX used on the last 3D draw (probe evidence).</summary>
+    public int StormyLastRainBoardOffsetX { get; private set; }
+    public float StormyLastRainBoardMx { get; private set; } = float.NaN;
+    private readonly Dictionary<int, ReanimPlayer> _rainNodes = new();
+    private readonly List<int> _rainDeadKeys = new();
+    /// <summary>Live Rain_splash/Rain_circle ReanimPlayer nodes (probe evidence for UpdateRain visuals).</summary>
+    public int StormyRainVisualNodeCount => _rainNodes.Count;
 
     private void EnsureStormyLayer()
     {
@@ -63,6 +72,8 @@ public partial class LevelScene
         StormyLastDrawIsFlash = -1;
         StormyLastDrawTime = -1;
         StormyLastDrawMaxAmount = -1;
+        StormyLastRainBoardOffsetX = 0;
+        StormyLastRainBoardMx = float.NaN;
         if (_runtime is null || _assets is null || !_runtime.IsStormyNight)
             return;
         DrawRain(canvas);
@@ -73,7 +84,8 @@ public partial class LevelScene
     /// Challenge::DrawRain 2786-2834. Requires Is3DAccelerated (otherwise no rain images at
     /// all). 63 distant tiles (100px, integer offsets, hor 9..1, ver 7..1) then 63 nearby tiles
     /// scaled 1.5x (float offsets, hor 0..8, ver 0..6). Phases use mEffectCounter (runtime.EffectCounter),
-    /// NOT mMainCounter. aBoardOffsetX = mBoard.mX/100*-100 uses the house-entry board shift.
+     /// NOT mMainCounter. aBoardOffsetX = mBoard.mX/100*-100 uses the complete board mX
+     /// (CutScene pan mX=-StageCameraX plus house-entry BoardShiftX; review F2).
     /// </summary>
     private void DrawRain(CanvasItem canvas)
     {
@@ -93,7 +105,10 @@ public partial class LevelScene
 
         var width = texture.GetWidth();
         var height = texture.GetHeight();
-        var boardOffsetX = StormyNightRules.BoardOffsetX(_runtime.BoardShiftX);
+        var boardMx = StormyNightRules.BoardMx(StageCameraX, _runtime.BoardShiftX);
+        var boardOffsetX = StormyNightRules.BoardOffsetX(boardMx);
+        StormyLastRainBoardMx = boardMx;
+        StormyLastRainBoardOffsetX = boardOffsetX;
         var tiles = StormyNightRules.EnumerateRainTiles(_runtime.EffectCounter, boardOffsetX);
         StormyLastRainTileCount = tiles.Length;
         for (var i = 0; i < tiles.Length; i++)
@@ -126,5 +141,65 @@ public partial class LevelScene
             canvas.DrawRect(fill, new Color(0f, 0f, 0f, colors.DarkAlpha / 255f));
         if (colors.WhiteAlpha > 0)
             canvas.DrawRect(fill, new Color(1f, 1f, 1f, colors.WhiteAlpha / 255f));
+    }
+
+    /// <summary>
+    /// r141 review F-01: render live Challenge::UpdateRain REANIM_RAIN_SPLASH / RAIN_CIRCLE
+    /// entries (Rain_splash 8 frames, Rain_circle 19 frames @12 fps from the EN 1.0.0.1051
+    /// reanim JSON). They use RENDER_LAYER_GROUND: children of _entityRoot with z=-3
+    /// (effective z2), below actors and above the stage, following entityOffset automatically.
+    /// The runtime list owns lifetime/frames; nodes are created/removed here like Splash.
+    /// </summary>
+    private void SyncRainEffectNodes()
+    {
+        if (_runtime is null) return;
+        var states = _runtime.RainEffects;
+        if (states.Count == 0 && _rainNodes.Count == 0) return;
+        var live = new HashSet<int>();
+        var visible = _runtime.Phase is not (LevelPhase.Won or LevelPhase.Lost);
+        foreach (var state in states)
+        {
+            live.Add(state.Serial);
+            if (!_rainNodes.TryGetValue(state.Serial, out var player))
+            {
+                if (_assets is null) continue;
+                var definition = _assets.Reanim(state.IsCircle ? "Rain_circle" : "Rain_splash");
+                if (definition is null) continue;
+                player = new ReanimPlayer
+                {
+                    Name = $"RainEffect_{state.Serial}",
+                    AutoAdvance = false,
+                    ZIndex = -3,
+                };
+                var last = Math.Max(0, definition.TimelineFrames - 1);
+                if (!player.ConfigureFrameRange(definition, "rain", 0, last, loop: false, speed: 1f))
+                {
+                    player.QueueFree();
+                    continue;
+                }
+                player.AutoAdvance = false;
+                _entityRoot.AddChild(player);
+                _rainNodes[state.Serial] = player;
+                GD.Print($"LEVEL rain reanim add {(state.IsCircle ? "Rain_circle" : "Rain_splash")} " +
+                         $"serial={state.Serial} x={state.X:F2} y={state.Y:F2} alpha={state.ColorAlpha} " +
+                         $"scale={state.ScaleX:F3} frames={definition.TimelineFrames}");
+            }
+            player.Visible = visible;
+            player.Position = new Vector2(state.X, state.Y);
+            player.Scale = new Vector2(state.ScaleX, state.ScaleY);
+            if (state.ColorAlpha < 255)
+                player.SetColorOverride(new Color(1f, 1f, 1f, state.ColorAlpha / 255f), Colors.Black);
+            var frames = Math.Max(1, player.Definition?.TimelineFrames ?? (state.IsCircle ? 19 : 8));
+            player.SeekFramePosition(Math.Clamp(state.AnimTime, 0f, 0.999999f) * (frames - 1));
+        }
+        if (_rainNodes.Count != live.Count)
+        {
+            _rainDeadKeys.Clear();
+            foreach (var key in _rainNodes.Keys)
+                if (!live.Contains(key)) _rainDeadKeys.Add(key);
+            foreach (var key in _rainDeadKeys)
+                if (_rainNodes.Remove(key, out var dead) && GodotObject.IsInstanceValid(dead))
+                    dead.QueueFree();
+        }
     }
 }
