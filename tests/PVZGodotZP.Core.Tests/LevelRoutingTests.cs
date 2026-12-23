@@ -36,9 +36,9 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(35, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Equal(36, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
 
-        // r141: 4-1..4-5 routed. 4-6..5-9 are still legacy v2 data and remain pending
+        // r141: 4-1..4-6 routed. 4-7..5-9 are still legacy v2 data and remain pending
         // for the schema-version reason; 5-10 has v3 metadata but no executable capability.
         var pool = data.GetLevel(21);
         Assert.Equal("3-1", pool.Id);
@@ -98,7 +98,7 @@ public class LevelRoutingTests
         Assert.True(seashroomLevel.Definition.Capabilities?.LevelScene == true);
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(seashroomLevel.Definition, data));
-        for (var index = 35; index <= 49; index++)
+        for (var index = 37; index <= 49; index++)
         {
             if (index == 35) continue; // r141: 4-5 is v3 routed ScaryPotter.
             var level = data.GetLevel(index);
@@ -115,7 +115,8 @@ public class LevelRoutingTests
         Assert.True(LevelSceneRoute.IsImplemented("4-3", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-5", data));
-        Assert.False(LevelSceneRoute.IsImplemented("4-6", data));
+        Assert.True(LevelSceneRoute.IsImplemented("4-6", data));
+        Assert.False(LevelSceneRoute.IsImplemented("4-7", data));
         Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime

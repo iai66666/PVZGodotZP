@@ -16,11 +16,11 @@
 
 ## 1. 关卡路由（实测）
 
-- 总计 **50** 关；**可路由 35**，待迁移 15。
-- 可路由：`1-1`–`4-5`（35 关）。
-- 待迁移：`4-6`–`5-10`（15 关）。
-- schema 分布：v2 × 14、v3 × 36。
-- `capabilities.levelScene` 声明：true × 35、false × 1、缺省 × 14。
+- 总计 **50** 关；**可路由 36**，待迁移 14。
+- 可路由：`1-1`–`4-6`（36 关）。
+- 待迁移：`4-7`–`5-10`（14 关）。
+- schema 分布：v2 × 13、v3 × 37。
+- `capabilities.levelScene` 声明：true × 36、false × 1、缺省 × 13。
 - 特别说明：`5-10` 是 v3 且带 `completion.finishesAdventure` 元数据，但未通过路由（原因见逐关表）；元数据不等于可执行。
 
 ### 分区路由概览
@@ -30,7 +30,7 @@
 | 1 | day | 10 | 10 | v3 × 10 | true × 10 | — |
 | 2 | night | 10 | 10 | v3 × 10 | true × 10 | — |
 | 3 | pool | 10 | 10 | v3 × 10 | true × 10 | — |
-| 4 | fog/night | 10 | 5 | v2 × 5、v3 × 5 | true × 5、缺省 × 5 | `schemaVersion 2 is legacy; LevelScene needs v3+` × 5 |
+| 4 | fog/night | 10 | 6 | v2 × 4、v3 × 6 | true × 6、缺省 × 4 | `schemaVersion 2 is legacy; LevelScene needs v3+` × 4 |
 | 5 | roof | 10 | 0 | v2 × 9、v3 × 1 | false × 1、缺省 × 9 | `capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability` × 1<br>`schemaVersion 2 is legacy; LevelScene needs v3+` × 9 |
 
 <details><summary>逐关路由明细（50 行，点击展开）</summary>
@@ -72,7 +72,7 @@
 | 33 | `4-3` | fog | v3 | `adventure` | — | true | 是 | — |
 | 34 | `4-4` | fog | v3 | `adventure` | — | true | 是 | — |
 | 35 | `4-5` | night | v3 | `adventure` | `scary_potter` | true | 是 | — |
-| 36 | `4-6` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
+| 36 | `4-6` | fog | v3 | `adventure` | — | true | 是 | — |
 | 37 | `4-7` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 38 | `4-8` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 39 | `4-9` | fog | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
