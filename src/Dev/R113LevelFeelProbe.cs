@@ -74,6 +74,7 @@ public partial class R113LevelFeelProbe : Node2D
         foreach (var raw in OS.GetCmdlineUserArgs())
         {
             if (raw.StartsWith("--case=", StringComparison.Ordinal)) _case = raw[7..];
+            else if (raw.StartsWith("--mode=", StringComparison.Ordinal)) _case = raw[7..];
             else if (raw.StartsWith("--out=", StringComparison.Ordinal)) _out = raw[6..];
             else if (raw.StartsWith("--tag=", StringComparison.Ordinal)) _tag = raw[6..];
             else if (raw.StartsWith("--locale=", StringComparison.Ordinal))
@@ -984,11 +985,12 @@ public partial class R113LevelFeelProbe : Node2D
             "state=" + rt.DaveTutorialState + " key=" + rt.DaveAdviceKey + " style=" + rt.DaveAdviceBandStyle);
         var adviceRect = level.DaveAdviceLastTextRect;
         var adviceCenterScreenX = adviceRect.GetCenter().X + offset;
-        Check("dave advice CLICK_SHOVEL: text ink block is shifted -O and centred at logical screen x 400 (not 533)",
-            adviceRect.Size.X > 0 && MathF.Abs(adviceCenterScreenX - 400f) <= 8f &&
-            MathF.Abs(adviceRect.GetCenter().X - (400f - offset)) <= 8f,
+        var visibleCentreX = visible.X * 0.5f;
+        Check("dave advice CLICK_SHOVEL: text ink block is centred on the real visible screen (16:9 x533; 4:3 x400)",
+            adviceRect.Size.X > 0 && MathF.Abs(adviceCenterScreenX - visibleCentreX) <= 8f &&
+            MathF.Abs(adviceRect.GetCenter().X - (400f)) <= 8f,
             "contentRect=" + adviceRect + " centerContent=" + adviceRect.GetCenter().X.ToString("0.00") +
-            " centerScreen=" + adviceCenterScreenX.ToString("0.00") + " expectedScreen=400");
+            " centerScreen=" + adviceCenterScreenX.ToString("0.00") + " expectedScreen=" + visibleCentreX);
         var shovelRect = (Rect2)(Call(level, "ShovelButtonRect") ?? default(Rect2));
         var arrow = level.DaveLastArrowCenter;
         var expectedArrowScreenX = shovelRect.Position.X + shovelRect.Size.X * 0.5f;
@@ -1018,12 +1020,12 @@ public partial class R113LevelFeelProbe : Node2D
             "key=" + rt3.DaveAdviceKey + " style=" + rt3.DaveAdviceBandStyle + " arrow=" + rt3.DaveMoreSunArrowVisible);
         var advice2 = level3.DaveAdviceLastTextRect;
         var advice2ScreenCenter = advice2.GetCenter().X + offset;
-        Check("dave 1-3 MoreSun advice: second band style also shifts -O and centres text at logical screen x 400",
-            advice2.Size.X > 0 && MathF.Abs(advice2ScreenCenter - 400f) <= 8f &&
-            MathF.Abs(advice2.GetCenter().X - (400f - offset)) <= 8f &&
+        Check("dave 1-3 MoreSun advice: second band style is also centred on the real visible screen (16:9 x533)",
+            advice2.Size.X > 0 && MathF.Abs(advice2ScreenCenter - visibleCentreX) <= 8f &&
+            MathF.Abs(advice2.GetCenter().X - (400f)) <= 8f &&
             LevelScene.DaveAdviceBandYFor(rt3.DaveAdviceBandStyle) == 476,
             "contentRect=" + advice2 + " centerContent=" + advice2.GetCenter().X.ToString("0.00") +
-            " centerScreen=" + advice2ScreenCenter.ToString("0.00"));
+            " centerScreen=" + advice2ScreenCenter.ToString("0.00") + " expectedScreen=" + visibleCentreX);
         var card1 = (Rect2)(Call(level3, "CardArtRect", 1) ?? default(Rect2));
         var arrow2 = level3.DaveLastArrowCenter;
         Check("dave 1-3 MoreSun pointer: arrow centre matches the left-anchored sunflower packet (card x+25 at logical screen)",

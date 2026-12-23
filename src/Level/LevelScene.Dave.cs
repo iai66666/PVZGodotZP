@@ -458,16 +458,19 @@ public partial class LevelScene
         var style = _runtime.DaveAdviceBandStyle;
         var bandY = DaveAdviceBandYFor(style);
         var bandHeight = DaveAdviceBandHeightFor(style);
-        // r104: original advice band spans the full screen. r113: Dave advice TEXT follows the
-        // same left-anchored HUD shift as the portrait/bubble: original screen centre 400 moves
-        // from content 400 to content 400-O (4:3 O=0 is unchanged); the dark strip stays full-width.
-        var daveShiftX = -WsOffsetX;
-        canvas.DrawRect(new Rect2(-WsOffsetX, bandY, ReferenceWidth + 2f * WsOffsetX, bandHeight), new Color(0f, 0f, 0f, 128f / 255f));
+        // r141: the advice MessageWidget is centred on the whole visible screen (like
+        // BoardAdvice), not on the left-anchored HUD group. r113 mistakenly shifted this
+        // subtitle text by -O, making 1-5's opening shovel advice sit at 16:9 content x267
+        // instead of the visible centre 400. Keep the dark strip full-span and centre every
+        // wrapped line on the same visible span at 4:3 and 16:9, EN and CN.
+        var visibleSpan = WsSpan();
+        var centreX = visibleSpan.GetCenter().X;
+        canvas.DrawRect(new Rect2(visibleSpan.Position.X, bandY, visibleSpan.Size.X, bandHeight), new Color(0f, 0f, 0f, 128f / 255f));
         if (font == null)
             return;
         var cnV2 = _loc.IsChinese;
         var scale = cnV2 ? CnV2FontText.AdviceScale : 1f;
-        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), ReferenceWidth / scale)
+        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), visibleSpan.Size.X / scale)
             .Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
         if (lines.Count == 0)
             return;
@@ -503,8 +506,8 @@ public partial class LevelScene
             var bounds = font.InkBounds(lines[i], scale);
             // CN V2 centres the gdi42 cell_w advance (36, not the exported 37); EN keeps InkBounds.
             var inkLeft = (cnV2
-                ? ReferenceWidth * 0.5f - CnV2FontText.Measure(font, lines[i], scale) * 0.5f + bounds.Left + CnV2FontText.AdviceXAdjust
-                : ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f) + daveShiftX;
+                ? centreX - CnV2FontText.Measure(font, lines[i], scale) * 0.5f + bounds.Left + CnV2FontText.AdviceXAdjust
+                : centreX - (bounds.Right - bounds.Left) * 0.5f);
             var inkTop = firstInkTop + i * lineSpacing + (bounds.Top - bounds0.Top);
             inkMinX = MathF.Min(inkMinX, inkLeft);
             inkMaxX = MathF.Max(inkMaxX, inkLeft + (bounds.Right - bounds.Left));
