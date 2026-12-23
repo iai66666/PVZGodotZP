@@ -74,8 +74,8 @@ public class CapabilityReportTests
         }
 
         // Known baseline at r99 (already pinned by LevelRoutingTests): the report must not hide it.
-        // r141: 4-1, 4-2 and 4-5 join the routed set; 4-3/4-4/4-6..5-9 stay legacy pending, 5-10 metadata-only.
-        Assert.Equal(33, expectedRouted.Length);
+        // r141: 4-1..4-3 and 4-5 routed; 4-4/4-6..5-9 stay legacy pending, 5-10 metadata-only.
+        Assert.Equal(34, expectedRouted.Length);
         Assert.Equal("1-1", expectedRouted[0]);
         Assert.Equal("4-5", expectedRouted[^1]);
         Assert.Contains("3-1", expectedRouted);
@@ -90,8 +90,8 @@ public class CapabilityReportTests
         Assert.Contains("3-10", expectedRouted);
         Assert.Contains("4-1", expectedRouted);
         Assert.Contains("4-2", expectedRouted);
+        Assert.Contains("4-3", expectedRouted);
         Assert.Contains("4-5", expectedRouted);
-        Assert.DoesNotContain("4-3", expectedRouted);
         Assert.DoesNotContain("4-4", expectedRouted);
         Assert.DoesNotContain("4-6", expectedRouted);
         Assert.DoesNotContain("5-10", expectedRouted);
