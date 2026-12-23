@@ -12037,24 +12037,100 @@
       "actorId": "Z_20",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "x": 15,
+        "y": -28,
+        "evidence": "Zombie::GetDrawPos 5974-5975: ZOMBIE_YETI mImageOffsetY -= 20 on top of the generic body overlay origin (mPosX+15,mPosY-8) -> (mPosX+15,mPosY-28); holds for all phases, altitude 0."
       },
       "legacyId": "ZOMBIE_YETI",
       "legacyIndex": 19,
       "displayNameKey": "ZOMBIE_YETI",
       "health": 1350,
       "damage": 4,
-      "speed": 0.3,
-      "speedMin": 0.23,
-      "speedMax": 0.37,
+      "speed": 0.4,
+      "speedMin": 0.4,
+      "speedMax": 0.4,
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
-      "idle": null,
-      "reanim": null,
+      "walk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0,
+        "startFrame": 15,
+        "endFrame": 48,
+        "frameCount": 34,
+        "distance": 115.60000324249268,
+        "groundX": [
+          -103.80000305175781,
+          -97.5,
+          -91.19999694824219,
+          -86.5,
+          -81.9000015258789,
+          -77.19999694824219,
+          -72.5999984741211,
+          -69.0999984741211,
+          -65.5999984741211,
+          -62.20000076293945,
+          -58.79999923706055,
+          -55.20000076293945,
+          -51.599998474121094,
+          -48,
+          -44.400001525878906,
+          -40.79999923706055,
+          -37.20000076293945,
+          -35.79999923706055,
+          -34.400001525878906,
+          -32.5,
+          -30.600000381469727,
+          -28.700000762939453,
+          -26.799999237060547,
+          -26.799999237060547,
+          -26.799999237060547,
+          -22.5,
+          -18.200000762939453,
+          -13.899999618530273,
+          -9.600000381469727,
+          -5.300000190734863,
+          -1,
+          3.0999999046325684,
+          7.5,
+          11.800000190734863
+        ],
+        "alternativeGroundX": [],
+        "plantedRanges": [],
+        "scale": 1,
+        "pixelsPerUnit": 1,
+        "evidence": "Zombie_yeti.json (EN 1.0.0.1051) fps20 timelineFrames105; anim_walk 15..48=34 frames; _ground frames 15..48 x -103.800003..11.800000 (frames 38/39 inherit x from 37); StartWalkAnim still burns Rand(2) but the reanim has no anim_walk2 so anim_walk always plays. UpdateAnimSpeed 6690-6699: rate=mVelX*(34/115.600003)*47 -> 5.5294 fps at 0.4, 11.0588 fps at 0.8."
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0,
+        "animationRateMin": 12,
+        "animationRateMax": 18,
+        "variantRateMin": 0,
+        "variantRateMax": 0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim 1046-1060 for off-board preview: Rand(4) then anim_idle RandRangeFloat(12,18); mAnimTime RandRangeFloat(0,0.99); Zombie_yeti.json has no anim_idle2/anim_head_idle, anim_idle 0..14=15f."
+      },
+      "reanim": {
+        "body": "Zombie_yeti",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "eatFrameCount": 29,
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Zombie_yeti.json fps20 timelineFrames105 trackCount20: anim_idle 0..14(15f), anim_head1/anim_head2 0..77, anim_walk 15..48(34f), anim_eat 49..77(29f), anim_death 78..104(27f), _ground 15..48. ZombieInitialize YETI 284-289 does NOT call LoadPlainZombieReanim/SetupReanimLayers, so no tracks are force-hidden. UpdateAnimSpeed 6670-6680: eating ZOMBIE_YETI uses 20 fps (LegacyIndex 19 in the source list); everything else uses the shared _ground rate."
+      },
       "attachment": null,
       "appearance": {
         "variantChance": 0.2,
@@ -12062,9 +12138,9 @@
           "anim_tongue"
         ],
         "forcedHiddenTracks": [
-          "Zombie_mustache"
-        ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "Zombie_mustache"
+      ],
+        "evidence": "Board::AddZombieInRow 2650 rolls aVariant=!Rand(5) for every zombie (20%); Zombie_yeti.json has no anim_tongue/mustache and YETI does not call SetupReanimLayers, so both are inert. The roll stays in the shared RNG stream (Appearance.VariantChance>0)."
       },
       "components": [
         {
@@ -12080,17 +12156,250 @@
         {
           "type": "walker",
           "params": {
-            "speedMin": 0.23,
-            "speedMax": 0.37,
+            "speedMin": 0.4,
+            "speedMax": 0.4,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
+            "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "yeti",
+          "params": {}
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "W4 Z_20 ZOMBIE_YETI implemented (Zombie.cpp 284-289 HP1350 / mPhaseCounter RandRangeInt(1500,2000) / HasObject / attack rect 20,50; 4061-4072 UpdateYeti -> PHASE_YETI_RUNNING 91, HasObject=false, PickRandomSpeed 0.8; 1191-1198 Yeti speed 0.4 vs running 0.8; 5081-5109 IsWalkingBackwards Yeti&&!HasObject; 5974-5975 GetDrawPos -20; 6670-6680 eat rate 20fps; 8999-9002 death rate 14fps; 9179-9181 fall cue 0.68; 9488-9493 shadow; 7290-7320 DropLoot diamonds + mKilledYeti; 2645-2648 Zombologist). Evidence card docs/W4_LEVEL410_R141.md / W4_YETI_REPLAY_R160.md.",
+      "melee": {
+        "bodyLeft": 36,
+        "bodyWidth": 42,
+        "bodyTop": 0,
+        "attackLeft": 20,
+        "attackWidth": 50,
+        "width": 120,
+        "evidence": "ZombieInitialize 284-289: mWidth=120 (line168) and default mZombieRect=Rect(36,0,42,115) (line204); YETI sets mZombieAttackRect=Rect(20,0,50,115) (line288). GetZombieRect/GetZombieAttackRect 8305-8347 mirror X around mWidth when IsWalkingBackwards(): body 120-36-42=42..84, attack 120-20-50=50..100."
+      },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_outerarm_hand",
+        "armHideTracks": [
+          "Zombie_outerarm_lower",
+          "Zombie_outerarm_hand"
+        ],
+        "armUpperTrack": "Zombie_yeti_outerarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_YETI_OUTERARM_UPPER2",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "headParticle": {
+          "image": "particles/ZombieYetiHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "particles/ZombieHead.xml.compiled: systemDuration/particleDuration 180, FIELD_ACCELERATION y=17, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 330*0.01, angle 150..185, spinSpeed -720..720 ->0 at t=0.4, scale 0.8, collisionReflect 0.3->0 by t=0.5, collisionSpin -3..-6 ->0 at t=0.4, systemAlpha 1->0 at t=0.95..1"
+        },
+        "armParticle": {
+          "image": "reanim/Zombie_yeti_outerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "particles/ZombieArm.xml.compiled: systemDuration/particleDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6"
+        },
+        "headParticleExtras": [],
+        "armExtraImageOverrides": [],
+        "evidence": "Zombie::UpdateDamageStates 3911-3937 (arm <2/3, head <1/3 of 1350); DropHead 3514-3590 YETI 3636-3639 OverrideImage IMAGE_ZOMBIEYETIHEAD; SetupReanimForLostHead 3507-3512 hides anim_head/anim_hair/anim_tongue. DropArm 3670-3699 + 3786-3820: default hide prefixes Zombie_outerarm_lower and Zombie_outerarm_hand, YETI GetTrackPosition(\"Zombie_outerarm_hand\") and SetImageOverride(\"Zombie_yeti_outerarm_upper\", IMAGE_REANIM_ZOMBIE_YETI_OUTERARM_UPPER2); particle image IMAGE_REANIM_ZOMBIE_YETI_OUTERARM_HAND (3862-3864); FOLEY_LIMBS_POP. arm particle source coordinates use the (mPosX, mPosY-20) draw pos +45/78 then the actual track when present."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 27,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "waterAnimation": "",
+        "waterAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 14,
+        "rateMax": 14,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.68,
+        "alternativeFallingSoundTime": 0.68,
+        "superLongFallingSoundTime": 0.68,
+        "evidence": "Zombie::PlayDeathAnim 8999-9002 ZOMBIE_YETI aDeathAnimRate=14.0f fixed (rateMin==rateMax so no RandRangeFloat draw); 9017 always draws Rand(100); Zombie_yeti.json has only anim_death 78..104=27f (no anim_death2/anim_waterdeath/anim_superlongdeath); UpdateDeath 9179-9181 Yeti fall cue 0.68; fade 100 (pool 10) and 10-tick alpha."
+      },
+      "mowerSquash": {
+        "rateFps": 8,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0,
+            "y": 0,
+            "kx": 0,
+            "ky": 0,
+            "sx": 1.0010000467300415,
+            "sy": 1
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1,
+            "sy": 1
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieYetiHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "reanim/Zombie_yeti_outerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "Zombie::MowDown 8619-8652 generic overlay (REANIM_LAWN_MOWERED_ZOMBIE rate 8 PLAY_ONCE_AND_HOLD; no Yeti-specific DropHead at MowDown start); UpdateMowered DropHead(0)->PARTICLE_MOWERED_ZOMBIE_HEAD image override IMAGE_ZOMBIEYETIHEAD (DropHead 3636-3639) and DropArm(0)->PARTICLE_MOWERED_ZOMBIE_ARM image override IMAGE_REANIM_ZOMBIE_YETI_OUTERARM_HAND (3862-3864). Overlay frames shared with Z_01; Yeti has no overlay change. EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -12,
+        "backwardsOffsetX": 5,
+        "offsetY": 120,
+        "layer": "ground",
+        "scaleX": 1,
+        "scaleY": 1,
+        "evidence": "Zombie::DrawShadow 9488-9493: aShadowOffsetY=aDrawPos.mImageOffsetY(-20)+mBodyY+20 then +92 => world mPosY+92; aShadowOffsetX=aDrawPos.mImageOffsetX+3 forward or +20 when IsWalkingBackwards (running Yeti). With VisualRootOffset (15,-28), actor-local = (3-15, 92+28)=(-12,120); backwards 20-15=5. Night texture plantshadow2."
+      },
+      "yeti": {
+        "walkSpeed": 0.4,
+        "runningSpeed": 0.8,
+        "phaseCounterMin": 1500,
+        "phaseCounterMax": 2000,
+        "runningState": 91,
+        "evidence": "ZombieInitialize 284-289: mBodyHealth=1350, mPhaseCounter=RandRangeInt(1500,2000), mHasObject=true, mZombieAttackRect=Rect(20,0,50,115). UpdateYeti 4061-4072: NORMAL && mPhaseCounter==0 -> PHASE_YETI_RUNNING(91), mHasObject=false, PickRandomSpeed()->0.8; early return for mMindControlled || !mHasHead || IsDeadOrDying. PickRandomSpeed 1191-1198: PHASE_YETI_RUNNING .8 else ZOMBIE_YETI .4, no RNG draws. 5108: IsWalkingBackwards = ZOMBIE_YETI && !mHasObject."
+      }
     },
     {
       "actorId": "Z_21",

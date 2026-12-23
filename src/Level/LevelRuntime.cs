@@ -58,6 +58,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     // r41/B17: original Board::InitLevel → PickZombieWaves (0x4092e0) fills the whole
     // mZombiesInWave[wave] table once before any battle RNG draw. SpawnWave only reads this.
     private readonly IReadOnlyList<IReadOnlyList<int>> _waveZombiePlan;
+    // r160: effective wave schedule for this run: Plan.Waves normally; an AdventureFinished
+    // profile with Level >= ZOMBIE_YETI.StartingLevel on a Stormy Stage replays the source
+    // 30-wave schedule (index 15 Yeti). Runtime readers use this field; Plan.Waves stays the
+    // immutable interpreter output.
+    private readonly LevelWaveSchedule _waveSchedule;
+    // r160: Board::mKilledYeti (Zombie::DropLoot 7290-7293 sets it for a defeated Yeti).
+    private bool _killedYeti;
     private readonly List<ActorSceneHandle> _previewHandles = new();
     private readonly List<ActorProjectileRequest> _projectileRequests = new();
     private readonly List<ActorSceneEvent> _actorEvents = new();
@@ -142,11 +149,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // interleaved with spawn row/x/threshold/countdown RNG again.
         // whack_a_zombie never consumes normal point budgets (2-5 ships waves as an empty
         // count/first-countdown carrier only): its spawning lives in LevelRuntime.Whack.cs.
+        var waveSchedule = Plan.Waves;
         if (WhackAZombieActive)
             _waveZombiePlan = Array.Empty<IReadOnlyList<int>>();
         else
         {
-            var waveSchedule = Plan.Waves;
             // r141 4-5: an AdventureFinished profile replays PickZombieWaves with 30 waves
             // (gZombieWaves[34]=20 → +10, replay points wave*2/5+1, flags every 10). These
             // budgets still consume the shared board RNG before ScaryPotterPopulate, so the
@@ -154,9 +161,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (ScaryPotterActive && chooserProfile?.AdventureFinished == true &&
                 Plan.Waves.Mode == WaveMode.Points)
                 waveSchedule = WaveReplayRules.BuildFinishedAdventureSchedule(Plan.Waves, Data);
+            // r160 W4 Stormy replay: Board::PickZombieWaves 611-615 (+10 waves for a
+            // non-first-time adventure), 728-734 (introduced YETI only at aWave == mNumWaves/2)
+            // and LawnApp::CanSpawnYetis 2423-2427. Selected by the data Stormy block and the
+            // profile snapshot, never by a level-id literal. mSawYeti is reset to false by
+            // Board::InitZombieWaves 1227 before PickZombieWaves, so it never suppresses the
+            // index-15 placement in a fresh board (it is not persisted across boards here).
+            else if (IsStormyNight && chooserProfile is { } yetiProfile &&
+                     Plan.Waves.Mode == WaveMode.Points &&
+                     StormyNightRules.CanSpawnYetis(yetiProfile.AdventureFinished, yetiProfile.Level))
+                waveSchedule = WaveReplayRules.BuildFinishedAdventureStormySchedule(Plan.Waves, Data);
             _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(waveSchedule, Data, _rng);
         }
-        GD.Print($"LEVEL wave plan pregenerated seed={_seed} mode={Plan.Waves.Mode} " +
+        _waveSchedule = waveSchedule;
+        GD.Print($"LEVEL wave plan pregenerated seed={_seed} mode={waveSchedule.Mode} " +
                  $"waves={_waveZombiePlan.Count} counts=[{string.Join(",", _waveZombiePlan.Select(wave => wave.Count))}]");
         // 通用铲子能力：1-4 奖励写入 profile.Unlocks 的 SHOVEL token（无关卡 id 分支）。
         _shovelUnlocked = ShovelPolicy.HasShovelUnlock(chooserProfile?.Unlocks);
@@ -269,7 +287,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // the shared BoardGeometry.HasPool predicate (Pool|Fog) is the only stage gate; no
             // level-id branch and no string terrain-name switch.
             var poolStage = BoardGeometry.HasPool(Plan.Terrain);
-            StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed, _waveZombiePlan, poolStage);
+            StreetPreview = StreetPreviewInterpreter.Interpret(street, _waveSchedule, Data, _seed, _waveZombiePlan, poolStage, IsStormyNight);
             if (StreetPreview.Count > 0)
             {
                 // r45 / critic preview RNG: local CutScene::PlaceStreetZombies calls
@@ -546,7 +564,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int PlantsShoveled => _plantsShoveled;
     public int PlantsPlaced => _plantsPlaced;
     public int WaveIndex => _waveIndex;
-    public int WaveCount => Plan.Waves.WaveCount;
+    public int WaveCount => _waveSchedule.WaveCount;
+    /// <summary>Effective wave schedule for this run (Plan.Waves, or the 30-wave Stormy replay).</summary>
+    public LevelWaveSchedule WaveSchedule => _waveSchedule;
+    /// <summary>Board::mKilledYeti: a Yeti DropLoot happened in this board (source 7290-7293).</summary>
+    public bool KilledYeti => _killedYeti;
+    /// <summary>Board::AddZombieInRow 2645-2648 ReportAchievement(Zombologist) for a wave-spawned
+    /// Yeti on the adventure level equal to its data startingLevel (4-10); recorded once per award.</summary>
+    public bool ZombologistAwarded { get; private set; }
+    public int ZombologistAwardCount { get; private set; }
     /// <summary>r109: 100Hz interval between same-wave followers becoming live (0 = legacy same-tick wave).</summary>
     public int WaveSpawnStaggerTicks => _waveSpawnStaggerTicks;
     /// <summary>r109: wave followers already created (RNG/health accounted) but not yet live on the board.</summary>
@@ -565,7 +591,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>Original Board::mFlagRaiseCounter (FLAG_RAISE_TIME=100): flag raise animation on a flag wave.</summary>
     public int FlagRaiseCounter => _flagRaiseCounter;
     /// <summary>Original Board::ProgressMeterHasFlags: 1-1 first-time adventure draws no flags.</summary>
-    public bool ProgressMeterHasFlags => Plan.Waves.Flags.Any(flag => flag);
+    public bool ProgressMeterHasFlags => _waveSchedule.Flags.Any(flag => flag);
     /// <summary>Original Board::GetNumWavesPerFlag: first-time adventure &lt;10 waves -> mNumWaves, else 10.</summary>
     public int ProgressMeterWavesPerFlag => WaveCount < 10 ? Math.Max(1, WaveCount) : 10;
     /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>
@@ -573,7 +599,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>True only during the huge-wave warning window (750 ticks by default, source MessageWidget duration).</summary>
     public bool HugeWaveWarningActive => Phase == LevelPhase.Battle && _hugeWaveCountdown > 0;
     /// <summary>文案 key from waves.hugeWave.warningTextKey (empty = no warning text).</summary>
-    public string HugeWaveWarningTextKey => Plan.Waves.HugeWaveWarningTextKey;
+    public string HugeWaveWarningTextKey => _waveSchedule.HugeWaveWarningTextKey;
     /// <summary>Number of original NextWaveComing triggers (5 ticks before each spawn).</summary>
     public int WaveIncomingCount => _waveIncomingCount;
     /// <summary>True once the original final-wave announcement fired (HUD-owned banner/sound).</summary>

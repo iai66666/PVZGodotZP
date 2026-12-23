@@ -69,9 +69,11 @@ public static class ZombieAttackRules
     private static readonly ZombieMeleeRectDefinition DefaultMelee = new();
 
     /// <summary>Zombie::IsWalkingBackwards 5081-5109 for the modelled zombies: all
-    /// mind-controlled actors plus DIGGER phases 33/36/37 (DiggerComponent.IsWalkingBackwards).</summary>
+    /// mind-controlled actors, DIGGER phases 33/36/37 (DiggerComponent.IsWalkingBackwards)
+    /// and ZOMBIE_YETI once mHasObject is cleared (PHASE_YETI_RUNNING, 5108).</summary>
     public static bool IsWalkingBackwards(ActorInstance zombie) =>
-        DiggerComponent.IsWalkingBackwards(zombie);
+        DiggerComponent.IsWalkingBackwards(zombie) ||
+        (zombie.Definition.Yeti is not null && !zombie.HasObject);
 
     /// <summary>Resolve the live mirrored body span for a legacy ActorTarget (the default
     /// IActorHost geometric fallbacks carry only Definition). Hosts that expose ZombieInstances
@@ -121,10 +123,15 @@ public static class ZombieAttackRules
         return (melee.AttackLeft, melee.AttackWidth, DefaultAttackHeight);
     }
 
-    /// <summary>Original GetZombieAttackRect horizontal span using mX = truncate(mPosX).</summary>
+    /// <summary>Original GetZombieAttackRect horizontal span using mX = truncate(mPosX).
+    /// Like GetZombieRect the source mirrors the attack rect around mWidth whenever
+    /// IsWalkingBackwards() is true (8325-8347): mX' = mWidth - mX - mWidth. Digger's 50/20
+    /// rect is symmetric around 120 so this was a no-op until Yeti (20/50 -> 50/50).</summary>
     public static (float Left, float Right) GetWorldAttackSpan(ActorInstance zombie)
     {
         var (left, width, _) = GetAttackRect(zombie);
+        if (IsWalkingBackwards(zombie))
+            left = (zombie.Definition.Melee?.Width ?? 120f) - left - width;
         var mX = MathF.Truncate(zombie.X);
         return (mX + left, mX + left + width);
     }

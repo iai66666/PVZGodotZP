@@ -123,7 +123,7 @@ public class CapabilityReportTests
         var committed = document.RootElement.GetProperty("actors");
 
         AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 32, expectedTotal: 49); // r155: + P_32 MAGNET_SHROOM (r153: + P_31 PUMPKIN; r150: + P_29 SPLIT_PEA, P_30 STARFRUIT)
-        AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 18, expectedTotal: 33); // r155: + Z_19 POGO (r150: + Z_18 DIGGER)
+        AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 19, expectedTotal: 33); // r160: + Z_20 YETI (r155: + Z_19 POGO; r150: + Z_18 DIGGER)
     }
 
     [Fact]

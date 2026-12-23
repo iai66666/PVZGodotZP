@@ -67,6 +67,7 @@ public sealed class ActorCatalog
         "digger",
         "pumpkin",
         "pogo",
+        "yeti",
         "magnetShroom",
     };
 

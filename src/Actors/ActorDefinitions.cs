@@ -280,6 +280,8 @@ public sealed class ActorDefinition
     public PumpkinDefinition? Pumpkin { get; set; }
     /// <summary>W4 Z_19 POGO_ZOMBIE contract (Zombie.cpp 602-611/1402-1428/1430-1525).</summary>
     public PogoDefinition? Pogo { get; set; }
+    /// <summary>W4 Z_20 ZOMBIE_YETI contract (Zombie.cpp 284-289/4061-4072/1191-1198/5108). Null for every other actor.</summary>
+    public YetiDefinition? Yeti { get; set; }
     /// <summary>W4 P_32 MAGNET_SHROOM contract (Plant.cpp 1858-1970/2008-2159).</summary>
     public MagnetShroomDefinition? MagnetShroom { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>

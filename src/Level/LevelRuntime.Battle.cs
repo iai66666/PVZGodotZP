@@ -64,14 +64,14 @@ public sealed partial class LevelRuntime
         _plantingParticles.Clear();
         _poolPlantingParticles.Clear();
         PoolPlantingSpawned = 0;
-        _waveCountdown = Plan.Waves.FirstCountdownTicks;
+        _waveCountdown = _waveSchedule.FirstCountdownTicks;
         _waveCountdownStart = _waveCountdown;
         _waveIndex = 0;
         // r109: new runs use the data-driven same-wave stagger; an old mid-level snapshot replay
         // sets _legacyWaveSpawnTiming from its missing WaveSpawnStaggerTicks (0) before any Step.
         _waveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0
             : _replayedWaveSpawnStaggerTicks >= 0 ? _replayedWaveSpawnStaggerTicks
-            : Math.Max(0, Plan.Waves.SpawnStaggerTicks);
+            : Math.Max(0, _waveSchedule.SpawnStaggerTicks);
         _pendingWaveSpawns.Clear();
         _progressMeterWidth = 0;
         _flagRaiseCounter = 0;

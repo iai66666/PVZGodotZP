@@ -332,7 +332,7 @@ public class W4Level410R141Tests
         Assert.Equal(1, composed[15].Count(t => t == yetiType));
         for (var i = 0; i < 30; i++) if (i != 15) Assert.DoesNotContain(yetiType, composed[i]);
         // Replay preview capacity18 includes Stormy's Yeti exception (CutScene 524-527) + pool Ducky.
-        var preview = StreetPreviewInterpreter.Interpret(def.Intro!.StreetZombies!, schedule, data, 20261213u, composed, poolStage: true);
+        var preview = StreetPreviewInterpreter.Interpret(def.Intro!.StreetZombies!, schedule, data, 20261213u, composed, poolStage: true, isStormyNight: true);
         Assert.Equal(18, preview.Capacity);
         Assert.Contains(preview.Entries, e => e.ActorId == "Z_20" && e.Count >= 1);
         Assert.Contains(preview.ActorIds, id => id == "Z_20");

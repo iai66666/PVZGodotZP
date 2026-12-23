@@ -69,7 +69,7 @@ public sealed partial class LevelRuntime
         if (_tutorialBlocks)
             return;
 
-        var waves = Plan.Waves;
+        var waves = _waveSchedule;
 
         // 原版 mHugeWaveCountDown：警告期间不推进出怪倒计时。
         if (_hugeWaveCountdown > 0)
@@ -149,7 +149,7 @@ public sealed partial class LevelRuntime
         var isFinal = incoming + 1 >= WaveCount;
         // Whack boards have no flag waves; NextWaveComing plays the siren for the wave
         // entering the final wave (mCurrentWave == mNumWaves - 1).
-        var incomingFlag = WhackAZombieActive ? incoming == WaveCount - 1 : Plan.Waves.IsFlagWave(incoming);
+        var incomingFlag = WhackAZombieActive ? incoming == WaveCount - 1 : _waveSchedule.IsFlagWave(incoming);
         // Source-r12b: NextWaveComing plays awooga only for the very first wave and
         // siren only for the incoming flag wave; ordinary later waves are silent.
         if (!ResumeAudioSilent)
@@ -212,7 +212,7 @@ public sealed partial class LevelRuntime
         // Bridge.Spawn: that swapped the original variant and x tokens (R43A-02). The data
         // flags RollInitializeSpawnX + IsFlagWave carry the wave context; the bridge records
         // the actually rolled X in SpawnRequests.
-        var isFlagWave = Plan.Waves.IsFlagWave(waveIndex);
+        var isFlagWave = _waveSchedule.IsFlagWave(waveIndex);
         // r109 same-wave stagger: the whole wave is still created in this trigger tick, in the
         // original order, so the variant/x/groan/speed RNG draws and the armor-weighted
         // wave-start health + threshold/countdown rolls stay the exact original trigger-tick
@@ -234,6 +234,18 @@ public sealed partial class LevelRuntime
             // water rows; every other zombie uses the unfiltered Pick as before. Both paths
             // draw the same single RandFloat and update the shared smooth counters.
             var hasDefinition = Bridge.TryGetActorDefinition(actorId, out var zombieDefinition);
+            // Board::AddZombieInRow 2645-2648: a wave-spawned (theFromWave>=0) ZOMBIE_YETI on
+            // an adventure board whose mLevel equals the zombie's data startingLevel reports
+            // the Zombologist achievement at add time. Data only (Definition.Type + Index vs
+            // ZombieDef.StartingLevel), never a level-id literal; previews never reach SpawnWave.
+            if (hasDefinition && zombieDefinition.Yeti is not null && Definition.Type == "adventure" &&
+                Definition.Index == Data.GetZombie(typeIndex).StartingLevel)
+            {
+                ZombologistAwarded = true;
+                ZombologistAwardCount++;
+                GD.Print($"LEVEL achievement name=Zombologist zombie={zombieDefinition.Id} level={Definition.Index} " +
+                         $"wave={waveIndex} awards={ZombologistAwardCount}");
+            }
             var poolOnly = hasDefinition && zombieDefinition.PoolOnly;
             // r116 3-6 Board::SpawnZombieWave 4955-4961: a composed ZOMBIE_BOBSLED without a
             // usable ice trail (Board::CanAddBobSled 2625-2635: mIceTimer>0 && mIceMinX<700 on
@@ -303,7 +315,7 @@ public sealed partial class LevelRuntime
                      $"delay={_riseFromGraveCounter} candidates={Plan.GraveRisingZombies.Count}");
         }
 
-        var waves = Plan.Waves;
+        var waves = _waveSchedule;
         var points = waves.Points;
         var isFlag = waves.IsFlagWave(waveIndex);
         var isHuge = waves.IsHugeWave(waveIndex);
@@ -441,7 +453,7 @@ public sealed partial class LevelRuntime
     /// <summary>原版 RandRangeFloat(0.5,0.65) * 本波总血 → int；每次一次 31-bit RNG draw。</summary>
     private int RollHealthThreshold(int waveHealth)
     {
-        var waves = Plan.Waves;
+        var waves = _waveSchedule;
         var min = Math.Clamp(waves.HealthMinFraction, 0.0, 1.0);
         var max = Math.Clamp(waves.HealthMaxFraction, min, 1.0);
         // Original always draws RandRangeFloat(0.5,0.65) before multiplying, even for a

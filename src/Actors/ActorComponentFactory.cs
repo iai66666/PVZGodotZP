@@ -51,6 +51,7 @@ public static class ActorComponentFactory
             "digger" => new DiggerComponent(definition, actor),
             "pumpkin" => new PumpkinComponent(definition, actor),
             "pogo" => new PogoComponent(definition, actor),
+            "yeti" => new YetiComponent(definition, actor),
             "magnetshroom" => new MagnetShroomComponent(definition, actor),
             _ => null,
         };

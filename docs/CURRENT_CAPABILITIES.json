@@ -931,8 +931,8 @@
     },
     "zombies": {
       "total": 33,
-      "implemented": 18,
-      "dataOnly": 15,
+      "implemented": 19,
+      "dataOnly": 14,
       "implementedIds": [
         "Z_01",
         "Z_02",
@@ -951,11 +951,11 @@
         "Z_16",
         "Z_17",
         "Z_18",
-        "Z_19"
+        "Z_19",
+        "Z_20"
       ],
       "dataOnlyIds": [
         "Z_11",
-        "Z_20",
         "Z_21",
         "Z_22",
         "Z_23",

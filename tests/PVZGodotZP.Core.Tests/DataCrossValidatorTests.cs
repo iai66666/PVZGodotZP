@@ -116,7 +116,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(38, known.Count); // r155: + pogo + magnetShroom (r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
+        Assert.Equal(39, known.Count); // r160: + yeti (r155: + pogo + magnetShroom; r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(38, ComponentParameterRules.KnownComponentTypes.Count()); // r155: + pogo + magnetShroom (r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
+        Assert.Equal(39, ComponentParameterRules.KnownComponentTypes.Count()); // r160: + yeti (r155: + pogo + magnetShroom; r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -457,14 +457,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // r155: Z_19 POGO_ZOMBIE is implemented too; Z_20 ZOMBIE_YETI (still dataOnly)
+        // r160: Z_20 ZOMBIE_YETI is implemented too; Z_21 BUNGEE_ZOMBIE (still dataOnly)
         // is the allowed-zombie gate subject.
-        level.Definition.AllowedZombies.Add("ZOMBIE_YETI");
+        level.Definition.AllowedZombies.Add("BUNGEE_ZOMBIE");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.zombie.dataOnly" &&
             issue.Source == "levels/1-1.json" &&
-            issue.Message.Contains("ZOMBIE_YETI", StringComparison.Ordinal) &&
-            issue.Message.Contains("Z_20", StringComparison.Ordinal));
+            issue.Message.Contains("BUNGEE_ZOMBIE", StringComparison.Ordinal) &&
+            issue.Message.Contains("Z_21", StringComparison.Ordinal));
     }
 }

@@ -387,12 +387,19 @@ public static partial class ActorSimulation
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }
 
-        // GOTY Zombie::CheckForBoardEdge: a backwards-walking (mind-controlled) zombie that
-        // passes x=850 leaves the board with DieNoLoot (no corpse, no normal death clip).
-        if (actor.IsZombie && actor.IsAlive &&
-            (actor.MindControlled || actor.Definition.Digger is not null && DiggerComponent.IsWalkingBackwards(actor)) &&
+        // GOTY Zombie::CheckForBoardEdge 4544-4550: IsWalkingBackwards() && mPosX > 850 ->
+        // DieNoLoot (no corpse, no normal death clip). Besides mind control and Digger's
+        // backward walk this now includes PHASE_YETI_RUNNING (ZOMBIE_YETI && !mHasObject).
+        // The Yeti branch must not raise DropLoot: a running Yeti escaping the board is
+        // DieNoLoot only (source 4546-4549); DropLoot's diamonds belong to an actual kill.
+        if (actor.IsZombie && actor.IsAlive && ZombieAttackRules.IsWalkingBackwards(actor) &&
             actor.X > MindControlledBoardExitX)
-            DieWithLoot(actor, host);
+        {
+            if (actor.Definition.Yeti is not null)
+                DieNoLoot(actor, host);
+            else
+                DieWithLoot(actor, host);
+        }
         // r122 Zombie::UpdateReanim tail (5310-5327): the ZOMBIE_ZAMBONI body overlay shake
         // draws two RandRangeFloat values from the shared board RNG on every tick where it
         // applies (dying wheelie animTime 0.7..1 ease-out, or live body health < 200).
@@ -1055,6 +1062,18 @@ public static partial class ActorSimulation
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         return true;
+    }
+
+    /// <summary>Zombie::DieNoLoot 7426-7449 for the Yeti right-edge exit (CheckForBoardEdge
+    /// 4546-4549): remove the actor with no death animation and no DropLoot request (no
+    /// mKilledYeti, no diamonds). Used only where the source explicitly says DieNoLoot.</summary>
+    private static void DieNoLoot(ActorInstance actor, IActorHost host)
+    {
+        if (!actor.DieWithLoot())
+            return;
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex,
+            actor.Row, 0, actor.X, actor.Y));
     }
 
     /// <summary>

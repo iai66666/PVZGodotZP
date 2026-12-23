@@ -274,8 +274,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // r132 LittleTrouble: Zombie::DrawShadow 9383-9403 scales the cel by mScaleZombie and
             // shifts the anchor by (s*20-20) plus the type slope (Football forward 21*s).
             // GroundShadowWorldY is unchanged by mScaleZombie (all branches add constants).
+            // W4 Z_20: Zombie::DrawShadow 9488-9493 keys the YETI X branch on
+            // IsWalkingBackwards() (ZOMBIE_YETI && !mHasObject after PHASE_YETI_RUNNING), not
+            // only on MindControlled. Pass the backward selector for the running Yeti too;
+            // GroundShadowWorldX then uses Shadow.BackwardsOffsetX (+20 source instead of +3).
+            var shadowBackwards = state.MindControlled ||
+                                   (state.Definition.Yeti is not null && !state.HasObject);
             _groundShadowItems.Add(new GroundShadowItem(
-                state.Definition.GroundShadowWorldX(state.X, state.MindControlled, state.ZombieScale),
+                state.Definition.GroundShadowWorldX(state.X, shadowBackwards, state.ZombieScale),
                 // W4 Z_17: Zombie::DrawShadow 9545-9556 adds mAltitude while IsFlying()/HEIGHT_FALLING;
                 // all other zombies keep the original -mAltitude body offset (GroundShadowWorldY subtracts).
                 state.Definition.GroundShadowWorldY(state.Y, state.ShadowAddsAltitude ? -state.Altitude : state.Altitude),

@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/R160World4YetiReplayProbe.cs" id="1_r160"]
+
+[node name="R160World4YetiReplayProbe" type="Node2D"]
+script = ExtResource("1_r160")

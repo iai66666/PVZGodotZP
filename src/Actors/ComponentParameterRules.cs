@@ -225,6 +225,8 @@ public static class ComponentParameterRules
             // W4 Z_19 POGO / P_32 MAGNET_SHROOM: all behaviour data lives in the top-level blocks.
             ["pogo"] = Specs(),
             ["magnetShroom"] = Specs(),
+            // W4 Z_20 YETI: all behaviour data lives in ActorDefinition.Yeti's top-level block.
+            ["yeti"] = Specs(),
         };
 
     /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>

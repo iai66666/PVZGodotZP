@@ -13,6 +13,9 @@ public static class StreetPreviewRules
     public const int LegacyZombieBobsled = 13;
     public const int LegacyZombiePoleVaulter = 3;
     public const int LegacyZombieDuckyTube = 10;
+    /// <summary>ZombieType index 19: CutScene::PlaceStreetZombies 524-527 counts Yeti only on a
+    /// Stormy Night stage (the Stormy replay wave list is its only source).</summary>
+    public const int LegacyZombieYeti = 19;
 
     /// <summary>
     /// CutScene::PlaceStreetZombies 555-558 (PvZ-Portable d8be0dc): after the candidate-count

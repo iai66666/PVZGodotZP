@@ -801,6 +801,14 @@ public sealed class WalkerComponent : IActorComponent
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>
     private void PickRandomSpeed(ActorInstance actor, IActorHost host)
     {
+        // Zombie::PickRandomSpeed 1191-1198: ZOMBIE_YETI has two fixed branches, no RNG draw:
+        // PHASE_YETI_RUNNING -> 0.8 and otherwise -> 0.4. The same routine is called by the
+        // initial Initialize roll and by every StartWalkAnim (spawn, stop eating, ...).
+        if (actor.Definition.Yeti is { } yeti)
+        {
+            actor.Speed = actor.State == yeti.RunningState ? yeti.RunningSpeed : yeti.WalkSpeed;
+            return;
+        }
         float min;
         float max;
         if (actor.Vaulted && _vault?.Spec is { } vault)

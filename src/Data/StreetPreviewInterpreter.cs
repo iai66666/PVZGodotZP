@@ -73,7 +73,8 @@ public static class StreetPreviewInterpreter
         GameData data,
         uint seed = 0,
         IReadOnlyList<IReadOnlyList<int>>? composedWavePlan = null,
-        bool poolStage = false)
+        bool poolStage = false,
+        bool isStormyNight = false)
     {
         ArgumentNullException.ThrowIfNull(street);
         ArgumentNullException.ThrowIfNull(waves);
@@ -107,7 +108,7 @@ public static class StreetPreviewInterpreter
             }
             resolvedTypes.Sort((left, right) => left.TypeIndex.CompareTo(right.TypeIndex));
 
-            var composedCandidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan, poolStage);
+            var composedCandidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan, poolStage, isStormyNight);
             var countsByType = new Dictionary<int, int>();
             foreach (var candidateType in composedCandidates)
                 countsByType[candidateType] = countsByType.GetValueOrDefault(candidateType) + 1;
@@ -210,7 +211,7 @@ public static class StreetPreviewInterpreter
             };
         }
 
-        var candidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan, poolStage);
+        var candidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan, poolStage, isStormyNight);
         var counts = new Dictionary<int, int>();
         foreach (var typeIndex in candidates)
             counts[typeIndex] = counts.GetValueOrDefault(typeIndex) + 1;
@@ -267,7 +268,7 @@ public static class StreetPreviewInterpreter
     }
 
     private static List<int> CollectPreviewableCandidates(LevelWaveSchedule waves, GameData data, uint seed,
-        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan, bool poolStage)
+        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan, bool poolStage, bool isStormyNight)
     {
         var candidates = new List<int>();
         if (waves.Mode == WaveMode.Script)
@@ -276,14 +277,14 @@ public static class StreetPreviewInterpreter
             {
                 foreach (var wave in composedWavePlan)
                     foreach (var typeIndex in wave)
-                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: false, poolStage);
+                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: false, poolStage, isStormyNight);
                 return candidates;
             }
 
             foreach (var wave in waves.ScriptWaves)
             {
                 foreach (var typeIndex in wave.ZombieTypeIndices)
-                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: false, poolStage);
+                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: false, poolStage, isStormyNight);
             }
             return candidates;
         }
@@ -298,7 +299,7 @@ public static class StreetPreviewInterpreter
             {
                 foreach (var wave in composedWavePlan)
                     foreach (var typeIndex in wave)
-                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: true, poolStage);
+                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: true, poolStage, isStormyNight);
                 return candidates;
             }
 
@@ -310,7 +311,7 @@ public static class StreetPreviewInterpreter
             {
                 var composed = WaveBudgetComposer.ComposeWave(waves, data, previewRng, waveIndex);
                 foreach (var typeIndex in composed)
-                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: true, poolStage);
+                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: true, poolStage, isStormyNight);
             }
             return candidates;
         }
@@ -324,7 +325,8 @@ public static class StreetPreviewInterpreter
         GameData data,
         List<int> candidates,
         bool fromPoints,
-        bool poolStage)
+        bool poolStage,
+        bool isStormyNight)
     {
         _ = data.GetZombie(typeIndex);
         // CutScene::PlaceStreetZombies skips ZOMBIE_FLAG entirely. Points rules may name
@@ -334,6 +336,10 @@ public static class StreetPreviewInterpreter
         {
             return;
         }
+        // CutScene::PlaceStreetZombies 524-527: YETI is counted only on a Stormy Night stage
+        // (the Stormy replay wave table is its only source); all other stages skip it.
+        if (!isStormyNight && typeIndex == StreetPreviewRules.LegacyZombieYeti)
+            return;
         // r129: original PlaceStreetZombies skips BOBSLED before incrementing either the
         // per-type candidate count or the shared total on the adventure pool path.
         if (poolStage && StreetPreviewRules.IsSkippedPoolCandidate(typeIndex))

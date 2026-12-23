@@ -1559,7 +1559,10 @@ public partial class LevelScene : Control
         if (state.Definition.Shadow is not { } shadow)
             return source;
         // r42: GroundShadowLayer anchors are state + visual-root offset + shadow offset.
-        var shadowX = state.Definition.GroundShadowWorldX(state.X);
+        // W4 Z_20: the Yeti running (HasObject=false) takes DrawShadow's IsWalkingBackwards branch.
+        var shadowBackwards = state.MindControlled ||
+                              (state.Definition.Yeti is not null && !state.HasObject);
+        var shadowX = state.Definition.GroundShadowWorldX(state.X, shadowBackwards);
         var shadowY = state.Definition.GroundShadowWorldY(state.Y,
             state.ShadowAddsAltitude ? -state.Altitude : state.Altitude); // W4 Z_17 flying shadow
         List<GroundShadowItem>? filtered = null;

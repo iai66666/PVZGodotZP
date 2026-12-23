@@ -223,6 +223,11 @@ public sealed partial class LevelRuntime
     {
         if (actor is null || !actor.IsZombie || actor.IsPreview)
             return;
+        // Zombie::DropLoot 7289-7293: AlmanacPlayerDefeatedZombie (bridge, before this hook) then,
+        // for ZOMBIE_YETI, mBoard->mKilledYeti = true. It happens before the mDroppedLoot /
+        // HasLevelAwardDropped / CanDropLoot filters, so record it before the phase gates too.
+        if (actor.Definition.Yeti is not null)
+            _killedYeti = true;
         if (Phase != LevelPhase.Battle || _levelAwardActive || _houseEntryActive)
             return;
         // r141 ScaryPotter: Zombie::DropLoot first calls TrySpawnLevelAward (7158-7192 -> DropLoot
@@ -243,6 +248,15 @@ public sealed partial class LevelRuntime
         if (LittleTroubleActive && Plan.LittleTrouble is { LootSkipDenominator: > 0 } lt &&
             _rng.NextBelow(lt.LootSkipDenominator) != 0)
             return;
+        // Zombie::DropLoot 7310-7320: the Yeti pays four COIN_DIAMOND coins with
+        // PlayFoley(SPAWN_SUN) instead of DropLootPiece: no Rand(30000) drop roll. The int
+        // centers use GetZombieRect() (integer mX + the IsWalkingBackwards-mirrored body,
+        // width 42, height 115 -> centerX=left+21, centerY=mY+28).
+        if (actor.Definition.Yeti is not null)
+        {
+            DropYetiDiamonds(actor);
+            return;
+        }
         var zombieDef = FindZombieDef(actor.Definition.LegacyIndex);
         if (zombieDef is null)
             return;
@@ -255,6 +269,25 @@ public sealed partial class LevelRuntime
         // taking the body quarter-height point; the old +40 surrogate was the rowTop-40 actor origin.
         var centerY = actor.Y - actor.Altitude + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
         RequestLootPiece(centerX, centerY, dropFactor, reason);
+    }
+
+    /// <summary>
+    /// Zombie::DropLoot 7310-7320 Yeti branch: PlayFoley(FOLEY_SPAWN_SUN) then four
+    /// AddCoin(..., COIN_DIAMOND, COIN_MOTION_COIN) at aCenterX-20/-30/-40/-50, aCenterY. No
+    /// DropLootPiece / Rand(30000) roll. Centers are source ints: GetZombieRect() is
+    /// (int)mPosX + mirrored bodyLeft, width 42, height 115 (115/4 truncates to 28).
+    /// </summary>
+    private void DropYetiDiamonds(ActorInstance actor)
+    {
+        var body = ZombieBodySpan.From(actor); // mirrored to 42..84 when PHASE_YETI_RUNNING
+        var centerX = (int)actor.X + (int)body.Left + (int)body.Width / 2;
+        var centerY = (int)actor.Y - (int)actor.Altitude + (int)(ExplosionGeometry.ZombieBodyHeight / 4f);
+        Audio.PlayCue("spawn_sun");
+        AddCoin(CoinKind.Diamond, centerX - 20, centerY, CoinSpawnMotion.Coin);
+        AddCoin(CoinKind.Diamond, centerX - 30, centerY, CoinSpawnMotion.Coin);
+        AddCoin(CoinKind.Diamond, centerX - 40, centerY, CoinSpawnMotion.Coin);
+        AddCoin(CoinKind.Diamond, centerX - 50, centerY, CoinSpawnMotion.Coin);
+        GD.Print($"LEVEL yeti diamonds center=({centerX},{centerY}) offsets=-20,-30,-40,-50 count=4");
     }
 
     /// <summary>
