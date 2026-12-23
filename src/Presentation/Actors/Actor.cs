@@ -194,6 +194,23 @@ public abstract partial class Actor : Node2D
 
     protected virtual void OnBound() { }
 
+    private readonly System.Collections.Generic.List<OneShotReanimEffect> _attachedOneShots = new();
+
+    private void SyncAttachedOneShots()
+    {
+        if (_attachedOneShots.Count == 0) return;
+        for (var i = _attachedOneShots.Count - 1; i >= 0; i--)
+        {
+            var effect = _attachedOneShots[i];
+            if (!GodotObject.IsInstanceValid(effect) || effect.IsQueuedForDeletion())
+            {
+                _attachedOneShots.RemoveAt(i);
+                continue;
+            }
+            effect.SyncFollowNow();
+        }
+    }
+
     public override void _Process(double delta)
     {
         _ = delta;
@@ -214,6 +231,7 @@ public abstract partial class Actor : Node2D
             return;
 
         Position = new Vector2(State.X, State.Y);
+        SyncAttachedOneShots();
         if (!State.IsPreview)
         {
             // Original layers: plant 302000 < zombie 303000 < particle 307000. r124: a Squash
@@ -703,7 +721,7 @@ public abstract partial class Actor : Node2D
                 SpawnActorParticle(evt.Text, evt.X, evt.Y, evt.A);
                 break;
             case ActorEventType.OneShotReanim:
-                SpawnOneShotReanim(evt.Text, evt.X, evt.Y, evt.A);
+                SpawnOneShotReanim(evt.Text, evt.X, evt.Y, evt.A, evt.Attached);
                 break;
         }
     }
@@ -716,7 +734,7 @@ public abstract partial class Actor : Node2D
     /// </summary>
     /// <summary>W4 Z_18: one-shot effect reanim (AddReanimation / AddAttachedReanim). Tick-driven
     /// by Host.Tick and removed when its timeline finishes. Text format reanim|animation|rateFps|loop.</summary>
-    protected OneShotReanimEffect? SpawnOneShotReanim(string spec, float worldX, float worldY, int zIndex)
+    protected OneShotReanimEffect? SpawnOneShotReanim(string spec, float worldX, float worldY, int zIndex, bool attached = false)
     {
         if (string.IsNullOrWhiteSpace(spec)) return null;
         var parts = spec.Split('|');
@@ -733,6 +751,14 @@ public abstract partial class Actor : Node2D
         if (parent is not null && IsInsideTree()) { parent.AddChild(node); node.Position = new Vector2(worldX, worldY); }
         else { AddChild(node); node.Position = new Vector2(worldX - State.X, worldY - State.Y); }
         node.Begin(() => Host.Tick, Host.Tick);
+        if (attached)
+        {
+            // R19: source AddAttachedReanim follows raw mPos; the event already carries the
+            // world anchor (actor.X-11, actor.Y). Pass its offset from this actor so the node can
+            // follow whenever the actor raw Position updates (SyncVisualFrame / _Process).
+            node.Follow(this, new Vector2(worldX - State.X, worldY - State.Y));
+            _attachedOneShots.Add(node);
+        }
         return node;
     }
 

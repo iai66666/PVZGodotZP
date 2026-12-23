@@ -55,3 +55,8 @@
 - Normal DropShield surprise uses the existing world-position OneShotReanim effect at raw spawn coordinates (not a live follow-attached reanim): if the host zombie moves during the 125-tick clip the world-position effect stays at the spawn point, unlike source AttachReanim. Coordinates/visibility at spawn and draw are verified; follow-attach remains a prior architectural approximation.
 - MowDown newspaper surprise is intentionally not created at all (source zero-frame lifetime); shield particle/rip cue retained.
 - Other pre-existing residuals unchanged (Digger aRenderOffset=7, normal-death sound stop timing, etc.).
+
+
+## Round19 r169 supersedes the follow-attach residual above
+
+Normal Newspaper DropShield surprise (three paths) is now an explicitly attached OneShotReanim that follows actor raw mPos-11,0 every tick while keeping the 125-tick lifetime and freeing when the actor disappears. Ordinary OneShots remain static. Verification: Core1864/0; R164 probe56/0 both windows. Details docs/W4_ROUND19_ATTACHED_SURPRISE_R169.md.

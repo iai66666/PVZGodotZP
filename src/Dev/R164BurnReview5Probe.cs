@@ -482,7 +482,7 @@ public partial class R164BurnReview5Probe : Node2D
             Check("R6-V1 Digger_rising_dirt OneShot really spawns: node exists, child ReanimPlayer bound to Definition/timeline, draws, cursor advances",
                 dirtNode != null && dirtNode.GetChildCount() > 0 && dirtPlayer != null && dirtPlayer.Definition != null &&
                 dirtPlayer.CurrentAnimation != null && dirtPlayer.LastDrawnPartCount > 0 && dirtCursor1 > dirtCursor0 + 0.001f &&
-                MathF.Abs(dirtCursor1 - 0.6912f) < 0.002f,
+                MathF.Abs(dirtCursor1 - 0.6912f) < 0.002f && !dirtNode.IsFollowAttached,
                 dirtNode == null ? "no OneShotReanim_Digger_rising_dirt node" :
                     $"children={dirtNode.GetChildCount()} def={dirtPlayer?.Definition?.Name} anim={dirtPlayer?.CurrentAnimation?.Name} parts={dirtPlayer?.LastDrawnPartCount} cursor {F(dirtCursor0)}->{F(dirtCursor1)}");
 
@@ -498,7 +498,7 @@ public partial class R164BurnReview5Probe : Node2D
             Check("R6-V1 Zombie_surprise OneShot really spawns: node exists, child ReanimPlayer bound to Definition/timeline, draws, cursor advances",
                 surpriseNode != null && surpriseNode.GetChildCount() > 0 && surprisePlayer != null && surprisePlayer.Definition != null &&
                 surprisePlayer.CurrentAnimation != null && surprisePlayer.LastDrawnPartCount > 0 && surpriseCursor1 > surpriseCursor0 + 0.001f &&
-                MathF.Abs(surpriseCursor1 - 1.344f) < 0.002f,
+                MathF.Abs(surpriseCursor1 - 1.344f) < 0.002f && !surpriseNode.IsFollowAttached,
                 surpriseNode == null ? "no OneShotReanim_Zombie_surprise node" :
                     $"children={surpriseNode.GetChildCount()} def={surprisePlayer?.Definition?.Name} anim={surprisePlayer?.CurrentAnimation?.Name} parts={surprisePlayer?.LastDrawnPartCount} cursor {F(surpriseCursor0)}->{F(surpriseCursor1)}");
 
@@ -507,6 +507,7 @@ public partial class R164BurnReview5Probe : Node2D
                 0, os.Row * 10 + 2, 0, 0, os.X, os.Y, 0, "Puff|anim_puff|12|0"));
             await Frames(2);
             var r7Puff = sd2.FindChildren("OneShotReanim_Puff_*", "", true, false).OfType<OneShotReanimEffect>().LastOrDefault();
+            var r7PuffAttached = r7Puff?.IsFollowAttached ?? true;
             var r7Player = r7Puff?.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
             for (var i = 0; i < 37; i++) rtd.Step();
             await Frames(2);
@@ -531,7 +532,7 @@ public partial class R164BurnReview5Probe : Node2D
                 r7Puff != null && r7Player != null && MathF.Abs(r7c37 - 3.9466667f) < 0.001f &&
                 MathF.Abs(r7c50 - 5.3333333f) < 0.001f && MathF.Abs(r7c60 - 6.4f) < 0.001f &&
                 MathF.Abs(r7c70 - 7.4666667f) < 0.001f && MathF.Abs(r7c74 - 7.8933333f) < 0.001f &&
-                r7parts70 > 0 && !r7Alive75,
+                r7parts70 > 0 && !r7Alive75 && !r7PuffAttached,
                 $"c37={F(r7c37)} c50={F(r7c50)} c60={F(r7c60)} c70={F(r7c70)} parts70={r7parts70} c74={F(r7c74)} alive75={r7Alive75}");
 
             // Clear the TangleKelp gate actor before staging R7-01 READY/Balloon tests on the same row.
@@ -643,7 +644,7 @@ public partial class R164BurnReview5Probe : Node2D
                 $"shieldBefore={npShieldBefore} shieldAfter={npState.ShieldHealth}/{npState.ShieldType} burned={npState.IsBurnedPhase} removed={npState.RemoveRequested} rip {ripBefore}->{ripAfter} surpriseEvents {npSurpriseBefore}->{npSurpriseAfter} surpriseNodes {npSurpriseNodesBefore}->{npSurpriseNodesAfter} guard={npGuard}");
 
             // R8-M01/M02: normal Newspaper DropShield paths emit the visible attached surprise at raw mPos (-11,0), never +VisualRootOffset.
-            var (nsActor, nsNode) = SpawnZ(rtd, "Z_06", 320f, 3);
+            var (nsActor, nsNode) = SpawnZ(rtd, "Z_06", 1500f, 3);
             await Frames(2); nsNode.SyncVisualFrame();
             var nsState = nsNode.State;
             var nsExpX = nsState.X - 11f; var nsExpY = nsState.Y;
@@ -658,16 +659,42 @@ public partial class R164BurnReview5Probe : Node2D
             var nsRipAfter = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
             Check("R8-M01/M02 normal Newspaper shield break: rip cue + visible OneShotReanim_Zombie_surprise at raw (actor.X-11, actor.Y), not vroot-shifted",
                 !nsDmg && nsState.IsAlive && nsState.ShieldHealth == 0 && nsRipAfter > nsRipBefore && nsSnapAfter > nsSnapBefore &&
-                nsEffect != null && nsEffect.GetChildCount() > 0 && MathF.Abs(nsEffect.Position.X - nsExpX) < 0.01f &&
+                nsEffect != null && nsEffect.IsFollowAttached && nsEffect.GetChildCount() > 0 && MathF.Abs(nsEffect.Position.X - nsExpX) < 0.01f &&
                 MathF.Abs(nsEffect.Position.Y - nsExpY) < 0.01f &&
                 MathF.Abs(nsEffect.Position.X - (nsState.X + nsVrootX - 11f)) > 1f,
                 $"state=({F(nsState.X)},{F(nsState.Y)}) vroot=({F(nsVrootX)},{F(nsVrootY)}) effect=({F(nsEffect?.Position.X ?? -999)},{F(nsEffect?.Position.Y ?? -999)}) expected=({F(nsExpX)},{F(nsExpY)}) vrootWrong=({F(nsState.X + nsVrootX - 11f)},{F(nsState.Y + nsVrootY)}) rip {nsRipBefore}->{nsRipAfter} nodes {nsSnapBefore}->{nsSnapAfter}");
             var nsPlayer = nsEffect?.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
-            for (var i = 0; i < 10; i++) rtd.Step();
-            await Frames(2);
-            Check("R8-M02 normal shield-break surprise is actually drawn (cursor advances, visible parts after 10 ticks)",
+            var nsStartX = nsState.X;
+            nsState.AiEnabled = false;
+            var nsFollowOk = true;
+            var nsFollowDetail = "";
+            for (var i = 0; i < 10; i++)
+            {
+                nsState.X -= 2f;
+                rtd.Step();
+                await Frames(2);
+                var nsFx = nsState.X - 11f; var nsFy = nsState.Y;
+                var nsAx = nsEffect != null && GodotObject.IsInstanceValid(nsEffect) ? nsEffect.Position.X : -999f;
+                var nsAy = nsEffect != null && GodotObject.IsInstanceValid(nsEffect) ? nsEffect.Position.Y : -999f;
+                var nsTickOk = MathF.Abs(nsAx - nsFx) < 0.01f && MathF.Abs(nsAy - nsFy) < 0.01f;
+                if (!nsTickOk) { nsFollowOk = false; nsFollowDetail = $"tick={i + 1} actor=({F(nsState.X)},{F(nsState.Y)}) node=({F(nsAx)},{F(nsAy)}) expected=({F(nsFx)},{F(nsFy)})"; break; }
+            }
+            Check("R19 attached normal shield-break surprise follows moving Z_06 raw mPos each tick (node == actor.X-11, actor.Y), draws after 10 ticks",
+                nsEffect != null && nsEffect.IsFollowAttached && nsFollowOk && MathF.Abs(nsState.X - nsStartX) >= 19.9f &&
                 nsPlayer != null && nsPlayer.Cursor > 0.1f && nsPlayer.LastDrawnPartCount > 0,
-                $"cursor={F(nsPlayer?.Cursor ?? -1)} parts={nsPlayer?.LastDrawnPartCount ?? -1}");
+                $"attached={nsEffect?.IsFollowAttached} moved {F(nsStartX)}->{F(nsState.X)} node=({F(nsEffect?.Position.X ?? -999)},{F(nsEffect?.Position.Y ?? -999)}) expected=({F(nsState.X - 11f)},{F(nsState.Y)}) perTick={nsFollowOk} {nsFollowDetail} cursor={F(nsPlayer?.Cursor ?? -1)} parts={nsPlayer?.LastDrawnPartCount ?? -1}");
+            for (var i = 0; i < 114; i++) rtd.Step();
+            await Frames(2);
+            var nsAlive124 = nsEffect != null && GodotObject.IsInstanceValid(nsEffect);
+            var nsC124 = nsPlayer?.Cursor ?? -1f;
+            Check("R19 attached surprise remains alive through elapsed 124 with source frame position 13.8889",
+                nsAlive124 && MathF.Abs(nsC124 - 13.888889f) < 0.01f,
+                $"alive124={nsAlive124} cursor124={F(nsC124)} node=({F(nsEffect?.Position.X ?? -999)},{F(nsEffect?.Position.Y ?? -999)}) expected=({F(nsState.X - 11f)},{F(nsState.Y)})");
+            rtd.Step();
+            await Frames(2);
+            var nsAlive125 = nsEffect != null && GodotObject.IsInstanceValid(nsEffect);
+            Check("R19 attached surprise lifetime ends at 125 ticks (node freed)", !nsAlive125,
+                $"alive125={nsAlive125} actor=({F(nsState.X)},{F(nsState.Y)})");
 
             var (ndActor, ndNode) = SpawnZ(rtd, "Z_06", 320f, 4);
             await Frames(2); ndNode.SyncVisualFrame();
@@ -682,9 +709,18 @@ public partial class R164BurnReview5Probe : Node2D
             var ndRipAfter = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
             Check("R8-M02 normal Newspaper death DropShieldAtDeath: rip cue + visible surprise at raw (actor.X-11, actor.Y), not vroot-shifted",
                 ndDied && ndState.Phase == ActorPhase.Dying && ndState.ShieldHealth == 0 && ndRipAfter > ndRipBefore &&
-                ndSnapAfter > ndSnapBefore && ndEffect != null && MathF.Abs(ndEffect.Position.X - ndExpX) < 0.01f &&
+                ndSnapAfter > ndSnapBefore && ndEffect != null && ndEffect.IsFollowAttached && MathF.Abs(ndEffect.Position.X - ndExpX) < 0.01f &&
                 MathF.Abs(ndEffect.Position.Y - ndExpY) < 0.01f,
-                $"died={ndDied} phase={ndState.Phase} state=({F(ndState.X)},{F(ndState.Y)}) effect=({F(ndEffect?.Position.X ?? -999)},{F(ndEffect?.Position.Y ?? -999)}) expected=({F(ndExpX)},{F(ndExpY)}) rip {ndRipBefore}->{ndRipAfter} nodes {ndSnapBefore}->{ndSnapAfter}");
+                $"died={ndDied} phase={ndState.Phase} attached={ndEffect?.IsFollowAttached} state=({F(ndState.X)},{F(ndState.Y)}) effect=({F(ndEffect?.Position.X ?? -999)},{F(ndEffect?.Position.Y ?? -999)}) expected=({F(ndExpX)},{F(ndExpY)}) rip {ndRipBefore}->{ndRipAfter} nodes {ndSnapBefore}->{ndSnapAfter}");
+            var ndStartX = ndState.X;
+            ndState.X -= 3f;
+            rtd.Step();
+            await Frames(2);
+            var ndFollowValid = ndEffect != null && GodotObject.IsInstanceValid(ndEffect);
+            var ndAx = ndFollowValid ? ndEffect!.Position.X : -999f; var ndAy = ndFollowValid ? ndEffect!.Position.Y : -999f;
+            Check("R19 attached death DropShield surprise follows the dying actor raw mPos after a tick (node == actor.X-11, actor.Y)",
+                ndFollowValid && ndEffect!.IsFollowAttached && MathF.Abs(ndAx - (ndState.X - 11f)) < 0.01f && MathF.Abs(ndAy - ndState.Y) < 0.01f,
+                $"movedX {F(ndStartX)}->{F(ndState.X)} node=({F(ndAx)},{F(ndAy)}) expected=({F(ndState.X - 11f)},{F(ndState.Y)}) phase={ndState.Phase} valid={ndFollowValid}");
 
             var (noActor, noNode) = SpawnZ(rtd, "Z_06", 320f, 1);
             await Frames(2); noNode.SyncVisualFrame();
@@ -699,9 +735,19 @@ public partial class R164BurnReview5Probe : Node2D
             var noRipAfter = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
             Check("R8-M02 ShieldOnly Newspaper break: rip cue + visible surprise at raw (actor.X-11, actor.Y), not vroot-shifted",
                 noAbsorbed == 150 && noState.ShieldHealth == 0 && noState.IsAlive && noRipAfter > noRipBefore &&
-                noSnapAfter > noSnapBefore && noEffect != null && MathF.Abs(noEffect.Position.X - noExpX) < 0.01f &&
+                noSnapAfter > noSnapBefore && noEffect != null && noEffect.IsFollowAttached && MathF.Abs(noEffect.Position.X - noExpX) < 0.01f &&
                 MathF.Abs(noEffect.Position.Y - noExpY) < 0.01f,
-                $"absorbed={noAbsorbed} shield={noState.ShieldHealth} state=({F(noState.X)},{F(noState.Y)}) effect=({F(noEffect?.Position.X ?? -999)},{F(noEffect?.Position.Y ?? -999)}) expected=({F(noExpX)},{F(noExpY)}) rip {noRipBefore}->{noRipAfter} nodes {noSnapBefore}->{noSnapAfter}");
+                $"absorbed={noAbsorbed} shield={noState.ShieldHealth} attached={noEffect?.IsFollowAttached} state=({F(noState.X)},{F(noState.Y)}) effect=({F(noEffect?.Position.X ?? -999)},{F(noEffect?.Position.Y ?? -999)}) expected=({F(noExpX)},{F(noExpY)}) rip {noRipBefore}->{noRipAfter} nodes {noSnapBefore}->{noSnapAfter}");
+            var noStartX = noState.X;
+            noState.AiEnabled = false;
+            noState.X -= 4f;
+            rtd.Step();
+            await Frames(2);
+            var noFollowValid = noEffect != null && GodotObject.IsInstanceValid(noEffect);
+            var noAx = noFollowValid ? noEffect!.Position.X : -999f; var noAy = noFollowValid ? noEffect!.Position.Y : -999f;
+            Check("R19 attached ShieldOnly surprise follows the live actor raw mPos after a tick (node == actor.X-11, actor.Y)",
+                noFollowValid && noEffect!.IsFollowAttached && MathF.Abs(noAx - (noState.X - 11f)) < 0.01f && MathF.Abs(noAy - noState.Y) < 0.01f,
+                $"movedX {F(noStartX)}->{F(noState.X)} node=({F(noAx)},{F(noAy)}) expected=({F(noState.X - 11f)},{F(noState.Y)}) valid={noFollowValid}");
 
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }

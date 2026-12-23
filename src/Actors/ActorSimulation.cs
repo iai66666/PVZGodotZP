@@ -1140,7 +1140,7 @@ public static partial class ActorSimulation
     private static void ReportNewspaperSurprise(ActorInstance actor, IActorHost host)
     {
         host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId, 0,
-            actor.Row * 10 + 1, 0, 0, actor.X - 11f, actor.Y, 0, "Zombie_surprise||12|0"));
+            actor.Row * 10 + 1, 0, 0, actor.X - 11f, actor.Y, 0, "Zombie_surprise||12|0", Attached: true));
     }
 
     /// <summary>

@@ -65,7 +65,11 @@ public readonly record struct ActorEvent(
     /// <summary>DamageFlags bits for Damaged events (0 for non-damage events and old callers).</summary>
     int Flags = 0,
     /// <summary>Particle system key for Particle events; empty otherwise.</summary>
-    string Text = "");
+    string Text = "",
+    /// <summary>R19: this OneShotReanim is an AddAttachedReanim-style attachment. Presentation
+    /// follows the event actor at the event raw offset until the actor disappears; ordinary
+    /// AddReanimation one-shots (Digger dirt/surprise, Puff) leave this false and stay static.</summary>
+    bool Attached = false);
 
 /// <summary>A target exposed by the scene bridge (world-space position + current health).</summary>
 public readonly record struct ActorTarget(

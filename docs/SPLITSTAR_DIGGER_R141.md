@@ -204,3 +204,8 @@ R7-V1 OneShot PLAY_ONCE frame position now elapsed*rate/100*(N-1)/N (N=9 Puff sa
 ## 16. Round18 r168 — independent review8 newspaper surprise fixes
 
 MowDown newspaper puff DropShield(0) no longer draws a visible Zombie_surprise (same-tick AttachmentDie), keeps rip+shield particle; normal Newpaper shield break / death DropShieldAtDeath / ShieldOnly break now emit visible Zombie_surprise at raw (actor.X-11, actor.Y) without VisualRootOffset via ReportNewspaperSurprise. Verification: build0; Core 1863/0; R164 probe 52/0 both windows; validate crossIssues0; gates189/170; selftest239/0. Details docs/W4_REVIEW8_NEWSPAPER_SURPRISE_R168.md. No commit.
+
+
+## 17. Round19 r169 — attached follow for normal Newspaper surprise
+
+Normal three DropShield paths emit ActorEvent.OneShotReanim with Attached:true; Actor tracks and syncs these nodes after raw Position updates, OneShotReanimEffect follows actor.X-11,actor.Y each tick, keeps 125tick lifetime, frees on source disappearance. Ordinary OneShots (Digger dirt/surprise, Puff) remain non-attached and static. Verification: build0; Core 1864/0; R164 probe 56/0 both windows; validate crossIssues0; gates189/170; selftest239/0. Details docs/W4_ROUND19_ATTACHED_SURPRISE_R169.md. No commit.

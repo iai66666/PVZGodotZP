@@ -18,6 +18,12 @@ public partial class OneShotReanimEffect : Node2D
     private int _frameCount;
     private float _rateFps;
     private bool _loop;
+    private Node2D? _followSource;
+    private Vector2 _followOffset;
+
+    /// <summary>R19: true only for AddAttachedReanim-style one-shots (normal Newspaper
+    /// DropShield Zombie_surprise). Ordinary AddReanimation one-shots are not attached.</summary>
+    public bool IsFollowAttached => _followSource is not null;
 
     public bool Configure(ReanimAssetLibrary assets, string reanim, string animation, float rateFps, bool loop)
     {
@@ -60,10 +66,34 @@ public partial class OneShotReanimEffect : Node2D
         _startTick = tick;
     }
 
+    /// <summary>R19: follow (not copy) the actor raw position at a fixed raw-mPos offset.
+    /// The owner calls SyncFollowNow after its Position update each 100 Hz step so the node is
+    /// already at actor.X-11,actor.Y between ticks; _Process also syncs for render frames.
+    /// If the source disappears/queues deletion the attachment dies (source AttachmentDie).</summary>
+    public void Follow(Node2D source, Vector2 offset)
+    {
+        _followSource = source;
+        _followOffset = offset;
+        SyncFollowNow();
+    }
+
+    public void SyncFollowNow()
+    {
+        if (_followSource is null) return;
+        if (!GodotObject.IsInstanceValid(_followSource) || _followSource.IsQueuedForDeletion())
+        {
+            if (!IsQueuedForDeletion()) QueueFree();
+            return;
+        }
+        Position = GetParent() == _followSource ? _followOffset : _followSource.Position + _followOffset;
+    }
+
     public override void _Process(double delta)
     {
         _ = delta;
         if (_player is null || _tick is null) return;
+        SyncFollowNow();
+        if (IsQueuedForDeletion()) return;
         var elapsed = _tick() - _startTick;
         if (elapsed < 0) elapsed = 0;
         // R7-V1: source Reanimation::Update/GetFrameTime PLAY_ONCE mapping is

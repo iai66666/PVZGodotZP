@@ -561,6 +561,7 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
         var ev = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
         Assert.Equal("Zombie_surprise||12|0", ev.Text);
+        Assert.True(ev.Attached);
         Assert.Equal(expX, ev.X, 3);
         Assert.Equal(expY, ev.Y, 3);
         Assert.NotEqual(z.X + z.Definition.VisualRootOffsetX - 11f, ev.X, 3);
@@ -579,6 +580,7 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.Equal(0, z.ShieldHealth);
         Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
         var ev = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
+        Assert.True(ev.Attached);
         Assert.Equal(expX, ev.X, 3);
         Assert.Equal(expY, ev.Y, 3);
     }
@@ -596,7 +598,17 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.True(z.IsAlive);
         Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
         var ev = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
+        Assert.True(ev.Attached);
         Assert.Equal(expX, ev.X, 3);
         Assert.Equal(expY, ev.Y, 3);
+    }
+
+    [Fact]
+    public void R19_OrdinaryOneShotEvents_AreNotAttached()
+    {
+        var ordinary = new ActorEvent(ActorEventType.OneShotReanim, 1, new ActorId("Z_01"), 0, 0, 0, 0, 10f, 20f,
+            0, "Digger_rising_dirt||24|0");
+        Assert.False(ordinary.Attached);
+        Assert.False(ordinary.Equals(ordinary with { Attached = true }));
     }
 }
