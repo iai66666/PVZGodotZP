@@ -174,7 +174,8 @@ public partial class StoreScreenOverlay : Control
         if (_introMode)
         {
             // AwardScreen.cpp StartButtonPressed aLevel==25: ShowStoreScreen()->SetupForIntro(301).
-            SetupForIntro(301);
+            // r141: aLevel==35 taco -> SetupForIntro(601) via IntroDialogIndex; 301 stays default.
+            SetupForIntro(IntroDialogIndex);
             EnsureStoreMusic();
         }
         GD.Print($"SHOP overlay ready profile={_profile.Name} level={_profile.Level} finished={_profile.AdventureFinished} " +
@@ -420,6 +421,8 @@ public partial class StoreScreenOverlay : Control
             {
                 _daveOnlyAccumulator -= 1f;
                 AdvanceStoreDaveTick();
+                // StoreScreen::Update updates mCoins before the mWaitForDialog early return.
+                AdvanceTacoDiamond();
             }
         }
         if (_introMode)
@@ -446,6 +449,9 @@ public partial class StoreScreenOverlay : Control
         // Original StoreScreen::Update: UpdateCrazyDave() first; while Dave is still OFF or
         // ENTERING the store clock does not advance (mStoreTime stays 0).
         AdvanceStoreDaveTick();
+        // Original StoreScreen::Update: the mCoins loop runs right after UpdateCrazyDave and
+        // before the mWaitForDialog return; coins tick at 100 Hz like the store clock.
+        AdvanceTacoDiamond();
         if (_davePhase == DavePhase.Off || _davePhase == DavePhase.Entering)
             return;
         _storeTimeTicks++;
@@ -946,6 +952,9 @@ public partial class StoreScreenOverlay : Control
             // dim the screen). The auto-sized stone dialog is centred on the 800 stage.
             DrawDialog(_dialog);
         }
+        // StoreScreen::DrawOverlay (reference 525-533): the store-owned mCoins draw after the
+        // store root/dialog. Only the taco diamond coin exists here; its reanim is the ZIndex 3 child.
+        DrawTacoDiamondCoinOverlay(this);
     }
 
     private void DrawCar(CanvasItem canvas)

@@ -47,6 +47,9 @@ public enum ActorPhase
     DolphinRiding,
     /// <summary>r116 3-8 Z_15 PHASE_DOLPHIN_IN_JUMP: off-ground class (EffectedByDamage 8148).</summary>
     DolphinInJump,
+    /// <summary>W4 Z_17 PHASE_BALLOON_POPPING: off-ground class (Zombie.cpp 8142-8155: only
+    /// DamageRangeFlags.OffGround reaches it); IsFlying() stays true until the pop clip completes.</summary>
+    BalloonPopping,
 }
 
 public enum DamageKind
@@ -250,6 +253,14 @@ public sealed class ActorDefinition
     /// 1708-1750/2545-2582/3205-3418/3901-3905/4515-4538/4635-4647). Null for every other
     /// actor; CactusComponent reads only this block and never branches on actor/legacy/level ids.</summary>
     public CactusDefinition? Cactus { get; set; }
+    /// <summary>W4 P_28 BLOVER contract (Plant.cpp 202-218 / 1613-1621 / 2547-2590 /
+    /// 4259-4277 / 4300-4307). Null for every other actor; BloverComponent reads only this
+    /// block and never branches on actor/legacy/level ids.</summary>
+    public BloverDefinition? Blover { get; set; }
+    /// <summary>W4 Z_17 BALLOON_ZOMBIE contract (Zombie.cpp 622-649 / 1647-1664 / 1677-1685 /
+    /// 4259-4275 / 7810-7826 / 7977-8004 / 9582-9585). Null for every other actor; the
+    /// BalloonComponent reads only this block and never branches on actor/legacy/level ids.</summary>
+    public BalloonDefinition? Balloon { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -1568,6 +1579,107 @@ public sealed class CactusDefinition
     /// <summary>ceil(LowerFrames * 100 / TransitionRateFps) = 109 for Cactus.json.</summary>
     [JsonIgnore]
     public int LowerTicks => Math.Max(1, (int)MathF.Ceiling(LowerFrames * 100f / MathF.Max(0.001f, TransitionRateFps)));
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// W4 P_28 BLOVER contract. Every value cites PvZ-Portable Plant.cpp:
+///  - definition 77: SEED_BLOVER REANIM_BLOVER packet18 cost100 recharge750 SUBCLASS_NORMAL launchRate0;
+///  - PlantInitialize 202-218: mDoSpecialCountdown=50; in-play body anim_blow
+///    PLAY_ONCE_AND_HOLD rate 20; !IsInPlay() body anim_idle rate 10;
+///  - UpdateAbilities 2519-2527/2576-2590: DOINGSPECIAL / mSquished block decrements
+///    mDisappearCountdown (200) until &lt;0 then Die; the tail decrements mDoSpecialCountdown and
+///    calls DoSpecial at 0;
+///  - UpdateBlover 1613-1621: once the anim_blow loopCount&gt;0 switch SetFramesForLayer(anim_loop)
+///    with the same 20 fps loop;
+///  - DoSpecial 4300-4307: only when state != DOINGSPECIAL set state and BlowAwayFliers();
+///  - BlowAwayFliers 4259-4277: for every live zombie PHASE_BALLOON_FLYING mBlowingAway=true;
+///    PlaySample(SOUND_BLOVER); Board::mFogBlownCountDown=4000 unconditionally;
+///  - Zombie::EatPlant 7065-7089: when a zombie eats a Blover, DoSpecial runs (state-gated)
+///    every attempt and the plant takes no bite damage (triggered=true return);
+///  - DrawShadow default (Plant.cpp 3810-3835): (-3,51), scale 1; PlantDrawHeightOffset 0;
+///  - Blover.json (EN 1.0.0.1051): fps 12, anim_idle 0..32 (33f), anim_blow 33..52 (20f),
+///    anim_loop 52..61 (10f); no anim_blink/anim_face trace so AttachBlinkAnim returns
+///    nullptr after its 400+Rand(400) pre-roll;
+///  - Zombie::UpdateZombiePosition 4267-4275: mBlowingAway adds +10 px per tick after walking,
+///    and DieWithLoot when mX (previous tick's int mPosX) &gt; 850.
+/// </summary>
+public sealed class BloverDefinition
+{
+    /// <summary>PlantInitialize 204: mDoSpecialCountdown = 50.</summary>
+    public int CountdownTicks { get; set; } = 50;
+    /// <summary>PlantInitialize 149: mDisappearCountdown = 200; UpdateAbilities 2520-2525 decrements while DOINGSPECIAL.</summary>
+    public int DisappearTicks { get; set; } = 200;
+    public string BlowAnimation { get; set; } = "anim_blow";
+    public string LoopAnimation { get; set; } = "anim_loop";
+    public string IdleAnimation { get; set; } = "anim_idle";
+    /// <summary>PlantInitialize 212: in-play anim_blow rate 20.0f.</summary>
+    public float BlowRateFps { get; set; } = 20f;
+    /// <summary>PlantInitialize 218: !IsInPlay() anim_idle rate 10.0f.</summary>
+    public float OffBoardIdleRateFps { get; set; } = 10f;
+    /// <summary>Plant::BlowAwayFliers 4275 PlaySample(SOUND_BLOVER) -> AudioDirector cue "blover".</summary>
+    public string SoundCue { get; set; } = "blover";
+    /// <summary>Plant::BlowAwayFliers 4276 mBoard->mFogBlownCountDown = 4000 (FogRules.BloverCountdown).</summary>
+    public int FogCountdownTicks { get; set; } = 4000;
+    /// <summary>Zombie::UpdateZombiePosition 4269: mPosX += 10.0f while mBlowingAway.</summary>
+    public float BlowStepX { get; set; } = 10f;
+    /// <summary>Zombie::UpdateZombiePosition 4271: mX &gt; 850 -> DieWithLoot.</summary>
+    public float BlowExitX { get; set; } = 850f;
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// W4 Z_17 BALLOON_ZOMBIE contract. Every number is PvZ-Portable Zombie.cpp:
+///  - 622-649: mAltitude=25, PHASE_BALLOON_FLYING, anim_idle loop at the current mAnimRate;
+///    on-board after LoadReanim-&gt;StartWalkAnim(0); off-board RandRangeFloat(8,10); propeller
+///    attachment; mFlyingHealth=20; rect (36,30,42,115)/(20,30,50,115); mVariant=false;
+///  - 1647-1664 LandFlyer(flags): unless DAMAGE_DOESNT_LEAVE_BODY and phase==FLYING,
+///    PlaySample(SOUND_BALLOON_POP), phase=POPPING, PlayZombieReanim(anim_pop, PLAY_ONCE_AND_HOLD,
+///    20, 24.0f); then pool row -&gt; DieWithLoot() else HEIGHT_FALLING;
+///  - 1677-1685 UpdateZombieFlyer: when the anim_pop loopCount&gt;0 phase=PHASE_BALLOON_WALKING;
+///    StartWalkAnim(0);
+///  - 7810-7826 TakeFlyingDamage: flash flag sets mJustGotShotCounter=25; min(health,damage);
+///    at 0 -&gt; LandFlyer; remainder -&gt; shield/helm/body;
+///  - 7977-8004 TakeDamage: flying health is spent before any armor/body;
+///  - 9582-9585 IsFlying = FLYING|POPPING; 8175-8180 reach flags; 8142-8155 POPPING needs OffGround;
+///  - 8392-8429 Ice: ApplyChill(true) succeeds; CanBeFrozen returns false for IsFlying -&gt; no freeze,
+///    no 20 damage; 8668-8730 ApplyBurn for IsFlying enters PHASE_ZOMBIE_BURNED 300 ticks, DropLoot
+///    at the transition, then UpdateBurn 4302-4309 DieWithLoot;
+///  - 4259-4277 Blover only marks PHASE_BALLOON_FLYING with mBlowingAway;
+///  - Zombie_balloon.json fps12: anim_idle 0..12 (13f), anim_swing 13..30, anim_pop 31..58
+///    (28f), anim_eat 59..83 (25f), anim_walk 84..124 (41f), anim_death 125..152 (28f),
+///    _ground 84..124; propeller track frames 153..154 (12 fps, LOOP_FULL_LAST_FRAME).
+/// </summary>
+public sealed class BalloonDefinition
+{
+    /// <summary>ZombieInitialize 629: mAltitude = 25.0f.</summary>
+    public float Altitude { get; set; } = 25f;
+    /// <summary>ZombieInitialize 646: mFlyingHealth = 20.</summary>
+    public int FlyingHealth { get; set; } = 20;
+    public string IdleAnimation { get; set; } = "anim_idle";
+    public string PopAnimation { get; set; } = "anim_pop";
+    /// <summary>Zombie_balloon.json anim_pop 31..58 = 28 frames.</summary>
+    public int PopFrames { get; set; } = 28;
+    /// <summary>LandFlyer 1655: PlayZombieReanim("anim_pop", PLAY_ONCE_AND_HOLD, 20, 24.0f).</summary>
+    public float PopRateFps { get; set; } = 24f;
+    public int PopBlendTicks { get; set; } = 20;
+    /// <summary>ceil(PopFrames * 100 / PopRateFps) = 117 ticks.</summary>
+    [JsonIgnore]
+    public int PopTicks => Math.Max(1, (int)MathF.Ceiling(PopFrames * 100f / MathF.Max(0.001f, PopRateFps)));
+    /// <summary>ApplyBurn 8724: mPhaseCounter = 300 for an IsFlying charred cycle.</summary>
+    public int BurnTicks { get; set; } = 300;
+    /// <summary>LandFlyer 1651: PlaySample(SOUND_BALLOON_POP) -> AudioDirector cue "balloon_pop".</summary>
+    public string PopCue { get; set; } = "balloon_pop";
+    /// <summary>ZombieInitialize 639-642: AddReanimation(...).SetFramesForLayer("Propeller") attached to body "hat".</summary>
+    public string PropellerTrack { get; set; } = "propeller";
+    public string PropellerAttachTrack { get; set; } = "hat";
+    /// <summary>Reanimation ctor 319: mAnimRate = 12.0f default for the attached propeller.</summary>
+    public float PropellerRateFps { get; set; } = 12f;
+    /// <summary>ZombieInitialize 636: off-board aAnimRate = RandRangeFloat(8.0f, 10.0f).</summary>
+    public float OffBoardRateMin { get; set; } = 8f;
+    public float OffBoardRateMax { get; set; } = 10f;
+    public float BlowStepX { get; set; } = 10f;
+    public float BlowExitX { get; set; } = 850f;
     public string Evidence { get; set; } = string.Empty;
 }
 

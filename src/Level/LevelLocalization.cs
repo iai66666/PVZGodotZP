@@ -99,6 +99,8 @@ public sealed class LevelLocalization
         "SHOP_BUTTON",
         // r132: 3-4 COIN_CARKEYS AwardScreen (DrawBottom title/name/description + CONTINUE).
         "FOUND_KEYS", "KEYS", "KEYS_DESCRIPTION", "CONTINUE_BUTTON",
+        // r141: 4-4 Taco AwardScreen (aLevel 35 DrawBottom; original EN almanac table keys).
+        "FOUND_TACO", "TACO", "TACO_DESCRIPTION",
         // r92: preview-zombie tooltip label (Board::UpdateToolTip SetLabel("[CLICK_TO_VIEW]")).
         "CLICK_TO_VIEW",
     };

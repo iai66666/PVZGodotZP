@@ -235,10 +235,10 @@ public class World3SeaShroomR120Tests
         Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_25").Status);
 
         var baseline = Data;
-        // r144: CACTUS P_27 is implemented; BLOVER P_28 is still the dataOnly gate subject.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("BLOVER");
+        // r147: BLOVER P_28 is implemented too; SPLIT_PEA P_29 is still the dataOnly gate subject.
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("SPLIT_PEA");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("BLOVER", StringComparison.Ordinal) && i.Message.Contains("P_28", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("SPLIT_PEA", StringComparison.Ordinal) && i.Message.Contains("P_29", StringComparison.Ordinal));
     }
 
     [Fact]

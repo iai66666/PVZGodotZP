@@ -68,6 +68,20 @@ public sealed partial class ActorInstance
     /// any actor name: FLYING (2) reaches it, GROUND-only (1) does not. Set by the owning
     /// zombie phase component; reset by Initialize.</summary>
     public bool Flying { get; set; }
+    /// <summary>W4 Z_17: original Zombie::mFlyingHealth / mFlyingMaxHealth (Initialize 646 sets 20;
+    /// TakeFlyingDamage 7810-7826 spends it before any armor/body). Zero for every non-balloon actor.</summary>
+    public int FlyingHealth { get; set; }
+    public int FlyingMaxHealth { get; set; }
+    /// <summary>Zombie::mBlowingAway (Initialize false; Plant::BlowAwayFliers 4267-4274 sets it for
+    /// PHASE_BALLOON_FLYING). Zombie::UpdateZombiePosition adds +10 px/tick and exits past 850.</summary>
+    public bool BlowingAway { get; set; }
+    /// <summary>W4 Z_17: the body reanim's current instruction rate while FLYING: ZombieInitialize
+    /// 631-633 PlayZombieReanim("anim_idle", LOOP, 0, aBodyReanim-&gt;mAnimRate) with the rate
+    /// just computed by StartWalkAnim/UpdateAnimSpeed. Presentation only reads it for the loop speed.</summary>
+    public float BalloonFlyingRateFps { get; set; }
+    /// <summary>Zombie::DrawShadow 9533/9545-9556 adds mAltitude to the shadow parameter while
+    /// IsFlying() || mZombieHeight==HEIGHT_FALLING (the generic GroundShadowWorldY subtracts it).</summary>
+    public bool ShadowAddsAltitude { get; set; }
     public int IceTrapTicks { get; set; }
     public bool Frozen => IceTrapTicks > 0;
     /// <summary>Set by phase components for states that cannot be frozen (vaulting, rising backup, etc.).</summary>
@@ -566,6 +580,12 @@ public sealed partial class ActorInstance
         PendingShotRangeFlags = null;
         CactusIdleSnapshotPending = false;
         Flying = false;
+        FlyingHealth = 0;
+        FlyingMaxHealth = 0;
+        BlowingAway = false;
+        ReleaseWalkPending = false;
+        BalloonFlyingRateFps = 0f;
+        ShadowAddsAltitude = false;
         GaitDriven = false;
         WalkAnimation = definition.Walk?.Animation ?? string.Empty;
         WalkFrameCursor = 0f;
@@ -655,6 +675,12 @@ public sealed partial class ActorInstance
         {
             ShieldMaxHealth /= healthDivisor;
             ShieldHealth /= healthDivisor;
+        }
+        // Zombie::Initialize 876-883: LittleTrouble also divides mFlyingHealth by 4.
+        if (FlyingMaxHealth > 0)
+        {
+            FlyingMaxHealth /= healthDivisor;
+            FlyingHealth /= healthDivisor;
         }
     }
 
@@ -1418,4 +1444,21 @@ public interface IActorComponent
 public interface IPostSpawnActorComponent : IActorComponent
 {
     void AfterSpawn(ActorInstance actor, ActorContext context);
+}
+
+/// <summary>W4: a component may react after the shared off-board LoadReanim (ChooseIdle) rolls.
+/// Z_17 BALLOON_ZOMBIE draws its extra RandRangeFloat(8,10) + SetAnimRate after the idle rolls
+/// (Zombie::Initialize 632-637 switch branch) - placing that draw in OnSpawn would swap the
+/// shared RNG order against LoadReanim's Rand(4)/Rand(12..18)/Rand(0..0.99).</summary>
+public interface IPostIdleChoiceActorComponent : IActorComponent
+{
+    void AfterIdleChoice(ActorInstance actor, ActorContext context);
+}
+
+/// <summary>Zombie::EatPlant 'triggered' seed family (Plant.cpp / Zombie.cpp 7065-7089): when a
+/// zombie first reaches this plant in its chewing lifecycle the plant's special runs and no bite
+/// damage is applied. BLOVER's DoSpecial is state-gated so repeat attempts are harmless.</summary>
+public interface IOnEatAttemptActorComponent : IActorComponent
+{
+    void OnEatAttempt(ActorInstance plant, ActorInstance zombie, ActorContext context);
 }

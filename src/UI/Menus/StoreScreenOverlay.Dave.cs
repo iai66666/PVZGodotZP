@@ -30,6 +30,10 @@ public partial class StoreScreenOverlay
 {
     /// <summary>Set by the AwardScreen store entry (LevelScene.TriggerAwardStore) before AddChild.</summary>
     public bool IntroDialogue { get; set; }
+    /// <summary>r141: StoreScreen::SetupForIntro(theDialogIndex). Default 301 = AwardScreen aLevel 25
+    /// car-key store (CRAZY_DAVE_301..304). The taco store uses 601 (CRAZY_DAVE_601..606); the
+    /// GameSelector taco entry and the AwardScreen CONTINUE both pass the same Reward-derived index.</summary>
+    public int IntroDialogIndex { get; set; } = 301;
     public bool IntroMode => _introMode;
     public bool HatchOpen => _hatchOpen;
     public bool IntroHatchClosed => _introMode && !_hatchOpen && _hatchTicks == 0;
@@ -516,16 +520,22 @@ public partial class StoreScreenOverlay
     /// <summary>Post-line hooks from StoreScreen::AdvanceCrazyDaveDialog (aMessage==303 opens the hatch).</summary>
     private void RunStoreDaveMessageHook(int messageIndex)
     {
-        if (messageIndex == 303)
+        // StoreScreen.cpp:1104-1109: aMessage==303 || 606 || 2601 -> mHatchTimer=150; mHatchOpen=true;
+        // PlaySample(SOUND_HATCHBACK_OPEN). The 601..606 taco intro reaches its hatch at 606.
+        if (TacoRewardRules.OpensHatchOnDialog(messageIndex))
         {
-            // "Crazy Dave's Twiddydinkies is open for business!"
+            // 303: "Crazy Dave's Twiddydinkies is open for business!" / 606: "Take a look around my shop!"
             _hatchTicks = 150;
             _hatchOpen = true;
             _hatchOpenSoundPlayed = true;
             PlaySfx(_sndHatchOpen);
-            GD.Print($"SHOP dave hook msg=303 hatchTicks={_hatchTicks} hatchOpen=true sound=hatchback_open buttonsLocked={_buttonsLocked}");
+            GD.Print($"SHOP dave hook msg={messageIndex} hatchTicks={_hatchTicks} hatchOpen=true sound=hatchback_open buttonsLocked={_buttonsLocked}");
         }
-        // 3100 (Upsell), 603/902/1002 (magic taco/money) are outside the 301..304 intro path.
+        // StoreScreen.cpp:1110-1118: message 603 clears mNeedsMagicTacoReward, writes the user
+        // config, plays SOUND_DIAMOND and creates the COIN_DIAMOND. 3100 (Upsell) / 902 / 1002 are
+        // other store paths (not part of the 301..304 or 601..606 intro).
+        if (TacoRewardRules.IsRedeemDialog(messageIndex))
+            RedeemMagicTacoReward();
     }
 
     /// <summary>Player click / Space / Return: StoreScreen::AdvanceCrazyDaveDialog().</summary>

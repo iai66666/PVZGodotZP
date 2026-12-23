@@ -116,7 +116,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(30, known.Count); // r144: + cactus (W4 4-1 jackInTheBox + plantern)
+        Assert.Equal(32, known.Count); // r147: + blover + balloon (r144 cactus)
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(30, ComponentParameterRules.KnownComponentTypes.Count()); // r144: + cactus
+        Assert.Equal(32, ComponentParameterRules.KnownComponentTypes.Count()); // r147: + blover + balloon (r144 cactus)
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -442,15 +442,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // r144: P_25 SEA_SHROOM, P_26 PLANTERN and P_27 CACTUS are implemented now; BLOVER
-        // (P_28, still dataOnly) is the seeded gate subject.
-        level.Definition.SeedBank.Seeds.Add("BLOVER");
+        // r147: P_28 BLOVER is implemented too; P_29 SPLIT_PEA (still dataOnly) is the seeded gate subject.
+        level.Definition.SeedBank.Seeds.Add("SPLIT_PEA");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("BLOVER", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_28", StringComparison.Ordinal));
+            issue.Message.Contains("SPLIT_PEA", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_29", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -458,14 +457,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // W4 4-1: Z_16 JACK_IN_THE_BOX_ZOMBIE is implemented now; Z_17 BALLOON_ZOMBIE
-        // (first W4 non-4-1 zombie, still dataOnly) is the allowed-zombie gate subject.
-        level.Definition.AllowedZombies.Add("BALLOON_ZOMBIE");
+        // r147: Z_17 BALLOON_ZOMBIE is implemented too; Z_18 DIGGER_ZOMBIE (still dataOnly)
+        // is the allowed-zombie gate subject.
+        level.Definition.AllowedZombies.Add("DIGGER_ZOMBIE");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.zombie.dataOnly" &&
             issue.Source == "levels/1-1.json" &&
-            issue.Message.Contains("BALLOON_ZOMBIE", StringComparison.Ordinal) &&
-            issue.Message.Contains("Z_17", StringComparison.Ordinal));
+            issue.Message.Contains("DIGGER_ZOMBIE", StringComparison.Ordinal) &&
+            issue.Message.Contains("Z_18", StringComparison.Ordinal));
     }
 }

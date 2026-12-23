@@ -2,6 +2,7 @@ using System;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -161,6 +162,58 @@ public partial class SelectorMenuScreen
 
     private bool IsStoreOverlayOpen() =>
         _storeOverlay != null && GodotObject.IsInstanceValid(_storeOverlay);
+
+    /// <summary>
+    /// r141: GameSelector::Update (reference 775-782) — once the Adventure start animation has
+    /// finished (mStartingGameCounter &gt; 450) and the persistent magic taco flag targets this
+    /// level, the original shows the store, SetupForIntro(601), waits for it to close and only
+    /// then starts the level. This is the fallback entry after quitting/restarting at 4-5; the
+    /// normal path is the AwardScreen CONTINUE (aLevel 35) which uses the same 601 dialogue.
+    /// Everything is flag/target driven (target = next ordinal recorded by the taco reward);
+    /// no level id is hardcoded here.
+    /// </summary>
+    private bool TryOpenMagicTacoStoreIntro(string requestedLevelId)
+    {
+        var profile = _userProfile;
+        if (profile == null || _storeOverlay != null && GodotObject.IsInstanceValid(_storeOverlay))
+            return false;
+        if (!TacoRewardRules.ShouldOpenStoreIntro(profile.NeedsMagicTacoReward, profile.Level, profile.MagicTacoRewardLevel))
+            return false;
+        var overlay = new StoreScreenOverlay
+        {
+            Name = "MagicTacoStoreOverlay",
+            Assets = _assets,
+            Localization = _localization,
+            Profile = profile,
+            IntroDialogue = true,
+            IntroDialogIndex = TacoRewardRules.StoreIntroDialog,
+        };
+        overlay.Closed = () =>
+        {
+            var wasCurrent = ReferenceEquals(_storeOverlay, overlay);
+            if (wasCurrent)
+                _storeOverlay = null;
+            if (!wasCurrent || !GodotObject.IsInstanceValid(this) || !IsInsideTree())
+                return;
+            UpdateChangeUserHotspot();
+            UpdateChangeUserVisual();
+            // GameSelector: WaitForResult(true) then PreNewGame(ADVENTURE,false). The level is
+            // re-resolved from the current profile (it was already advanced to the target level).
+            var nextLevel = ResolveAdventureLevelId();
+            LogEvent($"magic_taco_store_closed -> RequestBattle({nextLevel})");
+            if (StartupTransition.Instance != null)
+                StartupTransition.Instance.RequestBattle(nextLevel);
+            else
+                GD.PrintErr("STARTUP selector: StartupTransition autoload missing");
+        };
+        AddChild(overlay);
+        _storeOverlay = overlay;
+        UpdateChangeUserHotspot();
+        UpdateChangeUserVisual();
+        LogEvent($"magic_taco_store_open level={profile.Level} target={profile.MagicTacoRewardLevel} " +
+                 $"intro={overlay.IntroDialogIndex} requested={requestedLevelId}");
+        return true;
+    }
 
     private void OpenStore()
     {

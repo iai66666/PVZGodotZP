@@ -28,6 +28,11 @@ public sealed partial class ActorInstance
     /// <summary>While true WalkerComponent skips the zombie: SnorkelComponent owns movement,
     /// eating and animation for the pool phases. Cleared when WALKING resumes.</summary>
     public bool ComponentOwnsWalk { get; set; }
+    /// <summary>W4: a phase component released walking after the walker's turn in this tick
+    /// (Z_17 BALLOON PHASE_BALLOON_POPPING -> WALKING: source UpdateZombiePosition runs after
+    /// UpdateActions in the same tick). ActorSimulation.Step runs one walker pass at the end.
+    /// Same contract as BobsledReleaseWalkPending but generic across components.</summary>
+    public bool ReleaseWalkPending { get; set; }
     /// <summary>source mAnimTime of the snorkel body clip (normalized 0..1; reverse clips run 1→0).</summary>
     public float SnorkelAnimTime { get; set; }
     /// <summary>previous update mAnimTime (mLastFrameTime, -1 right after a clip starts).</summary>

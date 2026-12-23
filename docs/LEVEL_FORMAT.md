@@ -252,32 +252,34 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `kind` | string | `seed` | `seed` 新植物卡包 / `trophy` 奖杯 / `note` 便条（paper，黑场、无 Zen Garden）/ `shovel` 铁铲道具（zen_garden、白场）/ `almanac` 郊区图鉴 / `carkeys` 3-4 疯狂戴夫车钥匙（AwardScreen 三行道具页） |
+| `kind` | string | `seed` | `seed` 新植物卡包 / `trophy` 奖杯 / `note` 便条（paper，黑场、无 Zen Garden）/ `shovel` 铁铲道具（zen_garden、白场）/ `almanac` 郊区图鉴 / `carkeys` 3-4 疯狂戴夫车钥匙（AwardScreen 三行道具页）/ `taco` 4-4 magic taco（COIN_TACO + 三行 AwardScreen + 下一关商店 601→603 换 1 钻石） |
 | `seedId` | string | `seeds[0]` | 掉落卡包与 AwardScreen 展示的主 SeedId；若填写必须也在 `seeds` 里 |
 | `seeds` | string[] | `[]` | 结算写入存档 Unlocks 的全部 SEED id（必须存在且不重复；seed 类至少一个） |
 | `unlockIds` | string[] | `[]` | 额外写入 `profile.Unlocks` 的非植物奖励 token / profile 能力（去空白、大写、大小写不敏感去重）；`shovel` 默认补 `SHOVEL`，与显式写出的 `SHOVEL` 不重复 |
 | `money` | int | `0` | 0..999999 |
 | `text` | string | 空 | 旧非 seed 通用页的 Award 描述原文；命名道具页的本地化 key 缺失时也回退到它 |
-| `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`、`shovel` 默认 `Shovel_hi_res.png`、`carkeys` 默认 `CarKeys.png`；`note` 必须显式给出 |
-| `dropScale` | number | seed 1 / trophy 0.5 / shovel 0.5 / almanac、carkeys 1 | 落物绘制缩放，>0 且 <=4 |
-| `dropOffsetX` / `dropOffsetY` | number? | shovel 38/42.5；almanac、carkeys 40/40；其余 25/35 | 非 seed 最终绘制贴图的**视觉中心**相对 coin 原点（mPos）的偏移。原版 COIN_SHOVEL 用 `Shovel_hi_res.png` 116×125 ×0.5，未缩放锚点 `coin+(−20,−20)`（`PvzpDrawImageCelCenterScaledF` 的 pos 是未缩放左上锚点，可见 rect=coin+(9,11.25)..(67,73.75)），故可见中心为 coin+(38,42.5)，而非 +20,+20；glow 中心 coin+(40,42) 与其对齐（仅 +2,−0.5） |
-| `dropPickupEffect` | string | seed→`seed_packet`；shovel、note、almanac、carkeys→`award_pickup_arrow`；其余无 | 落地后附着在掉落物上的原版 pickup 粒子系统：`seed_packet` = `SeedPacket.xml`（DownArrow + SeedPacketGlow 120×145）；`award_pickup_arrow` = `AwardPickupArrow.xml`（AwardPickupGlow 176×176 + DownArrow）；`none` 可显式禁用 |
-| `dropPickupOffsetX` / `dropPickupOffsetY` | number? | seed 25/−25；shovel、almanac、carkeys 40/−20 | pickup 粒子系统中心相对掉落原点的偏移；原版 Coin_Update 用 `(mWidth/2, mHeight/2−60)`：COIN_SHOVEL 的 mWidth/mHeight=80 → `(40,−20)`（glow emitter 再 +62） |
+| `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`、`shovel` 默认 `Shovel_hi_res.png`、`carkeys` 默认 `CarKeys.png`、`taco` 默认 `Taco.png`（原版 EN `IMAGE_TACO` 80×80）；`note` 必须显式给出 |
+| `dropScale` | number | seed 1 / trophy 0.5 / shovel 0.5 / almanac、carkeys、taco 1 | 落物绘制缩放，>0 且 <=4 |
+| `dropOffsetX` / `dropOffsetY` | number? | shovel 38/42.5；almanac、carkeys、taco 40/40；其余 25/35 | 非 seed 最终绘制贴图的**视觉中心**相对 coin 原点（mPos）的偏移。原版 COIN_SHOVEL 用 `Shovel_hi_res.png` 116×125 ×0.5，未缩放锚点 `coin+(−20,−20)`（`PvzpDrawImageCelCenterScaledF` 的 pos 是未缩放左上锚点，可见 rect=coin+(9,11.25)..(67,73.75)），故可见中心为 coin+(38,42.5)，而非 +20,+20；glow 中心 coin+(40,42) 与其对齐（仅 +2,−0.5）。COIN_TACO 在 coin 原点画 80×80 `Taco.png`（`aOffsetX/Y=0`）→ 中心 +40,+40 |
+| `dropPickupEffect` | string | seed→`seed_packet`；shovel、note、almanac、carkeys、taco→`award_pickup_arrow`；其余无 | 落地后附着在掉落物上的原版 pickup 粒子系统：`seed_packet` = `SeedPacket.xml`（DownArrow + SeedPacketGlow 120×145）；`award_pickup_arrow` = `AwardPickupArrow.xml`（AwardPickupGlow 176×176 + DownArrow）；`none` 可显式禁用 |
+| `dropPickupOffsetX` / `dropPickupOffsetY` | number? | seed 25/−25；shovel、almanac、carkeys、taco 40/−20 | pickup 粒子系统中心相对掉落原点的偏移；原版 Coin_Update 用 `(mWidth/2, mHeight/2−60)`：COIN_SHOVEL 的 mWidth/mHeight=80 → `(40,−20)`（glow emitter 再 +62） |
 | `fade` | string | note→`black`，其余 `white` | 拾取后 Board 淡出填充色（原版便条关卡为黑） |
 | `awardMusic` | string? | paper→静音，其余 `zen_garden` | AwardScreen 入场循环音乐 track id；空串可显式静音 |
-| `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` / shovel→`GOT_SHOVEL` / carkeys→`FOUND_KEYS` | AwardScreen 标题本地化 key（baseline 58） |
-| `awardNameKey` | string | shovel→`SHOVEL` / almanac→`SUBURBAN_ALMANAC` / carkeys→`KEYS`，其余空 | DrawBottom 第二行道具名本地化 key（baseline 326）；非 seed 且非空时启用三行命名道具页 |
-| `awardDescriptionKey` | string | shovel→`SHOVEL_DESCRIPTION` / almanac→`SUBURBAN_ALMANAC_DESCRIPTION` / carkeys→`KEYS_DESCRIPTION`，其余空 | DrawBottom 第三行说明本地化 key（矩形 285,360,230×90）；空/缺失时回退 `text` |
+| `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` / shovel→`GOT_SHOVEL` / carkeys→`FOUND_KEYS` / taco→`FOUND_TACO` | AwardScreen 标题本地化 key（baseline 58） |
+| `awardNameKey` | string | shovel→`SHOVEL` / almanac→`SUBURBAN_ALMANAC` / carkeys→`KEYS` / taco→`TACO`，其余空 | DrawBottom 第二行道具名本地化 key（baseline 326）；非 seed 且非空时启用三行命名道具页 |
+| `awardDescriptionKey` | string | shovel→`SHOVEL_DESCRIPTION` / almanac→`SUBURBAN_ALMANAC_DESCRIPTION` / carkeys→`KEYS_DESCRIPTION` / taco→`TACO_DESCRIPTION`，其余空 | DrawBottom 第三行说明本地化 key（矩形 285,360,230×90）；空/缺失时回退 `text` |
 | `awardArt` | string | shovel→`Shovel_hi_res.png`，其余回退 `dropTexture` | AwardScreen 展示图（相对 `images/`；优先 CN overlay） |
-| `awardArtX` / `awardArtY` | number? | X 缺省居中；Y 缺省 137（almanac、carkeys 160） | 展示图左上角（800×600 画布）；shovel 原版 116×125 图左上角 `(342,137)`；carkeys 80×80 图 x 居中、y 160 |
+| `awardArtX` / `awardArtY` | number? | X 缺省居中；Y 缺省 137（almanac、carkeys、taco 160） | 展示图左上角（800×600 画布）；shovel 原版 116×125 图左上角 `(342,137)`；carkeys/taco 80×80 图 x 居中（360）、y 160 |
 | `awardArtScale` | number? | 1 | 展示图缩放，>0 且 <=4 |
-| `awardButtonLabelKey` | string | carkeys→`CONTINUE_BUTTON`，其余 `NEXT_LEVEL_BUTTON` | AwardScreen 主按钮本地化 key（如 almanac 用 `VIEW_ALMANAC_BUTTON`） |
-| `awardAction` | string | 空 | 空=直接下一关；`openAlmanac`=先开图鉴；`openStore`（carkeys 默认）=先开商店，关闭后下一关 |
+| `awardButtonLabelKey` | string | carkeys、taco→`CONTINUE_BUTTON`，其余 `NEXT_LEVEL_BUTTON` | AwardScreen 主按钮本地化 key（如 almanac 用 `VIEW_ALMANAC_BUTTON`）；原版 aLevel 25/35/45 都是 CONTINUE |
+| `awardAction` | string | 空 | 空=直接下一关；`openAlmanac`=先开图鉴；`openStore`（carkeys、taco 默认）=先开商店，关闭后下一关 |
+| `awardStoreIntro` | int? | carkeys→301；taco→601；其余→301 | `awardAction=openStore` 时传给 `StoreScreenOverlay.IntroDialogIndex`（原版 `StoreScreen::SetupForIntro(theDialogIndex)`）；taco 必须是 601（`CRAZY_DAVE_601..606`），carkeys 沿用 301（`301..304`） |
 
 - `seed`：最后一只僵尸在死亡点掉落 `SeedId` 对应的卡包（SeedPacketRenderer 与场上/选卡同一合成器），点击后飞向 (375,165)、600 tick 后进入 AwardScreen；Award 显示标题、植物名（`[<SEED>]`）、说明（`[<SEED>_TOOLTIP]`）与 2× 卡包/植物姿态。英文名/说明数据在 `assets_local/generated/startup_slice/text/LawnStrings_en.json`，中文在 CN `LawnStrings.json`，代码无 seed 分支。
 - `shovel`：通用铁铲道具奖励（不是植物，不写 `seedId`，`seeds` 为空）。逻辑 coin 尺寸取 `Shovel.png` 80×80（mWidth/mHeight 只用于运动与 pickup anchor）；**实际绘制**按本地原版为 0.5× `Shovel_hi_res.png`，可见 rect=coin+(9,11.25)..(67,73.75)、视觉中心 +38,+42.5。Award 仍为 116×125 `Shovel_hi_res.png` @ `(342,137)`、`GOT_SHOVEL` / `SHOVEL` / `SHOVEL_DESCRIPTION` 三行，Zen Garden、白淡出，结算写 `profile.Unlocks` 的 `SHOVEL` profile 能力 token（`GetUnlockIds()`），不会解锁 `POTATO_MINE` 或任何植物。示例字段见下；`tests/.../RewardR24Tests.cs` 覆盖默认值/几何对齐、加载与文本/图片资产。
 - 落地 pickup（本地 1.0.0.1051 `Coin::Update 0x430ac0`）：非钱非 COIN_FINAL_SEED_PACKET 的奖励在落地 tick 发 `PARTICLE_AWARD_PICKUP_ARROW (0x5c)`，所以 shovel(type 9) 用 `AwardPickupArrow.xml` 而不是 seed 的 `SeedPacket.xml`。该 XML 两个 emitter 都 flags=24 循环、spawnMinActive=1：emitter 0 `AwardPickupGlow.png` 176×176 在系统原点 +(0,62)、白色 alpha1、100 tick 循环且无脉动/淡出；emitter 1 `DownArrow.png` 32×26 在系统原点、tint(1,.9,.4)、40 tick 内 y 0→10→0。系统建在 `coin+(40,−20)`（shovel mWidth/mHeight=80），即 glow 中心 `coin+(40,+42)`；`AttachParticle` 后随落物移动，`Coin::Draw` 先画 attachment 再画落物，故 glow 在铲子后景，arrow 画在 glow 之上（emitter 顺序 0→1）但仍在铲子后景。`Coin::Collect` 一开始 detach 0x5c，收集飞行/AwardScreen 不画。`Reward.DropPickupEffect` / `EffectiveDropPickupOffsetX/Y` 对所有 kind 通用，无 level-id 分支。
 - `carkeys`：3-4（mLevel 24）原版 `COIN_CARKEYS`。`CarKeys.png` 80×80 不缩放，掉物顶左在 coin 原点（视觉/逻辑中心 +40,+40）；落地 pickup 为 `AwardPickupArrow.xml` @ coin+(40,−20)，收集飞行目标 top-left (360,160)（center 固定到 400,200，即 AwardScreen 图左上 360,160 的 80×80 图），拾取只播 `tap2.ogg`；AwardScreen 白场/Zen Garden，`FOUND_KEYS`/`KEYS`/`KEYS_DESCRIPTION` 与 `CONTINUE_BUTTON`；Continue 打开真实商店，关闭后进入 nextLevel 3-5，并已写 profile.Level=25。
+ - `taco`：4-4（mLevel 34）原版 `COIN_TACO`。`Taco.png`（EN 1.0.0.1051 原生 80×80，8080 B，sha256 `90C625B6…46EF`）在 coin 原点不缩放绘制，pickup +40,−20、收集中心 +40,+40（同 carkeys 80×80 几何）；拾取只播 `tap2.ogg`（Coin.cpp 1203-1206 first-time 24/34/44），白场/Zen Garden。AwardScreen 显示 `FOUND_TACO`/`TACO`/`TACO_DESCRIPTION` + `Taco.png` @ (360,160)，`CONTINUE_BUTTON`。**不是 seed**：`seeds` 必须为空、`GetUnlockIds()` 为空；通关结算（未完成冒险时）只把 `profile.NeedsMagicTacoReward=true` 并记 `profile.MagicTacoRewardLevel=下一关 ordinal(35)`。Continue 打开商店 `SetupForIntro(601)`（原版 AwardScreen.cpp 547-552；退出/重进时 GameSelector.cpp 775-782 的 Adventure start 450 tick 后同入口）；`CRAZY_DAVE_603` 清 flag（落盘）+ `SOUND_DIAMOND` + `AddCoin(80,520,COIN_DIAMOND,FROM_PRESENT)`，vel=(0,−5)，age 80 自动 Collect，飞向店铺钱槽 (662,546)，`ScoreCoin` 加 `Coin::GetCoinValue(DIAMOND)=100` 内部币（$1000）；606 开 hatch。重放 603 在 flag=false 时不发币（防重复）。
 - `trophy`：落物画 `dropTexture`（默认原版 `trophy_hi_res.png` 0.5×），AwardScreen 显示 `GOT_TROPHY` 标题、奖杯图与 `text`。原版仅非冒险模式掉 COIN_TROPHY；本定义供未来 challenge 内容直接使用，1-1/1-2 不使用。
 - `note`：黑场、无 Zen Garden；`dropTexture` 必填，标题默认 `FOUND_NOTE`。
 - 解锁统一来自 `Reward.GetUnlockIds()`：`seeds`（`GetUnlockSeedIds` 去空白/大写/去重）+ `unlockIds` + shovel 默认 `SHOVEL`；该 token 是非植物项，选卡策略会忽略它。下一关统一来自 `nextLevel`，LevelScene 写存档 Level 时取下一关定义在数据集中的 `index`（不再从字符串截数字/clamp；`UserProfileStore.Normalize` 的 1..50 夹取属后续存量逻辑）。

@@ -490,6 +490,10 @@ public interface IActorHost
     /// attack rect by >= 10 and converts them (PEA -> FIRE_PEA, SNOW_PEA -> PEA). The scene host
     /// (LevelRuntime) owns the pool. Bare/test hosts record the call and inherit a no-op.</summary>
     void TorchwoodConvertRequest(ActorInstance source) { }
+    /// <summary>W4 P_28 Blover: Plant::BlowAwayFliers 4276 writes mBoard-&gt;mFogBlownCountDown=4000
+    /// unconditionally (even when the level has no fog). The LevelRuntime bridge forwards to
+    /// LevelRuntime.BlowFogWithBlover(); bare hosts inherit a no-op.</summary>
+    void BloverBlowRequest(ActorInstance source) { }
 }
 
 /// <summary>Headless/default host: deterministic tick + RNG, records requests, no targets.</summary>
@@ -545,6 +549,9 @@ public class NullActorHost : IActorHost
     public List<SpikeweedAttackSpec> SpikeweedAttackRequests { get; } = new();
     /// <summary>r116 3-8: TorchwoodComponent.Tick calls in board order (headless recording).</summary>
     public List<ActorInstance> TorchwoodConvertRequests { get; } = new();
+    /// <summary>W4 P_28: count of Blover fog-blow requests received by this bare host.</summary>
+    public int BloverBlowRequests { get; private set; }
+    public void BloverBlowRequest(ActorInstance source) => BloverBlowRequests++;
     public virtual void TorchwoodConvertRequest(ActorInstance source) => TorchwoodConvertRequests.Add(source);
     public SpikeweedAttackResult NextSpikeweedResult { get; set; } = SpikeweedAttackResult.None;
     public HashSet<int> IceRows { get; } = new();

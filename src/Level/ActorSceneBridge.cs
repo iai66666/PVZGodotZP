@@ -276,7 +276,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // GroundShadowWorldY is unchanged by mScaleZombie (all branches add constants).
             _groundShadowItems.Add(new GroundShadowItem(
                 state.Definition.GroundShadowWorldX(state.X, state.MindControlled, state.ZombieScale),
-                state.Definition.GroundShadowWorldY(state.Y, state.Altitude),
+                // W4 Z_17: Zombie::DrawShadow 9545-9556 adds mAltitude while IsFlying()/HEIGHT_FALLING;
+                // all other zombies keep the original -mAltitude body offset (GroundShadowWorldY subtracts).
+                state.Definition.GroundShadowWorldY(state.Y, state.ShadowAddsAltitude ? -state.Altitude : state.Altitude),
                 shadow.ScaleX * state.ZombieScale, shadow.ScaleY * state.ZombieScale,
                 GroundShadowKind.Zombie, 0, state.Row,
                 actor.WaveSpawnFadeAlpha));
@@ -1748,6 +1750,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     }
 
     public int BoardIceTrapTicks => _host is LevelRuntime runtime ? runtime.IceTrapCounter : 0;
+
+    /// <summary>W4 P_28 Blover: Plant::BlowAwayFliers 4276 mFogBlownCountDown=4000, wired to the
+    /// r141 LevelRuntime.BlowFogWithBlover() field writer (unconditional; no fog on 4-10 is fine).</summary>
+    public void BloverBlowRequest(ActorInstance source)
+    {
+        _ = source;
+        if (_host is LevelRuntime runtime) runtime.BlowFogWithBlover();
+    }
 
     public void ZamboniIceRequest(ActorInstance source, int row, float iceX)
     {

@@ -233,7 +233,7 @@
       "startingLevel": 33,
       "firstAllowedWave": 10,
       "pickWeight": 2000,
-      "bodyHealth": 20,
+      "bodyHealth": 270,
       "helmetHealth": 0,
       "shieldHealth": 0
     },

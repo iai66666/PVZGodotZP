@@ -90,7 +90,7 @@ public static class CombatEligibility
         if (phase == ActorPhase.SledRiding)
             return false; // Zombie::EffectedByDamage 8137-8140 (only the bobsled lead is hittable)
         if (phase is ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.SledCrashing
-            or ActorPhase.DolphinIntoPool or ActorPhase.DolphinInJump)
+            or ActorPhase.DolphinIntoPool or ActorPhase.DolphinInJump or ActorPhase.BalloonPopping)
             return rangeFlags.HasFlag(DamageRangeFlags.OffGround);
         // r116 3-3 Zombie::EffectedByDamage 8163-8180: a submerged Snorkel is reached only by
         // sources carrying DAMAGES_SUBMERGED; GROUND-only (peas, fume 9, chomper 9), squash 13

@@ -257,6 +257,9 @@ public sealed partial class PlantActor : Actor
         // r144 P_27 CACTUS: LOW idle / RISING / HIGH / LOWERING + two shot clips.
         if (State.Definition.FindComponent("cactus") is { } cactus && ApplyCactusVisual(cactus))
             return;
+        // r147 P_28 BLOVER: in-play anim_blow (20 frames PLAY_ONCE_AND_HOLD @20fps) then anim_loop.
+        if (State.Definition.FindComponent("blover") is { } blover && ApplyBloverVisual(blover))
+            return;
         if (ApplyStateAnimation())
             return;
         PlayPlantIdle();
@@ -465,6 +468,56 @@ public sealed partial class PlantActor : Actor
                 _cactusVisualState = CactusComponent.StateLow;
                 return false;
         }
+    }
+
+    /// <summary>
+    /// r147 P_28 BLOVER presentation (Plant.cpp 202-218, 1613-1621; Blover.json fps 12):
+    ///   in-play PlantInitialize sets anim_blow 33..52 (20f) PLAY_ONCE_AND_HOLD @20fps (the
+    ///   generic body-rate roll 10..15 is overwritten to 20 with no extra draw);
+    ///   UpdateBlover runs once per Plant::Update: when mLoopCount&gt;0 switch to anim_loop
+    ///   52..61 (10f) REANIM_LOOP at the same 20 fps, never restart anim_blow.
+    /// The clip is advanced exactly once per 100 Hz tick in OnSimulationTick; render FPS only
+    /// samples. The clip switch follows the finished clock (Reanimation::Update at the end of
+    /// tick T sets mLoopCount; UpdateBlover at tick T+1 switches), not the blow timer.
+    /// Preview/off-board uses anim_idle rate 10 (PlayPlantIdle).
+    /// </summary>
+    private bool ApplyBloverVisual(ComponentDefinition component)
+    {
+        _ = component;
+        if (Sprite?.Body is not { } body || Sprite.BodyDefinition is not { } bodyDefinition ||
+            State.Definition.Blover is not { } spec)
+            return false;
+        if (State.IsPreview || !State.AiEnabled) return false;
+        var baseFps = MathF.Max(0.001f, bodyDefinition.Fps);
+        var speed = spec.BlowRateFps / baseFps;
+        var current = body.CurrentAnimation?.Name ?? string.Empty;
+        if (string.Equals(current, spec.BlowAnimation, StringComparison.OrdinalIgnoreCase))
+        {
+            if (body.IsFinished && !State.Squished)
+            {
+                // UpdateBlover 1615-1620: mLoopCount&gt;0 &amp;&amp; mLoopType != REANIM_LOOP ->
+                // SetFramesForLayer(anim_loop); mLoopType = REANIM_LOOP (mAnimRate unchanged).
+                if (!Sprite.PlayBody(spec.LoopAnimation, true, speed, force: true)) return false;
+                body.AutoAdvance = false;
+                body.SeekFramePosition(0f);
+                return true;
+            }
+            body.AutoAdvance = false;
+            if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+            return true;
+        }
+        if (string.Equals(current, spec.LoopAnimation, StringComparison.OrdinalIgnoreCase) && body.IsPlaying)
+        {
+            body.AutoAdvance = false;
+            if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+            return true;
+        }
+        // First sync / a clip switch elsewhere: start the in-play blow clip (no blend: PlayReanim
+        // is called with the default blend 0 in PlantInitialize).
+        if (!Sprite.PlayBody(spec.BlowAnimation, false, speed, force: true)) return false;
+        body.AutoAdvance = false;
+        body.SeekFramePosition(0f);
+        return true;
     }
 
     private void ApplyPlantBodyOffset()
@@ -796,6 +849,9 @@ public sealed partial class PlantActor : Actor
         // pea-family override 15..20, Potato Mine fixed 12). The old PlayIdle(1f) pinned 13/16
         // implemented plants to definition fps 12 and lost both the display rate and parity.
         var fps = State.BodyAnimationRateFps > 0f ? State.BodyAnimationRateFps : baseFps;
+        // W4 P_28 BLOVER off-board (PlantInitialize 214-218): body anim_idle at 10.0f.
+        if (State.IsPreview && State.Definition.Blover is { } bloverPreview)
+            fps = bloverPreview.OffBoardIdleRateFps;
         if (State.Definition.HealthStages is { EatenAnimationRateFps: > 0f } stages && bodyDefinition is not null)
         {
             // AnimateNuts: eaten countdown pins 0.1 fps; once resumed the re-rolled 10..15 rate
@@ -1048,6 +1104,11 @@ public sealed partial class PlantActor : Actor
         }
         if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
             return;
+        // r147 P_28 BLOVER: Reanimation::Update at the end of every Plant::Update advances the
+        // tick-driven anim_blow / anim_loop exactly once (AutoAdvance is off for this clip).
+        if (State.Definition.HasComponent("blover") && !State.IsPreview && State.AiEnabled && State.IsAlive &&
+            Sprite is { Body: { } bloverBody } && !bloverBody.AutoAdvance && bloverBody.IsPlaying)
+            bloverBody.Advance(0.01f);
         // r57 / R56-A02: ActorSimulation.Step already advanced the simulation-owned blink clock
         // (shared board RNG: countdown decrement, DoBlink pre-roll/override/clip selection, active
         // clip progress, asleep freeze). Presentation only mirrors the Active clip into the
@@ -1468,6 +1529,9 @@ public sealed partial class ZombieActor : Actor
     private bool _vaulting;
     // W4 4-1 Z_16: Magnet disarm hide box/handle prefixes once (Plant.cpp 1951-1952).
     private bool _jackBoxHidden;
+    // W4 Z_17 BALLOON: the separately-added propeller reanimation (same Zombie_balloon
+    // definition, layer "propeller", attached to the body "hat" track; ZombieInitialize 639-642).
+    private ReanimPlayer? _balloonPropeller;
     private bool _armDropVisualApplied;
     private bool _headDropVisualApplied;
     private bool _flagDropVisualApplied;
@@ -1549,6 +1613,7 @@ public sealed partial class ZombieActor : Actor
             Sprite.ConfigureShieldGroups(shieldData.ShieldGroupTracks, shieldData.OverShieldGroupTracks);
         _charmBaseScaleCaptured = false;
         _jackBoxHidden = false;
+        _balloonPropeller = null;
         _iceOverlayShown = false;
         _ashCorpseSpawned = false;
         ResetWorld3R116VisualState();
@@ -1978,6 +2043,11 @@ public sealed partial class ZombieActor : Actor
             return;
         }
 
+        // W4 Z_17 BALLOON_ZOMBIE: FLYING anim_idle loop at the walk-derived rate; POPPING
+        // anim_pop once-hold 24fps blend20; WALKING falls through to the shared walker; BURNED
+        // holds the current pose (SetAnimRate(0)) for the simulation's 300-tick counter.
+        if (State.Definition.Balloon is { } balloonSpec && ApplyBalloonVisual(balloonSpec)) return;
+
         // W4 4-1 Z_16 JACK_IN_THE_BOX_ZOMBIE POPPING: UpdateZombieJackInTheBox 2042-2047
         // PlayZombieReanim("anim_pop", PLAY_ONCE_AND_HOLD, 20, 28.0f). Play once and hold from
         // the 100 Hz state timer: elapsed=0 on the transition tick, decrementing with
@@ -2184,6 +2254,96 @@ public sealed partial class ZombieActor : Actor
     /// stays on the clip/frame that was displayed when the trap hit; no clip switch happens.
     /// A later thaw runs the ordinary ApplyVisualState branches, which restore seek control
     /// (or PlayBody's AutoAdvance for the dancer armraise clip).</summary>
+    /// <summary>
+    /// W4 Z_17 BALLOON_ZOMBIE presentation (Zombie.cpp 622-649 / 1647-1664 / 1677-1685 /
+    /// 4302-4309 / 8712-8730). State==PHASE_BALLOON_FLYING(73): loop anim_idle at the
+    /// mAnimRate computed by StartWalkAnim/UpdateAnimSpeed at Initialize (BalloonFlyingRateFps).
+    /// PHASE_BALLOON_POPPING(74): anim_pop 31..58 PLAY_ONCE_AND_HOLD blend20 @24fps, seeked from
+    /// StateTimer (PopTicks=117). PHASE_BALLOON_WALKING(75): returns false so the shared walker
+    /// seeks anim_walk/_ground (SeekWalkFrame with blend 0 after the pop - WalkHardCutPending).
+    /// PHASE_ZOMBIE_BURNED(2): SetAnimRate(0) - hold the current clip/cursor; the propeller
+    /// stops spinning. The attached propeller is a separate ReanimPlayer over the same
+    /// Zombie_balloon definition, layer 'propeller' (frames 153..154, default 12 fps, LOOP_FULL_LAST),
+    /// child of Body, OverlayTransform = body.GetAttachOverlayTransform("hat").
+    /// </summary>
+    private bool ApplyBalloonVisual(BalloonDefinition spec)
+    {
+        if (Sprite?.Body is not { } body) return false;
+        if (State.State == BalloonComponent.StateWalking)
+        {
+            if (_balloonPropeller is not null && GodotObject.IsInstanceValid(_balloonPropeller))
+                _balloonPropeller.Visible = false;
+            return false;
+        }
+        var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
+        switch (State.State)
+        {
+            case BalloonComponent.StateFlying:
+            {
+                Sprite.EndWalkSeek();
+                var fps = State.BalloonFlyingRateFps > 0f ? State.BalloonFlyingRateFps : baseFps;
+                var speed = fps / baseFps;
+                if (!string.Equals(body.CurrentAnimation?.Name, spec.IdleAnimation, StringComparison.OrdinalIgnoreCase) ||
+                    body.IsFinished)
+                {
+                    if (!Sprite.PlayBody(spec.IdleAnimation, true, speed, force: true)) return false;
+                    body.SeekFramePosition(0f);
+                }
+                if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+                body.AutoAdvance = false; // Reanimation::Update once per 100Hz tick in OnSimulationTick
+                UpdateBalloonPropeller(body, spec);
+                return true;
+            }
+            case BalloonComponent.StatePopping:
+            {
+                Sprite.EndWalkSeek();
+                var elapsed = Math.Max(0, spec.PopTicks - State.StateTimer);
+                if (!Sprite.SeekTimedClipFrame(spec.PopAnimation, elapsed, spec.PopRateFps, spec.PopBlendTicks))
+                    Sprite.PlayWalk();
+                UpdateBalloonPropeller(body, spec);
+                return true;
+            }
+            case BalloonComponent.StateBurned:
+            {
+                // ApplyBurn 8712-8724 IsFlying branch: SetAnimRate(0), mPhaseCounter=300. Hold.
+                body.AutoAdvance = false;
+                if (_balloonPropeller is not null && GodotObject.IsInstanceValid(_balloonPropeller))
+                    _balloonPropeller.AutoAdvance = false;
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>ZombieInitialize 639-642: a separately allocated reanimation of the same
+    /// definition, SetFramesForLayer("Propeller") (frames 153..154),
+    /// REANIM_LOOP_FULL_LAST_FRAME, mAnimRate default 12 fps, attached to the body's "hat"
+    /// track. Its overlay transform is the host track delta relative to frame 0 (almanac's
+    /// existing Balloon live-layer contract).</summary>
+    private void UpdateBalloonPropeller(ReanimPlayer body, BalloonDefinition spec)
+    {
+        if (_balloonPropeller is null || !GodotObject.IsInstanceValid(_balloonPropeller))
+        {
+            if (body.Definition is null) return;
+            var prop = new ReanimPlayer { Name = "BalloonPropeller", AutoAdvance = false };
+            body.AddChild(prop);
+            prop.Configure(body.Definition, body.CurrentAnimation?.Name ?? "anim_idle", true, 1f);
+            if (!prop.PlayLayer(spec.PropellerTrack, true, 1f))
+            {
+                prop.QueueFree();
+                return;
+            }
+            prop.FullLastFrameLoop = true;
+            prop.AutoAdvance = false;
+            _balloonPropeller = prop;
+        }
+        if (_balloonPropeller.Definition is { } definition)
+            _balloonPropeller.Speed = spec.PropellerRateFps / MathF.Max(0.001f, definition.Fps);
+        _balloonPropeller.Visible = true;
+        _balloonPropeller.OverlayTransform = body.GetAttachOverlayTransform(spec.PropellerAttachTrack, 0);
+    }
+
     private void HoldBodyForIceTrap()
     {
         if (Sprite?.Body is { } body)
@@ -2709,6 +2869,18 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnSimulationTick()
     {
+        // W4 Z_17 BALLOON: tick-driven body idle loop while FLYING and the attached propeller
+        // layer (Reanimation::Update once per 100Hz tick; AutoAdvance off for both). POPPING is
+        // seeked from StateTimer in SyncVisualFrame; BURNED holds (SetAnimRate 0).
+        if (State.Definition.Balloon is { } balloonTick && !State.IsPreview && State.AiEnabled && State.IsAlive &&
+            Sprite?.Body is { } balloonTickBody)
+        {
+            if (State.State == BalloonComponent.StateFlying) balloonTickBody.Advance(0.01f);
+            if (_balloonPropeller is not null && GodotObject.IsInstanceValid(_balloonPropeller) &&
+                (State.State is BalloonComponent.StateFlying or BalloonComponent.StatePopping) &&
+                !_balloonPropeller.IsFrozen)
+                _balloonPropeller.Advance(0.01f);
+        }
         // Zombie_FlagPole is an attached reanimation updated once per board tick by
         // Reanimation::Update (15 fps over its 13 frames; see companion.rateFps).
         // Advancing here, never from render delta, makes equal board ticks identical at

@@ -180,6 +180,11 @@ public static partial class ActorSimulation
         if (isPreview)
         {
             ChooseIdle(actor, host);
+            // W4 Z_17: the Balloon switch draws its off-board RandRangeFloat(8,10) AFTER
+            // LoadReanim's idle rolls (ChooseIdle above). No other current actor declares this hook.
+            for (var componentIndex = 0; componentIndex < created.Count; componentIndex++)
+                if (created[componentIndex] is IPostIdleChoiceActorComponent postIdle)
+                    postIdle.AfterIdleChoice(actor, context);
             // Local Zombie::Initialize calls LoadReanim before the type-3 branch at 0x522cb4.
             // Off-board LoadReanim made its idle rolls above; the branch then still consumes
             // its Rand(10) (+ clears mVariant for Z_05) even though IsOnBoard()==false skips
@@ -308,6 +313,13 @@ public static partial class ActorSimulation
         if (actor.BobsledReleaseWalkPending)
         {
             actor.BobsledReleaseWalkPending = false;
+            actor.GetComponent<WalkerComponent>()?.Tick(actor, context);
+        }
+        // W4 Z_17: PHASE_BALLOON_POPPING -> PHASE_BALLOON_WALKING releases the shared walker
+        // in UpdateZombieFlyer (UpdateActions) and UpdateZombiePosition runs in the same tick.
+        if (actor.ReleaseWalkPending)
+        {
+            actor.ReleaseWalkPending = false;
             actor.GetComponent<WalkerComponent>()?.Tick(actor, context);
         }
 
@@ -451,6 +463,7 @@ public static partial class ActorSimulation
     public static bool ApplyDamage(ActorInstance actor, int amount, DamageKind kind, IActorHost host,
         DamageFlags flags = DamageFlags.None)
     {
+        var requestedAmount = amount;
         if (flags.HasFlag(DamageFlags.Burn))
             return ApplyBurn(actor, host, kind);
         // Zombie::TakeDamage 7977-7980: PHASE_JACK_IN_THE_BOX_POPPING returns before shield,
@@ -459,6 +472,34 @@ public static partial class ActorSimulation
             return false;
         if (kind == DamageKind.Eaten && (!actor.CanBeEaten || actor.IsAwakeChewImmune))
             return false;
+        // W4 Z_17: Zombie::TakeDamage 7977-8004 spends IsFlying() on TakeFlyingDamage (7810-7826)
+        // BEFORE any shield/helmet/body routing. It flashes unless DoesntCauseFlash, subtracts
+        // min(mFlyingHealth, damage), calls LandFlyer when the pool reaches zero, and the
+        // remaining damage falls through to the ordinary armor/body path below.
+        if (actor.IsAlive && actor.Flying && amount > 0)
+        {
+            if (!flags.HasFlag(DamageFlags.DoesntCauseFlash))
+                actor.JustGotShotCounter = 25;
+            var actual = Math.Min(Math.Max(0, actor.FlyingHealth), amount);
+            actor.FlyingHealth -= actual;
+            amount -= actual;
+            if (actor.FlyingHealth == 0)
+            {
+                LandBalloonFlyer(actor, flags, host);
+                if (actor.RemoveRequested)
+                {
+                    host.ReportActorEvent(new ActorEvent(ActorEventType.Damaged, actor.Handle, actor.ActorId, 0,
+                        requestedAmount, actor.Health, (int)kind, actor.X, actor.Y, (int)flags));
+                    return true;
+                }
+            }
+            if (amount <= 0)
+            {
+                host.ReportActorEvent(new ActorEvent(ActorEventType.Damaged, actor.Handle, actor.ActorId, 0,
+                    requestedAmount, actor.Health, (int)kind, actor.X, actor.Y, (int)flags));
+                return false;
+            }
+        }
         if (flags.HasFlag(DamageFlags.HelmetOnly))
         {
             ApplyHelmetOnlyDamage(actor, amount, host, flags);
@@ -692,6 +733,17 @@ public static partial class ActorSimulation
             return DieWithLoot(actor, host);
         if (actor.AshDeathStarted)
             return false;
+        // W4 Z_17: Zombie::ApplyBurn 8712-8730: IsFlying() takes the PHASE_ZOMBIE_BURNED branch
+        // instead of the charred corpse: SetAnimRate(0), mPhaseCounter=300, mJustGotShotCounter=0,
+        // DropLoot, propeller stop. UpdateBurn 4302-4309 counts down and DieWithLoot at zero.
+        if (actor.Flying)
+        {
+            BeginFlyingBalloonBurn(actor, host);
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, profile.Damage, 0, (int)kind, actor.X, actor.Y,
+                (int)DamageFlags.Burn));
+            return true;
+        }
         if (!actor.ApplyBurn())
             return false;
         var rate = profile.RateMin + (float)host.Rng.NextFloatRange(profile.RateMax - profile.RateMin);
@@ -972,6 +1024,55 @@ public static partial class ActorSimulation
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         return true;
+    }
+
+    /// <summary>
+    /// W4 Z_17 Zombie::LandFlyer(theDamageFlags) 1647-1664. When the first stage of the balloon
+    /// is spent: unless DAMAGE_DOESNT_LEAVE_BODY and only when the phase is still
+    /// PHASE_BALLOON_FLYING: PlaySample(SOUND_BALLOON_POP), phase=PHASE_BALLOON_POPPING,
+    /// PlayZombieReanim("anim_pop", PLAY_ONCE_AND_HOLD, 20, 24.0f). After that, regardless of
+    /// flags, a pool row calls DieWithLoot() immediately; otherwise HEIGHT_FALLING.
+    /// The caller is TakeFlyingDamage when mFlyingHealth reaches 0 (but it also calls here
+    /// when the health was already 0, exactly like the source).
+    /// </summary>
+    public static void LandBalloonFlyer(ActorInstance actor, DamageFlags damageFlags, IActorHost host)
+    {
+        var spec = actor.Definition.Balloon;
+        if (spec is null) return;
+        if (!damageFlags.HasFlag(DamageFlags.DoesntLeaveBody) && actor.State == BalloonComponent.StateFlying)
+        {
+            if (!string.IsNullOrEmpty(spec.PopCue)) host.PlayCue(spec.PopCue);
+            actor.State = BalloonComponent.StatePopping;
+            actor.StateTimer = spec.PopTicks;
+            actor.Phase = ActorPhase.BalloonPopping;
+        }
+        if (host.IsWaterRow(actor.Row))
+        {
+            DieWithLoot(actor, host);
+            return;
+        }
+        actor.Falling = true;
+    }
+
+    /// <summary>
+    /// W4 Z_17 Zombie::ApplyBurn 8712-8730 IsFlying() branch (local 0x532... GOTY 8668-8816):
+    /// no charred corpse. SetAnimRate(0) (presentation holds the current pose), phase =
+    /// PHASE_ZOMBIE_BURNED, mPhaseCounter=300, mJustGotShotCounter=0, DropLoot(),
+    /// BalloonPropellerHatSpin(false). UpdateBurn 4302-4309: mPhaseCounter-- until 0 ->
+    /// DieWithLoot. IsFlying() becomes false once the phase is BURNED, so the balloon's shadow
+    /// loses the altitude addend too.
+    /// </summary>
+    private static void BeginFlyingBalloonBurn(ActorInstance actor, IActorHost host)
+    {
+        actor.State = BalloonComponent.StateBurned;
+        actor.StateTimer = actor.Definition.Balloon?.BurnTicks ?? 300;
+        actor.Flying = false;
+        actor.Falling = false;
+        actor.ShadowAddsAltitude = false;
+        actor.WalkBlocked = true;
+        actor.ComponentOwnsWalk = true;
+        actor.JustGotShotCounter = 0;
+        RequestZombieLoot(actor, host, ZombieLootReason.AshDeath);
     }
 
     /// <summary>r116 3-4: one 100 Hz zombie tick for a TangleKelp target. The attached

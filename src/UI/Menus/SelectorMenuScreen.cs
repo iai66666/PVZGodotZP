@@ -1277,6 +1277,15 @@ public partial class SelectorMenuScreen : Control
             _transitioning = true;
             StartupFrameCapture.Mark("adventure_done");
             var requestedLevelId = ResolveAdventureLevelId();
+            // r141 4-4 taco: after the 450-tick start animation, a pending magic taco reward for
+            // this level opens the store intro 601 first (GameSelector.cpp:775-782). Its Closed
+            // callback then calls RequestBattle for the same resolved level; no immediate route.
+            if (TryOpenMagicTacoStoreIntro(requestedLevelId))
+            {
+                LogEvent($"adventure_start_done -> magic_taco_store_intro level={requestedLevelId}");
+                _phase = Phase.Idle;
+                return;
+            }
             LogEvent($"adventure_start_done -> RequestBattle({requestedLevelId}); dynamic 1-0 overlay");
             if (StartupTransition.Instance != null)
                 StartupTransition.Instance.RequestBattle(requestedLevelId);

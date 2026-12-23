@@ -260,6 +260,9 @@ public static class IceTrapRules
     public static bool CanBeFrozen(ActorInstance? zombie) =>
         CanBeChilled(zombie) && !zombie!.FreezeImmune &&
         !zombie.DamageImmune &&
+        // W4 Z_17 / Zombie.cpp 8074: IsFlying() (PHASE_BALLOON_FLYING|POPPING) is never frozen;
+        // Ice-shroom's ApplyChill(true) still slows it for 2000 ticks but no 20 damage is applied.
+        !zombie.Flying &&
         zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
             or ActorPhase.DolphinInJump or ActorPhase.SledCrashing);
 }

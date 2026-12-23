@@ -213,6 +213,9 @@ public static class ComponentParameterRules
             ["jackInTheBox"] = Specs(),
             // W4 P_27 CACTUS: all behaviour data lives in ActorDefinition.Cactus + Shoot.
             ["cactus"] = Specs(),
+            // W4 P_28 BLOVER / Z_17 BALLOON: all behaviour data lives in the top-level blocks.
+            ["blover"] = Specs(),
+            ["balloon"] = Specs(),
         };
 
     /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>

@@ -294,8 +294,10 @@ public sealed partial class LevelRuntime
         _levelAwardCollectStartY = _levelAwardY;
         // Coin::Collect: first-time 3-4 (like 3-8/4-8) plays SOUND_TAP2 only; the default
         // seed-lift path is unchanged for every other reward. Carkeys is the sole 3-4 token.
+        // Coin.cpp:1203-1206: first-time adventure mLevel 24/34/44 play SOUND_TAP2 only, so the
+        // taco (COIN_TACO, level 34 first-time) also has no SOUND_SEEDLIFT.
         var collectingKind = _levelAwardReward?.EffectiveKind ?? "seed";
-        if (!ResumeAudioSilent && collectingKind != "carkeys") Audio.PlaySfx("seedlift.ogg", -3f);
+        if (!ResumeAudioSilent && collectingKind is not ("carkeys" or "taco")) Audio.PlaySfx("seedlift.ogg", -3f);
         if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
         StartWinMusic();
         LogResumeAction("award");

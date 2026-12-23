@@ -432,6 +432,16 @@ public sealed class WalkerComponent : IActorComponent
         // StartEating (s) -> Animate (mLastFrameTime=-1, nothing fires) -> UpdateReanim:
         // the entry tick advances the eat clip once to .009 and stores mLastFrameTime=0.
         AdvanceEatReanim(actor);
+        // W4 P_28 Blover: Zombie::EatPlant 7065-7089 calls thePlant->DoSpecial() and returns
+        // before any bite damage (triggered=true). Run the target's data-declared on-eat hook
+        // when the walker enters the eating pose; repeat attempts hit the same DoSpecial gate.
+        if (context.Host.FindActor(plant.Handle) is { } eatTarget)
+        {
+            var targetComponents = eatTarget.Components;
+            for (var ci = 0; ci < targetComponents.Count; ci++)
+                if (targetComponents[ci] is IOnEatAttemptActorComponent onEat)
+                    onEat.OnEatAttempt(eatTarget, actor, context);
+        }
     }
 
     /// <summary>
@@ -757,7 +767,8 @@ public sealed class WalkerComponent : IActorComponent
         context.Cue(intoPool ? "foley_zombiesplash" : "plant_water");
     }
 
-    private void StartWalkAnim(ActorInstance actor, IActorHost host)
+    /// <summary>Zombie::StartWalkAnim(0): PickRandomSpeed, swim branch or Rand(2)+anim_walk, plus UpdateAnimSpeed _ground rate. Public for phase components (W4 Z_17 balloon pop -> walking).</summary>
+    public void StartWalkAnim(ActorInstance actor, IActorHost host)
     {
         PickRandomSpeed(actor, host);
         // Zombie::StartWalkAnim 6769-6771: mInPool && height != IN/OUT && TrackExists(anim_swim)

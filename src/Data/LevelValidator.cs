@@ -1195,6 +1195,34 @@ public static class LevelValidator
                 $"unknown reward awardAction '{reward.AwardAction}'; known: {LevelVocab.Allowed(LevelVocab.RewardActions)}"));
         }
 
+        if (reward.AwardStoreIntro is { } storeIntro && storeIntro is < 0 or > 10_000)
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardStoreIntro",
+                $"awardStoreIntro {storeIntro} outside 0..10000"));
+        }
+
+        if (reward.AwardStoreIntro != null &&
+            !string.Equals(reward.EffectiveAwardAction, "openStore", StringComparison.Ordinal))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardStoreIntro",
+                "awardStoreIntro is only used with awardAction='openStore'"));
+        }
+
+        if (kind == "taco")
+        {
+            // 4-4 Taco: COIN_TACO + AwardScreen page + the store 601 -> 603 diamond. It is not a
+            // seed packet and never adds plant unlocks (Zombie::TrySpawnLevelAward COIN_TACO).
+            if (reward.Seeds.Count > 0)
+                problems.Add(new LevelProblem(source, "$.reward.seeds",
+                    "seeds must be empty for reward.kind='taco' (the taco is not a seed packet)"));
+            if (!string.Equals(reward.EffectiveAwardAction, "openStore", StringComparison.Ordinal))
+                problems.Add(new LevelProblem(source, "$.reward.awardAction",
+                    "reward.kind='taco' requires awardAction='openStore' (after the AwardScreen the store intro redeems the taco)"));
+            if (reward.EffectiveAwardStoreIntro != TacoRewardRules.StoreIntroDialog)
+                problems.Add(new LevelProblem(source, "$.reward.awardStoreIntro",
+                    $"reward.kind='taco' requires awardStoreIntro {TacoRewardRules.StoreIntroDialog} (CRAZY_DAVE_601..606; 603 redeems)"));
+        }
+
         if (reward.DropScale is { } dropScale && (!float.IsFinite(dropScale) || dropScale <= 0f || dropScale > 4f))
         {
             problems.Add(new LevelProblem(source, "$.reward.dropScale",

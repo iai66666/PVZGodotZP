@@ -766,6 +766,14 @@ public partial class AudioDirector : Node
         // (Zombie.cpp 2046). Both are default-volume samples and consume no shared board RNG.
         ["plantern"] = new(new[] { "plantern.ogg" }, 0f),
         ["boing"] = new(new[] { "boing.ogg" }, 0f),
+        // W4 P_28 Blover: Plant::BlowAwayFliers 4275 mApp->PlaySample(SOUND_BLOVER) is a
+        // PlaySample row (not PlayFoley) -> direct sample, no shared board RNG draw.
+        // blover.ogg copied byte-identical from the EN asset pipeline (44971 bytes).
+        ["blover"] = new(new[] { "blover.ogg" }, 0f),
+        // W4 Z_17 Balloon: Zombie::LandFlyer 1651 mApp->PlaySample(SOUND_BALLOON_POP) -
+        // PlaySample row (not FOLEY_TIRE_POP, which shares the same ogg file but consumes
+        // the shared Foley RNG/pitch path). Direct sample cue, no RNG draw.
+        ["balloon_pop"] = new(new[] { "balloon_pop.ogg" }, 0f),
         // r116 3-2 Plant::UpdateSquash water landing: PlayFoley(FOLEY_SPLAT) is the shared-RNG
         // `splat` row above; PlaySample(SOUND_ZOMBIESPLASH) stays on the non-Foley sample path.
         ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, -4f),

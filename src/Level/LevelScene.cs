@@ -1538,7 +1538,8 @@ public partial class LevelScene : Control
             return source;
         // r42: GroundShadowLayer anchors are state + visual-root offset + shadow offset.
         var shadowX = state.Definition.GroundShadowWorldX(state.X);
-        var shadowY = state.Definition.GroundShadowWorldY(state.Y, state.Altitude);
+        var shadowY = state.Definition.GroundShadowWorldY(state.Y,
+            state.ShadowAddsAltitude ? -state.Altitude : state.Altitude); // W4 Z_17 flying shadow
         List<GroundShadowItem>? filtered = null;
         for (var i = 0; i < source.Count; i++)
         {
@@ -3491,8 +3492,11 @@ public partial class LevelScene : Control
             Localization = startupLoc,
             Profile = profile,
             // r137: AwardScreen::StartButtonPressed aLevel==25 -> ShowStoreScreen(); SetupForIntro(301).
+            // r141: aLevel==35 (4-4 taco) uses SetupForIntro(601); Reward.EffectiveAwardStoreIntro
+            // supplies the dialog index (carkeys 301, taco 601) so no level-id branch is needed.
             // Only this Award entry runs the Dave introduction; the main-menu store does not.
             IntroDialogue = true,
+            IntroDialogIndex = _definition.Reward?.EffectiveAwardStoreIntro ?? 301,
         };
         overlay.Closed = () =>
         {
@@ -3504,7 +3508,7 @@ public partial class LevelScene : Control
         AddChild(overlay);
         _awardStoreOverlay = overlay;
         GD.Print($"LEVEL award STORE opened source={source} level={profile.Level} coins={profile.Coins} " +
-                 $"next={ResolveNextLevelId()} overlay={overlay.GetType().Name}");
+                 $"next={ResolveNextLevelId()} intro={overlay.IntroDialogIndex} overlay={overlay.GetType().Name}");
     }
 
     private string ResolveNextLevelId() =>
@@ -3561,6 +3565,17 @@ public partial class LevelScene : Control
             // Save so the bool round-trips through the profile roster like Level/Unlocks.
             if (finishesAdventure)
                 profile.AdventureFinished = true;
+            // r141 4-4 Taco (LawnApp::UpdatePlayerProfileForFinishingLevel 1323-1326): a taco-kind
+            // reward completed before the adventure has been finished sets mNeedsMagicTacoReward.
+            // The target ordinal is the next level (recorded with the flag so GameSelector never
+            // hardcodes 35). After AdventureFinished a replay never raises the flag again.
+            var magicTacoQueued = false;
+            if (TacoRewardRules.GrantsMagicTacoReward(_definition.Reward?.EffectiveKind, previousFinished))
+            {
+                profile.NeedsMagicTacoReward = true;
+                profile.MagicTacoRewardLevel = nextOrdinal;
+                magicTacoQueued = true;
+            }
             // r67-almanac: every newly awarded seed joins the persistent SeenPlants log; crossing
             // the Almanac unlock (2-4 -> Level 15) queues the one-time main-menu first-run dialog.
             foreach (var seedId in added)
@@ -3577,6 +3592,7 @@ public partial class LevelScene : Control
                      $"unlocks=[{string.Join(",", profile.Unlocks)}] added=[{string.Join(",", added)}] " +
                      $"adventureFinished {previousFinished}->{profile.AdventureFinished} " +
                      $"finishesAdventure={finishesAdventure} " +
+                     $"magicTaco={magicTacoQueued} tacoTarget={profile.MagicTacoRewardLevel} " +
                      $"next={nextLevelId} path={ProjectSettings.GlobalizePath(UserProfileStore.ProfilePath)}");
             return true;
         }
@@ -5752,11 +5768,12 @@ public partial class LevelScene : Control
     private Rect2 LevelAwardHitRect()
     {
         var reward = _runtime.LevelAwardReward ?? _definition.Reward;
-        if (reward != null && reward.EffectiveKind == "carkeys")
+        if (reward != null && reward.EffectiveKind is "carkeys" or "taco")
         {
             // Coin::MouseHitTest uses the logical 80x80 coin rect [mPosX,mPosX+mWidth) x
             // [mPosY,mPosY+mHeight), independent of the draw scale. mWidth/mHeight = 80 are
             // recoverable from the original collect-centre formula (mWidth/2,mHeight/2).
+            // r141: COIN_TACO is the same 80x80 logical coin (IMAGE_TACO) as COIN_CARKEYS.
             return new Rect2(_runtime.LevelAwardX, _runtime.LevelAwardY,
                 reward.EffectiveDropCollectCenterX * 2f, reward.EffectiveDropCollectCenterY * 2f);
         }
@@ -6906,6 +6923,7 @@ public partial class LevelScene : Control
             "GOT_SHOVEL" => loc.IsChinese ? "你得到一把铁铲！" : "You got the shovel!",
             "FOUND_SUBURBAN_ALMANAC" => loc.IsChinese ? "你发现了张郊区图鉴！" : "You found a suburban almanac!",
             "FOUND_KEYS" => loc.IsChinese ? "你发现了疯狂戴夫的车钥匙！" : "You found Crazy Dave's car key!",
+            "FOUND_TACO" => loc.IsChinese ? "你发现了一个玉米卷！" : "You found a taco!",
             _ => loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!",
         };
         return loc.Text(key, fallback);

@@ -60,6 +60,8 @@ public sealed class ActorCatalog
         "jackInTheBox",
         "plantern",
         "cactus",
+        "blover",
+        "balloon",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -851,6 +853,46 @@ public sealed class ActorCatalog
             errors.Add($"{actor.Id} cactus data requires the cactus component.");
         if (actor.HasComponent("cactus") && !seen.Contains("health"))
             errors.Add($"{actor.Id} cactus must also declare health.");
+        if (actor.Blover is not null && !seen.Contains("blover"))
+            errors.Add($"{actor.Id} blover data requires the blover component.");
+        if (actor.HasComponent("blover") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} blover must also declare health.");
+        if (actor.Blover is { } blover)
+        {
+            if (actor.Kind != ActorKind.Plant)
+                errors.Add($"{actor.Id} blover data is plant-only.");
+            if (blover.CountdownTicks <= 0 || blover.DisappearTicks < 0 ||
+                blover.BlowRateFps <= 0f || blover.OffBoardIdleRateFps <= 0f ||
+                blover.FogCountdownTicks <= 0 || blover.BlowStepX <= 0f || blover.BlowExitX <= 0f)
+                errors.Add($"{actor.Id} blover countdown/rate/fog/blow parameters are invalid.");
+            if (string.IsNullOrWhiteSpace(blover.BlowAnimation) || string.IsNullOrWhiteSpace(blover.LoopAnimation) ||
+                string.IsNullOrWhiteSpace(blover.IdleAnimation) || string.IsNullOrWhiteSpace(blover.SoundCue))
+                errors.Add($"{actor.Id} blover animation names/sound cue must not be empty.");
+            if (actor.AttackInterval != 0 || actor.Damage != 0 || actor.Projectile is not ("" or "NONE"))
+                errors.Add($"{actor.Id} blover has no ordinary attack (attackInterval 0, damage 0, projectile NONE).");
+        }
+        if (actor.Balloon is not null && !seen.Contains("balloon"))
+            errors.Add($"{actor.Id} balloon data requires the balloon component.");
+        if (actor.HasComponent("balloon") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} balloon must also declare health.");
+        if (actor.HasComponent("balloon") && !seen.Contains("walker"))
+            errors.Add($"{actor.Id} balloon must also declare walker.");
+        if (actor.Balloon is { } balloon)
+        {
+            if (actor.Kind != ActorKind.Zombie)
+                errors.Add($"{actor.Id} balloon data is zombie-only.");
+            if (balloon.FlyingHealth <= 0 || balloon.PopFrames <= 0 || balloon.PopRateFps <= 0f ||
+                balloon.PopBlendTicks < 0 || balloon.PopTicks <= 0 || balloon.BurnTicks <= 0 ||
+                balloon.Altitude < 0f || balloon.PropellerRateFps <= 0f || balloon.OffBoardRateMin <= 0f ||
+                balloon.OffBoardRateMax < balloon.OffBoardRateMin || balloon.BlowStepX <= 0f || balloon.BlowExitX <= 0f)
+                errors.Add($"{actor.Id} balloon altitude/flyingHealth/pop/burn/propeller parameters are invalid.");
+            if (string.IsNullOrWhiteSpace(balloon.IdleAnimation) || string.IsNullOrWhiteSpace(balloon.PopAnimation) ||
+                string.IsNullOrWhiteSpace(balloon.PropellerTrack) || string.IsNullOrWhiteSpace(balloon.PropellerAttachTrack) ||
+                string.IsNullOrWhiteSpace(balloon.PopCue))
+                errors.Add($"{actor.Id} balloon animation/propeller names/cue must not be empty.");
+            if (actor.Reanim is null || actor.Walk is null)
+                errors.Add($"{actor.Id} balloon requires reanim + walk definitions.");
+        }
     }
 
     /// <summary>Data contract of the generic night-zombie phase components.</summary>

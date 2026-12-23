@@ -73,6 +73,14 @@ public sealed class UserProfile
     public List<string> Unlocks { get; set; } = new();
     public bool AdventureFinished { get; set; }
 
+    /// <summary>r141: 原版 PlayerInfo::mNeedsMagicTacoReward (+0x340). 4-4 的 COIN_TACO/AwardScreen
+    /// 之后保留到下一关入口商店对话（CRAZY_DAVE_603）才清掉并换 1 枚 COIN_DIAMOND。旧档缺省 false。</summary>
+    public bool NeedsMagicTacoReward { get; set; }
+
+    /// <summary>r141: 该 flag 的目标关卡序号。原版 GameSelector 检查 mLevel == 35；本工程不写死关卡号，
+    /// 而是在 taco 奖励结算时记录下一关 ordinal（= 4-4 的 35）。0 = 旧档/手写 flag，按当前 Level 解释。</summary>
+    public int MagicTacoRewardLevel { get; set; }
+
     /// <summary>
     /// 已购买的卡槽升级档数（原版 PlayerInfo::mPurchases[STORE_ITEM_PACKET_UPGRADE]，正常 0..4）。
     /// SeedChooserPolicy 的有效槽上限 = min(seedBank.capacity, 6 + Purchases)。旧档缺省为 0。
@@ -149,6 +157,8 @@ public sealed class UserProfile
         Level = Level,
         Unlocks = new List<string>(Unlocks ?? new List<string>()),
         AdventureFinished = AdventureFinished,
+        NeedsMagicTacoReward = NeedsMagicTacoReward,
+        MagicTacoRewardLevel = MagicTacoRewardLevel,
         Purchases = Purchases,
         Coins = Coins,
         CoinsEarnedTotal = CoinsEarnedTotal,
@@ -475,6 +485,8 @@ public static class UserProfileStore
         profile.Level = record.Level;
         profile.Unlocks = new List<string>(record.Unlocks);
         profile.AdventureFinished = record.AdventureFinished;
+        profile.NeedsMagicTacoReward = record.NeedsMagicTacoReward;
+        profile.MagicTacoRewardLevel = record.MagicTacoRewardLevel;
         profile.Purchases = record.Purchases;
         profile.Coins = record.Coins;
         profile.CoinsEarnedTotal = record.CoinsEarnedTotal;
@@ -1146,6 +1158,22 @@ public static class UserProfileStore
                 profile.MidlevelResume.LevelId = trimmed;
                 changed = true;
             }
+        }
+        // r141 magic taco flag: a cleared flag carries no target; a raised flag from an old or
+        // hand-written save without a target targets the profile's current next level (the
+        // original mLevel == 35 check where 35 is data derived from 4-4's next ordinal).
+        if (!profile.NeedsMagicTacoReward)
+        {
+            if (profile.MagicTacoRewardLevel != 0)
+            {
+                profile.MagicTacoRewardLevel = 0;
+                changed = true;
+            }
+        }
+        else if (profile.MagicTacoRewardLevel is <= 0 or > 50)
+        {
+            profile.MagicTacoRewardLevel = profile.Level;
+            changed = true;
         }
         // r123 “重选上次卡牌”: optional list; empty/whitespace-only is the same as no history.
         if (profile.LastSeedChoice != null)
