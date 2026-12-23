@@ -199,3 +199,8 @@ OneShotReanimEffect definition binding fixed (Puff/Digger_rising_dirt/Zombie_sur
 ## 15. Round16 r167 — independent review7 fixes
 
 R7-V1 OneShot PLAY_ONCE frame position now elapsed*rate/100*(N-1)/N (N=9 Puff samples 37/50/60/70=3.9467/5.3333/6.4/7.4667, lifetime75); R7-01/D1 mower READY headless/Bungee gate + Balloon overlap>20; R7-02 newspaper DropShield rip+surprise; R7-D2 Catapult/Zamboni MowDown explosion special (catapult_explosion imported 6 emitters + 3 image mappings + pole_damage texture from research). Verification: build0; Core 1860/0; R164 probe 48/0 both; validate crossIssues0; gates189/170 PASS; selftest239/0. Details docs/W4_REVIEW7_ONESHOT_MOWER_R167.md. No commit.
+
+
+## 16. Round18 r168 — independent review8 newspaper surprise fixes
+
+MowDown newspaper puff DropShield(0) no longer draws a visible Zombie_surprise (same-tick AttachmentDie), keeps rip+shield particle; normal Newpaper shield break / death DropShieldAtDeath / ShieldOnly break now emit visible Zombie_surprise at raw (actor.X-11, actor.Y) without VisualRootOffset via ReportNewspaperSurprise. Verification: build0; Core 1863/0; R164 probe 52/0 both windows; validate crossIssues0; gates189/170; selftest239/0. Details docs/W4_REVIEW8_NEWSPAPER_SURPRISE_R168.md. No commit.

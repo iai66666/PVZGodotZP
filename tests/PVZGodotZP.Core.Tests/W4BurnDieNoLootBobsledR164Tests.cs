@@ -522,7 +522,7 @@ public class W4BurnDieNoLootBobsledR164Tests
     }
 
     [Fact]
-    public void R7_02_NewspaperHeadlessBurnPuff_DropShieldEmitsRipAndSurprise()
+    public void R8_V2_NewspaperMowDownPuff_DropShieldKeepsRipOnly_NoVisibleSurprise()
     {
         var host = new TestHost(0x16701u);
         var z = Spawn(host, "Z_06", 500, 0, 701);
@@ -540,7 +540,63 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.Equal(0, z.ShieldType);
         Assert.True(shieldType == ArmorFoley.ShieldNewspaper);
         Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
-        Assert.Contains(host.Events, e => e.Type == ActorEventType.OneShotReanim && e.Text == "Zombie_surprise||12|0");
+        // R8-V2: source calls DieWithLoot in the same tick, AttachmentDie/ReanimationDie kills the
+        // surprise before any draw. MowDown must keep the rip cue but emit NO visible surprise.
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.OneShotReanim);
         Assert.True(z.IsBurnedPhase);
+    }
+
+    [Fact]
+    public void R8_M01_M02_NormalNewspaperShieldBreak_EmitsRawMposSurprise()
+    {
+        var host = new TestHost(0x16801u);
+        var z = Spawn(host, "Z_06", 500, 0, 801);
+        Assert.True(z.ShieldHealth > 0);
+        Assert.NotEqual(0f, z.Definition.VisualRootOffsetX);
+        var expX = z.X - 11f; var expY = z.Y;
+        host.Cues.Clear(); host.Events.Clear();
+        Assert.False(ActorSimulation.ApplyDamage(z, z.ShieldHealth, DamageKind.Normal, host));
+        Assert.Equal(0, z.ShieldHealth);
+        Assert.True(z.IsAlive);
+        Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
+        var ev = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
+        Assert.Equal("Zombie_surprise||12|0", ev.Text);
+        Assert.Equal(expX, ev.X, 3);
+        Assert.Equal(expY, ev.Y, 3);
+        Assert.NotEqual(z.X + z.Definition.VisualRootOffsetX - 11f, ev.X, 3);
+    }
+
+    [Fact]
+    public void R8_M01_M02_NewspaperDeathDropShield_EmitsRawMposSurprise()
+    {
+        var host = new TestHost(0x16802u);
+        var z = Spawn(host, "Z_06", 500, 1, 802);
+        Assert.True(z.ShieldHealth > 0);
+        var expX = z.X - 11f; var expY = z.Y;
+        host.Cues.Clear(); host.Events.Clear();
+        Assert.True(ActorSimulation.ApplyDamage(z, 10000, DamageKind.Normal, host, DamageFlags.BypassShield));
+        Assert.Equal(ActorPhase.Dying, z.Phase);
+        Assert.Equal(0, z.ShieldHealth);
+        Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
+        var ev = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
+        Assert.Equal(expX, ev.X, 3);
+        Assert.Equal(expY, ev.Y, 3);
+    }
+
+    [Fact]
+    public void R8_M01_M02_ShieldOnlyNewspaperBreak_EmitsRawMposSurprise()
+    {
+        var host = new TestHost(0x16803u);
+        var z = Spawn(host, "Z_06", 500, 2, 803);
+        Assert.True(z.ShieldHealth > 0);
+        var expX = z.X - 11f; var expY = z.Y;
+        host.Cues.Clear(); host.Events.Clear();
+        Assert.Equal(z.ShieldHealth, ActorSimulation.ApplyShieldOnlyDamage(z, 150, host));
+        Assert.Equal(0, z.ShieldHealth);
+        Assert.True(z.IsAlive);
+        Assert.Contains(ArmorFoley.NewspaperRipCue, host.Cues);
+        var ev = host.Events.Single(e => e.Type == ActorEventType.OneShotReanim);
+        Assert.Equal(expX, ev.X, 3);
+        Assert.Equal(expY, ev.Y, 3);
     }
 }

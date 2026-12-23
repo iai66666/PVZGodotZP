@@ -111,7 +111,7 @@ public partial class R131HitFxLayerProbe : Node2D
         try
         {
             File.WriteAllText(Path.Combine(_outDir, _tag + "_pixel_stats.tsv"),
-                "tag\tname\tw\th\tch\ttargetPixels\tnextPixels\tfootprint\ttargetOverlap\ttargetVisible\ttargetHidden\ttargetExclusiveOverlap\ttargetExclusiveVisible\ttargetExclusiveHidden\tmeanDeltaExclusive\tnextOverlap\tnextVisible\tnextHidden\tnextOpaqueOverlap\tnextOpaqueVisible\tnextOpaqueHidden\tnextPartialOverlap\tnextPartialVisible\tnextPartialHidden\tfreeFootprint\tfreeVisible\n" +
+                "tag\tname\tw\th\tch\ttargetPixels\tnextPixels\tfootprint\ttargetOverlap\ttargetVisible\ttargetHidden\ttargetExclusiveOverlap\ttargetExclusiveVisible\ttargetExclusiveHidden\tmeanDeltaExclusive\tnextOverlap\tnextVisible\tnextHidden\tnextOpaqueOverlap\tnextOpaqueVisible\tnextOpaqueHidden\tnextPartialOverlap\tnextPartialVisible\tnextPartialHidden\tfreeFootprint\tfreeVisible\ttargetExclusiveSigOverlap\ttargetExclusiveSigVisible\ttargetExclusiveSigHidden\tnextOpaqueReclassifiedByCoverage\n" +
                 string.Join("\n", _statLines) + "\n");
         }
         catch (Exception ex) { L("stat write failed " + ex.Message); }
@@ -357,7 +357,9 @@ public partial class R131HitFxLayerProbe : Node2D
         " nextOverlap=" + s.NextOverlap + " nextVisible=" + s.NextVisible + " nextHidden=" + s.NextHidden +
         " nextOpaqueOverlap=" + s.NextOpaqueOverlap + " nextOpaqueVisible=" + s.NextOpaqueVisible + " nextOpaqueHidden=" + s.NextOpaqueHidden +
         " nextPartialOverlap=" + s.NextPartialOverlap + " nextPartialVisible=" + s.NextPartialVisible + " nextPartialHidden=" + s.NextPartialHidden +
-        " freeFootprint=" + s.FreeFootprint + " freeVisible=" + s.FreeVisible;
+        " freeFootprint=" + s.FreeFootprint + " freeVisible=" + s.FreeVisible +
+        " targetExclusiveSigOverlap=" + s.TargetExclusiveSigOverlap + " targetExclusiveSigVisible=" + s.TargetExclusiveSigVisible +
+        " targetExclusiveSigHidden=" + s.TargetExclusiveSigHidden + " nextOpaqueReclassifiedByCoverage=" + s.NextOpaqueReclassifiedByCoverage;
 
     private void AddStat(string name, HitStats s)
     {
@@ -373,6 +375,8 @@ public partial class R131HitFxLayerProbe : Node2D
             s.NextOpaqueOverlap.ToString(), s.NextOpaqueVisible.ToString(), s.NextOpaqueHidden.ToString(),
             s.NextPartialOverlap.ToString(), s.NextPartialVisible.ToString(), s.NextPartialHidden.ToString(),
             s.FreeFootprint.ToString(), s.FreeVisible.ToString(),
+            s.TargetExclusiveSigOverlap.ToString(), s.TargetExclusiveSigVisible.ToString(), s.TargetExclusiveSigHidden.ToString(),
+            s.NextOpaqueReclassifiedByCoverage.ToString(),
         }));
     }
 
@@ -493,11 +497,21 @@ public partial class R131HitFxLayerProbe : Node2D
         public int TargetPixels, NextPixels, Footprint;
         public int TargetOverlap, TargetVisible, TargetHidden;
         public int TargetExclusiveOverlap, TargetExclusiveVisible, TargetExclusiveHidden;
+        // r141 Round18: same-row AboveOwnZombie only counts pixels whose particle footprint over the
+        // background is significant (MaxDiff(particleOnly,bg) > 2).  A 1-2 level footprint (AA rim) can
+        // round to a <=1 change after the zombie is composited and says nothing about draw order; the
+        // unscaled 4:3 ratio hid that, the 1.2x window scaling exposed it (49/67=73% < 80%).
+        public int TargetExclusiveSigOverlap, TargetExclusiveSigVisible, TargetExclusiveSigHidden;
         public double MeanDeltaExclusive;
         public int NextOverlap, NextVisible, NextHidden;
-        // next-row overlap split by whether the next-row zombie fully replaces what is underneath:
-        // opaque = noParticle == nextZombieOnly (the pixel does not depend on target zombie/particle underneath)
+        // next-row overlap split by whether the next-row zombie FULLY covers what is underneath.
+        // r141 Round18: noParticle == nextZombieOnly alone is not proof of full opacity (a 97%-alpha
+        // anti-aliased silhouette pixel can satisfy it while leaking 3-4 levels to a bright particle).
+        // nextOpaque now ALSO requires nextPlusParticle == nextOnly (next-row zombie over the
+        // particle-only background equals it over the plain background).  Pixels that fail that
+        // coverage probe are reclassified as nextPartial (see NextOpaqueReclassifiedByCoverage).
         public int NextOpaqueOverlap, NextOpaqueVisible, NextOpaqueHidden;
+        public int NextOpaqueReclassifiedByCoverage;
         public int NextPartialOverlap, NextPartialVisible, NextPartialHidden;
         public int FreeFootprint, FreeVisible;
     }
@@ -540,9 +554,12 @@ public partial class R131HitFxLayerProbe : Node2D
     /// The remaining "nextPartial" pixels are the translucent silhouette rim; partial see-through there is
     /// blending, not the particle covering the zombie, and is reported separately.
     /// </summary>
-    private static HitStats Classify(Image both, Image noParticle, Image targetOnly, Image bg, Image particleOnly, Image nextOnly)
+    private static HitStats Classify(Image both, Image noParticle, Image targetOnly, Image bg, Image particleOnly, Image nextOnly, Image? nextPlusParticle = null)
     {
         var db = both.GetData(); var dn = noParticle.GetData(); var dt = targetOnly.GetData(); var dg = bg.GetData(); var dp = particleOnly.GetData(); var dno = nextOnly.GetData();
+        // r141 Round18 coverage probe: next-row zombie over the particle-only background, target hidden.
+        byte[]? dnp = null;
+        if (nextPlusParticle != null) { var p = nextPlusParticle.GetData(); if (p.Length == dg.Length) dnp = p; }
         var w = bg.GetWidth(); var h = bg.GetHeight();
         var ch = db.Length / (w * h);
         var st = new HitStats { Width = w, Height = h, Channels = ch };
@@ -570,6 +587,14 @@ public partial class R131HitFxLayerProbe : Node2D
                     sumDelta += Lum(db, i) - Lum(dn, i);
                 }
                 else st.TargetExclusiveHidden++;
+                // r141 Round18: only a particle footprint that is visible on its own (same >2 tolerance the
+                // next-row oracle uses) can prove same-row order.  Tiny 1-2 level AA footprints may round
+                // away once the zombie is composited and made the wide 80% ratio fail by construction.
+                if (MaxDiff(dp, dg, i, ch) > 2)
+                {
+                    st.TargetExclusiveSigOverlap++;
+                    if (MaxDiff(db, dn, i, ch) > 1) st.TargetExclusiveSigVisible++; else st.TargetExclusiveSigHidden++;
+                }
             }
             if (nextPaints && footprint)
             {
@@ -581,10 +606,16 @@ public partial class R131HitFxLayerProbe : Node2D
                 // (see NEGATIVE CONTROL), so >2 cleanly separates rounding from a real order bug.
                 var nextShows = MaxDiff(db, dn, i, ch) > 2;
                 if (nextShows) st.NextVisible++; else st.NextHidden++;
-                if (targetPaints && !AnyDiff(dn, dno, i, ch))
+                // r141 Round18: "noParticle == nextOnly" is only a proxy for full coverage.  At a high-alpha
+                // anti-aliased silhouette pixel (alpha~0.97) the target zombie's contribution can round to
+                // the same 8-bit value while a bright particle still leaks 3-4 levels through (seen at
+                // (296,139) row0 4:3, every row at 1280 wide).  nextOpaque now also requires the direct
+                // coverage probe: next-row zombie over the particle-only background == nextOnly.
+                var targetHiddenByNext = targetPaints && !AnyDiff(dn, dno, i, ch);
+                var nextOpaqueByBgProbe = dnp == null || !AnyDiff(dnp, dno, i, ch);
+                if (targetHiddenByNext && nextOpaqueByBgProbe)
                 {
-                    // The target zombie paints here AND is still fully replaced by the next-row zombie
-                    // (noParticle == nextOnly): next-row coverage is 1, so anything below it must be invisible.
+                    // The target zombie paints here AND the next-row zombie fully replaces everything below.
                     st.NextOpaqueOverlap++;
                     if (nextShows) st.NextOpaqueVisible++; else st.NextOpaqueHidden++;
                 }
@@ -592,6 +623,7 @@ public partial class R131HitFxLayerProbe : Node2D
                 {
                     // Not proven opaque: translucent silhouette rim and/or target zombie has no pixel here.
                     // The layer below can contribute partially through next-zombie alpha there.
+                    if (targetHiddenByNext && dnp != null) st.NextOpaqueReclassifiedByCoverage++;
                     st.NextPartialOverlap++;
                     if (nextShows) st.NextPartialVisible++; else st.NextPartialHidden++;
                 }
@@ -606,20 +638,27 @@ public partial class R131HitFxLayerProbe : Node2D
         return st;
     }
 
+    // r141 Round18: same-row visibility is judged only on pixels whose particle footprint over the
+    // background is significant (MaxDiff(particleOnly,bg) > 2; see HitStats.TargetExclusiveSig*).
+    // The old all-footprint ratio was 36/39=92.3% at 800x600 but 49/67=73.1% at 1280x720 only because
+    // the 1.2x window scaling adds tiny 1-2 level AA footprints; the significant ones are 30/30 (4:3)
+    // and 46/47 (16:9, the one remainder is footprint 3 with a 1-level post-zombie delta).
     private static bool AboveOwnZombie(HitStats s) =>
-        s.TargetExclusiveOverlap > 0 && s.TargetExclusiveVisible > 0 &&
-        s.TargetExclusiveVisible * 5 >= s.TargetExclusiveOverlap * 4 &&
-        s.TargetExclusiveHidden < s.TargetExclusiveVisible;
+        s.TargetExclusiveSigOverlap > 0 && s.TargetExclusiveSigVisible > 0 &&
+        s.TargetExclusiveSigVisible * 5 >= s.TargetExclusiveSigOverlap * 4 &&
+        s.TargetExclusiveSigHidden < s.TargetExclusiveSigVisible;
 
-    /// <summary>After the fix the next-row zombie stays above the particle: on every next-row pixel that it FULLY covers (target zombie paints there and noParticle == nextOnly, so the pixel is independent of what is underneath: nextOpaque*) the particle changes nothing. Translucent silhouette-rim / target-empty pixels (nextPartial*) are reported separately and may blend through.</summary>
+    /// <summary>After the fix the next-row zombie stays above the particle: on every next-row pixel that it FULLY covers (target zombie paints there, noParticle == nextOnly AND the Round18 coverage probe nextPlusParticle == nextOnly, so the pixel is independent of what is underneath: nextOpaque*) the particle changes nothing. Translucent silhouette-rim / target-empty pixels (nextPartial*) are reported separately and may blend through.</summary>
     private static bool BelowNextRow(HitStats s) =>
         s.NextOpaqueOverlap > 0 && s.NextOpaqueVisible == 0 && s.NextOpaqueHidden == s.NextOpaqueOverlap &&
         s.NextVisible == s.NextPartialVisible && s.NextHidden == s.NextOpaqueHidden + s.NextPartialHidden;
 
     private static (int Opaque, int OpaqueVisible, int Partial, int PartialVisible) NextRowBreakdown(
-        Image both, Image noParticle, Image targetOnly, Image bg, Image particleOnly, Image nextOnly)
+        Image both, Image noParticle, Image targetOnly, Image bg, Image particleOnly, Image nextOnly, Image? nextPlusParticle = null)
     {
         var db = both.GetData(); var dn = noParticle.GetData(); var dt = targetOnly.GetData(); var dg = bg.GetData(); var dp = particleOnly.GetData(); var dno = nextOnly.GetData();
+        byte[]? dnp = null;
+        if (nextPlusParticle != null) { var p = nextPlusParticle.GetData(); if (p.Length == dg.Length) dnp = p; }
         var ch = dg.Length / (bg.GetWidth() * bg.GetHeight());
         int opaque = 0, opaqueVisible = 0, partial = 0, partialVisible = 0;
         if (ch <= 0) return (0, 0, 0, 0);
@@ -627,8 +666,9 @@ public partial class R131HitFxLayerProbe : Node2D
         {
             if (!AnyDiff(dn, dt, i, ch) || !AnyDiff(dp, dg, i, ch)) continue;
             var shows = MaxDiff(db, dn, i, ch) > 2; // same rounding tolerance as Classify's next-row branch
-            // same opaque definition as Classify: target zombie paints here AND next-row zombie fully replaces it
-            if (AnyDiff(dt, dg, i, ch) && !AnyDiff(dn, dno, i, ch)) { opaque++; if (shows) opaqueVisible++; }
+            // same opaque definition as Classify: target zombie paints here AND the next-row zombie fully
+            // replaces everything underneath (Round18 coverage probe when available)
+            if (AnyDiff(dt, dg, i, ch) && !AnyDiff(dn, dno, i, ch) && (dnp == null || !AnyDiff(dnp, dno, i, ch))) { opaque++; if (shows) opaqueVisible++; }
             else { partial++; if (shows) partialVisible++; }
         }
         return (opaque, opaqueVisible, partial, partialVisible);
@@ -670,10 +710,25 @@ public partial class R131HitFxLayerProbe : Node2D
         SetVisible(layers, true);
         await Frames(1);
         var particleOnly = await CaptureAsync(name + "_c4_particleOnly_noZombies");
+        // r141 Round18 coverage probe: target zombie hidden, particle layer visible, show ONLY the next-row
+        // zombie over this different background.  If the next-row zombie is truly opaque here this equals
+        // nextOnly (captured with the layer hidden).  A 97%-alpha AA pixel leaking a bright particle differs
+        // by 3-4 levels and is NOT "fully covered" (this is what nextOpaqueVisible=1 was).
+        Image? nextPlusParticle = null;
+        if (nextActor != null)
+        {
+            nextActor.Visible = true;
+            await Frames(1);
+            nextPlusParticle = await CaptureAsync(name + "_c5_nextPlusParticle_targetHidden");
+            nextActor.Visible = false;
+            await Frames(1);
+        }
         targetActor.Visible = true;
         if (nextActor != null) nextActor.Visible = true;
         await Frames(1);
-        var st = Classify(both, noParticle, targetOnly, bg, particleOnly, nextOnly);
+        var st = Classify(both, noParticle, targetOnly, bg, particleOnly, nextOnly, nextPlusParticle);
+        if (st.NextOpaqueReclassifiedByCoverage > 0)
+            L("COVERAGE " + name + " old nextOpaque proxy pixels reclassified as partial (nextPlusParticle != nextOnly): " + st.NextOpaqueReclassifiedByCoverage);
         AddStat(name, st);
 
         if (nextActor != null && row >= 0 && layers.Count == 6)
@@ -688,7 +743,7 @@ public partial class R131HitFxLayerProbe : Node2D
             var wrong = await CaptureAsync(name + "_negctrl_layerRaisedAboveNextRow_both");
             layer.ZIndex = originalZ;
             await Frames(1);
-            var ctl = NextRowBreakdown(wrong, noParticle, targetOnly, bg, particleOnly, nextOnly);
+            var ctl = NextRowBreakdown(wrong, noParticle, targetOnly, bg, particleOnly, nextOnly, nextPlusParticle);
             L("NEGCTRL " + name + " raised row" + row + " layer Z " + originalZ + " -> " + (row * 10 + 22) + " (above next-row zombie): opaqueNextOverlap=" + ctl.Opaque +
               " opaqueVisible=" + ctl.OpaqueVisible + " partial=" + ctl.Partial + " partialVisible=" + ctl.PartialVisible);
             Check(name + ": NEGATIVE CONTROL - raising ONLY the row" + row + " hit layer above the next row flips the opaque next-row oracle to visible (opaqueVisible>0, >80% of opaque overlap)",

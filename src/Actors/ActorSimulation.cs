@@ -574,6 +574,9 @@ public static partial class ActorSimulation
                 actor.WalkDeltaX = 0f;
             }
             host.PlayCue(ArmorFoley.NewspaperRipCue);
+            // Zombie.cpp 7586-7590: DropShield(NEWSPAPER) flags 0 also calls
+            // AddAttachedReanim(-11, 0, REANIM_ZOMBIE_SURPRISE) at raw mPos (no visual root).
+            ReportNewspaperSurprise(actor, host);
         }
         if (kind == DamageKind.Eaten && actor.IsPlant)
             actor.RecentlyEatenSetTick = host.Tick;
@@ -684,7 +687,12 @@ public static partial class ActorSimulation
                 // DropShield type NEWSPAPER always plays FOLEY_NEWSPAPER_RIP (GOTY 7586-7589)
                 // for flags=1, including a BypassShield lethal hit whose newspaper was intact.
                 if (droppedShieldType == ArmorFoley.ShieldNewspaper)
+                {
                     host.PlayCue(ArmorFoley.NewspaperRipCue);
+                    // PlayDeathAnim calls DropShield(1U): flags 1 has neither DoesntLeaveBody nor
+                    // BypassShield, so the attached surprise is also emitted (raw mPos -11,0).
+                    ReportNewspaperSurprise(actor, host);
+                }
             }
             // r66: TakeDamage tail: PlayDeathAnim(theDamageFlags); DropLoot(); (after the death
             // clip/StopEating rolls). Sticky prevents a second Rand(30000) when HeadThreshold won.
@@ -989,6 +997,7 @@ public static partial class ActorSimulation
                 actor.WalkDeltaX = 0f;
             }
             host.PlayCue(ArmorFoley.NewspaperRipCue);
+            ReportNewspaperSurprise(actor, host);
         }
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, absorbed, actor.Health,
@@ -1113,20 +1122,25 @@ public static partial class ActorSimulation
         if (droppedShield != 0)
         {
             any = true;
-            // Zombie::DropShield NEWSPAPER branch 7564-7590: StopEating/MADDENING/anim_gasp
-            // are moot when MowDown calls DieWithLoot later this same tick, but the flags=0
-            // side effects PlayFoley(FOLEY_NEWSPAPER_RIP) and attached REANIM_ZOMBIE_SURPRISE are
-            // audible/visible and must still be emitted (R7-02). Shield particle/hide is
-            // owned by ApplyArmorAppearance via the depleted stage.
+            // R8-V2: MowDown DropShield(0) is followed in the SAME call stack by DieWithLoot ->
+            // DieNoLoot -> AttachmentDie -> ReanimationDie; the source AddAttachedReanim surprise
+            // is created and destroyed before any Update/Draw, so it is NEVER visible. Keep only
+            // the audible rip cue (and shield depleted particle from ApplyArmorAppearance).
             if (droppedShield == ArmorFoley.ShieldNewspaper)
-            {
                 host.PlayCue(ArmorFoley.NewspaperRipCue);
-                host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId,
-                    0, actor.Row * 10 + 2, 0, 0, actor.X + actor.Definition.VisualRootOffsetX - 11f,
-                    actor.Y + actor.Definition.VisualRootOffsetY, 0, "Zombie_surprise||12|0"));
-            }
         }
         return any;
+    }
+
+    /// <summary>Zombie.cpp 7586-7590 DropShield(NEWSPAPER) flags 0/1: PlayFoley rip plus
+    /// AddAttachedReanim(-11, 0, REANIM_ZOMBIE_SURPRISE). AddAttachedReanim 8366-8377 uses
+    /// raw mPos (mX-11, mY+0), NOT the sprite visualRootOffset; this visible one-shot is only
+    /// for the normal live-shield-break / death-DropShield paths (MowDown same-tick DieWithLoot
+    /// kills its attachment before a frame; callers there must NOT use this helper).</summary>
+    private static void ReportNewspaperSurprise(ActorInstance actor, IActorHost host)
+    {
+        host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId, 0,
+            actor.Row * 10 + 1, 0, 0, actor.X - 11f, actor.Y, 0, "Zombie_surprise||12|0"));
     }
 
     /// <summary>

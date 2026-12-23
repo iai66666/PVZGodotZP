@@ -35,6 +35,15 @@ public partial class R164BurnReview5Probe : Node2D
     {
         if (!ok) Check(name, false);
     }
+    // Different actors each start _particleOrdinal at 0; Godot may auto-rename duplicate sibling
+    // node names. Count/find surprise OneShots by their bound ReanimDefinition instead of name.
+    private static List<OneShotReanimEffect> OneShotNodes(LevelScene scene) =>
+        scene.FindChildren("*", "", true, false).OfType<OneShotReanimEffect>().ToList();
+    private static bool IsSurpriseNode(OneShotReanimEffect e) =>
+        e.GetChildren().OfType<ReanimPlayer>().Any(p => p.Definition?.Name == "Zombie_surprise");
+    private static int SurpriseNodeCount(LevelScene scene) => OneShotNodes(scene).Count(IsSurpriseNode);
+    private static OneShotReanimEffect? LastSurpriseNode(LevelScene scene) =>
+        OneShotNodes(scene).LastOrDefault(IsSurpriseNode);
     private async Task Frames(int n)
     {
         for (var i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -605,7 +614,9 @@ public partial class R164BurnReview5Probe : Node2D
                 cpCloud != null && cpCloud.State?.Name == "catapult_explosion" && cpCloud.DrawnItemCount > 0,
                 $"removed={cpState.RemoveRequested} phase={cpState.Phase} immediate={cpState.ImmediateBodyRemoval} squash={cpState.MowerSquashStarted} kills={rtd.MowerKills(mowerRow)}/{cpKillsBefore} events {cpEvBefore}->{cpEvAfter} cloud={(cpCloud == null ? "none" : cpCloud.State?.Name + "/drawn" + cpCloud.DrawnItemCount)} guard={cpGuard}");
 
-            // R7-02: burning headless newspaper zombie hit by running mower: DropShield(0) must rip+surprise.
+            // R7-02/R8-V2: burning headless newspaper zombie hit by running mower: DropShield(0) must
+            // play the rip cue, but the source surprise is created and killed by AttachmentDie in
+            // the same tick -> NO visible OneShotReanim_Zombie_surprise_* node may be created.
             var npX = MathF.Min(735f, rtd.MowerX(mowerRow) + 160f);
             var (npActor, npNode) = SpawnZ(rtd, "Z_06", npX, mowerRow);
             await Frames(2); npNode.SyncVisualFrame();
@@ -616,19 +627,81 @@ public partial class R164BurnReview5Probe : Node2D
             npNode.SyncVisualFrame(); await Frames(2);
             var ripBefore = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
             var npSurpriseBefore = rtd.ActorEvents.Count(e => e.Kind == "OneShotReanim");
+            var npSurpriseNodesBefore = SurpriseNodeCount(sd2);
             var npKillsBefore = rtd.MowerKills(mowerRow);
             var npGuard = 0;
             while (!npState.RemoveRequested && rtd.MowerPhaseFor(mowerRow) == MowerPhase.Running && npGuard++ < 300) rtd.Step();
             await Frames(2);
             var ripAfter = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
             var npSurpriseAfter = rtd.ActorEvents.Count(e => e.Kind == "OneShotReanim");
-            var npSurpriseNode = sd2.FindChildren("OneShotReanim_Zombie_surprise_*", "", true, false).OfType<OneShotReanimEffect>().LastOrDefault();
-            Check("R7-02 headless burning newspaper mower puff DropShield(0): shield cleared, rip cue played, Zombie_surprise event+node spawned, immediate death",
+            var npSurpriseNodesAfter = SurpriseNodeCount(sd2);
+            Check("R8-V2 headless burning newspaper mower puff DropShield(0): shield cleared, rip cue played, NO surprise event/node (same-tick AttachmentDie), immediate death",
                 !npDmg && npShieldBefore > 0 && npBurn && npState.IsBurnedPhase && npState.RemoveRequested &&
                 npState.ImmediateBodyRemoval && !npState.MowerSquashStarted && npState.ShieldHealth == 0 && npState.ShieldType == 0 &&
-                rtd.MowerKills(mowerRow) > npKillsBefore && ripAfter > ripBefore && npSurpriseAfter > npSurpriseBefore &&
-                npSurpriseNode != null && npSurpriseNode.GetChildren().OfType<ReanimPlayer>().Any(p => p.Definition != null),
-                $"shieldBefore={npShieldBefore} shieldAfter={npState.ShieldHealth}/{npState.ShieldType} burned={npState.IsBurnedPhase} removed={npState.RemoveRequested} rip {ripBefore}->{ripAfter} surprise {npSurpriseBefore}->{npSurpriseAfter} node={(npSurpriseNode != null)} guard={npGuard}");
+                rtd.MowerKills(mowerRow) > npKillsBefore && ripAfter > ripBefore &&
+                npSurpriseNodesAfter == npSurpriseNodesBefore,
+                $"shieldBefore={npShieldBefore} shieldAfter={npState.ShieldHealth}/{npState.ShieldType} burned={npState.IsBurnedPhase} removed={npState.RemoveRequested} rip {ripBefore}->{ripAfter} surpriseEvents {npSurpriseBefore}->{npSurpriseAfter} surpriseNodes {npSurpriseNodesBefore}->{npSurpriseNodesAfter} guard={npGuard}");
+
+            // R8-M01/M02: normal Newspaper DropShield paths emit the visible attached surprise at raw mPos (-11,0), never +VisualRootOffset.
+            var (nsActor, nsNode) = SpawnZ(rtd, "Z_06", 320f, 3);
+            await Frames(2); nsNode.SyncVisualFrame();
+            var nsState = nsNode.State;
+            var nsExpX = nsState.X - 11f; var nsExpY = nsState.Y;
+            var nsVrootX = nsState.Definition.VisualRootOffsetX; var nsVrootY = nsState.Definition.VisualRootOffsetY;
+            var nsRipBefore = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
+            var nsSnapBefore = SurpriseNodeCount(sd2);
+            AssertProbe(nsState.ShieldHealth > 0 && (nsVrootX != 0f || nsVrootY != 0f), "normal newspaper break fixture vroot nonzero");
+            var nsDmg = ActorSimulation.ApplyDamage(nsState, nsState.ShieldHealth, DamageKind.Normal, hostd);
+            await Frames(2);
+            var nsEffect = LastSurpriseNode(sd2);
+            var nsSnapAfter = SurpriseNodeCount(sd2);
+            var nsRipAfter = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
+            Check("R8-M01/M02 normal Newspaper shield break: rip cue + visible OneShotReanim_Zombie_surprise at raw (actor.X-11, actor.Y), not vroot-shifted",
+                !nsDmg && nsState.IsAlive && nsState.ShieldHealth == 0 && nsRipAfter > nsRipBefore && nsSnapAfter > nsSnapBefore &&
+                nsEffect != null && nsEffect.GetChildCount() > 0 && MathF.Abs(nsEffect.Position.X - nsExpX) < 0.01f &&
+                MathF.Abs(nsEffect.Position.Y - nsExpY) < 0.01f &&
+                MathF.Abs(nsEffect.Position.X - (nsState.X + nsVrootX - 11f)) > 1f,
+                $"state=({F(nsState.X)},{F(nsState.Y)}) vroot=({F(nsVrootX)},{F(nsVrootY)}) effect=({F(nsEffect?.Position.X ?? -999)},{F(nsEffect?.Position.Y ?? -999)}) expected=({F(nsExpX)},{F(nsExpY)}) vrootWrong=({F(nsState.X + nsVrootX - 11f)},{F(nsState.Y + nsVrootY)}) rip {nsRipBefore}->{nsRipAfter} nodes {nsSnapBefore}->{nsSnapAfter}");
+            var nsPlayer = nsEffect?.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
+            for (var i = 0; i < 10; i++) rtd.Step();
+            await Frames(2);
+            Check("R8-M02 normal shield-break surprise is actually drawn (cursor advances, visible parts after 10 ticks)",
+                nsPlayer != null && nsPlayer.Cursor > 0.1f && nsPlayer.LastDrawnPartCount > 0,
+                $"cursor={F(nsPlayer?.Cursor ?? -1)} parts={nsPlayer?.LastDrawnPartCount ?? -1}");
+
+            var (ndActor, ndNode) = SpawnZ(rtd, "Z_06", 320f, 4);
+            await Frames(2); ndNode.SyncVisualFrame();
+            var ndState = ndNode.State;
+            var ndExpX = ndState.X - 11f; var ndExpY = ndState.Y;
+            var ndRipBefore = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
+            var ndSnapBefore = SurpriseNodeCount(sd2);
+            var ndDied = ActorSimulation.ApplyDamage(ndState, 10000, DamageKind.Normal, hostd, DamageFlags.BypassShield);
+            await Frames(2);
+            var ndEffect = LastSurpriseNode(sd2);
+            var ndSnapAfter = SurpriseNodeCount(sd2);
+            var ndRipAfter = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
+            Check("R8-M02 normal Newspaper death DropShieldAtDeath: rip cue + visible surprise at raw (actor.X-11, actor.Y), not vroot-shifted",
+                ndDied && ndState.Phase == ActorPhase.Dying && ndState.ShieldHealth == 0 && ndRipAfter > ndRipBefore &&
+                ndSnapAfter > ndSnapBefore && ndEffect != null && MathF.Abs(ndEffect.Position.X - ndExpX) < 0.01f &&
+                MathF.Abs(ndEffect.Position.Y - ndExpY) < 0.01f,
+                $"died={ndDied} phase={ndState.Phase} state=({F(ndState.X)},{F(ndState.Y)}) effect=({F(ndEffect?.Position.X ?? -999)},{F(ndEffect?.Position.Y ?? -999)}) expected=({F(ndExpX)},{F(ndExpY)}) rip {ndRipBefore}->{ndRipAfter} nodes {ndSnapBefore}->{ndSnapAfter}");
+
+            var (noActor, noNode) = SpawnZ(rtd, "Z_06", 320f, 1);
+            await Frames(2); noNode.SyncVisualFrame();
+            var noState = noNode.State;
+            var noExpX = noState.X - 11f; var noExpY = noState.Y;
+            var noRipBefore = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
+            var noSnapBefore = SurpriseNodeCount(sd2);
+            var noAbsorbed = ActorSimulation.ApplyShieldOnlyDamage(noState, 150, hostd);
+            await Frames(2);
+            var noEffect = LastSurpriseNode(sd2);
+            var noSnapAfter = SurpriseNodeCount(sd2);
+            var noRipAfter = rtd.Audio.CueLog.Count(c => c == "newspaper_rip");
+            Check("R8-M02 ShieldOnly Newspaper break: rip cue + visible surprise at raw (actor.X-11, actor.Y), not vroot-shifted",
+                noAbsorbed == 150 && noState.ShieldHealth == 0 && noState.IsAlive && noRipAfter > noRipBefore &&
+                noSnapAfter > noSnapBefore && noEffect != null && MathF.Abs(noEffect.Position.X - noExpX) < 0.01f &&
+                MathF.Abs(noEffect.Position.Y - noExpY) < 0.01f,
+                $"absorbed={noAbsorbed} shield={noState.ShieldHealth} state=({F(noState.X)},{F(noState.Y)}) effect=({F(noEffect?.Position.X ?? -999)},{F(noEffect?.Position.Y ?? -999)}) expected=({F(noExpX)},{F(noExpY)}) rip {noRipBefore}->{noRipAfter} nodes {noSnapBefore}->{noSnapAfter}");
 
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }

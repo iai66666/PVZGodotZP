@@ -58,3 +58,8 @@
 - Newspaper DropShield's MADDENING/anim_gasp/StopEating subphase is not separately entered because MowDown immediately calls DieWithLoot same tick; its audible rip and attached Zombie_surprise are now emitted and tested.
 - R7-03 (information only): DropArmForMowDownPuff still blocks all DolphinRider phases by type; review classified current unreachable (info, not FAIL).
 - Existing known residuals outside this round remain: Digger aRenderOffset=7 compression; normal-death sound stop timing; some other agents' concurrent changes; F-08/N-02 etc are not part of this task.
+
+
+## Round18 r168 supersedes the R7-02 surprise behavior
+
+R8-V2: MowDown puff newspaper must NOT show a visible surprise (same-tick AttachmentDie kills it); only rip cue + shield depleted particle remain. R8-M01/V1: normal DropShield paths now emit visible surprise at raw (actor.X-11, actor.Y) without VisualRootOffset via shared helper. Details docs/W4_REVIEW8_NEWSPAPER_SURPRISE_R168.md.

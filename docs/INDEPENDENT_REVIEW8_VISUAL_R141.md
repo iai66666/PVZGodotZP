@@ -204,3 +204,9 @@ if (droppedShield == ArmorFoley.ShieldNewspaper)
 - **R8-V3 红探针**：`runs/r8vis_131hitfx_43/run.log`（pass=100 fail=3，exit1）、`runs/r8vis_131hitfx_169/run.log`（pass=96 fail=7，exit1）；检查码 `src/Dev/R131HitFxLayerProbe.cs:574-617,754-757`。
 - 源：`[S]` `work/pvz_research/_src/PvZ-Portable/src/Lawn/Zombie.cpp:7586-7590,8366-8378,4396-4399,8607-8616,7327-7331,7426-7429`；`PvzpLib/Attachment.cpp:182-220,592-670`；`PvzpLib/Reanimator.cpp:931-934,1102-1114`；`Lawn/Board.cpp:9019-9023`；`Lawn/LawnMower.cpp:204-235`。
 - 端口：`src/Actors/ActorSimulation.cs:1112-1127`、`src/Presentation/Reanim/OneShotReanimEffect.cs:22-79`、`src/Actors/OneShotReanimRules.cs`、`src/Level/LevelRuntime.Mowers.cs:324-354,370-447`、`src/Dev/R164BurnReview5Probe.cs:608-631`、`src/Data/GameData/actors.json:7204-7210`。
+
+---
+
+## Round18 跟进（修复代理，非原审查结论）
+
+- R8-V3（R131HitFxLayerProbe 双窗红）经修复代理逐像素定位为**探针 oracle 的两处错误假设**（AA 半透明边被 `noParticle==nextOnly` 误判 full-cover；AboveOwnZombie 80% 分母含 1–2 级微弱 footprint），**非产品 hitfx 层 1px 问题**。只改 `src/Dev/R131HitFxLayerProbe.cs`，修复后 R131 双窗 **103 pass / 0 fail**（修前 43 100/3、169 96/7），检查总数/阈值未减。详见 `docs/ROUND18_R131_HITFX_ORACLE_R141.md`。
