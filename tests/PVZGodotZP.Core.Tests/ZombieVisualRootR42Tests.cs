@@ -85,8 +85,11 @@ public class ZombieVisualRootR42Tests
         var shadowed = Catalog.Zombies.Where(z => z.Shadow is not null).ToList();
         // r60 F11 data completion: Z_06 newspaper, Z_07 screen door, Z_08 football now declare shadows.
         // r122: +Snorkel, +Dolphin Rider (source type-specific DrawShadow branches), -Zamboni
-        // (HasShadow false for ZOMBIE_ZAMBONI) => 13 declared zombie ground shadows.
-        Assert.Equal(13, shadowed.Count);
+        // (HasShadow false for ZOMBIE_ZAMBONI); W4 4-1 adds Z_16 JACK_IN_THE_BOX_ZOMBIE (ordinary
+        // DrawShadow branch) => 14 declared zombie ground shadows. r144 adds Z_11 DUCKY_TUBE
+        // (Zombie.cpp 9372-9560: no DUCKY branch, live body reanim => generic +23/+92 shadow)
+        // => 15 declared zombie ground shadows.
+        Assert.Equal(15, shadowed.Count);
         foreach (var zombie in shadowed)
         {
             var shadow = zombie.Shadow!;
@@ -99,7 +102,7 @@ public class ZombieVisualRootR42Tests
 
         // Generic reanimation branch Z_01..Z_04 + screen-door Z_07 (GOTY Zombie.cpp:9506-9516):
         // world parameter = mPos+(23,92); actor-local (8,100) with visualRootOffset (15,-8).
-        foreach (var zombie in shadowed.Where(z => z.Id is "Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_07"))
+        foreach (var zombie in shadowed.Where(z => z.Id is "Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_07" or "Z_11"))
         {
             Assert.Equal(new[] { 8f, 100f }, new[] { zombie.Shadow!.OffsetX, zombie.Shadow.OffsetY });
             Assert.Equal(23f, 15f + zombie.Shadow.OffsetX);

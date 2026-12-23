@@ -44,6 +44,14 @@ public static class LevelLayerZ
     public const int HighestBoardZ = EntityRoot + TopRow * RowStride + HighestRowOffset;
     /// <summary>RENDER_LAYER_TOP - 1 (cursor preview ghost / grid preview): above the board, below UI.</summary>
     public const int CursorPreview = HighestBoardZ + 1;
+    /// <summary>
+    /// r141 RENDER_LAYER_FOG (500000): above RENDER_LAYER_TOP 400000 (which includes the cursor
+    /// preview at RENDER_LAYER_TOP-1 = CursorPreview) and below RENDER_LAYER_COIN_BANK 600000 /
+    /// RENDER_LAYER_UI_TOP 700000 (TopUi/Hud = 65). Godot has no integer between 64 and 65, so
+    /// the fog layer reuses CursorPreview's z and is added as a LATER sibling: equal z is drawn
+    /// by tree order, so FogLayer paints over PlantPreviewLayer and under HudLayer.
+    /// </summary>
+    public const int Fog = CursorPreview;
     /// <summary>RENDER_LAYER_UI_TOP: first index above the entire board band (and the preview band).</summary>
     public const int TopUi = CursorPreview + 1;
 

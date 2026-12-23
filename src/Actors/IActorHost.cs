@@ -261,6 +261,65 @@ public interface IActorHost
     /// IceZombies iterates every zombie; bare hosts have none.</summary>
     IReadOnlyList<ActorInstance> ZombieInstances => Array.Empty<ActorInstance>();
 
+    /// <summary>W4 4-1 Z_16 Jack KillAllPlantsInRadius iteration set. The scene bridge returns
+    /// its plant list in board order; bare hosts inherit none.</summary>
+    IReadOnlyList<ActorInstance> PlantInstances => Array.Empty<ActorInstance>();
+
+    /// <summary>W4 4-1 Jack (Zombie.cpp 2063-2071, Board.cpp 9372-9420): KillAllZombiesInRadius.
+    /// Default implements the exact source predicate over ZombieInstances (EffectedByDamage flags,
+    /// row span and inclusive circle-body overlap; burn=true calls ApplyBurn directly and is NOT
+    /// blocked by popping damage immunity). Returns the number of qualifying zombies.</summary>
+    int KillAllZombiesInRadiusRequest(ActorInstance source, float centerX, float centerY,
+        float radiusPixels, int rowSpan, bool burn, int damageFlagsRaw)
+    {
+        var flags = (DamageRangeFlags)damageFlagsRaw;
+        var hits = 0;
+        var zombies = ZombieInstances;
+        for (var i = 0; i < zombies.Count; i++)
+        {
+            var z = zombies[i];
+            if (z is null || !z.IsZombie || !z.IsAlive) continue;
+            if (Math.Abs(z.Row - source.Row) > rowSpan) continue;
+            if (!CombatEligibility.EffectedByDamage(z, flags)) continue;
+            if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, z.X, z.Y,
+                    ZombieBodySpan.From(z), z.Altitude)) continue;
+            if (burn)
+                ActorSimulation.ApplyBurn(z, this);
+            else
+                ActorSimulation.ApplyDamage(z, 1800, DamageKind.Explosion, this,
+                    DamageFlags.HitsShieldAndBody | DamageFlags.DoesntLeaveBody);
+            hits++;
+        }
+        return hits;
+    }
+
+    /// <summary>W4 4-1 Jack (Zombie.cpp 2070, Board.cpp 9034-9049): KillAllPlantsInRadius with
+    /// GetCircleRectOverlap against Plant::GetPlantRect (default mX+10,mY,60,80). Returns the
+    /// number of live plants that overlapped.</summary>
+    int KillAllPlantsInRadiusRequest(ActorInstance source, float centerX, float centerY, float radiusPixels)
+    {
+        _ = source;
+        var hits = 0;
+        var plants = PlantInstances;
+        for (var i = 0; i < plants.Count; i++)
+        {
+            var plant = plants[i];
+            if (plant is null || !plant.IsPlant || !plant.IsAlive) continue;
+            if (!JackExplosionRules.OverlapsPlantBody(centerX, centerY, radiusPixels, plant.X, plant.Y)) continue;
+            ActorSimulation.ApplyDamage(plant, 1_000_000, DamageKind.Explosion, this);
+            hits++;
+        }
+        return hits;
+    }
+
+    /// <summary>W4 4-1 Jack (Zombie.cpp 2077-2080): Challenge::ScaryPotterJackExplode chain.
+    /// 4-5 (Vasebreaker) is not implemented; a future mode host overrides this. Default no-op.</summary>
+    void ScaryPotterJackExplodeRequest(ActorInstance source, float centerX, float centerY) { }
+
+    /// <summary>LawnApp::IsScaryPotterLevel. Used only by Z_16 Initialize to force
+    /// mPhaseCounter=10 (Zombie.cpp 512-515). Default false; a future 4-5 host overrides.</summary>
+    bool IsScaryPotterLevel => false;
+
     /// <summary>Zombie::FindZombieTarget for the chewing zombie (r54 Hypno): living zombie in
     /// the same row with the opposite mind-controlled state whose body rect overlaps this
     /// zombie attack rect by >=20, or by >=0 while it is eating. First in board order wins.
@@ -303,6 +362,10 @@ public interface IActorHost
     void RequestLootPiece(float posX, float posY, int dropFactor, ZombieLootReason reason) { }
     void ReportActorEvent(in ActorEvent evt);
     void PlayCue(string cue);
+    /// <summary>W4 4-1 StopZombieSound: stop a looping Foley cue started by this actor's host
+    /// (FOLEY_JACKINTHEBOX). The scene bridge routes this to AudioDirector.StopFoleyCue; bare
+    /// hosts inherit a no-op.</summary>
+    void StopCue(string cue) { }
     /// <summary>r132: explicit caller semitone pitch (original PlayFoleyPitch). Default ignores.</summary>
     void PlayCue(string cue, float pitchSemitones) => PlayCue(cue);
     /// <summary>r114 original Board::ShakeBoard(amountX, amountY) for a deterministic 100 Hz
@@ -449,6 +512,14 @@ public class NullActorHost : IActorHost
     public List<string> Cues { get; } = new();
     public List<ActorInstance> Zombies { get; } = new();
     public IReadOnlyList<ActorInstance> ZombieInstances => Zombies;
+    /// <summary>W4 4-1: plant-side list for KillAllPlantsInRadius tests/host defaults.</summary>
+    public List<ActorInstance> Plants { get; } = new();
+    public IReadOnlyList<ActorInstance> PlantInstances => Plants;
+    /// <summary>W4 4-1: 4-5 ScaryPotter Initialize hook (Zombie.cpp 512-515).</summary>
+    public bool IsScaryPotterLevel { get; set; }
+    /// <summary>W4 4-1: StopZombieSound requests recorded by bare-host tests.</summary>
+    public List<string> StopCues { get; } = new();
+    public void StopCue(string cue) => StopCues.Add(cue);
     public List<(ActorInstance Source, float WorldX, int Row, int DurationTicks)> CraterRequests { get; } = new();
     public List<(ActorInstance Source, float WorldX, int Row)> KillPlantsInCellRequests { get; } = new();
     /// <summary>r66 drop-loot requests for pure actor-simulation tests (no coin board here).</summary>

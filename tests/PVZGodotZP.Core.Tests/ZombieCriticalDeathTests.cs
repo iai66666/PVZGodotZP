@@ -132,7 +132,15 @@ public class ZombieCriticalDeathTests
         Assert.Equal("Zombie_dolphinrider", catalog.Get("Z_15").Reanim!.Body);
         Assert.Equal("Zombie_dolphinrider_outerarm_upper", catalog.Get("Z_15").DamageStates!.ArmUpperTrack);
         Assert.Equal("IMAGE_REANIM_ZOMBIE_DOLPHINRIDER_OUTERARM_UPPER2", catalog.Get("Z_15").DamageStates!.ArmUpperImage);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12" or "Z_14" or "Z_15")), other =>
+        // W4 4-1 Z_16 JACK: generic critical thresholds with jackbox-specific arm image/track.
+        Assert.NotNull(catalog.Get("Z_16").DamageStates);
+        Assert.NotNull(catalog.Get("Z_16").Death);
+        Assert.Equal(23, catalog.Get("Z_16").Death!.AnimationFrames);
+        Assert.Equal(0.64f, catalog.Get("Z_16").Death!.FallingSoundTime);
+        Assert.Equal("Zombie_jackbox_outerarm_lower", catalog.Get("Z_16").DamageStates!.ArmUpperTrack);
+        Assert.Equal("IMAGE_REANIM_ZOMBIE_JACKBOX_OUTERARM_LOWER2", catalog.Get("Z_16").DamageStates!.ArmUpperImage);
+        Assert.Equal("particles/ZombieJackboxArm.png", catalog.Get("Z_16").DamageStates!.ArmParticle!.Image);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12" or "Z_14" or "Z_15" or "Z_16")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

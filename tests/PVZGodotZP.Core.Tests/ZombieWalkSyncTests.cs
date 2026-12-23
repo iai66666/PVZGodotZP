@@ -23,7 +23,7 @@ public class ZombieWalkSyncTests
     {
         var catalog = Catalog;
         var walking = catalog.Zombies.Where(z => z.Walk is not null).ToList();
-        Assert.Equal(12, walking.Count); // r54 adds Z_09 Dancer + Z_10 Backup (both scale .8); r116 3-8 adds Z_15 DOLPHIN_RIDER (anim_swim _ground)
+        Assert.Equal(13, walking.Count); // r54 Z_09/Z_10; r116 Z_15; W4 4-1 Z_16 JACK (Zombie_jackbox _ground 30..48, 19f)
         Assert.Contains(walking, z => z.Id == "Z_01");
         Assert.Contains(walking, z => z.Id == "Z_02");
         var withAlternative = 0;

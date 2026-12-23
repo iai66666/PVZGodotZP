@@ -33,12 +33,16 @@ public static class BoardGeometry
     public static bool HasPool(TerrainKind terrain) => terrain is TerrainKind.Pool or TerrainKind.Fog;
 
     /// <summary>
-    /// r116: original Board::IsPoolSquare / mPlantRow == PLANTROW_POOL water rows: the two
-    /// middle rows of the six-row pool board (2,3). Only TerrainKind.Pool is water today:
-    /// the ten legacy Fog levels keep their old 6-row night-lawn semantics until migrated.
+    /// r141: original Board::StageHasPool() (Board.cpp 8734-8737) is BACKGROUND_3_POOL OR
+    /// BACKGROUND_4_FOG, and PickBackground gives rows 2/3 PLANTROW_POOL for both
+    /// (Board.cpp 1054-1062: BACKGROUND_3_POOL || ZOMBIQUARIUM || BACKGROUND_4_FOG).
+    /// IsWaterRow is therefore the shared StageHasPool predicate (HasPool), not Pool-only:
+    /// fog rows 2/3 are water exactly like pool rows 2/3 (LilyPad/SeaShroom/water planting,
+    /// pool water render, waves, mowers). 4-5 is Scary Potter on BACKGROUND_2_NIGHT, so its
+    /// migrated data is Night terrain and has no water rows (left to that migration).
     /// </summary>
     public static bool IsWaterRow(TerrainKind terrain, int gridY) =>
-        terrain == TerrainKind.Pool && gridY is 2 or 3;
+        HasPool(terrain) && gridY is 2 or 3;
 
     /// <summary>
     /// Original Board::StageIsNight() background set. The project models the two

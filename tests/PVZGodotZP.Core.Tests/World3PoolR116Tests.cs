@@ -16,17 +16,28 @@ public class World3PoolR116Tests
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
 
     [Fact]
-    public void WaterRows_ArePoolOnly_Rows2And3()
+    public void WaterRows_FollowStageHasPool_PoolAndFog_Rows2And3()
     {
-        Assert.True(BoardGeometry.IsWaterRow(TerrainKind.Pool, 2));
-        Assert.True(BoardGeometry.IsWaterRow(TerrainKind.Pool, 3));
-        foreach (var row in new[] { 0, 1, 4, 5, -1, 6 })
-            Assert.False(BoardGeometry.IsWaterRow(TerrainKind.Pool, row));
-        foreach (var terrain in new[] { TerrainKind.Day, TerrainKind.Night, TerrainKind.Fog, TerrainKind.Roof })
+        // r141: original Board::StageHasPool (Board.cpp 8734-8737) = BACKGROUND_3_POOL OR
+        // BACKGROUND_4_FOG; PickBackground gives rows 2/3 PLANTROW_POOL for both (1054-1062),
+        // and Board::DrawBackdrop guards PoolEffectDraw with StageHasPool() (5935-5937).
+        // The old r116 expectation that Fog has no water row was the legacy-fog shortcut and is
+        // wrong for the original; fog rows 2/3 are water exactly like pool rows 2/3.
+        foreach (var terrain in new[] { TerrainKind.Pool, TerrainKind.Fog })
+        {
+            Assert.True(BoardGeometry.HasPool(terrain));
+            Assert.True(BoardGeometry.IsWaterRow(terrain, 2));
+            Assert.True(BoardGeometry.IsWaterRow(terrain, 3));
+            foreach (var row in new[] { 0, 1, 4, 5, -1, 6 })
+                Assert.False(BoardGeometry.IsWaterRow(terrain, row));
+        }
+        foreach (var terrain in new[] { TerrainKind.Day, TerrainKind.Night, TerrainKind.Roof })
             for (var row = 0; row < 6; row++)
                 Assert.False(BoardGeometry.IsWaterRow(terrain, row));
         Assert.True(new BoardLayout(TerrainKind.Pool).IsWaterRow(3));
-        Assert.False(new BoardLayout(TerrainKind.Fog).IsWaterRow(2));
+        Assert.True(new BoardLayout(TerrainKind.Fog).IsWaterRow(2));
+        Assert.False(new BoardLayout(TerrainKind.Fog).IsWaterRow(0));
+        Assert.False(new BoardLayout(TerrainKind.Night).IsWaterRow(2));
     }
 
     [Fact]
@@ -60,7 +71,8 @@ public class World3PoolR116Tests
 
         // r116 3-4: TANGLE_KELP joins the water-only placement set but is NOT a base layer:
         // source CanPlantAt returns NOT_HERE on any cell that already has a normal or under plant.
-        Assert.Equal(new[] { "P_17", "P_20" },
+        // W4 4-1: P_25 SEA_SHROOM joins the water-only placement set (Plant.cpp IsAquatic/CanPlantAt).
+        Assert.Equal(new[] { "P_17", "P_20", "P_25" },
             Catalog.Plants.Where(p => p.Placement?.RequiresWater == true).Select(p => p.Id).OrderBy(id => id));
         Assert.Single(Catalog.Plants.Where(p => p.Placement?.IsAquaticBase == true));
         Assert.True(Catalog.Get("P_20").Placement?.RequiresWater == true);
@@ -195,7 +207,7 @@ public class World3PoolR116Tests
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(29).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(30).Definition, data));
-        for (var index = 31; index <= 31; index++)
+        for (var index = 32; index <= 32; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -203,6 +215,6 @@ public class World3PoolR116Tests
             Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
             Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
         }
-        Assert.Equal(30, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(31, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 }

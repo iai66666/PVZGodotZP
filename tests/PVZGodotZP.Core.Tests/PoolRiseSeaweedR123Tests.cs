@@ -45,7 +45,11 @@ public class PoolRiseSeaweedR123Tests
         // (not even the other plain-reanim zombies Z_04 / Z_07) may carry the rise decoration.
         foreach (var z in catalog.Zombies.Where(z => !Candidates.Contains(z.Id)))
             Assert.Null(z.Reanim?.PoolRiseAppearance);
-        Assert.Null(catalog.Zombies.First(z => z.Id == "Z_11").Reanim);
+        // r144: Z_11 now carries the same-Zombie preview visual (idle/reanim always-on ducky
+        // type arm) but no pool-rise decoration and no gameplay capability (status dataOnly).
+        var z11 = catalog.Zombies.First(z => z.Id == "Z_11");
+        Assert.Null(z11.Reanim?.PoolRiseAppearance);
+        Assert.Equal(ActorImplementationStatus.DataOnly, z11.Status);
         Assert.Equal(33, catalog.Zombies.Count);
     }
 

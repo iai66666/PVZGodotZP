@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using PVZGodotZP.Data;
+using PVZGodotZP.Level; // r141: missing namespace import made Core.Tests fail to compile (LevelSceneRoute)
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;

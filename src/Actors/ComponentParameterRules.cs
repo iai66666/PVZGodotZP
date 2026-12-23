@@ -204,6 +204,13 @@ public static class ComponentParameterRules
                 // r114: Board::ShakeBoard(3,-4) for 12 ticks + DoomFlash purple full-screen flash.
                 I("shakeTicks"), I("shakeX"), I("shakeY"), S("flashKind"),
                 LegacyBool("nocturnal")),
+            // W4 4-1 P_26 PLANTERN: PlantInitialize 413-426 countdown/attached LANTERN_SHINE
+            // + SOUND_PLANTERN; Board::UpdateFog clears fog independently.
+            ["plantern"] = Specs(
+                I("initialCountdown"), S("particle"), N("particleOffsetX"), N("particleOffsetY"),
+                I("particleZIndex"), S("soundCue")),
+            // W4 4-1 Z_16 JACK_IN_THE_BOX_ZOMBIE: all behaviour data lives in ActorDefinition.JackInTheBox.
+            ["jackInTheBox"] = Specs(),
         };
 
     /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>

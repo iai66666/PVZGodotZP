@@ -41,6 +41,8 @@ public static class ActorComponentFactory
             "torchwood" => new TorchwoodComponent(definition),
             "dolphinrider" => new DolphinRiderComponent(definition, actor),
             "tallnut" => new TallNutComponent(definition),
+            "jackinthebox" => new JackInTheBoxComponent(definition, actor),
+            "plantern" => new PlanternComponent(definition, actor),
             _ => null,
         };
     }

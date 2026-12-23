@@ -458,8 +458,10 @@ public sealed class WalkerComponent : IActorComponent
         // the pole-vaulter clip's 0x67A108/0x679664 = (.38/.80); data selects it by component
         // instead of the legacy zombie type index.
         var fired = false;
-        var events = actor.Definition.HasComponent("bobsled") ? BobsledEatTimedEvents
-            : actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents : DefaultEatTimedEvents;
+        IReadOnlyList<float> events = actor.Definition.HasComponent("bobsled") ? BobsledEatTimedEvents
+            : actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents
+            : actor.Definition.JackInTheBox is { EatTimedEvents.Count: > 0 } jack ? jack.EatTimedEvents
+            : DefaultEatTimedEvents;
         if (current >= last)
         {
             // Normal interval [last, current), inclusive-left/exclusive-right.

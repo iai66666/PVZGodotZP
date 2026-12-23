@@ -159,7 +159,7 @@ public class PlantMechanismsR24Tests
         // r57 / R56-A01-A02: every body-reanim plant declares both the PlantInitialize body-rate
         // contract and the generic blink countdown block; clips may be empty (countdown parity).
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        Assert.Equal(25, bodyReanimPlants.Count); // r116 3-10: + P_25 SEA_SHROOM award-only reanim metadata (still dataOnly)
+        Assert.Equal(26, bodyReanimPlants.Count); // W4 4-1 adds P_26 PLANTERN (P_25 already counted; now implemented)
         foreach (var plant in bodyReanimPlants)
         {
             Assert.NotNull(plant.BodyRate);
@@ -197,10 +197,9 @@ public class PlantMechanismsR24Tests
         // its behaviour/components are still dataOnly and remain 3-2 scope.
         Assert.NotNull(Plant(catalog, "P_18").BodyRate);
         Assert.NotNull(Plant(catalog, "P_18").Blink);
-        // r116 3-10: P_25 SEA_SHROOM gains Award-card reanim presentation data (BodyRate/Blink);
-        // its behaviour/components stay dataOnly and remain 4-x scope. P_26 PLANTERN is still a
-        // non-reanim plant with no PlantInitialize body-reanim rate or countdown.
-        Assert.Equal(ActorImplementationStatus.DataOnly, Plant(catalog, "P_25").Status);
+        // W4 4-1: P_25 SEA_SHROOM is implemented (shooter/placement/sleep); P_26 PLANTERN is a
+        // body-reanim implemented plant with the generic PlantInitialize rate + blink contract.
+        Assert.Equal(ActorImplementationStatus.Implemented, Plant(catalog, "P_25").Status);
         Assert.NotNull(Plant(catalog, "P_25").BodyRate);
         var seaBlink = Plant(catalog, "P_25").Blink!;
         Assert.Equal("SeaShroom", Plant(catalog, "P_25").Reanim!.Body);
@@ -221,7 +220,15 @@ public class PlantMechanismsR24Tests
         Assert.Equal("anim_idle", tallBlink.AttachTrack);
         Assert.Equal(10, tallBlink.ClipRoll);
         Assert.True(Plant(catalog, "P_24").HealthStages!.BlockBlinkInLastStage);
-        Assert.Null(Plant(catalog, "P_26").BodyRate);
+        Assert.Equal(ActorImplementationStatus.Implemented, Plant(catalog, "P_26").Status);
+        Assert.NotNull(Plant(catalog, "P_26").BodyRate);
+        Assert.Equal("Plantern", Plant(catalog, "P_26").Reanim!.Body);
+        Assert.Equal("anim_idle", Plant(catalog, "P_26").Reanim!.BodyIdle);
+        var planternBlink = Assert.Single(Plant(catalog, "P_26").Blink!.Clips);
+        Assert.Equal("anim_blink", planternBlink.Animation);
+        Assert.Equal(5, planternBlink.Frames);
+        Assert.Equal("anim_face", Plant(catalog, "P_26").Blink!.AttachTrack);
+        Assert.Equal(0, Plant(catalog, "P_26").Blink!.ClipRoll);
     }
 
     [Fact]

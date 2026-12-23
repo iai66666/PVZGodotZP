@@ -259,6 +259,7 @@ public static class IceTrapRules
     /// </summary>
     public static bool CanBeFrozen(ActorInstance? zombie) =>
         CanBeChilled(zombie) && !zombie!.FreezeImmune &&
+        !zombie.DamageImmune &&
         zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
             or ActorPhase.DolphinInJump or ActorPhase.SledCrashing);
 }

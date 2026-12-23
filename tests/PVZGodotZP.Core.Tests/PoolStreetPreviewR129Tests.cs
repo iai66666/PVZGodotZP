@@ -103,9 +103,16 @@ public class PoolStreetPreviewR129Tests
 
             var allowed = level.AllowedZombies.Select(id => data.GetZombie(id)).ToArray();
             var activeEntries = plan.Entries.Where(entry => entry.Count > 0).ToArray();
+            // r144 StageHasPool (CutScene.cpp 555-558): the forced DUCKY_TUBE entry is a
+            // small-pass type at its original ZombieType index 10, so it sits between the
+            // allowed types below/above index 10 (never appended). It is in no allowed list.
+            var ducky = data.GetZombie("DUCKY_TUBE_ZOMBIE");
+            Assert.Equal(StreetPreviewRules.LegacyZombieDuckyTube, ducky.TypeIndex);
             var expectedOrder = allowed.Where(type => type.TypeIndex != bobsled)
-                .OrderBy(type => type.TypeIndex == zamboni ? 0 : 1)
-                .ThenBy(type => type.TypeIndex).Select(ActorIdOf).ToArray();
+                .Select(type => (type.TypeIndex, ActorId: ActorIdOf(type)))
+                .Append((TypeIndex: ducky.TypeIndex, ActorId: ActorIdOf(ducky)))
+                .OrderBy(item => item.TypeIndex == zamboni ? 0 : 1)
+                .ThenBy(item => item.TypeIndex).Select(item => item.ActorId).ToArray();
             Assert.Equal(expectedOrder, activeEntries.Select(entry => entry.ActorId).ToArray());
             foreach (var allowedZombie in allowed.Where(type => type.TypeIndex != bobsled))
                 Assert.Contains(ActorIdOf(allowedZombie), plan.ActorIds);
@@ -124,13 +131,24 @@ public class PoolStreetPreviewR129Tests
             {
                 Assert.Empty(large);
             }
-            foreach (var entry in activeEntries.Where(entry => !StreetPreviewRules.IsLargeStreetPreviewZombie(entry.TypeIndex)))
+            foreach (var entry in activeEntries.Where(entry =>
+                         !StreetPreviewRules.IsLargeStreetPreviewZombie(entry.TypeIndex) &&
+                         !StreetPreviewRules.IsStageHasPoolForcedPreview(entry.TypeIndex)))
             {
                 var expected = Math.Min(entry.CandidateCount, Math.Max(1, entry.CandidateCount * plan.Capacity / plan.TotalCandidateCount));
                 Assert.Equal(expected, entry.Count);
                 Assert.Equal(expected, entry.DerivedCount);
                 Assert.InRange(entry.Count, 1, entry.CandidateCount);
             }
+            // CutScene.cpp 555-558 then 583-585: the StageHasPool DUCKY_TUBE count is forced
+            // to 1 although its wave candidate count stays 0; clamp(1*capacity/total,1,1)=1.
+            var duckyEntry = Assert.Single(plan.Entries, entry => entry.ActorId == "Z_11");
+            Assert.Equal(StreetPreviewRules.LegacyZombieDuckyTube, duckyEntry.TypeIndex);
+            Assert.Equal(1, duckyEntry.Count);
+            Assert.Equal(1, duckyEntry.DerivedCount);
+            Assert.Equal(0, duckyEntry.CandidateCount);
+            Assert.Equal(0, plan.CandidateCounts.GetValueOrDefault(StreetPreviewRules.LegacyZombieDuckyTube));
+            Assert.Equal(1, plan.ActorIds.Count(id => id == "Z_11"));
         }
     }
 
@@ -138,19 +156,22 @@ public class PoolStreetPreviewR129Tests
     public void Seed20261213_PoolPreviewCountsAndMix_AreThePinnedSourceRuleSnapshot()
     {
         var data = Data;
-        var expected = new Dictionary<string, (int Count, string Mix, int Candidates, int BobsledRaw)>
-        {
-            ["3-1"] = (9, "Z_01x5,Z_02x4", 19, 0),
-            ["3-2"] = (11, "Z_01x6,Z_02x2,Z_03x1,Z_06x1,Z_08x1", 63, 0),
-            ["3-3"] = (8, "Z_01x5,Z_02x2,Z_12x1", 58, 0),
-            ["3-4"] = (11, "Z_01x5,Z_02x2,Z_05x1,Z_03x1,Z_06x1,Z_12x1", 114, 0),
-            ["3-5"] = (13, "Z_01x6,Z_02x4,Z_08x1,Z_12x2", 160, 0), // r132: 20-wave first-play LittleTrouble budgets, capacity 15
-            ["3-6"] = (10, "Z_13x1,Z_01x6,Z_02x3", 51, 6),
-            ["3-7"] = (10, "Z_13x1,Z_01x6,Z_02x1,Z_03x1,Z_12x1", 93, 8),
-            ["3-8"] = (8, "Z_01x5,Z_02x2,Z_15x1", 59, 0),
-            ["3-9"] = (10, "Z_13x1,Z_01x5,Z_02x1,Z_05x1,Z_03x1,Z_15x1", 100, 6),
-            ["3-10"] = (9, "Z_13x1,Z_01x4,Z_02x1,Z_03x1,Z_12x1,Z_15x1", 199, 17),
-        };
+            var expected = new Dictionary<string, (int Count, string Mix, int Candidates, int BobsledRaw)>
+            {
+                // r144: every pool stage now includes the source StageHasPool DUCKY_TUBE
+                // preview (CutScene.cpp 555-558): count +1 and Z_11x1 at ZombieType index 10.
+                // Candidate totals are unchanged (the forced entry counts no wave candidates).
+                ["3-1"] = (10, "Z_01x5,Z_02x4,Z_11x1", 19, 0),
+                ["3-2"] = (12, "Z_01x6,Z_02x2,Z_03x1,Z_06x1,Z_08x1,Z_11x1", 63, 0),
+                ["3-3"] = (9, "Z_01x5,Z_02x2,Z_11x1,Z_12x1", 58, 0),
+                ["3-4"] = (12, "Z_01x5,Z_02x2,Z_05x1,Z_03x1,Z_06x1,Z_11x1,Z_12x1", 114, 0),
+                ["3-5"] = (14, "Z_01x6,Z_02x4,Z_08x1,Z_11x1,Z_12x2", 160, 0), // r132: 20-wave first-play LittleTrouble budgets, capacity 15
+                ["3-6"] = (11, "Z_13x1,Z_01x6,Z_02x3,Z_11x1", 51, 6),
+                ["3-7"] = (11, "Z_13x1,Z_01x6,Z_02x1,Z_03x1,Z_11x1,Z_12x1", 93, 8),
+                ["3-8"] = (9, "Z_01x5,Z_02x2,Z_11x1,Z_15x1", 59, 0),
+                ["3-9"] = (11, "Z_13x1,Z_01x5,Z_02x1,Z_05x1,Z_03x1,Z_11x1,Z_15x1", 100, 6),
+                ["3-10"] = (10, "Z_13x1,Z_01x4,Z_02x1,Z_03x1,Z_11x1,Z_12x1,Z_15x1", 199, 17),
+            };
         for (var index = 21; index <= 30; index++)
         {
             var level = data.GetLevel(index).Definition;
@@ -162,6 +183,9 @@ public class PoolStreetPreviewR129Tests
             Assert.Equal(e.Mix, string.Join(",", plan.Entries.Where(entry => entry.Count > 0).Select(entry => $"{entry.ActorId}x{entry.Count}")));
             Assert.Equal(e.Candidates, plan.TotalCandidateCount);
             Assert.Equal(e.BobsledRaw, raw.CandidateCounts.GetValueOrDefault(data.GetZombie("ZOMBIE_BOBSLED_TEAM").TypeIndex));
+            var ducky = Assert.Single(plan.Entries, entry => entry.ActorId == "Z_11");
+            Assert.Equal(1, ducky.Count);
+            Assert.Equal(0, ducky.CandidateCount);
         }
     }
 
@@ -172,7 +196,11 @@ public class PoolStreetPreviewR129Tests
         for (var row = 0; row < 5; row++)
         {
             var forbidden = column == 4 && row == 0;
-            Assert.Equal(!forbidden, StreetPreviewRules.CanUseGridCell(0, 5, 5, column, row, poolStage: true));
+            // r144 correction: CutScene.cpp 219-237 rejects gridX==0 for EVERY type on a pool
+            // stage (StageHasPool, inside the gridX != 4 branch), not only pole/bobsled.
+            Assert.Equal(column != 0 && !forbidden, StreetPreviewRules.CanUseGridCell(0, 5, 5, column, row, poolStage: true));
+            Assert.Equal(column != 0 && !forbidden, StreetPreviewRules.CanUseGridCell(StreetPreviewRules.LegacyZombieDuckyTube, 5, 5, column, row, poolStage: true));
+            Assert.Equal(column != 0 && !forbidden, StreetPreviewRules.CanUseGridCell(2, 5, 5, column, row, poolStage: true));
             Assert.Equal(!forbidden, StreetPreviewRules.CanUseGridCell(0, 5, 5, column, row, poolStage: false));
             Assert.Equal(column == 4 && row != 0, StreetPreviewRules.CanUseGridCell(StreetPreviewRules.LegacyZombieZamboni, 5, 5, column, row, poolStage: true));
             Assert.Equal(!forbidden, StreetPreviewRules.CanUseGridCell(StreetPreviewRules.LegacyZombieZamboni, 5, 5, column, row, poolStage: false));
@@ -234,11 +262,11 @@ public class PoolStreetPreviewR129Tests
     }
 
     [Fact]
-    public void AllFourteenImplementedZombieActors_HaveCompleteIdleReanimData_AndPoolUsesOnlyImplementedOnes()
+    public void ImplementedZombieActors_HaveCompleteIdleReanimData_AndPoolPreviewAddsDataOnlyDuckyVisual()
     {
         var catalog = Catalog;
         var implemented = catalog.Zombies.Where(zombie => zombie.Status == ActorImplementationStatus.Implemented).ToArray();
-        Assert.Equal(14, implemented.Length);
+        Assert.Equal(15, implemented.Length); // W4 4-1 adds Z_16 JACK_IN_THE_BOX_ZOMBIE
         foreach (var zombie in implemented)
         {
             Assert.NotNull(zombie.Reanim);
@@ -246,8 +274,16 @@ public class PoolStreetPreviewR129Tests
             Assert.False(string.IsNullOrWhiteSpace(zombie.Reanim.BodyIdle));
         }
         var data = Data;
-        Assert.Equal(ActorImplementationStatus.DataOnly, catalog.Get("Z_11").Status);
-        Assert.Null(catalog.Get("Z_11").Reanim);
+        // r144: the StageHasPool DUCKY_TUBE preview is a real ZombieType (Z_11) drawn with
+        // the same Zombie reanim; only its visual metadata exists. Status stays dataOnly
+        // (no battle behaviour is claimed), the one source-driven exception in plan.ActorIds.
+        var z11 = catalog.Get("Z_11");
+        Assert.Equal(ActorImplementationStatus.DataOnly, z11.Status);
+        Assert.NotNull(z11.Reanim);
+        Assert.Equal("Zombie", z11.Reanim!.Body);
+        Assert.True(z11.Reanim.PoolWaterAppearance?.AlwaysActive == true);
+        Assert.NotNull(z11.Idle);
+        Assert.NotNull(z11.Shadow);
         for (var index = 21; index <= 30; index++)
         {
             var level = data.GetLevel(index).Definition;
@@ -259,7 +295,9 @@ public class PoolStreetPreviewR129Tests
             }
             var plan = StreetPreviewInterpreter.Interpret(level.Intro!.StreetZombies!,
                 LevelInterpreter.Interpret(level, data).Waves, data, Seed, poolStage: true);
-            Assert.All(plan.ActorIds, actorId => Assert.Equal(ActorImplementationStatus.Implemented, catalog.Get(actorId).Status));
+            Assert.All(plan.ActorIds.Where(actorId => actorId != "Z_11"), actorId =>
+                Assert.Equal(ActorImplementationStatus.Implemented, catalog.Get(actorId).Status));
+            Assert.Contains("Z_11", plan.ActorIds);
         }
     }
 

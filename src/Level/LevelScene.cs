@@ -640,6 +640,9 @@ public partial class LevelScene : Control
         // above graves/plants/zombies/row-5 particles and below the unified TopUi stack (65).
         _plantPreviewLayer = new Node2D { Name = "PlantPreviewLayer", ZIndex = LevelLayerZ.CursorPreview };
         AddChild(_plantPreviewLayer);
+        // r141 RENDER_LAYER_FOG: later sibling at the same z=64 -> paints over the cursor preview,
+        // below HudLayer (65). Hidden/no draw for levels without StageHasFog.
+        EnsureFogLayer();
 
         _decorLayer = new Node2D { Name = "DecorLayer", ZIndex = 4 };
         _decorLayer.ProcessMode = ProcessModeEnum.Pausable;
@@ -1703,6 +1706,11 @@ public partial class LevelScene : Control
         TerrainKind.Pool => new HouseGameOverArt(
             "background3_gameover_interior_overlay.png", new Vector2(-171f, 241f),
             "background3_gameover_mask.png", new Vector2(-172f, 234f)),
+        // r141 BACKGROUND_4_FOG: Board::DrawHouseDoorBottom 6693 interior overlay (-172,246),
+        // DrawHouseDoorTop 6705 mask (-173,133).
+        TerrainKind.Fog => new HouseGameOverArt(
+            "background4_gameover_interior_overlay.png", new Vector2(-172f, 246f),
+            "background4_gameover_mask.png", new Vector2(-173f, 133f)),
         _ => null,
     };
 
@@ -2698,6 +2706,7 @@ public partial class LevelScene : Control
         _bowlingShadowLayer.QueueRedraw();
         _projectileLayer.QueueRedraw();
         _stageLayer.QueueRedraw();
+        QueueFogRedraw();
         _poolCausticLayer.QueueRedraw();
         foreach (var graveLayer in _graveLayers)
             graveLayer.QueueRedraw();
@@ -2788,6 +2797,9 @@ public partial class LevelScene : Control
         _plantPreviewLayer.Position = offset;
         _decorLayer.Position = offset;
         _entityRoot.Position = entityOffset;
+        // r141 fog is stage-absolute like EntityRoot: same camera / house-entry shift / shake.
+        if (_fogLayer != null)
+            _fogLayer.Position = entityOffset;
         _hudLayer.Position = offset;
         _tooltipLayer.Position = offset;
         _overlayLayer.Position = offset;
@@ -3974,11 +3986,13 @@ public partial class LevelScene : Control
     /// <summary>
     /// r116: original Board::DrawBackdrop -> mPoolEffect->PoolEffectDraw(g, StageIsNight())
     /// runs right after the background (and before all actors/mowers/house overlay).
-    /// Only the real TerrainKind.Pool has water rows today; Fog keeps its legacy look.
+    /// r141: Board.cpp 5935-5937 guards it with StageHasPool() = Pool OR Fog (8734-8737) and
+    /// passes StageIsNight() (fog=true -> *_night textures and 0x30 caustic alpha).
+    /// 4-5 is Night terrain after migration, so it never reaches this water branch.
     /// </summary>
     private void DrawPoolWater(CanvasItem canvas, float camera)
     {
-        if (_runtime == null || _plan.Terrain != TerrainKind.Pool)
+        if (_runtime == null || !BoardGeometry.HasPool(_plan.Terrain))
             return;
         _poolWaterEffect ??= new PoolWaterEffect(_assets);
         if (!_poolWaterEffect.Ready)
@@ -3991,7 +4005,8 @@ public partial class LevelScene : Control
         // (4:3 800x600, 16:9 [-O,800+O]), not the old 800px reference rectangle. Passing the
         // reference width discarded caustic/base/shading triangles while the intro/chooser
         // preview camera panned the pool into the extra 16:9 columns (white background3 hole).
-        _poolWaterEffect.DrawBaseAndShading(canvas, _runtime.PoolEffectCounter, camera, WsSpan());
+        _poolWaterEffect.DrawBaseAndShading(canvas, _runtime.PoolEffectCounter, camera, WsSpan(),
+            BoardGeometry.StageIsNight(_plan.Terrain));
     }
 
     /// <summary>r123: the caustic-only pass of the original three-layer PoolEffectDraw.
@@ -4003,12 +4018,13 @@ public partial class LevelScene : Control
     /// painted a thin alpha seam along the pool rim at high-resolution scaling).</summary>
     private void DrawPoolCaustic(CanvasItem canvas)
     {
-        if (_runtime == null || _plan.Terrain != TerrainKind.Pool)
+        if (_runtime == null || !BoardGeometry.HasPool(_plan.Terrain))
             return;
         _poolWaterEffect ??= new PoolWaterEffect(_assets);
         if (!_poolWaterEffect.Ready)
             return;
-        _poolWaterEffect.DrawCaustic(canvas, _runtime.PoolEffectCounter, StageCameraX, WsSpan());
+        _poolWaterEffect.DrawCaustic(canvas, _runtime.PoolEffectCounter, StageCameraX, WsSpan(),
+            BoardGeometry.StageIsNight(_plan.Terrain));
     }
     // Board.cpp:123-124 random X/Y jitter, some atlas looks STILL sit off-centre because the
     // artwork itself is not horizontally centred in its 86px cel. Measured alpha>0.08

@@ -65,6 +65,12 @@ public sealed partial class ActorInstance
     public bool Frozen => IceTrapTicks > 0;
     /// <summary>Set by phase components for states that cannot be frozen (vaulting, rising backup, etc.).</summary>
     public bool FreezeImmune { get; set; }
+    /// <summary>Zombie::TakeDamage 7977-7980 phase gate (Jack POPPING): normal damage and the
+    /// snow-pea chill payload are dropped before any armor/body arithmetic or flash. ApplyBurn
+    /// intentionally bypasses this flag (ApplyBurn does not check the popping phase).</summary>
+    public bool DamageImmune { get; set; }
+    /// <summary>Zombie::mAnimTicksPerFrame (Jack Initialize 502 sets 6; generic default 12).</summary>
+    public int AnimTicksPerFrame { get; set; } = 12;
     public int MindControlAnimTicksPerFrame { get; internal set; } = 18;
 
     public bool AiEnabled { get; set; } = true;
@@ -505,6 +511,8 @@ public sealed partial class ActorInstance
         PoolHeight = PoolHeight.Normal;
         IceTrapTicks = 0;
         FreezeImmune = false;
+        DamageImmune = false;
+        AnimTicksPerFrame = 12;
         MindControlAnimTicksPerFrame = 18;
         Speed = definition.Speed;
         ZombieScale = 1f;
@@ -709,6 +717,10 @@ public sealed partial class ActorInstance
             return false;
         if (flags.HasFlag(DamageFlags.Burn))
             return ApplyBurn();
+        // Zombie::TakeDamage 7977-7980 early return for PHASE_JACK_IN_THE_BOX_POPPING.
+        // Burn is above on purpose: Zombie::ApplyBurn has no phase check.
+        if (DamageImmune)
+            return false;
         if (flags.HasFlag(DamageFlags.HelmetOnly))
         {
             // Original Wall-nut Bowling helmet branch calls Zombie::TakeHelmDamage(900, 0)

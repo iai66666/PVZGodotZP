@@ -48,9 +48,9 @@ public class PlantRateRngR56Tests
     {
         var catalog = Catalog;
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        // r116 3-10: P_25 SEA_SHROOM gains award-only reanim metadata (+bodyRate/blink data)
-        // while staying dataOnly -> the body-reanim set grows to 25.
-        Assert.Equal(25, bodyReanimPlants.Count);
+        // W4 4-1: P_25 SEA_SHROOM (already body-reanim) becomes implemented; P_26 PLANTERN
+        // gains its body reanim + PlantInitialize rate/blink -> the set grows to 26.
+        Assert.Equal(26, bodyReanimPlants.Count);
         foreach (var def in bodyReanimPlants)
         {
             uint seed = 0x5700u + (uint)def.LegacyIndex;
@@ -77,6 +77,11 @@ public class PlantRateRngR56Tests
                     firstMax = Math.Max(firstMin, def.AttackInterval / 2);
                 expectedStateTimer = reference.NextRange(firstMin, firstMax + 1);
             }
+            // W4 4-1 P_26 PLANTERN: mLaunchRate=2500 &gt; 0 but SUBClass NORMAL has no shooter.
+            // PlantInitialize 190-196 still consumes RandRangeInt(0, 2500), then the countdown=50.
+            int? expectedPlanternLaunchRoll = null;
+            if (def.FindComponent("plantern") is not null)
+                expectedPlanternLaunchRoll = reference.NextBelow(def.AttackInterval + 1);
             var expectedFinal = expectedInitial;
             if (def.BodyRate.OverrideMinFps is { } omin && def.BodyRate.OverrideMaxFps is { } omax)
                 expectedFinal = omin + (float)reference.NextFloatRange(omax - omin);
@@ -108,6 +113,8 @@ public class PlantRateRngR56Tests
                 Assert.True(cooldown == actor.AttackCooldown, $"{def.Id} expected cooldown {cooldown}, got {actor.AttackCooldown}");
             if (expectedStateTimer is { } timer)
                 Assert.True(timer == actor.StateTimer, $"{def.Id} expected StateTimer {timer}, got {actor.StateTimer}");
+            if (expectedPlanternLaunchRoll is not null)
+                Assert.Equal(50, actor.StateTimer); // plantern initialCountdown, roll is consumed-only
             Assert.Equal(reference.StateHash(), host.Rng.StateHash());
         }
 

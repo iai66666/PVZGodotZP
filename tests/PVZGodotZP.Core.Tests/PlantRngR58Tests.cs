@@ -45,7 +45,7 @@ public class PlantRngR58Tests
     {
         var catalog = Catalog;
         var jittered = catalog.Plants.Where(p => p.PlantInitializeJitter is not null).Select(p => p.Id).OrderBy(id => id).ToArray();
-        Assert.Equal(new[] { "P_09", "P_10" }, jittered);
+        Assert.Equal(new[] { "P_09", "P_10", "P_25" }, jittered); // W4 4-1: SEA_SHROOM shares Puff jitter
         var puff = catalog.Get("P_09").PlantInitializeJitter!;
         Assert.Equal((10, -5f, 6, -3f), (puff.XRandomRange, puff.XOffset, puff.YRandomRange, puff.YOffset));
         var sun = catalog.Get("P_10").PlantInitializeJitter!;

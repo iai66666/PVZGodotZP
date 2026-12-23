@@ -86,6 +86,65 @@ public static class LevelValidator
         ValidatePresentation(definition, source, rows, problems);
         ValidateV3(definition, source, rows, problems);
         ValidateDave(definition, source, problems);
+        ValidateFog(definition, source, problems);
+    }
+
+    /// <summary>
+    /// r141 fog block (LevelDefinition.Fog): v3 field; enabled=true only on terrain.kind=fog
+    /// (Board::StageHasFog); leftColumn 0..8 required when enabled (Board::LeftFogColumn);
+    /// optional rollInTick 0..MaxTickValue. A v3 level with terrain.kind=fog must declare the
+    /// block explicitly so StageHasFog is data (4-10 Stormy Night: enabled=false), never guessed
+    /// from terrain alone. Legacy v2 fog-terrain levels (not routed) are left untouched.
+    /// </summary>
+    private static void ValidateFog(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        var fog = definition.Fog;
+        var terrainIsFog = string.Equals(definition.Terrain?.Kind, "fog", StringComparison.Ordinal);
+        if (fog is null)
+        {
+            if (definition.SchemaVersion >= FirstV3SchemaVersion && terrainIsFog)
+            {
+                problems.Add(new LevelProblem(source, "$.fog",
+                    "terrain.kind=\"fog\" requires an explicit fog block: enabled=true for StageHasFog levels or enabled=false for Stormy Night"));
+            }
+            return;
+        }
+
+        if (definition.SchemaVersion < FirstV3SchemaVersion)
+        {
+            problems.Add(new LevelProblem(source, "$.fog", "fog requires schemaVersion >= 3"));
+        }
+
+        if (fog.Enabled)
+        {
+            if (!terrainIsFog)
+            {
+                problems.Add(new LevelProblem(source, "$.fog.enabled",
+                    "fog.enabled=true requires terrain.kind=\"fog\" (Board::StageHasFog: background 4 only)"));
+            }
+            if (fog.LeftColumn is < 0 or >= BoardGeometry.Columns)
+            {
+                problems.Add(new LevelProblem(source, "$.fog.leftColumn",
+                    $"leftColumn {fog.LeftColumn} outside 0..{BoardGeometry.Columns - 1} (required when fog.enabled=true; Board::LeftFogColumn)"));
+            }
+        }
+        else if (fog.LeftColumn != -1 && fog.LeftColumn is < 0 or >= BoardGeometry.Columns)
+        {
+            problems.Add(new LevelProblem(source, "$.fog.leftColumn",
+                $"leftColumn {fog.LeftColumn} outside 0..{BoardGeometry.Columns - 1}"));
+        }
+
+        if (fog.RollInTick is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, "$.fog.rollInTick",
+                $"rollInTick {fog.RollInTick} outside 0..{MaxTickValue}"));
+        }
+
+        if (fog.FogTimeTicks is < -MaxTickValue or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, "$.fog.fogTimeTicks",
+                $"fogTimeTicks {fog.FogTimeTicks} outside -{MaxTickValue}..{MaxTickValue}"));
+        }
     }
 
     public static void ValidateCatalog(LevelCatalog catalog, List<LevelProblem> problems)

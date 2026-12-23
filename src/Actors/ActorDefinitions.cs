@@ -243,6 +243,9 @@ public sealed class ActorDefinition
     public DancerDefinition? Dancer { get; set; }
     /// <summary>Backup dancer rising-from-ground / leader-synced dance contract.</summary>
     public BackupDancerDefinition? BackupDancer { get; set; }
+    /// <summary>W4 4-1 Z_16 JACK_IN_THE_BOX_ZOMBIE contract (Zombie.cpp 499-522 / 2036-2083).
+    /// Null for every other actor; the component never branches on actor/legacy/level ids.</summary>
+    public JackInTheBoxDefinition? JackInTheBox { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -787,6 +790,17 @@ public sealed class ReanimVisualDefinition
 /// </summary>
 public sealed class PoolWaterAppearanceDefinition
 {
+    /// <summary>
+    /// Zombie::LoadPlainZombieReanim 1028-1036 (PvZ-Portable d8be0dc) test:
+    /// (mBoard &amp;&amp; mPlantRow[mRow] == PLANTROW_POOL &amp;&amp; mFromWave != ZOMBIE_WAVE_CUTSCENE)
+    /// || mZombieType == ZOMBIE_DUCKY_TUBE. The second arm is the DUCKY_TUBE type itself:
+    /// it shows the same Zombie reanim's ducky/whitewater prefixes unconditionally, including
+    /// the cutscene/street preview (mFromWave -2) and independent of the row. Default false
+    /// keeps the r120 row/preview gate for every ordinary zombie. This changes only which
+    /// tracks of the same reanimation draw; type/health/armor/speed/behaviour are untouched
+    /// (Z_11 stays dataOnly: no gameplay capability is claimed here).
+    /// </summary>
+    public bool AlwaysActive { get; set; }
     /// <summary>ReanimShowPrefix(x, RENDER_GROUP_NORMAL): Zombie_duckytube + Zombie_whitewater (covers 1 and 2).</summary>
     public List<string> ShowTrackPrefixes { get; set; } = new();
     /// <summary>SetupWaterTrack: mIgnoreColorOverride = true (whitewater stays white under chill/charm).</summary>

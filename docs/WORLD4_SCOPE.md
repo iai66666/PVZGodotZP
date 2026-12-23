@@ -3,6 +3,7 @@
 > 第四大关范围/证据研究（w4-scope-auditor 只读整理，主代理验收）。未改任何项目代码；本轮只落盘本文件。§7 是尚未证的线索，不能当完成证据。
 > 任务引用：tree=`tree-cfd2d76d909797a1`，task=`evidence-w4`。
 > 证据优先级：原版可参考代码 > 植吧/外部 wiki（仅线索，须回源码）> 现有 legacy 数据（待验证，不是原版真值）。
+> 后续核对：**先读 docs/WORLD4_EVIDENCE_RESOLUTION.md 的纠正**（Plantern 实际裁剪格数、Blover 视觉回填、4-5 seed bank 不可用、4-4 Taco/4-10 奖杯与Cabbage包、legacy w5/w6 intro等）。本文 §7 未证项按该报告为准；尚未被 [S]/[O] 证实的数值不能称原版 1.0.0.1051 已确认。
 > 源码路径简写：`PvZ` = `D:/all/项目/DSH工作区/work/pvz_research/_src/PvZ-Portable/src`；`proj` = `D:/all/项目/PVZGodotZP`。行号基于当前这份 checkout。
 
 ## 0. 给 lead 的结论摘要（先读）

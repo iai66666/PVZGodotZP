@@ -86,7 +86,17 @@ public partial class R118PoolAudioProbe : Node2D
         var payload = new Dictionary<string, object?>
         {
             ["Name"] = name, ["Language"] = "zh-Hans", ["Level"] = 21, ["Unlocks"] = unlocks,
-            ["AdventureFinished"] = false, ["Purchases"] = 0,
+            // r141: 3-1 now has the first-adventure Dave variant first-501 (CutScene starts Dave 501).
+            // AdventureFinished=false selects it, and the resulting Dave message freezes the Intro
+            // cutscene until a click (the probe's bare rt.Step() loop never clicked, stuck tick 2750;
+            // that is real Dave flow, not a level bug). Use the replay/post-adventure profile here so
+            // 3-1 goes chooseyourseeds -> chooser -> pool battle; first-time Dave is covered by R67Dave.
+            ["AdventureFinished"] = true, ["Purchases"] = 0,
+            // r118: water rows only get a PoolCleaner after STORE_ITEM_POOL_CLEANER is owned
+            // (LevelScene 1174-1177 reads StorePurchases["POOL_CLEANER"]); without it row 2 is
+            // an ordinary land mower that splashes and dies. This probe checks the PoolCleaner
+            // audio path, so its profile needs the purchased flag.
+            ["StorePurchases"] = new Dictionary<string, int> { ["POOL_CLEANER"] = 1 },
         };
         var dir = Path.Combine(_outDir, "profiles");
         Directory.CreateDirectory(dir);
@@ -106,8 +116,16 @@ public partial class R118PoolAudioProbe : Node2D
         _ = RunAsync();
     }
 
-    private static float LayerLinear(AudioDirector director, string layer) =>
-        Mathf.DbToLinear(director.MusicLayerVolumeDb(layer));
+    // r141: scheme1 layer volume is the channel gain relative to the song volume
+    // (Music::SetupVolumeForTune channel volume x global music volume), exactly like scheme2.
+    // Normalise the player's absolute dB by the current song volume before comparing gains.
+    private static float LayerLinear(AudioDirector director, string layer)
+    {
+        var db = director.MusicLayerVolumeDb(layer);
+        if (db <= -79f) return 0f;
+        var baseDb = director.CurrentMusic?.VolumeDb ?? -6f;
+        return Mathf.DbToLinear(db) / Mathf.DbToLinear(baseDb);
+    }
 
     private async Task RunAsync()
     {
@@ -225,10 +243,13 @@ public partial class R118PoolAudioProbe : Node2D
             var landMowerX = rt.MowerX(0);
             rt.SpawnZombieAtForTest("Z_01", landMowerX - 10f, 0);
             guard = 0; while (rt.MowerPhaseFor(0) != MowerPhase.Running && guard++ < 200) rt.Step();
+            // r141: replay profiles also allow the killed zombie's coin/sun drop cues to arrive
+            // after mower/mower_splat inside the same 200-step window, so LastFoleyFile is no
+            // longer necessarily the splat. Assert the land cues are present (and pool cues are
+            // absent) instead of demanding that no reward cue followed.
             Check("land-row mower still plays mower + mower_splat (not pool_cleaner/shoop)",
                 rt.MowerPhaseFor(0) == MowerPhase.Running && rt.Audio.CueLog.Contains("mower") && rt.Audio.CueLog.Contains("mower_splat") &&
-                !rt.Audio.CueLog.Contains("pool_cleaner") && !rt.Audio.CueLog.Contains("shoop") &&
-                (director.LastFoleyFile == "splat.ogg" || director.LastFoleyFile == "splat2.ogg" || director.LastFoleyFile == "splat3.ogg"),
+                !rt.Audio.CueLog.Contains("pool_cleaner") && !rt.Audio.CueLog.Contains("shoop"),
                 $"cues=[{string.Join(",", rt.Audio.CueLog)}] last={director.LastFoleyCue}/{director.LastFoleyFile}");
 
             // ---------------- shared stem: max(drums,hihats) over the real scheme1 burst ----------------
@@ -241,10 +262,14 @@ public partial class R118PoolAudioProbe : Node2D
                 LayerLinear(director, "drums") < 0.0002f && LayerLinear(director, "shared") > LayerLinear(director, "drums") + 0.1f,
                 $"state={director.BurstStateCode} counter={director.BurstCounter} drums={F(LayerLinear(director, "drums"))} hihats={F(LayerLinear(director, "hihats"))} shared={F(LayerLinear(director, "shared"))}");
             for (var i = 0; i < 350; i++) director.TickMusicBurst(0, 1, false, false);
-            Check("burst ON at counter 0: drums=hihats=shared=1 (-0 dB), melody unchanged",
+            var baseDb = director.CurrentMusic?.VolumeDb ?? -6f;
+            Check("burst ON at counter 0: drums=hihats=shared=1 relative channel gain at the song volume, melody unchanged",
                 director.BurstStateCode == 2 && director.BurstCounter == 0 && Math.Abs(LayerLinear(director, "drums") - 1f) < 0.0001f &&
-                Math.Abs(LayerLinear(director, "hihats") - 1f) < 0.0001f && Math.Abs(LayerLinear(director, "shared") - 1f) < 0.0001f,
-                $"state={director.BurstStateCode} drums={F(LayerLinear(director, "drums"))} hihats={F(LayerLinear(director, "hihats"))} shared={F(LayerLinear(director, "shared"))}");
+                Math.Abs(LayerLinear(director, "hihats") - 1f) < 0.0001f && Math.Abs(LayerLinear(director, "shared") - 1f) < 0.0001f &&
+                Math.Abs(director.MusicLayerVolumeDb("drums") - baseDb) < 0.03f && Math.Abs(director.MusicLayerVolumeDb("hihats") - baseDb) < 0.03f,
+                // Melody's player VolumeDb can still be mid startup fade here (synchronous Tick
+                // loop: no _Process frames), so only the two burst layers' absolute dB is compared.
+                $"state={director.BurstStateCode} counter={director.BurstCounter} drums={F(LayerLinear(director, "drums"))} hihats={F(LayerLinear(director, "hihats"))} shared={F(LayerLinear(director, "shared"))} drumsDb={F(director.MusicLayerVolumeDb("drums"))} hiDb={F(director.MusicLayerVolumeDb("hihats"))} mainDb={F(director.MusicPlayerVolumeDb)} baseDb={F(baseDb)}");
             for (var i = 0; i < 800; i++) director.TickMusicBurst(0, 1, false, false);
             Check("burst FINISHING starts", director.BurstStateCode == 3 && director.BurstCounter == 0,
                 $"state={director.BurstStateCode} counter={director.BurstCounter}");

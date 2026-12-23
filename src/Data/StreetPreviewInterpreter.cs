@@ -116,15 +116,32 @@ public static class StreetPreviewInterpreter
             // type is present, never its floor(c*capacity/total) share), then the small pass
             // in ascending ZombieType order. BOBSLED is skipped
             // from candidate totals/counts on the pool path (adventure rule; see rules).
+            // StageHasPool (555-558) overwrites the DUCKY_TUBE counter to 1 after the total is
+            // fixed: even if data.types does not name it, the original small pass still visits
+            // ZOMBIE_DUCKY_TUBE at its ZombieType index (10) and places it once. Add that entry
+            // here without touching composedCandidates / totalCandidates / countsByType.
+            var entryTypes = new List<ZombieDef>(resolvedTypes);
+            if (poolStage && resolvedTypes.All(entry => entry.TypeIndex != StreetPreviewRules.LegacyZombieDuckyTube))
+            {
+                entryTypes.Add(data.GetZombie(StreetPreviewRules.LegacyZombieDuckyTube));
+                entryTypes.Sort((left, right) => left.TypeIndex.CompareTo(right.TypeIndex));
+            }
             var largeEntries = new List<StreetPreviewEntry>();
-            var smallEntries = new List<StreetPreviewEntry>(resolvedTypes.Count);
-            foreach (var entryZombie in resolvedTypes)
+            var smallEntries = new List<StreetPreviewEntry>(entryTypes.Count);
+            foreach (var entryZombie in entryTypes)
             {
                 var entryCandidateCount = countsByType.GetValueOrDefault(entryZombie.TypeIndex);
                 int entryCount;
                 if (StreetPreviewRules.IsLargeStreetPreviewZombie(entryZombie.TypeIndex))
                 {
                     entryCount = entryCandidateCount > 0 ? 1 : 0;
+                }
+                else if (poolStage && StreetPreviewRules.IsStageHasPoolForcedPreview(entryZombie.TypeIndex))
+                {
+                    // CutScene.cpp 555-558 sets the counter to 1; the small pass 579-591 then
+                    // clamps 1*capacity/aTotalZombieCount to [1,1] = 1. CandidateCount stays
+                    // whatever the wave list really contributed (0 for the pool/fog data).
+                    entryCount = 1;
                 }
                 else
                 {
@@ -199,31 +216,53 @@ public static class StreetPreviewInterpreter
             counts[typeIndex] = counts.GetValueOrDefault(typeIndex) + 1;
         var candidateCount = counts.GetValueOrDefault(zombie.TypeIndex);
         var total = candidates.Count;
-        var derivedCount = candidateCount == 0
-            ? 0
-            : Math.Min(candidateCount, Math.Max(1, candidateCount * capacity / total));
+        var derivedCount = poolStage && StreetPreviewRules.IsStageHasPoolForcedPreview(zombie.TypeIndex)
+            ? 1
+            : candidateCount == 0
+                ? 0
+                : Math.Min(candidateCount, Math.Max(1, candidateCount * capacity / total));
+        var derivedEntries = new List<StreetPreviewEntry>
+        {
+            new()
+            {
+                ActorId = EffectiveActorId(zombie), TypeIndex = zombie.TypeIndex,
+                Count = derivedCount, DerivedCount = derivedCount, CandidateCount = candidateCount,
+            },
+        };
+        if (poolStage && zombie.TypeIndex != StreetPreviewRules.LegacyZombieDuckyTube)
+        {
+            // Same StageHasPool forced entry as the multi-type path; the original loop does
+            // not depend on streetZombies.types, so the single-type legacy shape gets it too.
+            derivedEntries.Add(new StreetPreviewEntry
+            {
+                ActorId = EffectiveActorId(data.GetZombie(StreetPreviewRules.LegacyZombieDuckyTube)),
+                TypeIndex = StreetPreviewRules.LegacyZombieDuckyTube,
+                Count = 1, DerivedCount = 1,
+                CandidateCount = counts.GetValueOrDefault(StreetPreviewRules.LegacyZombieDuckyTube),
+            });
+            derivedEntries.Sort((left, right) =>
+            {
+                var leftPass = StreetPreviewRules.IsLargeStreetPreviewZombie(left.TypeIndex) ? 0 : 1;
+                var rightPass = StreetPreviewRules.IsLargeStreetPreviewZombie(right.TypeIndex) ? 0 : 1;
+                return leftPass != rightPass ? leftPass.CompareTo(rightPass) : left.TypeIndex.CompareTo(right.TypeIndex);
+            });
+        }
+        var singlePreviewActorIds = derivedEntries.SelectMany(entry => Enumerable.Repeat(entry.ActorId, entry.Count)).ToArray();
 
         return new StreetPreviewPlan
         {
             ActorId = EffectiveActorId(zombie),
             TypeIndex = zombie.TypeIndex,
             Capacity = capacity,
-            Count = derivedCount,
-            DerivedCount = derivedCount,
+            Count = singlePreviewActorIds.Length,
+            DerivedCount = singlePreviewActorIds.Length,
             IsDataOverride = false,
-            CandidateCount = candidateCount,
+            CandidateCount = derivedEntries.Sum(entry => entry.CandidateCount),
             TotalCandidateCount = total,
             CandidateTypeIndices = candidates.ToArray(),
             CandidateCounts = counts,
-            Entries = new[]
-            {
-                new StreetPreviewEntry
-                {
-                    ActorId = EffectiveActorId(zombie), TypeIndex = zombie.TypeIndex,
-                    Count = derivedCount, DerivedCount = derivedCount, CandidateCount = candidateCount,
-                },
-            },
-            ActorIds = Enumerable.Repeat(EffectiveActorId(zombie), derivedCount).ToArray(),
+            Entries = derivedEntries,
+            ActorIds = singlePreviewActorIds,
         };
     }
 

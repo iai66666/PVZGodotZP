@@ -57,6 +57,8 @@ public sealed class ActorCatalog
         "torchwood",
         "dolphinrider",
         "tallNut",
+        "jackInTheBox",
+        "plantern",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -580,6 +582,12 @@ public sealed class ActorCatalog
             // silently to ComponentDefinition.GetX defaults; reject them before reading values.
             foreach (var parameterError in ComponentParameterRules.Validate(component))
                 errors.Add($"{actor.Id} {parameterError}");
+
+            if (component.Type.Equals("jackInTheBox", StringComparison.OrdinalIgnoreCase) &&
+                (actor.Kind != ActorKind.Zombie || actor.JackInTheBox is null))
+                errors.Add($"{actor.Id} jackInTheBox component requires a zombie with top-level jackInTheBox block.");
+            if (component.Type.Equals("plantern", StringComparison.OrdinalIgnoreCase) && actor.Kind != ActorKind.Plant)
+                errors.Add($"{actor.Id} plantern component is plant-only.");
 
             switch (component.Type.ToLowerInvariant())
             {

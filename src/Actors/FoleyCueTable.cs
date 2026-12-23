@@ -95,6 +95,13 @@ public static class FoleyCueTable
     public const int ZombieEnteringWater = 53;
     public const int Shoop = 64;
     public const int Paper = 86;
+    // W4 4-1 Z_16: local 1.0.0.1051 Foley rows 0x0E (flags 7) and 0x22 (pitch 1.0).
+    public const int JackInTheBox = 14;
+    public const int JackSurprise = 34;
+    // W4 4-10 Stormy Night: local 1.0.0.1051 Foley table 0x69fad0 rows 0x11 THUNDER (pitch 10, flags 0)
+    // and 0x31 RAIN (pitch 0, flags 0x05 = LOOP | MUTE_ON_PAUSE). Challenge.cpp 128/1730 PlayFoley.
+    public const int Thunder = 17;
+    public const int Rain = 49;
     // r54 whack_a_zombie hammer: GOTY PvzpFoley.cpp rows SWING/BONK = pitchRange 2, one candidate.
     public const int Swing = 47;
     public const int Bonk = 48;
@@ -192,6 +199,16 @@ public static class FoleyCueTable
         ["shoop"] = new(Shoop, new[] { "shoop.ogg" }, -5f),                             // 0x40 LawnMower::MowZombie pool cleaner suction
         ["foley_zombiesplash"] = new(ZombieSplash, new[] { "plant_water.ogg", "zombie_entering_water.ogg" }, 10f), // 0x13 PoolSplash(true) / pool cleaner entering water
         ["paper"] = new(Paper, new[] { "paper.ogg" }, 0f),                             // 0x56 AwardScreen paper note
+        // W4 4-1 Z_16 Jack: PvzpFoley.cpp 47/67; rows 14 (loop+one-at-a-time+mute-on-pause) and 34.
+        ["jackinthebox"] = new(JackInTheBox, new[] { "jackinthebox.ogg" }, 0f, loop: true, oneAtATime: true),
+        ["jack_surprise"] = new(JackSurprise, new[] { "jack_surprise.ogg", "jack_surprise.ogg", "jack_surprise2.ogg" }, 1f),
+        // W4 4-10 Stormy Night (Challenge.cpp:128 / 1730): FOLEY_RAIN and FOLEY_THUNDER.
+        // Local 1.0.0.1051 table 0x69fad0: RAIN row 49 pitchRange 0 flags 0x05 (LOOP|MUTE_ON_PAUSE),
+        // THUNDER row 17 pitchRange 10 flags 0; single SOUND_RAIN / SOUND_THUNDER candidates
+        // (PvZ-Portable PvzpFoley.cpp:50,82). Loop is modelled by FoleyCueSpec.Loop; the MUTE_ON_PAUSE
+        // flag (also on rows 14/33/54/100) is not modelled by this project pause model yet.
+        ["rain"] = new(Rain, new[] { "rain.ogg" }, 0f, loop: true),
+        ["thunder"] = new(Thunder, new[] { "thunder.ogg" }, 10f),
 
         // --- zombie ambience / appear / death Foley ---
         ["zombie_groan"] = new(Groan, GroanFiles, 0f, pitchBeforeCore: false),           // 0x0B PlayFoleyPitch(GROAN,0)

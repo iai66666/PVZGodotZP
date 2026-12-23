@@ -359,6 +359,7 @@ public static partial class ActorSimulation
         // that path already set RemoveRequested and reported Died; never re-enter death.
         if (actor.Health <= 0 && actor.Phase != ActorPhase.Dying && !actor.RemoveRequested)
         {
+            actor.GetComponent<JackInTheBoxComponent>()?.StopSongIfPlaying(actor, host);
             actor.MarkDying();
             actor.BeginDeath(host);
             // r66: PlayDeathAnim -> DropLoot for the direct-health-zero path (original TakeDamage
@@ -395,6 +396,8 @@ public static partial class ActorSimulation
             StepZamboniSpikeDeath(actor, host);
             return;
         }
+        // Zombie::DieNoLoot 7428 StopZombieSound also covers a death that skips the Step tail.
+        actor.GetComponent<JackInTheBoxComponent>()?.StopSongIfPlaying(actor, host);
         if (actor.IsPlant)
         {
             // Plant::Die (GOTY Plant.cpp:4932-4965) has no animation/fade; the board drops
@@ -450,6 +453,10 @@ public static partial class ActorSimulation
     {
         if (flags.HasFlag(DamageFlags.Burn))
             return ApplyBurn(actor, host, kind);
+        // Zombie::TakeDamage 7977-7980: PHASE_JACK_IN_THE_BOX_POPPING returns before shield,
+        // helmet, body or chance-to-chill arithmetic. ApplyBurn above is intentionally first.
+        if (actor.DamageImmune)
+            return false;
         if (kind == DamageKind.Eaten && (!actor.CanBeEaten || actor.IsAwakeChewImmune))
             return false;
         if (flags.HasFlag(DamageFlags.HelmetOnly))
@@ -886,7 +893,11 @@ public static partial class ActorSimulation
     /// <summary>Zombie::ApplyChill 7526-7544: CanBeChilled() gate first, then max(ticks) and
     /// speed factor. Returns true only on the 0→positive FOLEY_FROZEN transition.</summary>
     public static bool ApplyChill(ActorInstance actor, int ticks, float speedFactor) =>
-        IceTrapRules.CanBeChilled(actor) && actor.ApplyChill(ticks, speedFactor);
+        // The snow-pea chill is applied by the port before damage; the source applies it inside
+        // TakeDamage's DAMAGE_FREEZE branch, which returns early in JACK POPPING (7977-7980).
+        // IceBlastComponent calls zombie.ApplyChill directly (source HitIceTrap 8398), so the
+        // original "chilled but never frozen" Ice-shroom state for a popping Jack is preserved.
+        IceTrapRules.CanBeChilled(actor) && !actor.DamageImmune && actor.ApplyChill(ticks, speedFactor);
 
     /// <summary>GOTY Zombie::CheckForBoardEdge 4546: IsWalkingBackwards() &amp;&amp; mPosX &gt; 850 → DieNoLoot.</summary>
     public const float MindControlledBoardExitX = 850f;

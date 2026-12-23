@@ -321,8 +321,9 @@ public partial class R120DuckyTubeProbe : Node2D
             Check("different reanims (Z_05 pole, Z_06 paper, Z_08 football) carry no poolWaterAppearance",
                 z5.Reanim?.PoolWaterAppearance is null && z6.Reanim?.PoolWaterAppearance is null && z8.Reanim?.PoolWaterAppearance is null);
             var z11 = catalog.Zombies.First(z => z.Id == "Z_11");
-            Check("Z_11 DUCKY_TUBE_ZOMBIE remains dataOnly with no reanim (appearance reference only, never spawned)",
-                z11.Status == ActorImplementationStatus.DataOnly && z11.Reanim is null);
+            Check("r144 Z_11 DUCKY_TUBE_ZOMBIE stays dataOnly but has the same-Zombie preview visual + always-active ducky type arm",
+                z11.Status == ActorImplementationStatus.DataOnly && z11.Reanim?.Body == "Zombie" &&
+                z11.Reanim?.PoolWaterAppearance?.AlwaysActive == true && z11.Idle is not null && z11.Shadow is not null);
 
             (scene, var rt) = await OpenBattle(level);
             if (rt is null) { Check($"LevelScene battle opened {_level}", false, "runtime null"); return; }

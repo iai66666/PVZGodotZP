@@ -128,7 +128,7 @@ public abstract partial class Actor : Node2D
                 state.IsZombie ? 0f : state.Definition.PlantDrawHeightOffsetAt(state.Row,
                     BoardGeometry.PixelToGridX((int)MathF.Floor(state.X))),
                 state.IsZombie ? state.ZombieScale : 1f);
-            Sprite.HideTracksLocked(extraHiddenTracks);
+            Sprite.HideTracksLocked(WithoutTypeAlwaysShownPrefixes(state.Definition, extraHiddenTracks));
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();
             if (!state.IsZombie && !string.IsNullOrWhiteSpace(idleAnimation))
@@ -156,6 +156,41 @@ public abstract partial class Actor : Node2D
     }
 
     protected abstract ActorSprite CreateSprite();
+
+    /// <summary>
+    /// Zombie::SetupReanimLayers hides the plain-Zombie default render groups first; the
+    /// type's own LoadPlainZombieReanim then re-shows them for ZOMBIE_DUCKY_TUBE
+    /// (Zombie.cpp 1028-1036, the mZombieType arm). The port's extraHiddenTracks preview
+    /// list plays the role of those default hidden groups, so a type with AlwaysActive
+    /// pool-water appearance must not have its own show prefixes locked out by that list.
+    /// Other tracks in the same list (mustache, tongue, screen door, flag) stay locked.
+    /// </summary>
+    private static IReadOnlyList<string>? WithoutTypeAlwaysShownPrefixes(
+        ActorDefinition definition, IReadOnlyList<string>? hiddenTracks)
+    {
+        if (hiddenTracks is null)
+            return null;
+        if (definition.Reanim?.PoolWaterAppearance is not { AlwaysActive: true } appearance ||
+            appearance.ShowTrackPrefixes.Count == 0)
+            return hiddenTracks;
+        var filtered = new List<string>(hiddenTracks.Count);
+        foreach (var track in hiddenTracks)
+        {
+            var typeShown = false;
+            foreach (var prefix in appearance.ShowTrackPrefixes)
+            {
+                if (!string.IsNullOrWhiteSpace(prefix) &&
+                    track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    typeShown = true;
+                    break;
+                }
+            }
+            if (!typeShown)
+                filtered.Add(track);
+        }
+        return filtered;
+    }
 
     protected virtual void OnBound() { }
 
@@ -210,11 +245,19 @@ public abstract partial class Actor : Node2D
         // its own pending frame/generation, then seek the newly started animation below.
         var headRowAllowed = MultiHeadRowAllowed(shoot);
         if (Sprite is not null && shoot is not null && State.ShotReleasePending &&
-            Sprite.SeekShootFrame(shoot, State.PendingShotFrame, State.PendingShotGeneration, headRowAllowed) &&
-            Sprite.TryGetMuzzleLocal(out var releaseMuzzle))
+            Sprite.SeekShootFrame(shoot, State.PendingShotFrame, State.PendingShotGeneration, headRowAllowed))
         {
-            State.SetVisualMuzzle(releaseMuzzle.X, releaseMuzzle.Y);
-            ActorSimulation.ReleaseShot(State, Host, releaseMuzzle.X, releaseMuzzle.Y);
+            var hasMuzzle = Sprite.TryGetMuzzleLocal(out var releaseMuzzle);
+            // W4 4-1 SeaShroom (Plant.cpp 4559-4563) and Threepeater use a fixed Shoot.originX/Y
+            // with muzzle=null. ReleaseShot resolves that origin itself; the owed release must
+            // not be dropped just because no animated muzzle track pose exists.
+            var hasFixedOrigin = shoot.OriginX is not null && shoot.OriginY is not null;
+            if (hasMuzzle || hasFixedOrigin)
+            {
+                if (hasMuzzle) State.SetVisualMuzzle(releaseMuzzle.X, releaseMuzzle.Y);
+                ActorSimulation.ReleaseShot(State, Host,
+                    hasMuzzle ? releaseMuzzle.X : 0f, hasMuzzle ? releaseMuzzle.Y : 0f);
+            }
         }
 
         var shotActive = State.ShotActive && shoot is not null;
@@ -661,7 +704,7 @@ public abstract partial class Actor : Node2D
         var ordinal = _particleOrdinal++;
         var seed = unchecked((uint)State.Handle * 2654435761u ^ (uint)(Host.Tick + 1) * 2246822519u ^ (uint)ordinal * 3266489917u);
         var state = new ParticleEffectState(definition, worldX, worldY, seed);
-        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = zIndex };
+        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = ParticleCanvasZ(zIndex) };
         node.Configure(state, Assets, Host, Host.Tick);
         var parent = GetParent();
         if (parent is not null && IsInsideTree())
@@ -676,6 +719,16 @@ public abstract partial class Actor : Node2D
         }
         return node;
     }
+
+    /// <summary>
+    /// W4 4-1: source particle requests carry absolute source render order (ZOrder.Top=400000
+    /// PARTICLE_JACKEXPLODE, ZOrder.Fog+1=500001 PARTICLE_LANTERN_SHINE) but Godot CanvasItem.ZIndex
+    /// is limited to [-4096,4096]. The port's LevelLayerZ already compresses RENDER_LAYER_TOP /
+    /// FOG into the CursorPreview band (64, below TopUi 65): use that band for any source z at or
+    /// above ZOrder.UiBottom. Small relative particle slots (45, row*10+...) are unchanged.
+    /// </summary>
+    public static int ParticleCanvasZ(int zIndex) =>
+        zIndex >= ZOrder.UiBottom ? 64 : Math.Clamp(zIndex, -4096, 4096);
 
     /// <summary>
     /// The single spawn path for battle and preview. The scene bridge only supplies

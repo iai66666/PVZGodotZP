@@ -12,6 +12,19 @@ public static class StreetPreviewRules
     public const int LegacyZombieZamboni = 12;
     public const int LegacyZombieBobsled = 13;
     public const int LegacyZombiePoleVaulter = 3;
+    public const int LegacyZombieDuckyTube = 10;
+
+    /// <summary>
+    /// CutScene::PlaceStreetZombies 555-558 (PvZ-Portable d8be0dc): after the candidate-count
+    /// pass and the Last Stand adjustment, StageHasPool() (= Pool or Fog; Board.cpp 8734-8737)
+    /// overwrites aZombieTypeCount[ZOMBIE_DUCKY_TUBE] = 1. That counter is then fed through
+    /// the small-zombie loop 579-591: clamp(1 * capacity / aTotalZombieCount, 1, 1) = 1.
+    /// The total was already fixed in 506-542, so the forced entry keeps its candidate
+    /// count at 0 (the wave list does not contain it) and aTotalZombieCount is unchanged.
+    /// ZOMBIE_DUCKY_TUBE is ZombieType index 10 (ConstEnums.h 1341-1357), so the entry
+    /// sorts in the small pass by that original TypeIndex, never appended at the end.
+    /// </summary>
+    public static bool IsStageHasPoolForcedPreview(int typeIndex) => typeIndex == LegacyZombieDuckyTube;
 
     /// <summary>
     /// Original CutScene::PlaceStreetZombies places a Gargantuar/Zamboni once in the
@@ -32,6 +45,9 @@ public static class StreetPreviewRules
     /// <summary>
     /// Original CutScene::CanZombieGoInGridSpot for the pool path. The generic legacy
     /// street math (CreateStreetZombieCells) only removes (4,0); the type-aware pick adds:
+    /// - ALL types on a pool stage: x=0 is not a legal street start (CutScene.cpp 233-236,
+    ///   inside the gridX != 4 branch, before the type checks); in particular DUCKY_TUBE
+    ///   (TypeIndex 10) sees the same 19-cell generic pool grid, never column 0;
     /// - Zamboni: rightmost original column only (it faces left and spans 153 px);
     /// - Pole vaulter: x=0 and, on a pool stage, x=1 are not legal street starts;
     /// - Bobsled (if a future mode opts it in): x=0/1 are not legal on a pool stage.
@@ -51,10 +67,15 @@ public static class StreetPreviewRules
             return false;
         if (!poolStage)
             return true;
+        // CutScene.cpp 219-237: for every gridX != 4 with StageHasPool(), x=0 returns false
+        // before the type switch (r144 correction: r129 only applied this to Pole/Bobsled).
+        // No actor type is exempt; DUCKY_TUBE (index 10) is a generic small-pass type.
+        if (column == 0)
+            return false;
         if (typeIndex == LegacyZombieZamboni)
             return column == LevelSceneMath.StreetForbiddenColumn && row != LevelSceneMath.StreetForbiddenRow;
         if (typeIndex == LegacyZombiePoleVaulter || typeIndex == LegacyZombieBobsled)
-            return column != 0 && column != 1;
+            return column != 1;
         return true;
     }
 

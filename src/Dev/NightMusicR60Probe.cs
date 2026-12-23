@@ -445,9 +445,11 @@ public partial class NightMusicR60Probe : Node
         aud.TickMusicBurst(10, 400, false, false);
         var d1 = Capture(aud);
         Log("REG DAY AFTER 400+1 ticks " + d1 + $" hihatDb={aud.MusicLayerVolumeDb("hihats"):F2} drumsDb={aud.MusicLayerVolumeDb("drums"):F2}");
-        Check("REG day scheme1 still reaches ON with hihats=1 and drums=1 via its legacy absolute setter",
+        // r141: scheme1 channel gain is relative to the song volume (state.VolumeDb = -6 dB);
+        // original SetupVolumeForTune channel volumes multiply the song/global music volume.
+        Check("REG day scheme1 still reaches ON with hihats=1 and drums=1 at the -6 dB song volume",
             aud.BurstStateCode == 2 && aud.BurstDrumsGain == 1f && Math.Abs(aud.MusicPlayerVolumeDb + 6f) < 0.03 &&
-            Math.Abs(aud.MusicLayerVolumeDb("drums")) < 0.05 && Math.Abs(aud.MusicLayerVolumeDb("hihats")) < 0.05,
+            Math.Abs(aud.MusicLayerVolumeDb("drums") + 6f) < 0.05 && Math.Abs(aud.MusicLayerVolumeDb("hihats") + 6f) < 0.05,
             $"state={aud.BurstStateCode} drumsGain={aud.BurstDrumsGain} melodyDb={aud.MusicPlayerVolumeDb} hihatDb={aud.MusicLayerVolumeDb("hihats"):F2} drumsDb={aud.MusicLayerVolumeDb("drums"):F2}");
         aud.TickMusicBurst(0, 1, false, false);
         Check("REG day fades only after its 800-tick ON minimum", aud.BurstStateCode == 2);

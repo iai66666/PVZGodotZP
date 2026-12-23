@@ -27,6 +27,8 @@ public class ShadowR41Tests
         "SQUASH" => (-3f, 56f),
         // r116 3-9: raw DrawShadow TALLNUT branch aShadowOffsetY=54, aScale=1.3.
         "TALL_NUT" => (-3f, 54f),
+        // W4 4-1: source DrawShadow PLANTERN branch sets aShadowOffsetY=57.0f (assignment).
+        "PLANTERN" => (-3f, 57f),
         _ => (-3f, 51f),
     };
 
@@ -38,7 +40,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(24, implemented.Count); // r116 3-9: + P_24 TALL_NUT implemented
+        Assert.Equal(26, implemented.Count); // W4 4-1: + P_25 SEA_SHROOM + P_26 PLANTERN implemented
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -52,6 +54,9 @@ public class ShadowR41Tests
                 "TANGLE_KELP" => 24f,
                 // r116 3-7: Spikeweed static board=null PlantDrawHeightOffset 15 (source 3664-3667).
                 "SPIKEWEED" => 15f,
+                // W4 4-1: SEASHROOM PlantDrawHeightOffset +28 (source 3599-3602); live doFloating
+                // is an additional runtime sine term not in the static shadow data.
+                "SEA_SHROOM" => 28f,
                 // r116 3-3: Threepeater uses the generic PlantDrawHeightOffset 0 (no override).
                 _ => 0f,
             };
@@ -79,7 +84,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(20, shadowed.Count); // r122: + P_19 THREEPEATER generic shadow (-3,51) scale 1 (source DrawShadow 3810-3936 has no THREEPEATER exception)
+        Assert.Equal(21, shadowed.Count); // r122 P_19; W4 4-1 adds P_26 PLANTERN (-3,57); P_25 SEA_SHROOM has no shadow (source early return)
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -148,6 +153,15 @@ public class ShadowR41Tests
                 Assert.Equal(54f, shadow.OffsetY);
                 Assert.Equal(1.3f, shadow.ScaleX);
                 Assert.Equal(1.3f, shadow.ScaleY);
+                Assert.Equal(0f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId == "PLANTERN")
+            {
+                // W4 4-1: DrawShadow PLANTERN branch sets offsetY 57 (assignment), scale 1,
+                // PlantDrawHeightOffset() = 0.
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(57f, shadow.OffsetY);
+                Assert.Equal(1f, shadow.ScaleX);
                 Assert.Equal(0f, plant.PlantDrawHeightOffset);
             }
             else

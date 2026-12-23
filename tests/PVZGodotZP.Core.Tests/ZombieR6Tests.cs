@@ -200,6 +200,14 @@ public class ZombieR6Tests
                 Assert.Equal(1.3f, plant.Shadow.ScaleY, 3);
                 continue;
             }
+            if (plant.LegacyId == "PLANTERN")
+            {
+                // W4 4-1: Plant::DrawShadow 3906-3909 PLANTERN override (-3,57), scale 1.
+                Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(57f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleX, 3);
+                continue;
+            }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
             Assert.Equal(51f, plant.Shadow.OffsetY, 3);
         }

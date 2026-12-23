@@ -57,6 +57,10 @@ public sealed partial class LevelRuntime
             // 11000 ms loss cutscene advances (pan / chomp / scream / reanim / shake).
             ResetScreenEffects(); // r114: board shake/flash never freezes over the loss cutscene
             UpdateHouseEntry();
+            // r141: SCENE_ZOMBIES_WON still calls Board::UpdateGame's fog offset block (non-intro
+            // branch, before its early return) and Board::UpdateFog; only countdown-- is skipped.
+            UpdateFogOffsetStep(isIntro: false);
+            UpdateFogGridStep();
             return;
         }
         // r114: same placement as original Board::Update (mShakeCounter block before UpdateGame):
@@ -66,13 +70,17 @@ public sealed partial class LevelRuntime
         Bridge.Tick(Tick);
         AdvanceMowers();
 
+        var cutsceneFogTick = false;
         switch (Phase)
         {
             case LevelPhase.Intro:
                 // CutScene::Update: mCutsceneTime stops while a Dave message is current, a
                 // shovel tutorial state is active, or a modal (upsell) waits for its answer.
                 if (!DaveTimelineFrozen)
+                {
                     TimelineTick += 10; // original CutScene time units: 10 per 100 Hz update (ms)
+                    cutsceneFogTick = true;
+                }
                 DaveOnIntroStep();
                 if (!DaveTimelineFrozen)
                     ApplyDaveTimelineJump();
@@ -91,12 +99,14 @@ public sealed partial class LevelRuntime
                 break;
             case LevelPhase.LawnLay:
                 TimelineTick += 10;
+                cutsceneFogTick = true;
                 AdvanceAudioTimeline();
                 if (TimelineTick >= _lawnEndTick)
                     EnterReadyOrBattle();
                 break;
             case LevelPhase.ReadySetPlant:
                 TimelineTick += 10;
+                cutsceneFogTick = true;
                 if (!_readyCuePlayed)
                 {
                     _readyCuePlayed = true;
@@ -123,6 +133,21 @@ public sealed partial class LevelRuntime
         }
         if (Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
             AdvanceGraveTimelineTick();
+        // r141 fog, original per-100Hz-tick order: CutScene::Update decrements the roll-in
+        // countdown (only while the cutscene timeline really advanced) BEFORE Board::UpdateGame
+        // evaluates the intro offset curve, then Board::UpdateFog refills/clears the grid after it.
+        if (cutsceneFogTick)
+            AdvanceFogCutsceneTick();
+        if (Phase == LevelPhase.Battle)
+        {
+            // UpdateBattle already ran UpdateGame's offset block and countdown-- this tick.
+            UpdateFogGridStep();
+        }
+        else if (Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
+        {
+            UpdateFogOffsetStep(isIntro: true);
+            UpdateFogGridStep();
+        }
     }
 
     private void AdvanceAudioTimeline()
@@ -249,7 +274,9 @@ public sealed partial class LevelRuntime
     {
         _previewSpawned = true;
         var actorIds = StreetPreview?.ActorIds ?? Array.Empty<string>();
-        var poolStage = string.Equals(Definition.Terrain.Kind, "pool", StringComparison.OrdinalIgnoreCase);
+        // Same Board::StageHasPool predicate as the interpreter call in the constructor:
+        // fog is a pool background for the street cell/jitter rules and the DUCKY entry.
+        var poolStage = BoardGeometry.HasPool(Plan.Terrain);
         var available = LevelSceneMath.CreateStreetZombieCells(street.GridColumns, street.GridRows);
         var count = Math.Clamp(StreetPreview?.Count ?? 0, 0, available.Count);
         var slots = new List<LevelSceneMath.StreetZombieSlot>(count);
@@ -388,6 +415,8 @@ public sealed partial class LevelRuntime
     {
         if (Phase == LevelPhase.Intro)
         {
+            // r141 CutScene.cpp 1009-1013: a fast-forwarded intro zeroes the fog countdown/offset.
+            SkipIntroFogRollIn();
             if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed)
             {
                 TimelineTick = ChooserEntryTick;

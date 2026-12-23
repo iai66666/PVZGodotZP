@@ -120,6 +120,20 @@ public sealed partial class PlantActor : Actor
         // presented frame, even if the caller freezes the actor before its first SyncVisualFrame.
         if (!State.IsPreview)
             Sprite?.ApplyShadowStage(State.State, Sprite.Body?.SourceAnimTime ?? 0f);
+        // W4 4-1 P_26 PLANTERN: PlantInitialize 417-420 attaches PARTICLE_LANTERN_SHINE once.
+        // The component reports that particle during OnSpawn, before ActorSceneBridge has
+        // registered the node in _actors; the simulated event is therefore not routed back to
+        // this actor. Spawn the same persistent system here from the same data block so the
+        // live plantern actually glows. (Core hosts still receive the original Particle event.)
+        if (!State.IsPreview && State.AiEnabled &&
+            State.Definition.FindComponent("plantern") is { } plantern &&
+            plantern.GetString("particle", string.Empty) is { Length: > 0 } lanternParticle)
+        {
+            SpawnParticleEffect(lanternParticle,
+                State.X + plantern.GetFloat("particleOffsetX", 40f),
+                State.Y + plantern.GetFloat("particleOffsetY", 40f),
+                plantern.GetInt("particleZIndex", 500001));
+        }
     }
 
     /// <summary>
@@ -796,7 +810,7 @@ public sealed partial class PlantActor : Actor
         var ordinal = _feedbackOrdinal++;
         var seed = unchecked((uint)State.Handle * 2654435761u ^ (uint)(Host.Tick + 1) * 2246822519u ^ (uint)ordinal * 3266489917u);
         var state = new ParticleEffectState(definition, worldX, worldY, seed);
-        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = zIndex };
+        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = Actor.ParticleCanvasZ(zIndex) };
         node.Configure(state, Assets, Host, Host.Tick);
         var parent = GetParent();
         if (parent is not null && IsInsideTree())
@@ -1304,6 +1318,8 @@ public sealed partial class ZombieActor : Actor
     private bool _paperMad;
     private bool _paperMadHeadApplied;
     private bool _vaulting;
+    // W4 4-1 Z_16: Magnet disarm hide box/handle prefixes once (Plant.cpp 1951-1952).
+    private bool _jackBoxHidden;
     private bool _armDropVisualApplied;
     private bool _headDropVisualApplied;
     private bool _flagDropVisualApplied;
@@ -1384,6 +1400,7 @@ public sealed partial class ZombieActor : Actor
         if (Sprite?.Body is not null && State.Definition.ArmorAppearance?.Shield is { } shieldData)
             Sprite.ConfigureShieldGroups(shieldData.ShieldGroupTracks, shieldData.OverShieldGroupTracks);
         _charmBaseScaleCaptured = false;
+        _jackBoxHidden = false;
         _iceOverlayShown = false;
         _ashCorpseSpawned = false;
         ResetWorld3R116VisualState();
@@ -1445,11 +1462,13 @@ public sealed partial class ZombieActor : Actor
                 waterBody.SetIgnoreClipRectTrack(track, true);
             }
         }
-        if (State.IsPreview)
-            return;
         if (State.Definition.Reanim?.PoolWaterAppearance is not { } appearance)
             return;
-        if (!Host.IsWaterRow(State.Row))
+        // r144: Zombie::LoadPlainZombieReanim 1028-1036 has a DUCKY_TUBE type arm
+        // (mZombieType == ZOMBIE_DUCKY_TUBE) that shows the same Zombie reanim's ducky
+        // prefixes independent of mPlantRow and mFromWave. That arm runs for the cutscene
+        // street preview too; ordinary zombie types keep the r120 preview/row gate.
+        if (!appearance.AlwaysActive && (State.IsPreview || !Host.IsWaterRow(State.Row)))
             return;
         _poolWaterAppearanceActive = true;
         Sprite.ShowTracksWithPrefix(appearance.ShowTrackPrefixes);
@@ -1809,6 +1828,29 @@ public sealed partial class ZombieActor : Actor
         {
             HoldBodyForIceTrap();
             return;
+        }
+
+        // W4 4-1 Z_16 JACK_IN_THE_BOX_ZOMBIE POPPING: UpdateZombieJackInTheBox 2042-2047
+        // PlayZombieReanim("anim_pop", PLAY_ONCE_AND_HOLD, 20, 28.0f). Play once and hold from
+        // the 100 Hz state timer: elapsed=0 on the transition tick, decrementing with
+        // StateTimer each tick afterwards. Reuses the shared timed-clip seeker.
+        if (State.Definition.JackInTheBox is { } jackSpec && State.State == JackInTheBoxComponent.StatePopping)
+        {
+            Sprite.EndWalkSeek();
+            var popElapsed = Math.Max(0, jackSpec.PopTicks - State.StateTimer);
+            if (!Sprite.SeekTimedClipFrame(jackSpec.PopAnimation, popElapsed, jackSpec.PopRateFps,
+                    jackSpec.PopBlendTicks))
+                Sprite.PlayWalk();
+            return;
+        }
+        // Plant.cpp 1944-1958 Magnet pull (RUNNING only): ReanimShowPrefix hides the box and
+        // handle tracks permanently; the zombie continues as PHASE_ZOMBIE_NORMAL with no box.
+        if (State.Definition.JackInTheBox is { } disarmedSpec &&
+            State.State == JackInTheBoxComponent.StateDisarmed && !_jackBoxHidden)
+        {
+            _jackBoxHidden = true;
+            for (var i = 0; i < disarmedSpec.MagnetHideTrackPrefixes.Count; i++)
+                Sprite.HideTracksWithPrefixLocked(new[] { disarmedSpec.MagnetHideTrackPrefixes[i] });
         }
 
         // r116 3-3 SNORKEL pool clips: IntoPool anim_jumpinpool@16 one-shot, WalkingInPool

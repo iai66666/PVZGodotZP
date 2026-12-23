@@ -132,28 +132,45 @@ public class World3SeaShroomR120Tests
         // Routing: the whole pool world 3-1..3-10 is routed (30); 4-1..5-9 stay legacy v2 pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(30, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
-        Assert.False(LevelSceneRoute.IsImplemented("4-1", data));
-        Assert.Equal(2, data.GetLevel(31).Definition.SchemaVersion);
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
-        for (var index = 31; index <= 49; index++)
+        Assert.Equal(31, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
+        Assert.Equal(3, data.GetLevel(31).Definition.SchemaVersion);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
+        for (var index = 32; index <= 49; index++)
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data), data.GetLevel(index).Id);
     }
 
     [Fact]
-    public void P25_SeaShroom_StaysDataOnly_WithAwardPresentationMetadataOnly()
+    public void P25_SeaShroom_IsImplemented_WithFullSourceData()
     {
         var catalog = Catalog;
         var sea = catalog.Get("P_25");
-        Assert.Equal(ActorImplementationStatus.DataOnly, sea.Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, sea.Status);
         Assert.Equal("SEA_SHROOM", sea.LegacyId);
         Assert.Equal(300, sea.Health);
         Assert.Equal(20, sea.Damage);
         Assert.Equal(150, sea.AttackInterval);
         Assert.Equal("PUFF", sea.Projectile);
         Assert.Equal(28f, sea.PlantDrawHeightOffset);
-        Assert.Equal(new[] { "health" }, sea.Components.Select(c => c.Type).ToArray());
+        Assert.Equal(new[] { "health", "shooter" }, sea.Components.Select(c => c.Type).ToArray());
         Assert.Null(sea.Shadow);
+        Assert.True(sea.Placement?.RequiresWater == true);
+        Assert.Equal("ADVICE_SEASHROOM_ON_WATER", sea.Placement?.NotInWaterAdviceKey);
+        var shooter = sea.FindComponent("shooter")!;
+        Assert.Equal(150, shooter.GetInt("launchRate", 0));
+        Assert.Equal(15, shooter.GetInt("launchResetJitter", 0));
+        Assert.Equal(60f, shooter.GetFloat("attackOffsetX", 0));
+        Assert.Equal(230f, shooter.GetFloat("attackWidth", 0));
+        Assert.Equal(9, shooter.GetInt("damageRangeFlags", 0));
+        Assert.Equal("anim_shooting", sea.Shoot!.Animation);
+        Assert.Equal("body", sea.Shoot.Layer);
+        Assert.Equal(29, sea.Shoot.StartFrame);
+        Assert.Equal(42, sea.Shoot.EndFrame);
+        Assert.Equal(14, sea.Shoot.FrameCount);
+        Assert.Equal(35f, sea.Shoot.Rate);
+        Assert.Equal(29, sea.Shoot.Counter);
+        Assert.Equal(45f, sea.Shoot.OriginX);
+        Assert.Equal(63f, sea.Shoot.OriginY);
         Assert.NotNull(sea.PlantSleep);
         Assert.True(sea.PlantSleep!.HasSleepTrack);
 
@@ -161,7 +178,10 @@ public class World3SeaShroomR120Tests
         Assert.Equal("anim_idle", sea.Reanim.BodyIdle);
         Assert.Equal("anim_shooting", sea.Reanim.Shoot);
         Assert.Equal("anim_eat", sea.Reanim.Eat); // generic reanim template field; the sleep clip is declared in plantSleep (anim_sleep)
-        Assert.Equal(new[] { "anim_waterline" }, sea.Reanim.HiddenTracks.ToArray());
+        Assert.Empty(sea.Reanim.HiddenTracks); // live: anim_waterline visible (cache-only hidden)
+        Assert.NotNull(sea.PlantInitializeJitter);
+        Assert.Equal(10, sea.PlantInitializeJitter!.XRandomRange);
+        Assert.Equal(6, sea.PlantInitializeJitter.YRandomRange);
         Assert.NotNull(sea.BodyRate);
         Assert.Equal(10f, sea.BodyRate!.InitialMinFps);
         Assert.Equal(15f, sea.BodyRate.InitialMaxFps);
@@ -208,12 +228,12 @@ public class World3SeaShroomR120Tests
         Assert.True(issues.Count == 0, string.Join("\n", issues.Select(i => i.ToString())));
         var reward = data.GetLevel(30).Definition.Reward!;
         Assert.Equal(new[] { "SEA_SHROOM" }, reward.GetUnlockIds().ToArray());
-        Assert.Equal(ActorImplementationStatus.DataOnly, Catalog.Get("P_25").Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_25").Status);
 
         var baseline = Data;
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("SEA_SHROOM");
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("CACTUS");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("SEA_SHROOM", StringComparison.Ordinal) && i.Message.Contains("P_25", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("CACTUS", StringComparison.Ordinal) && i.Message.Contains("P_27", StringComparison.Ordinal));
     }
 
     [Fact]

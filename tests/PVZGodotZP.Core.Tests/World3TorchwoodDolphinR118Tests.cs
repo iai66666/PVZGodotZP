@@ -156,12 +156,12 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(dolphin, budgets[19].ForcedZombieTypeIndices[^1]);
         Assert.Equal(new[] { cone }, budgets[19].MissingZombieTypeIndices.ToArray());
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
-        Assert.Equal(30, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(31, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
-        Assert.False(LevelSceneRoute.IsImplemented("4-1", data));
-        Assert.Equal(2, data.GetLevel(31).Definition.SchemaVersion);
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
+        Assert.Equal(3, data.GetLevel(31).Definition.SchemaVersion);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
     }
 
     [Fact]

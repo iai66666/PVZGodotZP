@@ -62,6 +62,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `capabilities` | object? | `null` | schema v3 可选的可执行能力声明；`levelScene` 必须显式 `true` 才允许共享 LevelScene 路由执行，缺省/false 表示数据可加载/解释但保持 pending（§10.2） |
 | `displayName` | string | 空 | 显示名；空 = 使用 `id` |
 | `terrain` | object | 必填 | 地形与行（§5） |
+| `fog` | object? | `null` | **r141** schema v3 雾数据块：`enabled`（`Board::StageHasFog`）、`leftColumn`（`Board::LeftFogColumn` 0..8，enabled=true 时必填）、可选 `rollInTick`（CutScene roll-in 起始 tick；缺省按原版公式推导）、可选 `fogTimeTicks`（CutScene mFogTime，缺省 1400 于默认 mower 550 的 fog 关）。`enabled=true` 只允许 `terrain.kind=fog`；schema v3 且 terrain kind=fog 时必须显式写该块（4-10 Stormy Night 写 `enabled:false`）。详见 §11.4 |
 | `startingSun` | int | 必填 | 初始阳光（0..9999） |
 | `coinDropEnabled` | bool | `true` | 通用掉币数据开关（`LevelDefinition.CoinDropEnabled`，`LevelRuntime.RequestZombieLoot` 入口读取）。`false` 时本关所有 `Zombie::DropLoot` 请求在抽共享随机数之前直接返回：不抽 `Rand(30000)`、不掉银/金币/钻石、不触发 Whack 太阳窗，钱包不变；奖励包掉落不受影响。现数据：`1-1`..`1-10` 为 `false`（原版首轮 1-x 不掉币门槛以数据表达，不按关卡 id 分支），`2-1`..`2-10` 为 `true`，未实装 `3-1`..`5-10` 保持原值 `true`。r119：同一开关也是 `Board::CanDropLoot()` 的通用数据代理，控制关卡结束时未触发小推车→金币（`Board::UpdateLevelEndSequence`，正常奖励关从奖励包收取后的 FadeOutLevel 起算；无奖励数据的关卡仍由 `WinLevel` 起同一 600 tick white fade；3-4 自 r132 起按原版走车钥匙奖励）：自 fade 第 200 tick 起每 40 tick 取最下方未触发 mower（`Running`/`Finished` 不算；PoolCleaner 同规则），在 `(mowerX+40, rowY+23+40)` 生成 `COIN_GOLD`(内部值 5，Collected 立即飞向钱袋、<12px 到账 +5)，`points.ogg` pitch = `1.059463^clamp(6-未触发数,0,6)`，随后该 mower `Finished` 消失；全流程先于 Phase.Won/AwardScreen |
 | `coinDropRule` | object? | `null` | 可选掉币变体（仅 `2-1` 配置）：`firstCoinGuaranteeAfterWave`（int?，当前波次大于该值且尚未出首个币时强制命中）、`firstCoinForcedHit`（int，默认 1000）、`firstCoinUpgradeCostCap`（bool，默认 `false`）、`firstCoinBouncyArrow`（bool，默认 `true`） |
@@ -411,6 +412,25 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 | `music.track` | string | — | 3-5 battle = `loonboon`（原版 `Music::StartGameMusic 578-580` 小游戏曲）；`intro.music` 保持 chooseyourseeds，Dave 701 生效时由既有 Dave 主题覆盖管线播 crazy_dave |
 
 校验：`LevelValidator.ValidateModes` 对 `littleTrouble` 存在/启用、scale/divisor/countdown/loot/pitch 范围、seedBank.mode=conveyor、conveyorMode=weighted_pool、waves.mode=points 与 `countWeightRamp` 边界报 `LevelProblem`；`LevelInterpreter` 解析成 `LevelPlan.LittleTrouble`（`LittleTroublePlan`）。运行时由 `LevelRuntime.LittleTroubleMode` + `SpawnZombieActor` 统一注入，无 level-id 分支。证据：`LittleTroubleR132Tests` / `R132LittleTroubleProbe`。
+
+### 11.4 r141：`fog` 浓雾数据块（W4 基础）
+
+原版 `Board::StageHasFog` (8760-8763) / `Board::LeftFogColumn` (8773-8783) 在项目里都变成数据，不按关卡 id 分支。
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `fog.enabled` | bool | `true` | 该关是否有雾（对应 `Board::StageHasFog`：`!IsStormyNightLevel() && gameMode!=INVISIGHOUL && mBackground==BACKGROUND_4_FOG`）。`true` 只允许 `terrain.kind=fog`；4-5 迁移后应是 night + 无 fog 块；4-10 迁移后仍是 fog terrain 但必须写 `enabled:false`（Stormy 由模式/后续机制决定，不能只看地形） |
+| `fog.leftColumn` | int | `-1` | `Board::LeftFogColumn`，0 基 0..8；`enabled=true` 时必填（-1/缺省 → validator `$.fog.leftColumn`）；4-1=6，4-2..4-6=5，4-7..4-9=4（4-5/4-10 无雾） |
+| `fog.rollInTick` | int? | `null` | 可选：CutScene roll-in 倒计时开始递减的 tick（ms，项目 `TimelineTick`）；`null` 用原版公式 `5950 + mSodTime + mGraveStoneTime + mCrazyDaveTime`（项目用 `HasSod ? sodEnd-sodStart : 0`、`GraveRevealTicks`、`_daveShiftTicks` 推导）。**fog 关没有 sod roll**：原版 `CutScene::StartLevelIntro 679-688` 只给首通 aLevel 1/2/4 设 `mSodTime=2000`；4-1..4-9 的迁移数据 `lawn` 不应写 `sodRoll`（写 `mowerEntryTicks:550` 即可）。范围 0..10,000,000 |
+| `fog.fogTimeTicks` | int? | `null` | 可选，r141 follow-up：覆盖 CutScene `mFogTime`（`CutScene.cpp 837-844`：`TimeFogRollIn − mSodTime − mLawnMowerTime − TimeReadySetPlantStart + 2000`）。`null` = `FogRules.FogTimeTicks(sodTicks, lawn.mowerEntryTicks)` = `1950 − sod − mower`；fog 关 sod=0、mower=550 → **1400**。它只加到 `aTimeReadySetPlant(1286)` / `aTimeStart(1419)` / 快进终点(985)，**不加到** `aTimeFogRollIn(1251)`。fog 关：ReadySetPlantStart = 6000+550+1400 = **7950**，BattleStart = 7950+1830 = **9780**；4-1 首通再有 `mCrazyDaveTime` 2500 → roll-in 8450 / ready 10450 / battle 12280。范围 −10,000,000..10,000,000 |
+
+校验（`LevelValidator.ValidateFog`）：v3 字段（v2 带 fog 报错）；`enabled=true` 必须 terrain kind=fog；`leftColumn` 必填 0..8；`rollInTick` 0..Max；`fogTimeTicks` −Max..Max；**schemaVersion>=3 且 terrain.kind=fog 的关卡必须显式写 `fog` 块**（否则 `$.fog` 报错，避免把 4-10 当成有雾）。旧 v2 的 4-1..4-10（本轮未迁移/未路由）不会因此新增报错，`LevelPlan.Fog` 为 null。
+
+解释（`LevelInterpreter.ResolveFog`）：`LevelPlan.Fog`（`FogPlan { Enabled, LeftColumn, RollInTickOverride, FogTimeTicksOverride }`）；null = `StageHasFog==false`。
+
+**r141 follow-up（StageHasPool 通用水行）**：`BoardGeometry.IsWaterRow` 现在 = `BoardGeometry.HasPool(terrain) && gridY is 2 or 3`（`HasPool = Pool | Fog`），与 `Board::StageHasPool`(8734-8737) / `PickBackground` 1054-1062 一致；因此 fog 行 2/3 可种 LilyPad/SeaShroom、受水面规则/池水路径/池僵尸/推车规则管辖（4-5 迁移成 night 后自然无）。`LevelScene` 的池水绘制门改为 `BoardGeometry.HasPool(_plan.Terrain)`，并把 `BoardGeometry.StageIsNight(_plan.Terrain)` 传给 `PoolWaterEffect`：fog（night）用 `pool_base_night.jpg`/`pool_shading_night.jpg` 与 0x30 caustic alpha（`PoolEffect::PoolEffectDraw` 262-271/235-238）。`PARTICLE_POOL_SPARKLY` 仍只 Pool（原版 5804 仅 BACKGROUND_3_POOL，本次未改）。`HouseGameOverArtFor(TerrainKind.Fog)` 已补 bg4 overlay/mask：`background4_gameover_interior_overlay.png` (−172,246) / `background4_gameover_mask.png` (−173,133)（Board.cpp 6693/6705）。
+
+运行时（`LevelRuntime.Fog.cs` + `Core/FogRules.cs`）：`Board::InitLevel` 的 countdown=200 / offset=1065−leftColumn*80 在构造时（intro 之前）落一次；`UpdateGame` 的 offset 曲线、`UpdateFog` 的 +3/+1/+20 与 −6/−2/−40、left 列 cap 200、Plantern(31 格,size4)/Torchwood(5 格,size1) 清雾、`(mFogOffset+50)/100` 列偏移、以及 `BlowFogWithBlover()`（设 4000，接口留给后续 Blover 实现）都在 `LevelRuntime.Fog.cs`。绘制在 `LevelScene.Fog.cs`（`LevelLayerZ.Fog`）。完整公式/原版行号见 `work/w4-research/cards/FOG.md` 与 `docs/FOG_R141.md`。
 
 ## 12. `type` / `handler` 扩展点
 

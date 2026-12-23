@@ -64,6 +64,14 @@ public sealed class LevelDefinition
     /// level-id branch. null / Count 0 = no pool-rising group.</summary>
     public LevelPoolRiseDefinition? PoolRise { get; set; }
 
+    /// <summary>
+    /// r141: fog (Board::StageHasFog / LeftFogColumn / fog state). null = no fog.
+    /// enabled must be true only on terrain.kind=fog (4-10 Stormy Night has a bg4-like terrain but
+    /// StageHasFog()==false; its migrated data sets fog.enabled=false). schemaVersion>=3 levels with
+    /// terrain.kind=fog must declare this block explicitly (see LevelValidator.ValidateFog).
+    /// </summary>
+    public LevelFogDefinition? Fog { get; set; }
+
     [JsonRequired] public int StartingSun { get; set; }
 
     /// <summary>
@@ -216,6 +224,28 @@ public sealed class LevelPoolRiseDefinition
 {
     /// <summary>Source aCount: 2 for levels 21/22/31/32, 3 for every other pool level.</summary>
     public int Count { get; set; }
+}
+
+/// <summary>
+/// r141: data-driven fog block replacing Board::StageHasFog / Board::LeftFogColumn.
+///   enabled      - Board::StageHasFog (true only with terrain.kind=fog; 4-10 stormy sets false)
+///   leftColumn   - Board::LeftFogColumn (0..8, 0-based; required when enabled=true)
+///   rollInTick   - optional cutscene tick (ms) where CutScene::Update starts its fog roll-in
+///                  countdown; null = original formula 5950 + sodTicks + graveStoneTicks + daveTicks
+/// </summary>
+public sealed class LevelFogDefinition
+{
+    public bool Enabled { get; set; } = true;
+    public int LeftColumn { get; set; } = -1;
+    public int? RollInTick { get; set; }
+
+    /// <summary>
+    /// r141 optional override of CutScene mFogTime (ticks) added before ReadySetPlant/BattleStart
+    /// (CutScene.cpp 837-844/1286/1419). null = original formula
+    /// FogRules.FogTimeTicks(sodTicks, lawn.MowerEntryTicks) (= 1950-sod-mower; fog levels have
+    /// mSodTime 0, so 1400 with the default 550 mower entry). Ignored when Enabled=false.
+    /// </summary>
+    public int? FogTimeTicks { get; set; }
 }
 
 /// <summary>Gravestones for one board column.</summary>

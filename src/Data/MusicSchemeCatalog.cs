@@ -70,6 +70,8 @@ public sealed class MusicTuneScheme
     /// <summary>r118 scheme1 optional measured 32-row marks (seconds from tune start, last = loop length).</summary>
     public double[]? BurstMarksSeconds { get; init; }
     public MusicOrderMap? MainOrder { get; init; }
+    /// <summary>Catalogued main-stem loop start in seconds (r141 FOG: 2.184126984, the order125→126 boundary).</summary>
+    public double? LoopOffsetSeconds { get; init; }
     public List<MusicStemScheme> Stems { get; init; } = new();
     public MusicBurstSpec? Burst { get; init; }
 
@@ -155,6 +157,8 @@ public sealed class MusicSchemeCatalog
             if (tune.MainOrder != null) ValidateOrderMap(errors, $"{p}.mainOrder", tune.MainOrder);
             if (tune.BurstMarksSeconds != null)
                 ValidateBurstMarks(errors, $"{p}.burstMarksSeconds", tune.BurstMarksSeconds);
+            if (tune.LoopOffsetSeconds is double catalogLoop && (!double.IsFinite(catalogLoop) || catalogLoop < 0d))
+                errors.Add($"{p}.loopOffsetSeconds must be finite and >= 0");
             if (tune.Scheme == 2)
             {
                 if (tune.MainOrder == null) errors.Add($"{p}: scheme2 requires mainOrder");

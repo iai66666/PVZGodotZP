@@ -168,6 +168,9 @@ public sealed class LevelPlan
     public IReadOnlyList<GraveRisingZombieCandidate> PoolRiseZombies { get; init; } =
         Array.Empty<GraveRisingZombieCandidate>();
 
+    /// <summary>r141: interpreted fog block; null = StageHasFog()==false (no fog state at all).</summary>
+    public FogPlan? Fog { get; init; }
+
     /// <summary>入场墓碑升起阶段时长（tick）；无 graves 时为 0。</summary>
     public int GraveRevealTicks { get; init; }
 
@@ -211,6 +214,18 @@ public sealed class LevelPlan
 
 /// <summary>One weighted grave-rising zombie option (generic type index + source pickWeight).</summary>
 public readonly record struct GraveRisingZombieCandidate(int TypeIndex, int Weight);
+
+/// <summary>r141: interpreted LevelDefinition.Fog (Board::StageHasFog / LeftFogColumn).</summary>
+public sealed class FogPlan
+{
+    public bool Enabled { get; init; }
+    /// <summary>0-based leftmost fog column; Board::LeftFogColumn (4/5/6 per level data).</summary>
+    public int LeftColumn { get; init; }
+    /// <summary>Optional explicit CutScene roll-in tick override (null = derived 5950+sod+grave+Dave).</summary>
+    public int? RollInTickOverride { get; init; }
+    /// <summary>r141 optional CutScene mFogTime override (null = FogRules.FogTimeTicks formula).</summary>
+    public int? FogTimeTicksOverride { get; init; }
+}
 
 /// <summary>Whack-a-Zombie 已解析参数（AllowedZombies 解析成稳定 type index）。</summary>
 public sealed class WhackAZombiePlan
@@ -405,6 +420,7 @@ public static class LevelInterpreter
             PoolRiseCount = definition.PoolRise?.Count ?? 0,
             PoolRiseZombies = ResolvePoolRisingZombies(definition, data),
             GraveRevealTicks = definition.Graves is { } graves ? Math.Max(0, graves.RevealTicks) : 0,
+            Fog = ResolveFog(definition, terrain, id),
             StartingSun = definition.StartingSun,
             SkySunEnabled = skySunEnabled,
             RollsInitialSkySun = rollsInitialSkySun,
@@ -572,6 +588,38 @@ public static class LevelInterpreter
         }
 
         return Enumerable.Range(0, rows).ToArray();
+    }
+
+    /// <summary>
+    /// r141: LevelDefinition.Fog -&gt; FogPlan. StageHasFog()==false is represented by null (no block
+    /// or enabled=false). An enabled fog requires terrain.kind=fog and an explicit 0..8 leftColumn.
+    /// Board::StageHasFog (8760-8763) also excludes Stormy Night / Invisi-ghoul; this port has no such
+    /// mode yet, so migrated data writes fog.enabled=false for e.g. 4-10 instead of a level-id branch.
+    /// </summary>
+    private static FogPlan? ResolveFog(LevelDefinition definition, TerrainKind terrain, string id)
+    {
+        var fog = definition.Fog;
+        if (fog is null || !fog.Enabled)
+            return null;
+        if (terrain != TerrainKind.Fog)
+            throw new LevelInterpretationException(id,
+                "fog.enabled=true requires terrain.kind=\"fog\" (Board::StageHasFog: background 4 only)");
+        if (fog.LeftColumn is < 0 or >= BoardGeometry.Columns)
+            throw new LevelInterpretationException(id,
+                $"fog.leftColumn {fog.LeftColumn} outside 0..{BoardGeometry.Columns - 1} (Board::LeftFogColumn)");
+        if (fog.RollInTick is < 0 or > 10_000_000)
+            throw new LevelInterpretationException(id,
+                $"fog.rollInTick {fog.RollInTick} outside 0..10000000");
+        if (fog.FogTimeTicks is < -10_000_000 or > 10_000_000)
+            throw new LevelInterpretationException(id,
+                $"fog.fogTimeTicks {fog.FogTimeTicks} outside -10000000..10000000");
+        return new FogPlan
+        {
+            Enabled = true,
+            LeftColumn = fog.LeftColumn,
+            RollInTickOverride = fog.RollInTick,
+            FogTimeTicksOverride = fog.FogTimeTicks,
+        };
     }
 
     private static IReadOnlyList<GraveSitePlan> ResolveGraves(LevelDefinition definition)

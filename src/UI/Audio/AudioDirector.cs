@@ -65,6 +65,8 @@ public partial class AudioDirector : Node
         // order 0xD4 (mainline conveyor tune); crazy_dave = tune7 order 0x98 (Dave leitmotif;
         // registered/resolvable, but shipped 1-5 intro uses ordinary chooseyourseeds since r52).
         "loonboon", "conveyer", "crazy_dave",
+        // r141 W4: Fog Rigor Mormist (A: Music.cpp FOG tune4 order 0x7D) and Scary Potter Cerebrawl (order 0xB1).
+        "fog_rigormormist", "cerebrawl",
     };
 
     // Local PvzpFoley (0x515020 / 0x514fe0 / 0x514f70): every Foley type owns 8 instance
@@ -696,10 +698,15 @@ public partial class AudioDirector : Node
                     HihatVolume = Math.Max(0f, 1f - Counter / (float)FinishTicks);
                     if (_drumsOffQueuedMark >= 0 && markIndex != _drumsOffQueuedMark)
                     {
+                        // Original UpdateMusicBurst (scheme1 OFF_QUEUED -> FADING): this tick already
+                        // set aDrumsVolume=1.0 before the switch changed state and mDrumsStateCounter=50.
+                        // The counter is only decremented on the NEXT UpdateMusicBurst, so the linear
+                        // 50-step fade starts one tick later (r141 probe measured the old code one
+                        // tick early: 49/50 on the order-change tick).
                         _drumsOffQueuedMark = -1;
                         _drumsFadeTicks = DrumsFadeTicks;
                     }
-                    if (_drumsFadeTicks > 0)
+                    else if (_drumsFadeTicks > 0)
                     {
                         _drumsFadeTicks = Math.Max(0, _drumsFadeTicks - ticks);
                         DrumsVolume = _drumsFadeTicks / (float)DrumsFadeTicks;
@@ -755,6 +762,10 @@ public partial class AudioDirector : Node
         // r116 3-7 SpikeweedAttack: Plant.cpp PlaySample(SOUND_THROW) is a PlaySample row, not a
         // PlayFoley(FOLEY_THROW): no shared board RNG draw, single throw.ogg sample.
         ["spikeweed_throw"] = new(new[] { "throw.ogg" }, -3f),
+        // W4 4-1 PlaySample rows (not Foley): SOUND_PLANTERN (Plant.cpp 423) and SOUND_BOING
+        // (Zombie.cpp 2046). Both are default-volume samples and consume no shared board RNG.
+        ["plantern"] = new(new[] { "plantern.ogg" }, 0f),
+        ["boing"] = new(new[] { "boing.ogg" }, 0f),
         // r116 3-2 Plant::UpdateSquash water landing: PlayFoley(FOLEY_SPLAT) is the shared-RNG
         // `splat` row above; PlaySample(SOUND_ZOMBIESPLASH) stays on the non-Foley sample path.
         ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, -4f),
@@ -797,9 +808,14 @@ public partial class AudioDirector : Node
         ["cherrybomb"] = Foley("cherrybomb"),
         ["drop"] = Foley("drop"),
         ["spawn_sun"] = Foley("spawn_sun"),
+        // W4 4-10 Stormy Night Foley rows: THUNDER = 17 (pitch 10, flags 0), RAIN = 49 (pitch 0, flags 5 LOOP|MUTE_ON_PAUSE).
+        ["thunder"] = Foley("thunder"),
+        ["rain"] = Foley("rain"),
         ["shovel"] = Foley("shovel"),
         ["use_shovel"] = Foley("use_shovel"),
         ["foley_digger"] = Foley("foley_digger"),
+        ["jackinthebox"] = Foley("jackinthebox"),
+        ["jack_surprise"] = Foley("jack_surprise"),
         ["grassstep"] = Foley("grassstep"),
         ["polevault"] = Foley("polevault"),
         ["zombie_groan"] = Foley("zombie_groan"),
@@ -1071,6 +1087,11 @@ public partial class AudioDirector : Node
             return;
         }
 
+        // r141: preload every layer stream and build its player BEFORE starting the main
+        // stream. Loading/creating after _music.Play used to shift drums/hihats by one
+        // AudioServer mix block (4096 frames = 92.9 ms at 44.1 kHz) or let one stem drop behind.
+        var preparedLayers = PrepareLayers(state);
+
         var next = ReferenceEquals(_music, _musicA) ? _musicB : _musicA;
         if (_fades.ContainsKey(next))
         {
@@ -1079,6 +1100,9 @@ public partial class AudioDirector : Node
         }
         if (_music != null && _music != next)
             FadeTo(_music, 0f, state.FadeSeconds, stopWhenDone: true);
+        foreach (var old in _layers.Values)
+            FadeTo(old, 0f, 0.25f, stopWhenDone: true);
+        _layers.Clear();
 
         GD.Print($"[AUDIO] music start track={state.Track} loopOffset={state.LoopOffsetSeconds:F6} " +
                  $"startAt={state.StartAtSeconds:F2} vol={state.VolumeDb:F1}dB fade={state.FadeSeconds:F2}s " +
@@ -1086,7 +1110,27 @@ public partial class AudioDirector : Node
         _music = next;
         _music.Stream = stream;
         _music.VolumeDb = SilentDb;
-        _music.Play((float)state.StartAtSeconds);
+
+        // r141 synchronous start: hold the audio driver's mixer lock while registering the main
+        // playback and every layer, then release. The mixer cannot take a block in between, so
+        // main + layers start on the same mix block at the same from_position and share the
+        // main playback clock; no stem can be one 4096-frame block late.
+        AudioServer.Lock();
+        try
+        {
+            _music.Play((float)state.StartAtSeconds);
+            // Prefer the main player's just-started position (normally the requested from_position)
+            // so all layers are aligned to the same main playback clock. Never move backwards.
+            var mainNow = _music.GetPlaybackPosition();
+            var layerStartAt = mainNow >= state.StartAtSeconds && mainNow <= state.StartAtSeconds + 0.5d
+                ? mainNow
+                : state.StartAtSeconds;
+            StartPreparedLayers(preparedLayers, state, layerStartAt);
+        }
+        finally
+        {
+            AudioServer.Unlock();
+        }
         _music.StreamPaused = _musicPaused;
         FadeTo(_music, Mathf.DbToLinear(state.VolumeDb), state.FadeSeconds);
         _state = state;
@@ -1102,7 +1146,6 @@ public partial class AudioDirector : Node
         _lastDrumsJumpMainOrder = -1;
         _lastMainGain = 1f;
         _lastDrumsGain = 0f;
-        StartLayers(state);
         _burst.Reset();
     }
 
@@ -1245,14 +1288,20 @@ public partial class AudioDirector : Node
         if (AudioVerbose && (previous != _burst.State || previousDrums != _burst.DrumsVolume))
             GD.Print($"[AUDIO] burst {previous}->{_burst.State} z={zombiesOnScreen} " +
                      $"pos={position:F2} mark={markIndex} drums={_burst.DrumsVolume:F2} hihats={_burst.HihatVolume:F2}");
-        SetLayerVolume("drums", _burst.DrumsVolume, 0f);
-        SetLayerVolume("hihats", _burst.HihatVolume, 0f);
+        // r141: Music::SetupVolumeForTune writes CHANNEL volume (the 0..1 burst gains) on top
+        // of the song volume. state.VolumeDb is this project's song volume (the melody player's
+        // volume), so scheme1 layers must be scaled by the same base linear amplitude, exactly
+        // as scheme2 ApplyNightBurstVolumes does. Before this fix burst drums/hihats played at
+        // absolute 0 dB while the melody sat at state.VolumeDb (-6 dB), i.e. 6 dB too loud.
+        var baseLinear = _state != null ? Mathf.DbToLinear(_state.VolumeDb) : 1f;
+        SetLayerVolume("drums", baseLinear * _burst.DrumsVolume, 0f);
+        SetLayerVolume("hihats", baseLinear * _burst.HihatVolume, 0f);
         // Pool Watery Graves channel split (Music::SetupVolumeForTune 117-121): channels 18-24
         // belong to BOTH drums (18-28) and hi-hats (18-24,29), and their gain is
         // max(drumsVolume, hihatsVolume).  The optional catalogued "shared" stem carries only
         // those overlap channels: drums.ogg=25-28, hihats.ogg=29, melody.ogg=0-17.
         if (_layers.ContainsKey("shared"))
-            SetLayerVolume("shared", Math.Max(_burst.DrumsVolume, _burst.HihatVolume), 0f);
+            SetLayerVolume("shared", baseLinear * Math.Max(_burst.DrumsVolume, _burst.HihatVolume), 0f);
     }
 
     /// <summary>
@@ -1402,6 +1451,12 @@ public partial class AudioDirector : Node
                 GD.PushWarning($"[AUDIO] scheme2 main loopOffset={loopOffsetSeconds:F6} differs from catalog main loop start " +
                                $"{tune.MainOrder.LoopOffsetSeconds:F6} (order {tune.MainOrder.LoopOrder})");
             }
+            if (tune.LoopOffsetSeconds is double catalogLoop &&
+                Math.Abs(loopOffsetSeconds - catalogLoop) > 0.001d)
+            {
+                GD.PushWarning($"[AUDIO] scheme{tune.Scheme} loopOffset={loopOffsetSeconds:F6} differs from catalog loop start " +
+                               $"{catalogLoop:F6} (track {tune.Track})");
+            }
             var layers = new List<MusicLayerState>();
             foreach (var stem in tune.Stems)
             {
@@ -1456,14 +1511,23 @@ public partial class AudioDirector : Node
         });
     }
 
-    private void StartLayers(MusicState state)
+    private sealed class PreparedLayer
     {
-        foreach (var old in _layers.Values)
-        {
-            FadeTo(old, 0f, 0.25f, stopWhenDone: true);
-        }
-        _layers.Clear();
-        if (state.Layers == null || state.Layers.Count == 0) return;
+        public string Track = string.Empty;
+        public AudioStreamPlayer Player = null!;
+        public MusicLayerState Layer = null!;
+    }
+
+    /// <summary>
+    /// r141: load every layer stream and build every layer player BEFORE the main stream starts.
+    /// The old StartLayers loaded Ogg files and created nodes after _music.Play, so drums/hihats
+    /// could begin one AudioServer mix block (4096 frames = 92.9 ms @44.1 kHz) later; long loads
+    /// could even leave only one of them on time. This method performs no playback.
+    /// </summary>
+    private List<PreparedLayer> PrepareLayers(MusicState state)
+    {
+        var prepared = new List<PreparedLayer>();
+        if (state.Layers == null || state.Layers.Count == 0) return prepared;
         foreach (var layer in state.Layers)
         {
             var stream = layer.Path != null ? LoadMusicStream(layer.Track, layer.Path) : LoadMusicStream(layer.Track, null);
@@ -1480,13 +1544,26 @@ public partial class AudioDirector : Node
             var player = MakePlayer("Layer_" + layer.Track, MusicBus);
             player.Stream = stream;
             player.VolumeDb = layer.VolumeDb;
-            player.Play((float)state.StartAtSeconds);
+            prepared.Add(new PreparedLayer { Track = layer.Track, Player = player, Layer = layer });
+        }
+        return prepared;
+    }
+
+    /// <summary>r141: called inside AudioServer.Lock() right after the main player's Play(), so
+    /// all prepared layers register on the same mixer block and share the main start position.</summary>
+    private void StartPreparedLayers(List<PreparedLayer> prepared, MusicState state, double layerStartAt)
+    {
+        foreach (var item in prepared)
+        {
+            var layer = item.Layer;
+            var player = item.Player;
+            player.Play((float)layerStartAt);
             player.StreamPaused = _musicPaused;
-            _layers[layer.Track] = player;
+            _layers[item.Track] = player;
             FadeTo(player, Mathf.DbToLinear(layer.VolumeDb), state.FadeSeconds);
             if (AudioVerbose)
-                GD.Print($"[AUDIO] layer start track={layer.Track} path={layer.Path} " +
-                         $"vol={layer.VolumeDb:F1}dB startAt={state.StartAtSeconds:F2} " +
+                GD.Print($"[AUDIO] layer start track={item.Track} path={layer.Path} " +
+                         $"vol={layer.VolumeDb:F1}dB startAt={layerStartAt:F2} " +
                          $"loopOffset={layer.LoopOffsetSeconds:F6}");
         }
     }

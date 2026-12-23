@@ -209,13 +209,27 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // Night cutscene: intro 6000 → graves 1000 (graves.revealTicks) → mower 550 → ready 1830.
         var mowerEntryTicks = lawn is null ? 0 : Math.Max(0, lawn.MowerEntryTicks);
         var graveRevealTicks = _graves.Count > 0 ? Math.Max(0, Plan.GraveRevealTicks) : 0;
+        // r141 CutScene.cpp 837-844: mFogTime = TimeFogRollIn - mSodTime - mLawnMowerTime
+        // - TimeReadySetPlantStart + 2000 when StageHasFog (0 otherwise). It is added to
+        // aTimeReadySetPlant (1286) and aTimeStart (1419), i.e. ReadySetPlantStart/BattleStart
+        // move later by mFogTime, while aTimeFogRollIn (1251) does NOT include it.
+        // Fog levels have mSodTime 0 (only first-time adventure levels 1/2/4 roll sod, 679-688),
+        // so with the 550 mower entry mFogTime = 1400; ReadyStart 7950, BattleStart 9780
+        // (+ DaveShift 2500 -> 10450 / 12280). Data override: fog.fogTimeTicks.
+        var sodTicks = hasSod ? _sodEndTick - _sodStartTick : 0;
+        _fogShiftTicks = StageHasFog
+            ? Plan.Fog!.FogTimeTicksOverride ?? FogRules.FogTimeTicks(sodTicks, mowerEntryTicks)
+            : 0;
         var graveRevealStart = hasSod ? Math.Max(_introEndTick, _sodEndTick) : _introEndTick;
         ConfigureGraveReveal(graveRevealStart, graveRevealTicks);
         _lawnEndTick = (hasSod ? Math.Max(_introEndTick, _sodEndTick) : _introEndTick) +
-                        graveRevealTicks + mowerEntryTicks;
+                        graveRevealTicks + mowerEntryTicks + _fogShiftTicks;
         _readyStartTick = _lawnEndTick;
         var ready = definition.ReadySetPlant;
         _battleStartTick = _readyStartTick + (ready is { Enabled: true } ? Math.Max(1, ready.DurationTicks) : 0);
+        // r141: Board::InitLevel fog initial state (countdown=200, offset=1065-left*80) runs before
+        // the cutscene, exactly like the original LawnApp -> Board::InitLevel call.
+        InitializeFogForLevel(graveRevealTicks);
         _houseLabel = string.IsNullOrWhiteSpace(intro?.HouseLabel?.TextKey)
             ? string.Empty
             : assets.PlayerHouse(playerName);
@@ -225,9 +239,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // CutScene::PlaceStreetZombies counts the already composed mZombiesInWave table.
             // Reuse the runtime's real PickZombieWaves schedule (after grave RNG draws) instead
             // of recomposing from the raw seed, which would differ on night levels with graves.
-            // r129: pool previews use the original type-aware placement / large-pass rules
-            // (terrain comes from data; no level-id branch).
-            var poolStage = string.Equals(Definition.Terrain.Kind, "pool", StringComparison.OrdinalIgnoreCase);
+            // r129/r144: pool previews use the original type-aware placement / large-pass rules.
+            // StageHasPool() is Board.cpp 8734-8737 BACKGROUND_3_POOL || BACKGROUND_4_FOG, so
+            // the shared BoardGeometry.HasPool predicate (Pool|Fog) is the only stage gate; no
+            // level-id branch and no string terrain-name switch.
+            var poolStage = BoardGeometry.HasPool(Plan.Terrain);
             StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed, _waveZombiePlan, poolStage);
             if (StreetPreview.Count > 0)
             {
@@ -254,6 +270,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
             : ready is { Enabled: true } ? LevelPhase.ReadySetPlant
             : LevelPhase.Battle;
         InitializeMowers();
+        // r141: a runtime constructed directly into Battle has no intro cutscene: CutScene's
+        // fast-forward block sets countdown=0 / offset=0 (CutScene.cpp 1009-1013).
+        if (Phase == LevelPhase.Battle)
+            SkipIntroFogRollIn();
         LogPhase(Phase, "constructor");
 
         if (Phase == LevelPhase.Battle)

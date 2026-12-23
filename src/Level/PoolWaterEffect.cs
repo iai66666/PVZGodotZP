@@ -30,6 +30,10 @@ public sealed class PoolWaterEffect
 
     private readonly Texture2D? _base;
     private readonly Texture2D? _shading;
+    // r141: original PoolEffect::PoolEffectDraw(g, StageIsNight()) selects the *_NIGHT
+    // textures and the 0x30 caustic vertex alpha on a StageIsNight stage (fog).
+    private readonly Texture2D? _baseNight;
+    private readonly Texture2D? _shadingNight;
     private readonly byte[] _grayscale = new byte[256 * 256];
     private bool _hasCausticSource;
     private ImageTexture? _causticTexture;
@@ -69,6 +73,8 @@ public sealed class PoolWaterEffect
         // kept and a warning is printed so a partial overlay install cannot silently pass.
         _base = ComposeWithAlphaMask(assets, "pool_base.jpg", "pool_base_.png");
         _shading = ComposeWithAlphaMask(assets, "pool_shading.jpg", "pool_shading_.jpg");
+        _baseNight = ComposeWithAlphaMask(assets, "pool_base_night.jpg", "pool_base_.png");
+        _shadingNight = ComposeWithAlphaMask(assets, "pool_shading_night.jpg", "pool_shading_.jpg");
         if (_base != null && _shading != null)
             GD.Print("LEVEL pool water alpha masks composed: pool_base.jpg+pool_base_.png, pool_shading.jpg+pool_shading_.jpg");
         var caustic = assets.Texture("pool_caustic_effect.jpg");
@@ -149,6 +155,10 @@ public sealed class PoolWaterEffect
     }
 
     public bool Ready { get; }
+    /// <summary>r141: StageIsNight (fog) pool textures loaded (pool_base_night/pool_shading_night).</summary>
+    public bool NightReady => _baseNight != null && _shadingNight != null;
+    /// <summary>r141: isNight argument of the latest Draw/DrawBaseAndShading/DrawCaustic call.</summary>
+    public bool LastDrawNight { get; private set; }
     public int FramesDrawn { get; private set; }
     public int CausticUploads { get; private set; }
     public int LastCounter { get; private set; } = -1;
@@ -169,7 +179,7 @@ public sealed class PoolWaterEffect
     /// 800x600 content width: during the 16:9 intro/chooser preview pan the water moves into
     /// the extra visible columns [-O,800+O], and culling those vertices to 0 produced a white
     /// pool placeholder there.</summary>
-    public void Draw(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip)
+    public void Draw(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip, bool isNight = false)
     {
         if (!Ready)
             return;
@@ -177,8 +187,8 @@ public sealed class PoolWaterEffect
             poolCounter = 0;
         LastCounter = poolCounter;
         LastClipRect = visibleClip;
-        DrawBaseAndShading(canvas, poolCounter, cameraX, visibleClip);
-        DrawCaustic(canvas, poolCounter, cameraX, visibleClip);
+        DrawBaseAndShading(canvas, poolCounter, cameraX, visibleClip, isNight);
+        DrawCaustic(canvas, poolCounter, cameraX, visibleClip, isNight);
     }
 
     /// <summary>r123: original IMAGE_POOL_BASE / IMAGE_POOL_SHADING are CLAMP_TO_EDGE
@@ -189,7 +199,7 @@ public sealed class PoolWaterEffect
     /// item's Enabled setting: with repeat on, the bilinear fetch at the top edge v=0 wraps
     /// to the bottom texel row, whose non-zero alpha paints a thin seam along the pool rim.
     /// The stage layer calls this method and stays Disabled (clamped).</summary>
-    public void DrawBaseAndShading(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip)
+    public void DrawBaseAndShading(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip, bool isNight = false)
     {
         if (!Ready)
             return;
@@ -197,16 +207,20 @@ public sealed class PoolWaterEffect
             poolCounter = 0;
         LastCounter = poolCounter;
         LastClipRect = visibleClip;
+        LastDrawNight = isNight;
         EnsureWaveOffsets(poolCounter);
-        DrawMesh(canvas, _base!, 0, cameraX, visibleClip);
-        DrawMesh(canvas, _shading!, 1, cameraX, visibleClip);
+        // PoolEffect.cpp 262-271: StageIsNight -> IMAGE_POOL_BASE_NIGHT / IMAGE_POOL_SHADING_NIGHT.
+        var baseTexture = isNight && _baseNight != null ? _baseNight : _base!;
+        var shadingTexture = isNight && _shadingNight != null ? _shadingNight : _shading!;
+        DrawMesh(canvas, baseTexture, 0, cameraX, visibleClip);
+        DrawMesh(canvas, shadingTexture, 1, cameraX, visibleClip);
     }
 
     /// <summary>r123: mCausticImage is the only pool texture with RenderImageFlag_Repeat
     /// (PoolEffect.cpp:50), so it alone is drawn by the dedicated Repeat-enabled layer
     /// directly above StageLayer. Everything else is bit-identical to the old Draw order.
     /// FramesDrawn/LastDrawnTriangles remain the end-of-frame counters of the full port.</summary>
-    public void DrawCaustic(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip)
+    public void DrawCaustic(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip, bool isNight = false)
     {
         if (!Ready)
             return;
@@ -214,10 +228,11 @@ public sealed class PoolWaterEffect
             poolCounter = 0;
         LastCounter = poolCounter;
         LastClipRect = visibleClip;
+        LastDrawNight = isNight;
         EnsureWaveOffsets(poolCounter);
         EnsureCaustic(poolCounter);
         if (_causticTexture != null)
-            DrawMesh(canvas, _causticTexture, 2, cameraX, visibleClip);
+            DrawMesh(canvas, _causticTexture, 2, cameraX, visibleClip, isNight);
         FramesDrawn++;
     }
 
@@ -280,7 +295,7 @@ public sealed class PoolWaterEffect
     /// DrawPolygon calls (each of which became its own Item::CommandPolygon); the engine's
     /// CanvasItemAddTriangleArray ends in that very same command type, so blending, texture
     /// clamp/repeat (per-CanvasItem state), z order and clip alpha are untouched.</summary>
-    private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float cameraX, Rect2 visibleClip)
+    private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float cameraX, Rect2 visibleClip, bool isNight = false)
     {
         const float gridSquareX = 720f / 15f;
         const float gridSquareY = 159f / 5f;
@@ -324,6 +339,8 @@ public sealed class PoolWaterEffect
                     alpha = 1f;
                 else if (ix == 0 || ix == 15 || iy == 0)
                     alpha = 0x20 / 255f;
+                else if (isNight)
+                    alpha = 0x30 / 255f; // PoolEffect.cpp 235-238: night caustic alpha 0x30
                 else
                     alpha = ix <= 7 ? 0xC0 / 255f : 0x80 / 255f;
                 colors[v] = new Color(1f, 1f, 1f, alpha);

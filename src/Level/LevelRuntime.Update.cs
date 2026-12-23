@@ -13,6 +13,9 @@ public sealed partial class LevelRuntime
         if (Phase != LevelPhase.Battle)
             return;
 
+        // r141 Board::UpdateGame 5662-5677 runs its fog-offset block at the top of UpdateGame
+        // (before mMainCounter++ / UpdateZombieSpawning / the countdown decrement below).
+        UpdateFogOffsetStep(isIntro: false);
         DaveOnBattleStep();
         TrackLastAliveZombie();
         UpdateLevelAward();
@@ -67,6 +70,9 @@ public sealed partial class LevelRuntime
         // Ice-shroom pool-freeze counter is decremented once per 100 Hz tick. IceZombies set
         // it during UpdateGameObjects (earlier this same Step), so 300 becomes 299 now.
         AdvanceBoardIceTrapCounter();
+        // r141 Board::UpdateGame 5699-5702: after UpdateZombieSpawning/UpdateIce the fog countdown
+        // is decremented once per 100 Hz battle tick; Board::UpdateFog then uses the NEW value.
+        DecrementFogBlownCountdown();
         // Board::UpdateGame calls UpdateProgressMeter() after UpdateZombieSpawning() in
         // the same 100Hz tick. Board::mMainCounter maps to BattleTick (both increment once
         // per step; only the %5/%20 cadence is used, so the phase offset is irrelevant).
