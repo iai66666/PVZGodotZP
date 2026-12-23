@@ -23,6 +23,11 @@ public sealed class BowlingNutState
     public int Direction;
     public float RateFps;
     public float AnimTime;
+    /// <summary>Original Plant::mRenderOrder (CalcRenderOrder; bowing layer PROJECTILE) and its
+    /// row field. Source DOWN recomputes BEFORE mRow++, UP after mRow--. Presentation z/tie
+    /// follows RenderOrder, not the live collider Row.</summary>
+    public int RenderOrder;
+    public int RenderRow;
 }
 
 /// <summary>
@@ -368,6 +373,8 @@ public sealed partial class LevelRuntime
                 RateFps = rate,
                 AnimTime = 0f,
             };
+            nut.RenderOrder = BowlingRules.CalcRenderOrder(nut.Row, (int)nut.X);
+            nut.RenderRow = nut.Row;
             Nuts.Add(nut);
             _host._selectedCard = -1;
             _host.RemoveBattleCardAt(slot);
@@ -490,10 +497,16 @@ public sealed partial class LevelRuntime
                 {
                     nut.Direction = -1;
                     nut.Row--;
+                    // Plant.cpp:2500-2505: UP decrements first, THEN CalcRenderOrder.
+                    nut.RenderOrder = BowlingRules.CalcRenderOrder(nut.Row, (int)nut.X);
+                    nut.RenderRow = nut.Row;
                 }
                 else if (newDir > 0)
                 {
                     nut.Direction = 1;
+                    // Plant.cpp:2506-2510: source DOWN calls CalcRenderOrder BEFORE mRow++.
+                    nut.RenderOrder = BowlingRules.CalcRenderOrder(nut.Row, (int)nut.X);
+                    nut.RenderRow = nut.Row;
                     nut.Row++;
                 }
             }

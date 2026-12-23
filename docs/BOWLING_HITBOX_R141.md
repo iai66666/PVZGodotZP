@@ -10,7 +10,7 @@
 
 ## 已修（真实差异，不是改AttackWidth）
 
-1. `src/Actors/BowlingRules.cs` 新增 `AdvanceNutMx(int mX,float aSpeed)=(int)MathF.Truncate(mX−aSpeed)`。1.0.0.1051 0x462d3c: fild mX; fsub aSpeed; 0x462d43 call 强制转换; 写回 int mX。**例：speed2.8，原版100→97→94（每tick 3px），我们的float原来是97.2→94.4（2.8px）。** 在50tick行转换期间原版走150px，我们只走140px，且行转换相位不同 → 这是“原版容易多次反弹/我们总差一点”的实差，不是把判定调大。
+1. `src/Actors/BowlingRules.cs` 新增 `AdvanceNutMx(int mX,float aSpeed)=(int)MathF.Truncate(mX−aSpeed)`。1.0.0.1051 0x462d3c: fild mX; fsub aSpeed; 0x462d43 call 强制转换; 写回 int mX。**注意符号（r141 修正上一次口述的算例）：`_ground` 的 aSpeed 为负（X向右滚），`mX -= aSpeed` 即 `mX += |aSpeed|` 再向零截断。rate12.13 的 |aSpeed|≈2.27 → 原版每tick mX+2，不是+2.27。** 旧float比原版快：50tick行转换原版走100px，旧float走113.5px，同距离下原版行转换更密/对齐行更多 → 这是“原版容易多次反弹/我们总差一点”的实差，不是把判定调大。
 2. `OverlapsAttackX` 用原版整数 Rect 算术：`(int)Truncate(nutX)` 与 `(int)Truncate(zombieX)+BodyLeft`。之前 zombie 124.01 会被我们当124.01(不碰)，原版 mX=124，body从160开始，正好 overlap==0 算碰。这会给“擦边几个像素/擦边0~1px”多还原回原版的可命中。AttackWidth 仍 60。
 3. `LevelRuntime.Modes.FindTargetZombie` winner 改为按 zombie body rect 左边缘（mX+BodyLeft，原版 weight=−aZombieRect.mX）而非 raw snapshot.X。1-5 only NORMAL/CONE同body所以对本关不改选靶，但修了通用规则（若不同body）。
 

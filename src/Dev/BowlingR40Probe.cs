@@ -481,6 +481,7 @@ public partial class BowlingR40Probe : Node
         var xFormulasOk = 0;
         var clockOk = 0;
         var deltas = new List<float>();
+        var expectedIntSum = 0f;
         var observedGlobalFrames = new HashSet<int>();
         var minSignedRotationSeen = 0f;
         var maxClockwiseRotationSeen = 0f;
@@ -519,7 +520,11 @@ public partial class BowlingR40Probe : Node
             rollTicks++;
             var actualDelta = nut.X - xBefore;
             deltas.Add(actualDelta);
-            if (Near(actualDelta, expectedDelta, 0.0005f)) xFormulasOk++;
+            // r141: original Plant::mX is int: mX = (int)(mX - aSpeed), aSpeed negative =>
+            // Truncate(mX + |speed|). The old float delta was 2.27; source int is 2, not 2.27.
+            var expectedNextX = (int)MathF.Truncate(xBefore + expectedDelta);
+            if (Near(nut.X, expectedNextX, 0.0005f)) xFormulasOk++;
+            expectedIntSum += expectedNextX - xBefore;
             var expectedTime = timeBefore + rate * 0.01f / 13f;
             if (expectedTime >= 1f) expectedTime -= 1f;
             if (Near(nut.AnimTime, expectedTime, 0.000002f)) clockOk++;
@@ -583,15 +588,16 @@ public partial class BowlingR40Probe : Node
             $"removed nut is gone from BowlingNuts, _bowlingNutNodes and the ReanimPlayer tree after sync (mapped={nodeStillMapped} valid={playerStillValid} livePlayers={livePlayersInLayer} unexpectedNodeLoss={unexpectedNodeLoss})");
         var avg = rollTicks > 0 ? (nut.X - startX) / rollTicks : 0f;
         var expectedAverage = rate * 0.187167f;
+        var expectedIntAverage = rollTicks > 0 ? expectedIntSum / rollTicks : 0f;
         var distinct = deltas.Select(d => MathF.Round(d, 3)).Distinct().Count();
         GD.Print($"R40 BOWLING ROLL rate={rate:F2} ticks={rollTicks} startX={startX:F2} endX={nut.X:F2} avg={avg:F4} expectedAvg={expectedAverage:F4} distinctDeltas={distinct} minDelta={deltas.Min():F4} maxDelta={deltas.Max():F4} xFormula={xFormulasOk}/{rollTicks} clock={clockOk}/{rollTicks} removedAt={removedTick} removalX={removalX:F2}");
-        Check(rollTicks > 0 && xFormulasOk == rollTicks, $"X step = -(X[after]-X[before])*0.01*mAnimRate for every tick, including the exit tick ({xFormulasOk}/{rollTicks})");
+        Check(rollTicks > 0 && xFormulasOk == rollTicks, $"X step = original int mX: Truncate(mX + -GetTrackVelocity) every tick, including the exit tick ({xFormulasOk}/{rollTicks})");
         Check(deltas.All(d => d > 0f), "every tick moves right (X+); no inverted sign");
-        Check(distinct >= 3, $"per-frame _ground velocity varies within the loop (distinct deltas={distinct}, min={deltas.Min():F4}, max={deltas.Max():F4})");
-        Check(MathF.Abs(deltas.Min() - 0.172f * rate) < 0.002f && MathF.Abs(deltas.Max() - 0.202f * rate) < 0.002f,
-            $"velocity range matches _ground deltas ~0.172R..0.202R px/tick (min={deltas.Min():F4} max={deltas.Max():F4})");
-        Check(MathF.Abs(avg - expectedAverage) / expectedAverage < 0.01f,
-            $"mean velocity ~0.187167*rate px/tick ({avg:F4} vs {expectedAverage:F4}) -> ~{avg * 100f:F1} px/s");
+        Check(deltas.All(d => d == MathF.Truncate(d)), "mX int truncation yields integral per-tick delta (varied float speeds may collapse: distinct=" + distinct + ")");
+        Check(deltas.Min() >= MathF.Floor(0.172f * rate) && deltas.Max() <= MathF.Ceiling(0.202f * rate),
+            $"integer step sits in _ground delta band ~0.172R..0.202R px/tick (min={deltas.Min():F4} max={deltas.Max():F4})");
+        Check(rollTicks > 0 && MathF.Abs(avg - expectedIntAverage) < 0.0005f,
+            $"mean integer velocity matches source-truncated formula ({avg:F4} vs expectedInt={expectedIntAverage:F4}, rawFloat={expectedAverage:F4}) -> ~{avg * 100f:F1} px/s");
         Check(rollTicks > 0 && clockOk == rollTicks, $"mAnimTime += mAnimRate*0.01/13 with wrap each tick, including the exit tick ({clockOk}/{rollTicks})");
         GD.Print($"R40 BOWLING FACE rotation signedMin={minSignedRotationSeen:F1} maxClockwise={maxClockwiseRotationSeen:F1} totalClockwise={totalClockwiseRotation:F1} clockwiseSteps={clockwiseStepsOk}/{liveVisualSamples} finalCursor={finalLiveCursor:F3} finalFrame={finalLiveGlobalFrame} liveSamples={liveVisualSamples} observedFrames=[{string.Join(",", observedGlobalFrames.OrderBy(v => v))}]");
         Check(observedGlobalFrames.Count >= 10 && observedGlobalFrames.All(f => f >= 43 && f <= 55),
@@ -644,10 +650,14 @@ public partial class BowlingR40Probe : Node
         await CaptureAsync(level, "06_explode_onut_cursor_preview_tinted_red.png");
 
         var nutsBefore = runtime.BowlingNuts.Count;
+        var explodeCardsBefore = runtime.BattleCards.Count(c => c.CardId == "EXPLODE_O_NUT");
         Click(level, mouse);
         await NextFrames(2);
-        Check(runtime.BowlingNuts.Count == nutsBefore + 1 && runtime.BattleCards.Count == 0 && runtime.SelectedCard < 0,
-            $"real click launches EXPLODE_O_NUT (nuts {nutsBefore}->{runtime.BowlingNuts.Count})");
+        // The conveyor may legitimately add another WALL_NUT during these frames (it is a live
+        // conveyor). Assert the clicked EXPLODE card is the one consumed, not that the belt is empty.
+        Check(runtime.BowlingNuts.Count == nutsBefore + 1 && explodeCardsBefore == 1 &&
+              runtime.BattleCards.Count(c => c.CardId == "EXPLODE_O_NUT") == 0 && runtime.SelectedCard < 0,
+            $"real click launches EXPLODE_O_NUT and consumes that card; extra conveyor WALL_NUT allowed (nuts {nutsBefore}->{runtime.BowlingNuts.Count} cards={runtime.BattleCards.Count})");
         var explodeNut = runtime.BowlingNuts[^1];
         Check(explodeNut.Explosive && explodeNut.CardId == "EXPLODE_O_NUT" && explodeNut.X == 200f && explodeNut.Row == 2,
             $"explode nut state at (2,2) Explosive=true (x={explodeNut.X} row={explodeNut.Row})");

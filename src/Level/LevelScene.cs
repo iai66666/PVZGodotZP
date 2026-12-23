@@ -302,6 +302,7 @@ public partial class LevelScene : Control
     private LevelProjectileLayer _projectileLayer = null!;
     private Node2D _bowlingNutLayer = null!;
     private LevelDrawLayer _bowlingShadowLayer = null!;
+    private LevelDrawLayer[] _bowlingShadowLayers = Array.Empty<LevelDrawLayer>();
     private readonly Dictionary<int, ReanimPlayer> _bowlingNutNodes = new();
     private ReanimDefinition? _bowlingNutDefinition;
     private readonly Dictionary<int, SunSprite> _sunViews = new();
@@ -730,18 +731,37 @@ public partial class LevelScene : Control
         _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
         _projectileLayer.EnableRowLayers(BoardGeometry.MaxRows);
-        // Mode-owned rolling nuts draw above zombies/plants like projectiles (same layer order).
+        // Mode-owned rolling nuts draw above zombies/plants like projectiles, but with the original
+        // Plant::CalcRenderOrder: layer PROJECTILE + row*10000 + (5 - mX + 800). Sorted original
+        // order is row band first, so row 3 is above rows 0-2 and below rows 4-5. r141 user found
+        // all balls were one flat layer (effective 49 = row4 slot4). Each player now gets the
+        // compressed equivalent of its source mRenderOrder (row*10+2 under EntityRoot=5).
         _bowlingNutLayer = new Node2D { Name = "BowlingNutLayer", ZIndex = 44 };
         _entityRoot.AddChild(_bowlingNutLayer);
-        // Plant::DrawShadow paints the ground shadow before the body at the same render
-        // order. This first child keeps every nut shadow under every later-added nut body.
+        // Plant::DrawShadow paints the ground shadow before the body at the same render order.
+        // _bowlingShadowLayer stays the first child / global Visible gate (old probes), and its
+        // row children carry the same per-row z as that row's nuts (tree order: shadow < body).
         _bowlingShadowLayer = new LevelDrawLayer
         {
             Name = "BowlingNutShadowLayer",
             MouseFilter = MouseFilterEnum.Ignore,
-            DrawAction = DrawBowlingNutShadows,
         };
         _bowlingNutLayer.AddChild(_bowlingShadowLayer);
+        _bowlingShadowLayers = new LevelDrawLayer[BoardGeometry.MaxRows];
+        for (var shadowRow = 0; shadowRow < BoardGeometry.MaxRows; shadowRow++)
+        {
+            var row = shadowRow;
+            var rowShadow = new LevelDrawLayer
+            {
+                Name = $"BowlingNutShadowRow_{row}",
+                MouseFilter = MouseFilterEnum.Ignore,
+                DrawAction = canvas => DrawBowlingNutShadows(canvas, row),
+                ZIndex = row * LevelLayerZ.RowStride + ProjectileRowLayerRules.ProjectileSlot -
+                         _bowlingNutLayer.ZIndex,
+            };
+            _bowlingShadowLayer.AddChild(rowShadow);
+            _bowlingShadowLayers[row] = rowShadow;
+        }
         // r131: hit particles are row-banded instead of one global Z=45 layer (effective 50, which
         // is BELOW row5's plant 50/eff55 and zombie 51/eff56). ProjectileParticlesRow_0..5 are
         // direct children of _entityLayer, added here in EnsureLayers BEFORE RebuildActorsAndRuntime
@@ -2539,6 +2559,10 @@ public partial class LevelScene : Control
                 _bowlingNutNodes[nut.Id] = player;
             }
             player.Position = new Vector2(nut.X, nut.Y - 3f);
+            // Original Plant mRenderOrder row band. Relative to the Z44 BowlingNutLayer: row0..5
+            // becomes -42..8, effective 7,17,27,37,47,57 (same band as ProjectileRowLayerRules).
+            player.ZIndex = nut.RenderRow * LevelLayerZ.RowStride +
+                            ProjectileRowLayerRules.ProjectileSlot - _bowlingNutLayer.ZIndex;
             // Explode-o-nut uses the Wallnut art colorized (255,64,64) like ReanimatorCache.
             player.Modulate = nut.Explosive ? new Color(1f, 64f / 255f, 64f / 255f, 1f) : Colors.White;
             // Runtime AnimTime is the original normalized mAnimTime; REANIM_LOOP GetFrameTime
@@ -2560,6 +2584,23 @@ public partial class LevelScene : Control
                 _bowlingNutNodes.Remove(id);
             }
         }
+        // Source sorts the single render list by mRenderOrder. Row bands are already separated by
+        // ZIndex; inside one row smaller mX has a larger positive CalcRenderOrder offset and so
+        // draws later (on top). Godot breaks equal-Z by sibling order, so keep players ascending
+        // by mRenderOrder after the shadow gate (ascending = painted first -> last/top).
+        if (nuts.Count > 0)
+        {
+            var ordered = nuts.Where(n => _bowlingNutNodes.ContainsKey(n.Id))
+                .OrderBy(n => n.RenderOrder).ThenBy(n => n.Id).ToList();
+            var slot = _bowlingShadowLayer.GetIndex() + 1;
+            foreach (var nut in ordered)
+            {
+                var node = _bowlingNutNodes[nut.Id];
+                if (node.GetIndex() != slot)
+                    _bowlingNutLayer.MoveChild(node, slot);
+                slot++;
+            }
+        }
     }
 
     /// <summary>
@@ -2568,7 +2609,7 @@ public partial class LevelScene : Control
     /// by anim_face kx. The root is the same (nut.X, nut.Y - 3) as the nut's ReanimPlayer body.
     /// This layer is the first child of _bowlingNutLayer, so it paints before the bodies.
     /// </summary>
-    private void DrawBowlingNutShadows(CanvasItem canvas)
+    private void DrawBowlingNutShadows(CanvasItem canvas, int renderRow)
     {
         if (_runtime == null || !_runtime.WallnutBowlingActive)
             return;
@@ -2582,6 +2623,8 @@ public partial class LevelScene : Control
         var size = new Vector2(texture.GetWidth(), texture.GetHeight());
         foreach (var nut in nuts)
         {
+            if (nut.RenderRow != renderRow)
+                continue;
             var topLeft = new Vector2(nut.X + config.ShadowOffsetX, nut.Y - 3f + config.ShadowOffsetY);
             canvas.DrawTextureRect(texture, new Rect2(topLeft, size), false);
         }
@@ -2725,6 +2768,8 @@ public partial class LevelScene : Control
         SyncScaryPotterViews();
         SyncBowlingNutNodes();
         _bowlingShadowLayer.QueueRedraw();
+        foreach (var shadowLayer in _bowlingShadowLayers)
+            shadowLayer.QueueRedraw();
         _projectileLayer.QueueRedraw();
         _stageLayer.QueueRedraw();
         QueueFogRedraw();

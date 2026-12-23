@@ -95,8 +95,23 @@ public static class BowlingRules
 
     /// <summary>Plant::UpdateBowling 0x462d3c-0x462d4d / GOTY mX -= aSpeed with int mX:
     /// the float subtraction is converted back to int (toward-zero truncation) every tick.
-    /// Keeping a float accumulator changed both the launch timing and the row-change phase.</summary>
+    /// The _ground track X decreases, so the passed aSpeed is negative and mX -= aSpeed adds its
+    /// magnitude before truncating (a 2.27 px/tick sample steps mX by 2, not 2.27). The old float
+    /// accumulator was faster and changed alignment/row-transition timings and the bounce phase.</summary>
     public static int AdvanceNutMx(int mX, float aSpeed) => (int)MathF.Truncate(mX - aSpeed);
+
+    /// <summary>Original Plant::CalcRenderOrder (Plant.cpp:504-530) in a wallnut-bowling level:
+    /// RenderLayer RENDER_LAYER_PROJECTILE (305000) + row*10000 + (PLANT_ORDER_NORMAL(1)*5 - mX + 800).
+    /// Sorting by this int puts every higher row above the previous row; inside a row the smaller
+    /// x/higher positive offset draws later (on top). This is a separate ordering value from the
+    /// collision Row/X.</summary>
+    public const int RenderLayerProjectile = 305000;
+    public const int RenderLayerRowOffset = 10000;
+    public const int PlantOrderNormal = 1;
+    public static int CalcRenderOrder(int row, int mX) =>
+        row * RenderLayerRowOffset + RenderLayerProjectile + (PlantOrderNormal * 5 - mX + 800);
+    public static int RenderRowFromOrder(int renderOrder) =>
+        (renderOrder - RenderLayerProjectile) / RenderLayerRowOffset;
 
     /// <summary>
     /// Candidate gate shared by Plant::FindTargetZombie's row filter and

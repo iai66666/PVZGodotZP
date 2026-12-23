@@ -41,11 +41,28 @@ public class BowlingOriginalR60Tests
         Assert.True(BowlingRules.OverlapsAttackX(100f, 22f));    // body ends at 100: overlap == 0 counts
         Assert.False(BowlingRules.OverlapsAttackX(100f, 21.99f));
         // Original Plant::UpdateBowling mX is int: (mX - aSpeed) is truncated to int each
-        // tick. This is faster than a float accumulator (2.8 -> moves 3/tick after truncation).
-        Assert.Equal(97, BowlingRules.AdvanceNutMx(100, 2.8f));
-        Assert.Equal(94, BowlingRules.AdvanceNutMx(97, 2.8f));
-        Assert.Equal(37, BowlingRules.AdvanceNutMx(40, 2.8f));
+        // tick. _ground velocity is NEGATIVE for the rightward X (rate12.13 -> aSpeed=-2.27):
+        // 100 + 2.27 = 102.27 -> int 102. This is slower than the previous 2.27 float step.
+        Assert.Equal(102, BowlingRules.AdvanceNutMx(100, -2.8f));
+        Assert.Equal(104, BowlingRules.AdvanceNutMx(102, -2.8f));
+        Assert.Equal(42, BowlingRules.AdvanceNutMx(40, -2.8f));
         // The helper takes only X (no Y parameter): original GetRectOverlap ignores Y.
+    }
+
+    [Fact]
+    public void RenderOrder_IsSourceProjectileLayerRowBand_AndSmallerXMxDrawsOnTop()
+    {
+        // Plant::CalcRenderOrder in a bowling level: RENDER_LAYER_PROJECTILE(305000)+
+        // row*10000 + (PLANT_ORDER_NORMAL(1)*5 - mX + 800).
+        Assert.Equal(305685, BowlingRules.CalcRenderOrder(0, 120));
+        Assert.Equal(315685, BowlingRules.CalcRenderOrder(1, 120));
+        Assert.Equal(335005, BowlingRules.CalcRenderOrder(3, 800));
+        Assert.True(BowlingRules.CalcRenderOrder(2, 120) < BowlingRules.CalcRenderOrder(3, 120));
+        Assert.True(BowlingRules.CalcRenderOrder(3, 120) < BowlingRules.CalcRenderOrder(4, 120));
+        // Same row: smaller X means bigger positive offset => later in the sorted render list.
+        Assert.True(BowlingRules.CalcRenderOrder(3, 120) > BowlingRules.CalcRenderOrder(3, 700));
+        for (var row = 0; row < 6; row++)
+            Assert.Equal(row, BowlingRules.RenderRowFromOrder(BowlingRules.CalcRenderOrder(row, 120)));
     }
 
     [Fact]
