@@ -148,6 +148,11 @@ public sealed partial class ZombieActor
     private string _diggerVisualClip = string.Empty;
     private int _diggerLastVisualState = -1;
     private int _diggerLastVisualTimer = -1;
+    private ParticleEffectNode? _diggerTunnelNode;
+    private Vector2 _diggerTunnelAnchor;
+    private bool _diggerTunnelAnchorValid;
+    /// <summary>Live attached PARTICLE_DIGGER_TUNNEL node (null before first sync / after detach).</summary>
+    public ParticleEffectNode? DiggerTunnelParticleNode => _diggerTunnelNode;
 
     /// <summary>W4 Z_18 Digger special clips: TUNNELING anim_dig (LOOP_FULL_LAST_FRAME, 12fps),
     /// RISING anim_drill (LOOP, 20fps) then anim_landing (PLAY_ONCE_HOLD, 12fps) at pc 30,
@@ -231,12 +236,77 @@ public sealed partial class ZombieActor
 
     private void AdvanceDiggerVisualTick()
     {
+        var diggerSpec = State.Definition.Digger;
+        if (diggerSpec is null) return;
+        // Runs on every actor tick, including state changes out of TUNNELING and death:
+        // Zombie::AddAttachedParticle(60,100,DIGGER_TUNNEL) (353-378) follows mPosX/mPosY
+        // via AttachmentUpdateAndMove; detach+die on RISING (2730) and DiggerLoseAxe (2708).
+        UpdateDiggerTunnelAttachment(diggerSpec);
         if (State.IsPreview || !State.AiEnabled || !State.IsAlive) return;
         if (State.State is not (DiggerComponent.StateTunneling or DiggerComponent.StateRising
                 or DiggerComponent.StatePauseWithoutAxe or DiggerComponent.StateRiseWithoutAxe
                 or DiggerComponent.StateStunned)) return;
         if (Sprite?.Body is { } body && !body.AutoAdvance && _diggerVisualClip.Length > 0)
             body.Advance(0.01f); // Reanimation::Update once per 100 Hz tick (Zombie::UpdateReanim tail)
+    }
+
+    /// <summary>source AddAttachedParticle(60,100,DiggerTunnel) is an attachment on the
+    /// zombie's mAttachmentID, not a world-position particle. It exists for exactly the live
+    /// TUNNELING phase, follows the actor's live position by the same per-tick delta, and is
+    /// destroyed (not left to its own duration) on RISING / DiggerLoseAxe / death / removal.</summary>
+    private void UpdateDiggerTunnelAttachment(DiggerDefinition spec)
+    {
+        if (!DiggerComponent.HasAttachedTunnelParticle(State))
+        {
+            ReleaseDiggerTunnelAttachment();
+            return;
+        }
+        var (ax, ay) = DiggerComponent.TunnelParticleAnchor(State);
+        var anchor = new Vector2(ax, ay);
+        if (_diggerTunnelNode is null || !GodotObject.IsInstanceValid(_diggerTunnelNode) ||
+            _diggerTunnelNode.IsQueuedForDeletion())
+        {
+            _diggerTunnelNode = null;
+            _diggerTunnelAnchorValid = false;
+            // AddAttachedParticle passes renderOrder 0 and AttachmentDraw runs inside Zombie::Draw,
+            // after the body. The sibling is appended after the actor at the zombie's own layer.
+            _diggerTunnelNode = SpawnActorParticle(spec.TunnelParticle, anchor.X, anchor.Y, State.Row * 10 + 1);
+            if (_diggerTunnelNode is null) return;
+            _diggerTunnelAnchor = anchor;
+            _diggerTunnelAnchorValid = true;
+            return;
+        }
+        if (_diggerTunnelAnchorValid && _diggerTunnelNode.State is { } state)
+        {
+            // Attachment::SetMatrix -> SystemMove: all emitters and existing particles are
+            // translated by the live actor delta every 100 Hz update.
+            var delta = anchor - _diggerTunnelAnchor;
+            if (delta.LengthSquared() > 0.000001f)
+                state.Translate(delta.X, delta.Y);
+        }
+        _diggerTunnelAnchor = anchor;
+        _diggerTunnelAnchorValid = true;
+    }
+
+    /// <summary>AttachmentDetachCrossFadeParticleType(nullptr) -> ParticleSystemDie: the
+    /// attached digger_tunnel disappears immediately (hidden this tick, node queued free),
+    /// not a fade and not a surviving world-position node.</summary>
+    private void ReleaseDiggerTunnelAttachment()
+    {
+        if (_diggerTunnelNode is not null && GodotObject.IsInstanceValid(_diggerTunnelNode) &&
+            !_diggerTunnelNode.IsQueuedForDeletion())
+        {
+            _diggerTunnelNode.Visible = false;
+            _diggerTunnelNode.QueueFree();
+        }
+        _diggerTunnelNode = null;
+        _diggerTunnelAnchorValid = false;
+    }
+
+    public override void _ExitTree()
+    {
+        ReleaseDiggerTunnelAttachment();
+        base._ExitTree();
     }
 }
 

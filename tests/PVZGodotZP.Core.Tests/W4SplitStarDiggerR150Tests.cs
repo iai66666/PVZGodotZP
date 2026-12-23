@@ -533,7 +533,13 @@ public class W4SplitStarDiggerR150Tests
         Assert.Equal(4, z.HelmetType);
         Assert.InRange(z.Speed, 0.66f, 0.68f);
         Assert.Contains("foley_digger", host.Cues);
-        Assert.Contains(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "digger_tunnel");
+        // r152: PARTICLE_DIGGER_TUNNEL is an attached particle (Zombie.cpp 371), not a
+        // one-shot world Particle event; the presentation owns follow/detach (probe).
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(z));
+        var spawnAnchor = DiggerComponent.TunnelParticleAnchor(z);
+        Assert.Equal(z.X + 60f, spawnAnchor.X, 3);
+        Assert.Equal(z.Y + 100f, spawnAnchor.Y, 3);
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "digger_tunnel");
         Assert.False(CombatEligibility.EffectedByDamage(z, DamageRangeFlags.Ground));
         Assert.False(CombatEligibility.EffectedByDamage(z, DamageRangeFlags.OffGround));
         Assert.True(CombatEligibility.EffectedByDamage(z, DamageRangeFlags.Underground));
@@ -885,5 +891,55 @@ public class W4SplitStarDiggerR150Tests
         Assert.IsNotType<SnowPeaProjectile>(snowPea);
         Assert.Equal("PEA", snowPea.ProjectileId);
         Assert.True(snowPea.IsTorchwoodPeaType);
+    }
+
+    // ---------------------------------------------------------------- r152 Digger attached particle lifecycle
+
+    [Fact]
+    public void Digger_TunnelParticleAttachment_LivesOnlyWhileTunneling_AndAnchorFollowsMotion()
+    {
+        var host = new TestHost(0x180Au);
+        var z = Spawn(host, "Z_18", 700f, 0f, 1, 0, 1);
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(z));
+        var anchor0 = DiggerComponent.TunnelParticleAnchor(z);
+        Assert.Equal(700f + 60f, anchor0.X, 3);
+        Assert.Equal(z.Y + 100f, anchor0.Y, 3);
+
+        // TUNNELING: AttachmentUpdateAndMove sends live mPosX/mPosY each tick; the offset
+        // anchor follows the actor by the same delta (source -mVelX = -Speed per tick).
+        var x0 = z.X;
+        Step(host, z);
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(z));
+        Assert.Equal(x0 - z.Speed, z.X, 4);
+        var anchor1 = DiggerComponent.TunnelParticleAnchor(z);
+        Assert.Equal(anchor0.X - z.Speed, anchor1.X, 3);
+        Assert.Equal(anchor0.Y, anchor1.Y, 3);
+
+        // TUNNELING -> RISING: 2730 detach+die before the Altitude animation; at pc130 the
+        // actor's Y/Altitude no longer carries a tunnel attachment.
+        z.X = 9.5f;
+        Step(host, z);
+        Assert.Equal(DiggerComponent.StateRising, z.State);
+        Assert.False(DiggerComponent.HasAttachedTunnelParticle(z));
+
+        // DiggerLoseAxe 2708 on a fresh Digger: TUNNELING -> PAUSE_WITHOUT_AXE detaches it.
+        var pausing = Spawn(host, "Z_18", 500f, 0f, 2, 0, 2);
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(pausing));
+        var comp = pausing.GetComponent<DiggerComponent>()!;
+        Assert.True(comp.TryLoseAxeForMagnet(pausing, host));
+        Assert.Equal(DiggerComponent.StatePauseWithoutAxe, pausing.State);
+        Assert.False(DiggerComponent.HasAttachedTunnelParticle(pausing));
+
+        // Death / removal while TUNNELING: no surviving attached tunnel particle.
+        var dying = Spawn(host, "Z_18", 500f, 0f, 3, 0, 3);
+        Assert.True(DiggerComponent.HasAttachedTunnelParticle(dying));
+        Assert.True(ActorSimulation.DieWithLoot(dying, host));
+        Assert.False(dying.IsAlive);
+        Assert.False(DiggerComponent.HasAttachedTunnelParticle(dying));
+
+        // Preview Digger is CUTSCENE(39), never TUNNELING: no attachment is created.
+        var preview = ActorSimulation.Spawn(Catalog, Catalog.Get("Z_18"), 4, 500f, 0f, 0, 0, true, host, true);
+        Assert.Equal(DiggerComponent.StateCutscene, preview.State);
+        Assert.False(DiggerComponent.HasAttachedTunnelParticle(preview));
     }
 }

@@ -1,187 +1,101 @@
-# VASEBREAKER_R141 — 4-5 Vasebreaker / Scary Potter 严格还原
+# VASEBREAKER_R141 — 4-5 Vasebreaker / Scary Potter 严格还原（含 Round6 RAKE 精确修复）
 
-状态：**self-audited / lead 工作区（接在 8f2dc3b 后，未 commit）**；未做独立第三方复核。
+状态：**self-audited / lead 工作区（基于 3ebc31a，未 commit）**；独立复核待 lead 做。上一版本文档误留有重复段落与 RAKE 近似描述，本版已重写清理。
 
 ## 1. 范围与结论
 
-- 4-5（index 35，mLevel35）从 legacy v2（fog / chooser / 20 普通波）迁移为 **v3**，打开
-  `capabilities.levelScene=true`，路由数 32→33。4-3/4-4/4-6 未打开、未改。CACTUS 数据/测试未改。
-- 新增数据模式 `minigameMode="scary_potter"` + `scaryPotter` block（LevelDefinition / LevelInterpreter /
-  LevelValidator / LevelVocab / LevelPlan），运行时不读 level id。
-- 实测（真窗 800x600 / 1280x720）R146 探针均 **50 pass / 0 fail**；Core 全量 **1700/0**（含本任务新增 12 tests）。
-- 4-5 reward SPLIT_PEA **仅元数据**（SPLIT_PEA 本体/图鉴/卡槽未实现，不声明已实现）。其余新植物/僵尸数据同旧。
+- 4-5（mLevel35）由 legacy v2 迁为 **v3**，`capabilities.levelScene=true`，路由 32→33；4-3/4-4/4-6 未打开。
+- 数据模式 `minigameMode="scary_potter"` + `scaryPotter` block（LevelDefinition / LevelInterpreter / LevelValidator / LevelVocab / LevelPlan）；运行时不读 level id。
+- 4-5：night rows5（playable0..4）、无 fog/pool/graves、无普通波；sun0；seedBank locked cap1 CHERRY_BOMB（隐藏永不下滑）；三阶段 pot 15/20/25（禁用列6/5/4、LEAF伪装0/2/3）；6 mower；Dave2500 非滚动→Battle@9050；reward SPLIT_PEA（**仅元数据**，本体未实现）；next 4-6；cerebrawl。
+- 第二轮收尾：RAKE 逻辑/可见 reanim（Round6 修精确，见 §3）、pot hover highlight、usable packet fade alpha、AdventureFinished 30-wave replay；Plantern 透明看罐按可达性判定不在 4-5 实现。
+- **RAKE Round6**：删除 counter==40 近似；改为原版 Reanimation::mAnimTime + ShouldTriggerTimedEvent(0.8f) 精确状态机 + 绘制 REANIM_RAKE。详见 §3。
+- 本轮实跑汇总：Core **1828/0**，validate exit0 crossIssues0，CoordinateGate(187)/LevelIdGate(168) PASS，R146 双窗各 **50/0**，R161 RAKE **33/0**（见 §5）。
 
-## 2. 证据 → 实现（主证据 PvZ-Portable d8be0dc Challenge/Board/Coin/GridItem/CutScene/Zombie；EN 1.0.0.1051 解包资产）
+## 2. 主证据 → 实现（PvZ-Portable d8be0dc；EN 1.0.0.1051 解包资产）
 
 | 项目 | 原版证据 | 实现 |
 |---|---|---|
-| 地形/背景 | Board::PickBackground → BACKGROUND_2_NIGHT；GridToPixelY night y=80+100*row；StageHasPool false；MAX_GRID_SIZE_Y=6 但 NIGHT mPlantRow=[NORMAL×5,DIRT] | 4-5 `terrain={kind:night,rows:5,playableRows:[0..4]}`；无 fog/pool/graves/poolRise；无普通波（见下） |
-| 背景/房名 | CutScene 880-883 HOUSE；778-789 Dave 2500 仅 IsScaryPotterLevel && Adventure | background2.jpg offsetX -220；houseLabel PLAYERS_HOUSE；dave.variant startKey 2500 无 when（每次 adventure） |
-| 非滚动 CutScene | CutScene::IsNonScrollingCutscene 619-633 含 ScaryPotter；StartLevelIntro 704-723: ReadySetPlantTime=0；mLawnMowerTime=550 | `dave.nonScrollingCutscene=true`；intro keyframes 0..6000 常数 0；`readySetPlant.enabled=false`；lawn.mowerEntryTicks=550；BattleStartTick=9050 (=6000+2500+550) |
-| 6 行 mower | Board.cpp 1626-1635 mLevel35 无 row check → 6 mowers | `lawn.mowerRows=[0,1,2,3,4,5]`（新通用可选项），Mowers.InitializeMowers 使用之 |
-| 20-wave 表的 RNG 前置 | InitZombieWaves→PickZombieWaves 在 Board::InitLevel 里 4-5 也完整跑（mNumWaves=20），随后才是 Challenge::InitLevel→ScaryPotterPopulate | 保留 legacy 4-5 waves 20/flag[9,19] 数据作 pregen carrier；ComposeSchedule 在构造器里消耗同一前置 RNG；UpdateWaves 对 scary_potter 立即 return；UpdateZombieSpawning 同理（Challenge 2661-2670 返回 true） |
-| 起始阳光 | Board 1367-1371 ScaryPotter mSunMoney=0；StageIsNight 不抽 RandRangeInt(425,700) | startingSun=0；RollsInitialSkySun=false；R146 300 ticks 后 Sun=0 |
-| seed bank | GetNumSeedsInBank 8642-8647 → 1；InitLevel 1518-1522 packet0=CHERRYBOMB；SeedPacket::SetPacketType 1125-1128 提前 return (mActive=true)；StartLevelIntro 666 放 Y=-height；IsChallengeWithoutSeedBank(LawnApp 2166-2177) 含 ScaryPotter → 不滑下；唯一滑下路径 Challenge::Update 1925-1935 需 sun>0 | seedBank={mode:locked,capacity:1,seeds:[CHERRY_BOMB]} → BattleCards 1 张; ScaryPotterMode UsesSeedChooser=false/UsesSkySun=false；SeedBankSlideOffsetY 取 `_scaryPotterSeedBankY`(-87, 仅 SpendableSun>0 每 tick +2 clip0)；HUD bankVisible 加 !ScaryPotterActive → 不画卡/不画太阳/不注册 hover；ChooseSeedsOnCurrentLevel=false。R146: 300 ticks 后仍未滑出、卡仍1、wave不变、无 chooser |
-| 铲子 | ShowShovel 1307-1323 无 ScaryPotter 排除；mShowShovel=true；Board 4254-4267 pot 命中需 CURSOR_TYPE_NORMAL；MouseDownWithTool→ToolHitTest 只找 plant→FOLEY_DROP | IsShovelButtonVisible 特判 Battle+ScaryPotter 为 true（Y=0 固定）；DrawHud 把 DrawShovelHud 从 bankVisible 条件解耦；SelectShovel 在 UsableSeedInHand 时拒绝；拿铲点 pot 走 TryUseShovelAt→drop 清光标；R146 实测三个断言 |
-| 锤子 | ScaryPotterMalletPot 3803-3814: AddReanimation(GridToPixelX/Y, REANIM_HAMMER), PlayReanim("anim_pot_open", ONCE_HOLD,0,40), state=MALLETING, PlayFoley(SWING)；Update 3781-3801 loopCount>0→OpenPot→state NORMAL；Board 4254-4267 MALLETING 期间不命中 pot。**EN 1.0.0.1051 Hammer.reanim 实际层名 anim_open_pot (帧9..16,8帧,12fps)，没有 anim_pot_open**（见 §4） | scaryPotter.hammerReanim=Hammer / hammerAnimation=anim_open_pot / hammerAnimRate=40；ScaryPotterClickAt: 需 normal 光标/PB/非 award/非 DaveTalking/非 malleting，取 PixelToGridX/Y 命中 live pot；写状态 + LogResumeAction("pot")+PlayCue("swing")；延迟 = ceil(animation.FrameCount*100/rate)（实为 8→20 tick，不写死）；draw 用 ReanimPlayer SeekFramePosition(age*rate/100)；到 age==delay 开罐并清 state。R146: 点击后19 tick仍持锤，第20 tick开罐，mallet state清，粒子生成，second-click锁定 |
-| pot grid item | ScaryPotterPopulate 3535-3596：x 0..8 外循环,y 0..4 内循环 weight1；DontPlaceInCol；PlacePot 每组按声明顺序 while(count--){weighted pick,Rand(sum),weight0,alloc grid item}；ChangePotType 3505-3533 只挑 SCARYPOT_SEED 的 pot，按 grid item 创建顺序 weighted(Rand(seedCount-i)) 转 GRIDITEM_STATE_SCARY_POT_LEAF | Core `VasebreakerRules.Populate(ScaryPotterStagePlan, Mt19937)`；3 stages [disabled 0..5/0..4/0..3; leaf 0/2/3; pot groups count order 与源码 3563-3594 一致]；`_scaryPots` 创建顺序即 mGridItems pot 顺序。Core tests: stage0 oracle 的 RNG 状态 hash 等于 `Rand(15..1)`；stage1/2 等于 Rand(20..1)+Rand(seedCount..seedCount-leaf+1) |
-| pot 组成（4-5 adventure） | Challenge 3552-3594 | stage0: seed (PEASHOOTER 5, SQUASH 5) then zombie (ZOMBIE 4, BUCKETHEAD 1); stage1: seed (PEASHOOTER 4,SNOW_PEA 5,SQUASH 4) then zombie (ZOMBIE 5,BUCKETHEAD 1,FOOTBALL 1), leaf2; stage2: seed (PEASHOOTER 5,SNOW_PEA 5,HYPNO_SHROOM 5) then zombie (ZOMBIE 6,BUCKETHEAD 2,DANCING 1,JACK 1), leaf3. 无 SUN pot |
-| pot 画 | GridItem::DrawScaryPot 315-401: aX=GridToPixelX-5,aY=GridToPixelY-15；shadow plantshadow2 中心(aX-5,aY+72) scale1.3；Scary_Pot.png cel col=state-QUESTION, row1 (80x101 cels, 240x202 atlas)。mTransparentCounter=Plantern nearby 才画 row0+内容 | LevelScene.ScaryPotter: per-row LevelDrawLayer (z=row*10-1，同 grave 层但 later sibling，below plants)；`DrawScaryPotRow` 使用原版坐标/贴图（assets_local 复制原图） |
-| 普通光标开罐 | ScaryPotterOpenPot 3874-3925：SEED→AddCoin(aX+20,aY,COIN_USABLE_SEED_PACKET,FROM_PLANT) mUsableSeedType=pot.seed; ZOMBIE→AddZombieInRow(type,potY,0); mPosX=aX；pot GridItemDie；若 pot 是第1个打开的 advice 从 USE_SHOVEL→DESTROY_POTS；若 completed→(final?SpawnLevelAward:Dave path) else if completed; SOUND_BONK PlaySample；PlayFoley(VASE_BREAKING)；AddPvzpParticle(aX+20,aY,GROUND,VASE_SHATTER[_LEAF|_ZOMBIE]) | Runtime.ScaryPotterOpenPot。SEED→SpawnUsableSeedPacket(aX+20,aY)：先 _rng.NextFloatRange(1.7) (velY), NextFloatRange(0.8) (velX), NextBelow(20) groundY+15；scale0.4；ZOMBIE→SpawnZombieActor(RollInitializeSpawnX:true 消费 AddZombieInRow variant Rand5→Initialize x/groan/speed…)，随后 state.X=pot像素x；Audio SOUND bonk sample + PlayCue vase_breaking (Foley 表 id35,pitch-5)；VaseShatter particle（新增 particles.json systems/IMAGE_VASE_CHUNKS 9x1）；advice 替换；后接 completed 分支（同源顺序） |
-| 可用种子包 | Coin.cpp: COIN_USABLE_SEED_PACKET init width=IMAGE_SEEDS(50x70), render order FOG+2；CoinInitialize FROM_PLANT 330-335；同普通 Coin Update/Fall/Collected/Fade 路径：scale +0.02→1；地面 DisappearTime 1500（1507-1510），>1500 后 fade15；near-expiry grayness 192 alternation；点击 Collect：PlaySample(SOUND_SEEDLIFT) → cursor PLANT_FROM_USABLE_COIN → mIsBeingCollected；MouseHitTest 需 NORMAL，rect [X,X+50)x[Y,Y+70)；UpdateCollected 只 mDisappearCounter++；DroppedUsableSeed timesDropped0→DisappearCounter=min(…,1200);timesDropped++ | Runtime UsableSeedPacketState + UpdateUsableSeedPackets （在 TickScaryPotter 里先于 mallet 更新，新 coin 同 tick 不 Step，同 Board::Update order）；TryCollectUsableSeedAt 新→旧命中；UsableSeedInHand；CancelUsableSeedSelection(DroppedUsableSeed)；LevelScene.DrawUsableSeedPackets 在 64 层（FOG）用 RuntimeSeedPacketRenderer style(grayness, drawCost:false)。R146: 等45ticks（scale1）点击→hand；点击空地块→0 阳 PEASHOOTER 种下，plants=1，packet/手清空，卡冷却不变 |
-| 可用种子种下 | Board::MouseDownWithPlant 3868-3874 → CURSOR_TYPE_PLANT_FROM_USABLE_COIN: CanPlantAt→AddPlant→aCoin->Die(); 走到 3977 ClearCursor。失败则保留光标；点击界外/非法地→RefreshSeedPacketFromCursor (Dropped) | TryPlantUsableSeedAt: CanPlantSeedAt（共享 Board::CanPlantAt 地形/grave/crater/pot阻挡/双层占用）+Bridge.Spawn+_plantHandles/_plantsPlaced/种植音效/粒子/OnPlantPlaced/ClearAdvice；失败保留；界外/不可种→CancelUsableSeedSelection；plant cursor ghost/preview 支持 usable coin（CursorObject::Draw 同款）；ESC 取消也处理 |
-| pot 阻挡种植 | Board 2791 GetScaryPotAt→PLANTING_NOT_HERE | CanPlantSeedAt 加 ScaryPotterHasPotAt 检查（bank/usable 共用） |
-| Jack | Zombie.cpp 512-515 Initialize: IsScaryPotterLevel → mPhaseCounter=10；UpdateZombieJackInTheBox 2036-2083 到0→POPPING 110；爆炸 KillAllZombiesInRadius255 burn flags255、KillAllPlantsInRadius90、PARTICLE_JACKEXPLODE、Shake(4,-6)、DieNoLoot；随后 if ScaryPotter → ScaryPotterJackExplode(aPosX,aPosY)（3927-3941: PixelToGrid; GridInRange(x,y,±1,±1) over live GRIDITEM_SCARY_POT in mGridItems order→OpenPot） | ActorSceneBridge.Vasebreaker.cs 实现 `IActorHost.IsScaryPotterLevel`（仅 plan active）与 `ScaryPotterJackExplodeRequest`；runtime.ScaryPotterJackExplode 按 pot 创建顺序开 3x3 内 live pot。为允许爆炸 (ActorSceneBridge.Tick 字典枚举中)调 Spawn 产生的新 zombie，Tick 枚举改 `_actors.ToArray()`（新 actor 下一 tick 才 tick）。R146: Jack pot 开启后 Z_16 StateTimer==10；~110+10 tick 后 3x3 邻居 pot 全开（实测 opened 3，邻 pot 数由位置决定） |
-| 清理 | PuzzleNextStageClear 3943-4000: PlaySample(HUGE_WAVE)、counter/progress 0、on-board zombies DieNoLoot、plants Die、RefreshSeedPacketFromCursor、COIN_USABLE_SEED_PACKET Die、其他 coin TryAutoCollectAfterLevelAward、GridItem all Die、mSurvivalStage++、ClearAdviceImmediately、mLevelAwardSpawned=false、PARTICLE_SCREEN_FLASH(400,300,TOP) | ScaryPotterPuzzleNextStageClear：Audio hugewave sample；zombie.DieWithLoot()（无 loot 的 DieNoLoot path）；combat 1e6 kill plants；CancelUsable + _selectedCard/_shovelSelected 清、usable 清；AutoCollectMoneyAfterLevelAward；pots/rakes clear；stage++；ClearBoardAdvice；screen_flash 粒子（particles.json 新增） |
-| 阶段/倒计时 | FadeOutLevel 1871-1888 non-final → mNextSurvivalStageCounter=500、ClearAdvice、无 win sound；UpdateLevelEndSequence 1705-1755：counter>0 && !IsScaryPotterDaveTalking → --；==300: CrazyDaveEnter, TalkIndex(stage==0?2700:2800), PuzzleNextStageClear(), counter=100；IsScaryPotterDaveTalking=ScaryPotter && counter>0 && DaveState!=OFF；adventure counter 0 后 return | Runtime ScaryPotterPuzzlePhaseComplete (500, no music), UpdateScaryPotterEndSequence 每 UpdateBattle 末调用；ScaryPotterDaveTalking；ScaryPotterDaveEnterAndTalk 复用 DaveEnter/SetDaveMessage；DaveOnBattleStep 里推进 DaveAdvanceAnimationTick；Battle-click 在 DaveTalking 时消费并 AdvanceScaryPotterDaveDialogue；Space/Enter 亦推进；Advance: next+1 无文本→DaveLeave(musicFade:false)；新 message==2702/2801→ScaryPotterPopulate + PlayFoley(PLANT)+PlaceRake |
-| 阶段完成触发 | ScaryPotterOpenPot completed 分支；Zombie::TrySpawnLevelAward 7158-7192（DropLoot 7295 之前 / DieNoLoot 7436）；non-final→PuzzlePhaseComplete(PixelToGridXKeepOnBoard(mPosX+75))；final→coin COIN_FINAL_SEED_PACKET 等 | ScaryPotterOpenPot 直接判定；RequestZombieLoot 开头 `if ScaryPotterActive && TryFinishScaryPotterIfComplete() return`（先于常规战利品 roll，同源先 TrySpawnLevelAward）；每 UpdateBattle 末兜底 TryFinishScaryPotterIfComplete（覆盖 DieNoLoot 无 loot 路径）。final→ScaryPotterSpawnLevelAward：BeginLevelAward(reward, GridToPixelX(col)+40, GridToPixelY(col,row)+40)+screen_flash。R146 实测 stage0→1→2 与 final SPLIT_PEA award→Won |
-| 奖励 | SpawnLevelAward(2004-2037): aPosX=GridToPixelX+40, aPosY=GridToPixelY+40; first-time adventure COIN_FINAL_SEED_PACKET; PlayFoley(SPAWN_SUN); AddCoin(COIN_MOTION_COIN); screen flash；AwardScreen GetAwardSeedForLevel(35)=SPLIT_PEA | data.reward.seeds=[SPLIT_PEA]；BeginLevelAward（既有路径，含 award coin/落地/collect 600-tick fade→Phase.Won）；R146 LevelAwardSeedId=SPLIT_PEA，阶段2，counter0，Phase Won |
-| 音乐 | Music::StartGameMusic 586-587 ScaryPotter→CEREBRAWL（早于 night&pool）；StartLevelIntro mCrazyDaveTime>0→CrazyDave theme；DaveLeave 后 ChooseSeedsOnCurrentLevel false + IsNonScrolling→FadeOut(50) | 4-5 music.track="cerebrawl"；intro.music track crazy_dave；dave.musicTrack crazy_dave；ChooseSeedsOnCurrentLevel 加 ScaryPotterActive→false（导致 DaveLeave(musicFade:true) 走非滚动分支 fade out，不切 chooseyourseeds）；battle 开始用 cerebrawl（既有 audio） |
-| 预览 | PlaceStreetZombies: 由 20-wave 实际表按类型比例 floor(c*10/total),capacity10；StageHasPool false→无 ducky extra；非滚动 intro | intro.streetZombies types [Z_01,Z_02] capacity10；R146 StreetPreview.Count=9 (Z_01x6,Z_02x3)，无 Z_11；intro 结束移除（既有） |
-| 存档 | 原版 SaveGame sync mScaryPotterPots / challenge state；本移植用确定性 seed+动作重放 | LevelMidlevelSnapshot 新增可选 ScaryPotterStage/Pots/NextStageCounter/MalletState/MalletAge(+1 编码,0 不写)/UsableSeeds（WhenWritingDefault → 旧 golden bytes 不变）；capture 写入；replay 后比对仅 ScaryPotterActive；actions 新增 pot/useed/uplant；codec Validate 接受这三类；cancel 兼容 usable hand。旧 1-1/1-8/2-5 四个 golden fixture 字节不变（Core 实测） |
+| 地形/背景 | Board::PickBackground NIGHT；GridToPixelY；StageHasPool false | terrain night rows5；background2 offsetX−220；无 fog/pool |
+| Dave/CutScene | CutScene::IsNonScrollingCutscene 含 ScaryPotter；mCrazyDaveTime 2500；ReadySetPlant=0；mLawnMowerTime 550 | dave variant 2500 无 when；intro keyframes const0；readySetPlant disabled；mowerEntryTicks550；BattleStartTick9050 |
+| mower | Board.cpp 1626-1635 mLevel35 无 row check →6 | lawn.mowerRows[0..5] |
+| 20-wave RNG 前置 | Board::InitLevel→PickZombieWaves 在 Challenge::InitLevel→ScaryPotterPopulate 之前 | 20-wave data carrier；ctor ComposeSchedule 同 RNG；UpdateWaves 在 scary_potter 直接 return |
+| 隐藏 seed bank | GetNumSeedsInBank=1；InitLevel packet0=CHERRYBOMB；IsChallengeWithoutSeedBank 使 bank 不下滑；sun>0 才下滑 | seedBank locked cap1 CHERRY_BOMB；SeedBankSlideOffsetY 走 `_scaryPotterSeedBankY`(−87 +2/tick 仅 SpendableSun>0)；HUD 不画 bank/sun；CHOOSER/SKY 关 |
+| 铲子 | ShowShovel 含 4-5；pot 命中需 CURSOR_TYPE_NORMAL；铲子走 ToolHitTest 只找 plant→FOLEY_DROP | IsShovelButtonVisible Battle+ScaryPotter=true；click pot 不开锤只落铲；R146 实跑 |
+| Hammer | Challenge::ScaryPotterMalletPot 3803-3814 rate40；Update 3781-3801 完成→OpenPot。EN Hammer.reanim 实际层 **anim_open_pot**(9..16,8帧)，无 anim_pot_open | delay=ceil(FrameCount*100/rate)=20；ReanimPlayer SeekFramePosition(age*rate/100)；MALLETING 锁；点击→开 pot；R146 19仍持锤/20开罐/粒子 |
+| Pot populate | ScaryPotterPopulate 3535-3596（x0..8外/y0..4内；组顺序 weighted pick；ChangePotType 3505-3533） | Core VasebreakerRules.Populate；RNG oracle 与 runtime pots 逐项一致（stage0=15..1 draws；stage1/2 加 seed pots leaf draws） |
+| Pot groups | 4-5 adventure 三阶段 | s0 seed PEASHOOTER5,SQUASH5 / zombie ZOMBIE4,BUCKETHEAD1；s1 seed PEASHOOTER4,SNOW_PEA5,SQUASH4 / zombie ZOMBIE5,BUCKETHEAD1,FOOTBALL1 leaf2；s2 seed PEASHOOTER5,SNOW_PEA5,HYPNO_SHROOM5 / zombie ZOMBIE6,BUCKETHEAD2,DANCING1,JACK1 leaf3 |
+| Pot 绘制 | GridItem::DrawScaryPot 315-401：x=GridToPixelX−5,y=GridToPixelY−15；shadow plantshadow2 centre(x−5,y+72) scale1.3；Scary_Pot.png row1 cel=state | LevelScene.ScaryPotter per-row LevelDrawLayer；逐项像素 | 
+| 开罐 | ScaryPotterOpenPot 3874-3925：SEED→COIN_USABLE_SEED_PACKET at (aX+20,aY)；ZOMBIE→AddZombieInRow(type,gridY,0) 后 mPosX=aX；第1个 pot 换 advice；bonk sample + vase_breaking Foley + shatter particle | ScaryPotterOpenPot；usable packet 初始三 RNG 顺序（velY -1.7−Rand(1.7), velX -0.4+Rand(0.8), groundY+15+Rand(20)）；SpawnZombieActor then X=potX；Audio PlaySfx bonk/PlayCue vase_breaking；particles.json 新增 vase_shatter/leaf/zombie/screen_flash |
+| usable seed packet | Coin.cpp COIN_USABLE_SEED_PACKET 50x70；scale .4 +0.02→1；ground expire1500后 fade15；gray; click→hand；放地判 CanPlantAt；PFROM_USABLE_COIN 种下 | UsableSeedPackets runtime; TryCollectUsableSeedAt→hand；TryPlantUsableSeedAt 0阳种植；cursor ghost/preview 支持；DrawUsableSeedPackets 走 seed packet renderer；Round2 加 fade alpha |
+| Jack | Zombie.cpp 512-515 phaseCounter=10；2036-2083 爆炸→ScaryPotterJackExplode 3927-3941（GridInRange ±1） | ActorSceneBridge.Vasebreaker partial 实现 host.IsScaryPotterLevel + ScaryPotterJackExplodeRequest；runtime 按 pot 创建顺序开 3x3；ActorSceneBridge.Tick 枚举 snapshot（防 Spawn 改 dict 崩溃） |
+| Stage 清理/倒计时 | PuzzleNextStageClear 3943-4000；UpdateLevelEndSequence 1705-1755：counter500→300 Dave(stage?2700:2800)+counter100→dialogue advance；2702/2801 Populate+Foley PLANT+PlaceRake | Runtime ScaryPotter…；Dave 2700/2800；2702/2801；screen_flash；stages 0→1→2→Won 全 R146 实跑 |
+| 完成/奖励 | TrySpawnLevelAward 7158-7192 先于 loot；SpawnLevelAward 2004-2037 Coin FINAL at GridToPixel+40；reward SPLIT_PEA | RequestZombieLoot 开头 TryFinish…；UpdateBattle 末尾兜底；BeginLevelAward→land→collect→Won；R146 实测 |
+| 音乐/preview | StartGameMusic → CEREBRAWL；street preview 由 20-wave 表 floor(c*capacity/total)，无 ducky | music cerebrawl；intro street [Z_01,Z_02] cap10 →9预览；R146 断言 |
+| 存档 | 原版 mScaryPotterPots/challenge state | LevelMidlevelSnapshot 加可选 ScaryPotter summary + rake 字段（WhenWritingDefault）；存在时 capture/compare；actions pot/useed/uplant；旧 golden bytes 不变；Core 1700→1828 含 golden tests 通过 |
+| hover（Round2） | Board::UpdateMousePosition 3136-3160 mHighlighted；DrawScaryPot 388-398 additive (255,255,255,196) | runtime.UpdateScaryPotterHover；per-row additive highlight layer alpha196 |
+| Plantern（Round2判定） | GridItem::UpdateScaryPot 507-541 仅 live PLANTERN 邻近使 mTransparentCounter++；Draw 324-385 仅>0画 row0+内容 | 4-5 adventure 的 pot 种子仅 PEASHOOTER/SNOW_PEA/SQUASH/HYPNO_SHROOM，seedBank 仅隐藏 CHERRY_BOMB，无预种/gift → 无 PLANTERN 来源，分支不可达；Core 锁定 |
+| 30-wave replay | PickZombieWaves 600-797：AdventureFinished & mLevel≠5 → aWave*2/5+1；20→30；flag i%10==9；final missing | WaveReplayRules；仅 ScaryPotterActive&&AdventureFinished 时使用；首通20重建对拍shipped budgets；R146 finished profile WaveZombiePlan30/pots==replay oracle≠首通 |
 
-## 3. 关键证据：1.0.0.1051 EN Hammer.reanim
+## 3. Round6：RAKE 精确状态机 + 可见 REANIM_RAKE（回应 INDEPENDENT_REVIEW2_DATA_R141 §7 行128）
 
-- 解包 `work/pvz_research/asset-pipeline/out/reanim_all/Hammer.json`（asset-pipeline，EN 1.0.0.1051 main.pak）；JSON sha256 前16 `3472AF9A63959F28`。
-- format.fps=12, timelineFrames=17；animations: anim_whack_zombie(帧0..8,9帧), **anim_open_pot(帧9..16,8帧)** — 没有 anim_pot_open。
-- rate 40：8/(40/100)=20 tick；实现通过 FrameCount/rate 计算（不是写死常量）。R146 实测 delay=20。
-- 相关原文行在 docs/WORLD4_EVIDENCE_RESOLUTION.md §4 C+L（含 [S]/[W]/[O] 裁决与 wiki 线索）及
-  work/w4-research/cards/C_vasebreaker_ui.md。
+原评审所指两处：① `counter==40`（160 tick）是近似；② 全场景无 RAKE 绘制（只有扣次数）。本轮按原版源逐条重写，**不再用近似**。
 
-## 4. 外部线索 → 源码裁决（证据政策）
+### 3.1 源事实（PvZ-Portable）
 
-- 先检 PDF（work/pvz_research/贴吧轨道读本提要V3.0.离线第叁版.pdf）：该读本为轨道/出怪时序提要，无 Vasebreaker 专章（本轮无相关摘录可引；不编造页码）。以既有 `C_vasebreaker_ui.md` 与 WORLD4_EVIDENCE_RESOLUTION §4 的 [W] 记录为外部线索：
-  StrategyWiki Fog / PvZ wiki.gg Vasebreaker / PSNProfiles Replanted 指南 提到 Vasebreaker 需谨慎用 Cherry Bomb、要 150 阳——与源码“若可见则有 150 价签”一致；但 Replanted 非 1.0.0.1051。
-- 源码裁决覆盖 wiki：“4-5 显示一个 CHERRYBOMB 卡”是误读：数据上 1 张、mActive=true，但 adventure 4-5 的 mSunMoney 恒 0、seed bank 永不滑下 ⇒ 不可见/不可用。樱桃花费逻辑只在假设 sun>0 的 future/challenge 才可达。
-- 源码裁决覆盖 SCOPE：4-5 不是 fog/pool，是 NIGHT；无普通波；pot 组成/leaf 随机/Populate 顺序；Dave2500 每 adventure 且非滚动。
-- 1.0.0.1051 直接反编译只为 [O] 部分（Hammer 美术布局、anim_open_pot）复核；没有 video 帧测（UNVERIFIED 部分见 §6）。
+- `Board::CreateRakeReanim` 1555-1562：`AddReanimation(theRakeX+20,theRakeY,0,REANIM_RAKE)`；`mAnimRate=0`；`mLoopType=PLAY_ONCE_AND_HOLD`；`mIsAttachment=true`。
+- `Board::PlaceRake` 1564-1614：无 RAKE charge 早退；ScaryPotter gridX 从7开始被每个 live pot 的 `mGridX <= aGridX && >0` 拉到 `mGridX-1`；行=rows0..4等权 weighted pick；扣 `mPurchases[RAKE]`；新建 `GRIDITEM_RAKE`，state=`GRIDITEM_STATE_RAKE_ATTRACTING`(26)。
+- `GridItem::Update` 560-590：**先** `aGridItemReanim->Update()`（每条 grid item 每 tick），**再** `UpdateRake()`。
+- `Reanimation::Update` 433-434/457-464：`mLastFrameTime=mAnimTime; mAnimTime += SECONDS_PER_UPDATE*mAnimRate/mFrameCount`（`SECONDS_PER_UPDATE=0.01f`，声明为 double）；PLAY_ONCE_AND_HOLD 的 mAnimTime 到 1 保持。fps=20 只在初始（随后被 CreateRakeReanim 置0）；mFrameCount=8。
+- `Reanimation::ShouldTriggerTimedEvent` 1324-1334：mLastFrameTime<=0 或 rate<=0 返 false；正常前进 `eventTime >= mLastFrameTime && eventTime < mAnimTime`。
+- `GridItem::UpdateRake` 613-644：ATTRACTING/WAITING 时 `RakeFindZombie()` 命中→rate=20、counter=200、state=TRIGGERED(28)、PlayFoley(SWING)；TRIGGERED 每 tick：`if (aRakeReanim && ShouldTriggerTimedEvent(0.8f))` 再 `RakeFindZombie()`，命中→TakeDamage(1800,0)+PlayFoley(BONK)；然后 counter--；counter==0→GridItemDie（同时 ReanimationDie）。**trigger tick 不 decrement**。
+- `GridItem::RakeFindZombie` 592-611：`Rect aRakeRect(mPosX,mPosY,63,80)`；遍历中跳过 mDead；要求 `!IsDeadOrDying() && !IsBobsledTeamWithSled() && mRow-mGridY==0 && EffectedByDamage(1U)`；然后 `GetRectOverlap(aRakeRect,aZombieRect)>=0`。
+- **重要更正**：`GetRectOverlap`（Board.cpp 9019-9023）只有 `min(rect1.mX+rect1.mWidth, rect2.mX+rect2.mWidth) - max(rect1.mX, rect2.mX)` —— 是**纯水平**区间，80px 高度不参与。故评审指出"仍按水平 body span"并不是偏离原版；真正的偏差是计时近似与无绘制。本轮保留源水平判断并改为整数 Rect 算术（`(int)mX+(int)bodyLeft`, `(int)bodyWidth`），同时保留源 row / IsAlive / EffectedByDamage(Ground) gates（4-5 无 bobsled team；SledRiding 已被 EffectedByDamage 拒）。
+- `Board::Update` 5811-5815：`UpdateGridItems()` 在 `UpdateGame()` 与 `Challenge::Update()` **之前**。本轮把 RAKE tick 从 Challenge 区（post-Bridge.Tick）移到 `LevelRuntime.Step` 中 `Bridge.Tick(Tick)` 之前（仅 ScaryPotterActive && Battle），因此 RakeFindZombie 读取此 tick 的 zombie 移动前 snapshot，符合原版顺序。
 
-## 5. 测试与验证（本人实跑，2026-12-23）
+### 3.2 实现
 
-| 项 | 结果 |
-|---|---|
-| dotnet build PVZGodotZP.csproj | 0 error |
-| Core 全量 dotnet test ... | **1700 passed / 0 failed**（本任务 12 tests；routed count 32→33 断言、ExplosionAccessibility fullscreen 2→3(screen_flash)、golden snapshot bytes 不动） |
-| Godot --headless -- --validate-data | exit0, LEVELS OK levels=50 plants=49 zombies=33 ... crossIssues=0；4-5 rows=Night5 sun=0 cards=1 |
-| CoordinateGate.ps1 | PASS (174 files) |
-| LevelIdGate.ps1 | PASS (155 files) |
-| R146VasebreakerProbe @800x600（真窗，seed 20261213） | **pass=50 fail=0** exit0；`work/r146-vasebreaker/r146-43_*.png` |
-| R146VasebreakerProbe @1280x720（真窗，seed 20261213） | **pass=50 fail=0** exit0；`.../r146-wide_*.png` |
-| 1-1 selftest（AutoCollect 默认关；临时关掉本机残留 auto_collect=true 后跑，跑完恢复原 config） | **passes=239 failures=0** exit0 |
-| 4-1 probe R143 / 4-2 probe R145 真窗 800x600 | 各 **pass=14 fail=0** exit0（未回归） |
-| capability report | 已按当前树 `--write`；feature `scary_potter_vasebreaker` 已登记 |
+- 新 Core `src/Core/ScaryPotterRakeRules.cs`：`ScaryPotterRakePhase`(26/27/28)、`ScaryPotterRakeState`、`ScaryPotterRakeRules`（ReanimationFrames=8、Fps=20、TriggerAnimRate=20、TriggerCounter=200、HitEventTime=.8f、HitDamage=1800、RakeRectWidth=63、RakeRectHeight=80、RakeReanimXOffset=20、SecondsPerUpdate=.01f），`AdvanceAnimation`、`ShouldTriggerTimedEvent`（逐句移植）、`RakeRectOverlapsZombie`（源整数 GetRectOverlap）、`Tick`（ATTRACTING/WAITING→TRIGGERED；TRIGGERED→hit判定→counter--→counter0 die）。
+- `LevelRuntime.ScaryPotter.cs`：删除旧 `ScaryPotterRakeState`/counter==40 分支；`ScaryPotterPlaceRake` 初始 Phase=Attracting；`UpdateScaryPotterRakes` 每活 rake 调 `ScaryPotterRakeRules.Tick`；Triggered→Audio.PlayCue("swing")；HitLanded→`combat.ApplyDamageToActor(target.Handle, 1800, DamageKind.Normal)` + Audio.PlayCue("bonk")；Died→移除。调用点仅 `LevelRuntime.Advance.cs` Step 的 Bridge.Tick 之前；从 `TickScaryPotter` 移除。每 tick 日志 `rake TRIGGERED/HIT/DIE` 便于复核。
+- `LevelScene.ScaryPotter.cs`：`EnsureScaryPotterLayers` 加载 `_assets.Reanim("Rake")`（JSON 无 anim_* track→loader 自动 anim_all 0..7）；`SyncScaryPotterRakeViews` 为每个 live rake 建/复用一个 `ReanimPlayer`（AutoAdvance=false），Position=`(GridToPixelX(col)+20, GridToPixelY(col,row,Terrain))`，ZIndex=row*10−1（与 pot 层同 band，晚 sibling 绘制），每帧 `SeekFramePosition(clamp(AnimTime,0,1)*(FrameCount-1))`（PLAY_ONCE_AND_HOLD 的 GetFrameTime 用 mFrameCount−1，Reanimator.cpp 912-917）；死 rake 隐藏。源 GridItem::DrawGridItem 的 RAKE case 不画任何东西，完全靠绘制后的 attached reanim（116-120）。
+- 素材（本地 research → repo startup slice，assets_local 因 gitignore 由 lead 决定是否打包）：`work/pvz_research/asset-pipeline/out/reanim_all/Rake.json` → `assets_local/generated/startup_slice/reanim/json/Rake.json`；三贴图 `en/reanim/rake_handle.png`、`rake1.png`、`rake2.png` → `startup_slice/reanim/textures/reanim/`。SHA256 前20：Rake.json D64AFB3EB6F00BF4529F；rake_handle 6964C8B7CBA5777A989E；rake1 65902DE505009BAC6C66；rake2 3EE972F8AA8E3B4E2A28。EN 1.0.0.1051 main.pak（pakSha256 437ac2f2…9fbb35）。JSON：fps20/timeline8/trackCount2；tracks "Layer 1"(handle,kx270等) / "Layer 2"(rake1→rake2 at frame4)。**如果 release/另一个启动环境不带 assets_local，此 Rake.json/三贴图必须随包带，否则会报 missing 并退回不可见；源文件仍在 research 可复制。**
 
-R146 覆盖（摘要）：v3/night 行/无 fog·pool·graves·waves；背景/房名/Dave2500 非滚动；3 阶段组成、禁用列、leaf；
-stage0 placement 与独立 oracle（ComposeSchedule→VasebreakerRules）逐项一致；StreetPreview capacity10=9 无 ducky；
-Intro 三句→Battle@9050；Battle 初隐藏 Y=-87/1 CHERRYBOMB/六个 mower；300 tick 后 pots15/wave0/cd1800/bank-87/sun0；
-铲子显示且可选，点 pot 无效；normal click→mallet delay20/age 锁；19 仍持锤，20 开罐；
-advice 切换；usable packet 生成（X=potX+20,Y=potY,Age0）/45tick落地scale1/点击进手(gray128)；
-点空地块0阳种 P_01 成功；阶段清理→counter>0→Dave2700(counter100)→2701→2702 populate 20/leaf2→2704 离开→counter0；
-stage1 清理→Dave2800→2801 populate 25/leaf3→离开；stage2 Jack phaseCounter=10→3x3 邻罐链开；
-final SPLIT_PEA award→land→collect→Won；截图包括 intro、battle pots、mallet in-flight、usable in-hand、stage1/2 布局、award。
+### 3.3 精确时间线（Core + 真窗 R161 均验证）
 
-测试文件：tests/PVZGodotZP.Core.Tests/VasebreakerR141Tests.cs（12）：
-data 字段/3 stages 组成顺序；interp plan/card locked/sky flags；stage0 RNG oracle=15..1；
-stage1/2 leaf oracle；leaf 非 zombie/边界 throws；PickWeightedIndex 0 权/一次 draw；Jack range 3x3；
-validator 负例（sun pot、2 stage、leaf 超、dup/越界 col、无 pot、seedBank 非 locked/cap/seed、scary 缺失/多余、
-hammerAnimation 空、mowerRows dup/越界、seedId 空、IsMinigame=false、Plantern 不在 4-5 可得 pot 种子/种子槽 等）；
-`WaveReplayRules`：首通 20-wave 重建与 shipped budgets 逐字段一致；AdventureFinished 30-wave flags[9,19,29]/budget 样例（wave9/19/29）/同 seed 下与首通 pot 布局不同且确定性；introduced-zombie 日程被拒绝。
+- 触发 tick T：Reanimation::Update 以 rate0 先走（mAnimTime 仍0/mLast=0）→ UpdateRake 命中→ rate=20,counter=200,state=TRIGGERED,swing；T 不 decrement，不 hit。
+- T+1..：每 tick 先 `mLastFrameTime=mAnimTime`，再加 `0.01*20/8 = 0.025`（C# float 与源一致）。k=32 后 mLast=.7749998→mAnimTime=.79999977，ShouldTrigger(0.8) **false**，counter=168。
+- k=33：mLast=.7999998→mAnimTime=.82499975，`0.8 >= last && 0.8 < anim`→**true**；此 tick RakeFindZombie 若命中：TakeDamage(1800,0)→**Z_01 死**，PlayFoley BONK；之后 counter-- → **167**。
+- k=40：mAnimTime≈0.9999996（下一次 Update clamp 到 1.0）；k=199 counter=1；k=200 counter 0→die→removed。**不是 counter==40；命中在 33，死亡在 200。**
+- Core `ScaryPotterRakeRulesR141Tests`（8 tests）锁：常量/Phase enum值、无僵尸保持 ATTRACTING rate0、trigger tick不decrement、33命中/167/counter、200死亡/AnimTime=1、hit 只在 ShouldTrigger tick 需 zombie（前/后命中窗口否则丢失）、WAITING 同触发、整数边界 overlap（含 truncation、Football50/57）、dead rake 不动。
+- R161 真窗实测（800x600, seed20261213, grep `work/r161-rake.log`）：PlaceRake→col5,row4（seed），phase26；Z_01 从 x=560 走入→触发（walkSteps 755，rt.BattleTick755）；tick20 AnimTime .5/counter180/生；tick32 生/counter168/.7999998；tick33 死/counter167/.82499975/**log HIT tick=787**；tick40 .9999996/counter160；tick199 counter1；tick200 DIE removed，stage仍0 pots15；CueLog含 swing/bonk。
+- 像素（真窗 R161，800x600，engine TimeScale=0；PIL 交叉分析）：`rake_before_place.png` vs `rake_placed_f0.png` 在 reanim 区变更 **828 px**，bbox=(415,536,103×33)。新开同一 scene 第二次（无 corpse）trigger 后把 Z_01 移到 x=760 远处，对 **828px 放置足迹**内计数：f0→f1=770、→f20=827、→f32=827、→f33=828、→f40=828 变更（`work/r161-pix…` 的 R161 ANIM PIXELS / probe 日志）。图示：`work/r161-rake/r161-rake_rake_placed_f0.png`（耙横躺 frame0）、`..._triggered_f20.png`（抬起中）、`..._triggered_f33_hit.png`（命中帧）、`..._anim_f0.png / _anim_f20.png`（clean 帧对比）。R146 的 `r146-43_stage1_20pots_2702.png` 也能看到 2702 自然放置的 rake（Dave 气泡左下 bottom-row）。
 
-## 5b. 收尾项（第二轮：RAKE / hover / fade / Plantern / 30-wave replay）
+## 4. 其它第二轮收尾（已实现，证据保留）
 
-### RAKE（可达）
-- 证据：Board::PlaceRake 1564-1614（需要 mPurchases[STORE_ITEM_RAKE]；gridX 从7开始被每个 live pot 的 gridX≤当前→pot.col-1 拉左，忽略 col0；row 是 rows0..4 等权 weighted pick）；GridItem::UpdateRake 592-644（RakeFindZombie rect 63x80 同行+EffectedByDamage(1)；trigger→reanim rate20/counter200/FOLEY_SWING；ShouldTriggerTimedEvent(0.8) → TakeDamage(1800)+FOLEY_BONK；counter0→die）；Board::Update 的 mGridItems update 每 tick。
-- 实现：LevelScene 把 `chooserProfile.StorePurchases["RAKE"]` 作为新可选 `rakeCharges` 传入 `new LevelRuntime(...)`；runtime fields `_scaryPotterRakeChargesAtStart/_scaryPotterRakeCharges/ScaryPotterRakeChargesUsed`；`ScaryPotterPlaceRake` 无 charge 早退，消费 charge/NextBelow(rows weights 5)，在 2702/2801 的 populate 后调用（同一 AdvanceCrazyDaveDialog 分支）；`UpdateScaryPotterRakes` 近似实现 trigger+1800 伤害+200 countdown（0.8s 窗口用 counter==40 近似 ShouldTriggerTimedEvent，未播放 rake reanim 本体/也未绘制 rake 贴图——只见击中效果）。`PersistScaryPotterRakeSpends` 在 LevelScene 每帧把消费 delta 写回 profile StorePurchases["RAKE"]（原版是在 PlayerInfo 内存中 mPurchases--；零值规范化为删 key）；`_scaryPotterRakeChargesApplied` 基线避免 resume replay 重复扣。Midlevel snapshot 增 `ScaryPotterRakeChargesInitial/ScaryPotterRakeCharges/ScaryPotterRakeCount` 可选字段（WhenWritingDefault）并参与 replay 校验；加载 resume 时 ctor 使用 snapshot 的初始 charge。
-- R146 实测（profile StorePurchases RAKE=1）：2702 populate 后 `ScaryPotterRakes.Count==1`、列=leftmost pot column−1、row0..4、charges0、used1；随后帧（Shot）持久化把 profile RAKE 1→0（读取 DB shape 验证）；之后仍能走完 30 波前/全流程。
-- 未做：RAKE 的 reanim 美术/动画（只做了逻辑）、RakeFindZombie 的完整 zombie rect（用 snapshot Body span）、被吃/铲除等边缘；文档标注为近似。
+- **RAKE profile**：`LevelScene.RebuildActorsAndRuntime` 以 optional `rakeCharges` 传 `chooserProfile.StorePurchases["RAKE"]`（resume 用 snapshot 的 `ScaryPotterRakeChargesInitial`）；只有 scary_potter 初始化状态；`ScaryPotterPlaceRake` charge>0 才消费/NextBelow(5)行/递增 `ScaryPotterRakeChargesUsed`；`LevelScene.PersistScaryPotterRakeSpends` 每帧写回 delta 到 profile StorePurchases["RAKE"]（零值规范化删 key）；`_scaryPotterRakeChargesApplied` 基线防 replay 重复扣；Midlevel snapshot 可选 `ScaryPotterRakeChargesInitial/ScaryPotterRakeCharges/ScaryPotterRakeCount` 并参与 replay校验。R146 RAKE=1 实测 2702 放置、持久化1→0、全流程继续过。
+- **hover highlight**：`LevelRuntime.UpdateScaryPotterHover` + 每行 additive 层（alpha196/255）画同 cel；R146 直接调用断言 live pot cell→id、board ex→−1。
+- **usable fade alpha**：`RuntimeSeedPacketRenderer.Draw/DrawCore` 可选 alpha；`DrawUsableSeedPackets` 传 FadeTicks/15（Coin::GetColor/UpdateFade 线性255→0）；R146 图仍证 hand/placement。
+- **Plantern**：见 §2 表；4-5 adventure 不可达，因此未实现 mTransparentCounter 绘制（如未来数据加来源则仍需补）。
+- **AdventureFinished replay 30-wave**：`src/Simulation/WaveReplayRules.cs`；Core tests 首通20-wave generator 与 shipped budgets 逐字段一致；replay flags[9,19,29]、wave9/19/29 数值（base 4/8/12、afterFlag5/11/21、final missing CONE2→spend19）等；R146 finished profile：WaveZombiePlan30、stage0 pots==replay oracle、≠首通布局、仍 Battle@9050 15 pots。只支持 introduced=−1 的4-5，其它关 replay 未建模。
 
-### pot hover highlight（可达视觉）
-- 证据：Board::UpdateMousePosition 3136-3160 对 ScaryPot set mHighlighted=false，再对 OBJECT_TYPE_SCARY_POT 命中 set true；GridItem::DrawScaryPot 388-398 在 mHighlighted 时 additive 重画 row1 cel，Color(255,255,255,196)（mTransparentCounter==0 时）。
-- 实现：`LevelRuntime.UpdateScaryPotterHover(Vector2)`（仅 Battle、非 DaveTalking、非 MALLETING、无 card/shovel/usable 光标；PixelToGridX/Y→live pot id or -1）；LevelScene 每帧 SyncScaryPotterViews 里用 `GetLocalMousePosition()` 调它并存 `_scaryPotterHoveredPotId`；每行新增 additive CanvasItemMaterial 的 `ScaryPotHighlightLayer_row`（z=row*10−1，在 pot 层之后 sibling）画同一 cel + alpha 196/255。R146 直接调用 UpdateScaryPotterHover 断言 live pot cell→其 id、board 外→−1。
-
-### usable seed packet fade alpha（已修）
-- 证据：Coin::GetColor 775-790 / UpdateFade 472-482（FadeCount 15→0 线性 alpha 255→0）；可用的 COIN_USABLE_SEED_PACKET 到 GetDisappearTime 1500 后 StartFade。
-- 实现：RuntimeSeedPacketRenderer.Draw/DrawCore 加可选 `alpha`（默认1，不改其它调用）；tint/darkTint alpha 乘之。LevelScene.DrawUsableSeedPackets 把 `FadeTicks/15` 传给 renderer（之前只跳过≤0.001）；grayness/near-expiry 逻辑不变。
-
-### Plantern 透明看罐（4-5 adventure 不可达，不实现）
-- 证据：GridItem::UpdateScaryPot 507-541 只有在 `aPlant->mSeedType == SEED_PLANTERN && !NotOnGround()` 且 |Δcol|≤1/|Δrow|≤1 才 mTransparentCounter++；DrawScaryPot 324-385 只在 >0 时画 row0 空白罐+内容包/缓存僵尸。
-- 4-5 adventure 可达植物来源：pot seeds 仅 PEASHOOTER / SNOW_PEA / SQUASH / HYPNO_SHROOM；seed bank 唯一卡 CHERRY_BOMB（且隐藏不可用）；没有预种植物/gift 植物；无其他来源。故 4-5 上没有合法方式把 PLANTERN 放到罐旁，`mTransparentCounter` 永远 0，透明分支不可达。Core 测试锁定 4-5 pot seed 无 PLANTERN、seed bank 仅 CHERRY_BOMB。若未来加入“put plantern nearby”的 cheat/额外数据，此视觉分支仍需实现。
-
-### AdventureFinished 4-5 replay 30-wave
-- 证据 Board::PickZombieWaves 600-797：AdventureFinished (HasFinishedAdventure) & mLevel!=5 → aZombiePoints=aWave*2/5+1；mNumWaves=gZombieWaves[34]=20 → (!first-time && !miniboss) mNumWaves=30；flags mNumWaves>=10 → wave%10==9（9,19,29）；旗波 plain=min(points,8); points=(int)(points*2.5f)-plain*NORMAL value−FLAG value；final PutInMissingZombies 依 type 升序补未在 forced/pick 的 allowed types（skip YETI）并扣 value；4-5 无 introduced zombie；x1 multiplier。
-- 实现：`src/Simulation/WaveReplayRules.cs` 生成 replay `LevelWaveSchedule`（30 waves + 30 budgets: BasePoints/PlainNormals/PointsAfterFlag/Forced/Missing/SpendBudget 等；只支持 introduced=-1），LevelRuntime ctor 在 `ScaryPotterActive && chooserProfile.AdventureFinished && Points` 时用 replay schedule 跑 `WaveBudgetComposer.ComposeSchedule`（同共享 RNG）再 ScaryPotterPopulate；plan carrier 仍 20。Core test 将首次 20-wave generator 与 shipped budgets 逐字段对拍（验证公式/生成器）；R146 用 finished=true profile 跑启动：WaveZombiePlan=30、stage0 pots 与 replay oracle 完全相等、与首通布局不同、仍进 Battle@9050 且 15 pots。
-- 限制：仅 4-5（scary_potter）；其它关 AdventureFinished 仍未建模；generator 遇到 introduced zombie 会抛异常（4-5 为 none）；30-wave 只用于 RNG 前置与 preview 的 composed 表。
-
-## 6. 未完成 / 未证 / 必须在后续修
-
-- RAKE：放置/扣 profile charge（可持久化）/NextBelow(5) 行选/触发 1800 伤害+200 倒计时已实现；**reanim 本体与 rake 贴图/trigger 时序（counter==40 近似 0.8s）为已知近似**，RakeFindZombie 用 snapshot Body span；被铲/被吃等边缘未做。
-- Plantern 透明看罐按 4-5 可达性证明不可达（§5b），未实现。
-- pot hover highlight、usable packet fade alpha、AdventureFinished 30-wave replay 已按 §5b 实现；replay 仅 4-5。
-- 1.0.0.1051 直接反编译只为 [O] 部分（Hammer 美术布局、anim_open_pot）复核；没有 video 帧测（UNVERIFIED 部分见 §6）。
-
-## 5. 测试与验证（本人实跑，2026-12-23）
+## 5. 测试与验证（Round6 实跑；完整命令与输出在 work/ 日志）
 
 | 项 | 结果 |
 |---|---|
 | dotnet build PVZGodotZP.csproj | 0 error |
-| Core 全量 dotnet test ... | **1700 passed / 0 failed**（本任务 12 tests；routed count 32→33 断言、ExplosionAccessibility fullscreen 2→3(screen_flash)、golden snapshot bytes 不动） |
-| Godot --headless -- --validate-data | exit0, LEVELS OK levels=50 plants=49 zombies=33 ... crossIssues=0；4-5 rows=Night5 sun=0 cards=1 |
-| CoordinateGate.ps1 | PASS (174 files) |
-| LevelIdGate.ps1 | PASS (155 files) |
-| R146VasebreakerProbe @800x600（真窗，seed 20261213） | **pass=50 fail=0** exit0；`work/r146-vasebreaker/r146-43_*.png` |
-| R146VasebreakerProbe @1280x720（真窗，seed 20261213） | **pass=50 fail=0** exit0；`.../r146-wide_*.png` |
-| 1-1 selftest（AutoCollect 默认关；临时关掉本机残留 auto_collect=true 后跑，跑完恢复原 config） | **passes=239 failures=0** exit0 |
-| 4-1 probe R143 / 4-2 probe R145 真窗 800x600 | 各 **pass=14 fail=0** exit0（未回归） |
-| capability report | 已按当前树 `--write`；feature `scary_potter_vasebreaker` 已登记 |
+| Core 全量 `dotnet test ...` | **1828 passed / 0 failed**（本任务 tests：VasebreakerR141Tests 12 + ScaryPotterRakeRulesR141Tests 8 =20；既有 golden/save tests 通过） |
+| Godot `--headless -- --validate-data` | **exit0**：`LEVELS OK levels=50 plants=49 zombies=33 waveTable=50 actors=82 actorPlants=49 actorZombies=33 projectiles=8 almanacPlants=49 almanacZombies=26 cards=50 crossIssues=0` |
+| CoordinateGate.ps1 | **PASS**（187 files scanned） |
+| LevelIdGate.ps1 | **PASS**（168 files scanned） |
+| R146VasebreakerProbe @800x600 / @1280x720 | 本轮重跑均 **50 pass / 0 fail exit0** |
+| R161RakeProbe @800x600 | **pass=33 fail=0 exit0**；截图在 `work/r161-rake/`、日志 `work/r161-rake.log` |
 
-R146 覆盖（摘要）：v3/night 行/无 fog·pool·graves·waves；背景/房名/Dave2500 非滚动；3 阶段组成、禁用列、leaf；
-stage0 placement 与独立 oracle（ComposeSchedule→VasebreakerRules）逐项一致；StreetPreview capacity10=9 无 ducky；
-Intro 三句→Battle@9050；Battle 初隐藏 Y=-87/1 CHERRYBOMB/六个 mower；300 tick 后 pots15/wave0/cd1800/bank-87/sun0；
-铲子显示且可选，点 pot 无效；normal click→mallet delay20/age 锁；19 仍持锤，20 开罐；
-advice 切换；usable packet 生成（X=potX+20,Y=potY,Age0）/45tick落地scale1/点击进手(gray128)；
-点空地块0阳种 P_01 成功；阶段清理→counter>0→Dave2700(counter100)→2701→2702 populate 20/leaf2→2704 离开→counter0；
-stage1 清理→Dave2800→2801 populate 25/leaf3→离开；stage2 Jack phaseCounter=10→3x3 邻罐链开；
-final SPLIT_PEA award→land→collect→Won；截图包括 intro、battle pots、mallet in-flight、usable in-hand、stage1/2 布局、award。
+## 6. 未证 / 限制（如实）
 
-测试文件：tests/PVZGodotZP.Core.Tests/VasebreakerR141Tests.cs（12）：
-data 字段/3 stages 组成顺序；interp plan/card locked/sky flags；stage0 RNG oracle=15..1；
-stage1/2 leaf oracle；leaf 非 zombie/边界 throws；PickWeightedIndex 0 权/一次 draw；Jack range 3x3；
-validator 负例（sun pot、2 stage、leaf 超、dup/越界 col、无 pot、seedBank 非 locked/cap/seed、scary 缺失/多余、
-hammerAnimation 空、mowerRows dup/越界、seedId 空、IsMinigame=false、Plantern 不在 4-5 可得 pot 种子/种子槽 等）；
-`WaveReplayRules`：首通 20-wave 重建与 shipped budgets 逐字段一致；AdventureFinished 30-wave flags[9,19,29]/budget 样例（wave9/19/29）/同 seed 下与首通 pot 布局不同且确定性；introduced-zombie 日程被拒绝。
-
-## 5b. 收尾项（第二轮：RAKE / hover / fade / Plantern / 30-wave replay）
-
-### RAKE（可达）
-- 证据：Board::PlaceRake 1564-1614（需要 mPurchases[STORE_ITEM_RAKE]；gridX 从7开始被每个 live pot 的 gridX≤当前→pot.col-1 拉左，忽略 col0；row 是 rows0..4 等权 weighted pick）；GridItem::UpdateRake 592-644（RakeFindZombie rect 63x80 同行+EffectedByDamage(1)；trigger→reanim rate20/counter200/FOLEY_SWING；ShouldTriggerTimedEvent(0.8) → TakeDamage(1800)+FOLEY_BONK；counter0→die）；Board::Update 的 mGridItems update 每 tick。
-- 实现：LevelScene 把 `chooserProfile.StorePurchases["RAKE"]` 作为新可选 `rakeCharges` 传入 `new LevelRuntime(...)`；runtime fields `_scaryPotterRakeChargesAtStart/_scaryPotterRakeCharges/ScaryPotterRakeChargesUsed`；`ScaryPotterPlaceRake` 无 charge 早退，消费 charge/NextBelow(rows weights 5)，在 2702/2801 的 populate 后调用（同一 AdvanceCrazyDaveDialog 分支）；`UpdateScaryPotterRakes` 近似实现 trigger+1800 伤害+200 countdown（0.8s 窗口用 counter==40 近似 ShouldTriggerTimedEvent，未播放 rake reanim 本体/也未绘制 rake 贴图——只见击中效果）。`PersistScaryPotterRakeSpends` 在 LevelScene 每帧把消费 delta 写回 profile StorePurchases["RAKE"]（原版是在 PlayerInfo 内存中 mPurchases--；零值规范化为删 key）；`_scaryPotterRakeChargesApplied` 基线避免 resume replay 重复扣。Midlevel snapshot 增 `ScaryPotterRakeChargesInitial/ScaryPotterRakeCharges/ScaryPotterRakeCount` 可选字段（WhenWritingDefault）并参与 replay 校验；加载 resume 时 ctor 使用 snapshot 的初始 charge。
-- R146 实测（profile StorePurchases RAKE=1）：2702 populate 后 `ScaryPotterRakes.Count==1`、列=leftmost pot column−1、row0..4、charges0、used1；随后帧（Shot）持久化把 profile RAKE 1→0（读取 DB shape 验证）；之后仍能走完 30 波前/全流程。
-- 未做：RAKE 的 reanim 美术/动画（只做了逻辑）、RakeFindZombie 的完整 zombie rect（用 snapshot Body span）、被吃/铲除等边缘；文档标注为近似。
-
-### pot hover highlight（可达视觉）
-- 证据：Board::UpdateMousePosition 3136-3160 对 ScaryPot set mHighlighted=false，再对 OBJECT_TYPE_SCARY_POT 命中 set true；GridItem::DrawScaryPot 388-398 在 mHighlighted 时 additive 重画 row1 cel，Color(255,255,255,196)（mTransparentCounter==0 时）。
-- 实现：`LevelRuntime.UpdateScaryPotterHover(Vector2)`（仅 Battle、非 DaveTalking、非 MALLETING、无 card/shovel/usable 光标；PixelToGridX/Y→live pot id or -1）；LevelScene 每帧 SyncScaryPotterViews 里用 `GetLocalMousePosition()` 调它并存 `_scaryPotterHoveredPotId`；每行新增 additive CanvasItemMaterial 的 `ScaryPotHighlightLayer_row`（z=row*10−1，在 pot 层之后 sibling）画同一 cel + alpha 196/255。R146 直接调用 UpdateScaryPotterHover 断言 live pot cell→其 id、board 外→−1。
-
-### usable seed packet fade alpha（已修）
-- 证据：Coin::GetColor 775-790 / UpdateFade 472-482（FadeCount 15→0 线性 alpha 255→0）；可用的 COIN_USABLE_SEED_PACKET 到 GetDisappearTime 1500 后 StartFade。
-- 实现：RuntimeSeedPacketRenderer.Draw/DrawCore 加可选 `alpha`（默认1，不改其它调用）；tint/darkTint alpha 乘之。LevelScene.DrawUsableSeedPackets 把 `FadeTicks/15` 传给 renderer（之前只跳过≤0.001）；grayness/near-expiry 逻辑不变。
-
-### Plantern 透明看罐（4-5 adventure 不可达，不实现）
-- 证据：GridItem::UpdateScaryPot 507-541 只有在 `aPlant->mSeedType == SEED_PLANTERN && !NotOnGround()` 且 |Δcol|≤1/|Δrow|≤1 才 mTransparentCounter++；DrawScaryPot 324-385 只在 >0 时画 row0 空白罐+内容包/缓存僵尸。
-- 4-5 adventure 可达植物来源：pot seeds 仅 PEASHOOTER / SNOW_PEA / SQUASH / HYPNO_SHROOM；seed bank 唯一卡 CHERRY_BOMB（且隐藏不可用）；没有预种植物/gift 植物；无其他来源。故 4-5 上没有合法方式把 PLANTERN 放到罐旁，`mTransparentCounter` 永远 0，透明分支不可达。Core 测试锁定 4-5 pot seed 无 PLANTERN、seed bank 仅 CHERRY_BOMB。若未来加入“put plantern nearby”的 cheat/额外数据，此视觉分支仍需实现。
-
-### AdventureFinished 4-5 replay 30-wave
-- 证据 Board::PickZombieWaves 600-797：AdventureFinished (HasFinishedAdventure) & mLevel!=5 → aZombiePoints=aWave*2/5+1；mNumWaves=gZombieWaves[34]=20 → (!first-time && !miniboss) mNumWaves=30；flags mNumWaves>=10 → wave%10==9（9,19,29）；旗波 plain=min(points,8); points=(int)(points*2.5f)-plain*NORMAL value−FLAG value；final PutInMissingZombies 依 type 升序补未在 forced/pick 的 allowed types（skip YETI）并扣 value；4-5 无 introduced zombie；x1 multiplier。
-- 实现：`src/Simulation/WaveReplayRules.cs` 生成 replay `LevelWaveSchedule`（30 waves + 30 budgets: BasePoints/PlainNormals/PointsAfterFlag/Forced/Missing/SpendBudget 等；只支持 introduced=-1），LevelRuntime ctor 在 `ScaryPotterActive && chooserProfile.AdventureFinished && Points` 时用 replay schedule 跑 `WaveBudgetComposer.ComposeSchedule`（同共享 RNG）再 ScaryPotterPopulate；plan carrier 仍 20。Core test 将首次 20-wave generator 与 shipped budgets 逐字段对拍（验证公式/生成器）；R146 用 finished=true profile 跑启动：WaveZombiePlan=30、stage0 pots 与 replay oracle 完全相等、与首通布局不同、仍进 Battle@9050 且 15 pots。
-- 限制：仅 4-5（scary_potter）；其它关 AdventureFinished 仍未建模；generator 遇到 introduced zombie 会抛异常（4-5 为 none）；30-wave 只用于 RNG 前置与 preview 的 composed 表。
-
-## 6. 未完成 / 未证 / 必须在后续修
-
-- **RAKE 未接 profile 购买**：`ScaryPotterPlaceRake` 已按 Board::PlaceRake 1564-1614 实现（无 charge 早退、gridX=≤7 拉至最左 pot 左一格、rows 0..4 均匀 weighted pick、consumes charge），
-  UpdateScaryPotterRakes 实现 trigger/damage 200/0.8s 近似；但 `_scaryPotterRakeCharges` 目前无来源（LevelRuntime 未接收 profile.StorePurchases["RAKE"]）。故实际 4-5 若玩家买过 rake，原版会放耙，本实现目前无耙。需把 rake charges 从 profile 传入 runtime 并验证消费持久化。
-- **Plantern 透明看罐**（GridItem::UpdateScaryPot/mTransparentCounter、DrawScaryPot row0+内容+alpha）未实现；4-5 adventure 不会在 pot 旁边有 plantern（种子池无 plantern），但若把 plantern 种到旁边，视觉缺。
-- pot hover highlight（Board::UpdateMousePosition mHighlighted 加色）未实现（纯视觉）。
-- 可用种子包/球衰减 alpha 未应用（DrawUsableSeedPackets 只按 grayness，FadeTicks 仅决定是否跳过；无线性 alpha）。不影响生命周期/点击。
-- 1.0.0.1051 直接反编译/视频帧测未做：本任务使用 PvZ-Portable 源码 + 解包 1.0.0.1051 美术资产（Hammer/Scary_Pot/vase_chunks/vase_breaking/ScreenFlash/VaseShatter*.json）交叉；[O] UNVERIFIED 部分同 WORLD4_EVIDENCE_RESOLUTION §4。
-- SPLIT_PEA 本体/卡槽/图鉴 未实现（仅 reward metadata；与 4-2 CACTUS 一样 data-only）。
-- 本轮未做独立复核；R146 是真窗实跑但作者自审。
+- **独立复核**：本轮修复为作者自审；`INDEPENDENT_REVIEW2_DATA_R141.md` 的 4-5 RAKE FAIL 结论需要 lead 重新复核后才能改为 PASS。
+- 本轮按 lead 要求只复跑 Core/validate/gates/R146双窗/R161；R143/R145 与 1-1 selftest 是上一轮结果（本轮未改非 ScaryPotter 逻辑，未重跑）。
+- 1.0.0.1051 直接反编译/视频帧测未做：RAKE 时间线基于 PvZ-Portable 源公式 + EN 1.0.0.1051 解包 Rake.json（fps20/frames8/track frames0..7）+ Core 精确 float 模拟 + 真窗 R161；不是实机逐帧录像比对。1.0.0.1051 与 Portable 若有差异只能以后续[O]核对补。
+- RAKE 未做：Rake.reanim 的 attachment flag 语义（mIsAttachment=true 没有外部附着目标；DrawGridItem 内联 draw 已覆盖显示）、rare edges（被铲/被吃）；RakeFindZombie 的 `IsBobsledTeamWithSled` 在4-5无 bobsled可命中，没单独造快照字段（SledRiding已被EffectedByDamage拒）。4-5 所有僵尸 body height基本不影响 GetRectOverlap（Y不参与），未新增vertical field。
+- SPLIT_PEA 本体/卡槽/图鉴未实现（仅 metadata）。
+- 30-wave replay 仅4-5，其它关和 replay 的 save/resume 不建模。
+- 1-1 selftest 和部分整体 E2E 由 lead/其它席位的独立探针覆盖；本任务自审未重跑完整1-1（如最终验证无，就保持为未在本轮重跑）。
+- assets_local 的 Rake.json/3贴图是本地未跟踪资源；如果打包环境只取 git 跟踪文件，需要 lead 同步这些文件（来自 research）。

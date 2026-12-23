@@ -1603,6 +1603,7 @@ public sealed partial class ZombieActor : Actor
     /// </summary>
     public override void PrepareForRemoval()
     {
+        ReleaseDiggerTunnelAttachment();
         if (_limbParticles.Count == 0)
             return;
         foreach (var particle in _limbParticles)

@@ -75,6 +75,11 @@ public sealed partial class LevelRuntime
         // a request raised later this tick keeps offset 0 on its trigger tick and bounces from
         // the next 100 Hz Step. Also ages the Doom/Ice screen flashes. Presentation-only.
         AdvanceScreenEffects();
+        // r141 round6: Board::Update calls UpdateGridItems() at 5811 BEFORE UpdateGame at 5813.
+        // GridItem::Update (rakes included) runs its attached reanimation and UpdateRake on the
+        // pre-zombie-movement snapshot; Challenge::Update / hammer / usable seeds stay later in
+        // UpdateBattle. 4-5 only (ScaryPotterActive), so other levels' tick order is untouched.
+        if (ScaryPotterActive && Phase == LevelPhase.Battle) UpdateScaryPotterRakes();
         Bridge.Tick(Tick);
         AdvanceMowers();
 

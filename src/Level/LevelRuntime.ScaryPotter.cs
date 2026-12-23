@@ -48,17 +48,6 @@ public sealed class UsableSeedPacketState
     public bool IsAlive = true;
 }
 
-/// <summary>Optional RAKE grid item (Board::PlaceRake 1564-1614 + GridItem::UpdateRake 592-644).
-/// Only created when the profile still owns STORE_ITEM_RAKE charges; otherwise PlaceRake returns.</summary>
-public sealed class ScaryPotterRakeState
-{
-    public int Column;
-    public int Row;
-    public int State; // 0 ATTRACTING, 1 WAITING, 2 TRIGGERED
-    public int Counter;
-    public bool IsAlive = true;
-}
-
 /// <summary>
 /// r141 4-5 Vasebreaker / Scary Potter runtime. Every rule is selected by the JSON
 /// minigameMode=scary_potter + scaryPotter block (no level id is consulted).
@@ -515,7 +504,6 @@ public sealed partial class LevelRuntime
         // Challenge::Update (ScaryPotterUpdate -> open pot). A coin/particle created by an
         // open is therefore not updated in the same 100 Hz tick.
         UpdateUsableSeedPackets();
-        UpdateScaryPotterRakes();
         AdvanceScaryPotterShatterParticles();
         TickScaryPotterMallet();
         // Challenge::Update 1925-1935: the seed bank only slides down when sun is available.
@@ -806,7 +794,7 @@ public sealed partial class LevelRuntime
         if (row < 0 || row >= 5) return;
         _scaryPotterRakeCharges--;
         ScaryPotterRakeChargesUsed++;
-        _scaryPotterRakes.Add(new ScaryPotterRakeState { Column = gridX, Row = row, State = 0, Counter = 0 });
+        _scaryPotterRakes.Add(new ScaryPotterRakeState { Column = gridX, Row = row, Phase = ScaryPotterRakePhase.Attracting });
         GD.Print($"LEVEL scary potter rake placed grid=({gridX},{row}) chargesLeft={_scaryPotterRakeCharges}");
     }
 
@@ -820,53 +808,46 @@ public sealed partial class LevelRuntime
     /// <summary>Number of charges consumed by Board::PlaceRake in this run (persisted once by LevelScene).</summary>
     public int ScaryPotterRakeChargesUsed { get; private set; }
 
-    /// <summary>GridItem::UpdateRake 592-644. Trigger when a same-row living zombie that is
-    /// EffectedByDamage(Ground) overlaps the rake rect (mPosX,mPosY,63,80); then 200-tick
-    /// countdown and a timed 0.8 s hit for 1800 damage. The full rake reanim shouldTrigger event
-    /// is approximated at the 80%-of-2s window (160 ticks after trigger).</summary>
+    /// <summary>GridItem::Update → Reanimation::Update then GridItem::UpdateRake (613-644).
+    /// Called from LevelRuntime.Step BEFORE Bridge.Tick, i.e. where Board::Update calls
+    /// UpdateGridItems() before UpdateGame (Board.cpp 5811-5815); the previous approximation
+    /// ran it after the zombies moved and used a counter==40 proxy for the 0.8s anim event.
+    /// Each alive rake does exactly one ScaryPotterRakeRules.Tick per board update. A found
+    /// target is any live zombie snapshot passing GridItem::RakeFindZombie's exact gates:
+    /// z.IsAlive covers !mDead && !IsDeadOrDying; EffectedByDamage(DamageRangeFlags.Ground)
+    /// covers EffectedByDamage(1U); row equality; and the source GetRectOverlap is a horizontal
+    /// min(right)-max(left) test (Board.cpp 9019-9023), not a vertical box test.</summary>
     private void UpdateScaryPotterRakes()
     {
-        if (_scaryPotterRakes.Count == 0 || Bridge is not IActorCombatBridge combat) return;
-        var snapshots = combat.SnapshotActors();
+        if (_scaryPotterRakes.Count == 0) return;
+        var combat = Bridge as IActorCombatBridge;
         foreach (var rake in _scaryPotterRakes)
         {
             if (!rake.IsAlive) continue;
-            if (rake.State is 0 or 1)
+            ActorSnapshot? target = null;
+            if (combat != null)
             {
-                var found = false;
-                foreach (var z in snapshots)
-                {
-                    if (!z.IsZombie || !z.IsAlive || z.Row != rake.Row || !z.EffectedByDamage(DamageRangeFlags.Ground)) continue;
-                    var rakeX = BoardGeometry.GridToPixelX(rake.Column);
-                    var zLeft = z.X + z.Body.Left;
-                    var zRight = zLeft + z.Body.Width;
-                    if (rakeX <= zRight && zLeft <= rakeX + 63f)
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-                if (found)
-                {
-                    rake.State = 2;
-                    rake.Counter = 200;
-                    Audio.PlayCue("swing");
-                }
+                var snapshots = combat.SnapshotActors();
+                target = FindRakeZombie(snapshots, rake);
             }
-            else if (rake.State == 2)
+            var step = ScaryPotterRakeRules.Tick(rake, target != null);
+            if (step.Triggered)
             {
-                rake.Counter--;
-                if (rake.Counter == 40) // 160 ticks after trigger ≈ ShouldTriggerTimedEvent(0.8 s)
-                {
-                    var z = FindRakeZombie(snapshots, rake);
-                    if (z is { } target)
-                    {
-                        combat.ApplyDamageToActor(target.Handle, 1800, DamageKind.Normal);
-                        Audio.PlayCue("bonk");
-                    }
-                }
-                if (rake.Counter <= 0) rake.IsAlive = false;
+                Audio.PlayCue("swing");
+                GD.Print($"LEVEL scary potter rake TRIGGERED grid=({rake.Column},{rake.Row}) tick={BattleTick} " +
+                         $"counter={rake.Counter} animRate={rake.AnimRate}");
             }
+            if (step.HitLanded)
+            {
+                if (target is { } hit)
+                    combat?.ApplyDamageToActor(hit.Handle, ScaryPotterRakeRules.HitDamage, DamageKind.Normal);
+                Audio.PlayCue("bonk");
+                GD.Print($"LEVEL scary potter rake HIT grid=({rake.Column},{rake.Row}) tick={BattleTick} " +
+                         $"animTime={rake.AnimTime:R} last={rake.LastAnimTime:R} counter={rake.Counter} " +
+                         $"target={(target is { } t2 ? t2.Handle.ToString() : "none")}");
+            }
+            if (step.Died)
+                GD.Print($"LEVEL scary potter rake DIE grid=({rake.Column},{rake.Row}) tick={BattleTick} counter=0");
         }
         _scaryPotterRakes.RemoveAll(r => !r.IsAlive);
     }
@@ -876,9 +857,12 @@ public sealed partial class LevelRuntime
         var rakeX = BoardGeometry.GridToPixelX(rake.Column);
         foreach (var z in snapshots)
         {
-            if (!z.IsZombie || !z.IsAlive || z.Row != rake.Row || !z.EffectedByDamage(DamageRangeFlags.Ground)) continue;
-            var zLeft = z.X + z.Body.Left;
-            if (rakeX <= zLeft + z.Body.Width && zLeft <= rakeX + 63f) return z;
+            if (!z.IsZombie || !z.IsAlive || z.Row != rake.Row) continue;
+            if (!z.EffectedByDamage(DamageRangeFlags.Ground)) continue;
+            // GridItem::RakeFindZombie 600 also rejects IsBobsledTeamWithSled(); 4-5 has no
+            // bobsled team, and ActorSnapshot.SledRiding already fails EffectedByDamage above.
+            if (ScaryPotterRakeRules.RakeRectOverlapsZombie(rakeX, z.X, z.Body.Left, z.Body.Width))
+                return z;
         }
         return null;
     }

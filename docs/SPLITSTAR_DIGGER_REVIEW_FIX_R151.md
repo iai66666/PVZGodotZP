@@ -82,4 +82,4 @@ Note: full Core count includes other agents' concurrent changes/tests in the sha
 - tests/PVZGodotZP.Core.Tests/W4SplitStarDiggerR150Tests.cs (17 facts; 3 new regression facts in this round)
 - docs/SPLITSTAR_DIGGER_REVIEW_FIX_R151.md (this file), appended review-fix section to docs/SPLITSTAR_DIGGER_R141.md + work/w4-research/cards/SPLITSTAR_DIGGER.md.
 - Not touched: 4-4/4-6 JSON/Store/Taco/reward; other agents' Fog/Stormy/ReanimPlayer/AudioDirector changes; no commit.
-- Earlier residual remains: DiggerTunnel attached dust not actor-followed (see original card §8).
+- Round6 (r152) note: the earlier DiggerTunnel attached dust residual is FIXED — see docs/DIGGER_TUNNEL_PARTICLE_R152.md; remaining honest Digger residuals are listed there §4.

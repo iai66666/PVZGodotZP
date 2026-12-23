@@ -356,6 +356,17 @@ public partial class R151SplitStarDiggerProbe : Node2D
                 dzbody.CurrentAnimation?.Name == "anim_dig" && !dzbody.AutoAdvance &&
                 Math.Abs(dzbody.Speed - 12f / 16f) < 0.03f && !dz.ShowsGroundShadow,
                 $"anim={dzbody.CurrentAnimation?.Name} speed={F(dzbody.Speed)} shadow={dz.ShowsGroundShadow}");
+            // ---------------- r152: attached PARTICLE_DIGGER_TUNNEL follows the actor ----------------
+            var dna = dn as ZombieActor;
+            var tunnelNode = dna?.DiggerTunnelParticleNode;
+            var tunnelState = tunnelNode?.State;
+            Check("r152 spawn: attached digger_tunnel ParticleEffectNode at (X+60,Y+100), z=same as zombie",
+                tunnelNode is not null && tunnelState is not null && tunnelState.Name == "digger_tunnel" && tunnelNode.Visible &&
+                tunnelNode.ZIndex == dn.ZIndex && MathF.Abs(tunnelState.CenterX - (dz.X + 60f)) < 0.05f &&
+                MathF.Abs(tunnelState.CenterY - (dz.Y + 100f)) < 0.05f,
+                tunnelState == null ? "no attached tunnel node" : $"state={tunnelState.Name} center=({F(tunnelState.CenterX)},{F(tunnelState.CenterY)}) expect=({F(dz.X + 60f)},{F(dz.Y + 100f)}) z={tunnelNode!.ZIndex}/actor={dn.ZIndex} updates={tunnelState.Updates}");
+            var followStartX = dz.X;
+            var followStartCenter = tunnelState?.CenterX ?? 0f;
             var ds0 = combat.SnapshotActors().FirstOrDefault(s => s.Handle == dz.Handle);
             Check("Digger tunneling reach: real snapshot EffectedByDamage Ground=false/OffGround=false/Underground=true; ice excluded",
                 ds0.IsZombie && !ds0.EffectedByDamage(DamageRangeFlags.Ground) && !ds0.EffectedByDamage(DamageRangeFlags.OffGround) &&
@@ -369,9 +380,31 @@ public partial class R151SplitStarDiggerProbe : Node2D
             for (var i = 0; i < 40; i++) rt.Step();
             Check("real PEA passes tunneling Digger untouched (health270/helmet100); only underground damage reaches it",
                 dz.Health == 270 && dz.HelmetHealth == 100, $"hp={dz.Health} helmet={dz.HelmetHealth}");
+            Check("r152 tunnel follow: same attached node after 40 ticks; center tracks (X+60,Y+100), delta equals actor delta",
+                ReferenceEquals(dna?.DiggerTunnelParticleNode, tunnelNode) && tunnelNode is not null && tunnelState is not null &&
+                GodotObject.IsInstanceValid(tunnelNode) && tunnelState.Name == "digger_tunnel" &&
+                MathF.Abs(tunnelState.CenterX - (dz.X + 60f)) < 0.05f &&
+                MathF.Abs(tunnelState.CenterY - (dz.Y + 100f)) < 0.05f &&
+                MathF.Abs((tunnelState.CenterX - followStartCenter) - (dz.X - followStartX)) < 0.05f &&
+                tunnelState.LiveParticlesInEmitter(0) + tunnelState.LiveParticlesInEmitter(1) > 0,
+                tunnelState == null ? "no attached tunnel node" : $"center=({F(tunnelState.CenterX)},{F(tunnelState.CenterY)}) expect=({F(dz.X + 60f)},{F(dz.Y + 100f)}) dx={F(tunnelState.CenterX - followStartCenter)} actorDx={F(dz.X - followStartX)} live={tunnelState.LiveParticlesInEmitter(0)}+{tunnelState.LiveParticlesInEmitter(1)}");
+            await Shot("digger_tunnel_attached_following");
             dz.X = 9.5f;
             rt.Step();
             await Frames(2);
+            var tunnelAfterDetach = dna?.DiggerTunnelParticleNode;
+            var tunnelVisibleAfter = scene!.FindChildren("ParticleEffect_digger_tunnel_*", "", true, false)
+                .OfType<ParticleEffectNode>().Count(n => GodotObject.IsInstanceValid(n) && n.Visible);
+            var riseNode = scene.FindChildren("ParticleEffect_digger_rise_*", "", true, false).OfType<ParticleEffectNode>()
+                .FirstOrDefault(n => GodotObject.IsInstanceValid(n) && n.State?.Name == "digger_rise" &&
+                                     MathF.Abs(n.State.CenterX - (dz.X + 60f)) < 0.5f);
+            Check("r152 TUNNELING->RISING: attached digger_tunnel hidden/freed; one world digger_rise at (x+60,y+118), z=actor z+1",
+                tunnelAfterDetach == null && tunnelVisibleAfter == 0 &&
+                (tunnelNode == null || !GodotObject.IsInstanceValid(tunnelNode) || !tunnelNode.Visible) &&
+                riseNode != null && riseNode.ZIndex == dn.ZIndex + 1 &&
+                MathF.Abs(riseNode.State!.CenterX - (dz.X + 60f)) < 0.05f &&
+                MathF.Abs(riseNode.State.CenterY - (dz.Y + 118f)) < 0.05f,
+                $"after={tunnelAfterDetach?.Name ?? "null"} visibleTunnel={tunnelVisibleAfter} rise={(riseNode == null ? "none" : $"{F(riseNode.State!.CenterX)},{F(riseNode.State!.CenterY)} z={riseNode.ZIndex}")} expected=({F(dz.X + 60f)},{F(dz.Y + 118f)}) actorZ={dn.ZIndex}");
             Check("Digger x<10 -> RISING state33 timer130 alt-120; real cues dirt_rise+wakeup; body anim_drill 20fps; OffGroundOnly",
                 dz.State == DiggerComponent.StateRising && dz.StateTimer == 130 && MathF.Abs(dz.Altitude + 120f) < 0.01f &&
                 !dz.Underground && dz.OffGroundOnly && dzbody.CurrentAnimation?.Name == "anim_drill" &&
@@ -381,6 +414,13 @@ public partial class R151SplitStarDiggerProbe : Node2D
             await Shot("digger_rising");
             for (var i = 0; i < 100; i++) rt.Step();
             await Frames(2);
+            Check("r152 digger_rise stays the original world-position particle while Digger rises; no tunnel attachment recreated",
+                riseNode != null && GodotObject.IsInstanceValid(riseNode) && riseNode.State is { } riseState &&
+                riseState.Name == "digger_rise" && riseState.Updates > 0 &&
+                MathF.Abs(riseState.CenterX - (dz.X + 60f)) < 0.05f &&
+                MathF.Abs(riseState.CenterY - (dz.Y + 118f)) < 0.05f &&
+                dna?.DiggerTunnelParticleNode == null,
+                riseNode == null || riseNode.State == null ? "no rise node" : $"rise=({F(riseNode.State.CenterX)},{F(riseNode.State.CenterY)}) updates={riseNode.State.Updates} tunnel={(dna?.DiggerTunnelParticleNode == null ? "null" : "present")}");
             Check("Digger rising at pc30: altitude20, anim_landing 12fps (real drive curve boundary)",
                 dz.State == DiggerComponent.StateRising && dz.StateTimer == 30 && Math.Abs(dz.Altitude - 20f) < 0.01f &&
                 dzbody.CurrentAnimation?.Name == "anim_landing" && Math.Abs(dzbody.Speed - 12f / 16f) < 0.03f,
@@ -495,6 +535,72 @@ public partial class R151SplitStarDiggerProbe : Node2D
                 backFireVisual == null || backFire == null ? "no visual" :
                     $"def={backFireVisual.Definition?.Name} pos={backFireVisual.Position} expect=({F(backFire.X + 55f)},{F(backFire.Y - 25f)}) scale={backFireVisual.Scale} parts={backFireVisual.LastDrawnPartCount}");
             await Shot("splitpea_backwards_fireball");
+
+            // ---------------- r152: DiggerLoseAxe detach + RISE_WITHOUT_AXE digger_rise; death detach ----------------
+            var dh2 = bridge.Spawn(new ActorSpawnRequest("Z_18", 500f, 0f, 4, true, false, string.Empty, Array.Empty<string>()));
+            var dn2 = NodeFor(rt, dh2.Id) as ZombieActor;
+            var dz2 = dn2?.State;
+            if (dn2 is null || dz2 is null) { Check("second digger missing", false); return; }
+            rt.Step();
+            await Frames(2);
+            var tunnel2 = dn2.DiggerTunnelParticleNode;
+            var tunnel2State = tunnel2?.State;
+            Check("r152 second Digger spawn: attached digger_tunnel created at (X+60,Y+100), z = actor z",
+                tunnel2 != null && tunnel2State != null && tunnel2State.Name == "digger_tunnel" && tunnel2.Visible &&
+                tunnel2.ZIndex == dn2.ZIndex && MathF.Abs(tunnel2State.CenterX - (dz2.X + 60f)) < 0.05f &&
+                MathF.Abs(tunnel2State.CenterY - (dz2.Y + 100f)) < 0.05f,
+                tunnel2State == null ? "no attached tunnel node" : $"state={tunnel2State.Name} center=({F(tunnel2State.CenterX)},{F(tunnel2State.CenterY)}) expect=({F(dz2.X + 60f)},{F(dz2.Y + 100f)}) updates={tunnel2State.Updates}");
+            var x2Before = dz2.X;
+            var c2Before = tunnel2State?.CenterX ?? 0f;
+            rt.Step();
+            Check("r152 second Digger follow: same tunnel node tracks actor movement (delta centre = delta X+60/Y+100)",
+                ReferenceEquals(dn2.DiggerTunnelParticleNode, tunnel2) && tunnel2State is not null &&
+                MathF.Abs(tunnel2State.CenterX - (dz2.X + 60f)) < 0.05f &&
+                MathF.Abs(tunnel2State.CenterY - (dz2.Y + 100f)) < 0.05f &&
+                MathF.Abs((tunnel2State.CenterX - c2Before) - (dz2.X - x2Before)) < 0.05f,
+                tunnel2State == null ? "no attached tunnel node" : $"center=({F(tunnel2State.CenterX)},{F(tunnel2State.CenterY)}) expect=({F(dz2.X + 60f)},{F(dz2.Y + 100f)}) dx={F(tunnel2State.CenterX - c2Before)} actorDx={F(dz2.X - x2Before)}");
+            var lost2 = dz2.GetComponent<DiggerComponent>()!.TryLoseAxeForMagnet(dz2, bridge);
+            rt.Step();
+            await Frames(2);
+            var tunnel2After = dn2.DiggerTunnelParticleNode;
+            var visibleTunnel2 = scene!.FindChildren("ParticleEffect_digger_tunnel_*", "", true, false)
+                .OfType<ParticleEffectNode>().Count(n => GodotObject.IsInstanceValid(n) && n.Visible);
+            Check("r152 DiggerLoseAxe: 32->PAUSE_WITHOUT_AXE(34), attached digger_tunnel hidden/freed; paused Digger has no tunnel particle",
+                lost2 && dz2.State == DiggerComponent.StatePauseWithoutAxe && tunnel2After == null && visibleTunnel2 == 0 &&
+                (tunnel2 == null || !GodotObject.IsInstanceValid(tunnel2) || !tunnel2.Visible),
+                $"lost={lost2} state={dz2.State} attachedAfter={tunnel2After?.Name ?? "null"} visibleTunnel={visibleTunnel2}");
+            var pauseX2 = dz2.X;
+            var pauseY2 = dz2.Y;
+            var guard2 = 0;
+            while (dz2.State == DiggerComponent.StatePauseWithoutAxe && guard2++ < 220) rt.Step();
+            await Frames(2);
+            var rise2 = scene!.FindChildren("ParticleEffect_digger_rise_*", "", true, false).OfType<ParticleEffectNode>()
+                .FirstOrDefault(n => GodotObject.IsInstanceValid(n) && n.State?.Name == "digger_rise" &&
+                                     MathF.Abs(n.State.CenterX - (pauseX2 + 60f)) < 0.5f);
+            Check("r152 PAUSE reaches 0 -> RISE_WITHOUT_AXE(35) emits one world digger_rise at (pauseX+60,Y+118); no tunnel attach",
+                dz2.State == DiggerComponent.StateRiseWithoutAxe && dz2.StateTimer == 130 && guard2 >= 190 && guard2 <= 210 &&
+                rise2 != null && MathF.Abs(rise2.State!.CenterX - (pauseX2 + 60f)) < 0.05f &&
+                MathF.Abs(rise2.State.CenterY - (pauseY2 + 118f)) < 0.05f &&
+                dn2.DiggerTunnelParticleNode == null && !DiggerComponent.HasAttachedTunnelParticle(dz2),
+                $"state={dz2.State} timer={dz2.StateTimer} guard={guard2} rise={(rise2 == null ? "none" : $"{F(rise2.State!.CenterX)},{F(rise2.State!.CenterY)}")} expect=({F(pauseX2 + 60f)},{F(pauseY2 + 118f)})");
+            var dh3 = bridge.Spawn(new ActorSpawnRequest("Z_18", 450f, 0f, 4, true, false, string.Empty, Array.Empty<string>()));
+            var dn3 = NodeFor(rt, dh3.Id) as ZombieActor;
+            var dz3 = dn3?.State;
+            if (dn3 is null || dz3 is null) { Check("third digger missing", false); return; }
+            rt.Step();
+            await Frames(2);
+            var tunnel3 = dn3.DiggerTunnelParticleNode;
+            var died3 = ActorSimulation.DieWithLoot(dz3, bridge);
+            rt.Step();
+            await Frames(2);
+            var dn3Alive = GodotObject.IsInstanceValid(dn3);
+            var tunnel3After = dn3Alive ? dn3.DiggerTunnelParticleNode : null;
+            var visibleTunnel3 = scene!.FindChildren("ParticleEffect_digger_tunnel_*", "", true, false)
+                .OfType<ParticleEffectNode>().Count(n => GodotObject.IsInstanceValid(n) && n.Visible);
+            Check("r152 death/removal while TUNNELING: attached digger_tunnel hidden/freed by PrepareForRemoval; no visible tunnel particles remain",
+                died3 && tunnel3 != null && tunnel3After == null && visibleTunnel3 == 0 &&
+                (tunnel3 == null || !GodotObject.IsInstanceValid(tunnel3) || !tunnel3.Visible) && !GodotObject.IsInstanceValid(dn3),
+                $"died={died3} actorAlive={dn3Alive} attachedAfter={tunnel3After?.Name ?? "null"} visibleTunnel={visibleTunnel3}");
 
             GD.Print($"R151 DIGEST tag={_tag} wide={_wide} tick={rt.BattleTick} spX={F(sp.X)} spMuzzle={F(sp.MuzzleLocalX)} " +
                 $"frontHealth={fz.Health} backHealth={bz.Health} starX={(st is null ? 0 : F(st.X))} diggerX={F(dz.X)} diggerState={dz.State}");

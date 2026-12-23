@@ -27,6 +27,10 @@ public sealed partial class LevelScene
     private int _scaryPotterRakeChargesApplied;
     private int _scaryPotterHoveredPotId = -1;
     private LevelDrawLayer[] _scaryPotterHighlightLayers = Array.Empty<LevelDrawLayer>();
+    private readonly List<ReanimPlayer> _scaryPotterRakePlayers = new();
+    private string _scaryPotterRakeAnimation = string.Empty;
+    private int _scaryPotterRakeFrameCount;
+    private bool _scaryPotterRakeViewMissingLogged;
 
     private void EnsureScaryPotterLayers()
     {
@@ -94,6 +98,24 @@ public sealed partial class LevelScene
             GD.PushWarning($"LEVEL scary potter mallet reanim '{plan.HammerReanim}/{plan.HammerAnimation}' missing");
         }
 
+        // r141 round6 GridItem::DrawGridItem 116-120 draws the GridItem's attached reanimation
+        // after its type-specific draw (the RAKE case itself draws nothing). Board::CreateRakeReanim
+        // 1555-1562 adds REANIM_RAKE=reanim/Rake.reanim at (mPosX+20,mPosY), rate 0,
+        // PLAY_ONCE_AND_HOLD. EN 1.0.0.1051 asset: 8 frames, fps20, tracks Layer1/Layer2; the
+        // asset-pipeline JSON has no anim_* track so the loader's anim_all covers frame0..7.
+        var rakeDefinition = _assets.Reanim("Rake");
+        var rakeAnimation = rakeDefinition?.FindAnimation("anim_all");
+        if (rakeDefinition != null && rakeAnimation != null)
+        {
+            _scaryPotterRakeAnimation = rakeAnimation.Name;
+            _scaryPotterRakeFrameCount = rakeAnimation.FrameCount;
+            GD.Print($"LEVEL scary potter rake view reanim=Rake/{_scaryPotterRakeAnimation} frames={_scaryPotterRakeFrameCount} fps={rakeDefinition.Fps}");
+        }
+        else
+        {
+            GD.PushWarning("LEVEL scary potter rake reanim 'Rake/anim_all' missing");
+        }
+
         // COIN_USABLE_SEED_PACKET renders at RENDER_LAYER_FOG (above cursor preview, below HUD).
         _usableSeedLayer = new LevelDrawLayer
         {
@@ -150,6 +172,61 @@ public sealed partial class LevelScene
                 _scaryPotterMalletPlayer.SeekFramePosition(Math.Min(cursor, Math.Max(0f, frames - 0.001f)));
             }
             _scaryPotterMalletWasVisible = active;
+        }
+        SyncScaryPotterRakeViews();
+    }
+
+    /// <summary>Draws the attached REANIM_RAKE for every live rake. mAnimTime is runtime state
+    /// updated by ScaryPotterRakeRules (Reanimation::Update semantics); the player is a manual
+    /// cursor, frame position = mAnimTime * (FrameCount - 1) because GetFrameTime uses
+    /// mFrameCount-1 for PLAY_ONCE_AND_HOLD (Reanimator.cpp 912-917).</summary>
+    private void SyncScaryPotterRakeViews()
+    {
+        if (_runtime is null) return;
+        var rakes = _runtime.ScaryPotterRakes;
+        if (string.IsNullOrEmpty(_scaryPotterRakeAnimation))
+        {
+            foreach (var hidden in _scaryPotterRakePlayers) hidden.Visible = false;
+            if (!_scaryPotterRakeViewMissingLogged && rakes.Count > 0)
+            {
+                _scaryPotterRakeViewMissingLogged = true;
+                GD.PushWarning("LEVEL scary potter rake is alive but Rake reanim/anim_all is unavailable");
+            }
+            return;
+        }
+        while (_scaryPotterRakePlayers.Count < rakes.Count)
+        {
+            var index = _scaryPotterRakePlayers.Count;
+            var definition = _assets.Reanim("Rake");
+            var player = new ReanimPlayer
+            {
+                Name = $"ScaryPotterRake_{index}",
+                AutoAdvance = false,
+                Visible = false,
+            };
+            _entityLayer.AddChild(player);
+            player.Configure(definition!, _scaryPotterRakeAnimation, loop: false, speed: 1f);
+            player.AutoAdvance = false;
+            _scaryPotterRakePlayers.Add(player);
+        }
+        for (var i = 0; i < _scaryPotterRakePlayers.Count; i++)
+        {
+            var player = _scaryPotterRakePlayers[i];
+            if (i >= rakes.Count || !rakes[i].IsAlive)
+            {
+                player.Visible = false;
+                continue;
+            }
+            var rake = rakes[i];
+            player.Visible = true;
+            // GridItem mRenderOrder = MakeRenderOrder(GRAVE_STONE,row,9): same band as the pot
+            // draw layers (row*10-1) while this layer is a later sibling, drawn after them.
+            player.ZIndex = rake.Row * 10 - 1;
+            player.Position = new Vector2(
+                BoardGeometry.GridToPixelX(rake.Column) + ScaryPotterRakeRules.RakeReanimXOffset,
+                BoardGeometry.GridToPixelY(rake.Column, rake.Row, _plan.Terrain));
+            var framePosition = Mathf.Clamp(rake.AnimTime, 0f, 1f) * Math.Max(0, _scaryPotterRakeFrameCount - 1);
+            player.SeekFramePosition(framePosition);
         }
     }
 

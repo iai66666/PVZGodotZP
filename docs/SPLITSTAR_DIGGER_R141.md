@@ -149,9 +149,17 @@ R151 真窗覆盖 (4:3/16:9 各一次): real window/visible; 数据; particles/c
 
 ## 8. 已知边界 / residual
 
-- Digger 的 PARTICLE_DIGGER_TUNNEL 源为 AddAttachedParticle (跟随 actor); 当前项目只有一次性 world-position ReportParticle 通路: 组件在 spawn 时按源偏移 (60,100) 发出 digger_tunnel 粒子系统, 但 ParticleEffectNode 没有 actor 跟随接口, dust 不随隧道移动 (按自身 duration 结束)。逻辑/判定/其它粒子/表现使用源码常量。后续可补 attached particle (来源偏移已记录)。
+- Digger 的 PARTICLE_DIGGER_TUNNEL 附着粒子原残留已在 r152 修复（spawn attach/逐 tick 跟随/RISING·LoseAxe·死亡立即 detach，见 §10 与 docs/DIGGER_TUNNEL_PARTICLE_R152.md）；本行保留作历史指示。
 - Z_17 melee 增 bodyTop=30 纯数据补全 (现有源码证据已在 melee; 仅 Starfruit 角度/Y 中心使用); 未改 Z_17 其它逻辑。
 - 未改 4-4 schema / LevelRuntime 奖励 / Store / Taco; 未打开/改 4-6 JSON; 未 git commit。
+
+
+## 10. Round6 r152 — attached DIGGER_TUNNEL lifecycle fixed
+
+- The §8 DiggerTunnel dust residual is now fixed: attached particle follows the actor (SystemMove/Translate on live anchor X+60,Y+100), immediately dies on TUNNELING→RISING / DiggerLoseAxe / death/removal (PrepareForRemoval + _ExitTree), no spawn world event; world DIGGER_RISE at X+60,Y+118 on both rise paths verified as real ParticleEffectNode.
+- Final: Core full **1828/0** (includes concurrent RAKE tests; W4SplitStarDiggerR150Tests **18/18**), R151 real window 4:3 **49/0** / 16:9 **49/0**, digest tick=1085 (same both windows: spX200 spMuzzle61.6 frontHealth0 backHealth0 starX280 diggerX100 diggerState37), validate crossIssues0, CoordinateGate 187 files PASS, LevelIdGate 168 files PASS, selftest **239/0**, build 0 errors.
+- NEW screenshot r151_{43,169}_digger_tunnel_attached_following.png; new doc docs/DIGGER_TUNNEL_PARTICLE_R152.md (contains honest remaining Digger residuals: DrawShadow +5/+17/+14 branch; RISING draw clip; mRenderOffset7 compression; dying mHasObject IsWalkingBackwards branch; surprise reanim position-equivalent).
+- Files changed this round: src/Actors/World4Digger.cs, src/Presentation/Actors/PlantZombieActors.World4R150.cs, src/Presentation/Actors/PlantZombieActors.cs (PrepareForRemoval call only), src/Dev/R151SplitStarDiggerProbe.cs, tests/.../W4SplitStarDiggerR150Tests.cs, docs. No commit; other agents' RAKE/Fog files untouched.
 
 ## 9. review1-fix-actors-visible (r151) — F-02 / F-04 / BACK_PEA×Torchwood 已修
 

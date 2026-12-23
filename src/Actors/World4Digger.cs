@@ -139,9 +139,28 @@ public sealed class DiggerComponent : IActorComponent
         actor.WalkSpeedMaxOverride = _spec.TunnelSpeedMax;
         SyncReachFlags(actor);
         StartSong(actor, context);
-        // 371: AddAttachedParticle(60, 100, PARTICLE_DIGGER_TUNNEL).
-        context.ReportParticle(_spec.TunnelParticle, actor.X + _spec.TunnelParticleOffsetX,
-            actor.Y + _spec.TunnelParticleOffsetY, actor.Row * 10 + 1);
+        // 371: AddAttachedParticle(60, 100, PARTICLE_DIGGER_TUNNEL) is an attachment to
+        // mAttachmentID (follows mPosX/mPosY every 100 Hz update; dies on detach), not a
+        // world-position particle event. The presentation ZombieActor owns that attachment
+        // via DiggerComponent.HasAttachedTunnelParticle / TunnelParticleAnchor below.
+    }
+
+    /// <summary>Zombie::AddAttachedParticle(60,100,PARTICLE_DIGGER_TUNNEL) at Initialize 371:
+    /// the tunnel dust lives only on a live on-board TUNNELING(32) Digger. RISING, the
+    /// TUNNELING_PAUSE_WITHOUT_AXE of DiggerLoseAxe (2708), death/removal all detach+die it
+    /// (AttachmentDetachCrossFadeParticleType nullptr -> ParticleSystemDie). It is never
+    /// spawned for previews (phase CUTSCENE 39) and is re-created only by a fresh spawn.</summary>
+    public static bool HasAttachedTunnelParticle(ActorInstance actor) =>
+        actor.Definition.Digger is not null && !actor.IsPreview && actor.IsAlive &&
+        !actor.RemoveRequested && actor.State == StateTunneling;
+
+    /// <summary>Source AttachParticle offset: system centre = zombie mPos + (thePosX,thePosY)
+    /// = (mX+60, mY+100) for PARTICLE_DIGGER_TUNNEL. AttachmentUpdateAndMove sends the live
+    /// mPosX/mPosY each 100 Hz tick, so the anchor moves by the same delta as the actor.</summary>
+    public static (float X, float Y) TunnelParticleAnchor(ActorInstance actor)
+    {
+        var spec = actor.Definition.Digger ?? throw new InvalidOperationException("not a Digger actor");
+        return (actor.X + spec.TunnelParticleOffsetX, actor.Y + spec.TunnelParticleOffsetY);
     }
 
     /// <summary>Zombie::IsWalkingBackwards 5081-5109 for the live Digger phases (excluding dying).</summary>
