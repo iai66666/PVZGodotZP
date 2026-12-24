@@ -118,17 +118,18 @@ public partial class LevelScene
     }
 
     /// <summary>
-    /// r104: the sun / coin collect flight targets are drawn in stage (content) coordinates and
-    /// point at the HUD counters. The counters now sit on the screen's left edge, i.e. at
-    /// content x = original - O, so the flight targets follow. At 4:3 O=0 -> original constants.
+    /// R75 REVIEW13-VIS-03: gameplay collection targets are ORIGINAL 4:3 content coordinates on
+    /// every window. The old r104 code wrote HUD-screen-anchored x (45-O / 39-O) into the same
+    /// runtime fields, which changed collected-sun credit ticks/state by window. Keep the runtime
+    /// targets fixed here; SyncSunViews/SyncCoinViews apply the wide HUD offset to the visual
+    /// flight only (same content target plus a presentation-only parent offset).
     /// </summary>
     private void SyncHudCollectTargets()
     {
         if (_runtime == null)
             return;
-        var half = WsOffsetX;
-        _runtime.SunCollectTarget = new Vector2(45f - half, 30f);
-        _runtime.CoinCollectTarget = new Vector2(CoinRules.CoinBankTargetX - half, CoinRules.CoinBankTargetY);
+        _runtime.SunCollectTarget = new Vector2(SunCoinRules.GameplaySunCollectTargetX, SunCoinRules.GameplaySunCollectTargetY);
+        _runtime.CoinCollectTarget = new Vector2(CoinRules.CoinBankTargetX, CoinRules.CoinBankTargetY);
     }
 
     /// <summary>

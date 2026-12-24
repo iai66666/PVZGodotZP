@@ -22,6 +22,11 @@ public static class SunCoinRules
     public const float SkyVelocityY = 0.67f;
     public const float CollectStepDivisor = 21f;
     public const float CollectArriveDistance = 8f;
+    /// <summary>R75 REVIEW13-VIS-03: original 4:3 gameplay collection target (source seed-bank sun
+    /// icon content position). Runtime credit/flight timing always approaches this, on every
+    /// window; widescreen offsets are presentation-only.</summary>
+    public const float GameplaySunCollectTargetX = 45f;
+    public const float GameplaySunCollectTargetY = 30f;
     public const float CollectScaleFactor = 0.05f;
     public const float CollectScaleMin = 0.5f;
     public const float CollectAlphaFactor = 0.035f;

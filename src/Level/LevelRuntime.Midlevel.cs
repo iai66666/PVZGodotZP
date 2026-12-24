@@ -190,8 +190,11 @@ public sealed partial class LevelRuntime
         // with legacy dictionary insertion tick order; true = source plants→zombies order. Apply
         // only after validation/fresh-runtime guards so a rejected replay cannot mutate the live
         // bridge; remember it for later captures of this resumed session.
+        var previousPlantsFirstOrder = _plantsFirstTickOrder;
+        var orderBridge = Bridge as ActorSceneBridge;
+        var previousBridgeLegacy = orderBridge?.PreserveLegacyInsertionTickOrder ?? false;
         _plantsFirstTickOrder = snapshot.PlantsFirstTickOrder;
-        if (Bridge is ActorSceneBridge orderBridge)
+        if (orderBridge is not null)
             orderBridge.PreserveLegacyInsertionTickOrder = !_plantsFirstTickOrder;
 
         var buckets = new Dictionary<int, Queue<LevelResumeAction>>();
@@ -407,6 +410,12 @@ public sealed partial class LevelRuntime
             {
                 _resumeActions.Clear();
                 _resumeActions.AddRange(recordedSoFar);
+                // R75 REVIEW13-VIS-02: late validation/action failure rolls the tick-order
+                // mode back with the other replay state; the live bridge is not left legacy
+                // while the runtime still reports source plants-first.
+                _plantsFirstTickOrder = previousPlantsFirstOrder;
+                if (orderBridge is not null)
+                    orderBridge.PreserveLegacyInsertionTickOrder = previousBridgeLegacy;
             }
         }
         _deferResumeAudio = false;

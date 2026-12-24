@@ -50,6 +50,33 @@ public sealed class World5M1CoreTests
         Assert.Equal(-10f, cat.Get("P_26").FlowerPotHeightOffsetY);
     }
 
+    [Fact]
+    public void R75_PotAwarePlantingGhostOffset_AndOriginalSunCollectTarget_ArePureDataRules()
+    {
+        var cat = Catalog;
+        var cabbage = cat.Get("P_33"); var chomper = cat.Get("P_07"); var pot = cat.Get("P_34");
+        var cabbageGhost = 340f + FlowerPotRules.PlantDrawHeightOffsetWithPot(cabbage.PlantDrawHeightOffset, true, false, cabbage.FlowerPotHeightOffsetY);
+        var chomperGhost = 235f + FlowerPotRules.PlantDrawHeightOffsetWithPot(chomper.PlantDrawHeightOffset, true, false, chomper.FlowerPotHeightOffsetY);
+        Assert.Equal(335f, cabbageGhost);
+        Assert.Equal(225f, chomperGhost);
+        Assert.Equal(340f, FlowerPotRules.PlantDrawHeightOffsetWithPot(340f, false, false, -5f));
+        // FLOWERPOT's own seed never adds its FlowerPotHeightOffset (its static +26 stays).
+        Assert.Equal(pot.PlantDrawHeightOffset, FlowerPotRules.PlantDrawHeightOffsetWithPot(pot.PlantDrawHeightOffset, true, true, pot.FlowerPotHeightOffsetY));
+        // Original runtime gameplay sun target (45,30), not the old wide HUD-anchored (-88,30):
+        // a real first sky sun at (411,60) reaches credit after 80 battle ticks on any window.
+        static int CreditLatency(float x, float y, float tx, float ty)
+        {
+            var moves = 0;
+            while (MathF.Sqrt((tx - x) * (tx - x) + (ty - y) * (ty - y)) >= SunCoinRules.CollectArriveDistance)
+            { x += (tx - x) / SunCoinRules.CollectStepDivisor; y += (ty - y) / SunCoinRules.CollectStepDivisor; moves++; }
+            return moves + 1;
+        }
+        Assert.Equal(45f, SunCoinRules.GameplaySunCollectTargetX);
+        Assert.Equal(30f, SunCoinRules.GameplaySunCollectTargetY);
+        Assert.Equal(80, CreditLatency(411f, 60f, SunCoinRules.GameplaySunCollectTargetX, SunCoinRules.GameplaySunCollectTargetY));
+        Assert.True(CreditLatency(411f, 60f, 45f - 133f, 30f) > 80);
+    }
+
     private static LobbedProjectile NewLob(float x, float y, int row, float rangeX, float rangeY,
         TerrainKind terrain = TerrainKind.Day, float rotationSpeed = -0.05f)
     {

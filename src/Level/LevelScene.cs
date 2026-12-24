@@ -310,6 +310,11 @@ public partial class LevelScene : Control
     private readonly Dictionary<int, ReanimPlayer> _bowlingNutNodes = new();
     private ReanimDefinition? _bowlingNutDefinition;
     private readonly Dictionary<int, SunSprite> _sunViews = new();
+    // R75: presentation-only wide HUD flight offsets. Runtime token paths always approach the
+    // original content targets (45,30)/(39,558); these start-distance samples convert the
+    // remaining distance into a visual-only parent offset toward the screen-left HUD counter.
+    private readonly Dictionary<int, float> _sunWideFlightStartDistance = new();
+    private readonly Dictionary<int, float> _coinWideFlightStartDistance = new();
     // r66 money coins: original reanim spin (silver/gold/diamonds) + moving silver/gold dollar
     // sprites. r72: alias of _sunLayer (same PunctuationLayer above HUD and below overlays).
     private Node2D _coinLayer = null!;
@@ -1202,9 +1207,11 @@ public partial class LevelScene : Control
         foreach (var view in _sunViews.Values)
             view.QueueFree();
         _sunViews.Clear();
+        _sunWideFlightStartDistance.Clear();
         foreach (var view in _coinViews.Values)
             view.QueueFree();
         _coinViews.Clear();
+        _coinWideFlightStartDistance.Clear();
         foreach (var player in _mowerNodes.Values)
             player.QueueFree();
         _mowerNodes.Clear();
@@ -2326,6 +2333,22 @@ public partial class LevelScene : Control
             : 0f;
     }
 
+    /// <summary>R75 REVIEW13-VIS-01 / CursorObject.cpp 323 + Plant.cpp 3538-3580:
+    /// the planting-cell preview calls PlantDrawHeightOffset(board, plant=null, seed, gridX, gridY),
+    /// adding PlantFlowerPotHeightOffset(seed,1) when this cell holds a live FlowerPot and the
+    /// selected seed is not FLOWERPOT itself. The held cursor follows board=null static offset;
+    /// only the cell ghost uses this board-aware value (Cabbage 340→335, Chomper 235→225).
+    /// </summary>
+    private float PlantCursorCellHeightOffset(string actorId, int gridX, int gridY, float staticHeight)
+    {
+        _actorCatalog ??= ActorCatalog.LoadEmbedded();
+        if (!ActorId.TryParse(actorId, out var key) || !_actorCatalog.TryGet(key, out var definition) ||
+            definition.HasComponent("flowerpot"))
+            return staticHeight;
+        var hasPot = _bridge is ActorSceneBridge liveBridge && liveBridge.HasFlowerPotAt(gridX, gridY);
+        return FlowerPotRules.PlantDrawHeightOffsetWithPot(staticHeight, hasPot, false, definition.FlowerPotHeightOffsetY);
+    }
+
     /// <summary>CursorObject::Draw CURSOR_TYPE_PLANT_FROM_BANK offsets for DrawSeedType.</summary>
     private static Vector2 PlantCursorDrawOffset(string seedId, float plantHeightOffset)
     {
@@ -2426,8 +2449,9 @@ public partial class LevelScene : Control
             // ActorSprite and this cached pose therefore sit at rowY+plantHeightOffset.
             // Go through SetPosePosition so the cached-frame origin delta (P_05: cacheOrigin
             // 32,32 minus the 20 px cache padding = +12,+12 at scale .8) matches ActorSprite.
+            var cellHeightOffset = PlantCursorCellHeightOffset(actorId, gridX, gridY, plantHeightOffset);
             var cell = new Vector2(BoardGeometry.GridToPixelX(gridX),
-                BoardGeometry.GridToPixelY(gridX, gridY, _plan.Terrain) + plantHeightOffset);
+                BoardGeometry.GridToPixelY(gridX, gridY, _plan.Terrain) + cellHeightOffset);
             // r107: draw the translucent grid ghost in the top board band of its current row
             // (above that row's grave; row 5 needs the higher band above all pool actors).
             _plantPreviewLayer.ZIndex = PlantPreviewZForRow(gridY);
@@ -3159,6 +3183,9 @@ public partial class LevelScene : Control
     {
         var alive = _aliveViewIds;
         alive.Clear();
+        var sunWideShiftX = MathF.Max(0f, WsOffsetX);
+        var sunVisualTarget = _runtime.SunCollectTarget + new Vector2(-sunWideShiftX, 0f);
+        var sunRuntimeTarget = _runtime.SunCollectTarget;
         foreach (var sun in _runtime.Suns)
         {
             alive.Add(sun.Id);
@@ -3172,7 +3199,26 @@ public partial class LevelScene : Control
                 view.Configure(definition);
                 _sunViews[sun.Id] = view;
             }
-            view.Apply(sun, _runtime.SunCollectTarget);
+            if (sun.Collected && sunWideShiftX > 0.01f)
+            {
+                if (!_sunWideFlightStartDistance.TryGetValue(sun.Id, out var startDistance))
+                {
+                    startDistance = new Vector2(sun.X, sun.Y).DistanceTo(sunRuntimeTarget);
+                    _sunWideFlightStartDistance[sun.Id] = startDistance;
+                }
+                var currentDistance = new Vector2(sun.X, sun.Y).DistanceTo(sunRuntimeTarget);
+                var flightProgress = startDistance > 0.001f ? Mathf.Clamp(1f - currentDistance / startDistance, 0f, 1f) : 1f;
+                // Runtime X/Y still follow the original content target; only this presentation
+                // view slides left toward the screen-anchored wide HUD counter.
+                view.Apply(sun, sunVisualTarget);
+                view.Position += new Vector2(-sunWideShiftX * flightProgress, 0f);
+            }
+            else
+            {
+                _sunWideFlightStartDistance.Remove(sun.Id);
+                view.Apply(sun, sunRuntimeTarget);
+                view.Position = Vector2.Zero;
+            }
         }
 
         if (_sunViews.Count > alive.Count)
@@ -3189,6 +3235,7 @@ public partial class LevelScene : Control
                 {
                     _sunViews[id].QueueFree();
                     _sunViews.Remove(id);
+                    _sunWideFlightStartDistance.Remove(id);
                 }
             }
         }
@@ -3208,6 +3255,9 @@ public partial class LevelScene : Control
             return;
         var alive = _aliveViewIds;
         alive.Clear();
+        var coinWideShiftX = MathF.Max(0f, WsOffsetX);
+        var coinVisualTarget = _runtime.CoinCollectTarget + new Vector2(-coinWideShiftX, 0f);
+        var coinRuntimeTarget = _runtime.CoinCollectTarget;
         foreach (var coin in _runtime.Coins)
         {
             alive.Add(coin.Id);
@@ -3229,7 +3279,24 @@ public partial class LevelScene : Control
                     _coinAwardGlowTexture);
                 _coinViews[coin.Id] = view;
             }
-            view.Apply(coin, _runtime.CoinCollectTarget);
+            if (coin.Collected && coinWideShiftX > 0.01f)
+            {
+                if (!_coinWideFlightStartDistance.TryGetValue(coin.Id, out var startDistance))
+                {
+                    startDistance = new Vector2(coin.X, coin.Y).DistanceTo(coinRuntimeTarget);
+                    _coinWideFlightStartDistance[coin.Id] = startDistance;
+                }
+                var currentDistance = new Vector2(coin.X, coin.Y).DistanceTo(coinRuntimeTarget);
+                var flightProgress = startDistance > 0.001f ? Mathf.Clamp(1f - currentDistance / startDistance, 0f, 1f) : 1f;
+                view.Apply(coin, coinVisualTarget);
+                view.Position = new Vector2(-coinWideShiftX * flightProgress, 0f);
+            }
+            else
+            {
+                _coinWideFlightStartDistance.Remove(coin.Id);
+                view.Apply(coin, coinRuntimeTarget);
+                view.Position = Vector2.Zero;
+            }
         }
         if (_coinViews.Count > alive.Count)
         {
@@ -3243,6 +3310,7 @@ public partial class LevelScene : Control
                 {
                     _coinViews[id].QueueFree();
                     _coinViews.Remove(id);
+                    _coinWideFlightStartDistance.Remove(id);
                 }
             }
         }

@@ -128,6 +128,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Assets = assets;
         Audio = audio;
         Bridge = bridge;
+        // R75 REVIEW13-VIS-02: runtime is the single owner of tick-order mode. Every fresh
+        // LevelRuntime starts source plants-first (field initializer true) and must reset the
+        // possibly reused shared bridge flag to that default. RebuildActorsAndRuntime creates
+        // a new runtime over the same bridge; without this, a late-failed legacy replay left
+        // PreserveLegacyInsertionTickOrder=true while the new runtime reported true (leak).
+        if (Bridge is ActorSceneBridge freshOrderBridge)
+            freshOrderBridge.PreserveLegacyInsertionTickOrder = !_plantsFirstTickOrder;
         _entityLayerForFx = entityLayer;
         _seed = seed;
         _rng = new Mt19937(seed);

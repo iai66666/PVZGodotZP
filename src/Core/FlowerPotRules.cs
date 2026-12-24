@@ -209,4 +209,12 @@ public static class FlowerPotRules
         if (cell.HasNormalPlant) return PlantingReason.NotHere;
         return PlantingReason.Ok;
     }
+
+    /// <summary>R75 REVIEW13-VIS-01: shared pure part of PlantDrawHeightOffset(board, seed, gridX,
+    /// gridY) (Plant.cpp 3576-3580 / CursorObject.cpp 323): a live pot under a non-FLOWERPOT
+    /// seed adds PlantFlowerPotHeightOffset(seed,1); the pot itself never adds its own offset.
+    /// Used by the live planting-cell ghost; the held cursor keeps the board=null static value.</summary>
+    public static float PlantDrawHeightOffsetWithPot(float staticOffset, bool hasLiveFlowerPot,
+        bool seedIsFlowerPot, float flowerPotHeightOffset)
+        => hasLiveFlowerPot && !seedIsFlowerPot ? staticOffset + flowerPotHeightOffset : staticOffset;
 }

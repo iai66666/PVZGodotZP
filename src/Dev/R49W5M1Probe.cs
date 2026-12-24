@@ -394,6 +394,31 @@ public partial class R49W5M1Probe : Node2D
                 spSelected && groundAdvice == "ADVICE_PLANTING_NEEDS_GROUND" &&
                 locEarly.Text(groundAdvice, string.Empty) == "Spikeweeds can only be planted on solid ground" && backToCabbage,
                 $"slot={spSlot} selected={spSelected} key={groundAdvice} text='{locEarly.Text(groundAdvice, string.Empty)}' back={backToCabbage} cards=[{string.Join(",", rt.BattleCards.Select(c => c.SeedId))}]");
+            // ---- R75 REVIEW13-VIS-01: empty-pot planting-cell ghost includes source FlowerPotHeightOffset (real cards/pots) ----
+            var r75Grid = PrivField(scene, "_plantGridPreview") as Node2D;
+            var r75ChompSlot = -1; for (var r75si = 0; r75si < rt.BattleCards.Count; r75si++) if (rt.BattleCards[r75si].SeedId == "CHOMPER") r75ChompSlot = r75si;
+            var r75ChompSelected = r75ChompSlot >= 0 && rt.SelectBattleCard(r75ChompSlot);
+            SetFld(scene, "_demoPointer", new Vector2(120f, 300f));
+            await Frames(2);
+            var r75ChompGhostY = r75Grid?.GlobalPosition.Y ?? -999f; var r75ChompGhostVisible = r75Grid?.Visible ?? false;
+            rt.BattleCards[r75ChompSlot].CooldownTicks = 0; SetFld(rt, "_battleSun", 500);
+            var r75ChompPlanted = r75ChompSelected && rt.TryPlantSelected(1, 1);
+            await Frames(1);
+            var r75ChompSnap = combat.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_07" && s.Row == 1 && MathF.Abs(s.X - 120f) < 0.6f);
+            var r75ChompNode = r75ChompSnap.Handle == 0 ? null : actorMap[(long)r75ChompSnap.Handle];
+            var r75ChompSprite = Prop(r75ChompNode, "Sprite") as Node2D;
+            var r75ChompActualY = r75ChompSprite?.GlobalPosition.Y ?? -999f;
+            Check("R75 REVIEW13-VIS-01 Chomper empty-pot ghost: real card-selected pointer(120,300) grid(1,1) ghost GlobalPosition.Y=225 (not235) equals real planted P_07 sprite GlobalY225; selected ghost includes FlowerPotHeightOffset -10",
+                r75ChompGhostVisible && MathF.Abs(r75ChompGhostY - 225f) < 0.1f && r75ChompPlanted && MathF.Abs(r75ChompActualY - 225f) < 0.1f && MathF.Abs(r75ChompGhostY - r75ChompActualY) < 0.1f,
+                $"selected={r75ChompSelected} slot={r75ChompSlot} ghostVisible={r75ChompGhostVisible} ghostY={r75ChompGhostY:F3} planted={r75ChompPlanted} actualY={r75ChompActualY:F3} snapY={r75ChompSnap.Y:F3} offset={(r75ChompSnap.Handle == 0 ? -999f : bridge.TryGetActorState(r75ChompSnap.Handle)!.Definition.FlowerPotHeightOffsetY)} boardX={BoardGeometry.GridToPixelX(1)} boardY={BoardGeometry.GridToPixelY(1, 1, TerrainKind.Roof)}");
+            if (r75ChompSnap.Handle != 0) ActorSimulation.ApplyDamage(bridge.TryGetActorState(r75ChompSnap.Handle)!, 999999, DamageKind.Shovel, bridge);
+            rt.Step();
+            rt.SelectBattleCard(slot);
+            rt.BattleCards[slot].CooldownTicks = 0; SetFld(rt, "_battleSun", 500);
+            SetFld(scene, "_demoPointer", new Vector2(40f, 375f));
+            await Frames(2);
+            var r75CabGhostY = r75Grid?.GlobalPosition.Y ?? -999f; var r75CabGhostVisible = r75Grid?.Visible ?? false;
+
             Check("bare roof cell (5,2) rejects Cabbage-pult (needs pot)", bareReject &&
                 !combat.SnapshotActors().Any(s => s.IsPlant && s.IsAlive && s.Row == 2 && s.X == 440f),
                 $"can={rt.CanPlantSelectedAt(5, 2)}");
@@ -414,6 +439,10 @@ public partial class R49W5M1Probe : Node2D
             var potForCabbage = pots.First(p => p.Row == 2 && MathF.Abs(p.X - 40f) < 0.6f);
             var cabNode = ((System.Collections.IDictionary)Fld<object>(bridge, "_actors"))[(long)cabbages[0].Handle];
             var cabSprite = cabNode.GetType().GetProperty("Sprite", Flags)?.GetValue(cabNode) as Node2D;
+            var r75CabActualY = cabSprite?.GlobalPosition.Y ?? -999f;
+            Check("R75 REVIEW13-VIS-01 Cabbage-pult empty-pot ghost: real selected Cabbage pointer(40,375) grid(0,2) ghost GlobalPosition.Y=335 (not340) equals real planted P_33 sprite GlobalY335; selected ghost includes FlowerPotHeightOffset -5",
+                r75CabGhostVisible && MathF.Abs(r75CabGhostY - 335f) < 0.1f && MathF.Abs(r75CabActualY - 335f) < 0.1f && MathF.Abs(r75CabGhostY - r75CabActualY) < 0.1f,
+                $"ghostVisible={r75CabGhostVisible} ghostY={r75CabGhostY:F3} actualSpriteGlobalY={r75CabActualY:F3} cabSpriteLocalY={cabSprite?.Position.Y:F3} stateY={cabbages[0].Y:F3} offset={(potUnder is null ? 0f : potUnder.Definition.FlowerPotHeightOffsetY)} defOff={(bridge.TryGetActorState(cabbages[0].Handle)?.Definition.PlantDrawHeightOffset ?? 999f):F1} boardY={BoardGeometry.GridToPixelY(0, 2, TerrainKind.Roof)}");
             var cabYBefore = cabSprite?.Position.Y ?? 0f;
             combat.ApplyDamageToActor(potForCabbage.Handle, 99999, DamageKind.Shovel, DamageFlags.None);
             rt.Step();
@@ -1521,6 +1550,85 @@ public partial class R49W5M1Probe : Node2D
                         $"parsedOld={parsedChooser73} err={oldParseErr} oldOmitted={oldOmitted} replayOld={replayOldOk} err={replayOldErr} phase={rt73Old.Phase} runtimeBool={rt73Old.PlantsFirstTickOrder} bridgeLegacy={bridge73Old.PreserveLegacyInsertionTickOrder} recapture={recaptureOld} recaptureBool={oldSnapAgain73?.PlantsFirstTickOrder} oldAgainHasField={oldAgainJson.Contains("PlantsFirstTickOrder")} recErr={recaptureOldErr}");
                     await Frames(2); await Shot("09_r73_legacy_chooser_snapshot_replayed");
                     scene73Old.QueueFree(); await Frames(2);
+                }
+                // ---- R75 REVIEW13-VIS-02: late-failed legacy replay -> fail-closed RebuildActorsAndRuntime must reset shared bridge to fresh runtime default (plants-first), new capture true ----
+                {
+                    var r75ProfilePath = WriteProfile("W5M1R75", 41, false);
+                    OS.SetEnvironment("PVZ_PROFILE_PATH", r75ProfilePath);
+                    var tamperParsed = LevelMidlevelCodec.TryParse(chooserJson73, out var tamperedSnap75, out var tamperErr);
+                    if (tamperedSnap75 is not null) { tamperedSnap75.PlantsFirstTickOrder = false; tamperedSnap75.Sun += 1; } // old snapshot format: missing tick-order field + late summary mismatch
+                    var tamperedJson75 = tamperedSnap75 is null ? "" : LevelRuntime.SerializeMidlevelSnapshot(tamperedSnap75);
+                    var tamperedProfile = UserProfileStore.LoadOrCreate();
+                    UserProfileStore.SaveMidlevelResume(tamperedProfile, "5-1", tamperedJson75);
+                    var scene75 = packed.Instantiate<LevelScene>();
+                    SetFld(scene75, "_levelId", "5-1"); SetFld(scene75, "_seed", Seed);
+                    AddChild(scene75);
+                    // _Ready performs PrepareResumeAtStartup -> ReplayMidlevelSnapshot -> fail-closed
+                    // ClearCurrentLevelResume + RebuildActorsAndRuntime synchronously. Capture the
+                    // post-rebuild fresh state immediately (before real-time frames can advance it).
+                    var rt75 = Fld<LevelRuntime>(scene75, "_runtime");
+                    var bridge75 = (ActorSceneBridge)rt75.Bridge;
+                    var fbPhase75 = rt75.Phase; var fbTick75 = rt75.Tick; var fbPrompt75 = Fld<bool>(scene75, "_resumePrompt");
+                    var fbRuntimeOrder75 = rt75.PlantsFirstTickOrder; var fbBridgeLegacy75 = bridge75.PreserveLegacyInsertionTickOrder;
+                    var fbResumeNull75 = UserProfileStore.LoadMidlevelResume(UserProfileStore.LoadOrCreate()) is null;
+                    var lateFailFallbackOk = tamperParsed && tamperedSnap75 is not null && !tamperedSnap75.PlantsFirstTickOrder &&
+                        !tamperedJson75.Contains("PlantsFirstTickOrder", StringComparison.Ordinal) &&
+                        fbPhase75 == LevelPhase.Intro && fbTick75 == 0 && !fbPrompt75 &&
+                        fbRuntimeOrder75 && !fbBridgeLegacy75 && fbResumeNull75;
+                    await Frames(2);
+                    var g75 = 0; while (rt75.Phase == LevelPhase.Intro && g75++ < 50000) rt75.SeekTo(rt75.TimelineTick + 1);
+                    var r75Chosen = new[] { "CABBAGE_PULT", "SPIKEWEED", "CHOMPER", "POTATO_MINE", "BLOVER", "PEASHOOTER" }.Where(id => rt75.ChooserPoolSeedIds.Contains(id)).ToArray();
+                    if (rt75.Phase == LevelPhase.Chooser) rt75.ConfirmChooser(r75Chosen);
+                    g75 = 0; while (rt75.Phase != LevelPhase.Battle && g75++ < 50000) rt75.SeekTo(rt75.TimelineTick + 1);
+                    var r75OldB = rt75.Bridge.Spawn(new ActorSpawnRequest("Z_21", 200f,
+                        BoardGeometry.GetZombiePosYBasedOnRow(200f, 0, TerrainKind.Roof), 0, true, false, string.Empty, Array.Empty<string>()));
+                    var r75Ob = bridge75.TryGetActorState(r75OldB.Id);
+                    r75Ob.BungeePhase = BungeeComponent.AtBottom; r75Ob.BungeeTargetCol = 2; r75Ob.BungeeTargetPlantHandle = 0;
+                    r75Ob.Row = 0; r75Ob.X = 200f; r75Ob.Y = BoardGeometry.GetZombiePosYBasedOnRow(200f, 0, TerrainKind.Roof);
+                    r75Ob.Altitude = 0f; r75Ob.StateTimer = 0; r75Ob.BungeeAnimElapsed = 0;
+                    var r75CabSlot = -1; for (var csi = 0; csi < rt75.BattleCards.Count; csi++) if (rt75.BattleCards[csi].SeedId == "CABBAGE_PULT") r75CabSlot = csi;
+                    if (r75CabSlot >= 0) { rt75.BattleCards[r75CabSlot].CooldownTicks = 0; SetFld(rt75, "_battleSun", 500); }
+                    var r75CabPlanted = r75CabSlot >= 0 && rt75.TryPlant(r75CabSlot, 2, 0);
+                    var r75CabSnap = ((IActorCombatBridge)rt75.Bridge).SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 0 && MathF.Abs(s.X - 200f) < 0.6f);
+                    var r75Cab = r75CabSnap.Handle == 0 ? null : bridge75.TryGetActorState(r75CabSnap.Handle);
+                    if (r75Cab is not null) r75Cab.AttackCooldown = 10;
+                    rt75.Step();
+                    var fallbackSourceOrderOk = r75CabPlanted && r75Cab is not null && r75Ob.Handle < r75Cab.Handle && r75Cab.OnBungeeState == 1 && r75Cab.AttackCooldown == 9 &&
+                        r75Ob.BungeePhase == BungeeComponent.Grabbing && r75Ob.BungeeTargetPlantHandle == r75Cab.Handle;
+                    var cap75 = rt75.TryCaptureMidlevelSnapshot(out var snap75, out var cap75Err);
+                    var json75 = cap75 ? LevelRuntime.SerializeMidlevelSnapshot(snap75) : "";
+                    var newFlagAfterFallbackOk = cap75 && snap75.PlantsFirstTickOrder && json75.Contains("\"PlantsFirstTickOrder\":true", StringComparison.Ordinal);
+                    Check("R75 REVIEW13-VIS-02 legacy late-fail (tampered Sun+1, missing field) fail-closed → RebuildActorsAndRuntime reuses bridge but fresh runtime resets legacy flag: Phase Intro/tick0/resume cleared; runtime true & bridgeLegacy false; real battle old Bungee h<spawned Cabbage cooldown10→9 then grabbed (source order restored); new capture PlantsFirstTickOrder=true JSON true",
+                        lateFailFallbackOk && fallbackSourceOrderOk && newFlagAfterFallbackOk,
+                        $"tamperParsed={tamperParsed} tamperErr={tamperErr} lateFailFallback={lateFailFallbackOk} fbPhase={fbPhase75} fbTick={fbTick75} fbPrompt={fbPrompt75} fbRtBool={fbRuntimeOrder75} fbBridgeLegacy={fbBridgeLegacy75} fbResumeNull={fbResumeNull75} nowPhase={rt75.Phase} nowTick={rt75.Tick} nowPrompt={Fld<bool>(scene75, "_resumePrompt")} rtBool={rt75.PlantsFirstTickOrder} bridgeLegacy={bridge75.PreserveLegacyInsertionTickOrder} planted={r75CabPlanted} bH={r75Ob.Handle} cabH={r75Cab?.Handle} cooldown={r75Cab?.AttackCooldown} onBungee={r75Cab?.OnBungeeState} bPhase={r75Ob.BungeePhase} bTarget={r75Ob.BungeeTargetPlantHandle} cap={cap75} capBool={snap75?.PlantsFirstTickOrder} capHasTrue={json75.Contains("\"PlantsFirstTickOrder\":true")} capErr={cap75Err}");
+                    ActorSimulation.DieNoLoot(r75Ob, bridge75);
+                    if (r75Cab is { IsAlive: true }) ActorSimulation.ApplyDamage(r75Cab, 999999, DamageKind.Shovel, bridge75);
+                    rt75.Step();
+                    await Frames(1); await Shot("10_r75_late_fail_fallback_fresh_source_order");
+                    scene75.QueueFree(); await Frames(2);
+                }
+                // ---- R75 REVIEW13-VIS-03: runtime gameplay Sun target is original (45,30) on both windows; real first sky-sun collection credits at the same tick; wide offset is presentation-only ----
+                {
+                    var sunGameplayTargetOk = rt73.SunCollectTarget == new Vector2(45f, 30f) &&
+                        rt73.CoinCollectTarget == new Vector2(CoinRules.CoinBankTargetX, CoinRules.CoinBankTargetY);
+                    var beforeSpawnSun = rt73.Sun;
+                    var sunWait = 0; while (rt73.Suns.Count == 0 && sunWait++ < 4000 && rt73.Phase == LevelPhase.Battle) rt73.Step();
+                    var firstSkySun = rt73.Suns.Count > 0 ? rt73.Suns[0] : default;
+                    var sunSpawnOk = firstSkySun.Id != 0 && firstSkySun.Value > 0;
+                    var collectTick = rt73.BattleTick; var collectStep = rt73.Tick;
+                    var sunCollected = sunSpawnOk && rt73.CollectSunAt(new Vector2(firstSkySun.X, firstSkySun.Y));
+                    var arrivalSteps = 0; while (rt73.Sun == beforeSpawnSun && arrivalSteps++ < 300) rt73.Step();
+                    var arrivalBattleTick = rt73.BattleTick; var arrivalStep = rt73.Tick;
+                    var latencyBattleTicks = arrivalBattleTick - collectTick; var latencySteps = arrivalStep - collectStep;
+                    var expX = firstSkySun.X; var expY = firstSkySun.Y; var expectedFlightTicks = 0;
+                    while (sunSpawnOk && expectedFlightTicks < 300 && MathF.Sqrt((45f - expX) * (45f - expX) + (30f - expY) * (30f - expY)) >= SunCoinRules.CollectArriveDistance)
+                    { expX += (45f - expX) / SunCoinRules.CollectStepDivisor; expY += (30f - expY) / SunCoinRules.CollectStepDivisor; expectedFlightTicks++; }
+                    var sunCreditOk = sunCollected && rt73.Sun == beforeSpawnSun + firstSkySun.Value && latencyBattleTicks == expectedFlightTicks + 1;
+                    var vis03Detail = $"sunTarget=({rt73.SunCollectTarget.X:F1},{rt73.SunCollectTarget.Y:F1}) coinTarget=({rt73.CoinCollectTarget.X:F1},{rt73.CoinCollectTarget.Y:F1}) rootX={(Prop(scene73, "Position") is Vector2 r75RootV ? r75RootV.X : -999f):F1} firstSkySun=({firstSkySun.X:F1},{firstSkySun.Y:F1}) value={firstSkySun.Value} spawnWait={sunWait} collectBattleTick={collectTick} collectTick={collectStep} arrivalBattleTick={arrivalBattleTick} arrivalTick={arrivalStep} latencyBattleTicks={latencyBattleTicks} latencySteps={latencySteps} expectedFlightTicks={expectedFlightTicks} sunBefore={beforeSpawnSun} sunAfter={rt73.Sun} collectedCount={rt73.SunCollectedCount}";
+                    GD.Print($"R49 VIS03 tag={_tag} wide={(_wide ? 1 : 0)} {vis03Detail}");
+                    Check("R75 REVIEW13-VIS-03 runtime SunCollectTarget fixed original content (45,30) and CoinCollectTarget original on this window; real first sky sun clicked via CollectSunAt credits exactly at original-target flight latency (same battle tick/state both 800 and wide; no window-dependent gameplay target)",
+                        sunGameplayTargetOk && sunSpawnOk && sunCreditOk,
+                        vis03Detail);
                 }
                 scene73.QueueFree(); await Frames(2);
             }
