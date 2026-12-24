@@ -231,14 +231,17 @@ public partial class R123PoolSeamProbe : Node2D
                 stage.TextureRepeat == CanvasItem.TextureRepeatEnum.Disabled, $"stageRepeat={stage.TextureRepeat}");
             Check("Dedicated PoolCausticLayer exists with TextureRepeat Enabled (original mCausticImage Repeat only)",
                 caustic != null && caustic.TextureRepeat == CanvasItem.TextureRepeatEnum.Enabled, $"causticRepeat={caustic?.TextureRepeat}");
-            Check("PoolCausticLayer sits at ZIndex 0 after StageLayer and before MowerShadowLayer",
-                caustic != null && stage.ZIndex == 0 && caustic.ZIndex == 0 && stage.GetIndex() < caustic.GetIndex() && caustic.GetIndex() < mowerShadow.GetIndex(),
-                $"z={stage.ZIndex}/{caustic?.ZIndex} sibling={stage.GetIndex()}/{caustic?.GetIndex()}/{mowerShadow.GetIndex()}");
+            Check("R60 PoolCausticLayer sits above StageLayer below all board layers (Stage=-20, Caustic=-19 < LowestBoardZ=-9) and before MowerShadowLayer",
+                caustic != null && stage.ZIndex == LevelLayerZ.Stage && caustic.ZIndex == LevelLayerZ.PoolCaustic &&
+                LevelLayerZ.Stage < LevelLayerZ.PoolCaustic && LevelLayerZ.PoolCaustic < LevelLayerZ.LowestBoardZ &&
+                LevelLayerZ.LowestBoardZ == 5 + RowBandZ.IceOffset &&
+                stage.GetIndex() < caustic.GetIndex() && caustic.GetIndex() < mowerShadow.GetIndex(),
+                $"z={stage.ZIndex}/{caustic?.ZIndex} lowestBoard={LevelLayerZ.LowestBoardZ} sibling={stage.GetIndex()}/{caustic?.GetIndex()}/{mowerShadow.GetIndex()}");
             Check("PoolCausticLayer stays Always-processing like StageLayer", caustic != null && caustic.ProcessMode == ProcessModeEnum.Always, $"process={caustic?.ProcessMode}");
             Check("Pool water ready, drawn and synced to runtime counter (150 caustic triangles)",
                 water != null && water.Ready && water.LastDrawnTriangles == 150 && water.LastCounter == rt.PoolEffectCounter && water.FramesDrawn > 0,
                 $"ready={water?.Ready} tris={water?.LastDrawnTriangles} lastCounter={water?.LastCounter} rt={rt.PoolEffectCounter} frames={water?.FramesDrawn}");
-            Check("Pool water layers still visible at StageLayer z0 (no repeat setting on stage)", stage.TextureRepeat == CanvasItem.TextureRepeatEnum.Disabled && stage.Visible);
+            Check("Pool water layers still visible at StageLayer negative slot (no repeat setting on stage)", stage.TextureRepeat == CanvasItem.TextureRepeatEnum.Disabled && stage.Visible && stage.ZIndex == LevelLayerZ.Stage);
             var c1 = rt.PoolEffectCounter;
             var shot1 = await Shot("battle_c" + c1);
             if (shot1 != null) _shots.Add(MeasureTopSeam("battle_c" + c1, shot1, root));

@@ -1587,6 +1587,8 @@ public sealed partial class ZombieActor : Actor
     private ReanimPlayer? _bungeeArmsPlayer;
     // R58: phase whose clip was last applied (to call StartBlend exactly on phase entry, not per render frame).
     private int _lastBungeeVisualPhase = -1;
+    // R60: host 100Hz tick whose Zombie::UpdateReanim end update was already consumed for Bungee.
+    private int _lastBungeeBlendHostTick = int.MinValue;
     private static readonly string[] BungeeArmsTracks =
     {
         "Zombie_bungi_rightarm_lower2", "Zombie_bungi_rightarm_hand2",
@@ -2775,11 +2777,12 @@ public sealed partial class ZombieActor : Actor
                 break;
             case BungeeComponent.AtBottom:
                 clip = "anim_idle"; rate = 24f; loop = true;
-                normalized = (0.5f + elapsed * rate / 100f / 20f) % 1f;
+                // R60: source same-tick UpdateReanim advances mAnimTime .5 -> .512 on entry.
+                normalized = (0.5f + (elapsed + 1) * rate / 100f / 20f) % 1f;
                 break;
             case BungeeComponent.Grabbing:
                 clip = "anim_grab"; rate = 24f; loop = false;
-                normalized = Mathf.Min(1f, elapsed * rate / (100f * 15f));
+                normalized = Mathf.Min(1f, (elapsed + 1) * rate / (100f * 15f));
                 break;
             case BungeeComponent.Rising:
                 clip = "anim_raise"; rate = 36f; loop = false;
@@ -2808,8 +2811,19 @@ public sealed partial class ZombieActor : Actor
         var enteredGrab = State.BungeePhase == BungeeComponent.Grabbing && _lastBungeeVisualPhase != BungeeComponent.Grabbing;
         if (enteredIdle) bungeeBody.StartBlend(5);
         else if (enteredGrab) bungeeBody.StartBlend(20);
-        if (!Sprite.SeekSnorkelBodyFrame(clip, normalized, rate, loop, false)) return false;
+        // R60: Seek's own per-cursor StepBlendTick is disabled for Bungee (otherwise a tick
+        // would decrement twice). Zombie::Update calls UpdateReanim unconditionally at tick end,
+        // including the phase-entry tick (StartBlend's 5/20 -> 4/19) and frozen ticks (rate0:
+        // animTime stays but mBlendCounter still decrements). Consume exactly once per new
+        // Host.Tick; repeated render SyncVisualFrame calls in the same tick do nothing.
+        if (!Sprite.SeekSnorkelBodyFrame(clip, normalized, rate, loop, false, stepBlendOnCursorChange: false)) return false;
         _lastBungeeVisualPhase = State.BungeePhase;
+        var hostTick = Host.Tick;
+        if (hostTick != _lastBungeeBlendHostTick)
+        {
+            _lastBungeeBlendHostTick = hostTick;
+            if (bungeeBody.HasActiveBlend) bungeeBody.StepBlendTick();
+        }
         SyncBungeeAux(clip, normalized, rate, loop);
         return true;
     }

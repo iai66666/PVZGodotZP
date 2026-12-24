@@ -32,6 +32,13 @@ public static class LevelLayerZ
 {
     public const int RowStride = RowBandZ.Stride;
     public const int EntityRoot = 5;
+    // R60: R58 needed negative local slots down to Ice -14 for row0. The root-level opaque
+    // StageLayer used to be at z0, so row0 board items at effective 5-14=-9.. were painted
+    // behind it. Keep EntityRoot/row bands unchanged (all relative chains and existing probes)
+    // and lower the background stack below the lowest board layer: -20 < -19 < -9.
+    public const int Stage = -20;
+    public const int PoolCaustic = -19;
+    public const int LowestBoardZ = EntityRoot + RowBandZ.IceOffset;
     public const int TopRow = BoardGeometry.MaxRows - 1;
 
     /// <summary>Highest per-row offset used by any board node: FuseExplosion fwooshZOffset = 8

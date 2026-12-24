@@ -1179,7 +1179,7 @@ public abstract partial class ActorSprite : Node2D
     /// snapshot does not stay frozen at factor 1 for the whole jump.
     /// </summary>
     public bool SeekSnorkelBodyFrame(string animation, float normalizedTime, float rateFps, bool loop,
-        bool fullLastFrame = false)
+        bool fullLastFrame = false, bool stepBlendOnCursorChange = true)
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
@@ -1212,7 +1212,10 @@ public abstract partial class ActorSprite : Node2D
         }
         else if (float.IsNaN(_lastSnorkelSeekTime) || Math.Abs(normalizedTime - _lastSnorkelSeekTime) > 1e-6f)
         {
-            Body.StepBlendTick();
+            // R60: Bungee blend must decrement once per 100Hz Zombie::Update even while frozen
+            // (rate0 stops mAnimTime only). Its caller drives StepBlendTick by Host.Tick instead
+            // and passes false here so an unfrozen cursor change is not counted twice.
+            if (stepBlendOnCursorChange) Body.StepBlendTick();
             _lastSnorkelSeekTime = normalizedTime;
         }
         return true;

@@ -634,7 +634,7 @@ public partial class LevelScene : Control
         // going to the clear colour. Size does not clip (ClipContents=false, MouseFilter=Ignore)
         // and changes no drawing coordinates (all DrawActions draw in local 800x600 space).
         _stageLayer = new LevelDrawLayer { Name = "StageLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
-        _stageLayer.ZIndex = 0;
+        _stageLayer.ZIndex = LevelLayerZ.Stage; // R60: below row0 negative board slots (eff min -9)
         // r123: PoolEffect.cpp:50 sets Repeat on mCausticImage only. GLInterface.cpp:559 uses
         // GL_CLAMP_TO_EDGE for every other image (and :1659 clamps their UVs to the half-texel
         // inset), so the stage's base/shading DrawPolygon calls must stay clamp-sampled.
@@ -647,7 +647,7 @@ public partial class LevelScene : Control
         // base -> shading -> caustic); the Repeat flag must not leak onto base/shading because
         // at v=0 it wraps the last texel row (non-zero alpha) into the top pool rim seam.
         _poolCausticLayer = new LevelDrawLayer { Name = "PoolCausticLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
-        _poolCausticLayer.ZIndex = 0;
+        _poolCausticLayer.ZIndex = LevelLayerZ.PoolCaustic; // R60: above Stage(-20), below LowestBoardZ(-9)
         _poolCausticLayer.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
         _poolCausticLayer.DrawAction = DrawPoolCaustic;
         AddChild(_poolCausticLayer);

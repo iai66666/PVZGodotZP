@@ -45,16 +45,42 @@ public partial class R49W5M1Probe : Node2D
         for (var i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
-    private async Task Shot(string name)
+    private async Task<Image?> Shot(string name)
     {
         await Frames(2);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var img = GetViewport().GetTexture()?.GetImage();
-        if (img == null) { Check("capture " + name, false, "no viewport image"); return; }
+        if (img == null) { Check("capture " + name, false, "no viewport image"); return null; }
         var path = Path.Combine(_outDir, _tag + "_" + name + ".png");
         var e = img.SavePng(path);
         Check("capture " + name, e == Error.Ok && File.Exists(path), path);
+        return img;
+    }
+
+    /// <summary>R60: effective CanvasItem z by walking relative parents; used for row0/StageLayer absolute checks.</summary>
+    private static int EffectiveZ(CanvasItem? item)
+    {
+        var z = 0;
+        for (Node? n = item; n is CanvasItem ci; n = n.GetParent())
+        {
+            z += ci.ZIndex;
+            if (!ci.ZAsRelative) break;
+        }
+        return z;
+    }
+
+    private static int ChangedPixels(Image? a, Image? b)
+    {
+        if (a is null || b is null || a.GetWidth() != b.GetWidth() || a.GetHeight() != b.GetHeight()) return -1;
+        var n = 0;
+        for (var y = 0; y < a.GetHeight(); y++)
+            for (var x = 0; x < a.GetWidth(); x++)
+            {
+                var p = a.GetPixel(x, y); var q = b.GetPixel(x, y);
+                if (MathF.Abs(p.R - q.R) + MathF.Abs(p.G - q.G) + MathF.Abs(p.B - q.B) + MathF.Abs(p.A - q.A) > 0.01f) n++;
+            }
+        return n;
     }
 
     private static T Fld<T>(object o, string name)
@@ -284,6 +310,31 @@ public partial class R49W5M1Probe : Node2D
             Check("R52 Bungee preview runs PHASE_BUNGEE_CUTSCENE: anim_drop loop + source sin-curve altitude 40→0→40 sampled from 100Hz ticks",
                 previewSamples > 20 && previewAlpha.Count >= 12 && previewCurveOk && previewClipDrop,
                 $"samples={previewSamples} distinctAlts={previewAlpha.Count} min={previewAlpha.DefaultIfEmpty().Min()} max={previewAlpha.DefaultIfEmpty().Max()} curveOk={previewCurveOk} clipDrop={previewClipDrop} phase={previewB?.BungeePhase} clip={SpriteClipName(previewBNode)}");
+            // ---- R60 REVIEW5-VIS5-01: chooser preview Bungee row0 shadow/body visible above lowered StageLayer ----
+            var previewShadows = (GroundShadowLayer)PrivField(bridge, "_groundShadows")!;
+            var previewBungeeShadowLayer0 = previewShadows.BungeeRowLayers[0];
+            var previewStage = Fld<LevelDrawLayer>(scene, "_stageLayer");
+            await Frames(2);
+            var previewShadowItems = Fld<List<GroundShadowItem>>(bridge, "_groundShadowItems");
+            var previewBungeeShadowItem = previewShadowItems.FirstOrDefault(i => i.Kind == GroundShadowKind.Zombie && i.BungeeShadow && i.Row == 0 && MathF.Abs(i.X - 943f) < 2f && MathF.Abs(i.Y - 142f) < 2f);
+            var previewBodyNode = previewBNode as CanvasItem;
+            var previewShadowOn = await Shot("01c_chooser_preview_bungee_shadow_on");
+            previewBungeeShadowLayer0.Visible = false; var previewShadowOff = await Shot("01c_chooser_preview_bungee_shadow_off"); previewBungeeShadowLayer0.Visible = true; await Frames(2);
+            var previewShadowDiff = ChangedPixels(previewShadowOn, previewShadowOff);
+            var previewShadowEff = EffectiveZ(previewBungeeShadowLayer0); var previewStageEff = EffectiveZ(previewStage); var previewBodyEff = EffectiveZ(previewBodyNode);
+            Check("R60 chooser preview Bungee row0 shadow visible: BungeeShadowRow_0 eff > StageLayer eff, still below preview body; item@943,142 s1.5 present; actual on/off pixels >0",
+                previewB is not null && previewBodyNode is not null && previewBungeeShadowLayer0.ZIndex == RowBandZ.BungeeShadow(0) && previewShadowEff > previewStageEff && previewBodyEff > previewShadowEff &&
+                MathF.Abs(previewBungeeShadowItem.ScaleX - 1.5f) < 0.01f && previewShadowDiff > 0,
+                $"phase={rt.Phase} shadowLocal={previewBungeeShadowLayer0.ZIndex} shadowEff={previewShadowEff} stageEff={previewStageEff} bodyEff={previewBodyEff} item=({F(previewBungeeShadowItem.X)},{F(previewBungeeShadowItem.Y)}) s={previewBungeeShadowItem.ScaleX} diffPixels={previewShadowDiff}");
+            var previewBodyOn = await Shot("01d_chooser_preview_bungee_body_on");
+            if (previewBodyNode is not null) previewBodyNode.Visible = false;
+            var previewBodyOff = await Shot("01d_chooser_preview_bungee_body_off");
+            if (previewBodyNode is not null) previewBodyNode.Visible = true; await Frames(2);
+            var previewBodyDiff = ChangedPixels(previewBodyOn, previewBodyOff);
+            Check("R60 chooser preview Bungee row0 body actually drawn above StageLayer (pixel on/off diff >0, not only Visible=true)",
+                previewBodyNode is not null && previewBodyNode.Visible && previewBodyEff > previewStageEff && previewBodyDiff > 0,
+                $"bodyVisible={previewBodyNode?.Visible} bodyEff={previewBodyEff} stageEff={previewStageEff} bodyPixels={previewBodyDiff}");
+
             Check("5-1 intro reaches chooser (pool 33 required6)", rt.Phase == LevelPhase.Chooser &&
                 rt.ChooserPoolSeedIds.Count == 33 && rt.ChooserRequiredCount == 6,
                 $"phase={rt.Phase} guard={guard} pool={rt.ChooserPoolSeedIds.Count} req={rt.ChooserRequiredCount}");
@@ -521,32 +572,66 @@ public partial class R49W5M1Probe : Node2D
                 string.Empty, Array.Empty<string>()));
             var blendB = bridge.TryGetActorState(blh.Id);
             var blendNode = actorMap[(long)blendB.Handle];
-            blendB.BungeePhase = BungeeComponent.AtBottom; blendB.BungeeTargetCol = 8; blendB.BungeeTargetPlantHandle = 0;
+            // Natural dive landing (review5 repro): live Z_21 Diving at altitude8 → one Step lands
+            // through BungeeLanding, which sets AtBottom/StateTimer300/BungeeAnimElapsed0.
+            blendB.BungeePhase = BungeeComponent.Diving; blendB.BungeeTargetCol = 8; blendB.BungeeTargetPlantHandle = 0;
+            blendB.BungeeRelatedHandle = 0;
             blendB.Row = 2; blendB.X = 440f; blendB.Y = BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof);
-            blendB.Altitude = 0f; blendB.StateTimer = 10000; blendB.BungeeAnimElapsed = 0;
+            blendB.Altitude = 8f; blendB.StateTimer = 0; blendB.BungeeAnimElapsed = 0;
             rt.Step();
             var blendSprite = Prop(blendNode, "Sprite");
             var blendBody = Prop(blendSprite!, "Body") ?? PrivField(blendSprite!, "Body");
             string BlendClip() => (Prop(blendBody!, "CurrentAnimation") is { } ca ? Prop(ca, "Name")?.ToString() : null) ?? "";
             int BlendCounter() => Convert.ToInt32(Prop(blendBody!, "MaxBlendCounter") ?? -1);
+            float BlendCursorRaw() => Convert.ToSingle(Prop(blendBody!, "Cursor") ?? -1f);
+            float BlendCursor()
+            {
+                var anim = Prop(blendBody!, "CurrentAnimation");
+                var frames = Convert.ToSingle(Prop(anim!, "FrameCount") ?? 1f);
+                return BlendCursorRaw() / MathF.Max(1f, frames - 1f);
+            }
+            void ReSyncBlend() => blendNode.GetType().GetMethod("SyncVisualFrame", Flags)!.Invoke(blendNode, null);
             var idleSwitchClip = BlendClip();
             var idleSwitchCounter = BlendCounter();
+            var idleSwitchCursor = BlendCursor();
             var idleBlendActive = (bool)(Prop(blendBody!, "HasActiveBlend") ?? false);
+            ReSyncBlend(); ReSyncBlend();
+            var idleSameTickCounter = BlendCounter(); var idleSameTickCursor = BlendCursor();
+            // R60 REVIEW5-MECH-02: freeze immediately after the AtBottom entry tick (T0=4).
+            var frozenSeq = new List<int>(); var frozenCursors = new List<float>(); var frozenElapsed = new List<int>();
+            blendB.IceTrapTicks = 300;
+            for (var bi = 0; bi < 6; bi++)
+            {
+                rt.Step();
+                frozenSeq.Add(BlendCounter()); frozenCursors.Add(BlendCursor()); frozenElapsed.Add(blendB.BungeeAnimElapsed);
+            }
+            var frozenStateTimer = blendB.StateTimer; var frozenPhase = blendB.BungeePhase; var frozenIce = blendB.IceTrapTicks;
+            blendB.IceTrapTicks = 0;
             rt.Step();
-            var idleTick1Counter = BlendCounter();
-            rt.Step();
-            var idleTick2Counter = BlendCounter();
+            var idleAfterThawCounter = BlendCounter(); var idleAfterThawCursor = BlendCursor(); var idleAfterThawElapsed = blendB.BungeeAnimElapsed;
             blendB.StateTimer = 0;
             rt.Step();
             var grabSwitchClip = BlendClip();
             var grabSwitchCounter = BlendCounter();
+            var grabSwitchCursor = BlendCursor();
             var grabBlendActive = (bool)(Prop(blendBody!, "HasActiveBlend") ?? false);
+            ReSyncBlend(); ReSyncBlend();
+            var grabSameTickCounter = BlendCounter(); var grabSameTickCursor = BlendCursor();
             rt.Step();
-            var grabTick1Counter = BlendCounter();
-            Check("R58 Bungee reanim blends: AtBottom clip anim_idle StartBlend5, MaxBlendCounter 5→4→3 across 100Hz ticks; empty-target Grabbing clip anim_grab StartBlend20 (20→19 next tick); not restarted on render frames",
-                idleSwitchClip == "anim_idle" && idleSwitchCounter == 5 && idleBlendActive && idleTick1Counter == 4 && idleTick2Counter == 3 &&
-                grabSwitchClip == "anim_grab" && grabSwitchCounter == 20 && grabBlendActive && grabTick1Counter == 19,
-                $"idleClip={idleSwitchClip} idleSwitch={idleSwitchCounter} idleNext=[{idleTick1Counter},{idleTick2Counter}] active={idleBlendActive}; grabClip={grabSwitchClip} grabSwitch={grabSwitchCounter} grabNext={grabTick1Counter} active={grabBlendActive}; flag={blendB.BungeeProjectileLayer}");
+            var grabTick1Counter = BlendCounter(); var grabTick1Cursor = BlendCursor();
+            rt.Step();
+            var grabTick2Counter = BlendCounter(); var grabTick2Cursor = BlendCursor();
+            var idleOk = idleSwitchClip == "anim_idle" && idleSwitchCounter == 4 && MathF.Abs(idleSwitchCursor - 0.512f) < 0.002f && idleBlendActive &&
+                idleSameTickCounter == 4 && MathF.Abs(idleSameTickCursor - idleSwitchCursor) < 1e-5f &&
+                frozenSeq.SequenceEqual(new[] { 3, 2, 1, 0, 0, 0 }) && frozenElapsed.All(x => x == 0) && frozenPhase == BungeeComponent.AtBottom && frozenStateTimer == 300 && frozenIce == 294 &&
+                frozenCursors.All(x => MathF.Abs(x - 0.512f) < 0.002f) && idleAfterThawCounter == 0 && MathF.Abs(idleAfterThawCursor - 0.524f) < 0.002f && idleAfterThawElapsed == 1;
+            var grabOk = grabSwitchClip == "anim_grab" && grabSwitchCounter == 19 && MathF.Abs(grabSwitchCursor - 0.016f) < 0.002f && grabBlendActive &&
+                grabSameTickCounter == 19 && MathF.Abs(grabSameTickCursor - grabSwitchCursor) < 1e-5f &&
+                grabTick1Counter == 18 && MathF.Abs(grabTick1Cursor - 0.032f) < 0.002f &&
+                grabTick2Counter == 17 && MathF.Abs(grabTick2Cursor - 0.048f) < 0.002f;
+            Check("R60 Bungee reanim blends are source end-of-tick: AtBottom entry T0 counter=4 norm=.512 (5→4 same tick); frozen 6 steps counters=[3,2,1,0,0,0] (T0-inclusive 4,3,2,1,0,0) while elapsed/cursor/timer stay frozen; thaw resumes norm=.524; empty-target Grabbing entry counter=19 norm=.016, next 18/.032,17/.048; same-tick Sync repeated no extra decrement",
+                idleOk && grabOk,
+                $"idleClip={idleSwitchClip} T0counter={idleSwitchCounter} T0norm={idleSwitchCursor:F3} sameTick=[counter{idleSameTickCounter},norm{idleSameTickCursor:F3}] active={idleBlendActive}; frozen=[{string.Join(",", frozenSeq)}] T0incl=[4,{string.Join(",", frozenSeq)}] frozenElapsed=[{string.Join(",", frozenElapsed)}] frozenCursor={string.Join("/", frozenCursors.Select(x => x.ToString("F3")))} ice={frozenIce} timer={frozenStateTimer} phase={frozenPhase}; thaw idlenorm={idleAfterThawCursor:F3} elapsed={idleAfterThawElapsed} counter={idleAfterThawCounter}; grabClip={grabSwitchClip} T0counter={grabSwitchCounter} T0norm={grabSwitchCursor:F3} sameTick=[counter{grabSameTickCounter},norm{grabSameTickCursor:F3}] active={grabBlendActive} next=[{grabTick1Counter}/{grabTick1Cursor:F3},{grabTick2Counter}/{grabTick2Cursor:F3}]; flag={blendB.BungeeProjectileLayer}");
             ActorSimulation.DieNoLoot(blendB, bridge);
             rt.Step();
 
@@ -987,6 +1072,60 @@ public partial class R49W5M1Probe : Node2D
                     $"phase={rtRc.MowerPhaseFor(0)} frame={rtRc.MowerAnimFrame(0):F3} time={rtRc.MowerAnimTime(0):F3} zombie={rcZ.Id} mowerX={rtRc.MowerX(0):F2} mowerY={rtRc.MowerY(0):F2} z=({zSnap.X:F1},{zSnap.Y:F1},row={zSnap.Row},alive={zSnap.IsAlive},left={zSnap.BodyLeft:F1},w={zSnap.BodyWidth:F1},hp={zSnap.Health})");
                 await Frames(2);
                 await Shot("08_roof_cleaner_triggered");
+                // ---- R60 REVIEW5-VIS5-01/data: row0 battle ordinary shadow & initial Bungee body actually visible above StageLayer ----
+                var bridgeRc = (ActorSceneBridge)rtRc.Bridge;
+                var actorMapRc = (System.Collections.IDictionary)Fld<object>(bridgeRc, "_actors");
+                var stageRc = Fld<LevelDrawLayer>(sceneRc, "_stageLayer");
+                var stageRcEff = EffectiveZ(stageRc);
+                var shadowRc = (GroundShadowLayer)PrivField(bridgeRc, "_groundShadows")!;
+                var row0NormalShadow = shadowRc.RowLayers[0];
+                var z0rH = rtRc.Bridge.Spawn(new ActorSpawnRequest("Z_01", 440f,
+                    BoardGeometry.GetZombiePosYBasedOnRow(440f, 0, TerrainKind.Roof), 0, false, false,
+                    string.Empty, Array.Empty<string>()));
+                var z0r = bridgeRc.TryGetActorState(z0rH.Id);
+                var z0rNode = actorMapRc[(long)z0r.Handle] as CanvasItem;
+                await Frames(2);
+                var row0ShadowOn = await Shot("07b_row0_z01_shadow_on");
+                row0NormalShadow.Visible = false;
+                var row0ShadowOff = await Shot("07b_row0_z01_shadow_off");
+                row0NormalShadow.Visible = true;
+                await Frames(2);
+                var row0ShadowPixelDiff = ChangedPixels(row0ShadowOn, row0ShadowOff);
+                var row0ShadowItems = Fld<List<GroundShadowItem>>(bridgeRc, "_groundShadowItems");
+                var row0ShadowItem = row0ShadowItems.FirstOrDefault(i => i.Kind == GroundShadowKind.Zombie && !i.BungeeShadow && i.Row == 0 && MathF.Abs(i.X - (z0r.X + 23f)) < 0.2f && MathF.Abs(i.Y - (z0r.Y + 92f)) < 0.2f);
+                var row0NormalShadowEff = EffectiveZ(row0NormalShadow);
+                Check("R60 battle row0 ordinary Z_01 shadow visible: GroundShadowRow_0 eff > StageLayer eff, above Grave, below actor; real on/off pixels >0",
+                    stageRc.ZIndex == LevelLayerZ.Stage && z0r.IsAlive && row0NormalShadow.ZIndex == RowBandZ.GroundShadow(0) && row0NormalShadowEff > stageRcEff &&
+                    row0NormalShadowEff > LevelLayerZ.EntityRoot + RowBandZ.Grave(0) && row0NormalShadowEff < EffectiveZ(z0rNode) && row0ShadowPixelDiff > 0 &&
+                    row0ShadowItem.X != 0f,
+                    $"stageZ={stageRc.ZIndex} stageEff={stageRcEff} shadowZ={row0NormalShadow.ZIndex} shadowEff={row0NormalShadowEff} z01ActorEff={EffectiveZ(z0rNode)} graveEff={LevelLayerZ.EntityRoot + RowBandZ.Grave(0)} item=({F(row0ShadowItem.X)},{F(row0ShadowItem.Y)}) diffPixels={row0ShadowPixelDiff}");
+                var rbH = rtRc.Bridge.Spawn(new ActorSpawnRequest("Z_21", 680f,
+                    BoardGeometry.GetZombiePosYBasedOnRow(680f, 0, TerrainKind.Roof), 0, true, false,
+                    string.Empty, Array.Empty<string>()));
+                var row0Bungee = bridgeRc.TryGetActorState(rbH.Id);
+                var row0BungeeNode = actorMapRc[(long)row0Bungee.Handle] as CanvasItem;
+                row0Bungee.BungeePhase = BungeeComponent.AtBottom; row0Bungee.BungeeTargetCol = 8; row0Bungee.BungeeTargetPlantHandle = 0;
+                row0Bungee.Row = 0; row0Bungee.X = 680f; row0Bungee.Y = BoardGeometry.GetZombiePosYBasedOnRow(680f, 0, TerrainKind.Roof);
+                row0Bungee.Altitude = 0f; row0Bungee.StateTimer = 10000; row0Bungee.BungeeAnimElapsed = 0;
+                row0BungeeNode!.GetType().GetMethod("SyncVisualFrame", Flags)!.Invoke(row0BungeeNode, null);
+                await Frames(2);
+                var row0BungeeSprite = Prop(row0BungeeNode, "Sprite") as CanvasItem;
+                var row0BungeeEff = EffectiveZ(row0BungeeNode);
+                var row0BungeeOn = await Shot("07c_row0_bungee_atbottom_body_on");
+                // Actor._Process SyncVisualFrame re-shows a live Sprite.Visible; pause its process
+                // during the A/B so only the Bungee body/ARMS Sprite is hidden (cord/target remain).
+                row0BungeeNode.SetProcess(false);
+                if (row0BungeeSprite is not null) row0BungeeSprite.Visible = false;
+                var row0BungeeOff = await Shot("07c_row0_bungee_atbottom_body_off");
+                if (row0BungeeSprite is not null) row0BungeeSprite.Visible = true;
+                row0BungeeNode.SetProcess(true);
+                await Frames(2);
+                var row0BungeePixelDiff = ChangedPixels(row0BungeeOn, row0BungeeOff);
+                Check("R60 battle row0 initial Bungee AtBottom body visible above StageLayer: root eff > stage, < plant eff; Sprite visible; hiding only Sprite yields >0 pixels",
+                    row0Bungee.IsBungeeZombie && row0Bungee.BungeePhase == BungeeComponent.AtBottom && !row0Bungee.BungeeProjectileLayer &&
+                    row0BungeeNode.ZIndex == RowBandZ.BungeeInitial(0) && row0BungeeEff > stageRcEff && row0BungeeEff < LevelLayerZ.EntityRoot + RowBandZ.Plant(0) &&
+                    row0BungeeSprite is { Visible: true } && row0BungeePixelDiff > 0,
+                    $"rootLocal={row0BungeeNode.ZIndex} rootEff={row0BungeeEff} stageEff={stageRcEff} plantEff={LevelLayerZ.EntityRoot + RowBandZ.Plant(0)} spriteVisible={row0BungeeSprite?.Visible} diffPixels={row0BungeePixelDiff}");
                 sceneRc.QueueFree(); await Frames(2);
             }
         }
