@@ -112,8 +112,9 @@ public class World3VehiclesR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(42).Definition, data));
-        Assert.Equal(41, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(42).Definition, data)); // R93: 5-2 opened
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(43).Definition, data));
+        Assert.Equal(42, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
     }
 
     [Fact]

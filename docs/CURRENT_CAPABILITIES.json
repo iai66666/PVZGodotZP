@@ -10,8 +10,8 @@
   },
   "levels": {
     "total": 50,
-    "routedCount": 41,
-    "pendingCount": 9,
+    "routedCount": 42,
+    "pendingCount": 8,
     "routedIds": [
       "1-1",
       "1-2",
@@ -53,10 +53,10 @@
       "4-8",
       "4-9",
       "4-10",
-      "5-1"
+      "5-1",
+      "5-2"
     ],
     "pendingIds": [
-      "5-2",
       "5-3",
       "5-4",
       "5-5",
@@ -67,13 +67,13 @@
       "5-10"
     ],
     "schemaVersionCounts": {
-      "2": 8,
-      "3": 42
+      "2": 7,
+      "3": 43
     },
     "levelSceneDeclarations": {
-      "true": 41,
+      "true": 42,
       "false": 1,
-      "unspecified": 8
+      "unspecified": 7
     },
     "byArea": [
       {
@@ -151,19 +151,19 @@
           "roof"
         ],
         "total": 10,
-        "routed": 1,
+        "routed": 2,
         "schemaVersionCounts": {
-          "2": 8,
-          "3": 2
+          "2": 7,
+          "3": 3
         },
         "levelSceneDeclarations": {
-          "true": 1,
+          "true": 2,
           "false": 1,
-          "unspecified": 8
+          "unspecified": 7
         },
         "unsupportedReasons": {
           "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability": 1,
-          "schemaVersion 2 is legacy; LevelScene needs v3+": 8
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 7
         }
       }
     ],
@@ -747,14 +747,14 @@
         "id": "5-2",
         "area": 5,
         "terrain": "roof",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "handler": "adventure",
         "minigameMode": "",
         "conveyorMode": "",
-        "declaresLevelScene": null,
+        "declaresLevelScene": true,
         "finishesAdventure": false,
-        "routable": false,
-        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+        "routable": true,
+        "unsupportedReason": null
       },
       {
         "index": 43,

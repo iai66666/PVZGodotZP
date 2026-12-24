@@ -382,6 +382,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int ReadySetPlantStartTick => _readyStartTick;
     public int BattleStartTick => _battleStartTick;
     public bool ChooserEnabled => _chooserDecision is { ShowChooser: true };
+    /// <summary>W5 M2: finished-adventure adventure replay. Source SeedChooserScreen ctor runs
+    /// CrazyDavePickSeeds only for IsAdventureMode() &amp;&amp; !IsFirstTimeAdventureMode().</summary>
+    public bool ChooserAdventureReplay => _chooserProfileSnapshot is { AdventureFinished: true } &&
+        string.Equals(Definition.Type, "adventure", StringComparison.OrdinalIgnoreCase);
     /// <summary>本次运行时的选卡判定（策略/池/目标张数/自动卡）；null 仅出现在旧的无存档回退路径。</summary>
     public SeedChooserDecision? ChooserDecision => _chooserDecision;
     public IReadOnlyList<string> ChooserPoolSeedIds => _chooserDecision?.Pool ?? Array.Empty<string>();

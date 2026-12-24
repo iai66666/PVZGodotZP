@@ -37,6 +37,8 @@ public partial class LevelScene
         public int TimeStartMotion, TimeEndMotion;
         public ChooserSeedState State;
         public int SeedIndexInBank;
+        /// <summary>W5 M2: SeedChooserScreen::CrazyDavePickSeeds auto-picked card (locked in bank).</summary>
+        public bool CrazyDavePicked;
     }
 
     private readonly List<ChooserSeed> _chooserSeeds = new();
@@ -64,6 +66,9 @@ public partial class LevelScene
     // Last tooltip rectangle painted by DrawChooserTooltip (empty = hidden); read by the
     // real-input probe/selftests to assert original width and preview-area clamping.
     private Rect2 _chooserLastTooltipRect = new();
+    private string _chooserLastTooltipWarningKey = string.Empty;
+    // W5 M2: SeedChooserScreen::DisplayRepickWarningDialog warning key (empty = no dialog).
+    private string _chooserWarningKey = string.Empty;
     // r123 “重选上次卡牌”: saved Let's Rock history loaded when the chooser opens, and the
     // staggered playback queue that re-picks legal saved cards with the native flight.
     private List<string> _chooserLastPicks = new();
@@ -105,6 +110,8 @@ public partial class LevelScene
         _chooserSeedsInFlight = 0;
         _chooserAnchorShift = ChooserShiftX;
         _chooserLastTooltipRect = new Rect2();
+        _chooserLastTooltipWarningKey = string.Empty;
+        _chooserWarningKey = string.Empty;
         _chooserLastPicks.Clear();
         _chooserReselectQueue.Clear();
         _chooserReselectActive = false;
@@ -168,6 +175,8 @@ public partial class LevelScene
         _chooserAgeTicks = 0;
         _chooserTickAccumulator = 0;
         LoadChooserLastPicks();
+        if (_runtime.ChooserAdventureReplay && _runtime.RestoredChooserSelection.Count == 0)
+            ApplyCrazyDaveChooserPicks();
         if (_runtime.Phase == LevelPhase.Chooser && _runtime.RestoredChooserSelection.Count > 0)
             RestoreChooserSelection(_runtime.RestoredChooserSelection);
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
@@ -175,6 +184,36 @@ public partial class LevelScene
                  $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +
                  $"phase={_runtime.Phase} timeline={_runtime.TimelineTick} almanac={_chooserAlmanacUnlocked} store={_chooserStoreUnlocked} " +
                  $"lastPicks={_chooserLastPicks.Count} reselectPlan={ChooserReselectPlan().Count}");
+    }
+
+    /// <summary>W5 M2 SeedChooserScreen::CrazyDavePickSeeds (208-274): finished-adventure
+    /// adventure replay starts with three source-weighted, level-RNG-seeded cards already
+    /// in the bank. Those three are mCrazyDavePicked=true and locked in the bank; roof
+    /// zeroes TORCHWOOD's weight. No random choices for first-time/normal profiles.</summary>
+    private void ApplyCrazyDaveChooserPicks()
+    {
+        if (_runtime == null) return;
+        var required = RequiredChooserCount();
+        var available = _runtime.ChooserPoolSeedIds;
+        var picks = SeedChooserAdvisor.CrazyDavePickSeeds(_runtime.Definition, _data, _runtime.Seed, availableSeedIds: available);
+        GD.Print($"LEVEL chooser CRAZY_DAVE picks=[{string.Join(",", picks)}] seed={_runtime.Seed} level={_runtime.Definition.Index} pool={available.Count} roof={SeedChooserAdvisor.StageHasRoof(_runtime.Definition)} torchwoodWeight={(SeedChooserAdvisor.CrazyDaveSeedWeights(_runtime.Definition, _data, available).TryGetValue("TORCHWOOD", out var tw) ? tw : -1)}");
+        foreach (var id in picks)
+        {
+            if (_chooserSeedsInBank >= required) break;
+            var match = ChooserFindSeedById(id);
+            if (match == null || match.State != ChooserSeedState.InChooser) continue;
+            var (bankX, bankY) = SeedChooserLayout.BankPosition(_chooserSeedsInBank, required);
+            match.State = ChooserSeedState.InBank;
+            match.SeedIndexInBank = _chooserSeedsInBank;
+            match.StartX = match.EndX = match.X = ChooserAnchorXi(bankX);
+            match.StartY = match.EndY = match.Y = bankY;
+            match.TimeStartMotion = 0;
+            match.TimeEndMotion = 0;
+            match.CrazyDavePicked = true;
+            _chooserSelection.Add(match.SeedId);
+            _chooserSeedsInBank++;
+        }
+        GD.Print($"LEVEL chooser CRAZY_DAVE bank={_chooserSeedsInBank}/{required} locked=[{string.Join(",", _chooserSeeds.Where(s => s.CrazyDavePicked).Select(s => s.SeedId))}]");
     }
 
     /// <summary>r90: re-apply the picks saved with a Chooser-phase midlevel snapshot.
@@ -726,6 +765,12 @@ public partial class LevelScene
         // no early landing, no button re-entry and no seed toggling.
         if (IsChooserStoreOpen || _chooserReselectActive)
             return true;
+        // W5 M2: the source repick warning is a modal LawnMessageBox: only its two buttons act.
+        if (!string.IsNullOrEmpty(_chooserWarningKey))
+        {
+            HandleChooserWarningDialogClick(position);
+            return true;
+        }
         if (_chooserPressedButton != ChooserButton.None)
             return false;
         if (_chooserSeedsInFlight > 0)
@@ -793,7 +838,16 @@ public partial class LevelScene
         if (hit == null)
             return false;
         if (hit.State == ChooserSeedState.InBank)
+        {
+            if (hit.CrazyDavePicked)
+            {
+                // SeedChooserScreen::MouseUp 1059-1063: Dave's choices are locked in the bank.
+                _audio.PlaySfx("buzzer.ogg", -8f);
+                GD.Print($"LEVEL chooser DAVE_LOCKED seed={hit.SeedId} slot={hit.SeedIndexInBank} warning=CRAZY_DAVE_WANTS");
+                return true;
+            }
             ChooserCancelSeed(hit);
+        }
         else if (hit.State == ChooserSeedState.InChooser)
             ChooserPickSeed(hit);
         return true;
@@ -804,6 +858,8 @@ public partial class LevelScene
     {
         // r123: swallow releases during the reselect convoy too (no re-entry).
         if (IsChooserStoreOpen || _chooserReselectActive)
+            return true;
+        if (!string.IsNullOrEmpty(_chooserWarningKey))
             return true;
         if (_chooserPressedButton == ChooserButton.None)
             return false;
@@ -820,7 +876,7 @@ public partial class LevelScene
         if (pressed == ChooserButton.Start)
         {
             if (ChooserStartRect().HasPoint(position) && ChooserStartEnabled && _chooserSeedsInFlight == 0)
-                ConfirmChooser(_chooserSelection.ToList());
+                TryStartChooserCheckingWarnings();
             return true;
         }
         if (pressed == ChooserButton.Almanac)
@@ -876,6 +932,84 @@ public partial class LevelScene
         _chooserPressedButton = ChooserButton.None;
         if (!OpenInLevelAlmanac("chooser", null))
             GD.PushWarning("LEVEL chooser almanac could not open; chooser stays interactive");
+    }
+
+    private Rect2 ChooserWarningDialogRect() => new Rect2(170f, 205f, 460f, 180f);
+    private Rect2 ChooserWarningYesRect() => new Rect2(225f, 338f, 150f, 34f);
+    private Rect2 ChooserWarningNoRect() => new Rect2(425f, 338f, 150f, 34f);
+
+    /// <summary>W5 M2 SeedChooserScreen::OnStartButton: warn through LawnMessageBox-style
+    /// modal before letting the chooser close. YES proceeds, [REPICK] returns to picking.</summary>
+    private void TryStartChooserCheckingWarnings()
+    {
+        if (_runtime == null) return;
+        var warning = SeedChooserAdvisor.CheckStartButton(_runtime.Definition, _chooserSelection);
+        if (warning != SeedChooserStartWarning.None)
+        {
+            _chooserWarningKey = SeedChooserAdvisor.StartWarningTextKey(warning);
+            _chooserPressedButton = ChooserButton.None;
+            _audio.PlaySfx("buzzer.ogg", -8f);
+            GD.Print($"LEVEL chooser START WARNING key={_chooserWarningKey} warning={warning} selected=[{string.Join(",", _chooserSelection)}] bank={_chooserSeedsInBank}/{RequiredChooserCount()}");
+            QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
+            return;
+        }
+        GD.Print($"LEVEL chooser START OK warning=None selected=[{string.Join(",", _chooserSelection)}]");
+        ConfirmChooser(_chooserSelection.ToList());
+    }
+
+    private void HandleChooserWarningDialogClick(Vector2 position)
+    {
+        if (_chooserWarningKey.Length == 0) return;
+        var key = _chooserWarningKey;
+        if (ChooserWarningYesRect().HasPoint(position))
+        {
+            _chooserWarningKey = string.Empty;
+            _audio.PlaySfx("tap.ogg", -8f);
+            GD.Print($"LEVEL chooser WARNING_ACCEPT key={key} selected=[{string.Join(",", _chooserSelection)}]");
+            ConfirmChooser(_chooserSelection.ToList());
+        }
+        else if (ChooserWarningNoRect().HasPoint(position))
+        {
+            _chooserWarningKey = string.Empty;
+            _audio.PlaySfx("tap.ogg", -8f);
+            GD.Print($"LEVEL chooser WARNING_REPICK key={key} selected=[{string.Join(",", _chooserSelection)}]");
+        }
+        else return;
+        QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
+    }
+
+    private static string ChooserWarningFallback(string key) => key switch
+    {
+        "SEED_CHOOSER_ROOF_WARNING" => "Are you sure you do not want to use Flower Pots on this level?",
+        "SEED_CHOOSER_SUN_WARNING" => "You have not chosen any sun-producing plants. Continue?",
+        "SEED_CHOOSER_NIGHT_SUN_WARNING" => "You have not chosen any sun-producing plants. Continue?",
+        "SEED_CHOOSER_POOL_WARNING" => "Are you sure you do not want any aquatic plants on this level?",
+        "SEED_CHOOSER_FLYER_WARNING" => "Balloon Zombies are coming and you have no Blover, Cactus or Cattail!",
+        _ => key,
+    };
+
+    private void DrawChooserWarningDialog(CanvasItem canvas)
+    {
+        if (string.IsNullOrEmpty(_chooserWarningKey)) return;
+        var bodyFont = ChooserTooltipBodyFont();
+        if (bodyFont == null) return;
+        var box = ChooserWarningDialogRect();
+        canvas.DrawRect(new Rect2(-WsOffsetX, 0f, ReferenceWidth + 2f * WsOffsetX, ReferenceHeight), new Color(0f, 0f, 0f, 0.38f));
+        canvas.DrawRect(box, new Color(0.23f, 0.12f, 0.055f, 0.98f));
+        canvas.DrawRect(new Rect2(box.Position, new Vector2(box.Size.X - 1f, box.Size.Y - 1f)), new Color(1f, 0.93f, 0.7f), false, 2f);
+        var title = _loc.Text("DIALOG_WARNING", "Warning");
+        var message = _loc.Text(_chooserWarningKey, ChooserWarningFallback(_chooserWarningKey));
+        DrawChooserTooltipLine(canvas, bodyFont, title, box.Position.X, box.Size.X, box.Position.Y + 28f, Colors.White);
+        DrawChooserTooltipLine(canvas, bodyFont, message, box.Position.X, box.Size.X, box.Position.Y + 86f, Colors.White);
+        DrawChooserWarningButton(canvas, bodyFont, ChooserWarningYesRect(), _loc.Text("DIALOG_BUTTON_YES", "Yes"));
+        DrawChooserWarningButton(canvas, bodyFont, ChooserWarningNoRect(), _loc.Text("REPICK_BUTTON", "Pick Again"));
+    }
+
+    private static void DrawChooserWarningButton(CanvasItem canvas, MenuFont font, Rect2 rect, string label)
+    {
+        canvas.DrawRect(rect, new Color(0.47f, 0.23f, 0.1f));
+        canvas.DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X - 1f, rect.Size.Y - 1f)), new Color(1f, 0.93f, 0.7f), false, 1f);
+        DrawChooserTooltipLine(canvas, font, label, rect.Position.X, rect.Size.X, rect.Position.Y + rect.Size.Y * 0.5f + font.Base * 0.5f, Colors.White);
     }
 
     private void ConfirmChooser(IReadOnlyList<string> selection)
@@ -1089,6 +1223,7 @@ public partial class LevelScene
         DrawChooserStoreButton(canvas, offsetY);
         DrawChooserReselectButton(canvas, offsetY);
         DrawChooserTooltip(canvas, offsetY);
+        DrawChooserWarningDialog(canvas);
     }
 
     private void DrawChooserPacket(CanvasItem canvas, string seedId, Vector2 topLeft, bool ghost)
@@ -1325,7 +1460,8 @@ public partial class LevelScene
     private void DrawChooserTooltip(CanvasItem canvas, float offsetY)
     {
         _chooserLastTooltipRect = new Rect2();
-        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused || _chooserReselectActive)
+        _chooserLastTooltipWarningKey = string.Empty;
+        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused || _chooserReselectActive || !string.IsNullOrEmpty(_chooserWarningKey))
             return;
         var pointer = _chooserPointer;
         // r107: the 16:9 visible span includes the left bank band (content x -O..0).
@@ -1399,15 +1535,17 @@ public partial class LevelScene
         var titleFont = ChooserTooltipTitleFont(bodyFont);
         if (bodyFont == null || titleFont == null)
             return;
+        // W5 M2 SeedChooserScreen::ShowToolTip 882-909: Dave-picked > nocturnal > generic.
+        var recFlags = SeedChooserAdvisor.NotRecommendedToPick(_runtime.Definition, seed.SeedId, _chooserSelection);
+        var warningKey = SeedChooserAdvisor.TooltipWarningKey(recFlags, seed.CrazyDavePicked);
+        _chooserLastTooltipWarningKey = warningKey;
+        var warning = warningKey.Length > 0 ? _loc.Text(warningKey, warningKey) : string.Empty;
+        var warningWidth = warning.Length > 0 ? bodyFont.Measure(warning, 1f) : 0f;
         // ToolTipWidget::CalculateSize (local FUN_0051a710): wrap width comes from the TITLE
-        // only (min 100), using per-char FONT_PICO129 advances with the original break rule
-        // (FUN_0051a530); the box then grows to the widest actually wrapped line + 10.
-        // r40 fed the unwrapped body width back into the threshold and used BrianneTod16 as
-        // the title font, so Chomper grew far wider than Peashooter; real widths: Peashooter
-        // 121, Sunflower 125, Chomper 146, Split Pea 132 (reference capture). Height uses
-        // the measured ascents: Split Pea 9+8+2*10+4-2=39 = reference capture.
+        // and warning only (min 100), using per-char FONT_PICO129 advances with the original
+        // break rule (FUN_0051a530); the box then grows to the widest wrapped line + 10.
         var titleWidth = title.Length > 0 ? titleFont.Measure(title, 1f) : 0f;
-        var wrapWidth = SeedChooserLayout.TooltipWrapWidth(titleWidth);
+        var wrapWidth = SeedChooserLayout.TooltipWrapWidth(titleWidth, warningWidth);
         var lines = body.Length > 0
             ? _loc.IsChinese
                 // CN V2 GetLines breaks only at spaces/newlines (see WrapTooltipLinesCnv2):
@@ -1419,9 +1557,9 @@ public partial class LevelScene
         var lineWidths = new List<float>(lines.Count);
         foreach (var line in lines)
             lineWidths.Add(bodyFont.Measure(line, 1f));
-        var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths);
+        var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths, warningWidth);
         var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont),
-            ChooserTooltipAscent(bodyFont), title.Length > 0, lines.Count);
+            ChooserTooltipAscent(bodyFont), title.Length > 0, lines.Count, warning.Length > 0);
         // r107: keep the tooltip inside the full visible 16:9 span, not the old centred 800
         // (banked packets now sit at content x -O..; 4:3 gives minX=0/maxX=800-width as before).
         var minX = -WsOffsetX;
@@ -1430,7 +1568,7 @@ public partial class LevelScene
         // ToolTipWidget::Draw clamps y to [0, maxBottom(600)-height]; bottom-row packets (5-row
         // row4 y=420, 6-row row5 y=473) would otherwise push a tall tooltip below the 600 px screen.
         var y = Mathf.Clamp(seed.Y + SeedPacketHeight + offsetY, 0f, Mathf.Max(0f, ReferenceHeight - height));
-        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont);
+        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont, warning);
     }
 
     private void DrawChooserZombieTooltip(CanvasItem canvas, Actor actor)
@@ -1482,7 +1620,7 @@ public partial class LevelScene
     }
 
     private void DrawChooserTooltipCard(CanvasItem canvas, float x, float y, float width, float height,
-        string title, MenuFont? titleFont, List<string>? lines, MenuFont? bodyFont)
+        string title, MenuFont? titleFont, List<string>? lines, MenuFont? bodyFont, string warning = "")
     {
         var rect = new Rect2(x, y, width, height);
         canvas.DrawRect(rect, new Color(1f, 1f, 200f / 255f));
@@ -1496,6 +1634,13 @@ public partial class LevelScene
             var titleAscent = ChooserTooltipAscent(titleFont);
             DrawChooserTooltipLine(canvas, titleFont, title, x, width, penY + titleAscent);
             penY += titleAscent + SeedChooserLayout.TooltipLineSpacing;
+        }
+        if (!string.IsNullOrEmpty(warning) && bodyFont != null)
+        {
+            // ToolTipWidget::Draw 212-229: PICO129 warning, centred, pure red above the label.
+            var warningAscent = ChooserTooltipAscent(bodyFont);
+            DrawChooserTooltipLine(canvas, bodyFont, warning, x, width, penY + warningAscent, new Color(1f, 0f, 0f));
+            penY += warningAscent + SeedChooserLayout.TooltipLineSpacing;
         }
         if (lines != null && bodyFont != null)
         {
@@ -1511,13 +1656,13 @@ public partial class LevelScene
     }
 
     private static void DrawChooserTooltipLine(CanvasItem canvas, MenuFont font, string text, float boxX,
-        float boxWidth, float baselineY)
+        float boxWidth, float baselineY, Color? color = null)
     {
         var advance = font.Measure(text, 1f);
         var bounds = font.InkBounds(text, 1f);
         // DrawString starts at the glyph origin; MenuFont.Draw takes ink-top-left, so shift by
         // InkBounds.Left/Top to land the same advance-centered baseline as ToolTipWidget::Draw.
         var originX = boxX + Mathf.Floor((boxWidth - advance) * 0.5f);
-        font.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top), 1f, Colors.Black);
+        font.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top), 1f, color ?? Colors.Black);
     }
 }

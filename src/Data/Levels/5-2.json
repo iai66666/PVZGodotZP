@@ -1,13 +1,23 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 42,
   "id": "5-2",
   "area": 5,
   "sub": 2,
   "type": "adventure",
+  "capabilities": {
+    "levelScene": true
+  },
   "terrain": {
     "kind": "roof",
-    "rows": 5
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
   "coinDropEnabled": true,
@@ -61,6 +71,7 @@
     "BUCKETHEAD_ZOMBIE",
     "BUNGEE_ZOMBIE"
   ],
+  "firstCountdownReplay": 1800,
   "waves": {
     "mode": "points",
     "count": 20,
@@ -378,15 +389,39 @@
     }
   },
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "grazetheroof",
+    "loopOffsetSeconds": 3.999637188208617
   },
   "ui": {
     "label": "Level 5-2"
   },
   "presentation": {
     "gameOverArt": "gameover_1_2.png",
-    "showShovel": true
+    "showShovel": true,
+    "background": "background5.jpg",
+    "backgroundOffsetX": -220,
+    "seedBankSlots": 6
+  },
+  "background": {
+    "texture": "background5.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
   },
   "nextLevel": "5-3",
   "reward": {

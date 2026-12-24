@@ -156,7 +156,7 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(dolphin, budgets[19].ForcedZombieTypeIndices[^1]);
         Assert.Equal(new[] { cone }, budgets[19].MissingZombieTypeIndices.ToArray());
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
-        Assert.Equal(41, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(42, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // R93: 5-2 second roof route
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));

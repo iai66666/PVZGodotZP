@@ -36,9 +36,9 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(41, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Equal(42, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data))); // R93: 5-2 newly routed
 
-        // r49: 4-10 and 5-1 are v3 routed; 5-2..5-9 are still legacy v2 pending, and
+        // R93 W5 M2: 4-10, 5-1 and 5-2 are v3 routed; 5-3..5-9 are still legacy v2 pending, and
         // 5-10 has v3 metadata but no executable capability.
         var pool = data.GetLevel(21);
         Assert.Equal("3-1", pool.Id);
@@ -98,9 +98,9 @@ public class LevelRoutingTests
         Assert.True(seashroomLevel.Definition.Capabilities?.LevelScene == true);
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(seashroomLevel.Definition, data));
-        for (var index = 42; index <= 49; index++)
+        for (var index = 43; index <= 49; index++)
         {
-            if (index == 35) continue; // r141: 4-5 is v3 routed ScaryPotter; 4-10 is v3 routed Stormy Night.
+            if (index == 35) continue; // r141: 4-5 is v3 routed ScaryPotter; 4-10 is v3 routed Stormy Night. R93: 42=5-2 routed, so v2 pending starts 43.
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
             Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), $"v2 level {level.Id} must stay pending");
@@ -121,7 +121,8 @@ public class LevelRoutingTests
         Assert.True(LevelSceneRoute.IsImplemented("4-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("5-1", data));
-        Assert.False(LevelSceneRoute.IsImplemented("5-2", data));
+        Assert.True(LevelSceneRoute.IsImplemented("5-2", data)); // R93: only next roof level opened
+        Assert.False(LevelSceneRoute.IsImplemented("5-3", data));
         Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime
