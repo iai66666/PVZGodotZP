@@ -1,7 +1,7 @@
 # W5-M2 第十七轮独立验证 — 视觉 / 坐标 / 宽屏（R141）
 
 > 验证者：fresh `w5-m2-review17-visual`（未参与 W5-M1/M2 制作）。Timeline：`tree=tree-e9fc03cd373e4dd5`，`task=w5-m2-review17`。
-> 项目：`D:\all\项目\PVZGodotZP`；审定 HEAD=`7c34b89a4878ec65883178dd7679ec642932113f`（`7c34b89`）。开工 `git status --porcelain` 为空；本席只读 production/test/data、未 commit，仓内只新增本报告。仓外证据根=`D:\all\项目\DSH工作区`（下文相对此根）。
+> 项目：`D:\all\项目\PVZGodotZP`；审定 HEAD=`7c34b89a4878ec65883178dd7679ec642932113f`（`7c34b89`）。开工 `git status --porcelain` 为空；本席只读 production/test/data、未 commit，工作树内只改本报告。落盘校订期间 lead 已于 06:32:01 将本轮三席报告提交为 docs-only `f4e80ec`（含本报告较早稿，生产代码未变）；本席随后对最终稿的文字/证据校订仍是未暂存修改，最终稿以工作树为准。仓外证据根=`D:\all\项目\DSH工作区`（下文相对此根）。
 > 已读/核对：`docs\FIDELITY_GATES.md` 全文；`docs\WORLD5_SCOPE.md` §0–§2/§5–§8（首通范围、W5 finished replay deferred）；`docs\W5_M2_R93..R104.md` 全文；`docs\INDEPENDENT_W5_M2_REVIEW1..16_{DATA,MECH,VISUAL}_R141.md` 逐份标题/结论/FAIL 摘要（R16 VISUAL、R15 VISUAL 等本轮相关报告重点）；`docs\W5_M1_R49..R93.md` 共 29 份逐份标题/修法/结论摘要。
 > 范围：只验 5-2 / 5-1 / 近期改动（R104 为主）；首通范围；W5 finished-adventure replay 按 W5_SCOPE/R96 明确 deferred，不重开；不重扫 4-1 之前或 W4 旧全量。
 
@@ -79,7 +79,7 @@ pwsh -NoProfile -File D:\all\项目\DSH工作区\work\w5-m2-review17-visual-r141
 pwsh -NoProfile -File D:\all\项目\DSH工作区\work\w5-m2-review17-visual-r141\run-scratch17vis.ps1 -Tag w5r17vis_final_800 -Resolution 800x600 -TimeoutSec 300 -NoBuild
 ```
 
-- **边界**：① 新角度独立探针最终仅800×600；1280×720-Wide 本轮的PASS来自重新实跑的官方 `R93W5M2Probe`/`R49W5M1Probe`（各136/0、144/0），不声称本席新的S52/S51/J52/J51 场景在1280实跑；按lead收尾令未再扩跑。② 未重扫4-1之前/W4旧全量；未自然打穿20/10波；未重跑Core/golden/selftest/validate/gates/capability，不冒称。③ 未跑CN/HD/全屏；未重开W5 finished replay（deferred）；未把REVIEW15/16的旧日志当本轮fresh证据，只对它们做PNG跨轮哈希对照。④ 初始工作树clean；交付前仅见并行席新增未跟踪 `docs\INDEPENDENT_W5_M2_REVIEW17_MECH_R141.md`（非本席改动），本席只新增本文件；未commit。
+- **边界**：① 新角度独立探针最终仅800×600；1280×720-Wide 本轮的PASS来自重新实跑的官方 `R93W5M2Probe`/`R49W5M1Probe`（各136/0、144/0），不声称本席新的S52/S51/J52/J51 场景在1280实跑；按lead收尾令未再扩跑。② 未重扫4-1之前/W4旧全量；未自然打穿20/10波；未重跑Core/golden/selftest/validate/gates/capability，不冒称。③ 未跑CN/HD/全屏；未重开W5 finished replay（deferred）；未把REVIEW15/16的旧日志当本轮fresh证据，只对它们做PNG跨轮哈希对照。④ 开工 `7c34b89` clean；审定的生产代码=`157ca67`，本轮仅 docs 提交。lead 收尾期间已把本轮报告 docs-only 落盘（含本报告的较早稿）；本席对最终稿最后的文字/证据校订仍以未暂存修改留在工作树，最终内容以工作树为准；本席未改 production/test/data、未暂存、未 commit。
 
 ## 6. 最终判定
 
