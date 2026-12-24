@@ -141,6 +141,33 @@ public partial class R93W5M2Probe : Node2D
         Call(s, "HandleChooserPointerUp", center);
         await Frames(1);
     }
+    /// <summary>R97: real chooser SHOP button → wait store interactive via its deterministic 100Hz
+    /// ticks → real Back pointer (no purchase) → verify W5 first-run fallback invariants survive.
+    /// Shared live-refresh path is LevelRuntime.BuildEffectiveChooserProfile.</summary>
+    private async Task ExerciseChooserStoreBack(LevelScene scene, LevelRuntime rt, int expectedPool, string label)
+    {
+        var poolBefore = rt.ChooserPoolSeedIds.ToArray();
+        var storeCenter = ((Rect2)Call(scene, "ChooserStoreRectForTest")!).GetCenter();
+        Call(scene, "HandleChooserPointerDown", storeCenter);
+        Call(scene, "HandleChooserPointerUp", storeCenter);
+        await Frames(2);
+        var overlay = Priv(scene, "_chooserStoreOverlay") as StoreScreenOverlay;
+        Check(label + " SHOP real click opens store overlay", overlay is not null && scene.IsChooserStoreOpen, $"open={scene.IsChooserStoreOpen} overlay={(overlay is not null)}");
+        if (overlay is null) return;
+        var guard = 0; while (!overlay.IsInteractive && guard++ < 300) overlay.DevAdvanceTicks(10);
+        Check(label + " store reached interactive state for real Back click", overlay.IsInteractive, $"storeTicks={overlay.StoreTimeTicks} hatch={overlay.HatchTicks} interactive={overlay.IsInteractive} guard={guard}");
+        var back = StoreScreenOverlay.BackButtonRect.GetCenter();
+        Call(overlay, "HandleStorePointer", new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = back }, back);
+        Call(overlay, "HandleStorePointer", new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = back }, back);
+        await Frames(3);
+        var pickedAfter = ChooserSeeds(scene).Cast<object>().Count(x => Fld<bool>(x, "CrazyDavePicked"));
+        var maxIndexAfter = ChooserSeeds(scene).Cast<object>().Max(x => Fld<int>(x, "SeedIndex"));
+        var poolAfter = rt.ChooserPoolSeedIds.ToArray();
+        Check(label + " real SHOP→Back (no purchase) preserves W5 first-time fallback invariant: same pool/poolFirstRun, ChooserAdventureReplay=false, firstTime=true, autoPicked0/bank0/cards same, Interactive/Chooser",
+            !scene.IsChooserStoreOpen && ChooserPhase(scene) == "Interactive" && rt.Phase == LevelPhase.Chooser && rt.ChooserPoolSeedIds.Count == expectedPool && poolAfter.SequenceEqual(poolBefore) && !rt.ChooserAdventureReplay && rt.ChooserIsFirstTimeAdventure && pickedAfter == 0 && BankCount(scene) == 0 && Selection(scene).Count == 0 && ChooserSeeds(scene).Count == expectedPool && maxIndexAfter <= expectedPool - 1,
+            $"open={scene.IsChooserStoreOpen} ui={ChooserPhase(scene)} phase={rt.Phase} pool={poolBefore.Length}→{poolAfter.Length} same={poolAfter.SequenceEqual(poolBefore)} replay={rt.ChooserAdventureReplay} firstTime={rt.ChooserIsFirstTimeAdventure} autoPicked={pickedAfter} bank={BankCount(scene)} cards={ChooserSeeds(scene).Count} maxSeedIndex={maxIndexAfter}");
+    }
+
     /// <summary>R96: real engine key dispatch (not direct _UnhandledKeyInput invocation).</summary>
     private async Task SendEngineKey(Key code)
     {
@@ -218,13 +245,26 @@ public partial class R93W5M2Probe : Node2D
             await Shot("04a_start_sun_warning_modal");
             var sunLineCount = Fld<int>(scene, "_chooserLastWarningLineCount"); var sunMaxLineWidth = Fld<float>(scene, "_chooserLastWarningMaxLineWidth");
             Check("R95 modal long official SUN sentence wraps inside420px body (not clipped; >=2 lines)", sunLineCount >= 2 && sunMaxLineWidth <= 420.01f, $"lines={sunLineCount} maxLineWidth={sunMaxLineWidth}");
-            var yesCenterFresh = ((Rect2)Call(scene, "ChooserWarningYesRect")!).GetCenter(); Call(scene, "HandleChooserPointerDown", yesCenterFresh); await Frames(1);
-            var roofWarn = Fld<string>(scene, "_chooserWarningKey"); var roofMsg = Fld<string>(scene, "_chooserWarningMessageText"); var warningIndexAfterSunYes = Fld<int>(scene, "_chooserWarningIndex");
-            Check("R95 R2-DATA-F1 fresh SUN YES → continues to ROOF warning (official EN), index2/2, still Chooser/Interactive/unconfirmed same6; YES did not jump to LawnLay", roofWarn == "SEED_CHOOSER_ROOF_WARNING" && roofMsg == "Are you sure want to play this level without flower pots?" && warningIndexAfterSunYes == 1 && locEn.Text("DIALOG_WARNING", string.Empty) == "Warning" && locEn.Text("DIALOG_BUTTON_YES", string.Empty) == "YES" && locEn.Text("REPICK_BUTTON", string.Empty) == "Re-pick" && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && Selection(scene).SequenceEqual(noSunNoPotSel) && rt.ChooserSelected.Count == 0, $"warningKey={roofWarn} text='{roofMsg}' index={warningIndexAfterSunYes} phase={rt.Phase} ui={ChooserPhase(scene)} confirmed={rt.ChooserSelected.Count}");
+            var yesCenterFresh = ((Rect2)Call(scene, "ChooserWarningYesRect")!).GetCenter();
+            // R97 AUDIO-01: press on YES then release OUTSIDE cancels (LawnDialog MouseUp still-over rule), one gravebutton on down only.
+            var cueLeave0 = rt.Audio.CueLog.Count;
+            Call(scene, "HandleChooserPointerDown", yesCenterFresh); await Frames(1);
+            var pressedAfterDown = Fld<object>(scene, "_chooserPressedButton").ToString(); var cueLeave1 = rt.Audio.CueLog.Count;
+            Check("R97 AUDIO-01 pointer-down YES on SUN warning: plays exactly one gravebutton.ogg (not tap), holds WarningYes; warning still SUN/index0 not yet accepted", pressedAfterDown == "WarningYes" && cueLeave1 == cueLeave0 + 1 && rt.Audio.CueLog[cueLeave0] == "sfx:gravebutton.ogg" && Fld<string>(scene, "_chooserWarningKey") == "SEED_CHOOSER_SUN_WARNING" && Fld<int>(scene, "_chooserWarningIndex") == 0 && rt.ChooserSelected.Count == 0, $"pressed={pressedAfterDown} cues={cueLeave0}→{cueLeave1} new={(cueLeave1 > cueLeave0 ? rt.Audio.CueLog[cueLeave0] : "none")} key={Fld<string>(scene, "_chooserWarningKey")}");
+            Call(scene, "HandleChooserPointerUp", new Vector2(yesCenterFresh.X, yesCenterFresh.Y + 100f)); await Frames(1);
+            Check("R97 AUDIO-01 pointer-down YES then release outside: cancels pressed state, NO accept/repick, SUN warning remains index0, no extra cue", Fld<object>(scene, "_chooserPressedButton").ToString() == "None" && rt.Audio.CueLog.Count == cueLeave1 && Fld<string>(scene, "_chooserWarningKey") == "SEED_CHOOSER_SUN_WARNING" && Fld<int>(scene, "_chooserWarningIndex") == 0 && rt.ChooserSelected.Count == 0, $"pressed={Fld<object>(scene, "_chooserPressedButton")} cues={cueLeave1}→{rt.Audio.CueLog.Count} key={Fld<string>(scene, "_chooserWarningKey")}");
+            var cueYes0 = rt.Audio.CueLog.Count;
+            Call(scene, "HandleChooserPointerDown", yesCenterFresh); await Frames(1); var cueYesDown = rt.Audio.CueLog.Count; var keyStillSun = Fld<string>(scene, "_chooserWarningKey"); var idxStillSun = Fld<int>(scene, "_chooserWarningIndex");
+            Check("R97 AUDIO-01 real click YES SUN: only MouseDown plays gravebutton.ogg once; while held warning still SUN index0", cueYesDown == cueYes0 + 1 && rt.Audio.CueLog[cueYes0] == "sfx:gravebutton.ogg" && keyStillSun == "SEED_CHOOSER_SUN_WARNING" && idxStillSun == 0, $"cues={cueYes0}→{cueYesDown} new={(cueYesDown > cueYes0 ? rt.Audio.CueLog[cueYes0] : "none")} key={keyStillSun} index={idxStillSun}");
+            Call(scene, "HandleChooserPointerUp", yesCenterFresh); await Frames(1); var cueYesUp = rt.Audio.CueLog.Count; var roofWarn = Fld<string>(scene, "_chooserWarningKey"); var roofMsg = Fld<string>(scene, "_chooserWarningMessageText"); var warningIndexAfterSunYes = Fld<int>(scene, "_chooserWarningIndex");
+            Check("R95 R2-DATA-F1 fresh SUN YES→ROOF second warning; R97 AUDIO-01 MouseUp adds no extra cue (still exactly one gravebutton since down) and does not play tap; phase stays Chooser/Interactive/unconfirmed same6", roofWarn == "SEED_CHOOSER_ROOF_WARNING" && roofMsg == "Are you sure want to play this level without flower pots?" && warningIndexAfterSunYes == 1 && locEn.Text("DIALOG_WARNING", string.Empty) == "Warning" && locEn.Text("DIALOG_BUTTON_YES", string.Empty) == "YES" && locEn.Text("REPICK_BUTTON", string.Empty) == "Re-pick" && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && Selection(scene).SequenceEqual(noSunNoPotSel) && rt.ChooserSelected.Count == 0 && cueYesUp == cueYesDown && rt.Audio.CueLog.Count(c => c == "sfx:gravebutton.ogg") >= 2 && !rt.Audio.CueLog.Skip(cueYes0).Take(cueYesUp - cueYes0).Contains("sfx:tap.ogg"), $"warningKey={roofWarn} text='{roofMsg}' index={warningIndexAfterSunYes} phase={rt.Phase} ui={ChooserPhase(scene)} confirmed={rt.ChooserSelected.Count} cues={cueYes0}→{cueYesDown}→{cueYesUp} new=[{string.Join(",", rt.Audio.CueLog.Skip(cueYes0))}]");
             await Shot("04b_roof_after_sun_yes");
             var noCenter = ((Rect2)Call(scene, "ChooserWarningNoRect")!).GetCenter();
-            Call(scene, "HandleChooserPointerDown", noCenter); await Frames(1);
-            Check("R95 ROOF Repick button after SUN YES => dismiss queue, return Interactive chooser, same6 picks, not confirmed", Fld<string>(scene, "_chooserWarningKey").Length == 0 && Fld<string>(scene, "_chooserWarningMessageText").Length == 0 && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && Selection(scene).Count == 6 && rt.ChooserSelected.Count == 0, $"key='{Fld<string>(scene, "_chooserWarningKey")}' phase={rt.Phase} ui={ChooserPhase(scene)} selected={Selection(scene).Count}");
+            var cueNo0 = rt.Audio.CueLog.Count;
+            Call(scene, "HandleChooserPointerDown", noCenter); await Frames(1); var cueNoDown = rt.Audio.CueLog.Count; var keyHeldNo = Fld<string>(scene, "_chooserWarningKey");
+            Check("R97 AUDIO-01 pointer-down Re-pick: plays exactly one gravebutton.ogg, not tap; warning remains ROOF until MouseUp", cueNoDown == cueNo0 + 1 && rt.Audio.CueLog[cueNo0] == "sfx:gravebutton.ogg" && keyHeldNo == "SEED_CHOOSER_ROOF_WARNING" && Fld<string>(scene, "_chooserWarningMessageText").Length > 0, $"cues={cueNo0}→{cueNoDown} new={(cueNoDown > cueNo0 ? rt.Audio.CueLog[cueNo0] : "none")} key={keyHeldNo}");
+            Call(scene, "HandleChooserPointerUp", noCenter); await Frames(1); var cueNoUp = rt.Audio.CueLog.Count;
+            Check("R95 ROOF Repick MouseUp still over button: dismisses queue, return Interactive chooser same6/unconfirmed; R97 MouseUp adds no cue/no tap", Fld<string>(scene, "_chooserWarningKey").Length == 0 && Fld<string>(scene, "_chooserWarningMessageText").Length == 0 && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && Selection(scene).Count == 6 && rt.ChooserSelected.Count == 0 && cueNoUp == cueNoDown, $"key='{Fld<string>(scene, "_chooserWarningKey")}' phase={rt.Phase} ui={ChooserPhase(scene)} selected={Selection(scene).Count} cues={cueNo0}→{cueNoDown}→{cueNoUp} new=[{string.Join(",", rt.Audio.CueLog.Skip(cueNo0))}]");
             // Cancel SNOW_PEA and SQUASH, then pick FLOWER_POT and SUNFLOWER so the final Start has no warning.
             var snowSeed = SeedById(scene, "SNOW_PEA"); var sx = Fld<int>(snowSeed, "X"); var sy = Fld<int>(snowSeed, "Y");
             Call(scene, "HandleChooserPointerDown", new Vector2(sx + 25f, sy + 35f)); await AdvanceChooser(scene);
@@ -269,17 +309,23 @@ public partial class R93W5M2Probe : Node2D
             foreach (var id in new[] { "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "SNOW_PEA", "CHERRY_BOMB", "SQUASH" }) await PickSeedUi(sceneK, id);
             await ClickStart(sceneK);
             Check("R96 keyboard setup: fresh no-sun/no-pot queue2 first SUN, Chooser/Interactive/unpaused", Fld<string>(sceneK, "_chooserWarningKey") == "SEED_CHOOSER_SUN_WARNING" && ((ICollection)Priv(sceneK, "_chooserWarningQueue")!).Count == 2 && rtK.Phase == LevelPhase.Chooser && ChooserPhase(sceneK) == "Interactive" && !Fld<bool>(sceneK, "_paused") && rtK.ChooserSelected.Count == 0, $"key={Fld<string>(sceneK, "_chooserWarningKey")} phase={rtK.Phase} ui={ChooserPhase(sceneK)} paused={Fld<bool>(sceneK, "_paused")}");
-            await SendEngineKey(Key.Y);
+            var cueY0 = rtK.Audio.CueLog.Count; await SendEngineKey(Key.Y); var cueY1 = rtK.Audio.CueLog.Count;
+            Check("R97 AUDIO-01 keyboard Y is silent (LawnDialog KeyDown→ButtonDepress no SFX): CueLog unchanged", cueY1 == cueY0, $"cues {cueY0}→{cueY1}");
             Check("R96 MECH-01 real Input Y on SUN warning = LawnDialog YES → ROOF index2/2; still Chooser/Interactive/unpaused/unconfirmed", Fld<string>(sceneK, "_chooserWarningKey") == "SEED_CHOOSER_ROOF_WARNING" && Fld<int>(sceneK, "_chooserWarningIndex") == 1 && rtK.Phase == LevelPhase.Chooser && ChooserPhase(sceneK) == "Interactive" && !Fld<bool>(sceneK, "_paused") && rtK.ChooserSelected.Count == 0 && Selection(sceneK).Count == 6, $"key={Fld<string>(sceneK, "_chooserWarningKey")} index={Fld<int>(sceneK, "_chooserWarningIndex")} phase={rtK.Phase} ui={ChooserPhase(sceneK)} paused={Fld<bool>(sceneK, "_paused")}");
-            await SendEngineKey(Key.N);
+            var cueN0 = rtK.Audio.CueLog.Count; await SendEngineKey(Key.N); var cueN1 = rtK.Audio.CueLog.Count;
+            Check("R97 AUDIO-01 keyboard N is silent (LawnDialog KeyDown→ButtonDepress no SFX): CueLog unchanged", cueN1 == cueN0, $"cues {cueN0}→{cueN1}");
             Check("R96 MECH-01 real Input N = LawnDialog NO/Re-pick → clears warning/queue, same6, Interactive/Chooser/unpaused/unconfirmed", Fld<string>(sceneK, "_chooserWarningKey").Length == 0 && ((ICollection)Priv(sceneK, "_chooserWarningQueue")!).Count == 0 && rtK.Phase == LevelPhase.Chooser && ChooserPhase(sceneK) == "Interactive" && !Fld<bool>(sceneK, "_paused") && rtK.ChooserSelected.Count == 0 && Selection(sceneK).Count == 6, $"key='{Fld<string>(sceneK, "_chooserWarningKey")}' phase={rtK.Phase} ui={ChooserPhase(sceneK)} paused={Fld<bool>(sceneK, "_paused")}");
-            await ClickStart(sceneK); await SendEngineKey(Key.Space);
+            await ClickStart(sceneK); var cueSpace0 = rtK.Audio.CueLog.Count; await SendEngineKey(Key.Space); var cueSpace1 = rtK.Audio.CueLog.Count;
+            Check("R97 AUDIO-01 keyboard Space is silent (LawnDialog KeyDown→ButtonDepress no SFX): CueLog unchanged", cueSpace1 == cueSpace0, $"cues {cueSpace0}→{cueSpace1}");
             Check("R96 MECH-01 real Input Space = YES → SUN advances to ROOF index2/2, Chooser/Interactive/unconfirmed", Fld<string>(sceneK, "_chooserWarningKey") == "SEED_CHOOSER_ROOF_WARNING" && Fld<int>(sceneK, "_chooserWarningIndex") == 1 && rtK.Phase == LevelPhase.Chooser && ChooserPhase(sceneK) == "Interactive" && rtK.ChooserSelected.Count == 0, $"key={Fld<string>(sceneK, "_chooserWarningKey")} index={Fld<int>(sceneK, "_chooserWarningIndex")} phase={rtK.Phase} ui={ChooserPhase(sceneK)}");
-            await SendEngineKey(Key.Escape);
+            var cueEsc0 = rtK.Audio.CueLog.Count; await SendEngineKey(Key.Escape); var cueEsc1 = rtK.Audio.CueLog.Count;
+            Check("R97 AUDIO-01 keyboard Esc is silent (LawnDialog KeyDown→ButtonDepress no SFX): CueLog unchanged", cueEsc1 == cueEsc0, $"cues {cueEsc0}→{cueEsc1}");
             Check("R96 MECH-01 real Input Esc = NO/Re-pick → clears warning/queue, returns Interactive/Chooser, does NOT open pause menu (paused=false), selection kept/unconfirmed", Fld<string>(sceneK, "_chooserWarningKey").Length == 0 && ((ICollection)Priv(sceneK, "_chooserWarningQueue")!).Count == 0 && rtK.Phase == LevelPhase.Chooser && ChooserPhase(sceneK) == "Interactive" && !Fld<bool>(sceneK, "_paused") && rtK.ChooserSelected.Count == 0 && Selection(sceneK).Count == 6, $"key='{Fld<string>(sceneK, "_chooserWarningKey")}' phase={rtK.Phase} ui={ChooserPhase(sceneK)} paused={Fld<bool>(sceneK, "_paused")} selected={Selection(sceneK).Count}");
-            await ClickStart(sceneK); await SendEngineKey(Key.Enter);
+            await ClickStart(sceneK); var cueEnter0 = rtK.Audio.CueLog.Count; await SendEngineKey(Key.Enter); var cueEnter1 = rtK.Audio.CueLog.Count;
+            Check("R97 AUDIO-01 keyboard Enter(first) is silent (LawnDialog KeyDown→ButtonDepress no SFX): CueLog unchanged", cueEnter1 == cueEnter0, $"cues {cueEnter0}→{cueEnter1}");
             Check("R96 MECH-01 real Input Enter = YES → SUN advances to ROOF index2/2, still Interactive/Chooser/unconfirmed/paused=false", Fld<string>(sceneK, "_chooserWarningKey") == "SEED_CHOOSER_ROOF_WARNING" && Fld<int>(sceneK, "_chooserWarningIndex") == 1 && rtK.Phase == LevelPhase.Chooser && ChooserPhase(sceneK) == "Interactive" && !Fld<bool>(sceneK, "_paused") && rtK.ChooserSelected.Count == 0, $"key={Fld<string>(sceneK, "_chooserWarningKey")} index={Fld<int>(sceneK, "_chooserWarningIndex")} phase={rtK.Phase} ui={ChooserPhase(sceneK)}");
-            await SendEngineKey(Key.Enter);
+            var cueEnter2 = rtK.Audio.CueLog.Count; await SendEngineKey(Key.Enter); var cueEnter3 = rtK.Audio.CueLog.Count;
+            Check("R97 AUDIO-01 keyboard Enter(final confirm) is silent: CueLog unchanged", cueEnter3 == cueEnter2, $"cues {cueEnter2}→{cueEnter3}");
             Check("R96 MECH-01 second real Enter on final ROOF warning → queue exhausted, confirms selected6, leaves Chooser to LawnLay/Ready", rtK.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant && rtK.ChooserSelected.Count == 6 && Fld<string>(sceneK, "_chooserWarningKey").Length == 0 && ((ICollection)Priv(sceneK, "_chooserWarningQueue")!).Count == 0, $"phase={rtK.Phase} selected=[{string.Join(",", rtK.ChooserSelected)}] key='{Fld<string>(sceneK, "_chooserWarningKey")}'");
             sceneK.QueueFree(); await Frames(2);
 
@@ -293,6 +339,8 @@ public partial class R93W5M2Probe : Node2D
             var maxSeedIndex52 = ChooserSeeds(scene2).Cast<object>().Max(x => Fld<int>(x, "SeedIndex"));
             Check("R96 scope gate finished5-2: W5 replay NOT enabled: ChooserAdventureReplay=false, IsFirstTimeAdventure=true, fallback first-run pool34 (max seedIndex33, no pool49), zero Dave auto-picks/bank0", !rt2.ChooserAdventureReplay && rt2.ChooserIsFirstTimeAdventure && rt2.ChooserPoolSeedIds.Count == 34 && rt2.ChooserPoolSeedIds.Contains("FLOWER_POT") && maxSeedIndex52 <= 33 && ChooserSeeds(scene2).Count == 34 && picked.Count == 0 && BankCount(scene2) == 0 && Selection(scene2).Count == 0, $"replay={rt2.ChooserAdventureReplay} firstTime={rt2.ChooserIsFirstTimeAdventure} pool={rt2.ChooserPoolSeedIds.Count} maxSeedIndex={maxSeedIndex52} cards={ChooserSeeds(scene2).Count} autoPicked={picked.Count} bank={BankCount(scene2)}");
             await Shot("08_replay_disabled_finished52_fallback_chooser34");
+            await ExerciseChooserStoreBack(scene2, rt2, 34, "R97 finished5-2 fallback");
+            await Shot("08b_replay_disabled_finished52_after_shop_back_pool34");
             foreach (var id in new[] { "SUNFLOWER", "FLOWER_POT", "CABBAGE_PULT", "PEASHOOTER", "WALL_NUT", "SNOW_PEA" }) await PickSeedUi(scene2, id);
             await ClickStart(scene2);
             Check("R96 finished5-2 fallback is normal first-run chooser: manual6 incl sun+pot -> no warning, confirms to LawnLay/Ready", Fld<string>(scene2, "_chooserWarningKey").Length == 0 && rt2.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant && rt2.ChooserSelected.Count == 6 && rt2.ChooserSelected.Contains("FLOWER_POT") && rt2.ChooserSelected.Contains("SUNFLOWER"), $"key='{Fld<string>(scene2, "_chooserWarningKey")}' phase={rt2.Phase} selected=[{string.Join(",", rt2.ChooserSelected)}]");
@@ -315,7 +363,7 @@ public partial class R93W5M2Probe : Node2D
             await ClickStart(scene3); var cnRoofMsg = Fld<string>(scene3, "_chooserWarningMessageText"); var cnRoofExpected = locCn.Text("SEED_CHOOSER_ROOF_WARNING", string.Empty);
             Check("R94 VIS-01 CN roof modal uses official CN message/DIALOG_WARNING/YES/Re-pick from real table (no raw key/fallback), stays Chooser", Fld<string>(scene3, "_chooserWarningKey") == "SEED_CHOOSER_ROOF_WARNING" && cnRoofMsg.Length > 0 && cnRoofMsg == cnRoofExpected && !cnRoofMsg.Contains("SEED_CHOOSER_") && locCn.Text("DIALOG_WARNING", string.Empty).Length > 0 && locCn.Text("DIALOG_BUTTON_YES", string.Empty).Length > 0 && locCn.Text("REPICK_BUTTON", string.Empty) == "重选" && rt3.Phase == LevelPhase.Chooser, $"text='{cnRoofMsg}' expected='{cnRoofExpected}' title='{locCn.Text("DIALOG_WARNING", string.Empty)}' yes='{locCn.Text("DIALOG_BUTTON_YES", string.Empty)}' repick='{locCn.Text("REPICK_BUTTON", string.Empty)}' phase={rt3.Phase}");
             await Shot("12_cn_roof_warning_modal");
-            var cnNoCenter = ((Rect2)Call(scene3, "ChooserWarningNoRect")!).GetCenter(); Call(scene3, "HandleChooserPointerDown", cnNoCenter); await Frames(1);
+            var cnNoCenter = ((Rect2)Call(scene3, "ChooserWarningNoRect")!).GetCenter(); Call(scene3, "HandleChooserPointerDown", cnNoCenter); await Frames(1); Call(scene3, "HandleChooserPointerUp", cnNoCenter); await Frames(1);
             Check("R94 CN Re-pick dismisses warning, returns Interactive Chooser with same6, not confirmed", Fld<string>(scene3, "_chooserWarningKey").Length == 0 && ChooserPhase(scene3) == "Interactive" && rt3.Phase == LevelPhase.Chooser && Selection(scene3).Count == 6 && rt3.ChooserSelected.Count == 0, $"key='{Fld<string>(scene3, "_chooserWarningKey")}' ui={ChooserPhase(scene3)} selected={Selection(scene3).Count}");
             scene3.QueueFree(); await Frames(2);
 
@@ -328,6 +376,8 @@ public partial class R93W5M2Probe : Node2D
             var maxSeedIndex51 = ChooserSeeds(scene51).Cast<object>().Max(x => Fld<int>(x, "SeedIndex"));
             Check("R96 scope gate finished5-1: replay=false, firstTime=true, fallback first-run pool33 (no FLOWER_POT, max seedIndex32, no pool49), zero Dave auto-picks/bank0", !rt51.ChooserAdventureReplay && rt51.ChooserIsFirstTimeAdventure && rt51.ChooserPoolSeedIds.Count == 33 && !rt51.ChooserPoolSeedIds.Contains("FLOWER_POT") && maxSeedIndex51 <= 32 && ChooserSeeds(scene51).Count == 33 && picked51.Count == 0 && BankCount(scene51) == 0 && Selection(scene51).Count == 0, $"replay={rt51.ChooserAdventureReplay} firstTime={rt51.ChooserIsFirstTimeAdventure} pool={rt51.ChooserPoolSeedIds.Count} maxSeedIndex={maxSeedIndex51} cards={ChooserSeeds(scene51).Count} autoPicked={picked51.Count} bank={BankCount(scene51)}");
             await Shot("13_replay_disabled_finished51_fallback_chooser33");
+            await ExerciseChooserStoreBack(scene51, rt51, 33, "R97 finished5-1 fallback");
+            await Shot("13b_replay_disabled_finished51_after_shop_back_pool33");
             foreach (var id in new[] { "SUNFLOWER", "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "SNOW_PEA", "CHERRY_BOMB" }) await PickSeedUi(scene51, id);
             await ClickStart(scene51); var w51 = Fld<string>(scene51, "_chooserWarningKey");
             Check("R96 finished5-1 fallback: picks6 sun/no pot -> no ROOF warning because enabled first-run pool33 has no FLOWER_POT seed; confirms to LawnLay/Ready", w51.Length == 0 && rt51.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant && rt51.ChooserSelected.Count == 6 && !rt51.ChooserSelected.Contains("FLOWER_POT"), $"warning='{w51}' phase={rt51.Phase} selected=[{string.Join(",", rt51.ChooserSelected)}] pool={rt51.ChooserPoolSeedIds.Count}");

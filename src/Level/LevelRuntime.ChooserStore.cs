@@ -26,7 +26,10 @@ public sealed partial class LevelRuntime
             GD.Print($"LEVEL chooser STORE sync wallet={_walletCoins} packetUpgrades={_packetUpgrades} (not in chooser)");
             return false;
         }
-        _chooserProfileSnapshot = new SeedChooserProfile
+        // R97: store Back re-reads the persisted profile; rebuild through the same effective-profile
+        // gate as initial boot so W5 finished profiles still keep the first-run fallback pool
+        // (5-2 34 /5-1 33), AdventureFinished=false, IsFirstTimeAdventure=true and zero auto-picks.
+        _chooserProfileSnapshot = BuildEffectiveChooserProfile(new SeedChooserProfile
         {
             Unlocks = profile.Unlocks.ToArray(),
             AdventureFinished = profile.AdventureFinished,
@@ -34,7 +37,7 @@ public sealed partial class LevelRuntime
             Level = profile.Level,
             Coins = _walletCoins,
             DidntPurchasePacketUpgrade = Math.Max(0, profile.DidntPurchasePacketUpgrade),
-        };
+        })!;
         var evaluated = SeedChooserPolicy.Evaluate(Data, Definition, _chooserProfileSnapshot, _chooserPolicyOverride);
         if (evaluated.ShowChooser)
         {

@@ -213,30 +213,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // r70: keep an owned copy of the profile inputs so a live Dave YES that is
             // persisted mid-intro can re-evaluate the same chooser gate immediately.
             _chooserPolicyOverride = chooserPolicy;
-            var w5FinishedReplayDisabled = chooserProfile?.AdventureFinished == true && definition.Area == 5;
-            var snapshotUnlocks = chooserProfile?.Unlocks.ToArray() ?? Array.Empty<string>();
-            if (w5FinishedReplayDisabled)
-            {
-                // R96 scope decision (WORLD5_SCOPE): W5 this milestone is first-time only;
-                // finished-adventure replay is deferred until after M9 (full replay schedule,
-                // 5-1 introduced-BUNGEE, pool49 art for dataOnly cards). A finished profile
-                // opening a W5 level therefore falls back to that level's first-run data pool,
-                // no auto-pick, and the normal first-time wave schedule. Do not alter W4.
-                snapshotUnlocks = definition.SeedBank.Chooser is { Pool.Count: > 0 } firstRunPool
-                    ? firstRunPool.Pool.ToArray() : Array.Empty<string>();
-                GD.Print($"LEVEL W5 finished-adventure replay DISABLED for first-run scope level={definition.Id} fallbackPool={snapshotUnlocks.Length}; deferred replay/pool49 work after M9");
-            }
-            _chooserProfileSnapshot = chooserProfile == null
-                ? null
-                : new SeedChooserProfile
-                {
-                    Unlocks = snapshotUnlocks,
-                    AdventureFinished = w5FinishedReplayDisabled ? false : chooserProfile.AdventureFinished,
-                    Purchases = chooserProfile.Purchases,
-                    Level = chooserProfile.Level,
-                    Coins = chooserProfile.Coins,
-                    DidntPurchasePacketUpgrade = chooserProfile.DidntPurchasePacketUpgrade,
-                };
+            _chooserProfileSnapshot = BuildEffectiveChooserProfile(chooserProfile);
+            var effectiveChooserProfile = _chooserProfileSnapshot;
+            _chooserDecision = effectiveChooserProfile != null
+                ? SeedChooserPolicy.Evaluate(data, definition, effectiveChooserProfile, chooserPolicy)
+                : SeedChooserPolicy.LegacyDecision(data, definition, plan);
             _chooserDecision = _chooserProfileSnapshot != null
                 ? SeedChooserPolicy.Evaluate(data, definition, _chooserProfileSnapshot, chooserPolicy)
                 : SeedChooserPolicy.LegacyDecision(data, definition, plan);
@@ -411,6 +392,40 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// mLevel11/mLevel21 specially named warnings only; finished replay/other modes use generic).</summary>
     public bool ChooserIsFirstTimeAdventure => _chooserProfileSnapshot is not { AdventureFinished: true } && !Plan.IsMinigame &&
         string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase);
+    /// <summary>R96/R97: the ONLY place that turns a persisted/loaded chooser profile into the live
+    /// runtime snapshot. W5 this milestone is first-time only (WORLD5_SCOPE); a finished profile
+    /// opening an Area5 level must fall back to that level's first-run data pool / AdventureFinished=false.
+    /// Used by the initial constructor AND every live rebuild (chooser-store Back, Dave upsell), so
+    /// returning from SHOP cannot re-expose pool49/auto-picks or mark the chooser replay.
+    /// W4/W1-W3 profiles are copied unchanged.</summary>
+    private SeedChooserProfile? BuildEffectiveChooserProfile(SeedChooserProfile? profile)
+    {
+        if (profile == null) return null;
+        if (profile.AdventureFinished && Definition.Area == 5)
+        {
+            var firstRunUnlocks = Definition.SeedBank.Chooser is { Pool.Count: > 0 } firstRunChooser
+                ? firstRunChooser.Pool.ToArray() : Array.Empty<string>();
+            GD.Print($"LEVEL W5 finished-adventure replay DISABLED for first-run scope level={Definition.Id} fallbackPool={firstRunUnlocks.Length}; deferred replay/pool49 work after M9");
+            return new SeedChooserProfile
+            {
+                Unlocks = firstRunUnlocks,
+                AdventureFinished = false,
+                Purchases = Math.Clamp(profile.Purchases, 0, SeedChooserPolicy.MaxPurchasedSlots),
+                Level = profile.Level,
+                Coins = profile.Coins,
+                DidntPurchasePacketUpgrade = profile.DidntPurchasePacketUpgrade,
+            };
+        }
+        return new SeedChooserProfile
+        {
+            Unlocks = profile.Unlocks.ToArray(),
+            AdventureFinished = profile.AdventureFinished,
+            Purchases = profile.Purchases,
+            Level = profile.Level,
+            Coins = profile.Coins,
+            DidntPurchasePacketUpgrade = profile.DidntPurchasePacketUpgrade,
+        };
+    }
     /// <summary>本次运行时的选卡判定（策略/池/目标张数/自动卡）；null 仅出现在旧的无存档回退路径。</summary>
     public SeedChooserDecision? ChooserDecision => _chooserDecision;
     public IReadOnlyList<string> ChooserPoolSeedIds => _chooserDecision?.Pool ?? Array.Empty<string>();

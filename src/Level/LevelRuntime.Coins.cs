@@ -137,7 +137,9 @@ public sealed partial class LevelRuntime
             return;
         // A real Dave answer happens before the cutscene reaches the chooser checkpoint; refresh
         // with the same policy/gate a fresh boot from the updated profile would evaluate.
-        _chooserProfileSnapshot = new SeedChooserProfile
+        // R97: Dave-answer refresh uses the same effective-profile gate (a finished W5 profile
+        // stays first-run fallback and cannot regain replay/pool49 via this live rebuild).
+        _chooserProfileSnapshot = BuildEffectiveChooserProfile(new SeedChooserProfile
         {
             Unlocks = _chooserProfileSnapshot.Unlocks,
             AdventureFinished = _chooserProfileSnapshot.AdventureFinished,
@@ -145,7 +147,7 @@ public sealed partial class LevelRuntime
             Level = _chooserProfileSnapshot.Level,
             Coins = _walletCoins,
             DidntPurchasePacketUpgrade = Math.Max(0, declines),
-        };
+        })!;
         _chooserDecision = SeedChooserPolicy.Evaluate(Data, Definition, _chooserProfileSnapshot, _chooserPolicyOverride);
         _autoCardSeedIds = _chooserDecision is { ShowChooser: false }
             ? _chooserDecision.AutoSeeds

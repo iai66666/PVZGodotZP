@@ -26,7 +26,7 @@ public partial class LevelScene
 {
     private enum ChooserSeedState { InChooser, FlyingToBank, InBank, FlyingToChooser }
     private enum ChooserUiPhase { None, SlidingIn, Interactive, SlidingOut }
-    private enum ChooserButton { None, Start, Menu, Almanac, Store, Reselect }
+    private enum ChooserButton { None, Start, Menu, Almanac, Store, Reselect, WarningYes, WarningNo }
 
     private sealed class ChooserSeed
     {
@@ -786,7 +786,7 @@ public partial class LevelScene
         // W5 M2: the source repick warning is a modal LawnMessageBox: only its two buttons act.
         if (!string.IsNullOrEmpty(_chooserWarningKey))
         {
-            HandleChooserWarningDialogClick(position);
+            HandleChooserWarningDialogPress(position);
             return true;
         }
         if (_chooserPressedButton != ChooserButton.None)
@@ -878,8 +878,20 @@ public partial class LevelScene
         // r123: swallow releases during the reselect convoy too (no re-entry).
         if (IsChooserStoreOpen || _chooserReselectActive)
             return true;
-        if (!string.IsNullOrEmpty(_chooserWarningKey))
+        // R97 W5M2R4-AUDIO-01 LawnDialog BUTTONS_YES_NO: MouseDown plays gravebutton once and
+        // records the pressed button; MouseUp only fires ButtonDepress when still over the same
+        // button (moving off cancels, no accept/repick). Keyboard paths are silent (below).
+        if (!string.IsNullOrEmpty(_chooserWarningKey) || _chooserPressedButton is ChooserButton.WarningYes or ChooserButton.WarningNo)
+        {
+            var warningPressed = _chooserPressedButton;
+            _chooserPressedButton = ChooserButton.None;
+            if (_chooserUiPhase == ChooserUiPhase.Interactive)
+            {
+                if (warningPressed == ChooserButton.WarningYes && ChooserWarningYesRect().HasPoint(position)) AcceptChooserWarning();
+                else if (warningPressed == ChooserButton.WarningNo && ChooserWarningNoRect().HasPoint(position)) RepickChooserWarning();
+            }
             return true;
+        }
         if (_chooserPressedButton == ChooserButton.None)
             return false;
         var pressed = _chooserPressedButton;
@@ -1010,7 +1022,7 @@ public partial class LevelScene
     {
         if (_chooserWarningKey.Length == 0) return;
         var key = _chooserWarningKey;
-        _audio.PlaySfx("tap.ogg", -8f);
+        // R97 AUDIO-01: shared accept action is silent; pointer-down supplies gravebutton, keyboard stays silent.
         // R95 source OnStartButton: YES returns true from DisplayRepickWarningDialog and
         // CONTINUES to the next check. Only after the entire ordered queue is exhausted
         // (all checks returned true) does CloseSeedChooser/ConfirmChooser run.
@@ -1035,16 +1047,27 @@ public partial class LevelScene
         if (_chooserWarningKey.Length == 0) return;
         var key = _chooserWarningKey;
         ClearChooserWarningState();
-        _audio.PlaySfx("tap.ogg", -8f);
+        // R97 AUDIO-01: silent shared repick (pointer-down already played gravebutton; keyboard silent).
         GD.Print($"LEVEL chooser WARNING_REPICK key={key} selected=[{string.Join(",", _chooserSelection)}]");
         QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
     }
 
-    private void HandleChooserWarningDialogClick(Vector2 position)
+    /// <summary>R97 AUDIO-01 LawnDialog::ButtonPress (MouseDown): if the pointer is over YES or
+    /// NO, play gravebutton.ogg exactly once and remember which button is pressed. Acceptance
+    /// or Re-pick happens only on MouseUp while still over that same button.</summary>
+    private void HandleChooserWarningDialogPress(Vector2 position)
     {
         if (_chooserWarningKey.Length == 0) return;
-        if (ChooserWarningYesRect().HasPoint(position)) AcceptChooserWarning();
-        else if (ChooserWarningNoRect().HasPoint(position)) RepickChooserWarning();
+        if (ChooserWarningYesRect().HasPoint(position))
+        {
+            _chooserPressedButton = ChooserButton.WarningYes;
+            _audio.PlaySfx("gravebutton.ogg", -6f);
+        }
+        else if (ChooserWarningNoRect().HasPoint(position))
+        {
+            _chooserPressedButton = ChooserButton.WarningNo;
+            _audio.PlaySfx("gravebutton.ogg", -6f);
+        }
     }
 
     /// <summary>R96 W5M2R3-MECH-01 LawnDialog::KeyDown (210-234) for BUTTONS_YES_NO:
