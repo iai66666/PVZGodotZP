@@ -432,13 +432,9 @@ public partial class LevelScene
     private void AdvanceChooserTick()
     {
         _chooserAgeTicks++;
-        // R101 W5M2-R11-MECH-01/DATA-01: source Board::Update during mSeedChoosing still
-        // calls UpdateGameObjects → off-board Zombie::Update → UpdateZombieBungee CUTSCENE.
-        // Tick ONLY preview actors' CutScene clocks (Bungee StateTimer/progress/Altitude);
-        // runtime gameplay/waves/Tick remain frozen in Phase.Chooser. The preview clock begins
-        // once the chooser is Interactive (slide-in ticks only animate the panel).
-        if (_chooserUiPhase == ChooserUiPhase.Interactive)
-            _runtime?.StepChooserPreviewActors();
+        // R102: the chooser UI accumulator owns ONLY chooser UI/timeline. Preview CutScene
+        // clocks are driven by the single LevelRuntime SimClock (Advance→Step in Chooser),
+        // so the handoff frame/real _Process never double-ticks preview from two accumulators.
         if (_chooserTooltipWarningFlashCounter > 0) _chooserTooltipWarningFlashCounter--;
         if (_chooserReselectActive && _chooserReselectQueue.Count > 0 &&
             _chooserAgeTicks >= _chooserReselectNextTick)
@@ -472,7 +468,9 @@ public partial class LevelScene
         FinishChooserReselectIfDone();
     }
 
-    /// <summary>Selftest / probe helper: run the deterministic 100 Hz chooser clock without wall time.</summary>
+    /// <summary>Selftest / probe helper: run the deterministic 100 Hz chooser clock without wall time.
+    /// R102: when Interactive, this also advances the same preview-only CutScene helper once
+    /// per manual chooser tick (production real-time uses the single LevelRuntime SimClock).</summary>
     private void AdvanceChooserForTest(int ticks)
     {
         EnsureChooserState();
@@ -480,7 +478,12 @@ public partial class LevelScene
         if (IsChooserStoreOpen)
             return;
         for (var i = 0; i < ticks; i++)
+        {
+            var interactive = _chooserUiPhase == ChooserUiPhase.Interactive;
             AdvanceChooserTick();
+            if (interactive && _runtime?.Phase == LevelPhase.Chooser)
+                _runtime.StepChooserPreviewActors();
+        }
     }
 
     /// <summary>Selftest: finish the 25-tick slide-in (if pending) so the chooser is interactive.</summary>

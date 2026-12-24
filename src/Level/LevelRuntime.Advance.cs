@@ -14,7 +14,10 @@ public sealed partial class LevelRuntime
 
     public void Advance(double deltaSeconds)
     {
-        if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
+        // R102: in Chooser the ONE SimClock continues to drive preview-only CutScene ticks
+        // (Step→StepChooserPreviewActors). It must NOT freeze here while a second chooser
+        // UI accumulator also drives the same previews on the handoff frame.
+        if (Phase == LevelPhase.Lost)
             return;
         var ticks = _clock.Advance(deltaSeconds, _stepCallback ??= _ => Step());
         // r111: report the real fixed-step ticks produced by production advancement. The
@@ -42,8 +45,16 @@ public sealed partial class LevelRuntime
     /// <summary>固定 tick 推进（自测/截帧时用，不依赖真实时间）。</summary>
     public void Step()
     {
-        if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
+        if (Phase == LevelPhase.Lost)
             return;
+        if (Phase == LevelPhase.Chooser)
+        {
+            // R102 W5M2-R12-MECH-01/DATA-01: one preview tick per logical SimClock tick,
+            // including the handoff frame's steps after Phase switches Intro→Chooser.
+            // No Tick++, TimelineTick, wave, Bridge.Tick, AI or other gameplay.
+            StepChooserPreviewActors();
+            return;
+        }
         if (Phase == LevelPhase.Won)
         {
             // AwardScreen::Draw fades in over its mFadeInCounter (180 ticks).

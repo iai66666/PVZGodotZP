@@ -3045,7 +3045,9 @@ public partial class LevelScene : Control
     {
         // The restored board stays frozen behind the modal CONTINUE GAME? dialog; the in-level
         // Almanac dialog (r86) freezes the board the same way while it owns input.
-        if (!_paused && !_resumePrompt && !_inLevelAlmanacOpen)
+        // R102: the chooser store overlay freezes the chooser clock; it must also hold the
+        // single runtime SimClock (preview-only in Chooser) so previews do not tick behind it.
+        if (!_paused && !_resumePrompt && !_inLevelAlmanacOpen && !IsChooserStoreOpen)
             _runtime.Advance(delta);
         else if (_paused)
             // Board::Update still calls mChallenge->Update()->UpdateStormyNight while paused
