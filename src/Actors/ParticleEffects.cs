@@ -904,10 +904,13 @@ public sealed class ParticleEffectState
                 var alpha = ReadParticleTrack(e, p, ParticleSlot.Alpha) * sysAlpha * brightness;
                 if (p.CrossFadeTotal > 0 && _fadeEmitter is { } fadeEmitter)
                 {
-                    // CrossFadeLerp(source params -> target params, fraction). FadeOut's
-                    // particleAlpha track is 1 -> 0 across the cross-fade duration.
-                    var fraction = Math.Clamp(p.CrossFadeAge / (float)Math.Max(1, p.CrossFadeTotal - 1), 0f, 1f);
-                    var targetAlpha = fadeEmitter.ParticleAlpha.Evaluate(fraction, p.CrossFadeAlphaInterp);
+                    // R92 REVIEW28-MECH-01 source FadeOut timetable (hit+n): targetAge=n+1
+                    // (CrossFadeAge), fraction=targetAge/(total-1); own target timeValue=
+                    // n/(total-1). Do NOT reuse the fraction as target alpha timeValue.
+                    var denom = (float)Math.Max(1, p.CrossFadeTotal - 1);
+                    var fraction = Math.Clamp(p.CrossFadeAge / denom, 0f, 1f);
+                    var targetTimeValue = Math.Clamp((p.CrossFadeAge - 1) / denom, 0f, 1f);
+                    var targetAlpha = fadeEmitter.ParticleAlpha.Evaluate(targetTimeValue, p.CrossFadeAlphaInterp);
                     alpha += (targetAlpha - alpha) * fraction;
                 }
                 if (alpha <= 0.001f)
@@ -945,11 +948,16 @@ public sealed class ParticleEffectState
     }
 
     /// <summary>
-    /// r60 minimal original AttachmentCrossFade(mAttachmentID, emitterName) support for the
-    /// Puff trail FadeOut emitter: stop all spawning emitters, hold their live particles at
-    /// the current age and blend alpha toward the named emitter's particleAlpha curve
-    /// (crossFadeDuration ticks, 50 for PuffShroomTrail FadeOut). Returns false when no such
-    /// crossFadeDuration emitter exists or the system is already finished.
+    /// r60 original AttachmentCrossFade(mAttachmentID, emitterName) support for the
+    /// PuffShroom/SnowPea trail FadeOut emitter. R92 REVIEW28-MECH-01: source
+    /// PvzpParticleSystem::CrossFade → PvzpEmitterInitialize(Update) then CrossFadeParticle →
+    /// SpawnParticle → UpdateParticle on the SAME hit tick, so each newly created FadeOut
+    /// target particle is already mParticleAge=1 at arm time while its own timeValue is0.
+    /// CrossFadeAge therefore starts at1 (target age): fraction=CrossFadeAge/(total-1),
+    /// targetAlphaTimeValue=(CrossFadeAge-1)/(total-1). Do not Step the source emitter on
+    /// the hit tick (R90 runtime skip); next ticks hit+1..hit+49 advance target age2..50,
+    /// and hit+50 Update deletes the target/emitter (system mDead would be hit+51 upstream;
+    /// this port's Finished is emitter/target death at hit+50).
     /// </summary>
     public bool TriggerCrossFade(string emitterName)
     {
@@ -981,7 +989,7 @@ public sealed class ParticleEffectState
                 if (particle.CrossFadeTotal > 0)
                     continue;
                 particle.CrossFadeTotal = duration;
-                particle.CrossFadeAge = 0;
+                particle.CrossFadeAge = 1; // target initialized+updated at arm (SpawnParticle ends UpdateParticle→age1)
                 particle.CrossFadeAlphaInterp = Unit();
                 any = true;
             }

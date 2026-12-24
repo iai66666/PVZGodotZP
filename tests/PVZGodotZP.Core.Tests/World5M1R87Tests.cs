@@ -248,9 +248,9 @@ public sealed class World5M1R87Tests
         state.Step(); Assert.Equal(20, state.Updates);
         // Extracted particleFlags=41 includes SYSTEM_LOOPS (bit3): the 20-tick emitter cycles while attached.
         Assert.False(state.Finished); Assert.Equal(0, state.EmitterAge(0));
-        Assert.True(state.TriggerCrossFade("FadeOut")); // projectile death detaches and fades over50 ticks
+        Assert.True(state.TriggerCrossFade("FadeOut")); // R92: target already age1 at arm (fraction1/49)
         for (var i = 0; i < 80 && !state.Finished; i++) state.Step();
-        Assert.True(state.Finished); Assert.Equal(71, state.Updates); // 20-tick loop + FadeOut50 + final hold step
+        Assert.True(state.Finished); Assert.Equal(70, state.Updates); // 20 loop updates + 50 further updates; target deleted at hit+50
         var puff = ParticleCatalog.Default.Systems["snowpea_puff"];
         var puffState = new ParticleEffectState(puff, 109.6f, 278.7f, 0x8813u);
         Assert.Equal(20, puffState.EmitterDuration(0)); Assert.Equal(20, puffState.EmitterDuration(1));
@@ -362,30 +362,60 @@ public sealed class World5M1R87Tests
         return max;
     }
 
-    [Fact]
-    public void R90_DetachedTrail_HitTickNoStepAndRemovedAtHitPlus51_BothSnowPeaAndPuff()
+    private static List<float> R92RenderAlphas(ParticleEffectState state)
     {
-        var seed = 0x9001u;
+        var items = new List<ParticleRenderItem>();
+        state.FillRenderItems(items);
+        return items.Select(i => i.Alpha).ToList();
+    }
+
+    [Fact]
+    public void R92_DetachedTrail_HitTickArmsTargetAge1_FractionAndRemovalAtHitPlus50_BothSnowPeaAndPuff()
+    {
+        var seed = 0x9201u;
         foreach (var name in new[] { "snowpea_trail", "puff_shroom_trail" })
         {
             var def = ParticleCatalog.Default.Systems[name];
+            var fadeDef = def.Emitters.Single(e => e.Name == "FadeOut");
             var state = new ParticleEffectState(def, 300f, 200f, seed++);
             for (var i = 0; i < 14; i++) state.Step();
             Assert.True(state.LiveParticleCount > 0);
+            var preAlphas = R92RenderAlphas(state);
+            Assert.Equal(state.LiveParticleCount, preAlphas.Count);
             var preUpdates = state.Updates;
-            // Hit tick: AttachmentCrossFade arms FadeOut; the runtime skips Advance Step this tick.
+            // Hit tick: source CrossFade constructs/Updates target: alive target age1, timeValue0.
+            // The source emitter is not stepped this tick (runtime skip), so Updates unchanged.
             Assert.True(state.TriggerCrossFade("FadeOut"));
             Assert.Equal(preUpdates, state.Updates);
-            Assert.Equal(0, R90MaxCrossFadeAge(state));
-            for (var i = 1; i <= 50; i++)
+            Assert.Equal(1, R90MaxCrossFadeAge(state));
+            var armAlphas = R92RenderAlphas(state);
+            Assert.Equal(preAlphas.Count, armAlphas.Count);
+            for (var i = 0; i < preAlphas.Count; i++)
+            {
+                var expected = preAlphas[i] + (1f - preAlphas[i]) * (1f / 49f);
+                Assert.InRange(MathF.Abs(armAlphas[i] - expected), 0f, 0.0002f);
+            }
+            var previousAlphas = armAlphas;
+            for (var n = 1; n <= 48; n++)
             {
                 state.Step();
                 Assert.False(state.Finished);
-                Assert.Equal(i, R90MaxCrossFadeAge(state));
+                Assert.Equal(n + 1, R90MaxCrossFadeAge(state)); // target age n+1
+                var alphas = R92RenderAlphas(state);
+                Assert.Equal(preAlphas.Count, alphas.Count);
+                previousAlphas = alphas;
+                if (n == 48)
+                {
+                    // fraction=(48+1)/49=1 -> rendered alpha is exactly target own alpha at timeValue48/49 =1/49.
+                    var finalTargetAlpha = fadeDef.ParticleAlpha.Evaluate(48f / 49f, 0f);
+                    for (var i = 0; i < alphas.Count; i++) Assert.InRange(MathF.Abs(alphas[i] - finalTargetAlpha), 0f, 0.0002f);
+                }
             }
-            Assert.Equal(preUpdates + 50, state.Updates);
-            state.Step(); // hit+51: CrossFadeAge>=CrossFadeTotal deletes the fading particle
-            Assert.True(state.Finished); Assert.Equal(preUpdates + 51, state.Updates);
+            state.Step(); // hit+49: target age50, own alpha timeValue1→0; live still exists but not visible
+            Assert.False(state.Finished); Assert.Equal(50, R90MaxCrossFadeAge(state));
+            Assert.Empty(R92RenderAlphas(state)); Assert.True(state.LiveParticleCount > 0);
+            state.Step(); // hit+50: target age>=50 deletes it; emitter dead; port Finished at target/emitter death
+            Assert.True(state.Finished); Assert.Equal(preUpdates + 50, state.Updates);
             Assert.Equal(0, state.LiveParticleCount);
         }
     }

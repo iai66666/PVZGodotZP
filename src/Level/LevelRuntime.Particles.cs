@@ -229,12 +229,15 @@ public sealed partial class LevelRuntime
                     continue;
                 }
             }
-            // R90 REVIEW27-VIS-01: a trail detached during this tick's projectile hit/expiry
-            // must not be advanced at the tail of the same tick. Source EffectSystem runs at
-            // tick head while the attachment is still active; after Projectile::Die's
-            // AttachmentCrossFade+AttachmentDetach, Projectile::Update's
-            // AttachmentUpdateAndMove returns immediately (ID NULL). FadeOut advances from
-            // the NEXT tick (hit+1..hit+50 CrossFadeAge1..50; removal at hit+51).
+            // R90 REVIEW27-VIS-01 / R92 REVIEW28-MECH-01: a trail detached during this tick's
+            // projectile hit/expiry must not have its SOURCE emitter advanced at the tail of
+            // the same tick. Source EffectSystem runs at tick head while the attachment is
+            // still active; after Projectile::Die's AttachmentCrossFade+AttachmentDetach,
+            // Projectile::Update's AttachmentUpdateAndMove returns immediately (ID NULL).
+            // TriggerCrossFade itself already modelled the target's arm-tick Update (age1).
+            // Subsequent ticks hit+1..hit+49 advance target age2..50; hit+50 Update deletes
+            // the target/emitter (source system mDead hit+51 is a separate upstream lifetime;
+            // this port's Finished/removal is hit+50).
             // Do not move AdvanceProjectileTrails or disturb attached Step→Translate order.
             if (trail.DetachedAtBattleTick == BattleTick)
                 continue;
