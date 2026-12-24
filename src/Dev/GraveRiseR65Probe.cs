@@ -275,9 +275,9 @@ public partial class GraveRiseR65Probe : Node
             var scene = (ActorSceneBridge)runtime.Bridge;
             var combat = (IActorCombatBridge)runtime.Bridge;
             var layers = Field<ParticleStateLayer[]>(level, "_graveRiseParticleLayers");
-            Check("LevelScene created MaxRows=6 row-aware GraveRiseParticles layers at ZIndex row*10+3",
+            Check("LevelScene created MaxRows=6 row-aware GraveRiseParticles layers at ZIndex RowBandZ.Particle(row)",
                 layers is { Length: BoardGeometry.MaxRows } && Enumerable.Range(0, layers.Length).All(r =>
-                    layers[r] is { ZIndex: var z } && z == r * 10 + 3 &&
+                    layers[r] is { ZIndex: var z } && z == RowBandZ.Particle(r) &&
                     layers[r].Source is not null && layers[r].TextureResolver is not null &&
                     layers[r].GetParent() == Field<Node2D>(level, "_entityRoot")),
                 layers is null ? "null" : string.Join(",", layers.Select(l => l.Name + ":" + l.ZIndex)));

@@ -342,7 +342,7 @@ public partial class R60LayersProbe : Node
                         Check("Blink ZIndex is 0 relative (plant slot) and effective Z == plant layer",
                             blink.ZIndex == 0 && blink.ZAsRelative && EffectiveZ(blink) == EffectiveZ(wall.Sprite) && blink.GetIndex() > body.GetIndex());
                         Check("Blink effective Z is strictly below same-row zombie actor Z",
-                            EffectiveZ(blink) < EffectiveZ(z) && z.ZIndex == wallState.Row * 10 + 1 && wall.ZIndex == wallState.Row * 10,
+                            EffectiveZ(blink) < EffectiveZ(z) && z.ZIndex == RowBandZ.ZombieBody(wallState.Row) && wall.ZIndex == RowBandZ.Plant(wallState.Row),
                             $"blinkEff={EffectiveZ(blink)} zombieEff={EffectiveZ(z)}");
                         blink.Visible = false;
                         Image[]? bestImgs = null;
@@ -391,7 +391,10 @@ public partial class R60LayersProbe : Node
                         // top-sibling draw as the negative control, then re-attach inline below.
                         var blinkWasInline = blink.InlineAttached;
                         if (blinkWasInline) body.DetachInline(blink);
-                        blink.ZIndex = 2;
+                        // RowBandZ stride100: plant0 -> zombie body10 gap is now 10 slots. The old probe-only +2
+                        // no longer reaches the zombie layer; use the same relative lift that crosses the
+                        // now-wider gap (ZombieBody - Plant + 2 = 12 for row1) to recreate the old over-z draw.
+                        blink.ZIndex = RowBandZ.ZombieBody(wallState.Row) - RowBandZ.Plant(wallState.Row) + 2;
                         await Frames(2);
                         blink.Visible = false; z.Visible = false; await Frames(2);
                         var negNone = await ShotBytes("");
@@ -402,7 +405,7 @@ public partial class R60LayersProbe : Node
                         blink.Visible = true; await Frames(2);
                         var negBoth = await ShotBytes("");
                         var neg = CompareLayers(negNone, negLower, negUpper, negBoth);
-                        Check("NEGATIVE CONTROL: raising Blink to probe-only ZIndex=2 flips the pixel oracle to blink-over-zombie",
+                        Check("NEGATIVE CONTROL: raising Blink to probe-only ZIndex=RowBandZ.ZombieBody(row)-RowBandZ.Plant(row)+2 flips the pixel oracle to blink-over-zombie",
                             neg.OpaqueOverlap > 15 && !neg.OpaqueUpperWins,
                             $"opaqueOverlap={neg.OpaqueOverlap} closerUpper={neg.CloserToUpper} (expected << overlap) followsUpper={neg.FollowsUpper} violations={neg.Violations}");
                         blink.ZIndex = 0;
@@ -691,7 +694,7 @@ public partial class R60LayersProbe : Node
                 Check("IceTrapBack/Front are relative ZIndex 0 and their effective Z equals the owning zombie's slot (never row*10+2 above other zombies)",
                     iceFront.ZIndex == 0 && iceBack.ZIndex == 0 && iceFront.ZAsRelative && iceBack.ZAsRelative &&
                     EffectiveZ(iceFront) == EffectiveZ(iceA) && EffectiveZ(iceBack) == EffectiveZ(iceA) && EffectiveZ(iceA) == EffectiveZ(iceB) &&
-                    iceA.ZIndex == iceA.State.Row * 10 + 1,
+                    iceA.ZIndex == RowBandZ.ZombieBody(iceA.State.Row),
                     $"frontEff={EffectiveZ(iceFront)} backEff={EffectiveZ(iceBack)} Aeff={EffectiveZ(iceA)} Beff={EffectiveZ(iceB)} Aroot={iceA.ZIndex}");
                 Check("IceTrap tree order: Back before Sprite (behind body), Front after Sprite (in front of its own body only)",
                     iceBack.GetIndex() < iceA.Sprite.GetIndex() && iceFront.GetIndex() > iceA.Sprite.GetIndex(),

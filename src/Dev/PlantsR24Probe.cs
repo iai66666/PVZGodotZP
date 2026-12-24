@@ -412,8 +412,8 @@ public partial class PlantsR24Probe : Node2D
         Check("Entering CRACKED1 emits exactly one wallnut_eat_large particle", effects1.Count == before + 1 && large1 is not null);
         if (large1?.State is { } largeState)
         {
-            Check($"Stage particle at plant+(40,10)=({largeState.CenterX},{largeState.CenterY}), ZIndex=row*10+4=14",
-                largeState.CenterX == 200f && largeState.CenterY == 287f && large1!.ZIndex == 14 && large1.GetParent() == this);
+            Check($"Stage particle at plant+(40,10)=({largeState.CenterX},{largeState.CenterY}), ZIndex=RowBandZ.Dust(1)=175 (legacy offset 4 mapped by RowBandZ.EffectSlotFromLegacyOffset)",
+                largeState.CenterX == 200f && largeState.CenterY == 287f && large1!.ZIndex == RowBandZ.At(1, RowBandZ.DustSlot) && large1.GetParent() == this);
             large1.SyncToHostTick(host.Tick + 12);
             Check($"wallnut_eat_large renders IMAGE_WALLNUTPARTICLESLARGE after 12 updates (spawned={largeState.TotalSpawned}, live={largeState.LiveParticleCount})",
                 HasSymbol(large1, "IMAGE_WALLNUTPARTICLESLARGE") && largeState.TotalSpawned > 0);

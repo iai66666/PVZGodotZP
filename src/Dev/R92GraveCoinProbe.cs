@@ -337,7 +337,7 @@ public partial class R92GraveCoinProbe : Node
             Log($"GB RESULT rateFps={N2(rate)} transitionStep={tr} expectedFinishThenCheck={expectedByRate} prevCursor={N3(prevCursor)} prevFinished={prevFinished} clearStep={cleared} blend={blendAfter} particleZ={transZ} actorZ={transActorZ} sysFieldCount={partSysFields} centerDelta={N2(centerYAfter - centerY0)}");
             Check("Grave Buster landing ends when anim_land actually finishes at rolled body rate (ceil(700/rate)+1)", tr == expectedByRate, $"rate={N2(rate)} tr={tr} expected={expectedByRate} prevFinished={prevFinished} prevCursor={N3(prevCursor)}");
             Check("Grave Buster landing -> idle uses original StartBlend(10) (9 after the same-tick Animate decrement)", blendAfter is >= 9 and <= 10, $"maxBlendCounter={blendAfter} active={blendActive}");
-            Check("Grave Buster grave_buster particle is drawn above the plant body (renderOrder+4)", transZ == transActorZ + 4, $"particleZ={transZ} actorZ={transActorZ}");
+            Check("Grave Buster grave_buster particle is drawn above the plant body at RowBandZ.Dust(row) (source mRenderOrder+4)", st is not null && transZ == RowBandZ.Dust(st.Row), $"particleZ={transZ} actorZ={transActorZ} expectedDust={RowBandZ.Dust(st?.Row ?? 0)}");
             Check("grave_buster system field moves emitter centre +~7.5px over 100 ticks (FIELD_SYSTEM_POSITION y 0..30)", Math.Abs((centerYAfter - centerY0) - 7.5f) <= 1.0f, $"deltaCenterY={N2(centerYAfter - centerY0)} sysFields={partSysFields}");
             Check("Grave Buster clears at original 400 eat ticks after landing", cleared == tr + 400, $"clear={cleared} tr={tr} delta={cleared - tr}");
         }
@@ -402,9 +402,9 @@ public partial class R92GraveCoinProbe : Node
             {
                 var rl = gsl.RowLayers[row];
                 var gl = lv.FindChild($"GraveLayer_{row}", true, false) as CanvasItem;
-                orderOk &= rl.GetParent() == entityLayer && rl.ZIndex == row * 10 && gl is not null && gl.ZIndex == row * 10 - 1;
+                orderOk &= rl.GetParent() == entityLayer && rl.ZIndex == RowBandZ.Plant(row) && gl is not null && gl.ZIndex == RowBandZ.Grave(row);
             }
-            Check("shadow row proxy z=row*10 sits one above GraveLayer row (row*10-1) and ties plant row z (row*10)", orderOk);
+            Check("shadow row proxy z=RowBandZ.Plant(row) sits above GraveLayer row (RowBandZ.Grave(row)=row*100-3) and ties plant row z (RowBandZ.Plant(row))", orderOk);
             // spawn a real Z_01 in row 0 near a grave so the shadow overlaps its tombstone
             var before = new HashSet<int>(combat.SnapshotActors().Select(s => s.Handle));
             var spawned = rt.SpawnZombieAtForTest("Z_01", 335f, 0);
@@ -415,7 +415,7 @@ public partial class R92GraveCoinProbe : Node
             var idxShadow = gsl?.RowLayers.Count > 0 ? gsl.RowLayers[0].GetIndex() : -1;
             var idxActor = zactor?.GetIndex() ?? -1;
             Check("row0 shadow layer is before the row0 actor in EntityLayer tree order (equal z => shadow below actor)",
-                spawned && zactor is not null && zactor.ZIndex == 1 && idxShadow >= 0 && idxActor > idxShadow,
+                spawned && zactor is not null && zactor.ZIndex == RowBandZ.ZombieBody(0) && idxShadow >= 0 && idxActor > idxShadow,
                 $"spawned={spawned} actorZ={zactor?.ZIndex} idxShadow={idxShadow} idxActor={idxActor} actorX={zactor?.State.X}");
             var gslSource = gsl?.Source?.Invoke() ?? Array.Empty<GroundShadowItem>();
             Check("ground shadow items carry Row and the only live zombie shadow is in row 0",
@@ -434,17 +434,17 @@ public partial class R92GraveCoinProbe : Node
             if (withShadow is not null && noShadow is not null)
             {
                 var covered = CountDiff(withShadow, noShadow, 350, 128, 460, 172);
-                Log($"SHADOW A/B row0 z=0 (above GraveLayer -1): diffPixels={covered}");
-                // A/B: temporarily push the same row layer below the grave (z=-2) => tombstone masks it.
-                if (shadowRow is not null) shadowRow.ZIndex = -2;
+                Log($"SHADOW A/B row0 z=0 (above GraveLayer -3): diffPixels={covered}");
+                // A/B: temporarily push the same row layer below the grave (z=RowBandZ.Grave(0)-1=-4) => tombstone masks it.
+                if (shadowRow is not null) shadowRow.ZIndex = RowBandZ.Grave(0) - 1;
                 await Frames(2);
                 var belowGrave = await Capture($"{_tag}_shadow_over_grave_zbelow.png");
                 if (shadowRow is not null) shadowRow.ZIndex = 0;
                 if (belowGrave is not null)
                 {
                     var masked = CountDiff(belowGrave, noShadow, 350, 128, 460, 172);
-                    Log($"SHADOW A/B z=-2 (below GraveLayer): diffPixels={masked} delta={covered - masked}");
-                    Check("row0 shadow is composited over the tombstone (z=row*10 shows more shadow pixels than z=-2 under the grave)", covered > masked + 50, $"above={covered} below={masked}");
+                    Log($"SHADOW A/B z=-4 (below GraveLayer): diffPixels={masked} delta={covered - masked}");
+                    Check("row0 shadow is composited over the tombstone (plant z=0 shows more shadow pixels than below-grave z=-4)", covered > masked + 50, $"above={covered} below={masked}");
                 }
             }
         }

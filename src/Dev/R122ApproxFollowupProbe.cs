@@ -149,7 +149,7 @@ public partial class R122ApproxFollowupProbe : Node2D
             var beforePhase = rt.Phase;
             rt.Step();
             if (rt.TimelineTick == beforeTick && rt.Phase == beforePhase)
-                typeof(LevelRuntime).GetMethod("DevSkipDaveToIdle", Flags)?.Invoke(rt, null);
+                typeof(LevelRuntime).GetMethod("DevSkipDaveToIdle", Flags)?.Invoke(rt, new object[] { true }); // optional bool has no reflection default
         }
         await Frames(2);
         return rt.Phase == LevelPhase.Battle;
@@ -196,10 +196,10 @@ public partial class R122ApproxFollowupProbe : Node2D
                 Check("CheckForPool after 1 tick: InPool, PoolHeight.InToPool, altitude 0",
                     z.InPool && z.PoolHeight == PoolHeight.InToPool && z.Altitude == 0f,
                     $"inPool={z.InPool} height={z.PoolHeight} alt={z.Altitude}");
-                Check("B-01 edge: CheckForPool PoolSplash requests REANIM_SPLASH at (x+23,y+78), z=31, scale .8/.8",
+                Check("B-01 edge: CheckForPool PoolSplash requests REANIM_SPLASH at (x+23,y+78), z=RowBandZ.Particle(3)=370, scale .8/.8",
                     rt.SplashSpawned == splash0 + 1 && splash is not null &&
                     Math.Abs(splash!.X - (z.X + 23f)) < 0.01f && Math.Abs(splash.Y - (z.Y + 78f)) < 0.01f &&
-                    splash.ZIndex == 31 && MathF.Abs(splash.ScaleX - 0.8f) < 1e-4f && MathF.Abs(splash.ScaleY - 0.8f) < 1e-4f,
+                    splash.ZIndex == RowBandZ.Particle(3) && MathF.Abs(splash.ScaleX - 0.8f) < 1e-4f && MathF.Abs(splash.ScaleY - 0.8f) < 1e-4f,
                     splash is null ? "no splash" : $"spawned={rt.SplashSpawned - splash0} x={F(splash.X)} y={F(splash.Y)} z={splash.ZIndex} scale={F(splash.ScaleX)}/{F(splash.ScaleY)} zX={F(z.X)} zY={F(z.Y)}");
                 Check("CheckForPool no longer emits the pool_splash particle stand-in",
                     CountNodes(scene, "ParticleEffect_pool_splash*") == poolSplashBefore,
@@ -213,7 +213,7 @@ public partial class R122ApproxFollowupProbe : Node2D
                 foreach (var v in splashNodes.Values) { snode = v as SplashVisualNode; break; }
                 Check("LevelScene has a live Splash ReanimPlayer node for the CheckForPool splash",
                     splashNodes.Count > splashNodesBefore && snode is not null &&
-                    snode!.Player.Definition?.Name == "Splash" && snode.Player.CurrentAnimation?.FrameCount == 14 && snode.Player.ZIndex == 31,
+                    snode!.Player.Definition?.Name == "Splash" && snode.Player.CurrentAnimation?.FrameCount == 14 && snode.Player.ZIndex == RowBandZ.Particle(3),
                     $"nodes={splashNodes.Count} before={splashNodesBefore} def={snode?.Player.Definition?.Name} frames={snode?.Player.CurrentAnimation?.FrameCount} z={snode?.Player.ZIndex}");
                 await Shot("01_checkforpool_splash");
                 for (var i = 0; i < 10; i++) rt.Step();
@@ -252,9 +252,9 @@ public partial class R122ApproxFollowupProbe : Node2D
                     .Invoke(rt, new object[] { (int)ph, worldX, worldY, prow });
                 var fx = Fld<List<ParticleEffectState>[]>(rt, "_graveRiseFxByRow")[prow];
                 var newFx = fx.Skip(fxBefore).ToList();
-                Check("pool rise PoolSplash(false): REANIM_SPLASH at (x+23,y+78), z=row*10+3, scale .8/.8",
+                Check("pool rise PoolSplash(false): REANIM_SPLASH at (x+23,y+78), z=RowBandZ.Particle(row), scale .8/.8",
                     rt.SplashSpawned == splashBefore + 1 && Math.Abs(rt.SplashLastX - (worldX + 23f)) < 0.01f &&
-                    Math.Abs(rt.SplashLastY - (worldY + 78f)) < 0.01f && rt.SplashLastZIndex == prow * 10 + 3,
+                    Math.Abs(rt.SplashLastY - (worldY + 78f)) < 0.01f && rt.SplashLastZIndex == RowBandZ.Particle(prow),
                     $"x={F(rt.SplashLastX)} y={F(rt.SplashLastY)} z={rt.SplashLastZIndex}");
                 Check("B-01 edge: pool rise has NO pool_splash particle stand-in",
                     !newFx.Any(s => string.Equals(s.Definition.Name, "pool_splash", StringComparison.Ordinal)) &&

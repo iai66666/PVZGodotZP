@@ -139,7 +139,7 @@ public partial class R156BowlingLayerProbe : Node2D
             Call(level, "SyncBowlingNutNodes");
             var player = nodes[nut.Id];
             var z = EffectiveZ(player);
-            var expected = 5 + row * 10 + ProjectileRowLayerRules.ProjectileSlot;
+            var expected = 5 + RowBandZ.Projectile(row);
             Assert("row" + row + " effective Z is row band projectile slot", z == expected && nut.RenderRow == row,
                 "z=" + z + " expected=" + expected + " RenderRow=" + nut.RenderRow + " RenderOrder=" + nut.RenderOrder +
                 " Calc=" + BowlingRules.CalcRenderOrder(row, (int)nut.X));

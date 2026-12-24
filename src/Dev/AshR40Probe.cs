@@ -16,7 +16,7 @@ namespace PVZGodotZP.Dev;
 ///  - generic ApplyAreaDamage(1800, Explosion, Flags.Burn) on Z_01/Z_02/Z_03/Z_07:
 ///    body &lt; 1800 -> ash death, armor untouched, original actor hidden (never anim_death),
 ///    sibling AshCorpseNode (rate 0.9..1.1, position State+visualRootOffset(15,-8)+burn(7,-2)
-///    = mPos+(22,-10), z = row*10+1, parent = layer);
+///    = mPos+(22,-10), z = RowBandZ.ZombieBody(row), parent = layer);
 ///  - corpse timeline is tick-driven at 100 Hz: exact mAnimTime float32 accumulation and
 ///    removal on the TotalTicks tick; render FPS cannot change it (AutoAdvance=false);
 ///  - Gargantuar 3000 and Redeye 6000 survive 1800 (1200 / 4200) with no ash corpse;
@@ -147,9 +147,9 @@ public partial class AshR40Probe : Node2D
             $"corpses={corpses.Count} start=[{string.Join(',', corpses.Select(c => c.StartTick))}] killTick={killTick}");
         Check("at spawn: mAnimTime 0, 0 Updates, not finished, ReanimPlayer AutoAdvance=false",
             corpses.All(c => c.UpdatesApplied == 0 && c.AnimTime == 0f && !c.Finished && c.Player is { AutoAdvance: false }));
-        Check("corpse reanim/anim = Zombie_charred / anim_crumble, 43 frames, parent layer, z = row*10+1 = 21",
+        Check("corpse reanim/anim = Zombie_charred / anim_crumble, 43 frames, parent layer, z = RowBandZ.ZombieBody(2) = 210",
             corpses.All(c => c.ReanimName == "Zombie_charred" && c.AnimationName == "anim_crumble" && c.FrameCount == 43 &&
-                c.GetParent() == layer && c.ZIndex == 21 && c.Player?.CurrentAnimation?.Name == "anim_crumble"),
+                c.GetParent() == layer && c.ZIndex == RowBandZ.ZombieBody(2) && c.Player?.CurrentAnimation?.Name == "anim_crumble"),
             string.Join(" | ", corpses.Select(c => $"{c.Name}:{c.ReanimName}/{c.AnimationName} z={c.ZIndex} parent={c.GetParent()?.Name}")));
         // corpse positions: State stays raw mPos; visual root offset (15,-8) + burn (7,-2) = +22,-10
         var expectedPositions = actors.Select(a => new Vector2(

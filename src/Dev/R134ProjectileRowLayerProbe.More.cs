@@ -209,13 +209,13 @@ public partial class R134ProjectileRowLayerProbe
             var shooterActor = shH != 0 ? ActorNode(scene, shH) : null;
             var wallActor = wallH != 0 ? ActorNode(scene, wallH) : null;
             var targetActor = zH != 0 ? ActorNode(scene, zH) : null;
-            Check(name + ": " + shooter + " planted at (1,5) z=50; WALL_NUT at (3,5) z=50; frozen Z_01 at x=640 row5 z=51",
-                shooterOk && wallOk && shH != 0 && wallH != 0 && zH != 0 && shooterActor?.ZIndex == 50 && wallActor?.ZIndex == 50 && targetActor?.ZIndex == 51,
+            Check(name + ": " + shooter + " planted at (1,5) z=RowBandZ.Plant(5)=500; WALL_NUT at (3,5) z=500; frozen Z_01 at x=640 row5 z=RowBandZ.ZombieBody(5)=510",
+                shooterOk && wallOk && shH != 0 && wallH != 0 && zH != 0 && shooterActor?.ZIndex == RowBandZ.Plant(5) && wallActor?.ZIndex == RowBandZ.Plant(5) && targetActor?.ZIndex == RowBandZ.ZombieBody(5),
                 "sh=" + shooterActor?.ZIndex + " wall=" + wallActor?.ZIndex + " z=" + targetActor?.ZIndex + " stateX=" + (zS == null ? "?" : F(zS.X)));
             if (shooterActor == null || wallActor == null || targetActor == null) return;
             var layers = RowLayers(scene);
-            Check(name + ": row5 projectile layer exists at effective 57 (=row*10+2), above shooter/wallnut eff55 and zombie eff56 and below preview64/HUD65",
-                layers.Count == 6 && EffectiveZ(layers[5]) == 57 && EffectiveZ(layers[5]) > EffectiveZ(wallActor) && EffectiveZ(layers[5]) > EffectiveZ(targetActor) &&
+            Check(name + ": row5 projectile layer exists at effective 555 (=5+RowBandZ.Projectile(5)), above shooter/wallnut eff505 and zombie eff515 and below preview591/HUD592",
+                layers.Count == 6 && EffectiveZ(layers[5]) == 5 + RowBandZ.Projectile(5) && EffectiveZ(layers[5]) > EffectiveZ(wallActor) && EffectiveZ(layers[5]) > EffectiveZ(targetActor) &&
                 EffectiveZ(layers[5]) < LevelLayerZ.CursorPreview && EffectiveZ(layers[5]) < LevelLayerZ.Hud,
                 "row5LayerEff=" + (layers.Count == 6 ? EffectiveZ(layers[5]) : -1) + " wallEff=" + EffectiveZ(wallActor) + " zombieEff=" + EffectiveZ(targetActor));
 
@@ -382,13 +382,15 @@ public partial class R134ProjectileRowLayerProbe
             // row's zombie (effective 5 + row*10+22 = row*10+27 > next zombie eff row*10+16) and capture.
             var layer = layers[row];
             var originalZ = layer.ZIndex;
-            layer.ZIndex = row * 10 + 22 - 44; // child z relative to legacy controller (44)
+            var raisedEff = 5 + RowBandZ.ZombieBody(row + 1) + 5;
+            var raisedChildZ = raisedEff - ProjectileRowLayerRules.LegacyGlobalZ;
+            layer.ZIndex = raisedChildZ; // child z relative to legacy controller (44)
             await Frames(1);
             var wrong = await CaptureAsync(name + "_negctrl_layerRaisedAboveNextRow_on");
             layer.ZIndex = originalZ;
             await Frames(1);
             var ctl = NextRowBreakdown(wrong, noProjectile, targetOnly, nextOnly, bg, projectileOnly);
-            L("NEGCTRL " + name + " raised row" + row + " projectile layer Z " + originalZ + " -> " + (row * 10 + 22 - 44) + " (effective " + (5 + row * 10 + 22) + ", above next-row zombie): opaqueNextOverlap=" + ctl.Opaque +
+            L("NEGCTRL " + name + " raised row" + row + " projectile layer Z " + originalZ + " -> " + raisedChildZ + " (effective " + raisedEff + ", above next-row zombie eff " + (5 + RowBandZ.ZombieBody(row + 1)) + "): opaqueNextOverlap=" + ctl.Opaque +
               " opaqueVisible=" + ctl.OpaqueVisible + " partial=" + ctl.Partial + " partialVisible=" + ctl.PartialVisible);
             Check(name + ": NEGATIVE CONTROL - raising ONLY the row" + row + " projectile layer above the next row flips the opaque next-row oracle to visible (opaqueVisible>0, >=80% of opaque overlap)",
                 ctl.Opaque > 0 && ctl.OpaqueVisible > 0 && ctl.OpaqueVisible * 5 >= ctl.Opaque * 4,
@@ -413,8 +415,8 @@ public partial class R134ProjectileRowLayerProbe
             await Frames(2);
             var targetActor = targetH != 0 ? ActorNode(scene, targetH) : null;
             var nextActor = nextH != 0 ? ActorNode(scene, nextH) : null;
-            Check(name + ": target Z_01 row" + row + " at actor z=" + (row * 10 + 1) + " and next-row Z_01 row" + (row + 1) + " at z=" + ((row + 1) * 10 + 1),
-                targetActor != null && nextActor != null && targetActor.ZIndex == row * 10 + 1 && nextActor.ZIndex == (row + 1) * 10 + 1,
+            Check(name + ": target Z_01 row" + row + " at actor z=RowBandZ.ZombieBody(" + row + ")=" + RowBandZ.ZombieBody(row) + " and next-row Z_01 row" + (row + 1) + " at z=RowBandZ.ZombieBody(" + (row + 1) + ")=" + RowBandZ.ZombieBody(row + 1),
+                targetActor != null && nextActor != null && targetActor.ZIndex == RowBandZ.ZombieBody(row) && nextActor.ZIndex == RowBandZ.ZombieBody(row + 1),
                 "target z=" + targetActor?.ZIndex + " next z=" + nextActor?.ZIndex);
             if (targetActor == null || nextActor == null) return;
             var rowY = BoardGeometry.GridToPixelY(0, row, rt.Layout.Terrain);
@@ -425,8 +427,8 @@ public partial class R134ProjectileRowLayerProbe
                 rt.Projectiles.Contains(pea) && rt.ProjectileHitCount == 0,
                 "type=" + pea.GetType().Name + " row=" + pea.Row + " x=" + F(pea.X) + " y=" + F(pea.Y) + " " + ProjSummary(rt));
             var layers = RowLayers(scene);
-            Check(name + ": row" + row + " projectile layer eff " + (7 + row * 10) + " > own zombie eff " + (6 + row * 10) + " and < next-row zombie eff " + (6 + (row + 1) * 10) + "; controller row child z=" + (-42 + row * 10),
-                layers.Count == 6 && EffectiveZ(layers[row]) == 7 + row * 10 && EffectiveZ(layers[row]) > EffectiveZ(targetActor) && EffectiveZ(layers[row]) < EffectiveZ(nextActor) && layers[row].ZIndex == -42 + row * 10,
+            Check(name + ": row" + row + " projectile layer eff " + (5 + RowBandZ.Projectile(row)) + " > own zombie eff " + (5 + RowBandZ.ZombieBody(row)) + " and < next-row zombie eff " + (5 + RowBandZ.ZombieBody(row + 1)) + "; controller row child z=" + (RowBandZ.Projectile(row) - ProjectileRowLayerRules.LegacyGlobalZ),
+                layers.Count == 6 && EffectiveZ(layers[row]) == 5 + RowBandZ.Projectile(row) && EffectiveZ(layers[row]) > EffectiveZ(targetActor) && EffectiveZ(layers[row]) < EffectiveZ(nextActor) && layers[row].ZIndex == RowBandZ.Projectile(row) - ProjectileRowLayerRules.LegacyGlobalZ,
                 "layerEff=" + (layers.Count == 6 ? EffectiveZ(layers[row]) : -1) + " targetEff=" + EffectiveZ(targetActor) + " nextEff=" + EffectiveZ(nextActor));
             var st = await RunLaneExperimentAsync(name, scene, targetActor, nextActor, row);
             Check(name + ": PIXEL ORACLE - row" + row + " PEA bullet is PAINTED ON TOP of the row" + row + " zombie (target-exclusive overlap visible, >=80% and hidden<visible)",
@@ -458,8 +460,8 @@ public partial class R134ProjectileRowLayerProbe
             await Frames(2);
             var wallActor = wallH != 0 ? ActorNode(scene, wallH) : null;
             var targetActor = zH != 0 ? ActorNode(scene, zH) : null;
-            Check(name + ": 3-9 real Battle (6-row pool): PEASHOOTER(1,5)=" + peaOk + " TORCHWOOD(3,5)=" + twOk + " WALL_NUT(4,5)=" + wallOk + " + frozen Z_01@640 row5; all plants z=50, zombie z=51",
-                peaOk && twOk && wallOk && shH != 0 && twH != 0 && wallH != 0 && zH != 0 && wallActor?.ZIndex == 50 && targetActor?.ZIndex == 51 && twS != null && wallS != null,
+            Check(name + ": 3-9 real Battle (6-row pool): PEASHOOTER(1,5)=" + peaOk + " TORCHWOOD(3,5)=" + twOk + " WALL_NUT(4,5)=" + wallOk + " + frozen Z_01@640 row5; all plants z=RowBandZ.Plant(5)=500, zombie z=RowBandZ.ZombieBody(5)=510",
+                peaOk && twOk && wallOk && shH != 0 && twH != 0 && wallH != 0 && zH != 0 && wallActor?.ZIndex == RowBandZ.Plant(5) && targetActor?.ZIndex == RowBandZ.ZombieBody(5) && twS != null && wallS != null,
                 "sh=" + shH + " tw=" + twH + " wall=" + wallH + " z=" + zH + " wallZ=" + wallActor?.ZIndex + " zombieZ=" + targetActor?.ZIndex);
             if (wallActor == null || targetActor == null) return;
 
@@ -486,9 +488,9 @@ public partial class R134ProjectileRowLayerProbe
             if (fire == null) return;
             await Frames(3);
             var firePlayer = scene.FindChildren("FirePeaProjectile_*", "", true, false).OfType<ReanimPlayer>().FirstOrDefault();
-            Check(name + ": real REANIM_FIRE_PEA ReanimPlayer exists (FirePea/anim_all) as child of EntityRoot at ZIndex 52 = row5*10+2 => effective 57 (before r134: 44/eff49); > row5 WALL_NUT/zombie eff55/56, < preview64/HUD65",
+            Check(name + ": real REANIM_FIRE_PEA ReanimPlayer exists (FirePea/anim_all) as child of EntityRoot at ZIndex RowBandZ.Projectile(5)=550 => effective 555; > row5 WALL_NUT/zombie eff505/515, < preview591/HUD592",
                 firePlayer != null && firePlayer.Definition?.Name == "FirePea" && firePlayer.GetParent() == Fld<Node2D>(scene, "_entityRoot") &&
-                firePlayer.ZIndex == 52 && EffectiveZ(firePlayer) == 57 && EffectiveZ(firePlayer) > EffectiveZ(wallActor) && EffectiveZ(firePlayer) > EffectiveZ(targetActor) &&
+                firePlayer.ZIndex == RowBandZ.Projectile(5) && EffectiveZ(firePlayer) == 5 + RowBandZ.Projectile(5) && EffectiveZ(firePlayer) > EffectiveZ(wallActor) && EffectiveZ(firePlayer) > EffectiveZ(targetActor) &&
                 EffectiveZ(firePlayer) < LevelLayerZ.CursorPreview && EffectiveZ(firePlayer) < LevelLayerZ.Hud,
                 firePlayer == null ? "no FirePea player" : "z=" + firePlayer.ZIndex + "/eff" + EffectiveZ(firePlayer) + " parent=" + firePlayer.GetParent()?.Name + " def=" + firePlayer.Definition?.Name);
             if (firePlayer == null) return;
@@ -527,8 +529,8 @@ public partial class R134ProjectileRowLayerProbe
                     AboveCover(st), CoverFields(st));
                 var gHit = 0;
                 while (rt.FireImpacts.Count == 0 && gHit++ < 120 && rt.Projectiles.Contains(fire)) rt.Step();
-                Check(name + ": the natural row5 fireball then hit the row5 zombie: one FireImpactEffect with row5 ZIndex=58 (eff63) created; FirePeaProjectile removed",
-                    rt.FireImpacts.Count == 1 && rt.FireImpacts[0].ZIndex == 58 && !rt.Projectiles.Contains(fire), "fireImpacts=" + rt.FireImpacts.Count + (rt.FireImpacts.Count > 0 ? " z=" + rt.FireImpacts[0].ZIndex : ""));
+                Check(name + ": the natural row5 fireball then hit the row5 zombie: one FireImpactEffect with row5 ZIndex=RowBandZ.HighestEffect(5)=585 (eff590) created; FirePeaProjectile removed",
+                    rt.FireImpacts.Count == 1 && rt.FireImpacts[0].ZIndex == RowBandZ.HighestEffect(5) && !rt.Projectiles.Contains(fire), "fireImpacts=" + rt.FireImpacts.Count + (rt.FireImpacts.Count > 0 ? " z=" + rt.FireImpacts[0].ZIndex : ""));
             }
         }
         finally { scene.QueueFree(); await Frames(3); }

@@ -172,9 +172,9 @@ public partial class R118ResidualBProbe : Node2D
             object? firstNode = null; foreach (var v in nodes.Values) { firstNode = v; break; }
             if (firstNode is SplashVisualNode svn)
             {
-                Check("Splash node: definition Splash, 14-frame PLAY_ONCE range, scale .8/.8, ZIndex=row*10+1",
+                Check("Splash node: definition Splash, 14-frame PLAY_ONCE range, scale .8/.8, ZIndex=RowBandZ.Particle(2)=270",
                     svn.Player.Definition?.Name == "Splash" && svn.Player.CurrentAnimation?.FrameCount == 14 &&
-                    MathF.Abs(svn.Player.Scale.X - .8f) < 1e-4f && MathF.Abs(svn.Player.Scale.Y - .8f) < 1e-4f && svn.Player.ZIndex == 21,
+                    MathF.Abs(svn.Player.Scale.X - .8f) < 1e-4f && MathF.Abs(svn.Player.Scale.Y - .8f) < 1e-4f && svn.Player.ZIndex == RowBandZ.Particle(2),
                     $"def={svn.Player.Definition?.Name} animFrames={svn.Player.CurrentAnimation?.FrameCount} scale={svn.Player.Scale} z={svn.Player.ZIndex} pos={svn.Player.Position}");
             }
             await Shot("tanglekelp_grab_splash");

@@ -164,7 +164,7 @@ public partial class R139HealthOverlayProbe
         var shieldExpected = new[] { Class2 + (ss?.ShieldHealth ?? 0) + "/" + (ss?.ShieldMaxHealth ?? 0), "270/270" };
         Check("A shield-door Z_07 shows real class2 shield then body", ss != null && ss.ShieldMaxHealth > 0 && LinesEqual(sa.HealthOverlay!.Lines, shieldExpected), "lines=[" + LinesText(sa.HealthOverlay!.Lines) + "] state shield=" + ss?.ShieldHealth + "/" + ss?.ShieldMaxHealth + " helm=" + ss?.HelmetHealth + "/" + ss?.HelmetMaxHealth);
         var zl = za.HealthOverlay!;
-        Check("A zombie labels live in HealthOverlayZombieLayer_row (above the plant layer), same face/outline but 0.8x size", zl.GetParent()?.Name == "HealthOverlayZombieLayer_0" && EffectiveZ(zl) == HealthOverlayRules.ZombieHealthEffectiveZ(0) && EffectiveZ(zl) == HealthOverlayRules.PlantHealthEffectiveZ(0) + 1 && perf != null && zl.FontName == perf.StatsFontName && zl.IsFillOnlyFont == perf.StatsFontIsFillOnly && zl.OutlinePixelsLogical == 1 && MathF.Abs(zl.FontScaleLogical - 0.8f) < 0.0001f && MathF.Abs(zl.LineStepLogical - wantStep) < 0.001f,
+        Check("A zombie labels live in HealthOverlayZombieLayer_row (above the plant layer), same face/outline but 0.8x size", zl.GetParent()?.Name == "HealthOverlayZombieLayer_0" && EffectiveZ(zl) == HealthOverlayRules.ZombieHealthEffectiveZ(0) && EffectiveZ(zl) == HealthOverlayRules.PlantHealthEffectiveZ(0) + (RowBandZ.ZombieHealthLayerOffset - RowBandZ.PlantHealthLayerOffset) && perf != null && zl.FontName == perf.StatsFontName && zl.IsFillOnlyFont == perf.StatsFontIsFillOnly && zl.OutlinePixelsLogical == 1 && MathF.Abs(zl.FontScaleLogical - 0.8f) < 0.0001f && MathF.Abs(zl.LineStepLogical - wantStep) < 0.001f,
             "parent=" + zl.GetParent()?.Name + " labelEff=" + EffectiveZ(zl) + " plantLayerEff=" + HealthOverlayRules.PlantHealthEffectiveZ(0) + " font=" + zl.FontName + " fillOnly=" + zl.IsFillOnlyFont + " scale=" + zl.FontScaleLogical + " outline=" + zl.OutlinePixelsLogical);
         Check("A zombie fill is pure red in CN / red-recoloured same page in EN (never the green stats fill)", Chinese ? zl.FillColor == HealthOverlayStyle.ZombieRed && zl.FillColor != pl.FillColor : zl.IsFillOnlyFont && zl.FillColor == Colors.White && zl.FillColor == perf?.StatsFillColor, "zombieFill=" + zl.FillColor + " plantFill=" + pl.FillColor + " fillOnly=" + zl.IsFillOnlyFont);
         CheckBodyCenter("A normal zombie label block is centred ON the zombie ink bounds centre (not above the head)", za);
@@ -299,15 +299,15 @@ public partial class R139HealthOverlayProbe
         for (var r = 0; r < 6; r++)
         {
             var pLayer = plantLayers[r]; var zLayer = zombieLayers[r];
-            var pEff = EffectiveZ(pLayer); var zEff = EffectiveZ(zLayer); var rowBase = 5 + r * 10;
+            var pEff = EffectiveZ(pLayer); var zEff = EffectiveZ(zLayer); var rowBase = 5 + RowBandZ.Plant(r);
             var layerShape = pLayer != null && zLayer != null && pLayer.Name == HealthOverlayRules.PlantHealthLayerName(r) && zLayer.Name == HealthOverlayRules.ZombieHealthLayerName(r) &&
-                             pLayer.GetParent() == entityRoot && zLayer.GetParent() == entityRoot && pLayer.ZIndex == r * 10 + 5 && zLayer.ZIndex == r * 10 + 6 &&
+                             pLayer.GetParent() == entityRoot && zLayer.GetParent() == entityRoot && pLayer.ZIndex == RowBandZ.PlantHealth(r) && zLayer.ZIndex == RowBandZ.ZombieHealth(r) &&
                              pLayer.ZAsRelative && zLayer.ZAsRelative && pLayer.Position == Vector2.Zero && zLayer.Position == Vector2.Zero && pLayer.Visible && zLayer.Visible;
-            var relative = pEff == 5 + r * 10 + 5 && zEff == 5 + r * 10 + 6 && zEff == pEff + 1 &&
-                           pEff > rowBase + 4 && pEff > rowBase + 3 && pEff > rowBase + 2 && pEff > rowBase + 1 && pEff > rowBase + 0 &&
-                           zEff < rowBase + 7 && zEff < rowBase + 10 && zEff < rowBase + 11 && zEff < rowBase + 12 && zEff < rowBase + 8;
-            var topRow = r < 5 || (pEff == 60 && zEff == 61 && zEff < 63 && zEff < 64 && zEff < 65 && zEff < 85);
-            Check($"B row{r}: plantHP layer rel={r * 10 + 5} eff={pEff}; zombieHP layer rel={r * 10 + 6} eff={zEff} (zombie above plant); both above same-row 0..4 core/effects; below next row slot +7 and next row core +10/+11/+12 and own +8",
+            var relative = pEff == 5 + RowBandZ.PlantHealth(r) && zEff == 5 + RowBandZ.ZombieHealth(r) && zEff == pEff + (RowBandZ.ZombieHealthLayerOffset - RowBandZ.PlantHealthLayerOffset) &&
+                           pEff > rowBase + RowBandZ.ParticleSlot && pEff > rowBase + RowBandZ.DustSlot && pEff > rowBase + RowBandZ.MowerSlot && pEff > rowBase + RowBandZ.ProjectileSlot && pEff > rowBase + RowBandZ.HighestActorSlot &&
+                           zEff < 5 + RowBandZ.Ice(r + 1) && zEff < 5 + RowBandZ.Plant(r + 1) && zEff < 5 + RowBandZ.ZombieBody(r + 1) && zEff < 5 + RowBandZ.Projectile(r + 1) && zEff < rowBase + RowBandZ.HighestRowOffset;
+            var topRow = r < 5 || (pEff == 5 + RowBandZ.PlantHealth(5) && zEff == 5 + RowBandZ.ZombieHealth(5) && zEff < LevelLayerZ.HighestBoardZ && zEff < LevelLayerZ.CursorPreview && zEff < LevelLayerZ.TopUi && zEff < LevelLayerZ.Pause);
+            Check($"B row{r}: plantHP layer rel={RowBandZ.PlantHealth(r)} eff={pEff}; zombieHP layer rel={RowBandZ.ZombieHealth(r)} eff={zEff} (zombie above plant); both above same-row core/effects (up to dust RowBandZ.DustSlot); below next row ice RowBandZ.Ice(r+1) and next row core and own highest RowBandZ.HighestRowOffset",
                 layerShape && relative && topRow, $"parent={pLayer?.GetParent()?.Name} rel=({pLayer?.ZIndex},{zLayer?.ZIndex}) eff=({pEff},{zEff}) rowBase={rowBase}");
         }
 
@@ -323,11 +323,11 @@ public partial class R139HealthOverlayProbe
         {
             var hitEff = EffectiveZ(hitLayers[r]); var projEff = EffectiveZ(projCtl.RowLayers[r]); var mowerEff = EffectiveZ(mowers[r]); var graveEff = EffectiveZ(graveLayers[r]);
             var pEff = EffectiveZ(plantLayers[r]); var zEff = EffectiveZ(zombieLayers[r]);
-            if (!(hitEff == 7 + r * 10 && projEff == 7 + r * 10 && mowerEff == 7 + r * 10 && graveEff == 8 + r * 10 && pEff > graveEff && pEff > hitEff && pEff > projEff && pEff > mowerEff && zEff > pEff))
+            if (!(hitEff == 5 + RowBandZ.HitParticle(r) && projEff == 5 + RowBandZ.Projectile(r) && mowerEff == 5 + RowBandZ.Mower(r) && graveEff == 5 + RowBandZ.Particle(r) && pEff > graveEff && pEff > hitEff && pEff > projEff && pEff > mowerEff && zEff > pEff))
             { bandsOk = false; bandsBad += $"[row{r} hit={hitEff} proj={projEff} mower={mowerEff} grave={graveEff} pHP={pEff} zHP={zEff}]"; }
         }
-        Check("B existing layer regressions hold for all rows: r131 hit row layers and r134 projectile row layers and mowers eff=7+row*10; r124/grave-rise eff=8+row*10; health layers now sit ABOVE them (plant 10+row*10, zombie 11+row*10)", bandsOk, bandsBad.Length == 0 ? "6/6 row bands intact" : bandsBad);
-        Check("B board/UI seam unchanged: HighestBoardZ 63, CursorPreview 64, HUD 65, pause 85; row5 health eff 60/61 below all of them", LevelLayerZ.HighestBoardZ == 63 && LevelLayerZ.CursorPreview == 64 && LevelLayerZ.TopUi == 65 && EffectiveZ(previewLayer) == 64 && EffectiveZ(hud) == 65 && EffectiveZ(pauseLayer) == LevelLayerZ.Pause && HealthOverlayRules.PlantHealthEffectiveZ(5) == 60 && HealthOverlayRules.ZombieHealthEffectiveZ(5) == 61, $"preview={EffectiveZ(previewLayer)} hud={EffectiveZ(hud)} pause={EffectiveZ(pauseLayer)}");
+        Check("B existing layer bands after RowBandZ stride100 hold for all rows: hit eff=5+HitParticle45, projectile eff=5+Projectile50, mower eff=5+Mower60, grave-rise eff=5+Particle70; health layers sit ABOVE them (plant 5+PlantHealth80, zombie 5+ZombieHealth82)", bandsOk, bandsBad.Length == 0 ? "6/6 row bands intact" : bandsBad);
+        Check("B board/UI seam after stride100: HighestBoardZ 590, CursorPreview 591, HUD 592, pause derived; row5 health eff 585/587 below all of them", LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.TopUi == 592 && EffectiveZ(previewLayer) == 591 && EffectiveZ(hud) == 592 && EffectiveZ(pauseLayer) == LevelLayerZ.Pause && HealthOverlayRules.PlantHealthEffectiveZ(5) == 585 && HealthOverlayRules.ZombieHealthEffectiveZ(5) == 587, $"preview={EffectiveZ(previewLayer)} hud={EffectiveZ(hud)} pause={EffectiveZ(pauseLayer)}");
 
         var all = AllActorNodes(scene).ToList();
         var labelsOk = true; var labelsBad = ""; var centresOk = true; var centresBad = ""; var fontOk = true; var fontBad = "";
@@ -338,7 +338,7 @@ public partial class R139HealthOverlayProbe
             if (label == null) { labelsOk = false; labelsBad += $"[{actor.Name} null]"; continue; }
             var layer = actor.State.IsZombie ? zombieLayers[actor.Row] : plantLayers[actor.Row];
             var eff = EffectiveZ(label);
-            var ok = label.GetParent() == layer && label.GetParent() != actor && layer.ZIndex == (actor.State.IsZombie ? actor.Row * 10 + 6 : actor.Row * 10 + 5) &&
+            var ok = label.GetParent() == layer && label.GetParent() != actor && layer.ZIndex == (actor.State.IsZombie ? RowBandZ.ZombieHealth(actor.Row) : RowBandZ.PlantHealth(actor.Row)) &&
                      eff == EffectiveZ(layer) && eff == (actor.State.IsZombie ? HealthOverlayRules.ZombieHealthEffectiveZ(actor.Row) : HealthOverlayRules.PlantHealthEffectiveZ(actor.Row)) &&
                      label.ZIndex == 0 && label.ZAsRelative && label.Visible && label.IsVisibleInTree();
             if (!ok) { labelsOk = false; labelsBad += $"[{actor.Name} parent={label.GetParent()?.Name} eff={eff} z={label.ZIndex}]"; }
@@ -347,7 +347,7 @@ public partial class R139HealthOverlayProbe
             var fok = MathF.Abs(label.FontScaleLogical - 0.8f) < 0.0001f && label.OutlinePixelsLogical == 1 && MathF.Abs(label.LineStepLogical - wantStep) < 0.001f;
             if (!fok) { fontOk = false; fontBad += $"[{actor.Name} scale={label.FontScaleLogical} outline={label.OutlinePixelsLogical} step={label.LineStepLogical}]"; }
         }
-        Check("B every live actor (15: 9 plants incl LILY_PAD/WALL_NUT/PEASHOOTER + 6 zombies) has its label in the correct row/kind layer; label eff==layer eff (plant10+row*10 / zombie11+row*10); all visible", all.Count == 15 && labelsOk, "actors=" + all.Count + " " + labelsBad);
+        Check("B every live actor (15: 9 plants incl LILY_PAD/WALL_NUT/PEASHOOTER + 6 zombies) has its label in the correct row/kind layer; label eff==layer eff (RowBandZ plant80+row*100 / zombie82+row*100); all visible", all.Count == 15 && labelsOk, "actors=" + all.Count + " " + labelsBad);
         Check("B all 15 label blocks are centred exactly on their sprite visible ink-bounds centre (0.25 px tolerance) and that centre lies inside the body ink rect (not above the head)", centresOk, centresOk ? "15/15 on-body centre" : centresBad);
         Check("B all 15 labels use 0.8x scaled glyphs, 1 logical px outline, scaled line step " + wantStep, fontOk, fontBad);
         CheckBodyCenter("B row0 both-armor zombie label (3 lines) is on the body centre like the one-line labels", zAct[0]);
@@ -377,10 +377,10 @@ public partial class R139HealthOverlayProbe
         }
         var peaLbl = peaAct.HealthOverlay!;
         var sp = await CoverTestAsync("r141_above_plant_hp_own_peashooter", peaAct.Sprite!, peaLbl, "plantHP>ownPlant");
-        CheckAbove("C PIXELS: plant HP row layer text (eff 20) is ABOVE its own PEASHOOTER sprite (eff 15)", sp);
+        CheckAbove("C PIXELS: plant HP row layer text (eff 285) is ABOVE its own PEASHOOTER sprite (eff 205)", sp);
         MoveLabelCenterTo(peaAct, SpriteBoundsCenter(zAct[1]));
         var spz = await CoverTestAsync("r141_above_plant_hp_over_same_row_zombie", zAct[1].Sprite!, peaLbl, "plantHP>sameRowZombie");
-        CheckAbove("C PIXELS: plant HP text is ABOVE the same-row zombie sprite (plant layer eff 20 > zombie eff 16)", spz);
+        CheckAbove("C PIXELS: plant HP text is ABOVE the same-row zombie sprite (plant layer eff 285 > zombie eff 215)", spz);
         // next-row blockers: EVERY row 0..4 against real next-row plant, zombie and projectile.
         for (var r = 0; r < 5; r++)
         {
@@ -397,7 +397,7 @@ public partial class R139HealthOverlayProbe
             var b3 = await CoverTestAsync($"r141_below_next_row_projectile_{r}_to_{r + 1}", projCtl.RowLayers[r + 1], target, $"row{r}HP<nextProjectile");
             CheckBelow($"C PIXELS row{r}->{r + 1}: row{r} health text is BELOW the next-row real PEA layer ProjectileLayerRow_{r + 1} (eff {EffectiveZ(projCtl.RowLayers[r + 1])})", b3);
         }
-        Check("C row5 has no next row: row5 health layers 60/61 remain below CursorPreview 64/HUD 65 (structural checks above) and below none of absent row6; row0..4 next-row pixels all checked", !HealthOverlayRules.HasNextRow(5));
+        Check("C row5 has no next row: row5 health layers 585/587 remain below CursorPreview 591/HUD 592 (structural checks above) and below none of absent row6; row0..4 next-row pixels all checked", !HealthOverlayRules.HasNextRow(5));
         _pixelScene = null;
         scene.QueueFree();
         await Frames(4);
@@ -604,7 +604,7 @@ public partial class R139HealthOverlayProbe
         Check("C three overlapping row4 zombies: labels are 1/2/3 lines: 270/270; helmet+body; both+helmet+body",
             LinesEqual(lA.Lines, "270/270") && LinesEqual(lB.Lines, Class1 + "120/120", "270/270") && LinesEqual(lC.Lines, Class2 + "220/220", Class1 + "120/120", "270/270"),
             "A=[" + LinesText(lA.Lines) + "] B=[" + LinesText(lB.Lines) + "] C=[" + LinesText(lC.Lines) + "]");
-        Check("C all three zombie labels + two plant labels are visible; zombie labels share HealthOverlayZombieLayer_4 eff51, plant labels share HealthOverlayPlantLayer_4 eff50", CountVisibleLabels(scene) == 5 && lA.Visible && lB.Visible && lC.Visible && peaAct.HealthOverlay!.Visible && wallAct.HealthOverlay!.Visible && lA.GetParent()?.Name == "HealthOverlayZombieLayer_4" && lB.GetParent() == lA.GetParent() && lC.GetParent() == lA.GetParent() && peaAct.HealthOverlay!.GetParent()?.Name == "HealthOverlayPlantLayer_4" && wallAct.HealthOverlay!.GetParent() == peaAct.HealthOverlay!.GetParent() && EffectiveZ(lA) == 51 && EffectiveZ(lB) == 51 && EffectiveZ(lC) == 51 && EffectiveZ(peaAct.HealthOverlay!) == 50 && EffectiveZ(wallAct.HealthOverlay!) == 50,
+        Check("C all three zombie labels + two plant labels are visible; zombie labels share HealthOverlayZombieLayer_4 eff487, plant labels share HealthOverlayPlantLayer_4 eff485", CountVisibleLabels(scene) == 5 && lA.Visible && lB.Visible && lC.Visible && peaAct.HealthOverlay!.Visible && wallAct.HealthOverlay!.Visible && lA.GetParent()?.Name == "HealthOverlayZombieLayer_4" && lB.GetParent() == lA.GetParent() && lC.GetParent() == lA.GetParent() && peaAct.HealthOverlay!.GetParent()?.Name == "HealthOverlayPlantLayer_4" && wallAct.HealthOverlay!.GetParent() == peaAct.HealthOverlay!.GetParent() && EffectiveZ(lA) == HealthOverlayRules.ZombieHealthEffectiveZ(4) && EffectiveZ(lB) == HealthOverlayRules.ZombieHealthEffectiveZ(4) && EffectiveZ(lC) == HealthOverlayRules.ZombieHealthEffectiveZ(4) && EffectiveZ(peaAct.HealthOverlay!) == HealthOverlayRules.PlantHealthEffectiveZ(4) && EffectiveZ(wallAct.HealthOverlay!) == HealthOverlayRules.PlantHealthEffectiveZ(4),
             "visible=" + CountVisibleLabels(scene) + " zLayers=" + lA.GetParent()?.Name + "/" + lB.GetParent()?.Name + "/" + lC.GetParent()?.Name + " effs=" + EffectiveZ(lA) + "/" + EffectiveZ(lB) + "/" + EffectiveZ(lC) + "/" + EffectiveZ(peaAct.HealthOverlay!) + "/" + EffectiveZ(wallAct.HealthOverlay!));
         var rA = new Rect2(lA.Position + lA.LocalInkRect.Position, lA.LocalInkRect.Size);
         var rB = new Rect2(lB.Position + lB.LocalInkRect.Position, lB.LocalInkRect.Size);
@@ -628,7 +628,7 @@ public partial class R139HealthOverlayProbe
 
         MoveLabelCenterTo(peaAct, LabelCenterWorld(lA));
         var lo = await LabelAboveLabelAsync("c_zombie_label_over_plant_label_row4", lA, peaAct.HealthOverlay!);
-        Check("C PIXELS: same-row zombie health text (layer eff 51) is drawn ABOVE same-row plant health text (layer eff 50) where they overlap; both stay present", lo.Overlap >= 20 && lo.CloserUpper > lo.CloserLower && lo.CloserUpper * 2 >= lo.Overlap && EffectiveZ(lA) == EffectiveZ(peaAct.HealthOverlay!) + 1, $"overlap={lo.Overlap} closerToZombieUpper={lo.CloserUpper} closerToPlantLower={lo.CloserLower}");
+        Check("C PIXELS: same-row zombie health text (layer eff 487) is drawn ABOVE same-row plant health text (layer eff 485) where they overlap; both stay present", lo.Overlap >= 20 && lo.CloserUpper > lo.CloserLower && lo.CloserUpper * 2 >= lo.Overlap && EffectiveZ(lA) == EffectiveZ(peaAct.HealthOverlay!) + (RowBandZ.ZombieHealthLayerOffset - RowBandZ.PlantHealthLayerOffset), $"overlap={lo.Overlap} closerToZombieUpper={lo.CloserUpper} closerToPlantLower={lo.CloserLower}");
 
         MoveLabelCenterTo(wallAct, LabelCenterWorld(peaAct.HealthOverlay!));
         var pCounts = await LabelContributionTestAsync("c_two_overlapping_plant_labels", peaAct.HealthOverlay!, wallAct.HealthOverlay!);
@@ -648,12 +648,12 @@ public partial class R139HealthOverlayProbe
         var (zh, zs) = SpawnAt(scene, rt, "Z_01", 350f, 4); Freeze(rt, zh);
         await Frames(2);
         var sqNode = ActorNode(scene, sqH); var zNode = ActorNode(scene, zh);
-        Check("D actor nodes exist; ordinary squash is ZIndex 40/eff45 and target zombie 41/eff46", sqNode != null && zNode != null && sqNode.ZIndex == 40 && EffectiveZ(sqNode) == 45 && zNode.ZIndex == 41 && EffectiveZ(zNode) == 46, "sq=" + sqNode?.ZIndex + " z=" + zNode?.ZIndex);
+        Check("D actor nodes exist; ordinary squash is ZIndex 400/eff405 and target zombie 410/eff415", sqNode != null && zNode != null && sqNode.ZIndex == RowBandZ.Plant(4) && EffectiveZ(sqNode) == 5 + RowBandZ.Plant(4) && zNode.ZIndex == RowBandZ.ZombieBody(4) && EffectiveZ(zNode) == 5 + RowBandZ.ZombieBody(4), "sq=" + sqNode?.ZIndex + " z=" + zNode?.ZIndex);
         scene.TogglePlantHealthDisplay(); scene.ToggleZombieHealthDisplay();
         await Frames(2);
         var label = sqNode!.HealthOverlay!; var zLabel = zNode!.HealthOverlay!;
-        Check("D squash label lives in HealthOverlayPlantLayer_4 eff50; zombie label in HealthOverlayZombieLayer_4 eff51; ordinary squash actor is eff45",
-            label.Visible && label.GetParent()?.Name == "HealthOverlayPlantLayer_4" && EffectiveZ(label) == 50 && HealthOverlayRules.PlantHealthEffectiveZ(4) == 50 && EffectiveZ(zLabel) == 51 && zLabel.GetParent()?.Name == "HealthOverlayZombieLayer_4" && EffectiveZ(sqNode) == 45,
+        Check("D squash label lives in HealthOverlayPlantLayer_4 eff485; zombie label in HealthOverlayZombieLayer_4 eff487; ordinary squash actor is eff405",
+            label.Visible && label.GetParent()?.Name == "HealthOverlayPlantLayer_4" && EffectiveZ(label) == HealthOverlayRules.PlantHealthEffectiveZ(4) && HealthOverlayRules.PlantHealthEffectiveZ(4) == 5 + RowBandZ.PlantHealth(4) && EffectiveZ(zLabel) == HealthOverlayRules.ZombieHealthEffectiveZ(4) && zLabel.GetParent()?.Name == "HealthOverlayZombieLayer_4" && EffectiveZ(sqNode) == 5 + RowBandZ.Plant(4),
             "sqLabelParent=" + label.GetParent()?.Name + " eff=" + EffectiveZ(label) + " zLabelEff=" + EffectiveZ(zLabel) + " actorEff=" + EffectiveZ(sqNode));
         CheckBodyCenter("D ordinary squash label centred on squash ink bounds centre", sqNode);
         CheckBodyCenter("D same-row target zombie label centred on its body", zNode!);
@@ -661,26 +661,26 @@ public partial class R139HealthOverlayProbe
         while (sq!.State == SquashComponent.StateNotReady && guard++ < 30) rt.Step();
         guard = 0;
         while (!(sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1) && guard++ < 400) rt.Step();
-        Check("D PRE_LAUNCH timer1: actor still Z40/eff45; row health layers remain eff50/51 (not tied to actor Z)", sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == 40 && EffectiveZ(sqNode) == 45 && EffectiveZ(label) == 50 && EffectiveZ(zLabel) == 51, "state=" + sq.State + " timer=" + sq.StateTimer + " actorZ=" + sqNode.ZIndex + " labelEff=" + EffectiveZ(label));
+        Check("D PRE_LAUNCH timer1: actor still Z400/eff405; row health layers remain eff485/487 (not tied to actor Z)", sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == RowBandZ.Plant(4) && EffectiveZ(sqNode) == 5 + RowBandZ.Plant(4) && EffectiveZ(label) == HealthOverlayRules.PlantHealthEffectiveZ(4) && EffectiveZ(zLabel) == HealthOverlayRules.ZombieHealthEffectiveZ(4), "state=" + sq.State + " timer=" + sq.StateTimer + " actorZ=" + sqNode.ZIndex + " labelEff=" + EffectiveZ(label));
         await Frames(1);
         CheckBodyCenter("D PRE_LAUNCH squash label on body centre", sqNode);
         rt.Step();
-        Check("D natural STATE_SQUASH_RISING timer50: actor rises to Z43/eff48, but health text stays on plantHP row layer eff50 -> still ABOVE the raised squash", sq.State == SquashComponent.StateRising && sq.StateTimer == 50 && sqNode.ZIndex == 43 && EffectiveZ(sqNode) == 48 && EffectiveZ(label) == 50 && EffectiveZ(label) > EffectiveZ(sqNode) && label.GetParent()?.Name == "HealthOverlayPlantLayer_4", "state=" + sq.State + " timer=" + sq.StateTimer + " actorZ=" + sqNode.ZIndex + " actorEff=" + EffectiveZ(sqNode) + " labelEff=" + EffectiveZ(label));
-        Check("D zombie health text (row4 zombieHP layer eff51) is above the squash plant text (eff50) and above the raised squash actor (eff48)", EffectiveZ(zLabel) == 51 && EffectiveZ(zLabel) > EffectiveZ(label) && EffectiveZ(zLabel) > EffectiveZ(sqNode), $"sqLabel={EffectiveZ(label)} zLabel={EffectiveZ(zLabel)} sqActor={EffectiveZ(sqNode)}");
+        Check("D natural STATE_SQUASH_RISING timer50: actor rises to Z470/eff475, but health text stays on plantHP row layer eff485 -> still ABOVE the raised squash", sq.State == SquashComponent.StateRising && sq.StateTimer == 50 && sqNode.ZIndex == RowBandZ.Particle(4) && EffectiveZ(sqNode) == 5 + RowBandZ.Particle(4) && EffectiveZ(label) == HealthOverlayRules.PlantHealthEffectiveZ(4) && EffectiveZ(label) > EffectiveZ(sqNode) && label.GetParent()?.Name == "HealthOverlayPlantLayer_4", "state=" + sq.State + " timer=" + sq.StateTimer + " actorZ=" + sqNode.ZIndex + " actorEff=" + EffectiveZ(sqNode) + " labelEff=" + EffectiveZ(label));
+        Check("D zombie health text (row4 zombieHP layer eff487) is above the squash plant text (eff485) and above the raised squash actor (eff475)", EffectiveZ(zLabel) == HealthOverlayRules.ZombieHealthEffectiveZ(4) && EffectiveZ(zLabel) > EffectiveZ(label) && EffectiveZ(zLabel) > EffectiveZ(sqNode), $"sqLabel={EffectiveZ(label)} zLabel={EffectiveZ(zLabel)} sqActor={EffectiveZ(sqNode)}");
         await Frames(1);
         CheckBodyCenter("D rising t0 squash label still centred on the moved body ink centre", sqNode);
         var grave = Fld<ParticleStateLayer[]>(scene, "_graveRiseParticleLayers")[4];
         var projRow = Fld<LevelProjectileLayer>(scene, "_projectileLayer").RowLayers[4];
-        Check("D same-row grave-rise layer / raised squash band eff48, projectile row layer eff47: both below plantHP eff50/zombieHP eff51; dust +4 (eff49) also below plantHP", EffectiveZ(grave) == 48 && EffectiveZ(projRow) == 47 && EffectiveZ(label) == 50 && EffectiveZ(label) > EffectiveZ(grave) && EffectiveZ(label) > EffectiveZ(projRow) && EffectiveZ(label) > 5 + 4 * 10 + 4, $"grave={EffectiveZ(grave)} proj={EffectiveZ(projRow)} plantHP={EffectiveZ(label)}");
-        Check("D row4 health layers remain below next row (row5) plant/zombie/projectile (eff55/56/57) and HUD65", EffectiveZ(label) < 5 + 5 * 10 && EffectiveZ(zLabel) < 5 + 5 * 10 && EffectiveZ(zLabel) < LevelLayerZ.HighestBoardZ && EffectiveZ(zLabel) < EffectiveZ(Fld<LevelDrawLayer>(scene, "_hudLayer")), $"plantHP={EffectiveZ(label)} zombieHP={EffectiveZ(zLabel)}");
+        Check("D same-row grave-rise layer / raised squash band eff475, projectile row layer eff455: both below plantHP eff485/zombieHP eff487; dust75 (eff480) also below plantHP", EffectiveZ(grave) == 5 + RowBandZ.Particle(4) && EffectiveZ(projRow) == 5 + RowBandZ.Projectile(4) && EffectiveZ(label) == HealthOverlayRules.PlantHealthEffectiveZ(4) && EffectiveZ(label) > EffectiveZ(grave) && EffectiveZ(label) > EffectiveZ(projRow) && EffectiveZ(label) > 5 + RowBandZ.Dust(4), $"grave={EffectiveZ(grave)} proj={EffectiveZ(projRow)} plantHP={EffectiveZ(label)}");
+        Check("D row4 health layers remain below next row (row5) plant/zombie/projectile (eff505/515/555) and HUD592", EffectiveZ(label) < 5 + RowBandZ.Plant(5) && EffectiveZ(zLabel) < 5 + RowBandZ.Plant(5) && EffectiveZ(zLabel) < LevelLayerZ.HighestBoardZ && EffectiveZ(zLabel) < EffectiveZ(Fld<LevelDrawLayer>(scene, "_hudLayer")), $"plantHP={EffectiveZ(label)} zombieHP={EffectiveZ(zLabel)}");
         await CaptureAsync("squash_rising_t0");
         guard = 0;
         while (sq.State == SquashComponent.StateRising && sq.StateTimer > 20 && guard++ < 100)
         {
             rt.Step();
-            if (EffectiveZ(label) != 50 || label.GetParent()?.Name != "HealthOverlayPlantLayer_4") Check("D label must stay in plant health layer eff50 every rising tick", false, "timer=" + sq.StateTimer + " eff=" + EffectiveZ(label));
+            if (EffectiveZ(label) != HealthOverlayRules.PlantHealthEffectiveZ(4) || label.GetParent()?.Name != "HealthOverlayPlantLayer_4") Check("D label must stay in plant health layer eff485 every rising tick", false, "timer=" + sq.StateTimer + " eff=" + EffectiveZ(label));
         }
-        Check("D rising apex timer20: actor Z43/eff48, label still row layer eff50 above it and body-centre aligned after moving to the jump apex", sq.State == SquashComponent.StateRising && sq.StateTimer == 20 && sqNode.ZIndex == 43 && EffectiveZ(label) == 50 && EffectiveZ(label) > EffectiveZ(sqNode), "state=" + sq.State + " timer=" + sq.StateTimer + " actorZ=" + sqNode.ZIndex + " labelEff=" + EffectiveZ(label) + " pos=" + sqNode.Position);
+        Check("D rising apex timer20: actor Z470/eff475, label still row layer eff485 above it and body-centre aligned after moving to the jump apex", sq.State == SquashComponent.StateRising && sq.StateTimer == 20 && sqNode.ZIndex == RowBandZ.Particle(4) && EffectiveZ(label) == HealthOverlayRules.PlantHealthEffectiveZ(4) && EffectiveZ(label) > EffectiveZ(sqNode), "state=" + sq.State + " timer=" + sq.StateTimer + " actorZ=" + sqNode.ZIndex + " labelEff=" + EffectiveZ(label) + " pos=" + sqNode.Position);
         CheckBodyCenter("D rising apex squash label centred on the jumping squash ink bounds centre", sqNode);
         await CaptureAsync("squash_rising_apex");
         scene.QueueFree();

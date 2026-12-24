@@ -363,7 +363,7 @@ public partial class R116World3SnorkelProbe : Node2D
                 snSprite is not null && snBody is not null && snBody.ClipBottomLocal is { } clip && MathF.Abs(clip - expectedClip) < 0.05f &&
                 MathF.Abs(snSprite.Position.Y - (-8f - sn.Altitude)) < 0.05f,
                 $"clip={F(snBody?.ClipBottomLocal ?? -1f)} expected={F(expectedClip)} spritePosY={F(snSprite?.Position.Y ?? 0f)} altitude={F(sn.Altitude)}");
-            Check("snorkel ZIndex is row*10+1 (z=21 above water, below plants/mowers bands) and clip shader active", snNode is not null && snNode.ZIndex == 21 && snBody is not null && snBody.ClipMaterialActive,
+            Check("snorkel ZIndex is RowBandZ.ZombieBody(2) (z=210; above water, below hit/projectile/mower/particle bands) and clip shader active", snNode is not null && snNode.ZIndex == RowBandZ.ZombieBody(2) && snBody is not null && snBody.ClipMaterialActive,
                 $"z={snNode?.ZIndex} clipMat={snBody?.ClipMaterialActive}");
             Check("snapshot Phase=Submerged: EffectedByDamage(Ground)=false, Submerged=true", snSnap.Handle != 0 && 
                 !CombatEligibility.EffectedByDamage(sn.Phase, sn.MindControlled, DamageRangeFlags.Ground) && CombatEligibility.EffectedByDamage(sn.Phase, sn.MindControlled, DamageRangeFlags.Submerged),

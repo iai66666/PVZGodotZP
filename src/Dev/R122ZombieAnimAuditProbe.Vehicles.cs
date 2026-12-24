@@ -83,8 +83,8 @@ public partial class R122ZombieAnimAuditProbe
             if (corpse is not null)
             {
                 var ex = st2.X + 15f + 68f; var ey = st2.Y - 8f - 18f;
-                Check("Z_13 charred corpse position = State + visualRoot(15,-8) + burn offset(68,-18) = mPos+(83,-26); same render-order slot (row*10+1)",
-                    Math.Abs(corpse.Position.X - ex) < 0.05f && Math.Abs(corpse.Position.Y - ey) < 0.05f && corpse.ZIndex == st2.Row * 10 + 1, $"pos={V(corpse.Position)} exp=({F(ex)},{F(ey)}) z={corpse.ZIndex}");
+                Check("Z_13 charred corpse position = State + visualRoot(15,-8) + burn offset(68,-18) = mPos+(83,-26); same render-order slot (RowBandZ.ZombieBody(row))",
+                    Math.Abs(corpse.Position.X - ex) < 0.05f && Math.Abs(corpse.Position.Y - ey) < 0.05f && corpse.ZIndex == RowBandZ.ZombieBody(st2.Row), $"pos={V(corpse.Position)} exp=({F(ex)},{F(ey)}) z={corpse.ZIndex}");
                 var expTotal = (int)MathF.Ceiling(32f * 100f / (15f * corpse.RateFactor));
                 Check("Z_13 charred timeline uses the anim_crumble 32 frames (not the 54-frame file timeline): TotalTicks matches 32/(15*rateFactor)",
                     Math.Abs(corpse.TotalTicks - expTotal) <= 2 && corpse.TotalTicks < 280, $"total={corpse.TotalTicks} exp≈{expTotal} factor={F(corpse.RateFactor)} step={corpse.StepPerTick}");

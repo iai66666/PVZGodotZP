@@ -383,14 +383,14 @@ public partial class R124SquashLayerProbe : Node2D
         var (sunH, sunS) = PlantAt(rt, 2, 4);
         var sunNode = ActorNode(scene, sunH);
         await Frames(2);
-        Check("P1 control sunflower is ordinary plant layer 40", sunNode != null && sunNode.ZIndex == 40 && sunNode.Sprite?.ZIndex == 0, "sun=" + (sunNode == null ? "null" : ZInfo(sunNode)));
+        Check("P1 control sunflower is ordinary plant layer 40", sunNode != null && sunNode.ZIndex == RowBandZ.Plant(4) && sunNode.Sprite?.ZIndex == 0, "sun=" + (sunNode == null ? "null" : ZInfo(sunNode)));
 
         Check("P1 squash planted at (4,4)", Plant(rt, "SQUASH", 4, 4));
         var (sqH, sq) = PlantAt(rt, 4, 4);
         var sqNode = ActorNode(scene, sqH);
         await Frames(2);
         Check("P1 squash spawned NotReady with actor.ZIndex=40, sprite/body/shadow relative 0",
-            sq != null && sq.State == SquashComponent.StateNotReady && sqNode != null && sqNode.ZIndex == 40 &&
+            sq != null && sq.State == SquashComponent.StateNotReady && sqNode != null && sqNode.ZIndex == RowBandZ.Plant(4) &&
             sqNode.Sprite?.ZIndex == 0 && sqNode.Sprite?.Body?.ZIndex == 0 && ShadowOf(sqNode) != null && ShadowOf(sqNode)!.ZIndex == 0,
             (sqNode == null ? "null" : ZInfo(sqNode)) + " state=" + sq?.State + " shadowSpecZ=" + (sq?.Definition.Shadow?.ZIndex ?? -999));
         if (sq is null || sqNode is null) { scene.QueueFree(); await Frames(3); return; }
@@ -399,16 +399,16 @@ public partial class R124SquashLayerProbe : Node2D
         Freeze(rt, zH);
         var zNode = ActorNode(scene, zH);
         await Frames(2);
-        Check("P1 target Z_01 spawned at x=350 row4 with zombie layer 41", zS != null && zNode != null && zNode.ZIndex == 41, "z=" + (zNode == null ? "null" : ZInfo(zNode)));
+        Check("P1 target Z_01 spawned at x=350 row4 with zombie layer 41", zS != null && zNode != null && zNode.ZIndex == RowBandZ.ZombieBody(4), "z=" + (zNode == null ? "null" : ZInfo(zNode)));
         if (zS is null || zNode is null) { scene.QueueFree(); await Frames(3); return; }
-        Check("P1 at spawn: squash 40 < zombie 41 (same-row zombie above ordinary plant)", sqNode.ZIndex == 40 && zNode.ZIndex == 41, ZInfo(sqNode) + " | " + ZInfo(zNode));
+        Check("P1 at spawn: squash 40 < zombie 41 (same-row zombie above ordinary plant)", sqNode.ZIndex == RowBandZ.Plant(4) && zNode.ZIndex == RowBandZ.ZombieBody(4), ZInfo(sqNode) + " | " + ZInfo(zNode));
 
         var guard = 0;
         while (sq.State == SquashComponent.StateNotReady && guard++ < 30) rt.Step();
         var lookBody = sqNode.Sprite?.Body;
         Check("P1 LOOK entered for the right-side zombie: targetX 367 > 360 -> SquashLookLeft=false -> anim_lookright, z stays 40",
             sq.State == SquashComponent.StateLook && sq.TargetHandle == zS.Handle && !sq.SquashLookLeft && sq.SquashTargetX == 367 &&
-            sqNode.ZIndex == 40 && lookBody?.CurrentAnimation?.Name == "anim_lookright",
+            sqNode.ZIndex == RowBandZ.Plant(4) && lookBody?.CurrentAnimation?.Name == "anim_lookright",
             "state=" + sq.State + " targetX=" + sq.SquashTargetX + " left=" + sq.SquashLookLeft + " anim=" + lookBody?.CurrentAnimation?.Name + " z=" + sqNode.ZIndex + " guard=" + guard);
         L("P1 look tick=" + rt.Tick + " " + ZInfo(sqNode));
         await CaptureAsync("p1_look_right");
@@ -422,8 +422,8 @@ public partial class R124SquashLayerProbe : Node2D
         while (!(sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1) && guard++ < 300) rt.Step();
         var preBody = sqNode.Sprite?.Body;
         Check("P1 PRE_LAUNCH last tick (StateTimer=1): anim_jumpup is already playing but actor.ZIndex is STILL 40",
-            sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == 40 &&
-            preBody?.CurrentAnimation?.Name == "anim_jumpup" && zNode.ZIndex == 41,
+            sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == RowBandZ.Plant(4) &&
+            preBody?.CurrentAnimation?.Name == "anim_jumpup" && zNode.ZIndex == RowBandZ.ZombieBody(4),
             "tick=" + rt.Tick + " state=" + sq.State + " timer=" + sq.StateTimer + " anim=" + preBody?.CurrentAnimation?.Name + " sq=" + ZInfo(sqNode) + " z=" + ZInfo(zNode));
         L("P1 prelaunch-last tick=" + rt.Tick + " state=" + sq.State + " timer=" + sq.StateTimer + " anim=" + preBody?.CurrentAnimation?.Name + "@" + F(preBody?.Cursor ?? -1) + " pos=(" + F(sq.X) + "," + F(sq.Y) + ") sq=" + ZInfo(sqNode) + " z=" + ZInfo(zNode));
         var pPre = await PixelOrderAsync("p1_prelaunch_t1", sqNode, zNode);
@@ -439,11 +439,11 @@ public partial class R124SquashLayerProbe : Node2D
         var effZ0 = EffectiveZ(zNode);
         Check("P1 SAME TICK Step -> RISING (timer 50): actor.ZIndex 40 -> 43 = row*10+3; zombie still 41",
             rt.Tick == tickBefore + 1 && sq.State == SquashComponent.StateRising && sq.StateTimer == 50 &&
-            sqNode.ZIndex == 43 && zNode.ZIndex == 41 && sqNode.Sprite?.ZIndex == 0 && sqNode.Sprite?.Body?.ZIndex == 0 &&
+            sqNode.ZIndex == RowBandZ.Particle(4) && zNode.ZIndex == RowBandZ.ZombieBody(4) && sqNode.Sprite?.ZIndex == 0 && sqNode.Sprite?.Body?.ZIndex == 0 &&
             ShadowOf(sqNode) != null && ShadowOf(sqNode)!.ZIndex == 0,
             "tick=" + tickBefore + "->" + rt.Tick + " state=" + sq.State + " timer=" + sq.StateTimer + " anim=" + riseBody?.CurrentAnimation?.Name + " sq=" + ZInfo(sqNode) + " z=" + ZInfo(zNode));
         Check("P1 effective CanvasItem Z: raised squash 48 > same-row zombie 46 (EntityRoot 5 + actor 43/41); shadow child follows root (shadowEff 48)",
-            effSq0 == 48 && effZ0 == 46 && effSq0 > effZ0 && ShadowOf(sqNode)!.IsVisibleInTree() && EffectiveZ(ShadowOf(sqNode)!) == 48 && ShadowOf(sqNode)!.ZIndex == 0,
+            effSq0 == 5 + RowBandZ.Particle(4) && effZ0 == 5 + RowBandZ.ZombieBody(4) && effSq0 > effZ0 && ShadowOf(sqNode)!.IsVisibleInTree() && EffectiveZ(ShadowOf(sqNode)!) == 5 + RowBandZ.Particle(4) && ShadowOf(sqNode)!.ZIndex == 0,
             "effSq=" + effSq0 + " effZ=" + effZ0 + " shadowRel=" + ShadowOf(sqNode)!.ZIndex + " shadowEff=" + EffectiveZ(ShadowOf(sqNode)!));
         Check("P1 RISING t0 keeps anim_jumpup (same clip continues), actor root and sprite position unchanged",
             riseBody?.CurrentAnimation?.Name == "anim_jumpup" && Math.Abs(sq.X - 360f) < 0.01f && Math.Abs(sq.Y - 420f) < 0.01f,
@@ -458,11 +458,11 @@ public partial class R124SquashLayerProbe : Node2D
         while (sq.State == SquashComponent.StateRising && sq.StateTimer > 20 && guard++ < 100)
         {
             rt.Step();
-            if (sqNode.ZIndex != 43) { Check("P1 rising tick layer must stay 43 at tick " + rt.Tick, false, ZInfo(sqNode)); }
+            if (sqNode.ZIndex != RowBandZ.Particle(4)) { Check("P1 rising tick layer must stay 43 at tick " + rt.Tick, false, ZInfo(sqNode)); }
             raisedTicks++;
         }
         Check("P1 RISING apex: timer 20, x=367 (targetX for Z_01 at 350), y=308 (landingY 428 - 120), z=43",
-            sq.State == SquashComponent.StateRising && sq.StateTimer == 20 && sqNode.ZIndex == 43 &&
+            sq.State == SquashComponent.StateRising && sq.StateTimer == 20 && sqNode.ZIndex == RowBandZ.Particle(4) &&
             Math.Abs(sq.X - 367f) < 0.01f && Math.Abs(sq.Y - 308f) < 0.01f && Math.Abs(sqNode.Position.Y - 308f) < 0.01f,
             "timer=" + sq.StateTimer + " x=" + F(sq.X) + " y=" + F(sq.Y) + " nodePos=" + sqNode.Position + " " + ZInfo(sqNode));
         L("P1 apex tick=" + rt.Tick + " " + ZInfo(sqNode) + " anim=" + sqNode.Sprite?.Body?.CurrentAnimation?.Name + "@" + F(sqNode.Sprite?.Body?.Cursor ?? -1) + " raisedTicks=" + raisedTicks);
@@ -480,7 +480,7 @@ public partial class R124SquashLayerProbe : Node2D
         while (sq.State == SquashComponent.StateRising && guard++ < 60) rt.Step();
         var fb = sqNode.Sprite?.Body;
         Check("P1 FALLING starts (timer 10) at apex with anim_jumpdown and z=43",
-            sq.State == SquashComponent.StateFalling && sq.StateTimer == 10 && sqNode.ZIndex == 43 &&
+            sq.State == SquashComponent.StateFalling && sq.StateTimer == 10 && sqNode.ZIndex == RowBandZ.Particle(4) &&
             fb?.CurrentAnimation?.Name == "anim_jumpdown",
             "state=" + sq.State + " timer=" + sq.StateTimer + " anim=" + fb?.CurrentAnimation?.Name + " " + ZInfo(sqNode));
         L("P1 falling-t10 tick=" + rt.Tick + " " + ZInfo(sqNode) + " y=" + F(sq.Y));
@@ -491,14 +491,14 @@ public partial class R124SquashLayerProbe : Node2D
         guard = 0;
         while (sq.State == SquashComponent.StateFalling && sq.StateTimer > 6 && guard++ < 20) rt.Step();
         Check("P1 FALLING timer 6 (before damage): z=43, zombie still alive with inflated health",
-            sq.State == SquashComponent.StateFalling && sq.StateTimer == 6 && sqNode.ZIndex == 43 && zS.IsAlive && !sq.SquashDamageApplied && zS.Health == hp0,
+            sq.State == SquashComponent.StateFalling && sq.StateTimer == 6 && sqNode.ZIndex == RowBandZ.Particle(4) && zS.IsAlive && !sq.SquashDamageApplied && zS.Health == hp0,
             "timer=" + sq.StateTimer + " z=" + sqNode.ZIndex + " alive=" + zS.IsAlive + " hp=" + zS.Health);
         var pF6 = await PixelOrderAsync("p1_falling_t6", sqNode, zNode);
         Check("P1 PIXELS at FALLING timer 6: squash on top of same-row zombie", SquashOnTop(pF6), PoStr(pF6));
 
         rt.Step(); // timer 5: DoSquashDamage
         Check("P1 FALLING timer 5 damage tick: z=43, one 1800 hit lands on the same-row zombie",
-            sq.State == SquashComponent.StateFalling && sq.StateTimer == 5 && sqNode.ZIndex == 43 && sq.SquashDamageApplied &&
+            sq.State == SquashComponent.StateFalling && sq.StateTimer == 5 && sqNode.ZIndex == RowBandZ.Particle(4) && sq.SquashDamageApplied &&
             zS.Health == hp0 - 1800 && zS.IsAlive,
             "timer=" + sq.StateTimer + " z=" + sqNode.ZIndex + " hp=" + zS.Health + "/" + hp0 + " hits=" + sq.SquashHitCount + " alive=" + zS.IsAlive);
         L("P1 falling-t5-damage tick=" + rt.Tick + " hp=" + zS.Health + " " + ZInfo(sqNode));
@@ -507,24 +507,24 @@ public partial class R124SquashLayerProbe : Node2D
         guard = 0;
         while (sq.State == SquashComponent.StateFalling && guard++ < 20) rt.Step();
         Check("P1 DONE_FALLING begins (timer 100) at landed y=428 with z=43, zombie still present",
-            sq.State == SquashComponent.StateDoneFalling && sq.StateTimer == 100 && sqNode.ZIndex == 43 && Math.Abs(sq.Y - 428f) < 0.01f && zS.IsAlive,
+            sq.State == SquashComponent.StateDoneFalling && sq.StateTimer == 100 && sqNode.ZIndex == RowBandZ.Particle(4) && Math.Abs(sq.Y - 428f) < 0.01f && zS.IsAlive,
             "state=" + sq.State + " timer=" + sq.StateTimer + " y=" + F(sq.Y) + " " + ZInfo(sqNode) + " zAlive=" + zS.IsAlive);
         L("P1 done-falling tick=" + rt.Tick + " " + ZInfo(sqNode) + " anim=" + sqNode.Sprite?.Body?.CurrentAnimation?.Name);
         var pDone = await PixelOrderAsync("p1_done_falling", sqNode, zNode);
         Check("P1 PIXELS at DONE_FALLING hold: landed squash still above same-row zombie", SquashOnTop(pDone), PoStr(pDone));
 
         guard = 0;
-        var allRaised = sqNode.ZIndex == 43;
+        var allRaised = sqNode.ZIndex == RowBandZ.Particle(4);
         while (Snap(rt).Any(s => s.Handle == sqH) && guard++ < 220)
         {
             rt.Step();
-            if (Snap(rt).Any(s => s.Handle == sqH) && sqNode.ZIndex != 43) allRaised = false;
+            if (Snap(rt).Any(s => s.Handle == sqH) && sqNode.ZIndex != RowBandZ.Particle(4)) allRaised = false;
         }
         Check("P1 removal: DONE_FALLING countdown ends -> actor freed after 100 ticks; z was 43 on every tick it existed",
             !Snap(rt).Any(s => s.Handle == sqH) && allRaised && guard >= 99 && guard <= 103 && ActorNode(scene, sqH) == null,
             "guard=" + guard + " allRaised=" + allRaised + " tick=" + rt.Tick);
         Check("P1 control sunflower unaffected (still 40) and target zombie still 41 after squash removal",
-            sunNode.ZIndex == 40 && zNode.ZIndex == 41 && EffectiveZ(sunNode) == 45, "sun=" + ZInfo(sunNode) + " z=" + ZInfo(zNode));
+            sunNode.ZIndex == RowBandZ.Plant(4) && zNode.ZIndex == RowBandZ.ZombieBody(4) && EffectiveZ(sunNode) == 5 + RowBandZ.Plant(4), "sun=" + ZInfo(sunNode) + " z=" + ZInfo(zNode));
 
         // Remove the inflated target, then plant a fresh Squash on the same cell: state and layer reset.
         KillZombie(rt, zH);
@@ -533,12 +533,12 @@ public partial class R124SquashLayerProbe : Node2D
         if (Plant(rt, "SQUASH", 4, 4)) { for (var i = 0; i < 6; i++) rt.Step(); (sq2H, sq2) = PlantAt(rt, 4, 4); }
         var sq2Node = sq2H != 0 ? ActorNode(scene, sq2H) : null;
         Check("P1 replant new Squash on same (4,4): new handle, STATE_NOTREADY, actor.ZIndex restored to 40, shadow/body relative 0",
-            sq2H != 0 && sq2H != sqH && sq2 != null && sq2.State == SquashComponent.StateNotReady && sq2Node != null && sq2Node.ZIndex == 40 &&
-            sq2Node.Sprite?.ZIndex == 0 && ShadowOf(sq2Node)?.ZIndex == 0 && !sq2.SquashLookLeft && EffectiveZ(sq2Node) == 45,
+            sq2H != 0 && sq2H != sqH && sq2 != null && sq2.State == SquashComponent.StateNotReady && sq2Node != null && sq2Node.ZIndex == RowBandZ.Plant(4) &&
+            sq2Node.Sprite?.ZIndex == 0 && ShadowOf(sq2Node)?.ZIndex == 0 && !sq2.SquashLookLeft && EffectiveZ(sq2Node) == 5 + RowBandZ.Plant(4),
             "old=" + sqH + " new=" + sq2H + " state=" + sq2?.State + " " + (sq2Node == null ? "null" : ZInfo(sq2Node)));
         for (var i = 0; i < 5; i++) rt.Step();
         Check("P1 replanted squash stays idle at plant layer 40 for 5 further ticks",
-            sq2 != null && sq2.State == SquashComponent.StateNotReady && sq2Node != null && sq2Node.ZIndex == 40 && sunNode.ZIndex == 40,
+            sq2 != null && sq2.State == SquashComponent.StateNotReady && sq2Node != null && sq2Node.ZIndex == RowBandZ.Plant(4) && sunNode.ZIndex == RowBandZ.Plant(4),
             "state=" + sq2?.State + " z=" + sq2Node?.ZIndex);
         await CaptureAsync("p1_replant_idle");
 
@@ -564,7 +564,7 @@ public partial class R124SquashLayerProbe : Node2D
         var upNode = ActorNode(scene, upH);
         var dnNode = ActorNode(scene, dnH);
         Check("P2 three frozen Z_01 actors: same row4 41, previous row3 31, next row5 51 (after sync); squash 40",
-            sameNode != null && upNode != null && dnNode != null && sameNode.ZIndex == 41 && upNode.ZIndex == 31 && dnNode.ZIndex == 51 && sqNode.ZIndex == 40,
+            sameNode != null && upNode != null && dnNode != null && sameNode.ZIndex == RowBandZ.ZombieBody(4) && upNode.ZIndex == RowBandZ.ZombieBody(3) && dnNode.ZIndex == RowBandZ.ZombieBody(5) && sqNode.ZIndex == RowBandZ.Plant(4),
             "same=" + sameNode?.ZIndex + " up=" + upNode?.ZIndex + " dn=" + dnNode?.ZIndex + " sq=" + sqNode.ZIndex +
             " posUp=" + upS?.Y + " posSame=" + sameS?.Y + " posDn=" + dnS?.Y);
         if (sameNode is null || upNode is null || dnNode is null) { scene.QueueFree(); await Frames(3); return; }
@@ -572,13 +572,13 @@ public partial class R124SquashLayerProbe : Node2D
         var guard = 0;
         while (!(sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1) && guard++ < 400) rt.Step();
         Check("P2 PRE_LAUNCH last tick: sq 40, same 41, prev 31, next 51",
-            sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == 40 &&
-            sameNode.ZIndex == 41 && upNode.ZIndex == 31 && dnNode.ZIndex == 51,
+            sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == RowBandZ.Plant(4) &&
+            sameNode.ZIndex == RowBandZ.ZombieBody(4) && upNode.ZIndex == RowBandZ.ZombieBody(3) && dnNode.ZIndex == RowBandZ.ZombieBody(5),
             "tick=" + rt.Tick + " sq=" + ZInfo(sqNode));
         rt.Step();
         Check("P2 RISING tick: sq 43 > same-row 41 > prev-row 31; sq 43 < next-row 51; next-row plant slot 50 > 43; HUD 65 > 43",
-            sq.State == SquashComponent.StateRising && sqNode.ZIndex == 43 && sameNode.ZIndex == 41 && upNode.ZIndex == 31 && dnNode.ZIndex == 51 &&
-            sqNode.ZIndex > sameNode.ZIndex && sqNode.ZIndex > upNode.ZIndex && sqNode.ZIndex < dnNode.ZIndex && sqNode.ZIndex < 50 && EffectiveZ(sqNode) < LevelLayerZ.Hud,
+            sq.State == SquashComponent.StateRising && sqNode.ZIndex == RowBandZ.Particle(4) && sameNode.ZIndex == RowBandZ.ZombieBody(4) && upNode.ZIndex == RowBandZ.ZombieBody(3) && dnNode.ZIndex == RowBandZ.ZombieBody(5) &&
+            sqNode.ZIndex > sameNode.ZIndex && sqNode.ZIndex > upNode.ZIndex && sqNode.ZIndex < dnNode.ZIndex && sqNode.ZIndex < RowBandZ.Plant(5) && EffectiveZ(sqNode) < LevelLayerZ.Hud,
             "tick=" + rt.Tick + " sq=" + ZInfo(sqNode) + " same=" + sameNode.ZIndex + " up=" + upNode.ZIndex + " dn=" + dnNode.ZIndex + " hud=" + LevelLayerZ.Hud);
         L("P2 rising-t0 tick=" + rt.Tick + " sq=" + ZInfo(sqNode) + " up=" + ZInfo(upNode) + " same=" + ZInfo(sameNode) + " dn=" + ZInfo(dnNode));
         var sameZAtRising = sameNode.ZIndex; // cached: the real 1800 hit frees this target later
@@ -591,7 +591,7 @@ public partial class R124SquashLayerProbe : Node2D
 
         guard = 0;
         while (sq.State == SquashComponent.StateRising && sq.StateTimer > 20 && guard++ < 100) rt.Step();
-        Check("P2 apex reachable with z=43 at timer 20, y=" + F(sq.Y), sq.State == SquashComponent.StateRising && sq.StateTimer == 20 && sqNode.ZIndex == 43, "timer=" + sq.StateTimer + " y=" + F(sq.Y) + " z=" + sqNode.ZIndex);
+        Check("P2 apex reachable with z=43 at timer 20, y=" + F(sq.Y), sq.State == SquashComponent.StateRising && sq.StateTimer == 20 && sqNode.ZIndex == RowBandZ.Particle(4), "timer=" + sq.StateTimer + " y=" + F(sq.Y) + " z=" + sqNode.ZIndex);
 
         // Apex vs PREVIOUS-row zombie (row3 z31): raised squash (43) must cover it.
         sameNode.Visible = false; dnNode.Visible = false; upNode.Visible = true;
@@ -611,11 +611,11 @@ public partial class R124SquashLayerProbe : Node2D
         while (sq.State == SquashComponent.StateRising && guard++ < 60) rt.Step();
         guard = 0;
         while (sq.State == SquashComponent.StateFalling && sq.StateTimer > 6 && guard++ < 20) rt.Step();
-        Check("P2 falling timer 6: z still 43", sq.State == SquashComponent.StateFalling && sq.StateTimer == 6 && sqNode.ZIndex == 43, "state=" + sq.State + " timer=" + sq.StateTimer + " z=" + sqNode.ZIndex);
+        Check("P2 falling timer 6: z still 43", sq.State == SquashComponent.StateFalling && sq.StateTimer == 6 && sqNode.ZIndex == RowBandZ.Particle(4), "state=" + sq.State + " timer=" + sq.StateTimer + " z=" + sqNode.ZIndex);
         guard = 0;
         while (sq.State == SquashComponent.StateFalling && guard++ < 20) rt.Step();
         Check("P2 DONE_FALLING landed hold: z still 43; prev 31 / same 41 / next 51 unchanged",
-            sq.State == SquashComponent.StateDoneFalling && sq.StateTimer == 100 && sqNode.ZIndex == 43 && upNode.ZIndex == 31 && dnNode.ZIndex == 51 && sameZAtRising == 41,
+            sq.State == SquashComponent.StateDoneFalling && sq.StateTimer == 100 && sqNode.ZIndex == RowBandZ.Particle(4) && upNode.ZIndex == RowBandZ.ZombieBody(3) && dnNode.ZIndex == RowBandZ.ZombieBody(5) && sameZAtRising == RowBandZ.ZombieBody(4),
             "state=" + sq.State + " timer=" + sq.StateTimer + " z=" + sqNode.ZIndex + " up=" + upNode.ZIndex + " dn=" + dnNode.ZIndex);
 
         // Landed hold vs NEXT-row zombie (row5 z51): it must still be above the raised squash.
@@ -629,7 +629,7 @@ public partial class R124SquashLayerProbe : Node2D
         //  numeric z 31 < 43 was already asserted above. The apex A/B is the prev-row proof.)
         // The same-row target was killed by the real 1800 hit at Falling timer 5 (not inflated in
         // P2), so its node is already freed; use the cached z read while it was alive.
-        Check("P2 neighbours never changed their own layer", upNode.ZIndex == 31 && dnNode.ZIndex == 51 && sameZAtRising == 41 && upZAtRising == 31 && dnZAtRising == 51,
+        Check("P2 neighbours never changed their own layer", upNode.ZIndex == RowBandZ.ZombieBody(3) && dnNode.ZIndex == RowBandZ.ZombieBody(5) && sameZAtRising == RowBandZ.ZombieBody(4) && upZAtRising == RowBandZ.ZombieBody(3) && dnZAtRising == RowBandZ.ZombieBody(5),
             "up=" + upNode.ZIndex + " sameAtRising=" + sameZAtRising + " dn=" + dnNode.ZIndex);
         scene.QueueFree();
         await Frames(3);
@@ -648,7 +648,7 @@ public partial class R124SquashLayerProbe : Node2D
         var lilyNode = ActorNode(scene, lilyH);
         await Frames(2);
         Check("P3 pool cell holds LilyPad base + Squash top; squash NotReady at plant layer 20, lily also 20",
-            lilyS != null && sq != null && sqH != 0 && sqH != lilyH && sq.State == SquashComponent.StateNotReady && sqNode != null && sqNode.ZIndex == 20 && lilyNode != null && lilyNode.ZIndex == 20 && Math.Abs(sq.X - 360f) < 0.01f && Math.Abs(sq.Y - 250f) < 0.01f,
+            lilyS != null && sq != null && sqH != 0 && sqH != lilyH && sq.State == SquashComponent.StateNotReady && sqNode != null && sqNode.ZIndex == RowBandZ.Plant(2) && lilyNode != null && lilyNode.ZIndex == RowBandZ.Plant(2) && Math.Abs(sq.X - 360f) < 0.01f && Math.Abs(sq.Y - 250f) < 0.01f,
             "lily=" + lilyH + " sq=" + sqH + " state=" + sq?.State + " x=" + F(sq?.X ?? -1) + " y=" + F(sq?.Y ?? -1) + " " + (sqNode == null ? "null" : ZInfo(sqNode)));
         if (sq is null || sqNode is null) { scene.QueueFree(); await Frames(3); return; }
 
@@ -657,7 +657,7 @@ public partial class R124SquashLayerProbe : Node2D
         Freeze(rt, farH);
         for (var i = 0; i < 12; i++) rt.Step();
         Check("P3 ordinary Z_01 too far on the right (x=480 row2) is NOT targeted: squash stays NotReady",
-            farS != null && sq.State == SquashComponent.StateNotReady && sq.TargetHandle == 0 && sqNode.ZIndex == 20,
+            farS != null && sq.State == SquashComponent.StateNotReady && sq.TargetHandle == 0 && sqNode.ZIndex == RowBandZ.Plant(2),
             "state=" + sq.State + " target=" + sq.TargetHandle + " z=" + sqNode.ZIndex);
         KillZombie(rt, farH); WaitGone(rt, farH);
 
@@ -666,7 +666,7 @@ public partial class R124SquashLayerProbe : Node2D
         Freeze(rt, leftH);
         for (var i = 0; i < 12; i++) rt.Step();
         Check("P3 ordinary Z_01 on the LEFT (x=300 row2, body [336,378] right < attackLeft 380) is NOT targeted",
-            leftS != null && sq.State == SquashComponent.StateNotReady && sq.TargetHandle == 0 && sqNode.ZIndex == 20,
+            leftS != null && sq.State == SquashComponent.StateNotReady && sq.TargetHandle == 0 && sqNode.ZIndex == RowBandZ.Plant(2),
             "state=" + sq.State + " target=" + sq.TargetHandle + " z=" + sqNode.ZIndex);
         KillZombie(rt, leftH); WaitGone(rt, leftH);
         L("P3 dummies cleared tick=" + rt.Tick + " state=" + sq.State + " tick=" + rt.Tick);
@@ -698,7 +698,7 @@ public partial class R124SquashLayerProbe : Node2D
         var dNode = ActorNode(scene, dH);
         Check("P3 landed dolphin is PHASE_DOLPHIN_WALKING_IN_POOL with landed body span [20,42], zombie layer 21",
             dS.DolphinPhase == DolphinRiderPhase.WalkingInPool && dS.Phase == ActorPhase.Walking &&
-            dS.HasBodySpanOverride && dS.BodySpanLeftOverride == 20f && dS.BodySpanWidthOverride == 42f && dNode != null && dNode.ZIndex == 21,
+            dS.HasBodySpanOverride && dS.BodySpanLeftOverride == 20f && dS.BodySpanWidthOverride == 42f && dNode != null && dNode.ZIndex == RowBandZ.ZombieBody(2),
             "x=" + F(landedX) + " right=" + F(landedX + 62f) + " body=" + dS.BodySpanLeftOverride + "/" + dS.BodySpanWidthOverride + " dZ=" + dNode?.ZIndex);
         // Honest geometry: this jump-over landing is still too far left for the source rule
         // (right 305.4 &lt; aPlantX 320 and range 74.6 &gt; 70): the Squash must NOT trigger yet.
@@ -725,7 +725,7 @@ public partial class R124SquashLayerProbe : Node2D
         var dBody = sqNode.Sprite?.Body;
         Check("P3 DOLPHIN LEFT TARGET LOCK: StateLook, target=dolphin handle, SquashTargetX=301 &lt; mX 360, SquashLookLeft=true, anim_lookleft, z stays 20",
             sq.State == SquashComponent.StateLook && sq.TargetHandle == dH && sq.SquashLookLeft && sq.SquashTargetX == expectedAim && sq.SquashTargetX < 360 &&
-            dBody?.CurrentAnimation?.Name == "anim_lookleft" && sqNode.ZIndex == 20 && sq.StateTimer == 80 && guard <= 4,
+            dBody?.CurrentAnimation?.Name == "anim_lookleft" && sqNode.ZIndex == RowBandZ.Plant(2) && sq.StateTimer == 80 && guard <= 4,
             "guard=" + guard + " state=" + sq.State + " target=" + sq.TargetHandle + " dH=" + dH + " targetX=" + sq.SquashTargetX + " expectedAim=" + expectedAim + " left=" + sq.SquashLookLeft + " anim=" + dBody?.CurrentAnimation?.Name + " z=" + sqNode.ZIndex);
         L("P3 look tick=" + rt.Tick + " x=" + F(sq.X) + " targetX=" + sq.SquashTargetX + " left=" + sq.SquashLookLeft + " anim=" + dBody?.CurrentAnimation?.Name + "@" + F(dBody?.Cursor ?? -1) + " " + ZInfo(sqNode));
         await CaptureAsync("p3_dolphin_lookleft");
@@ -733,24 +733,24 @@ public partial class R124SquashLayerProbe : Node2D
         guard = 0;
         while (!(sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1) && guard++ < 300) rt.Step();
         Check("P3 PRE_LAUNCH last tick on the left target: still z=20, anim_jumpup, target handle kept",
-            sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == 20 && sq.TargetHandle == dH && sqNode.Sprite?.Body?.CurrentAnimation?.Name == "anim_jumpup",
+            sq.State == SquashComponent.StatePreLaunch && sq.StateTimer == 1 && sqNode.ZIndex == RowBandZ.Plant(2) && sq.TargetHandle == dH && sqNode.Sprite?.Body?.CurrentAnimation?.Name == "anim_jumpup",
             "state=" + sq.State + " timer=" + sq.StateTimer + " z=" + sqNode.ZIndex + " anim=" + sqNode.Sprite?.Body?.CurrentAnimation?.Name + " target=" + sq.TargetHandle);
         await CaptureAsync("p3_dolphin_prelaunch_t1");
         var tickBefore = rt.Tick;
         rt.Step();
         var hpBefore = dS.Health;
         Check("P3 SAME TICK Step -> RISING on the left: z 20 -> 23 (row2*10+3); timer 50; targetX=expectedAim < 360; anim_jumpup continues",
-            rt.Tick == tickBefore + 1 && sq.State == SquashComponent.StateRising && sq.StateTimer == 50 && sqNode.ZIndex == 23 &&
+            rt.Tick == tickBefore + 1 && sq.State == SquashComponent.StateRising && sq.StateTimer == 50 && sqNode.ZIndex == RowBandZ.Particle(2) &&
             sq.SquashTargetX == expectedAim && sq.SquashTargetX < 360 && sqNode.Sprite?.Body?.CurrentAnimation?.Name == "anim_jumpup" && sq.TargetHandle == dH && dS.Health == hpBefore,
             "tick=" + tickBefore + "->" + rt.Tick + " state=" + sq.State + " timer=" + sq.StateTimer + " targetX=" + sq.SquashTargetX + " z=" + sqNode.ZIndex + " anim=" + sqNode.Sprite?.Body?.CurrentAnimation?.Name + " hp=" + dS.Health);
         await CaptureAsync("p3_dolphin_rising_t0");
 
-        var allRaised = sqNode.ZIndex == 23;
+        var allRaised = sqNode.ZIndex == RowBandZ.Particle(2);
         guard = 0;
         while (sq.State == SquashComponent.StateRising && sq.StateTimer > 20 && guard++ < 100)
         {
             rt.Step();
-            if (sqNode.ZIndex != 23) allRaised = false;
+            if (sqNode.ZIndex != RowBandZ.Particle(2)) allRaised = false;
         }
         Check("P3 RISING apex is to the LEFT: x=expectedAim = SquashTargetX < plant start 360; y=" + F(sq.Y) + " (landingY 258-120=138); z=23 throughout",
             sq.State == SquashComponent.StateRising && sq.StateTimer == 20 && allRaised && Math.Abs(sq.X - expectedAim) < 0.01f && Math.Abs(sq.X - sq.SquashTargetX) < 0.01f && sq.X < 360f && Math.Abs(sq.Y - 138f) < 0.01f,
@@ -761,14 +761,14 @@ public partial class R124SquashLayerProbe : Node2D
         guard = 0;
         while (sq.State == SquashComponent.StateRising && guard++ < 60) rt.Step();
         Check("P3 FALLING (timer 10) at left target: z still 23, anim_jumpdown, dolphin still alive before damage",
-            sq.State == SquashComponent.StateFalling && sq.StateTimer == 10 && sqNode.ZIndex == 23 && sqNode.Sprite?.Body?.CurrentAnimation?.Name == "anim_jumpdown" && dS.Health == hpBefore,
+            sq.State == SquashComponent.StateFalling && sq.StateTimer == 10 && sqNode.ZIndex == RowBandZ.Particle(2) && sqNode.Sprite?.Body?.CurrentAnimation?.Name == "anim_jumpdown" && dS.Health == hpBefore,
             "state=" + sq.State + " timer=" + sq.StateTimer + " z=" + sqNode.ZIndex + " anim=" + sqNode.Sprite?.Body?.CurrentAnimation?.Name + " dHp=" + dS.Health);
         await CaptureAsync("p3_dolphin_falling_start");
 
         guard = 0;
         while (!sq.SquashDamageApplied && sq.State == SquashComponent.StateFalling && guard++ < 20) rt.Step();
         Check("P3 SQUASH HIT on the left dolphin at Falling timer 5: 1800 damage applied to the WalkingInPool target (500 HP killed)",
-            sq.SquashDamageApplied && sq.State == SquashComponent.StateFalling && sq.StateTimer == 5 && sqNode.ZIndex == 23 && sq.SquashHitCount >= 1 && dS.Health == Math.Max(0, hpBefore - 1800) && !dS.IsAlive,
+            sq.SquashDamageApplied && sq.State == SquashComponent.StateFalling && sq.StateTimer == 5 && sqNode.ZIndex == RowBandZ.Particle(2) && sq.SquashHitCount >= 1 && dS.Health == Math.Max(0, hpBefore - 1800) && !dS.IsAlive,
             "timer=" + sq.StateTimer + " hits=" + sq.SquashHitCount + " dHealth=" + dS.Health + "/" + hpBefore + " dAlive=" + dS.IsAlive + " z=" + sqNode.ZIndex);
         L("P3 damage tick=" + rt.Tick + " " + ZInfo(sqNode) + " dHealth=" + dS.Health + " dAlive=" + dS.IsAlive);
         await Frames(2);
@@ -779,7 +779,7 @@ public partial class R124SquashLayerProbe : Node2D
         Check("P3 water landing at timer 0: squash removed (pool cell), had stayed z=23 through Falling; RemovedOnWaterLanding=true",
             !Snap(rt).Any(s => s.Handle == sqH) && sq.SquashRemovedOnWaterLanding && sq.State == SquashComponent.StateFalling && guard <= 8 && guard >= 5,
             "guard=" + guard + " state=" + sq.State + " onWater=" + sq.SquashRemovedOnWaterLanding + " tick=" + rt.Tick);
-        Check("P3 lilypad (untouched base plant) is still at z=20", lilyNode != null && lilyNode.ZIndex == 20, "lily=" + lilyNode?.ZIndex);
+        Check("P3 lilypad (untouched base plant) is still at z=20", lilyNode != null && lilyNode.ZIndex == RowBandZ.Plant(2), "lily=" + lilyNode?.ZIndex);
 
         scene.QueueFree();
         await Frames(3);

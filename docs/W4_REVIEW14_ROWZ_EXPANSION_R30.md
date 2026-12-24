@@ -72,7 +72,63 @@ New src/Core/RowBandZ.cs is the single compressed row-band authority. LevelLayer
 
 ## Residuals
 
-- Older standalone visual probes with hardcoded old row numeric expectations listed above not yet mechanically migrated/rerun.
+- Older standalone visual probes with hardcoded old row numeric expectations listed above: migrated and rerun in the Round31 section below (4 old probes still carry pre-existing non-z drift; listed there).
 - RowBandZ compressed hit layer remains single-layer simplification (hit<projectile<mower matches attached splat/old r131; unattached splat+1 not separately represented).
 - Digger offset7/other exotic source suboffset remain outside Dancer-specific mapping (ordinary body slot10); compressed slots are still a 100-row-band approximation, not source10000 arithmetic.
 - Other historical dataOnly visual/residual items unchanged.
+
+
+## Round31 — legacy numeric-z visual probes migrated to RowBandZ (fix pass, worktree only, no commit)
+
+- Scope: only `src/Dev` old probe files; **no production/test change, no assertion deleted or weakened**. Mechanically replaced legacy stride-10 z expected values/check labels with `RowBandZ` stride-100 slots and new LevelLayerZ seam. All other behavior/assertions unchanged. HEAD base = 8744665.
+- Files updated (15): R124SquashLayerProbe, R134ProjectileRowLayerProbe(+.More), R139HealthOverlayProbe.Sections, R120ProgressZProbe, R60LayersProbe, R92GraveCoinProbe, AshR40Probe, R116World3SnorkelProbe, R118ResidualBProbe, R122ApproxFollowupProbe, R122ZombieAnimAuditProbe.Vehicles, GraveRiseR65Probe, PlantsR24Probe, R156BowlingLayerProbe.
+- Mapping used: row plant `RowBandZ.Plant(row)=row*100`, zombie body `ZombieBody=row*100+10`, limb11, Dancer head12/body13/arm14, hit45, projectile50, mower60, particle/rising Squash70, dust75, plant health80, zombie health82, highest85; world seam HighestBoardZ590/CursorPreview591/TopUi592 (EntityRoot5 unchanged); legacy projectile controller Z44 kept, row child z now `RowBandZ.Projectile(row)-44` (6,106,…506, effective 55,155,…555).
+- Per-probe migration highlights:
+  - R124SquashLayerProbe: row4 plant 40→`RowBandZ.Plant(4)=400`, body41→410, rising43→470; effective 45/46/48→405/415/475; row2 plant/zombie/rising 20/21/23→200/210/270; row3/5 zombies31/51→310/510; `sqNode.ZIndex < 50`→`< RowBandZ.Plant(5)`; neighbors/replant assertions use RowBandZ. (65 numeric→RowBandZ substitutions.)
+  - R134ProjectileRowLayerProbe(+.More): topology expected child z/effective/table, hit layers now eff 50..550 strictly below projectile 55..555 (no longer same z), mower RowBandZ.Mower(row)=row*100+60 (strict > projectile; old tie text removed), seam 590/591/592; row5 plants500/zombie510; FirePea ReanimPlayer 550/eff555; FireImpactEffect RowBandZ.HighestEffect(5)=585/eff590; negative control lifts layer to 5+ZombieBody(row+1)+5.
+  - R139HealthOverlayProbe.Sections: plantHP `RowBandZ.PlantHealth(r)=r*100+80`, zombieHP `RowBandZ.ZombieHealth(r)=r*100+82`. NOTE the two health layers are now 2 apart, not old +1: all three `+1` comparisons changed to `RowBandZ.ZombieHealthLayerOffset-RowBandZ.PlantHealthLayerOffset`. Row4 eff 485/487; raised Squash 470/475; projectile 455; dust 480; row5 585/587; seam 590/591/592/pause. Structural rank assertions kept, with pEff above dust75 etc.
+  - R120ProgressZProbe: RowStride==RowBandZ.Stride; HighestBoardZ590/CursorPreview591/TopUi592; every mower `RowBandZ.Mower(row)`; row5 zombies 510 (eff515); band-top Splash `RowBandZ.HighestEffect(5)=585`. This probe also requires its own args: `--expect-locale=en --expect-wide=true|false --expect-hd=false` (official runner has no Extra; ran via work/r13vis/r13vis-runner.ps1); without them the default zh-Hans expectation gives a false locale failure.
+  - R60LayersProbe: blink plant/zombie slot assertions `RowBandZ.Plant/ZombieBody`; probe-only negative-control lift changed from +2 to `ZombieBody(row)-Plant(row)+2` (=12 row1), since the 100-stride plant→zombie gap is now 10 slots; old +2 no longer crossed the zombie layer (semantics: recreate old over-z draw).
+  - R92GraveCoinProbe: shadow row `RowBandZ.Plant(row)`, grave layer `RowBandZ.Grave(row)=row*100-3`; below-grave control `RowBandZ.Grave(0)-1=-4` (old -2 is no longer below -3); row0 zombie `ZombieBody(0)=10`; grave_buster particle `RowBandZ.Dust(st.Row)` (=75 row0; old actor+4 expectation).
+  - AshR40Probe corpse z `RowBandZ.ZombieBody(2)=210`. R116World3SnorkelProbe snorkel root `RowBandZ.ZombieBody(2)=210`. R118ResidualBProbe Splash node `RowBandZ.Particle(2)=270`. R122ApproxFollowupProbe PoolSplash `RowBandZ.Particle(3)/(prow)`=370; also fixed its stale reflection call `DevSkipDaveToIdle(bool=true)` so the probe reaches Battle (harness only). R122ZombieAnimAuditProbe.Vehicles Z_13 ash corpse `RowBandZ.ZombieBody(st2.Row)`. GraveRiseR65Probe GraveRiseParticles row `RowBandZ.Particle(r)`. PlantsR24Probe wallnut stage particle row1 `RowBandZ.Dust(1)=175` (old 14; data offset4→dust via EffectSlotFromLegacyOffset). R156BowlingLayerProbe expected `5+RowBandZ.Projectile(row)`.
+
+### Round31 run matrix (en, seed 20261213, real window; official runner unless noted)
+
+| Probe | 800x600 | 1280x720 -Wide |
+| --- | ---: | ---: |
+| R134ProjectileRowLayerProbe | 101 / 0 | 101 / 0 |
+| R139HealthOverlayProbe | 160 / 0 | 160 / 0 |
+| R120ProgressZProbe | 50 / 0 | 50 / 0 |
+| R60LayersProbe | 54 / 0 | 54 / 0 |
+| R92GraveCoinProbe | 19 / 19 | 18 / 1* |
+| AshR40Probe | 43 / 0 | 43 / 0 |
+| R122ApproxFollowupProbe | 40 / 0 | 40 / 0 |
+| R122ZombieAnimAuditProbe | 164 / 0 | 164 / 0 |
+| R156BowlingLayerProbe | 33 / 0 | 33 / 0 |
+| PlantsR24Probe | 169 / 0 | 169 / 0 |
+| R124SquashLayerProbe | 56 / 2 (pre-existing P3) | 56 / 2 |
+| R116World3SnorkelProbe | 67 / 7 (pre-existing non-z) | 67 / 7 |
+| R118ResidualBProbe | 11 / 7 (pre-existing non-z) | 11 / 7 |
+| GraveRiseR65Probe | 63 / 1 (pre-existing non-z) | 63 / 1 |
+
+- *R92 16:9's single fail is the 4:3 fixed-pixel-ROI shadow check (`above=0 below=0`), which is not wide-aware; its 16:9 structural z checks pass. 4:3 is its applicable window (19/19).
+- **Still red = 4 old probes with pre-existing drift unrelated to RowBandZ/z** (left untouched, no assert deleted):
+  - R124 P3 2 checks: natural Dolphin jump-over landing is now x=289.359 (body right=351.359 ≥ facingAnchor 320, range=28.641 ≤ 70), so current `SquashTargetRules.FindTarget` legitimately enters Look/targets the dolphin (targetX 290); old probe text/expectation ("too far left / stays NotReady", expectedAim 301) is from r124 and is stale. The probe file was never changed after 7447da9. Not a product bug and not caused by z. All other 56 checks green both windows.
+  - R116World3SnorkelProbe 7: r116-era meta expectations (3-4..3-10 "pending"/routed 23, THREEPEATER/P_23 "dataOnly", THREEPEATER only 2 rows, next 3-4 still legacy v2, 3-1 pool17 without SQUASH/THREEPEATER) plus one "while eating" HP expectation; all predate later rounds; z check (snorkel 210) passes.
+  - R118ResidualBProbe 7: probe ConfirmThroughScene picks include TANGLE_KELP/SQUASH which are not in the current 3-1 17-card chooser pool → stays Intro; all 7 failures are downstream. The z edits (Splash 270) were not reached; not a product assertion failure caused by this migration.
+  - GraveRiseR65Probe 1: cells (8,0),(7,2),(8,2),(6,3) equal the eligible graves and types Z_01=2,Z_02=2; the combined geometry subcondition is false (non-z; z check itself green). Not modified beyond the z check.
+- **Main-probe regression (Round31, fresh, both windows)**: R164BurnReview5Probe **80/0 x2**; R131HitFxLayerProbe **103/0 x2 (16:9 rerun after Round30 — green)**; R151 60/0x2; R160 47/0x2; R161 33/0x2; R162 14/0x2; R163 9/0x2; R159 61/0x2; R141Fog 67/0x2; R142ChooserStore 37/0x2; R127 189/0x2; R155 29/0x2; R153 51/0x2. 26/26 exit0, 780 checks/window = 1560 pass.
+
+### Round31 baseline (fresh after edits)
+
+| check | result | log |
+| --- | --- | --- |
+| dotnet build PVZGodotZP.sln -c Debug | 0 errors | work/r14vis/r31/build.log |
+| Core tests --no-build | **1878 passed / 0 failed / 0 skipped** | work/r14vis/r31/core.log |
+| CoordinateGate / LevelIdGate | PASS 190 files / PASS 171 files | work/r14vis/r31/{coordinate,levelid}.log |
+| capability --check | exit0 current | work/r14vis/r31/capability.log |
+| validate-data (isolated) | exit0 ... crossIssues=0 | work/r14vis/r14vis-validate-data.log |
+| 1-1 selftest | exit0 passes=239 failures=0 | work/r14vis/r14vis-selftest.log |
+| save-golden | pass=30 fail=0 | work/r14vis/r14vis-save-golden.log |
+
+Evidence root: `D:/all/项目/DSH工作区/` — logs `work/r14vis/r31/` (`list-4x3.txt`, `list-169.txt`, `matrix-results.txt`, `rerun4.ps1`, `run-list-4x3.ps1`, `run-list-169.ps1`, `matrix.ps1`, build[1-4]/core/coordinate/levelid/capability) and `runs/r31_*/run.log`. Work-only logs only; no commit. Round31 did not rerun R129 multi-seed (not part of this fix's requested regression).

@@ -385,36 +385,39 @@ public partial class R134ProjectileRowLayerProbe : Node2D
             for (var row = 0; row < 6; row++)
             {
                 var layer = row < layers.Count ? layers[row] : null;
-                var childZ = -42 + row * 10;
+                var childZ = RowBandZ.Projectile(row) - ProjectileRowLayerRules.LegacyGlobalZ;
+                var expectedEff = 5 + RowBandZ.Projectile(row);
                 var ok = layer != null && layer.Name == "ProjectileLayerRow_" + row && layer.GetParent() == controller &&
-                         RowFilterOf(layer) == row && layer.ZIndex == childZ && layer.ZAsRelative && EffectiveZ(layer) == 7 + row * 10 &&
+                         RowFilterOf(layer) == row && layer.ZIndex == childZ && layer.ZAsRelative && EffectiveZ(layer) == expectedEff &&
                          layer.Visible && layer.Position == Vector2.Zero;
                 layersGood &= ok;
-                Check("T: row" + row + " layer name=ProjectileLayerRow_" + row + ", RowFilter=" + row + ", child Z=" + childZ + " (relative to controller 44), effective=" + (7 + row * 10) + ", parent=controller, ZAsRelative, zero position",
+                Check("T: row" + row + " layer name=ProjectileLayerRow_" + row + ", RowFilter=" + row + ", child Z=" + childZ + " (RowBandZ.Projectile(row)-44), effective=" + expectedEff + " (=5+row*100+50), parent=controller, ZAsRelative, zero position",
                     ok, layer == null ? "missing" : "filter=" + (RowFilterOf(layer)?.ToString() ?? "none(old)") + " z=" + layer.ZIndex + "/eff" + EffectiveZ(layer) + " parent=" + layer.GetParent()?.Name);
             }
-            Check("T: effective row table = 7,17,27,37,47,57 = row*10+2 (EntityRoot5); equals r131 hit particle band (same +2) and is strictly above plant row*10 and zombie row*10+1, below next-row first slot (row+1)*10-3 and below own +3/+4/+8",
-                layersGood && layers.All(l => EffectiveZ(l) == 7 + (RowFilterOf(l) ?? -1) * 10) &&
-                layers.All(l => l.ZIndex == -42 + (RowFilterOf(l) ?? 0) * 10) &&
-                Enumerable.Range(0, 6).All(row => 5 + row * 10 + 2 > 5 + row * 10 + 1 && 5 + row * 10 + 2 < 5 + (row + 1) * 10 - 3),
+            Check("T: effective row table = 55,155,255,355,455,555 = 5+row*100+50 (EntityRoot5); strictly above r131 hit particle band (5+row*100+45) and all actors (<=Dancer arm 14), below next-row first slot RowBandZ.Ice(row+1) and below own particle70/dust75/highest85",
+                layersGood && layers.All(l => EffectiveZ(l) == 5 + RowBandZ.Projectile(RowFilterOf(l) ?? -1)) &&
+                layers.All(l => l.ZIndex == RowBandZ.Projectile(RowFilterOf(l) ?? 0) - ProjectileRowLayerRules.LegacyGlobalZ) &&
+                Enumerable.Range(0, 6).All(row => 5 + RowBandZ.Projectile(row) > 5 + RowBandZ.HitParticle(row) && 5 + RowBandZ.Projectile(row) > 5 + RowBandZ.DancerArm(row) && 5 + RowBandZ.Projectile(row) < 5 + RowBandZ.Ice(row + 1) && 5 + RowBandZ.Projectile(row) < 5 + RowBandZ.Particle(row)),
                 "childZ=[" + string.Join(",", layers.Select(l => l.ZIndex)) + "] eff=[" + string.Join(",", layers.Select(EffectiveZ)) + "]");
             Check("T: Source/Visuals are shared by reference with the controller (forwarded to row children), so old probe Source swaps affect every row",
                 layers.Count == 6 && layers.All(l => ReferenceEquals(l.Source, controller.Source) && ReferenceEquals(l.Visuals, controller.Visuals) && controller.Source != null && controller.Visuals != null),
                 "sourceRef=" + (layers.Count > 0 && ReferenceEquals(layers[0].Source, controller.Source)) + " visualsRef=" + (layers.Count > 0 && ReferenceEquals(layers[0].Visuals, controller.Visuals)));
-            Check("T: board/UI seam unchanged: HighestBoardZ=63 CursorPreview=64 Hud=65 EntityRoot=5; row5 layer eff57 < 63 < 64 < 65",
-                LevelLayerZ.HighestBoardZ == 63 && LevelLayerZ.CursorPreview == 64 && LevelLayerZ.Hud == 65 && LevelLayerZ.TopUi == 65 && LevelLayerZ.EntityRoot == 5 &&
-                layers.Count == 6 && EffectiveZ(layers[5]) == 57 && EffectiveZ(layers[5]) < LevelLayerZ.CursorPreview && EffectiveZ(layers[5]) < LevelLayerZ.Hud,
+            Check("T: board/UI seam after RowBandZ stride100: HighestBoardZ=590 CursorPreview=591 Hud=592 EntityRoot=5; row5 layer eff555 < 590 < 591 < 592",
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.Hud == 592 && LevelLayerZ.TopUi == 592 && LevelLayerZ.EntityRoot == 5 &&
+                layers.Count == 6 && EffectiveZ(layers[5]) == 5 + RowBandZ.Projectile(5) && EffectiveZ(layers[5]) < LevelLayerZ.HighestBoardZ && EffectiveZ(layers[5]) < LevelLayerZ.CursorPreview && EffectiveZ(layers[5]) < LevelLayerZ.Hud,
                 "effRows=[" + string.Join(",", layers.Select(EffectiveZ)) + "]");
             var hitLayers = scene.FindChildren("ProjectileParticlesRow_*", "", true, false).OfType<CanvasItem>().OrderBy(l => l.Name.ToString(), StringComparer.Ordinal).ToList();
-            Check("T: r131 hit layers still exist (6) under EntityLayer at effective 7..57; EntityLayer comes BEFORE the ProjectileLayer controller in EntityRoot (same +2 z => projectile body paints after/above the hit splat)",
-                hitLayers.Count == 6 && hitLayers.All(h => h.GetParent() == entityLayer) && hitLayers.Select(EffectiveZ).SequenceEqual(layers.Select(EffectiveZ)) &&
+            Check("T: r131 hit layers still exist (6) under EntityLayer at effective 5+row*100+45=50,150,..,550; strictly BELOW the same-row projectile layer 55,155,..,555 (RowBandZ hit45 < projectile50); EntityLayer comes BEFORE the ProjectileLayer controller in EntityRoot",
+                hitLayers.Count == 6 && hitLayers.All(h => h.GetParent() == entityLayer) &&
+                hitLayers.Select((h, i) => EffectiveZ(h) == 5 + RowBandZ.HitParticle(i)).All(x => x) &&
+                hitLayers.Zip(layers, (h, l) => EffectiveZ(h) < EffectiveZ(l)).All(x => x) &&
                 entityLayer.GetParent() == entityRoot && controller.GetParent() == entityRoot && entityLayer.GetIndex() < controller.GetIndex(),
-                "entityLayerIdx=" + entityLayer.GetIndex() + " controllerIdx=" + controller.GetIndex() + " hitLayers=" + hitLayers.Count);
+                "entityLayerIdx=" + entityLayer.GetIndex() + " controllerIdx=" + controller.GetIndex() + " hitEff=[" + string.Join(",", hitLayers.Select(EffectiveZ)) + "]");
             var mowerLayer = Fld<Node2D>(scene, "_mowerLayer");
             var mowers = Fld<Dictionary<int, ReanimPlayer>>(scene, "_mowerNodes");
-            Check("T: mower tie: _mowerLayer is a root sibling added after EntityRoot (root idx larger); every Mower{row} Z=row*10+2 has the SAME effective z as that row's projectile layer but later tree order => mower stays above",
+            Check("T: mower band after RowBandZ: _mowerLayer is a root sibling added after EntityRoot; every Mower{row} Z=RowBandZ.Mower(row)=row*100+60 has effective 5+RowBandZ.Mower(row)=65,165,..,565, strictly ABOVE that row's projectile layer (5+row*100+50) and below particle70/dust75/highest85",
                 mowerLayer.GetParent() == scene && entityRoot.GetParent() == scene && entityRoot.GetIndex() < mowerLayer.GetIndex() && mowers.Count == 6 && layers.Count == 6 &&
-                mowers.All(kv => kv.Value.ZIndex == kv.Key * 10 + 2 && kv.Value.GetParent() == mowerLayer && EffectiveZ(kv.Value) == EffectiveZ(layers[kv.Key])),
+                mowers.All(kv => kv.Value.ZIndex == RowBandZ.Mower(kv.Key) && kv.Value.GetParent() == mowerLayer && EffectiveZ(kv.Value) == 5 + RowBandZ.Mower(kv.Key) && EffectiveZ(kv.Value) > EffectiveZ(layers[kv.Key])),
                 "entityRootIdx=" + entityRoot.GetIndex() + " mowerLayerIdx=" + mowerLayer.GetIndex() + " mowerEff=[" + string.Join(",", mowers.OrderBy(k => k.Key).Select(k => EffectiveZ(k.Value))) + "]");
             Check("T: foreign layers untouched: ProjectileTrail z45 global (residual, not row-split), PlantingParticles z45 RowFilter null, PoolPlanting z45, projectile shadow controller z-3, HUD65, preview64",
                 Fld<CanvasItem>(scene, "_projectileTrailLayer").ZIndex == 45 && Fld<CanvasItem>(scene, "_projectileTrailLayer").GetParent() == entityRoot &&
@@ -453,7 +456,7 @@ public partial class R134ProjectileRowLayerProbe : Node2D
             await Frames(2);
             var restored = controller.LastDrawnCount;
             Check("T: restoring controller.Source restores the runtime source (drawn=1)", restored == 1, "restored=" + restored);
-            L("ZTABLE134 row=0..5 childZ=[-42,-32,-22,-12,-2,8] controllerZ=44 entityRootZ=5 eff=[7,17,27,37,47,57] plantEff=[5,15,25,35,45,55] zombieEff=[6,16,26,36,46,56] nextRowFirstEff=[12,22,32,42,52,62] mowerEff=[7,17,27,37,47,57] mowerRootLater=" + (entityRoot.GetIndex() < mowerLayer.GetIndex()));
+            L("ZTABLE134 row=0..5 childZ=[" + string.Join(",", layers.Select(l => l.ZIndex)) + "] controllerZ=" + controller.ZIndex + " entityRootZ=" + LevelLayerZ.EntityRoot + " eff=[" + string.Join(",", layers.Select(EffectiveZ)) + "] plantEff=[" + string.Join(",", Enumerable.Range(0, 6).Select(r => 5 + RowBandZ.Plant(r))) + "] zombieEff=[" + string.Join(",", Enumerable.Range(0, 6).Select(r => 5 + RowBandZ.ZombieBody(r))) + "] hitEff=[" + string.Join(",", Enumerable.Range(0, 6).Select(r => 5 + RowBandZ.HitParticle(r))) + "] nextRowFirstEff=[" + string.Join(",", Enumerable.Range(0, 6).Select(r => 5 + RowBandZ.Ice(r + 1))) + "] mowerEff=[" + string.Join(",", Enumerable.Range(0, 6).Select(r => 5 + RowBandZ.Mower(r))) + "] highestBoardZ=" + LevelLayerZ.HighestBoardZ + " mowerRootLater=" + (entityRoot.GetIndex() < mowerLayer.GetIndex()));
         }
         finally { scene.QueueFree(); await Frames(3); }
     }

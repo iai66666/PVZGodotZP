@@ -314,10 +314,10 @@ public partial class R120ProgressZProbe : Node2D
         var plantCursor = Layer(scene, "_plantCursorLayer");
         var hammerCursor = Layer(scene, "_hammerCursorLayer");
 
-        Check(context + ": LevelLayerZ is derived from the highest board band (EntityRoot + (MaxRows-1)*10 + 8)",
-            LevelLayerZ.RowStride == 10 && LevelLayerZ.EntityRoot == 5 && BoardGeometry.MaxRows == 6 &&
+        Check(context + ": LevelLayerZ is derived from the highest board band (EntityRoot + (MaxRows-1)*RowStride + HighestRowOffset)",
+            LevelLayerZ.RowStride == RowBandZ.Stride && LevelLayerZ.EntityRoot == 5 && BoardGeometry.MaxRows == 6 &&
             LevelLayerZ.HighestBoardZ == LevelLayerZ.EntityRoot + (BoardGeometry.MaxRows - 1) * LevelLayerZ.RowStride + LevelLayerZ.HighestRowOffset &&
-            LevelLayerZ.HighestBoardZ == 63 && LevelLayerZ.CursorPreview == 64 && LevelLayerZ.TopUi == 65,
+            LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.TopUi == 592,
             "rowStride=" + LevelLayerZ.RowStride + " root=" + LevelLayerZ.EntityRoot + " topRow=" + LevelLayerZ.TopRow +
             " offset=" + LevelLayerZ.HighestRowOffset + " boardTop=" + LevelLayerZ.HighestBoardZ +
             " preview=" + LevelLayerZ.CursorPreview + " topUi=" + LevelLayerZ.TopUi);
@@ -405,10 +405,10 @@ public partial class R120ProgressZProbe : Node2D
                 if (me.Value is not CanvasItem mn) continue;
                 var mowerRow = (int)me.Key;
                 mowerDetail.Add("r" + mowerRow + "=" + EffZ(mn));
-                if (EffZ(mn) != 5 + mowerRow * 10 + 2 || mn.ZIndex != mowerRow * 10 + 2 || mn.GetParent() != mowerLayer || EffZ(mn) >= EffZ(hud)) mowerOk = false;
+                if (EffZ(mn) != 5 + RowBandZ.Mower(mowerRow) || mn.ZIndex != RowBandZ.Mower(mowerRow) || mn.GetParent() != mowerLayer || EffZ(mn) >= EffZ(hud)) mowerOk = false;
             }
         }
-        Check(context + ": mower band untouched (MowerLayer 5 + row*10+2; row-5 mower 57 < HUD)",
+        Check(context + ": mower band uses RowBandZ.Mower(row) (MowerLayer 5 + row*100+60; row-5 mower 565 < HUD 592)",
             mowerOk && mowerDetail.Count == Runtime(scene).Layout.Rows,
             "mowerEff=[" + string.Join(",", mowerDetail) + "] mowerLayer=" + mowerLayer.ZIndex + " hudEff=" + EffZ(hud));
 
@@ -522,8 +522,8 @@ public partial class R120ProgressZProbe : Node2D
             var zNodes = ZombieNodes(rt);
             var zombieMax = MaxZombieObserved(rt, out var zombieMaxNode);
             GD.Print("R120 ZOMBIE tag=" + _tag + " nodes=[" + string.Join(" ; ", zNodes) + "] max=" + zombieMax + " maxNode=" + zombieMaxNode);
-            Check(_levelId + ": zombie root z follows row*10+1 (row5 -> relative 51, effective 56) and stays inside HighestBoardZ",
-                actors.All(a => a.ZIndex == 51) && zombieMax <= LevelLayerZ.HighestBoardZ,
+            Check(_levelId + ": zombie root z follows RowBandZ.ZombieBody(row) (row5 -> relative 510, effective 515) and stays inside HighestBoardZ",
+                actors.All(a => a.ZIndex == RowBandZ.ZombieBody(5)) && zombieMax <= LevelLayerZ.HighestBoardZ,
                 "roots=" + string.Join(",", actors.Select(a => a.ZIndex)) + " zombieMaxEff=" + zombieMax + " node=" + zombieMaxNode + " highestBoardZ=" + LevelLayerZ.HighestBoardZ);
             Check(_levelId + ": HUD effective z is strictly above the highest live zombie-attached node at row 5",
                 EffZ(Layer(scene, "_hudLayer")!) > zombieMax, "hudEff=" + EffZ(Layer(scene, "_hudLayer")!) + " zombieMaxEff=" + zombieMax + " node=" + zombieMaxNode);
@@ -583,17 +583,17 @@ public partial class R120ProgressZProbe : Node2D
             AuditAndObserve(_levelId + " label rect", scene, f, frep, f0, b, b0, hudOnly, RoiX0, LabelX1);
             AuditAndObserve(_levelId + " flag-meter rect", scene, f, frep, f0, b, b0, hudOnly, LabelX1, RoiX1);
 
-            // ---- stress the very top of the board band: a real Splash reanim at row5 offset +8 -> effective 63.
-            rt.RequestSplash(640f, 320f, 5 * 10 + 8, 1f, 1f);
+            // ---- stress the very top of the board band: a real Splash reanim at row5 highest offset 85 -> effective 590.
+            rt.RequestSplash(640f, 320f, RowBandZ.HighestEffect(5), 1f, 1f);
             await Frames(2);
             if (rt.SplashEffects.Count > 0)
             {
                 var topBand = BoardMaxObserved(scene);
-                Check("band-top stress: a row-5 +8 node (effective 63 = HighestBoardZ) is still below the HUD band",
+                Check("band-top stress: a row-5 +85 node (effective 590 = HighestBoardZ) is still below the HUD band",
                     topBand.Z == LevelLayerZ.HighestBoardZ && EffZ(Layer(scene, "_hudLayer")!) > topBand.Z,
                     "boardMax=" + topBand.Z + " node=" + topBand.Name + " hudEff=" + EffZ(Layer(scene, "_hudLayer")!));
             }
-            else Check("band-top stress: RequestSplash materialised a row-5 +8 node", false, "SplashEffects.Count=0");
+            else Check("band-top stress: RequestSplash materialised a row-5 +85 node", false, "SplashEffects.Count=0");
 
             // ---- same band: huge-wave warning layer above the board; capture while the warning is active.
             SetFld(rt, "_hugeWaveCountdown", 400); // same state SpawnWave sets for the 750-tick ADVICE_HUGE_WAVE window
