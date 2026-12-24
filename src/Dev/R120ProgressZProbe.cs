@@ -317,13 +317,14 @@ public partial class R120ProgressZProbe : Node2D
         Check(context + ": LevelLayerZ is derived from the highest board band (EntityRoot + (MaxRows-1)*RowStride + HighestRowOffset)",
             LevelLayerZ.RowStride == RowBandZ.Stride && LevelLayerZ.EntityRoot == 5 && BoardGeometry.MaxRows == 6 &&
             LevelLayerZ.HighestBoardZ == LevelLayerZ.EntityRoot + (BoardGeometry.MaxRows - 1) * LevelLayerZ.RowStride + LevelLayerZ.HighestRowOffset &&
-            LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == 592 && LevelLayerZ.Fog == 593 && LevelLayerZ.TopUi == 594,
+            LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == LevelLayerZ.TopParticle && LevelLayerZ.Fog == 593 && LevelLayerZ.AboveFog == 594 && LevelLayerZ.TopUi == 595,
             "rowStride=" + LevelLayerZ.RowStride + " root=" + LevelLayerZ.EntityRoot + " topRow=" + LevelLayerZ.TopRow +
             " offset=" + LevelLayerZ.HighestRowOffset + " boardTop=" + LevelLayerZ.HighestBoardZ +
             " preview=" + LevelLayerZ.CursorPreview + " topUi=" + LevelLayerZ.TopUi);
-        Check(context + ": strict seam HighestBoard < TopParticle < CursorPreview < Fog/Storm < TopUi (R16-V02)",
-            LevelLayerZ.TopParticle == LevelLayerZ.HighestBoardZ + 1 && LevelLayerZ.CursorPreview == LevelLayerZ.TopParticle + 1 &&
-            LevelLayerZ.Fog == LevelLayerZ.CursorPreview + 1 && LevelLayerZ.TopUi == LevelLayerZ.Fog + 1 && LevelLayerZ.TopUi > LevelLayerZ.HighestBoardZ,
+        Check(context + ": R17 seam HighestBoard < TopParticle=CursorPreview < Fog/Storm < AboveFog < TopUi (R16-V02 + R17-M02)",
+            LevelLayerZ.TopParticle == LevelLayerZ.HighestBoardZ + 1 && LevelLayerZ.CursorPreview == LevelLayerZ.TopParticle &&
+            LevelLayerZ.Fog > LevelLayerZ.TopParticle && LevelLayerZ.AboveFog == LevelLayerZ.Fog + 1 &&
+            LevelLayerZ.TopUi == LevelLayerZ.AboveFog + 1 && LevelLayerZ.TopUi > LevelLayerZ.HighestBoardZ,
             "boardTop=" + LevelLayerZ.HighestBoardZ + " topParticle=" + LevelLayerZ.TopParticle + " preview=" + LevelLayerZ.CursorPreview + " fog=" + LevelLayerZ.Fog + " topUi=" + LevelLayerZ.TopUi);
 
         if (hud == null || wave == null || tooltip == null || overlay == null || entityRoot == null || punctuation == null || entityLayer == null || mowerLayer == null || plantPreview == null)

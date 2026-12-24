@@ -815,18 +815,19 @@ public abstract partial class Actor : Node2D
     }
 
     /// <summary>
-    /// R15-V01/M04: source absolute TOP/FOG particle z (ZOrder.UiBottom=100000 or above;
-    /// TOP=400000 Jack explode, FOG+1=500001 Plantern shine) maps to the current root-level
-    /// TopParticle band (LevelLayerZ.CursorPreview/Fog=591, above HighestBoardZ590 and below
-    /// TopUi592). Top nodes use ZAsRelative=false so they are truly viewport/root-level and do
-    /// not inherit the actor/EntityRoot +5 or a higher parent z. Legacy stride-10 TOP/FOG
-    /// sentinels 44/45 also map to the same band. Row-relative particle z (ZombieEffectZ etc.)
-    /// stays a relative local ZIndex.
-    /// </summary>
+    /// R17-M01/M02: actor particle z families:
+    ///  - source TOP=400000 and legacy stride-10 sentinels 44/45 → LevelLayerZ.TopParticle591
+    ///    (same z as CursorPreview; preview is earlier tree sibling).
+    ///  - source FOG or above (>= ZOrder.Fog=500000; Plantern 500001=FOG+1) → AboveFog594,
+    ///    strictly above FogLayer/Storm593 and below TopUi595.
+    /// Both absolute families use ZAsRelative=false (root-level; no parent/actor offset).
+    /// Row-relative particle z (ZombieEffectZ etc.) stays a relative local ZIndex.
+    public static bool IsAboveFogCanvasParticleZ(int zIndex) => zIndex >= ZOrder.Fog;
     public static bool IsTopCanvasParticleZ(int zIndex) =>
         zIndex >= ZOrder.UiBottom || zIndex is 44 or 45;
 
     public static int ParticleCanvasZ(int zIndex) =>
+        IsAboveFogCanvasParticleZ(zIndex) ? LevelLayerZ.AboveFog :
         IsTopCanvasParticleZ(zIndex) ? LevelLayerZ.TopParticle : Math.Clamp(zIndex, -4096, 4096);
 
     /// <summary>

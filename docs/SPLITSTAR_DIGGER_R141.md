@@ -272,3 +272,8 @@ Verdicts: chill1999/1899, frozen exact-X (combined failure only chilled1900), P1
 
 
 Probe-agent addendum (Round38): ScaredySporeR61/PuffFumeR60 captures are now wide-aware (DisplayServer.WindowGetSize check + ShotRect content→shot via WidescreenLayout.ContentOffset & shot.Width/visible.X; applied to Puff age30, Scaredy age30/age75, FumeCloud ROI). PuffFume FadeOut assertion restored to active>=1 after concurrent product `_crossFadeHoldTicks` fix. Final both-window: Scaredy 34/0×2, PuffFume 49/0×2, NightPlants 42/0×2 (1999/1899, P16 hits2, in0 alive270). Baseline Core1881/0 (+3 concurrent facts), gates190/171, selftest239/0, validate crossIssues0, golden30/0. See W4_ROUND38_NONZ_TRIAGE_FADEOUT_R38.md follow-up.
+
+
+## 27. Round40 — review17 FOG+1 AboveFog + CursorPreview/TOP tie
+
+Seam: HighestBoard590 < TopParticle591 == CursorPreview591 (PlantPreview earlier sibling) < Fog/Storm593 < AboveFog594 < TopUi/Hud595. Actor.ParticleCanvasZ maps source FOG+1/>=500000 to AboveFog594 (Plantern P26 500001 rel/eff594 ZAsRelative=false > Fog593), TOP400000/legacy44/45 stays TopParticle591. R164 true4-1 PCZ400000=591 PCZ500001=594, previewIndex4<EntityRoot8, dirt591=Fog? <Fog593, Plantern handle147 eff594. R164 89/0 both; R131 4:3 103/0; R141Fog 4:3 67/0; Core1881/0; selftest239/0; golden30/0; gates190/171; validate crossIssues0; capability current. R134/R139/R120 seam static updated not rerun. Docs W4_REVIEW17_ABOVEFOG_PREVIEW_R40.md. No commit.

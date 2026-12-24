@@ -1268,10 +1268,12 @@ public partial class R164BurnReview5Probe : Node2D
                 topZs.All(z => z == LevelLayerZ.TopParticle) && LevelLayerZ.TopParticle > LevelLayerZ.HighestBoardZ &&
                 LevelLayerZ.TopParticle < LevelLayerZ.TopUi && topZs.All(z => z > LevelLayerZ.HighestBoardZ),
                 "names=" + string.Join(",", topNames) + " eff=[" + string.Join(",", topZs) + "] top=" + LevelLayerZ.TopParticle + " highestBoard=" + LevelLayerZ.HighestBoardZ);
-            Check("R15-V01 Actor.ParticleCanvasZ maps source TOP/FOG and legacy sentinels to current TopParticle (591), not old64",
-                Actor.ParticleCanvasZ(400000) == LevelLayerZ.TopParticle && Actor.ParticleCanvasZ(500001) == LevelLayerZ.TopParticle &&
-                Actor.ParticleCanvasZ(45) == LevelLayerZ.TopParticle && Actor.IsTopCanvasParticleZ(400000) && Actor.IsTopCanvasParticleZ(500001),
-                $"PCZ(400000)={Actor.ParticleCanvasZ(400000)} PCZ(500001)={Actor.ParticleCanvasZ(500001)} PCZ(45)={Actor.ParticleCanvasZ(45)}");
+            Check("R17-M01/M02 Actor.ParticleCanvasZ: TOP400000/legacy44/45 → TopParticle591; FOG+1 500001 → AboveFog594 (above Fog593, below TopUi595)",
+                Actor.ParticleCanvasZ(400000) == LevelLayerZ.TopParticle && Actor.ParticleCanvasZ(500001) == LevelLayerZ.AboveFog &&
+                Actor.ParticleCanvasZ(45) == LevelLayerZ.TopParticle && Actor.IsTopCanvasParticleZ(400000) && Actor.IsTopCanvasParticleZ(500001) &&
+                Actor.IsAboveFogCanvasParticleZ(500001) && !Actor.IsAboveFogCanvasParticleZ(400000) &&
+                LevelLayerZ.TopParticle == 591 && LevelLayerZ.Fog == 593 && LevelLayerZ.AboveFog == 594 && LevelLayerZ.TopUi == 595,
+                $"PCZ(400000)={Actor.ParticleCanvasZ(400000)} PCZ(500001)={Actor.ParticleCanvasZ(500001)} PCZ(45)={Actor.ParticleCanvasZ(45)} aboveFog500001={Actor.IsAboveFogCanvasParticleZ(500001)}");
             var ctrlMH = rtm.Bridge.Spawn(new ActorSpawnRequest("P_01", 100f, rowYm, mowerRow, true, false, string.Empty, Array.Empty<string>()));
             await Frames(2); var ctrlMN = NodeFor(rtm, ctrlMH.Id); var ctrlMEff = EffectiveCanvasZ(ctrlMN);
             var cherryMH = rtm.Bridge.Spawn(new ActorSpawnRequest("P_03", 420f, rowYm, mowerRow, true, false, string.Empty, Array.Empty<string>()));
@@ -1364,14 +1366,24 @@ public partial class R164BurnReview5Probe : Node2D
             var topP = sp.FindChild("PlantingParticles", true, false) as CanvasItem;
             var previewP = sp.FindChild("PlantPreviewLayer", true, false) as CanvasItem;
             var topPEff = EffectiveCanvasZ(topP); var previewPEff = EffectiveCanvasZ(previewP); var fogPEff = EffectiveCanvasZ(fogP);
-            Check("R16-V02 real 4-1 stage fog: HighestBoard590 < TOP dirt591 < CursorPreview592 < FogLayer593 < TopUi594; fog visible/thick, so planting dirt is under fog",
+            Check("R17-M02/R16-V02 real 4-1: board590 < TOP dirt591 == CursorPreview591 (preview earlier sibling) < FogLayer593 < AboveFog594 < TopUi595; dirt under fog",
                 rtp.StageHasFog && fogP != null && fogP.Visible && rtp.FogOpacityAt(6, 0) > 0 && topP != null && previewP != null &&
-                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == 592 &&
-                LevelLayerZ.Fog == 593 && LevelLayerZ.TopUi == 594 && LevelLayerZ.TopParticle < LevelLayerZ.CursorPreview &&
-                LevelLayerZ.CursorPreview < LevelLayerZ.Fog && LevelLayerZ.Fog < LevelLayerZ.TopUi &&
-                topPEff == LevelLayerZ.TopParticle && previewPEff == LevelLayerZ.CursorPreview && fogPEff == LevelLayerZ.Fog &&
-                topPEff > LevelLayerZ.HighestBoardZ && topPEff < previewPEff && previewPEff < fogPEff && fogPEff < LevelLayerZ.TopUi,
-                $"fog={rtp.StageHasFog} fogVisible={fogP?.Visible} opacity(6,0)={rtp.FogOpacityAt(6, 0)} topEff={topPEff} previewEff={previewPEff} fogEff={fogPEff} highestBoard={LevelLayerZ.HighestBoardZ} topUi={LevelLayerZ.TopUi}");
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == LevelLayerZ.TopParticle &&
+                LevelLayerZ.Fog == 593 && LevelLayerZ.AboveFog == 594 && LevelLayerZ.TopUi == 595 &&
+                LevelLayerZ.TopParticle < LevelLayerZ.Fog && LevelLayerZ.Fog < LevelLayerZ.AboveFog && LevelLayerZ.AboveFog < LevelLayerZ.TopUi &&
+                topPEff == LevelLayerZ.TopParticle && previewPEff == LevelLayerZ.CursorPreview && previewPEff == topPEff && fogPEff == LevelLayerZ.Fog &&
+                topPEff > LevelLayerZ.HighestBoardZ && topPEff < fogPEff && fogPEff < LevelLayerZ.TopUi &&
+                previewP.GetIndex() < topP.GetParent()!.GetIndex(),
+                $"fog={rtp.StageHasFog} fogVisible={fogP?.Visible} opacity(6,0)={rtp.FogOpacityAt(6, 0)} topEff={topPEff} previewEff={previewPEff} previewIndex={previewP?.GetIndex()} entityRootIndex={topP?.GetParent()?.GetIndex()} fogEff={fogPEff} highestBoard={LevelLayerZ.HighestBoardZ} topUi={LevelLayerZ.TopUi}");
+            var rowYp = (float)BoardGeometry.GridToPixelY(0, mowerRow, rtp.Plan.Terrain);
+            var lanternH = rtp.Bridge.Spawn(new ActorSpawnRequest("P_26", 100f, rowYp, mowerRow, true, false, string.Empty, Array.Empty<string>()));
+            await Frames(2);
+            var lanternP = sp.FindChildren("ParticleEffect_lantern_shine*", "", true, false).OfType<ParticleEffectNode>().FirstOrDefault(n => GodotObject.IsInstanceValid(n) && n.Visible);
+            var lanternEff = EffectiveCanvasZ(lanternP);
+            Check("R17-M01 real 4-1 P_26 Plantern lantern_shine (source FOG+1=500001) uses AboveFog594: rel/eff594 ZAsRelative=false > FogLayer593 and TOP591, below TopUi595",
+                lanternH.Id != 0 && lanternP != null && lanternP.ZIndex == LevelLayerZ.AboveFog && !lanternP.ZAsRelative && lanternEff == LevelLayerZ.AboveFog &&
+                lanternEff > fogPEff && lanternEff > topPEff && lanternEff < LevelLayerZ.TopUi && Actor.ParticleCanvasZ(500001) == LevelLayerZ.AboveFog,
+                $"lanternHandle={lanternH.Id} lanternRel={lanternP?.ZIndex} lanternEff={lanternEff} asRelative={lanternP?.ZAsRelative} fogEff={fogPEff} topEff={topPEff} aboveFog={LevelLayerZ.AboveFog} topUi={LevelLayerZ.TopUi}");
 
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }

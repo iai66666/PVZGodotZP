@@ -42,18 +42,22 @@ public static class LevelLayerZ
 
     /// <summary>Effective z of the highest possible board item (row 5, +85). 590.</summary>
     public const int HighestBoardZ = EntityRoot + TopRow * RowStride + HighestRowOffset;
-    /// <summary>R16-V02 strict seam, matching source TOP400000 &lt; FOG500000 &lt; UI_TOP:
-    /// HighestBoardZ590 &lt; TopParticle591 &lt; CursorPreview592 &lt; Fog/Storm593 &lt; TopUi/Hud594.
-    /// TopParticle is now a distinct integer below CursorPreview and Fog, so TOP particles no
-    /// longer tie Fog/Storm and paint over it when EntityRoot is a later sibling.</summary>
+    /// <summary>R17-M01/M02 strict seam:
+    /// HighestBoardZ590 &lt; TopParticle591 == CursorPreview591 &lt; Fog/Storm593 &lt; AboveFog594 &lt; TopUi/Hud595.
+    /// CursorPreview is source GameObject default TOP(400000) — same compressed tie591, with
+    /// PlantPreviewLayer added before EntityRoot (earlier sibling; TOP particles draw later).
+    /// Fog/Storm have their own integer593 strictly above TOP (R16-V02 preserved).
+    /// AboveFog594 is source RENDER_LAYER_FOG+1=500001 (Plantern lantern_shine), above Fog but
+    /// below UI top.</summary>
     public const int TopParticle = HighestBoardZ + 1;
-    /// <summary>Cursor preview ghost / grid preview: above TOP particles, below Fog/Storm/UI.</summary>
-    public const int CursorPreview = TopParticle + 1;
-    /// <summary>RENDER_LAYER_FOG / storm: strictly above TOP particles and cursor preview,
-    /// strictly below UI top. FogLayer is before StormLayer in tree order within this own band.</summary>
-    public const int Fog = CursorPreview + 1;
-    /// <summary>RENDER_LAYER_UI_TOP: first index above the entire board, TOP, preview and fog bands.</summary>
-    public const int TopUi = Fog + 1;
+    /// <summary>Cursor preview: same layer/z as TOP, earlier tree sibling than EntityRoot.</summary>
+    public const int CursorPreview = TopParticle;
+    /// <summary>RENDER_LAYER_FOG / storm: strictly above TOP particles/preview, below AboveFog/UI.</summary>
+    public const int Fog = TopParticle + 2;
+    /// <summary>R17-M01: RENDER_LAYER_FOG+1 (500001 Plantern shine), strictly above Fog.</summary>
+    public const int AboveFog = Fog + 1;
+    /// <summary>RENDER_LAYER_UI_TOP: first index above board, TOP/preview, Fog/Storm and AboveFog bands.</summary>
+    public const int TopUi = AboveFog + 1;
     /// <summary>Children of EntityRoot/EntityLayer use this local z to reach effective TopParticle591;
     /// Actor top particles use ZAsRelative=false at the root-level TopParticle value.</summary>
     public const int TopParticleLocal = TopParticle - EntityRoot;
