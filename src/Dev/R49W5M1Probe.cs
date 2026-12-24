@@ -43,6 +43,19 @@ public partial class R49W5M1Probe : Node2D
         public bool Pot; public string ShootLayer = "";
     }
 
+    private sealed class R93Obs
+    {
+        public float X, Y, VX, VY, TimeValue, LastTimeValue, AlphaInterp, ScaleInterp;
+        public int Age, Duration, CrossFadeAge, CrossFadeTotal;
+        public readonly float[] FieldInterpX = new float[8];
+        public readonly float[] FieldInterpY = new float[8];
+    }
+    private sealed class R93Model
+    {
+        public float X, Y, VX, VY, TimeValue, LastTimeValue;
+        public int Age, Duration;
+    }
+
     private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
     private void Check(string name, bool ok, string detail = "")
@@ -150,6 +163,47 @@ public partial class R49W5M1Probe : Node2D
     {
         var items = new List<ParticleRenderItem>(); state.FillRenderItems(items);
         return items.Select(i => i.Alpha).ToList();
+    }
+    private static List<ParticleRenderItem> R93Items(ParticleEffectState state)
+    {
+        var items = new List<ParticleRenderItem>(); state.FillRenderItems(items); return items;
+    }
+    private static List<R93Obs> R93Snapshots(ParticleEffectState state)
+    {
+        var result = new List<R93Obs>();
+        var emitters = (System.Collections.IEnumerable)PrivField(state, "_emitters")!;
+        foreach (var emitter in emitters)
+        {
+            var particles = (System.Collections.IEnumerable)PrivField(emitter, "Particles")!;
+            foreach (var p in particles)
+            {
+                var interp = (float[])PrivField(p, "Interp")!;
+                var o = new R93Obs { X = (float)PrivField(p, "X")!, Y = (float)PrivField(p, "Y")!, VX = (float)PrivField(p, "VX")!, VY = (float)PrivField(p, "VY")!,
+                    TimeValue = (float)PrivField(p, "TimeValue")!, LastTimeValue = (float)PrivField(p, "LastTimeValue")!,
+                    Age = (int)PrivField(p, "Age")!, Duration = (int)PrivField(p, "Duration")!,
+                    CrossFadeAge = (int)PrivField(p, "CrossFadeAge")!, CrossFadeTotal = (int)PrivField(p, "CrossFadeTotal")!,
+                    AlphaInterp = interp[3], ScaleInterp = interp[7] };
+                Array.Copy((float[])PrivField(p, "FieldInterpX")!, o.FieldInterpX, 8);
+                Array.Copy((float[])PrivField(p, "FieldInterpY")!, o.FieldInterpY, 8);
+                result.Add(o);
+            }
+        }
+        return result;
+    }
+    private static R93Model R93Init(R93Obs o) => new R93Model { X = o.X, Y = o.Y, VX = o.VX, VY = o.VY, TimeValue = o.TimeValue, LastTimeValue = o.LastTimeValue, Age = o.Age, Duration = o.Duration };
+    private static void R93SourceStep(ParticleEmitterDefinition def, R93Obs o, R93Model m)
+    {
+        var age = m.Age; var dur = m.Duration;
+        if (age >= dur) age = (def.ParticleFlags & 16) != 0 ? 0 : dur - 1; // source crossfade holds only at duration
+        var tv = dur > 1 ? age / (float)(dur - 1) : 0f;
+        for (var i = 0; i < def.ParticleFields.Count && i < 8; i++)
+        {
+            var f = def.ParticleFields[i]; var x = f.X.Evaluate(tv, o.FieldInterpX[i]); var y = f.Y.Evaluate(tv, o.FieldInterpY[i]);
+            if (f.FieldType == 1) { m.VX *= 1f - x; m.VY *= 1f - y; }
+            else if (f.FieldType == 2) { m.VX += 0.01f * x; m.VY += 0.01f * y; }
+            else if (f.FieldType == 6) { m.X += x - f.X.EvaluateFromLast(m.LastTimeValue, o.FieldInterpX[i]); m.Y += y - f.Y.EvaluateFromLast(m.LastTimeValue, o.FieldInterpY[i]); }
+        }
+        m.X += m.VX; m.Y += m.VY; m.Age = age + 1; m.LastTimeValue = tv; m.TimeValue = tv;
     }
 
     private static string? SpriteClipName(object? actorNode)
@@ -2293,12 +2347,17 @@ public partial class R49W5M1Probe : Node2D
                 var r88PuffGoneTick = -1; var r88PuffMaxSpawned = 0; var r88PuffFinalFinished = false; var r88TrailGoneTick = -1; var r88TrailFollowCount = 0; var r88TrailMaxUpdates = 0; var r88TrailAgeAt20 = -1; var r88TrailFinished = false; var r88TrailUpdatesAtGone = -1;
                 var r88HitTick = -1; var r88PreHitUpdates = -1; var r88UpdatesAtHit = -1; var r88CrossFadeAgeAtHit = -1; var r88RemovedAfterHit = -1;
                 var r88PreHitAlphas = new List<float>(); var r88HitAlphas = new List<float>(); var r88HitAlphaMin = float.NaN;
+                var r88SourceDef = r88TrailState?.Definition.Emitters[0]; var r88FadeDef = r88TrailState?.Definition.Emitters.FirstOrDefault(e => e.Name == "FadeOut");
+                var r88HitSnap = new List<R93Obs>(); var r88SrcModels = new List<R93Model>();
+                var r88SrcComparisons = 0; var r88SrcAlphaTicks = 0; var r88SrcScaleTicks = 0; var r88SrcPosTicks = 0; var r88SrcFirstDiff = -1; var r88SrcAgeAdvanced = false; var r88SrcCountMismatch = false;
+                var r88SrcMaxAlphaDiff = 0f; var r88SrcMaxScaleDiff = 0f; var r88SrcMaxPosDiff = 0f;
                 if (r88Captured)
                 {
                     for (var r88Tick = 1; r88Tick <= 500 && (r88PuffGoneTick < 0 || r88TrailGoneTick < 0); r88Tick++)
                     {
                         var r88PreHitCount = rt88.ProjectileHitCount; var r88PreStepUpdates = r88TrailState?.Updates ?? -1;
                         var r88PreStepAlphas = r88TrailState is null ? new List<float>() : RenderAlphas(r88TrailState);
+                        var r88PreStepSnap = r88TrailState is null ? new List<R93Obs>() : R93Snapshots(r88TrailState);
                         rt88.Step(); r88Node!.SyncVisualFrame();
                         if (r88TrailState is not null && r88HitTick < 0 && rt88.ProjectileHitCount > r88PreHitCount)
                         {
@@ -2306,6 +2365,7 @@ public partial class R49W5M1Probe : Node2D
                             r88CrossFadeAgeAtHit = MaxCrossFadeAge(r88TrailState);
                             r88PreHitAlphas = r88PreStepAlphas; r88HitAlphas = RenderAlphas(r88TrailState);
                             if (r88HitAlphas.Count > 0) r88HitAlphaMin = r88HitAlphas.Min();
+                            r88HitSnap = r88PreStepSnap; r88SrcModels = r88HitSnap.Select(R93Init).ToList();
                         }
                         if (r88PuffNode is not null && GodotObject.IsInstanceValid(r88PuffNode))
                         {
@@ -2323,6 +2383,28 @@ public partial class R49W5M1Probe : Node2D
                             if (r88Owner is not null && MathF.Abs(r88TrailState!.CenterX - (r88Owner.X + 8f)) < 0.05f && MathF.Abs(r88TrailState.CenterY - (r88Owner.Y + 13f)) < 0.05f) r88TrailFollowCount++;
                             r88TrailMaxUpdates = Math.Max(r88TrailMaxUpdates, r88TrailState!.Updates);
                             if (r88TrailState.Updates == 20) r88TrailAgeAt20 = r88TrailState.EmitterAge(0);
+                            var r88SinceHit = r88HitTick >= 0 ? r88Tick - r88HitTick : -1;
+                            if (r88SinceHit >= 1 && r88SinceHit <= 48 && r88SourceDef is not null && r88FadeDef is not null && r88SrcModels.Count > 0)
+                            {
+                                for (var si = 0; si < r88HitSnap.Count; si++) { R93SourceStep(r88SourceDef, r88HitSnap[si], r88SrcModels[si]); if (MathF.Abs(r88SrcModels[si].TimeValue - r88HitSnap[si].TimeValue) > 0.0001f) r88SrcAgeAdvanced = true; }
+                                var r88Items = R93Items(r88TrailState);
+                                if (r88Items.Count != r88HitSnap.Count) r88SrcCountMismatch = true;
+                                var r88TA = r88FadeDef.ParticleAlpha.Evaluate(r88SinceHit / 49f, 0f); var r88Frac = (r88SinceHit + 1) / 49f;
+                                var r88TickA = 0f; var r88TickS = 0f; var r88TickP = 0f;
+                                for (var si = 0; si < r88HitSnap.Count && si < r88Items.Count; si++)
+                                {
+                                    var r88SrcA = r88SourceDef.ParticleAlpha.Evaluate(r88SrcModels[si].TimeValue, r88HitSnap[si].AlphaInterp);
+                                    var r88ExpA = r88SrcA + (r88TA - r88SrcA) * r88Frac;
+                                    var r88ExpS = r88SourceDef.ParticleScale.Evaluate(r88SrcModels[si].TimeValue, r88HitSnap[si].ScaleInterp);
+                                    var r88dA = MathF.Abs(r88Items[si].Alpha - r88ExpA); var r88dS = MathF.Abs(r88Items[si].ScaleX - r88ExpS);
+                                    var r88dP = MathF.Max(MathF.Abs(r88Items[si].X - r88SrcModels[si].X), MathF.Abs(r88Items[si].Y - r88SrcModels[si].Y));
+                                    r88SrcMaxAlphaDiff = MathF.Max(r88SrcMaxAlphaDiff, r88dA); r88SrcMaxScaleDiff = MathF.Max(r88SrcMaxScaleDiff, r88dS); r88SrcMaxPosDiff = MathF.Max(r88SrcMaxPosDiff, r88dP);
+                                    r88TickA = MathF.Max(r88TickA, r88dA); r88TickS = MathF.Max(r88TickS, r88dS); r88TickP = MathF.Max(r88TickP, r88dP); r88SrcComparisons++;
+                                }
+                                if (r88TickA > 0.0005f) { r88SrcAlphaTicks++; if (r88SrcFirstDiff < 0) r88SrcFirstDiff = r88SinceHit; }
+                                if (r88TickS > 0.002f) r88SrcScaleTicks++;
+                                if (r88TickP > 0.05f) r88SrcPosTicks++;
+                            }
                         }
                         else if (r88TrailState is not null && r88TrailGoneTick < 0)
                         {
@@ -2341,6 +2423,7 @@ public partial class R49W5M1Probe : Node2D
                 var r88HitAlphaOk = r88PreHitAlphas.Count > 0 && r88HitAlphas.Count == r88PreHitAlphas.Count;
                 if (r88HitAlphaOk) for (var ai = 0; ai < r88PreHitAlphas.Count; ai++) { var expectedA = r88PreHitAlphas[ai] + (1f - r88PreHitAlphas[ai]) * (1f / 49f); if (MathF.Abs(r88HitAlphas[ai] - expectedA) > 0.0002f) r88HitAlphaOk = false; }
                 var r88HitOk = r88HitTick >= 0 && r88PreHitUpdates >= 0 && r88UpdatesAtHit == r88PreHitUpdates && r88CrossFadeAgeAtHit == 1 && r88RemovedAfterHit == 50 && r88HitAlphaOk;
+                var r88SrcOk = r88HitTick >= 0 && r88SourceDef is not null && r88FadeDef is not null && r88SrcAgeAdvanced && !r88SrcCountMismatch && r88SrcComparisons == r88HitSnap.Count * 48 && r88SrcAlphaTicks == 0 && r88SrcScaleTicks == 0 && r88SrcPosTicks == 0;
                 GD.Print($"R49 R88 SNOWPEA tag={_tag} wide={(_wide ? 1 : 0)} captured={r88Captured} step={r88ShotStep} actor=({r88ActorX:R},{r88ActorY:R}) muzzleLocal=({r88MuzzleX:R},{r88MuzzleY:R}) projShot=({r88ProjXAtShot:R},{r88ProjYAtShot:R}) spawn=({r88SpawnX:R},{r88SpawnY:R}) puffNode={r88PuffNode != null} puffCenter=({r88PuffCenterX:R},{r88PuffCenterY:R}) puffZ={r88PuffZ} puffEmitters={r88PuffEmitters} puffDurs={r88PuffDur0}/{r88PuffDur1} puffDrawn={r88PuffDrawn} puffMissing={r88PuffMissing} snowNames=[{r88SnowNames}] puffGoneTick={r88PuffGoneTick} puffMaxSpawned={r88PuffMaxSpawned} puffFreed={r88PuffFreed} trailSpawned={r88TrailSpawned} trailCenterShot=({r88TrailCenterX:R},{r88TrailCenterY:R}) trailDur={r88TrailDur} trailDefEmitters={r88TrailDefEmitters} trailFollowCount={r88TrailFollowCount} trailMaxUpdates={r88TrailMaxUpdates} trailAgeAt20={r88TrailAgeAt20} trailGoneTick={r88TrailGoneTick} trailUpdatesGone={r88TrailUpdatesAtGone} trailFinished={r88TrailFinished} trailCrossFades={rt88.ProjectileTrailCrossFades}");
                 Check("R88 REVIEW25-VIS-01 real 5-1 SNOW_PEA on preplaced pot(0,1) first shot: spawn=(101.6,265.7) post-pot; real scene *snow* contains ParticleEffect_snowpea_puff node, State.Center=(shotX+8,shotY+13)=(109.6,278.7), Z=RowBandZ.At(row1,MowerSlot+1)=161 (source MAKERENDERORDER row mower+1, not top400000), 2 emitters/duration20, texture draw resolves no missing; node finishes/disappears after20 ticks",
                     r88SpawnOk && r88PuffOk && r88PuffLifeOk, $"spawn={r88SpawnX:R},{r88SpawnY:R} puffCenter={r88PuffCenterX:R},{r88PuffCenterY:R} puffZ={r88PuffZ} dur={r88PuffDur0}/{r88PuffDur1} drawn={r88PuffDrawn} missing={r88PuffMissing} goneTick={r88PuffGoneTick} maxSpawned={r88PuffMaxSpawned} freed={r88PuffFreed} snowNames=[{r88SnowNames}]");
@@ -2349,6 +2432,9 @@ public partial class R49W5M1Probe : Node2D
                 GD.Print($"R49 R92 HIT tag={_tag} wide={(_wide ? 1 : 0)} hitTick={r88HitTick} preHitUpdates={r88PreHitUpdates} updatesAtHit={r88UpdatesAtHit} crossFadeAgeAtHit={r88CrossFadeAgeAtHit} hitAlphaOk={r88HitAlphaOk} preVis={r88PreHitAlphas.Count} hitVis={r88HitAlphas.Count} hitAlphaMin={r88HitAlphaMin:R} crossFades={rt88.ProjectileTrailCrossFades} goneTick={r88TrailGoneTick} removedAfterHit={r88RemovedAfterHit} updatesAtGone={r88TrailUpdatesAtGone}");
                 Check("R92 REVIEW28-MECH-01 real SnowPea attached trail hit tick: source emitter not Step (UpdatesAtHit==preHitUpdates), but CrossFade target initialized at hit with age1/fraction1/49 (rendered alpha blend applied) and target own alpha timeValue0; hit+1..48 fraction(n+1)/49 & timeValue n/49, hit+49 age50 alpha0 invisible, hit+50 deleted/Finished/removed (source system mDead hit+51 separate); hit+51 no longer project Finished; attached Step→Translate unchanged",
                     r88HitOk, $"hitTick={r88HitTick} preHitUpdates={r88PreHitUpdates} updatesAtHit={r88UpdatesAtHit} crossFadeAgeAtHit={r88CrossFadeAgeAtHit} hitAlphaOk={r88HitAlphaOk} preVis={r88PreHitAlphas.Count} hitVis={r88HitAlphas.Count} hitAlphaMin={r88HitAlphaMin:R} goneTick={r88TrailGoneTick} removedAfterHit={r88RemovedAfterHit} crossFades={rt88.ProjectileTrailCrossFades} updatesAtGone={r88TrailUpdatesAtGone}");
+                GD.Print($"R49 R93 SOURCE tag={_tag} wide={(_wide ? 1 : 0)} hitSnapCount={r88HitSnap.Count} comparisons={r88SrcComparisons} sourceAgeAdvanced={r88SrcAgeAdvanced} sourceMismatchTicks={r88SrcAlphaTicks} firstN={r88SrcFirstDiff} maxAlphaDiff={r88SrcMaxAlphaDiff:R} scaleMismatchTicks={r88SrcScaleTicks} maxScaleDiff={r88SrcMaxScaleDiff:R} posMismatchTicks={r88SrcPosTicks} maxPosDiff={r88SrcMaxPosDiff:R} countMismatch={r88SrcCountMismatch}");
+                Check("R93 REVIEW29-MECH-01 real SnowPea FadeOut full chain: source particle continues normal UpdateParticle aging/fields during fade (holds only at duration-1), per-tick source alpha & scale & position match independent model for all48 ticks; R92 target age/fraction/timeValue timetable and hit+50 unchanged",
+                    r88SrcOk, $"hitSnapCount={r88HitSnap.Count} comparisons={r88SrcComparisons} sourceAgeAdvanced={r88SrcAgeAdvanced} sourceMismatchTicks={r88SrcAlphaTicks} firstN={r88SrcFirstDiff} maxAlphaDiff={r88SrcMaxAlphaDiff:R} scaleMismatchTicks={r88SrcScaleTicks} maxScaleDiff={r88SrcMaxScaleDiff:R} posMismatchTicks={r88SrcPosTicks} maxPosDiff={r88SrcMaxPosDiff:R} countMismatch={r88SrcCountMismatch}");
                 await Shot("15_r88_snowpea_puff_and_trail");
                 scene87.QueueFree(); await Frames(2);
             }

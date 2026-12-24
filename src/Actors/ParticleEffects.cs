@@ -618,25 +618,16 @@ public sealed class ParticleEffectState
     {
         if (p.CrossFadeTotal > 0)
         {
-            // FadeOut (PvzpParticleEmitter::CrossFadeParticle): the source particle is held on
-            // its current frame; its alpha is blended toward the target emitter's particleAlpha
-            // (1 -> 0 over crossFadeDuration = 50 ticks for PuffShroomTrail). Motion continues
-            // from the current field values. No natural lifetime expiry while fading.
+            // R92 target age/phase: CrossFadeAge starts1 at arm; Step hit+1..49 →2..50.
+            // R93 REVIEW29-MECH-01: source particles are NOT frozen during FadeOut. Source
+            // PvzpParticle.cpp 637-670 only holds age at duration-1 when age>=duration;
+            // before that they keep TimeValue=age/(duration-1), fields/predicate,
+            // position+=velocity, spin/animation and age++. GetRenderParams still blends
+            // this evolving source alpha/scale/position into the target. Fall through to the
+            // shared UpdateParticle body below (only CrossFadeAge gates target removal).
             if (p.CrossFadeAge >= p.CrossFadeTotal)
                 return false;
             p.CrossFadeAge++;
-            p.TimeValue = p.Duration > 1 ? p.Age / (float)(p.Duration - 1) : 0f;
-            var fadeDef = e.Def;
-            for (var i = 0; i < fadeDef.ParticleFields.Count && i < 8; i++)
-                UpdateParticleField(e, p, fadeDef.ParticleFields[i], i);
-            p.X += p.VX;
-            p.Y += p.VY;
-            var fadeSpinSpeed = ReadParticleTrack(e, p, ParticleSlot.SpinSpeed) * 0.01f;
-            var fadeSpinAngle = ReadParticleTrack(e, p, ParticleSlot.SpinAngle);
-            var fadeLastSpinAngle = fadeDef.ParticleSpinAngle.EvaluateFromLast(p.LastTimeValue, p.Interp[(int)ParticleSlot.SpinAngle]);
-            p.Spin += DegToRad(fadeSpinSpeed + fadeSpinAngle - fadeLastSpinAngle) + p.SpinVelocity;
-            p.LastTimeValue = p.TimeValue;
-            return true;
         }
         if (p.Age >= p.Duration)
         {
@@ -645,6 +636,8 @@ public sealed class ParticleEffectState
             // RANDOM_LAUNCH_SPIN | SYSTEM_LOOPS | PARTICLE_LOOPS) has one such forever particle.
             if (Bit(e.Def.ParticleFlags, 4))
                 p.Age = 0;
+            else if (p.CrossFadeTotal > 0)
+                p.Age = p.Duration - 1; // source lines 641-642: hold only on last frame
             else
                 return false; // no crossfade / onDuration in these systems
         }

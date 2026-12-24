@@ -419,4 +419,129 @@ public sealed class World5M1R87Tests
             Assert.Equal(0, state.LiveParticleCount);
         }
     }
+
+    private sealed class R93Obs
+    {
+        public float X, Y, VX, VY, TimeValue, LastTimeValue, AlphaInterp, ScaleInterp;
+        public int Age, Duration, CrossFadeAge, CrossFadeTotal;
+        public readonly float[] FieldInterpX = new float[8];
+        public readonly float[] FieldInterpY = new float[8];
+    }
+
+    private sealed class R93Model
+    {
+        public float X, Y, VX, VY, TimeValue, LastTimeValue;
+        public int Age, Duration;
+    }
+
+    private static List<R93Obs> R93Snapshots(ParticleEffectState state)
+    {
+        var result = new List<R93Obs>();
+        var emitters = (System.Collections.IEnumerable)(typeof(ParticleEffectState)
+            .GetField("_emitters", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(state)!);
+        foreach (var emitter in emitters)
+        {
+            var particles = (System.Collections.IEnumerable)emitter.GetType()
+                .GetField("Particles", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(emitter)!;
+            foreach (var p in particles)
+            {
+                var t = p.GetType();
+                float F(string name) => (float)t.GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(p)!;
+                int I(string name) => (int)t.GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(p)!;
+                var interp = (float[])t.GetField("Interp", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(p)!;
+                var o = new R93Obs { X = F("X"), Y = F("Y"), VX = F("VX"), VY = F("VY"), TimeValue = F("TimeValue"), LastTimeValue = F("LastTimeValue"),
+                    Age = I("Age"), Duration = I("Duration"), CrossFadeAge = I("CrossFadeAge"), CrossFadeTotal = I("CrossFadeTotal"), AlphaInterp = interp[3], ScaleInterp = interp[7] };
+                Array.Copy((float[])t.GetField("FieldInterpX", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(p)!, o.FieldInterpX, 8);
+                Array.Copy((float[])t.GetField("FieldInterpY", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(p)!, o.FieldInterpY, 8);
+                result.Add(o);
+            }
+        }
+        return result;
+    }
+
+    private static R93Model R93Init(R93Obs o) => new R93Model { X = o.X, Y = o.Y, VX = o.VX, VY = o.VY, TimeValue = o.TimeValue, LastTimeValue = o.LastTimeValue, Age = o.Age, Duration = o.Duration };
+
+    /// <summary>Independent source model PvzpParticle.cpp 635-672 during CrossFade: normal aging until
+    /// duration; only from age>=duration is age held at duration-1. Fields 1 friction,2 acceleration,6 position.</summary>
+    private static void R93SourceStep(ParticleEmitterDefinition def, R93Obs o, R93Model m)
+    {
+        var age = m.Age; var dur = m.Duration;
+        if (age >= dur)
+        {
+            if ((def.ParticleFlags & 16) != 0) age = 0;
+            else age = dur - 1; // source particle has mCrossFadeDuration=50 > 0
+        }
+        var tv = dur > 1 ? age / (float)(dur - 1) : 0f;
+        for (var i = 0; i < def.ParticleFields.Count && i < 8; i++)
+        {
+            var f = def.ParticleFields[i];
+            var x = f.X.Evaluate(tv, o.FieldInterpX[i]);
+            var y = f.Y.Evaluate(tv, o.FieldInterpY[i]);
+            if (f.FieldType == 1) { m.VX *= 1f - x; m.VY *= 1f - y; }
+            else if (f.FieldType == 2) { m.VX += 0.01f * x; m.VY += 0.01f * y; }
+            else if (f.FieldType == 6)
+            {
+                var lx = f.X.EvaluateFromLast(m.LastTimeValue, o.FieldInterpX[i]);
+                var ly = f.Y.EvaluateFromLast(m.LastTimeValue, o.FieldInterpY[i]);
+                m.X += x - lx; m.Y += y - ly;
+            }
+        }
+        m.X += m.VX; m.Y += m.VY;
+        m.Age = age + 1; m.LastTimeValue = tv; m.TimeValue = tv;
+    }
+
+    private static List<ParticleRenderItem> R93Items(ParticleEffectState state)
+    {
+        var items = new List<ParticleRenderItem>(); state.FillRenderItems(items); return items;
+    }
+
+    [Fact]
+    public void R93_FadeOutSourceParticlesContinueAging_AllAlphaScalePositionTicksMatchSourceModel_BothSnowPeaAndPuff()
+    {
+        var seed = 0x9301u;
+        foreach (var name in new[] { "snowpea_trail", "puff_shroom_trail" })
+        {
+            var def = ParticleCatalog.Default.Systems[name];
+            var sourceDef = def.Emitters[0]; var fadeDef = def.Emitters.Single(e => e.Name == "FadeOut");
+            var state = new ParticleEffectState(def, 300f, 200f, seed++);
+            for (var i = 0; i < 14; i++) state.Step();
+            var snapshot = R93Snapshots(state); var preItems = R93Items(state);
+            Assert.True(snapshot.Count > 0); Assert.Equal(snapshot.Count, preItems.Count);
+            Assert.True(state.TriggerCrossFade("FadeOut"));
+            var models = snapshot.Select(R93Init).ToList();
+            var alphaMismatchTicks = 0; var scaleMismatchTicks = 0; var posMismatchTicks = 0;
+            var maxAlphaDiff = 0f; var maxScaleDiff = 0f; var maxPosDiff = 0f; var comparisons = 0; var sourceAgeAdvanced = false;
+            for (var n = 1; n <= 48; n++)
+            {
+                state.Step();
+                for (var i = 0; i < snapshot.Count; i++)
+                {
+                    R93SourceStep(sourceDef, snapshot[i], models[i]);
+                    if (MathF.Abs(models[i].TimeValue - snapshot[i].TimeValue) > 0.0001f) sourceAgeAdvanced = true;
+                }
+                var items = R93Items(state);
+                Assert.Equal(snapshot.Count, items.Count);
+                var targetAlpha = fadeDef.ParticleAlpha.Evaluate(n / 49f, 0f); // R92 target own timeValue n/49
+                var fraction = (n + 1) / 49f; // R92 target age n+1
+                var tickAlpha = 0f; var tickScale = 0f; var tickPos = 0f;
+                for (var i = 0; i < snapshot.Count; i++)
+                {
+                    var srcAlphaNow = sourceDef.ParticleAlpha.Evaluate(models[i].TimeValue, snapshot[i].AlphaInterp);
+                    var expectedAlpha = srcAlphaNow + (targetAlpha - srcAlphaNow) * fraction;
+                    var expectedScale = sourceDef.ParticleScale.Evaluate(models[i].TimeValue, snapshot[i].ScaleInterp);
+                    var da = MathF.Abs(items[i].Alpha - expectedAlpha); var ds = MathF.Abs(items[i].ScaleX - expectedScale);
+                    var dp = MathF.Max(MathF.Abs(items[i].X - models[i].X), MathF.Abs(items[i].Y - models[i].Y));
+                    maxAlphaDiff = MathF.Max(maxAlphaDiff, da); maxScaleDiff = MathF.Max(maxScaleDiff, ds); maxPosDiff = MathF.Max(maxPosDiff, dp);
+                    tickAlpha = MathF.Max(tickAlpha, da); tickScale = MathF.Max(tickScale, ds); tickPos = MathF.Max(tickPos, dp); comparisons++;
+                }
+                if (tickAlpha > 0.0005f) alphaMismatchTicks++;
+                if (tickScale > 0.002f) scaleMismatchTicks++;
+                if (tickPos > 0.05f) posMismatchTicks++;
+            }
+            Assert.True(sourceAgeAdvanced); // test is meaningful: source TimeValue evolves beyond hit snapshot
+            Assert.Equal(0, alphaMismatchTicks); Assert.Equal(0, scaleMismatchTicks); Assert.Equal(0, posMismatchTicks);
+            Assert.True(maxAlphaDiff <= 0.0005f); Assert.True(maxScaleDiff <= 0.002f); Assert.True(maxPosDiff <= 0.05f);
+            Assert.True(comparisons >= 48);
+        }
+    }
 }
