@@ -248,8 +248,10 @@ public partial class R102WidescreenProbe : Node2D
         var sunTarget = (Vector2)(Prop(rt, "SunCollectTarget") ?? Vector2.Zero);
         var coinTarget = (Vector2)(rt.GetType().GetProperty("CoinCollectTarget")?.GetValue(rt) ?? Vector2.Zero);
         var halfW = WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size).X;
-        Check("hud: sun / coin flight targets follow the left-edge counters",
-            Near(sunTarget, new Vector2(45f - halfW, 30f), 0.05f) && Near(coinTarget, new Vector2(39f - halfW, 558f), 0.05f),
+        // R76/R75 VIS-03: runtime gameplay targets stay the original content coordinates on
+        // every window; the wide HUD offset applies only to the presentation sun/coin views.
+        Check("hud: runtime sun / coin gameplay targets stay original content (45,30)/(39,558) on wide; HUD offset is presentation-only",
+            Near(sunTarget, new Vector2(45f, 30f), 0.05f) && Near(coinTarget, new Vector2(39f, 558f), 0.05f),
             $"sunTarget={sunTarget} coinTarget={coinTarget} half={halfW}");
         var stageCam = (float)(Prop(level, "StageCameraX") ?? float.NaN);
         Check("hud: Battle StageCameraX is still 0 (800x600 stage centered & identical)", MathF.Abs(stageCam) < 0.01f, $"stageCam={stageCam}");

@@ -681,8 +681,11 @@ public partial class R113FullscreenHotkeyProbe : Node2D
         if (!reached) return;
         await Frames(10);
         var runtime = (LevelRuntime)Raw(level, "_runtime")!;
+        // R76/R75 VIS-03: runtime gameplay collect targets are original content coordinates on
+        // both windows; the wide HUD offset is presentation-only.
         var battleWideOk = WidescreenArt.IsActive(level) == _wide &&
-                           (!_wide || MathF.Abs(((Vector2)(Prop(runtime, "SunCollectTarget") ?? Vector2.Zero)).X + 88f) < 1f);
+                           Near((Vector2)(Prop(runtime, "SunCollectTarget") ?? Vector2.Zero), new Vector2(45f, 30f), 0.05f) &&
+                           Near((Vector2)(Prop(runtime, "CoinCollectTarget") ?? Vector2.Zero), new Vector2(39f, 558f), 0.05f);
         Check("battle windowed: Battle phase, level root at the centered offset, visible/aspect and wide-stage state match the seeded layout",
             runtime.Phase == LevelPhase.Battle && Near(level.Position, Offset) && Near(GetViewport().GetVisibleRect().Size, _visibleSize) &&
             battleWideOk && !(bool)(Raw(level, "_paused") ?? true),

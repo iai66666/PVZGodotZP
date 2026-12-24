@@ -297,10 +297,12 @@ public partial class R105LimbCoordsProbe : Node2D
             sunView.Position.DistanceTo(new Vector2(sun.X, sun.Y)) < 0.05f &&
             sunView.GlobalPosition.DistanceTo(_root + new Vector2(sun.X, sun.Y)) < 0.06f,
             $"sun=({Fmt(sun.X)},{Fmt(sun.Y)}) viewPos={sunView?.Position} viewGlobal={sunView?.GlobalPosition} puncGlobal={punctuation?.GlobalPosition} root={_root}");
-        Check("SunCollectTarget is a content-space point whose screen position is the screen-left HUD counter (root+target=(45,30))",
-            Near(_rt.SunCollectTarget.X, 45f - _root.X) && Near(_rt.SunCollectTarget.Y, 30f) &&
-            Near(_root.X + _rt.SunCollectTarget.X, 45f) && Near(_root.Y + _rt.SunCollectTarget.Y, 30f),
-            $"target={V(_rt.SunCollectTarget)} root+target={V(_root + _rt.SunCollectTarget)} root={_root}");
+        // R76/R75 VIS-03: runtime gameplay target is always original (45,30); wide HUD anchoring
+        // lives only on the presentation view (its parent offset), not on this content-space token target.
+        Check("SunCollectTarget is the original content gameplay target (45,30) on both windows; wide HUD offset is presentation-only",
+            Near(_rt.SunCollectTarget.X, 45f) && Near(_rt.SunCollectTarget.Y, 30f) &&
+            (!_wide || !Near(_rt.SunCollectTarget.X, 45f - _root.X)),
+            $"target={V(_rt.SunCollectTarget)} root={_root} wide={_wide}");
         Check("Sun token/view is NOT shifted by WsOffset again (Sun view global x == root.x + content x)",
             sunView is not null && Near(sunView.GlobalPosition.X, _root.X + sun.X, 0.06f),
             $"viewGlobalX={Fmt(sunView?.GlobalPosition.X ?? float.NaN)} rootX+sunX={Fmt(_root.X + sun.X)}");
@@ -314,10 +316,10 @@ public partial class R105LimbCoordsProbe : Node2D
             coinView is not null && coinView.GetParent() == punctuation && coinView.Position == Vector2.Zero &&
             punctuation!.GlobalPosition.DistanceTo(_root + _entityRoot.Position) < 0.05f && coin.X >= 0f && coin.X < 800f,
             $"coin=({coin.X},{coin.Y}) viewPos={coinView?.Position} puncGlobal={punctuation?.GlobalPosition} want={_root + _entityRoot.Position}");
-        Check("CoinCollectTarget is content-space whose screen point is the screen-left coin bank (root+target=(39,558))",
-            Near(_rt.CoinCollectTarget.X, 39f - _root.X) && Near(_rt.CoinCollectTarget.Y, 558f) &&
-            Near(_root.X + _rt.CoinCollectTarget.X, 39f) && Near(_root.Y + _rt.CoinCollectTarget.Y, 558f),
-            $"target={V(_rt.CoinCollectTarget)} root+target={V(_root + _rt.CoinCollectTarget)} root={_root}");
+        Check("CoinCollectTarget is the original content gameplay target (39,558) on both windows; wide HUD offset is presentation-only",
+            Near(_rt.CoinCollectTarget.X, 39f) && Near(_rt.CoinCollectTarget.Y, 558f) &&
+            (!_wide || !Near(_rt.CoinCollectTarget.X, 39f - _root.X)),
+            $"target={V(_rt.CoinCollectTarget)} root={_root} wide={_wide}");
     }
 
     private async Task CaseAwardAuditAsync()

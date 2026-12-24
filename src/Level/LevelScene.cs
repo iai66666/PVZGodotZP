@@ -3216,8 +3216,11 @@ public partial class LevelScene : Control
             else
             {
                 _sunWideFlightStartDistance.Remove(sun.Id);
+                // SunSprite.Apply sets Position to the token's content X/Y (unlike CoinSprite's
+                // local-space _Draw). Do not zero it here: that would leave every non-collected
+                // sun frozen at (0,0). The presentation-only offset is added only in the
+                // collected/wide branch above; Apply itself restores the unshifted position here.
                 view.Apply(sun, sunRuntimeTarget);
-                view.Position = Vector2.Zero;
             }
         }
 

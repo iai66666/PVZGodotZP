@@ -644,10 +644,10 @@ public partial class R108TitleFullscreenProbe : Node2D
         Check("level r108 click: pause Options Full Screen enters real Fullscreen at desktop size",
             entered && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen && DisplayServer.WindowGetSize() == screen,
             $"ds={DisplayServer.WindowGetSize()} screen={screen}");
-        Check("level r108 in fullscreen: level still paused, root 133, visible 1066x600, wide HUD target -88, fullscreen=true persisted",
+        Check("level r108 in fullscreen: level still paused, root 133, visible 1066x600, wide runtime SunCollectTarget stays original (45,30), fullscreen=true persisted",
             (bool)(Raw(level, "_paused") ?? false) && Near(level.Position, new Vector2(133f, 0f)) &&
             Near(GetViewport().GetVisibleRect().Size, new Vector2(1066f, 600f)) && WidescreenArt.IsActive(level) &&
-            MathF.Abs(((Vector2)(Prop(rt, "SunCollectTarget") ?? Vector2.Zero)).X + 88f) < 1f &&
+            Near((Vector2)(Prop(rt, "SunCollectTarget") ?? Vector2.Zero), new Vector2(45f, 30f), 0.05f) &&
             ConfigText().Contains("fullscreen=true", StringComparison.Ordinal) && ConfigText().Contains("widescreen16x9=true", StringComparison.Ordinal),
             $"target={Prop(rt, "SunCollectTarget")} {WidescreenLayout.DescribeState()}");
         await Shot("level_in_fullscreen_wide_2560x1440");
@@ -668,9 +668,9 @@ public partial class R108TitleFullscreenProbe : Node2D
             Near(GetViewport().GetVisibleRect().Size, new Vector2(1066f, 600f)) && GetWindow().ContentScaleAspect == Window.ContentScaleAspectEnum.Expand &&
             (bool)(Raw(level, "_paused") ?? false) && Near(level.PauseOptionsDragOffset, Vector2.Zero),
             $"pos={level.Position} size={level.Size} clip={level.ClipContents} visible={GetViewport().GetVisibleRect().Size} paused={Raw(level, "_paused")}");
-        Check("level r108 exit: wide state recomputed for the stage/HUD (SunCollectTarget=-88; WidescreenArt active; backdrop not blur)",
-            WidescreenArt.IsActive(level) && MathF.Abs(targetAfter.X + 88f) < 1f &&
-            MathF.Abs(((Vector2)(Prop(rt, "CoinCollectTarget") ?? Vector2.Zero)).X - (39f - 133f)) < 1f,
+        Check("level r108 exit: wide state recomputed for the stage/UI; runtime targets remain original content (sun 45,30; coin 39,558), WidescreenArt active; backdrop not blur",
+            WidescreenArt.IsActive(level) && Near(targetAfter, new Vector2(45f, 30f), 0.05f) &&
+            Near((Vector2)(Prop(rt, "CoinCollectTarget") ?? Vector2.Zero), new Vector2(39f, 558f), 0.05f),
             $"sunTarget={targetAfter} coinTarget={Prop(rt, "CoinCollectTarget")}");
         Check("level r108 exit: fullscreen=false + widescreen16x9=true persisted",
             !MenuSettings.FullScreen && MenuSettings.Widescreen16x9 &&

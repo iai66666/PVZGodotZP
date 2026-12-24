@@ -251,7 +251,7 @@ public partial class R114StartupWindowProbe : Node2D
             OsClientSize() == expected && Near(GetViewport().GetVisibleRect().Size, WideVisible) &&
             GetWindow().ContentScaleAspect == Window.ContentScaleAspectEnum.Expand && Near(level.Position, new Vector2(133f, 0f)) &&
             Near(level.Size, new Vector2(800f, 600f)) && !level.ClipContents && WidescreenArt.IsActive(level) &&
-            MathF.Abs(sunTarget.X + 88f) < 1f && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Windowed,
+            Near(sunTarget, new Vector2(45f, 30f), 0.05f) && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Windowed,
             $"phase={Prop(rt, "Phase")} sunTarget={sunTarget} pos={level.Position} clip={level.ClipContents} {ModeSummary()}");
         var levelImg = await Shot(_case + "_level_1-1_raw_1280x720");
         if (levelImg != null)
