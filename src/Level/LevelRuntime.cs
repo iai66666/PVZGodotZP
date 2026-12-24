@@ -214,10 +214,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // persisted mid-intro can re-evaluate the same chooser gate immediately.
             _chooserPolicyOverride = chooserPolicy;
             _chooserProfileSnapshot = BuildEffectiveChooserProfile(chooserProfile);
-            var effectiveChooserProfile = _chooserProfileSnapshot;
-            _chooserDecision = effectiveChooserProfile != null
-                ? SeedChooserPolicy.Evaluate(data, definition, effectiveChooserProfile, chooserPolicy)
-                : SeedChooserPolicy.LegacyDecision(data, definition, plan);
+            // R98 cleanup: one Evaluate per chooser construction (R97 draft had a duplicate identical call).
             _chooserDecision = _chooserProfileSnapshot != null
                 ? SeedChooserPolicy.Evaluate(data, definition, _chooserProfileSnapshot, chooserPolicy)
                 : SeedChooserPolicy.LegacyDecision(data, definition, plan);

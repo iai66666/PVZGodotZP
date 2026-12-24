@@ -1006,7 +1006,10 @@ public partial class LevelScene
         if (decisions.Count > 0)
         {
             _chooserWarningQueue.AddRange(decisions);
-            _audio.PlaySfx("buzzer.ogg", -8f);
+            // R98 W5M2R5-AUDIO-01: source OnStartButton→DisplayRepickWarningDialog→LawnMessageBox
+            // plays NO sample on warning appearance. Do not play buzzer/tap here. SOUND_BUZZER is
+            // only the Dave-locked bank-card click (SeedChooserScreen.cpp:1061) below; modal
+            // pointer-down supplies gravebutton.ogg and keyboard ButtonDepress is silent.
             GD.Print($"LEVEL chooser START WARNING QUEUE count={decisions.Count} keys=[{string.Join(",", decisions.Select(d => d.MessageKey))}] availablePool={_runtime.ChooserPoolSeedIds.Count} selected=[{string.Join(",", _chooserSelection)}] bank={_chooserSeedsInBank}/{RequiredChooserCount()}");
             ShowChooserStartWarning(decisions[0]);
             QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
