@@ -2215,6 +2215,96 @@ public partial class R49W5M1Probe : Node2D
                 await Frames(1); await Shot("14_r87_fire_shooters_pot_origin");
                 scene86.QueueFree(); await Frames(2);
             }
+
+            // ---- R88 REVIEW25-VIS-01/02: SnowPea real roof-pot shot: muzzle SNOWPEA_PUFF + attached SNOWPEA_TRAIL ----
+            {
+                var r88ProfilePath = WriteProfile("W5M1R88", 41, false);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", r88ProfilePath);
+                var scene87 = packed.Instantiate<LevelScene>();
+                SetFld(scene87, "_levelId", "5-1"); SetFld(scene87, "_seed", Seed);
+                AddChild(scene87); await Frames(3);
+                var rt88 = Fld<LevelRuntime>(scene87, "_runtime"); var bridge88 = (ActorSceneBridge)rt88.Bridge; var combat88 = (IActorCombatBridge)rt88.Bridge;
+                SetFld(rt88, "_waveCountdown", 1000000000);
+                var g88 = 0; while (rt88.Phase == LevelPhase.Intro && g88++ < 50000) rt88.SeekTo(rt88.TimelineTick + 1);
+                var r88Chosen = new[] { "SNOW_PEA", "CABBAGE_PULT", "CHOMPER", "SPIKEWEED", "POTATO_MINE", "PEASHOOTER" }.Where(id => rt88.ChooserPoolSeedIds.Contains(id)).Take(rt88.ChooserRequiredCount).ToArray();
+                if (rt88.Phase == LevelPhase.Chooser) rt88.ConfirmChooser(r88Chosen);
+                g88 = 0; while (rt88.Phase != LevelPhase.Battle && g88++ < 50000) rt88.SeekTo(rt88.TimelineTick + 1);
+                SetFld(rt88, "_waveCountdown", 1000000000); SetFld(rt88, "_skySunCountdown", 1000000000); SetFld(rt88, "_battleSun", 1000000);
+                var r88SnowSlot = -1; for (var csi = 0; csi < rt88.BattleCards.Count; csi++) if (rt88.BattleCards[csi].SeedId == "SNOW_PEA") r88SnowSlot = csi;
+                if (r88SnowSlot >= 0) rt88.BattleCards[r88SnowSlot].CooldownTicks = 0;
+                var r88Planted = r88SnowSlot >= 0 && rt88.TryPlant(r88SnowSlot, 0, 1);
+                var r88Snap = combat88.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_06" && s.Row == 1 && MathF.Abs(s.X - 40f) < 0.6f);
+                var r88Snow = r88Snap.Handle == 0 ? null : bridge88.TryGetActorState(r88Snap.Handle);
+                var r88ActorMap = (System.Collections.IDictionary)PrivField(bridge88, "_actors")!;
+                var r88Node = r88Snap.Handle == 0 ? null : r88ActorMap[(long)r88Snap.Handle] as Actor;
+                var r88TargetH = rt88.Bridge.Spawn(new ActorSpawnRequest("Z_01", 560f, BoardGeometry.GetZombiePosYBasedOnRow(560f, 1, TerrainKind.Roof), 1, false, false, string.Empty, Array.Empty<string>()));
+                Check("R88 setup real fresh 5-1 SNOW_PEA real chooser card planted on preplaced pot(0,1)+real Z_01 row1", r88Planted && r88Snow is not null && r88Node is not null && rt88.RoofFlowerPotsPlaced == 25 && bridge88.HasFlowerPotAt(0, 1), $"slot={r88SnowSlot} planted={r88Planted} phase={rt88.Phase} pots={rt88.RoofFlowerPotsPlaced} actor=({r88Snow?.X:R},{r88Snow?.Y:R}) col={r88Snow?.PlantCellColumn} shootFireParticle={r88Snow?.Definition.Shoot?.FireParticle} trail={r88Snow?.ProjectileDefinition?.TrailParticle}");
+                var r88Captured = false; var r88ShotStep = -1; var r88ProjId = -1; var r88ProjXAtShot = float.NaN; var r88ProjYAtShot = float.NaN; var r88SpawnX = float.NaN; var r88SpawnY = float.NaN;
+                var r88ActorX = float.NaN; var r88ActorY = float.NaN; var r88MuzzleX = float.NaN; var r88MuzzleY = float.NaN; var r88TrailBefore = rt88.ProjectileTrailsSpawned;
+                ParticleEffectNode? r88PuffNode = null; ParticleEffectState? r88TrailState = null; var r88SnowNames = ""; var r88PuffDrawn = -1; var r88PuffMissing = -1;
+                var r88PuffCenterX = float.NaN; var r88PuffCenterY = float.NaN; var r88PuffZ = int.MinValue; var r88PuffEmitters = -1; var r88PuffDur0 = -1; var r88PuffDur1 = -1;
+                var r88TrailCenterX = float.NaN; var r88TrailCenterY = float.NaN; var r88TrailSpawned = -1; var r88TrailDur = -1; var r88TrailDefEmitters = -1;
+                for (var r88Step = 0; r88Step < 400 && !r88Captured && r88Node is not null; r88Step++)
+                {
+                    rt88.Step(); r88Node.SyncVisualFrame();
+                    var r88Proj = rt88.Projectiles.FirstOrDefault(pr => pr.ProjectileId == "SNOW_PEA" && pr.Row == 1);
+                    if (r88Proj is null) continue;
+                    r88Captured = true; r88ShotStep = r88Step; r88ProjId = r88Proj.Id; r88ProjXAtShot = r88Proj.X; r88ProjYAtShot = r88Proj.Y;
+                    r88SpawnX = r88Proj.X - r88Proj.VelocityX; r88SpawnY = r88Proj.Y; // straight SNOW_PEA already advanced one 3.33 tick
+                    r88ActorX = r88Snow!.X; r88ActorY = r88Snow.Y; r88MuzzleX = r88Snow.MuzzleLocalX; r88MuzzleY = r88Snow.MuzzleLocalY;
+                    r88SnowNames = string.Join(",", scene87.FindChildren("*", "", true, false).OfType<Node>().Select(n => n.Name.ToString()).Where(n => n.Contains("snow", StringComparison.OrdinalIgnoreCase)).ToArray());
+                    r88PuffNode = scene87.FindChildren("ParticleEffect_snowpea_puff*", "", true, false).OfType<ParticleEffectNode>().FirstOrDefault();
+                    r88TrailState = rt88.ProjectileTrails.FirstOrDefault(s => s.Name == "snowpea_trail");
+                    r88TrailSpawned = rt88.ProjectileTrailsSpawned - r88TrailBefore;
+                    if (r88PuffNode?.State is { } r88PS) { r88PuffCenterX = r88PS.CenterX; r88PuffCenterY = r88PS.CenterY; r88PuffEmitters = r88PS.Definition.Emitters.Count; r88PuffDur0 = r88PS.EmitterDuration(0); r88PuffDur1 = r88PS.EmitterDuration(1); r88PuffZ = r88PuffNode.ZIndex; }
+                    if (r88TrailState is { } r88TS) { r88TrailCenterX = r88TS.CenterX; r88TrailCenterY = r88TS.CenterY; r88TrailDur = r88TS.EmitterDuration(0); r88TrailDefEmitters = r88TS.Definition.Emitters.Count; }
+                }
+                await Frames(1); // let the real muzzle ParticleEffectNode draw/resolve its textures at the shot frame
+                if (r88PuffNode is not null && GodotObject.IsInstanceValid(r88PuffNode)) { r88PuffDrawn = r88PuffNode.DrawnItemCount; r88PuffMissing = r88PuffNode.MissingTextureCount; }
+                var r88PuffGoneTick = -1; var r88PuffMaxSpawned = 0; var r88PuffFinalFinished = false; var r88TrailGoneTick = -1; var r88TrailFollowCount = 0; var r88TrailMaxUpdates = 0; var r88TrailAgeAt20 = -1; var r88TrailFinished = false; var r88TrailUpdatesAtGone = -1;
+                if (r88Captured)
+                {
+                    for (var r88Tick = 1; r88Tick <= 500 && (r88PuffGoneTick < 0 || r88TrailGoneTick < 0); r88Tick++)
+                    {
+                        rt88.Step(); r88Node!.SyncVisualFrame();
+                        if (r88PuffNode is not null && GodotObject.IsInstanceValid(r88PuffNode))
+                        {
+                            r88PuffNode.SyncToHostTick(bridge88.TickValue);
+                            if (r88PuffNode.State is { } r88PState)
+                            {
+                                r88PuffMaxSpawned = Math.Max(r88PuffMaxSpawned, r88PState.TotalSpawned);
+                                if (r88PState.Finished && r88PuffGoneTick < 0) { r88PuffGoneTick = r88Tick; r88PuffFinalFinished = true; }
+                            }
+                        }
+                        var r88TrailAlive = r88TrailState is not null && rt88.ProjectileTrails.Any(s => ReferenceEquals(s, r88TrailState));
+                        if (r88TrailAlive)
+                        {
+                            var r88Owner = rt88.Projectiles.FirstOrDefault(pr => pr.Id == r88ProjId);
+                            if (r88Owner is not null && MathF.Abs(r88TrailState!.CenterX - (r88Owner.X + 8f)) < 0.05f && MathF.Abs(r88TrailState.CenterY - (r88Owner.Y + 13f)) < 0.05f) r88TrailFollowCount++;
+                            r88TrailMaxUpdates = Math.Max(r88TrailMaxUpdates, r88TrailState!.Updates);
+                            if (r88TrailState.Updates == 20) r88TrailAgeAt20 = r88TrailState.EmitterAge(0);
+                        }
+                        else if (r88TrailState is not null && r88TrailGoneTick < 0)
+                        {
+                            r88TrailGoneTick = r88Tick; r88TrailFinished = r88TrailState.Finished; r88TrailUpdatesAtGone = r88TrailState.Updates;
+                        }
+                    }
+                    await Frames(1); // flush QueueFree of the finished muzzle node
+                }
+                var r88PuffFreed = r88PuffNode is null || !GodotObject.IsInstanceValid(r88PuffNode) || r88PuffNode.IsQueuedForDeletion();
+                var r88SpawnOk = r88Captured && MathF.Abs(r88SpawnX - 101.6f) < 0.05f && MathF.Abs(r88SpawnY - 265.7f) < 0.05f && MathF.Abs(r88SpawnX - (r88ActorX + r88MuzzleX)) < 0.02f && MathF.Abs(r88SpawnY - (r88ActorY + r88MuzzleY - 5f)) < 0.02f;
+                var r88PuffOk = r88PuffNode is not null && r88SnowNames.Contains("snowpea_puff", StringComparison.OrdinalIgnoreCase) && MathF.Abs(r88PuffCenterX - (r88SpawnX + 8f)) < 0.05f && MathF.Abs(r88PuffCenterY - (r88SpawnY + 13f)) < 0.05f && r88PuffZ == RowBandZ.At(1, RowBandZ.MowerSlot + 1) && r88PuffEmitters == 2 && r88PuffDur0 == 20 && r88PuffDur1 == 20 && r88PuffDrawn > 0 && r88PuffMissing == 0;
+                var r88PuffLifeOk = r88PuffGoneTick == 20 && r88PuffFinalFinished && r88PuffMaxSpawned > 0 && r88PuffFreed;
+                var r88TrailInitOk = r88TrailState is not null && r88TrailSpawned == 1 && r88TrailDur == 20 && r88TrailDefEmitters == 2 && r88TrailMaxUpdates >= 20 && r88TrailAgeAt20 == 0;
+                var r88TrailFollowOk = r88TrailFollowCount > 0 && r88TrailGoneTick > 20 && r88TrailFinished && rt88.ProjectileTrailCrossFades >= 1;
+                GD.Print($"R49 R88 SNOWPEA tag={_tag} wide={(_wide ? 1 : 0)} captured={r88Captured} step={r88ShotStep} actor=({r88ActorX:R},{r88ActorY:R}) muzzleLocal=({r88MuzzleX:R},{r88MuzzleY:R}) projShot=({r88ProjXAtShot:R},{r88ProjYAtShot:R}) spawn=({r88SpawnX:R},{r88SpawnY:R}) puffNode={r88PuffNode != null} puffCenter=({r88PuffCenterX:R},{r88PuffCenterY:R}) puffZ={r88PuffZ} puffEmitters={r88PuffEmitters} puffDurs={r88PuffDur0}/{r88PuffDur1} puffDrawn={r88PuffDrawn} puffMissing={r88PuffMissing} snowNames=[{r88SnowNames}] puffGoneTick={r88PuffGoneTick} puffMaxSpawned={r88PuffMaxSpawned} puffFreed={r88PuffFreed} trailSpawned={r88TrailSpawned} trailCenterShot=({r88TrailCenterX:R},{r88TrailCenterY:R}) trailDur={r88TrailDur} trailDefEmitters={r88TrailDefEmitters} trailFollowCount={r88TrailFollowCount} trailMaxUpdates={r88TrailMaxUpdates} trailAgeAt20={r88TrailAgeAt20} trailGoneTick={r88TrailGoneTick} trailUpdatesGone={r88TrailUpdatesAtGone} trailFinished={r88TrailFinished} trailCrossFades={rt88.ProjectileTrailCrossFades}");
+                Check("R88 REVIEW25-VIS-01 real 5-1 SNOW_PEA on preplaced pot(0,1) first shot: spawn=(101.6,265.7) post-pot; real scene *snow* contains ParticleEffect_snowpea_puff node, State.Center=(shotX+8,shotY+13)=(109.6,278.7), Z=RowBandZ.At(row1,MowerSlot+1)=161 (source MAKERENDERORDER row mower+1, not top400000), 2 emitters/duration20, texture draw resolves no missing; node finishes/disappears after20 ticks",
+                    r88SpawnOk && r88PuffOk && r88PuffLifeOk, $"spawn={r88SpawnX:R},{r88SpawnY:R} puffCenter={r88PuffCenterX:R},{r88PuffCenterY:R} puffZ={r88PuffZ} dur={r88PuffDur0}/{r88PuffDur1} drawn={r88PuffDrawn} missing={r88PuffMissing} goneTick={r88PuffGoneTick} maxSpawned={r88PuffMaxSpawned} freed={r88PuffFreed} snowNames=[{r88SnowNames}]");
+                Check("R88 REVIEW25-VIS-02 real SNOW_PEA projectile spawns attached snowpea_trail (source Projectile.cpp118-123 mPos+(8,13), z400000 attach): runtime trail spawned1 at shot anchor; 20-tick SnowFlakes loop (flags41) follows projectile each tick, on hit detaches then FadeOut finishes/disappears; trail State.Name snowpea_trail and definition has2 emitters incl FadeOut",
+                    r88TrailInitOk && r88TrailFollowOk, $"trailCenterAtShot=({r88TrailCenterX:R},{r88TrailCenterY:R}) spawnAnchor=({r88SpawnX+8f:R},{r88SpawnY+13f:R}) dur={r88TrailDur} defEmitters={r88TrailDefEmitters} followCount={r88TrailFollowCount} maxUpdates={r88TrailMaxUpdates} ageAt20={r88TrailAgeAt20} goneTick={r88TrailGoneTick} updatesGone={r88TrailUpdatesAtGone} finished={r88TrailFinished} crossFades={rt88.ProjectileTrailCrossFades}");
+                await Shot("15_r88_snowpea_puff_and_trail");
+                scene87.QueueFree(); await Frames(2);
+            }
         }
         catch (Exception exception)
         {

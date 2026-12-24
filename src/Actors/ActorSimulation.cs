@@ -1557,8 +1557,11 @@ public static partial class ActorSimulation
             var particleOriginX = shoot.OriginX ?? muzzleX;
             // Source computes muzzle particles after aOriginY -= 5, using the adjusted origin.
             var particleOriginY = (shoot.OriginY ?? muzzleY) + PlantFirePotOffsetY(actor, host);
+            var fireParticleZIndex = shoot.FireParticleRowZSlot >= 0
+                ? RowBandZ.At(actor.Row, shoot.FireParticleRowZSlot)
+                : shoot.FireParticleZIndex;
             host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
-                shoot.FireParticleZIndex, 0, 0, actor.X + particleOriginX + shoot.FireParticleOffsetX,
+                fireParticleZIndex, 0, 0, actor.X + particleOriginX + shoot.FireParticleOffsetX,
                 actor.Y + particleOriginY + shoot.FireParticleOffsetY, 0, shoot.FireParticle));
         }
         actor.ShotReleasePending = false;

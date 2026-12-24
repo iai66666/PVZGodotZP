@@ -172,4 +172,89 @@ public sealed class World5M1R87Tests
         Assert.All(host.StarShots, s => Assert.Equal(plant.Y + 25f, s.Y, 3)); // source StarFruitFire mY+25, NO pot tail
         Assert.All(host.StarShots, s => Assert.NotEqual(plant.Y + 20f, s.Y, 3));
     }
+
+    [Fact]
+    public void R88_SnowPeaPuffAndTrail_DataIsSourceFaithfulAndCatalogImagesResolve()
+    {
+        var cat = Catalog; var snow = cat.Get("P_06"); var shoot = snow.Shoot!;
+        Assert.Equal("snowpea_puff", shoot.FireParticle);
+        Assert.Equal(8f, shoot.FireParticleOffsetX); Assert.Equal(13f, shoot.FireParticleOffsetY);
+        // Source Plant.cpp:4666 MakeRenderOrder(RENDER_LAYER_LAWN_MOWER,mRow,1); row-relative, not top400000.
+        Assert.Equal(RowBandZ.MowerSlot + 1, shoot.FireParticleRowZSlot);
+        Assert.Equal(RowBandZ.At(1, RowBandZ.MowerSlot + 1), RowBandZ.At(1, shoot.FireParticleRowZSlot)); // row1=161
+        var proj = cat.GetProjectile("SNOW_PEA");
+        Assert.Equal("snowpea_trail", proj.TrailParticle);
+        Assert.Equal(8f, proj.TrailOffsetX); Assert.Equal(13f, proj.TrailOffsetY);
+        Assert.Equal(new[] { "shoot", "snow_pea_sparkles" }, proj.FireCues);
+        Assert.Equal(1000, proj.ChillTicks); Assert.Equal(0.4f, proj.ChillSpeedFactor);
+        var particles = ParticleCatalog.Default;
+        Assert.Equal(43, particles.Systems.Count);
+        Assert.True(particles.Systems.ContainsKey("snowpea_puff"));
+        Assert.True(particles.Systems.ContainsKey("snowpea_trail"));
+        var puff = particles.Systems["snowpea_puff"];
+        Assert.Equal("SnowPeaPuff", puff.SourceName);
+        Assert.Equal("compiled/particles/SnowPeaPuff.xml.compiled", puff.SourceEntry);
+        Assert.Equal("0d463864066a5426106ff2ce4f12bc46e772326bc46410d4730320854a94df17", puff.SourceEntrySha256);
+        Assert.Equal(2, puff.EmitterCount); Assert.Equal(2, puff.Emitters.Count);
+        Assert.Equal("IMAGE_SNOWPEA_PUFF", puff.Emitters[0].Image); Assert.Equal(20f, puff.Emitters[0].SystemDuration.Evaluate(0, 0));
+        Assert.Equal("IMAGE_SNOWPEA_PARTICLES", puff.Emitters[1].Image); Assert.Equal(20f, puff.Emitters[1].SystemDuration.Evaluate(0, 0));
+        var trail = particles.Systems["snowpea_trail"];
+        Assert.Equal("SnowPeaTrail", trail.SourceName);
+        Assert.Equal("compiled/particles/SnowPeaTrail.xml.compiled", trail.SourceEntry);
+        Assert.Equal("56fdeef6da9b4758ddea72988b5a2a96f96f03b623082b9f54ae754a6e6aa9f1", trail.SourceEntrySha256);
+        Assert.Equal(2, trail.EmitterCount); Assert.Equal(2, trail.Emitters.Count);
+        Assert.Equal("IMAGE_SNOWFLAKES", trail.Emitters[0].Image);
+        Assert.Equal(20f, trail.Emitters[0].SystemDuration.Evaluate(0, 0));
+        Assert.Equal(20f, trail.Emitters[0].SpawnRate.Evaluate(0, 0));
+        Assert.Equal("FadeOut", trail.Emitters[1].Name); Assert.True(trail.Emitters[1].CrossFadeDuration.IsSet);
+        Assert.Equal(50f, trail.Emitters[1].CrossFadeDuration.Evaluate(0, 0));
+        Assert.Equal(("particles/SnowPea_puff.png", 6, 1), (particles.Images["IMAGE_SNOWPEA_PUFF"].File, particles.Images["IMAGE_SNOWPEA_PUFF"].Columns, particles.Images["IMAGE_SNOWPEA_PUFF"].Rows));
+        Assert.Equal(("particles/SnowPea_particles.png", 3, 1), (particles.Images["IMAGE_SNOWPEA_PARTICLES"].File, particles.Images["IMAGE_SNOWPEA_PARTICLES"].Columns, particles.Images["IMAGE_SNOWPEA_PARTICLES"].Rows));
+        Assert.Equal(("particles/SnowFlakes.png", 3, 1), (particles.Images["IMAGE_SNOWFLAKES"].File, particles.Images["IMAGE_SNOWFLAKES"].Columns, particles.Images["IMAGE_SNOWFLAKES"].Rows));
+    }
+
+    [Fact]
+    public void R88_SnowPeaReleaseShot_EmitsMuzzleAtPostPotOriginPlus8_13_Row61Z_AndSparklesCueOnce()
+    {
+        var host = new R87Host(0x8811u) { PotColumn = 0, PotRow = 1 };
+        var actor = Spawn(host, "P_06", 40f, 255f, 1, 0, 1);
+        Assert.Equal(40f, actor.X); Assert.Equal(255f, actor.Y);
+        host.Projectiles.Clear(); host.Events.Clear(); host.Cues.Clear(); host.PotQueries.Clear();
+        actor.ShotReleasePending = true;
+        ActorSimulation.ReleaseShot(actor, host, 61.6f, 15.7f);
+        var shot = Assert.Single(host.Projectiles);
+        Assert.Equal("SNOW_PEA", shot.ProjectileId); Assert.Equal(101.6f, shot.X, 3); Assert.Equal(265.7f, shot.Y, 3);
+        var particle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle);
+        Assert.Equal("snowpea_puff", particle.Text);
+        Assert.Equal(109.6f, particle.X, 3); Assert.Equal(278.7f, particle.Y, 3); // post-pot shotY265.7 +13
+        Assert.Equal(RowBandZ.At(1, 61), particle.A); Assert.Equal(161, particle.A);
+        Assert.Contains((0, 1), host.PotQueries);
+        Assert.Equal(1, host.Cues.Count(c => c == "snow_pea_sparkles"));
+        Assert.Equal(1, host.Cues.Count(c => c == "shoot"));
+        Assert.Single(host.Events, e => e.Type == ActorEventType.Shot);
+    }
+
+    [Fact]
+    public void R88_SnowPeaTrailState_IsAttached20TickSnowflakeEmitter_ThenFinished()
+    {
+        var trail = ParticleCatalog.Default.Systems["snowpea_trail"];
+        var state = new ParticleEffectState(trail, 109.6f, 278.7f, 0x8812u);
+        Assert.Equal("snowpea_trail", state.Name);
+        Assert.Equal(20, state.EmitterDuration(0));
+        Assert.Equal(2, state.Definition.Emitters.Count); // main SnowFlakes emitter + FadeOut target definition
+        Assert.False(state.Finished);
+        for (var i = 0; i < 19; i++) { state.Step(); Assert.False(state.Finished); }
+        Assert.True(state.TotalSpawned > 0); Assert.True(state.LiveParticleCount > 0);
+        state.Step(); Assert.Equal(20, state.Updates);
+        // Extracted particleFlags=41 includes SYSTEM_LOOPS (bit3): the 20-tick emitter cycles while attached.
+        Assert.False(state.Finished); Assert.Equal(0, state.EmitterAge(0));
+        Assert.True(state.TriggerCrossFade("FadeOut")); // projectile death detaches and fades over50 ticks
+        for (var i = 0; i < 80 && !state.Finished; i++) state.Step();
+        Assert.True(state.Finished); Assert.Equal(71, state.Updates); // 20-tick loop + FadeOut50 + final hold step
+        var puff = ParticleCatalog.Default.Systems["snowpea_puff"];
+        var puffState = new ParticleEffectState(puff, 109.6f, 278.7f, 0x8813u);
+        Assert.Equal(20, puffState.EmitterDuration(0)); Assert.Equal(20, puffState.EmitterDuration(1));
+        for (var i = 0; i < 20; i++) puffState.Step();
+        Assert.True(puffState.TotalSpawned > 0); Assert.True(puffState.Finished);
+    }
 }

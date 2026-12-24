@@ -1572,6 +1572,10 @@ public sealed class ShootDefinition
     public float FireParticleOffsetY { get; set; }
     /// <summary>Absolute event ZIndex for the fire particle (original RENDER_LAYER_LAWN_MOWER row1, above projectiles).</summary>
     public int FireParticleZIndex { get; set; } = 45;
+    /// <summary>R88: when >=0, fire muzzle particle event ZIndex is row-relative RowBandZ.At(actor.Row, this slot)
+    /// instead of the legacy absolute FireParticleZIndex. Source Plant.cpp:4666 uses
+    /// MakeRenderOrder(RENDER_LAYER_LAWN_MOWER, mRow, 1); port slot is MowerSlot+1=61.</summary>
+    public int FireParticleRowZSlot { get; set; } = -1;
 
     public string Evidence { get; set; } = string.Empty;
 }

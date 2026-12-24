@@ -46,6 +46,9 @@
       "damageRangeFlags": 1,
       "image": "images/ProjectileSnowPea.png",
       "tint": "#FFFFFFFF",
+      "trailParticle": "snowpea_trail",
+      "trailOffsetX": 8.0,
+      "trailOffsetY": 13.0,
       "chillTicks": 1000,
       "chillSpeedFactor": 0.4,
       "fireCues": [
@@ -761,7 +764,11 @@
         "frameCount": 25,
         "rate": 35.0,
         "counter": 35,
-        "evidence": "hud-anim-source.md §5.1: Plant::FindTargetAndFire mAnimRate/mShootingCounter; UpdateShooting fires at counter==1; muzzle sampled on that frame"
+        "fireParticle": "snowpea_puff",
+        "fireParticleOffsetX": 8.0,
+        "fireParticleOffsetY": 13.0,
+        "fireParticleRowZSlot": 61,
+        "evidence": "hud-anim-source.md §5.1: Plant::FindTargetAndFire mAnimRate/mShootingCounter; UpdateShooting fires at counter==1; muzzle sampled on that frame; r88 Plant.cpp:4663-4667 SNOWPEA muzzle PARTICLE_SNOWPEA_PUFF at post-pot-tail aOrigin+(8,13), renderOrder MakeRenderOrder(RENDER_LAYER_LAWN_MOWER,mRow,1) → RowBandZ.At(row,60+1) (fireParticleRowZSlot 61)"
       },
       "reanim": {
         "body": "SnowPea",
