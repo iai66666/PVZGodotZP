@@ -101,6 +101,10 @@ public sealed partial class LevelRuntime
             if (trail.ProjectileId != projectileId || trail.Detached)
                 continue;
             trail.Detached = true;
+            // R90 REVIEW27-VIS-01: source EffectSystem::Update skips attachments during
+            // the hit tick; AttachmentCrossFade only arms FadeOut here. Record the detach
+            // tick so this tick's trailing AdvanceProjectileTrails does not Step it.
+            trail.DetachedAtBattleTick = BattleTick;
             if (trail.State.TriggerCrossFade("FadeOut"))
                 ProjectileTrailCrossFades++;
             break;
@@ -200,6 +204,7 @@ public sealed partial class LevelRuntime
                 if (owner is null)
                 {
                     trail.Detached = true;
+                    trail.DetachedAtBattleTick = BattleTick;
                     if (trail.State.TriggerCrossFade("FadeOut"))
                         ProjectileTrailCrossFades++;
                 }
@@ -224,6 +229,15 @@ public sealed partial class LevelRuntime
                     continue;
                 }
             }
+            // R90 REVIEW27-VIS-01: a trail detached during this tick's projectile hit/expiry
+            // must not be advanced at the tail of the same tick. Source EffectSystem runs at
+            // tick head while the attachment is still active; after Projectile::Die's
+            // AttachmentCrossFade+AttachmentDetach, Projectile::Update's
+            // AttachmentUpdateAndMove returns immediately (ID NULL). FadeOut advances from
+            // the NEXT tick (hit+1..hit+50 CrossFadeAge1..50; removal at hit+51).
+            // Do not move AdvanceProjectileTrails or disturb attached Step→Translate order.
+            if (trail.DetachedAtBattleTick == BattleTick)
+                continue;
             trail.State.Step();
             if (trail.State.Finished)
             {
@@ -532,4 +546,6 @@ internal sealed class ProjectileTrailState
     public int ProjectileId;
     public ParticleEffectState State = null!;
     public bool Detached;
+    /// <summary>R90: BattleTick at which Detach/CrossFade was armed; skip the same-tick tail Step.</summary>
+    public int DetachedAtBattleTick = -1;
 }

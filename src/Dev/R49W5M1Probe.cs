@@ -134,6 +134,18 @@ public partial class R49W5M1Probe : Node2D
         }
         return result;
     }
+    private static int MaxCrossFadeAge(ParticleEffectState state)
+    {
+        var max = 0;
+        var emitters = (System.Collections.IEnumerable)PrivField(state, "_emitters")!;
+        foreach (var emitter in emitters)
+        {
+            var particles = (System.Collections.IEnumerable)PrivField(emitter, "Particles")!;
+            foreach (var particle in particles)
+                max = Math.Max(max, (int)(PrivField(particle, "CrossFadeAge") ?? 0));
+        }
+        return max;
+    }
 
     private static string? SpriteClipName(object? actorNode)
     {
@@ -2274,11 +2286,18 @@ public partial class R49W5M1Probe : Node2D
                 await Frames(1); // let the real muzzle ParticleEffectNode draw/resolve its textures at the shot frame
                 if (r88PuffNode is not null && GodotObject.IsInstanceValid(r88PuffNode)) { r88PuffDrawn = r88PuffNode.DrawnItemCount; r88PuffMissing = r88PuffNode.MissingTextureCount; }
                 var r88PuffGoneTick = -1; var r88PuffMaxSpawned = 0; var r88PuffFinalFinished = false; var r88TrailGoneTick = -1; var r88TrailFollowCount = 0; var r88TrailMaxUpdates = 0; var r88TrailAgeAt20 = -1; var r88TrailFinished = false; var r88TrailUpdatesAtGone = -1;
+                var r88HitTick = -1; var r88PreHitUpdates = -1; var r88UpdatesAtHit = -1; var r88CrossFadeAgeAtHit = -1; var r88RemovedAfterHit = -1;
                 if (r88Captured)
                 {
                     for (var r88Tick = 1; r88Tick <= 500 && (r88PuffGoneTick < 0 || r88TrailGoneTick < 0); r88Tick++)
                     {
+                        var r88PreHitCount = rt88.ProjectileHitCount; var r88PreStepUpdates = r88TrailState?.Updates ?? -1;
                         rt88.Step(); r88Node!.SyncVisualFrame();
+                        if (r88TrailState is not null && r88HitTick < 0 && rt88.ProjectileHitCount > r88PreHitCount)
+                        {
+                            r88HitTick = r88Tick; r88PreHitUpdates = r88PreStepUpdates; r88UpdatesAtHit = r88TrailState.Updates;
+                            r88CrossFadeAgeAtHit = MaxCrossFadeAge(r88TrailState);
+                        }
                         if (r88PuffNode is not null && GodotObject.IsInstanceValid(r88PuffNode))
                         {
                             r88PuffNode.SyncToHostTick(bridge88.TickValue);
@@ -2299,6 +2318,7 @@ public partial class R49W5M1Probe : Node2D
                         else if (r88TrailState is not null && r88TrailGoneTick < 0)
                         {
                             r88TrailGoneTick = r88Tick; r88TrailFinished = r88TrailState.Finished; r88TrailUpdatesAtGone = r88TrailState.Updates;
+                            if (r88HitTick >= 0) r88RemovedAfterHit = r88TrailGoneTick - r88HitTick;
                         }
                     }
                     await Frames(1); // flush QueueFree of the finished muzzle node
@@ -2309,11 +2329,15 @@ public partial class R49W5M1Probe : Node2D
                 var r88PuffLifeOk = r88PuffGoneTick == 20 && r88PuffFinalFinished && r88PuffMaxSpawned > 0 && r88PuffFreed;
                 var r88TrailInitOk = r88TrailState is not null && r88TrailSpawned == 1 && r88TrailDur == 20 && r88TrailDefEmitters == 2 && r88TrailMaxUpdates >= 20 && r88TrailAgeAt20 == 0;
                 var r88TrailFollowOk = r88TrailFollowCount > 0 && r88TrailGoneTick > 20 && r88TrailFinished && rt88.ProjectileTrailCrossFades >= 1;
+                var r88HitOk = r88HitTick >= 0 && r88PreHitUpdates >= 0 && r88UpdatesAtHit == r88PreHitUpdates && r88CrossFadeAgeAtHit == 0 && r88RemovedAfterHit == 51;
                 GD.Print($"R49 R88 SNOWPEA tag={_tag} wide={(_wide ? 1 : 0)} captured={r88Captured} step={r88ShotStep} actor=({r88ActorX:R},{r88ActorY:R}) muzzleLocal=({r88MuzzleX:R},{r88MuzzleY:R}) projShot=({r88ProjXAtShot:R},{r88ProjYAtShot:R}) spawn=({r88SpawnX:R},{r88SpawnY:R}) puffNode={r88PuffNode != null} puffCenter=({r88PuffCenterX:R},{r88PuffCenterY:R}) puffZ={r88PuffZ} puffEmitters={r88PuffEmitters} puffDurs={r88PuffDur0}/{r88PuffDur1} puffDrawn={r88PuffDrawn} puffMissing={r88PuffMissing} snowNames=[{r88SnowNames}] puffGoneTick={r88PuffGoneTick} puffMaxSpawned={r88PuffMaxSpawned} puffFreed={r88PuffFreed} trailSpawned={r88TrailSpawned} trailCenterShot=({r88TrailCenterX:R},{r88TrailCenterY:R}) trailDur={r88TrailDur} trailDefEmitters={r88TrailDefEmitters} trailFollowCount={r88TrailFollowCount} trailMaxUpdates={r88TrailMaxUpdates} trailAgeAt20={r88TrailAgeAt20} trailGoneTick={r88TrailGoneTick} trailUpdatesGone={r88TrailUpdatesAtGone} trailFinished={r88TrailFinished} trailCrossFades={rt88.ProjectileTrailCrossFades}");
                 Check("R88 REVIEW25-VIS-01 real 5-1 SNOW_PEA on preplaced pot(0,1) first shot: spawn=(101.6,265.7) post-pot; real scene *snow* contains ParticleEffect_snowpea_puff node, State.Center=(shotX+8,shotY+13)=(109.6,278.7), Z=RowBandZ.At(row1,MowerSlot+1)=161 (source MAKERENDERORDER row mower+1, not top400000), 2 emitters/duration20, texture draw resolves no missing; node finishes/disappears after20 ticks",
                     r88SpawnOk && r88PuffOk && r88PuffLifeOk, $"spawn={r88SpawnX:R},{r88SpawnY:R} puffCenter={r88PuffCenterX:R},{r88PuffCenterY:R} puffZ={r88PuffZ} dur={r88PuffDur0}/{r88PuffDur1} drawn={r88PuffDrawn} missing={r88PuffMissing} goneTick={r88PuffGoneTick} maxSpawned={r88PuffMaxSpawned} freed={r88PuffFreed} snowNames=[{r88SnowNames}]");
                 Check("R88 REVIEW25-VIS-02 real SNOW_PEA projectile spawns attached snowpea_trail (source Projectile.cpp118-123 mPos+(8,13), z400000 attach): runtime trail spawned1 at shot anchor; 20-tick SnowFlakes loop (flags41) follows projectile each tick, on hit detaches then FadeOut finishes/disappears; trail State.Name snowpea_trail and definition has2 emitters incl FadeOut",
                     r88TrailInitOk && r88TrailFollowOk, $"trailCenterAtShot=({r88TrailCenterX:R},{r88TrailCenterY:R}) spawnAnchor=({r88SpawnX+8f:R},{r88SpawnY+13f:R}) dur={r88TrailDur} defEmitters={r88TrailDefEmitters} followCount={r88TrailFollowCount} maxUpdates={r88TrailMaxUpdates} ageAt20={r88TrailAgeAt20} goneTick={r88TrailGoneTick} updatesGone={r88TrailUpdatesAtGone} finished={r88TrailFinished} crossFades={rt88.ProjectileTrailCrossFades}");
+                GD.Print($"R49 R90 HIT tag={_tag} wide={(_wide ? 1 : 0)} hitTick={r88HitTick} preHitUpdates={r88PreHitUpdates} updatesAtHit={r88UpdatesAtHit} crossFadeAgeAtHit={r88CrossFadeAgeAtHit} crossFades={rt88.ProjectileTrailCrossFades} goneTick={r88TrailGoneTick} removedAfterHit={r88RemovedAfterHit} updatesAtGone={r88TrailUpdatesAtGone}");
+                Check("R90 REVIEW27-VIS-01 real SnowPea attached trail hit tick: trailing AdvanceProjectileTrails skips Step for just-detached trail, UpdatesAtHit==preHitUpdates (no +1), CrossFadeAge remains0 at hit tick, FadeOut advances next ticks and trail removal at hit+51; attached Step→Translate order unchanged",
+                    r88HitOk, $"hitTick={r88HitTick} preHitUpdates={r88PreHitUpdates} updatesAtHit={r88UpdatesAtHit} crossFadeAgeAtHit={r88CrossFadeAgeAtHit} goneTick={r88TrailGoneTick} removedAfterHit={r88RemovedAfterHit} crossFades={rt88.ProjectileTrailCrossFades} updatesAtGone={r88TrailUpdatesAtGone}");
                 await Shot("15_r88_snowpea_puff_and_trail");
                 scene87.QueueFree(); await Frames(2);
             }

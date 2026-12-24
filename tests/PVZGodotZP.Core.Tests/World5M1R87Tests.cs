@@ -343,4 +343,50 @@ public sealed class World5M1R87Tests
             Assert.NotEqual(400000, pe.A);
         }
     }
+
+    private static int R90MaxCrossFadeAge(ParticleEffectState state)
+    {
+        var max = 0;
+        var emitters = (System.Collections.IEnumerable)(typeof(ParticleEffectState)
+            .GetField("_emitters", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(state)!);
+        foreach (var emitter in emitters)
+        {
+            var particles = (System.Collections.IEnumerable)emitter.GetType()
+                .GetField("Particles", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(emitter)!;
+            foreach (var particle in particles)
+            {
+                var age = (int)particle.GetType().GetField("CrossFadeAge", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(particle)!;
+                max = Math.Max(max, age);
+            }
+        }
+        return max;
+    }
+
+    [Fact]
+    public void R90_DetachedTrail_HitTickNoStepAndRemovedAtHitPlus51_BothSnowPeaAndPuff()
+    {
+        var seed = 0x9001u;
+        foreach (var name in new[] { "snowpea_trail", "puff_shroom_trail" })
+        {
+            var def = ParticleCatalog.Default.Systems[name];
+            var state = new ParticleEffectState(def, 300f, 200f, seed++);
+            for (var i = 0; i < 14; i++) state.Step();
+            Assert.True(state.LiveParticleCount > 0);
+            var preUpdates = state.Updates;
+            // Hit tick: AttachmentCrossFade arms FadeOut; the runtime skips Advance Step this tick.
+            Assert.True(state.TriggerCrossFade("FadeOut"));
+            Assert.Equal(preUpdates, state.Updates);
+            Assert.Equal(0, R90MaxCrossFadeAge(state));
+            for (var i = 1; i <= 50; i++)
+            {
+                state.Step();
+                Assert.False(state.Finished);
+                Assert.Equal(i, R90MaxCrossFadeAge(state));
+            }
+            Assert.Equal(preUpdates + 50, state.Updates);
+            state.Step(); // hit+51: CrossFadeAge>=CrossFadeTotal deletes the fading particle
+            Assert.True(state.Finished); Assert.Equal(preUpdates + 51, state.Updates);
+            Assert.Equal(0, state.LiveParticleCount);
+        }
+    }
 }
