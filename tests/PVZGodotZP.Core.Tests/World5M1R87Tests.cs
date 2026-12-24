@@ -257,4 +257,90 @@ public sealed class World5M1R87Tests
         for (var i = 0; i < 20; i++) puffState.Step();
         Assert.True(puffState.TotalSpawned > 0); Assert.True(puffState.Finished);
     }
+
+    private static List<(int Age, float X, float Y)> R89ParticleSnapshots(ParticleEffectState state)
+    {
+        var result = new List<(int Age, float X, float Y)>();
+        var emitters = (System.Collections.IEnumerable)(typeof(ParticleEffectState)
+            .GetField("_emitters", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(state)!);
+        foreach (var emitter in emitters)
+        {
+            var particles = (System.Collections.IEnumerable)emitter.GetType()
+                .GetField("Particles", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(emitter)!;
+            foreach (var particle in particles)
+            {
+                var t = particle.GetType();
+                result.Add(((int)t.GetField("Age", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(particle)!,
+                    (float)t.GetField("X", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(particle)!,
+                    (float)t.GetField("Y", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.GetValue(particle)!));
+            }
+        }
+        return result;
+    }
+
+    [Fact]
+    public void R89_TrailFlags41_NewParticlesStartAge1_AndTranslateLeavesExistingParticlesInPlace()
+    {
+        var trail = ParticleCatalog.Default.Systems["snowpea_trail"];
+        var state = new ParticleEffectState(trail, 300f, 200f, 0x8901u);
+        for (var i = 0; i < 20; i++) state.Step(); // 20-tick loop boundary: fourth spawn age1
+        Assert.Equal(20, state.Updates);
+        var before = R89ParticleSnapshots(state);
+        Assert.Equal(new[] { 16, 11, 6, 1 }, before.Select(p => p.Age).ToArray()); // RANDOM_START_TIME bit6 clear
+        Assert.Equal(4, state.LiveParticleCount);
+        var cx = state.CenterX; var cy = state.CenterY;
+        state.Translate(10f, -5f);
+        Assert.Equal(cx + 10f, state.CenterX); Assert.Equal(cy - 5f, state.CenterY);
+        var after = R89ParticleSnapshots(state);
+        Assert.Equal(before, after); // flags41 bit5 DONT_FOLLOW: existing particles do not move with emitter
+        // A normal muzzle system (flags1, bit5 clear) still carries its existing particles with the emitter.
+        var muzzle = ParticleCatalog.Default.Systems["puff_shroom_muzzle"];
+        var follow = new ParticleEffectState(muzzle, 300f, 200f, 0x8902u);
+        for (var i = 0; i < 15; i++) follow.Step();
+        Assert.True(follow.LiveParticleCount > 0);
+        var fBefore = R89ParticleSnapshots(follow);
+        follow.Translate(10f, -5f);
+        var fAfter = R89ParticleSnapshots(follow);
+        Assert.Equal(fBefore.Select(p => (p.X + 10f, p.Y - 5f)).ToArray(), fAfter.Select(p => (p.X, p.Y)).ToArray());
+        // The corrected bit6 still selects random start age for a real bit6 emitter (lantern_shine flags2137).
+        var random = ParticleCatalog.Default.Systems["lantern_shine"];
+        var randomState = new ParticleEffectState(random, 300f, 200f, 0x8903u);
+        for (var i = 0; i < 30; i++) randomState.Step();
+        Assert.True(randomState.TotalSpawned > 0);
+        Assert.Contains(R89ParticleSnapshots(randomState), p => p.Age > 1);
+    }
+
+    [Fact]
+    public void R89_SnowPeaTrail_KillImmediately_ClearsAllParticlesWithoutFadeOut()
+    {
+        var trail = ParticleCatalog.Default.Systems["snowpea_trail"];
+        var state = new ParticleEffectState(trail, 300f, 200f, 0x8911u);
+        for (var i = 0; i < 14; i++) state.Step();
+        Assert.True(state.LiveParticleCount > 0); Assert.True(state.TotalSpawned > 0);
+        var updates = state.Updates; var spawned = state.TotalSpawned;
+        state.KillImmediately();
+        Assert.True(state.Finished); Assert.Equal(0, state.LiveParticleCount); Assert.Equal(0, state.LiveEmitterCount);
+        Assert.False(state.TriggerCrossFade("FadeOut")); // already dead -> no fade path
+        state.Step(); Assert.Equal(updates, state.Updates); Assert.Equal(spawned, state.TotalSpawned);
+        Assert.Empty(R89ParticleSnapshots(state));
+    }
+
+    [Fact]
+    public void R89_PuffAndScaredyMuzzleZ_IsRowRelativeMower61_ThroughSharedFireEvent()
+    {
+        foreach (var id in new[] { "P_09", "P_14" })
+        {
+            var cat = Catalog; var def = cat.Get(id);
+            Assert.Equal(RowBandZ.MowerSlot + 1, def.Shoot!.FireParticleRowZSlot);
+            Assert.Equal(45, def.Shoot.FireParticleZIndex); // legacy absolute default no longer400000
+            var host = new R87Host(0x8921u);
+            var actor = Spawn(host, id, 200f, 300f, 2, 2, 1);
+            host.Projectiles.Clear(); host.Events.Clear(); host.Cues.Clear();
+            actor.ShotReleasePending = true;
+            ActorSimulation.ReleaseShot(actor, host, 10f, 20f);
+            var pe = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "puff_shroom_muzzle");
+            Assert.Equal(RowBandZ.At(2, RowBandZ.MowerSlot + 1), pe.A); Assert.Equal(261, pe.A);
+            Assert.NotEqual(400000, pe.A);
+        }
+    }
 }

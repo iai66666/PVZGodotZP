@@ -1117,7 +1117,7 @@
         "fireParticle": "puff_shroom_muzzle",
         "fireParticleOffsetX": 18.0,
         "fireParticleOffsetY": 13.0,
-        "fireParticleZIndex": 400000
+        "fireParticleRowZSlot": 61
       },
       "shadow": {
         "texture": "plantshadow.png",
@@ -1723,7 +1723,7 @@
         "fireParticle": "puff_shroom_muzzle",
         "fireParticleOffsetX": 27.0,
         "fireParticleOffsetY": 13.0,
-        "fireParticleZIndex": 400000,
+        "fireParticleRowZSlot": 61,
         "evidence": "GOTY Plant.cpp FindTargetAndFire 794: SCAREDY_SHROOM mShootingCounter=25, anim_shooting PLAY_ONCE_AND_HOLD@35fps; Fire origin 4630-4634 mX+29,mY+21, PROJECTILE_PUFF + FOLEY_PUFF. holdShotAfterRelease keeps mShootingCounter>0 until the 15-frame clip completes."
       },
       "shadow": {

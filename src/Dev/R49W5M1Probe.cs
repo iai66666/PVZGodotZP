@@ -122,6 +122,18 @@ public partial class R49W5M1Probe : Node2D
         }
         return null;
     }
+    private static List<(int Age, float X, float Y)> ParticleSnapshots(ParticleEffectState state)
+    {
+        var result = new List<(int Age, float X, float Y)>();
+        var emitters = (System.Collections.IEnumerable)PrivField(state, "_emitters")!;
+        foreach (var emitter in emitters)
+        {
+            var particles = (System.Collections.IEnumerable)PrivField(emitter, "Particles")!;
+            foreach (var particle in particles)
+                result.Add(((int)(PrivField(particle, "Age") ?? -1), (float)(PrivField(particle, "X") ?? float.NaN), (float)(PrivField(particle, "Y") ?? float.NaN)));
+        }
+        return result;
+    }
 
     private static string? SpriteClipName(object? actorNode)
     {
@@ -2304,6 +2316,89 @@ public partial class R49W5M1Probe : Node2D
                     r88TrailInitOk && r88TrailFollowOk, $"trailCenterAtShot=({r88TrailCenterX:R},{r88TrailCenterY:R}) spawnAnchor=({r88SpawnX+8f:R},{r88SpawnY+13f:R}) dur={r88TrailDur} defEmitters={r88TrailDefEmitters} followCount={r88TrailFollowCount} maxUpdates={r88TrailMaxUpdates} ageAt20={r88TrailAgeAt20} goneTick={r88TrailGoneTick} updatesGone={r88TrailUpdatesAtGone} finished={r88TrailFinished} crossFades={rt88.ProjectileTrailCrossFades}");
                 await Shot("15_r88_snowpea_puff_and_trail");
                 scene87.QueueFree(); await Frames(2);
+            }
+
+            // ---- R89 REVIEW26: Torchwood SnowPea→Pea kills its trail at conversion; flags41 DONT_FOLLOW ages stay in place; Puff/Scaredy row z ----
+            {
+                var r89ProfilePath = WriteProfile("W5M1R89", 41, false);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", r89ProfilePath);
+                var scene89 = packed.Instantiate<LevelScene>();
+                SetFld(scene89, "_levelId", "5-1"); SetFld(scene89, "_seed", Seed);
+                AddChild(scene89); await Frames(3);
+                var rt89 = Fld<LevelRuntime>(scene89, "_runtime"); var bridge89 = (ActorSceneBridge)rt89.Bridge; var combat89 = (IActorCombatBridge)rt89.Bridge;
+                SetFld(rt89, "_waveCountdown", 1000000000);
+                var g89 = 0; while (rt89.Phase == LevelPhase.Intro && g89++ < 50000) rt89.SeekTo(rt89.TimelineTick + 1);
+                var r89Chosen = new[] { "SNOW_PEA", "TORCHWOOD", "CABBAGE_PULT", "CHOMPER", "SPIKEWEED", "PEASHOOTER" }.Where(id => rt89.ChooserPoolSeedIds.Contains(id)).Take(rt89.ChooserRequiredCount).ToArray();
+                if (rt89.Phase == LevelPhase.Chooser) rt89.ConfirmChooser(r89Chosen);
+                g89 = 0; while (rt89.Phase != LevelPhase.Battle && g89++ < 50000) rt89.SeekTo(rt89.TimelineTick + 1);
+                SetFld(rt89, "_waveCountdown", 1000000000); SetFld(rt89, "_skySunCountdown", 1000000000); SetFld(rt89, "_battleSun", 1000000);
+                var r89SnowSlot = -1; var r89TorchSlot = -1; for (var csi = 0; csi < rt89.BattleCards.Count; csi++) { if (rt89.BattleCards[csi].SeedId == "SNOW_PEA") r89SnowSlot = csi; if (rt89.BattleCards[csi].SeedId == "TORCHWOOD") r89TorchSlot = csi; }
+                if (r89SnowSlot >= 0) rt89.BattleCards[r89SnowSlot].CooldownTicks = 0; if (r89TorchSlot >= 0) rt89.BattleCards[r89TorchSlot].CooldownTicks = 0;
+                var r89SnowPlanted = r89SnowSlot >= 0 && rt89.TryPlant(r89SnowSlot, 0, 1);
+                var r89TorchPlanted = r89TorchSlot >= 0 && rt89.TryPlant(r89TorchSlot, 2, 1);
+                var r89SnowSnap = combat89.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_06" && s.Row == 1 && MathF.Abs(s.X - 40f) < 0.6f);
+                var r89TorchSnap = combat89.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_23" && s.Row == 1 && MathF.Abs(s.X - 200f) < 0.6f);
+                var r89Snow = r89SnowSnap.Handle == 0 ? null : bridge89.TryGetActorState(r89SnowSnap.Handle);
+                var r89Torch = r89TorchSnap.Handle == 0 ? null : bridge89.TryGetActorState(r89TorchSnap.Handle);
+                var r89ActorMap = (System.Collections.IDictionary)PrivField(bridge89, "_actors")!;
+                var r89SnowNode = r89SnowSnap.Handle == 0 ? null : r89ActorMap[(long)r89SnowSnap.Handle] as Actor;
+                rt89.Bridge.Spawn(new ActorSpawnRequest("Z_01", 560f, BoardGeometry.GetZombiePosYBasedOnRow(560f, 1, TerrainKind.Roof), 1, false, false, string.Empty, Array.Empty<string>()));
+                Check("R89 setup real fresh 5-1 SNOW_PEA(0,1) + TORCHWOOD(2,1) real chooser cards on preplaced pots + real Z_01 row1", r89SnowPlanted && r89TorchPlanted && r89Snow is not null && r89Torch is not null && r89SnowNode is not null && rt89.RoofFlowerPotsPlaced == 25, $"snow={r89SnowPlanted}@({r89Snow?.X:R},{r89Snow?.Y:R}) torch={r89TorchPlanted}@({r89Torch?.X:R},{r89Torch?.Y:R}) pots={rt89.RoofFlowerPotsPlaced}");
+                var r89Captured = false; var r89ShotStep = -1; var r89ProjId = -1; var r89ShotX = float.NaN; var r89ShotY = float.NaN; ParticleEffectState? r89TrailState = null;
+                for (var r89Step = 0; r89Step < 500 && !r89Captured && r89SnowNode is not null; r89Step++)
+                {
+                    rt89.Step(); r89SnowNode.SyncVisualFrame();
+                    var r89Pr = rt89.Projectiles.FirstOrDefault(pr => pr.ProjectileId == "SNOW_PEA" && pr.Row == 1);
+                    if (r89Pr is null) continue;
+                    r89Captured = true; r89ShotStep = r89Step; r89ProjId = r89Pr.Id; r89ShotX = r89Pr.X; r89ShotY = r89Pr.Y;
+                    r89TrailState = rt89.ProjectileTrails.FirstOrDefault(s => s.Name == "snowpea_trail");
+                }
+                var r89TrailUpdatesAtShot = r89TrailState?.Updates ?? -1; var r89TrailCenterAtShotX = r89TrailState?.CenterX ?? float.NaN;
+                var r89Age20 = ""; var r89SawAge1 = false; var r89Pairs = 0; var r89MovedWithEmitter = 0; var r89NotFollowed = 0; var r89CenterAdvance = 0f; var r89ParticleAdvance = 0f;
+                var r89Converted = false; var r89ConversionStep = -1; var r89SameIdPea = false; var r89TrailAliveAtConversion = true; var r89TrailFinishedAtConversion = false; var r89LiveAtConversion = -1; var r89UpdatesAtConversion = -1; var r89TotalAtConversion = -1;
+                var r89PrevSnap = r89TrailState is null ? new List<(int Age, float X, float Y)>() : ParticleSnapshots(r89TrailState);
+                var r89PrevCenterX = r89TrailState?.CenterX ?? float.NaN;
+                for (var r89Step = r89ShotStep + 1; r89Captured && r89Step < 800 && !r89Converted; r89Step++)
+                {
+                    rt89.Step(); r89SnowNode!.SyncVisualFrame();
+                    var r89Pr = rt89.Projectiles.FirstOrDefault(pr => pr.Id == r89ProjId);
+                    if (r89Pr is not null && string.Equals(r89Pr.ProjectileId, "PEA", StringComparison.OrdinalIgnoreCase))
+                    {
+                        r89Converted = true; r89ConversionStep = r89Step; r89SameIdPea = r89Pr.Id == r89ProjId;
+                        r89TrailAliveAtConversion = r89TrailState is not null && rt89.ProjectileTrails.Any(s => ReferenceEquals(s, r89TrailState));
+                        r89TrailFinishedAtConversion = r89TrailState?.Finished ?? false;
+                        r89LiveAtConversion = r89TrailState?.LiveParticleCount ?? -1; r89UpdatesAtConversion = r89TrailState?.Updates ?? -1; r89TotalAtConversion = r89TrailState?.TotalSpawned ?? -1;
+                        break;
+                    }
+                    if (r89Pr is null || r89TrailState is null) continue;
+                    if (!rt89.ProjectileTrails.Any(s => ReferenceEquals(s, r89TrailState))) continue;
+                    var r89Snap = ParticleSnapshots(r89TrailState); var r89CenterX = r89TrailState.CenterX; var r89CenterDx = r89CenterX - r89PrevCenterX;
+                    foreach (var r89Old in r89PrevSnap)
+                    {
+                        var r89Found = false; (int Age, float X, float Y) r89Match = default;
+                        foreach (var r89New in r89Snap) if (r89New.Age == r89Old.Age + 1) { r89Match = r89New; r89Found = true; break; }
+                        if (!r89Found) continue;
+                        r89Pairs++; var r89ParticleDx = r89Match.X - r89Old.X; r89ParticleAdvance += r89ParticleDx; r89CenterAdvance += r89CenterDx;
+                        if (MathF.Abs(r89CenterDx) > 0.5f) { if (MathF.Abs(r89ParticleDx - r89CenterDx) < 0.05f) r89MovedWithEmitter++; else r89NotFollowed++; }
+                    }
+                    if (r89TrailState.Updates == 20) r89Age20 = string.Join(",", r89Snap.Select(p => p.Age).OrderByDescending(a => a).ToArray());
+                    if (r89Snap.Any(p => p.Age == 1)) r89SawAge1 = true;
+                    r89PrevSnap = r89Snap; r89PrevCenterX = r89CenterX;
+                }
+                var r89FreezeUpdates = r89TrailState?.Updates ?? -1; var r89FreezeTotal = r89TrailState?.TotalSpawned ?? -1;
+                for (var r89After = 0; r89Converted && r89After < 30; r89After++) { rt89.Step(); r89SnowNode!.SyncVisualFrame(); }
+                var r89NoReappear = r89TrailState is not null && !rt89.ProjectileTrails.Any(s => ReferenceEquals(s, r89TrailState));
+                var r89Frozen = r89TrailState is not null && r89TrailState.Updates == r89FreezeUpdates && r89TrailState.TotalSpawned == r89FreezeTotal && r89TrailState.LiveParticleCount == 0 && r89TrailState.Finished;
+                var r89ConvertedPr = rt89.Projectiles.FirstOrDefault(pr => pr.Id == r89ProjId);
+                var r89KillOk = r89Converted && r89SameIdPea && r89ConvertedPr is not null && r89ConvertedPr.ProjectileId == "PEA" && r89TrailState is not null && !r89TrailAliveAtConversion && r89TrailFinishedAtConversion && r89LiveAtConversion == 0 && r89UpdatesAtConversion == r89FreezeUpdates && r89NoReappear && r89Frozen;
+                var r89FlagsOk = r89Captured && r89TrailState is not null && r89Age20 == "16,11,6,1" && r89SawAge1 && r89Pairs > 0 && r89MovedWithEmitter == 0 && r89NotFollowed > 0;
+                GD.Print($"R49 R89 TORCH tag={_tag} wide={(_wide ? 1 : 0)} shotStep={r89ShotStep} prId={r89ProjId} shotProj=({r89ShotX:R},{r89ShotY:R}) trailAtShot alive={r89TrailState != null} updates={r89TrailUpdatesAtShot} centerX={r89TrailCenterAtShotX:R} converted={r89Converted} convStep={r89ConversionStep} sameIdPea={r89SameIdPea} convPrId={r89ConvertedPr?.ProjectileId} trailAliveAtConv={r89TrailAliveAtConversion} trailFinishedAtConv={r89TrailFinishedAtConversion} liveAtConv={r89LiveAtConversion} updatesAtConv={r89UpdatesAtConversion} totalAtConv={r89TotalAtConversion} frozen={r89Frozen} freezeUpdates={r89FreezeUpdates} noReappear={r89NoReappear} age20=[{r89Age20}] sawAge1={r89SawAge1} pairs={r89Pairs} movedWithEmitter={r89MovedWithEmitter} notFollowed={r89NotFollowed} centerAdvance={r89CenterAdvance:R} particleAdvance={r89ParticleAdvance:R}");
+                Check("R89 REVIEW26-MECH-01 real TORCHWOOD×SNOW_PEA same numeric projectile id converts SNOW_PEA→PEA and immediately kills its attached snowpea_trail at conversion tick without FadeOut: trail not active/finished, liveParticles0, Updates/TotalSpawned frozen no reappear for next30ticks (source ConvertToPea AttachmentDie/ParticleSystemDie, not AttachmentCrossFade)",
+                    r89KillOk, $"converted={r89Converted} convStep={r89ConversionStep} sameIdPea={r89SameIdPea} trailAliveAtConv={r89TrailAliveAtConversion} finishedAtConv={r89TrailFinishedAtConversion} liveAtConv={r89LiveAtConversion} updatesAtConv={r89UpdatesAtConversion} totalAtConv={r89TotalAtConversion} freezeUpdates={r89FreezeUpdates} frozen={r89Frozen} noReappear={r89NoReappear} nowId={r89ConvertedPr?.ProjectileId}");
+                Check("R89 REVIEW26-VIS-01/02 real SnowPeaTrail flags41: particles spawn age1 and show expected [16,11,6,1] at the 20-tick loop boundary; DONT_FOLLOW bit5 leaves live particles in world behind advancing emitter (no existing particle moves by full center delta: movedWithEmitter==0, notFollowed>0); particle age/position/cumulative advance measured across ticks before Torchwood conversion",
+                    r89FlagsOk, $"age20=[{r89Age20}] sawAge1={r89SawAge1} checkedPairs={r89Pairs} movedWithEmitter={r89MovedWithEmitter} notFollowed={r89NotFollowed} centerAdvance={r89CenterAdvance:R} particleAdvance={r89ParticleAdvance:R}");
+                await Shot("16_r89_torchwood_snowpea_trail_killed");
+                scene89.QueueFree(); await Frames(2);
             }
         }
         catch (Exception exception)

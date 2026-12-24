@@ -83,12 +83,17 @@ public class PuffFumeR60Tests
         Assert.Equal(230f, shooter.GetFloat("attackWidth", 0f)); // GetPlantAttackRect 5182
         Assert.Equal(9, shooter.GetInt("damageRangeFlags", 0)); // damages grounds|dogs
         Assert.Equal("puff_shroom_muzzle", puffPlant.Shoot!.FireParticle);
-        Assert.Equal((18f, 13f, 400000), (puffPlant.Shoot.FireParticleOffsetX, puffPlant.Shoot.FireParticleOffsetY, puffPlant.Shoot.FireParticleZIndex));
+        // R89 correction (source Plant.cpp:4668-4677): R16-era guard固化旧的 absolute 400000
+        // (TopParticle) was wrong. Source uses MakeRenderOrder(LAWN_MOWER,row,1) for Puff
+        // and Scaredy too; data now selects the row-relative port slot 61=MowerSlot+1.
+        Assert.Equal((18f, 13f, RowBandZ.MowerSlot + 1), (puffPlant.Shoot.FireParticleOffsetX, puffPlant.Shoot.FireParticleOffsetY, puffPlant.Shoot.FireParticleRowZSlot));
+        Assert.Equal(45, puffPlant.Shoot.FireParticleZIndex); // legacy absolute fallback default; row slot takes precedence
         Assert.Equal((40f, 40f), (puffPlant.Shoot.OriginX!.Value, puffPlant.Shoot.OriginY!.Value));
 
         var scaredy = Plant("P_14");
         Assert.Equal("puff_shroom_muzzle", scaredy.Shoot!.FireParticle);
         Assert.Equal((27f, 13f), (scaredy.Shoot.FireParticleOffsetX, scaredy.Shoot.FireParticleOffsetY));
+        Assert.Equal(RowBandZ.MowerSlot + 1, scaredy.Shoot.FireParticleRowZSlot);
         Assert.Equal(800f, scaredy.FindComponent("shooter")!.GetFloat("attackWidth", 800f)); // default rect, NOT 230
         Assert.Equal(60f, scaredy.FindComponent("shooter")!.GetFloat("attackOffsetX", 60f));
 
@@ -258,9 +263,11 @@ public class PuffFumeR60Tests
         // Puff release origin = mX+40,mY+40 (Plant::Fire 4554-4558) from shoot.originX/Y.
         Assert.Equal(("PUFF", 20, px + 40f, py + 40f, 2), (shot.ProjectileId, shot.Damage, shot.X, shot.Y, shot.Row));
         Assert.Equal(new[] { "shoot", "puff" }, host.Cues);
-        // Muzzle particle at origin+(18,13) on fire tick, zIndex 45 (LAWN_MOWER row1 slot).
+        // R89 correction: muzzle particle z is source MakeRenderOrder(RENDER_LAYER_LAWN_MOWER,mRow,1)
+        // = RowBandZ.At(row,MowerSlot+1); the old R16-guard expected 400000/TopParticle was wrong.
         var muzzle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "puff_shroom_muzzle");
-        Assert.Equal((400000, px + 40f + 18f, py + 40f + 13f), (muzzle.A, muzzle.X, muzzle.Y));
+        Assert.Equal((RowBandZ.At(puff.Row, RowBandZ.MowerSlot + 1), px + 40f + 18f, py + 40f + 13f), (muzzle.A, muzzle.X, muzzle.Y));
+        Assert.NotEqual(400000, muzzle.A);
         Assert.Contains(host.Events, e => e.Type == ActorEventType.ShotFrameReached && e.A == 28); // counter 29-1
 
         // --- Fume-shroom at x=200: zombie at x=564.01 (mX+364.01) never starts its clip.

@@ -90,6 +90,11 @@ public sealed partial class LevelRuntime
             {
                 if (!combat.TryGetProjectileDefinition(peaId, out var peaDefinition))
                     continue;
+                // R89 REVIEW26-MECH-01: source Projectile::ConvertToPea first calls
+                // AttachmentDie(mAttachmentID) where AttachmentDie(PARTICLE) calls
+                // ParticleSystemDie — immediate no-fade death of the SNOWPEA_TRAIL before
+                // the projectile switches to plain PEA on the SAME numeric Id.
+                KillProjectileTrail(projectile.Id);
                 _projectiles[i] = projectile.ConvertTo(peaDefinition, column);
                 if (snowCue.Length > 0)
                     Audio.PlayCue(snowCue);

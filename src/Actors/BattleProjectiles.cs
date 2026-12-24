@@ -201,7 +201,9 @@ public abstract class BattleProjectile
     /// projectile kind described by <paramref name="definition"/> at torchwood column
     /// <paramref name="hitTorchwoodGridX"/>: PEA -> FIRE_PEA (ConvertToFireball 1199-1221) or
     /// SNOW_PEA -> PEA (ConvertToPea 1223-1232).  The board order entry is replaced by the factory's
-    /// concrete class; trail/chill fields follow the new definition.  No RNG is drawn here.</summary>
+    /// concrete class; chill fields follow the new definition. R89: ConvertToPea's AttachmentDie
+    /// kills the old SnowPea trail immediately in World3R118 before this ConvertTo call (same Id),
+    /// so no trail follows the converted PEA. No RNG is drawn here.</summary>
     public BattleProjectile ConvertTo(ProjectileDefinition definition, int hitTorchwoodGridX, float fireAnimRate = 0f)
     {
         ArgumentNullException.ThrowIfNull(definition);

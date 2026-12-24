@@ -372,9 +372,11 @@ public sealed class ParticleEffectState
         index >= 0 && index < _emitters.Count && _emitters[index].Particles.Count > 0 ? _emitters[index].Particles[0].Age : -1;
     public int EmitterAge(int index) => index >= 0 && index < _emitters.Count ? _emitters[index].Age : -1;
 
-    /// <summary>r60: move the whole system by (dx,dy) - original AttachmentUpdateAndMove sets
-    /// the attached system centre to the parent position each tick. Existing particles move
-    /// with the centre so the trail stays attached to the flying projectile.</summary>
+    /// <summary>R89 REVIEW26-VIS-01 / PvzpParticle.cpp SystemMove 1083-1101: move the system
+    /// and emitter centres by (dx,dy), but move existing particles ONLY when the emitter's
+    /// particleFlags does NOT have bit5 (PARTICLE_PARTICLES_DONT_FOLLOW=32). SnowPeaTrail /
+    /// PuffShroomTrail flags41 have bit5 set: emitter follows the projectile, old flakes stay
+    /// at their world positions and only their own field velocity moves them.</summary>
     public void Translate(float dx, float dy)
     {
         if (dx == 0f && dy == 0f)
@@ -385,6 +387,8 @@ public sealed class ParticleEffectState
         {
             emitter.CenterX += dx;
             emitter.CenterY += dy;
+            if (Bit(emitter.Def.ParticleFlags, 5)) // PARTICLE_PARTICLES_DONT_FOLLOW
+                continue;
             foreach (var particle in emitter.Particles)
             {
                 particle.X += dx;
@@ -405,6 +409,21 @@ public sealed class ParticleEffectState
     /// <summary>Number of 100 Hz system updates applied after construction.</summary>
     public int Updates { get; private set; }
     public bool Finished { get; private set; }
+    /// <summary>R89 REVIEW26-MECH-01 / Attachment::AttachmentDie → ParticleSystemDie:
+    /// immediate no-crossfade kill (used by Projectile::ConvertToPea). Removes all live particles,
+    /// marks every emitter dead and finishes the state now; no FadeOut ticks/particles survive.</summary>
+    public void KillImmediately()
+    {
+        if (Finished)
+            return;
+        foreach (var emitter in _emitters)
+        {
+            emitter.Particles.Clear();
+            emitter.Dead = true;
+        }
+        _crossFadeHoldTicks = 0;
+        Finished = true;
+    }
     /// <summary>r115: true once the presentation layer has actually painted at least one live
     /// particle from this system. Whack-a-zombie holds its new PARTICLE_POW at the constructor's
     /// age-0 state until then, so a cold-cache/frame hitch cannot spend its 50-tick lifetime
@@ -799,7 +818,10 @@ public sealed class ParticleEffectState
         p.Age = 0;
         p.TimeValue = -1f;
         p.LastTimeValue = -1f;
-        if (Bit(def.ParticleFlags, 5)) // PARTICLE_RANDOM_START_TIME
+        // R89 REVIEW26-VIS-02 / PvzpParticle.cpp 357-358: RANDOM_START_TIME is enum bit6
+        // (64), NOT bit5 (32 = PARTICLES_DONT_FOLLOW). flags41 trails must start at age0;
+        // SpawnParticle ends with UpdateParticle so their first visible age is 1.
+        if (Bit(def.ParticleFlags, 6)) // PARTICLE_RANDOM_START_TIME
             p.Age = _rng.NextBelow(p.Duration);
         var launchSpeed = def.LaunchSpeed.Evaluate(e.TimeValue, launchSpeedInterp) * 0.01f;
         var launchAngleInterp = Unit();

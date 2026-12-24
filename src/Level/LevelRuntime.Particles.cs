@@ -68,6 +68,29 @@ public sealed partial class LevelRuntime
         ProjectileTrailsSpawned++;
     }
 
+    /// <summary>R89 REVIEW26-MECH-01 / Projectile::ConvertToPea 1223-1231 calls AttachmentDie on
+    /// the old SnowPea trail BEFORE converting to plain PEA. AttachmentDie(PARTICLE) calls
+    /// ParticleSystemDie: immediate delete, NOT AttachmentCrossFade/FadeOut. Remove every trail
+    /// associated with this numeric projectile Id and kill its live particles at the conversion tick.</summary>
+    private void KillProjectileTrail(int projectileId)
+    {
+        var removed = false;
+        for (var i = _projectileTrails.Count - 1; i >= 0; i--)
+        {
+            var trail = _projectileTrails[i];
+            if (trail.ProjectileId != projectileId)
+                continue;
+            trail.State.KillImmediately();
+            _projectileTrails.RemoveAt(i);
+            removed = true;
+        }
+        if (!removed)
+            return;
+        _trailStatesView.Clear();
+        foreach (var trail in _projectileTrails)
+            _trailStatesView.Add(trail.State);
+    }
+
     /// <summary>Projectile::Die PUFF branch: AttachmentCrossFade(mAttachmentID, "FadeOut") then
     /// detach. The trail stops spawning and its live particles fade over the JSON crossFadeDuration.
     /// </summary>
@@ -182,9 +205,23 @@ public sealed partial class LevelRuntime
                 }
                 else
                 {
-                    var targetX = owner.X + owner.Definition.TrailOffsetX;
-                    var targetY = owner.Y + owner.Definition.TrailOffsetY;
-                    trail.State.Translate(targetX - trail.State.CenterX, targetY - trail.State.CenterY);
+                    // R89: source Projectile::Update → AttachmentUpdateAndMove calls
+                    // Attachment::Update (Step with old centre, spawning at old centre) THEN
+                    // SetPosition/SystemMove. With DONT_FOLLOW bit5 the old/new particles do not
+                    // move with the emitter, so the snow crystals form a trailing wake behind it.
+                    trail.State.Step();
+                    if (!trail.State.Finished)
+                    {
+                        var targetX = owner.X + owner.Definition.TrailOffsetX;
+                        var targetY = owner.Y + owner.Definition.TrailOffsetY;
+                        trail.State.Translate(targetX - trail.State.CenterX, targetY - trail.State.CenterY);
+                    }
+                    if (trail.State.Finished)
+                    {
+                        _projectileTrails.RemoveAt(i);
+                        removed = true;
+                    }
+                    continue;
                 }
             }
             trail.State.Step();
