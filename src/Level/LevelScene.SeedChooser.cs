@@ -205,9 +205,25 @@ public partial class LevelScene
              (_runtime.Phase == LevelPhase.Chooser));
         if (naturalBegin)
         {
-            var elapsedTicksSinceSlideStart = Math.Clamp(
-                (_runtime!.TimelineTick - SeedChooserLayout.ChooserSlideOnCutsceneStartTick) / 10,
-                0, SeedChooserLayout.SlideTicks);
+            int elapsedTicksSinceSlideStart;
+            if (_runtime!.Phase == LevelPhase.Chooser)
+            {
+                // R104: a single huge frame can cross both slide-start and4000→4250 entry
+                // (Phase now Chooser). Entry happened exactly25 logical ticks after slide
+                // start; include any additional SimClock ticks after the transition within
+                // the same Advance so age = clock - slideOnClock (never short by overshoot).
+                elapsedTicksSinceSlideStart = SeedChooserLayout.SlideTicks + Math.Max(0,
+                    _runtime.SimulationClockTick - _runtime.ChooserEntrySimClockTick);
+            }
+            else
+            {
+                // R104 correction: slide window is EffectiveCutsceneTick 4000..4250, i.e.
+                // TimelineTick 6500..6750 for 5-1 first-time DaveShift=2500. Using raw
+                // TimelineTick-4000 skipped the slide-in entirely on 5-1.
+                elapsedTicksSinceSlideStart = Math.Clamp(
+                    (_runtime.EffectiveCutsceneTick - SeedChooserLayout.ChooserSlideOnCutsceneStartTick) / 10,
+                    0, SeedChooserLayout.SlideTicks);
+            }
             _chooserUiClockTick = _runtime.SimulationClockTick - elapsedTicksSinceSlideStart;
         }
         LoadChooserLastPicks();
@@ -812,7 +828,8 @@ public partial class LevelScene
     {
         EnsureChooserState();
         _chooserPointer = position;
-        if (_chooserUiPhase != ChooserUiPhase.Interactive)
+        // R104 defence-in-depth: chooser input requires both UI Interactive and runtime PhaseChooser.
+        if (_chooserUiPhase != ChooserUiPhase.Interactive || _runtime?.Phase != LevelPhase.Chooser)
             return false;
         // r123: while the reselect convoy is in flight every chooser input is swallowed:
         // no early landing, no button re-entry and no seed toggling.

@@ -84,10 +84,10 @@ public partial class R93W5M2Probe : Node2D
         return img;
     }
 
-    private string WriteProfile(string name, int level, bool finished, string language = "en")
+    private string WriteProfile(string name, int level, bool finished, string language = "en", int maxSeedIndex = 33)
     {
         var data = GameDataLoader.LoadEmbedded();
-        var list = data.Plants.Where(p => finished || p.SeedIndex <= 33).Select(p => p.Id).Distinct().ToList();
+        var list = data.Plants.Where(p => finished || p.SeedIndex <= maxSeedIndex).Select(p => p.Id).Distinct().ToList();
         if (!list.Contains("SHOVEL")) list.Add("SHOVEL");
         Directory.CreateDirectory(Path.Combine(_outDir, "profiles"));
         var path = Path.Combine(_outDir, "profiles", name + "_" + _tag + ".json");
@@ -678,6 +678,101 @@ public partial class R93W5M2Probe : Node2D
             var finalClockV = simV.Tick; var finalAgeV = Fld<int>(sceneV, "_chooserAgeTicks"); var finalElapsedV = bungeeV.State.BungeeAnimElapsed; var finalUiV = ChooserPhase(sceneV);
             Check("R103 variable-framerate chooser+30: UI age delta == SimClock tick delta, UI Interactive throughout (one entry), no SlidingOut/None/reopen; preview elapsed==397+SimClock.Tick; runtime Tick425/TL4250/Battle0", finalAgeV - transAgeV >= 30 && finalAgeV - transAgeV == finalClockV - transClockV && finalClockV > transClockV && finalUiV == "Interactive" && !badUiV && monoV && interactiveEntriesV == 1 && invariantV && finalElapsedV == startElapsedV + (finalClockV - startClockV) && rtV.Phase == LevelPhase.Chooser && rtV.Tick == 425 && rtV.TimelineTick == 4250 && rtV.BattleTick == 0 && rtV.ChooserSelected.Count == 0, $"framesAfter={afterFramesV} trans(clock={transClockV} age={transAgeV} elapsed={transElapsedV}) final(clock={finalClockV} age={finalAgeV} elapsed={finalElapsedV} ui={finalUiV}) ageDelta={finalAgeV - transAgeV} clockDelta={finalClockV - transClockV} bad={badUiV} entries={interactiveEntriesV} invariant={invariantV} rtTick={rtV.Tick} tl={rtV.TimelineTick} battle={rtV.BattleTick}");
             sceneV.QueueFree(); await Frames(3);
+
+            // ---------- R104 W5M2-R14-MECH-01/DATA-01: 5-1 first-time DaveShift2500 natural _Process (Effective 4000..4250 => Timeline6500..6750) ----------
+            var daveShiftProfile = WriteProfile("W5M2DaveShift", 41, false, maxSeedIndex: 32); OS.SetEnvironment("PVZ_PROFILE_PATH", daveShiftProfile);
+            Engine.TimeScale = 1.0; GetTree().Paused = false;
+            var sceneN = packed.Instantiate<LevelScene>(); SetFldReal(sceneN, "_levelId", "5-1"); SetFldReal(sceneN, "_seed", 20261277u); AddChild(sceneN);
+            var rtN = Fld<LevelRuntime>(sceneN, "_runtime");
+            var clearedN = 0; var guardN = 0; var firstUiSeenN = false; var badN = false; var badAgeN = false; var monoN = true; var interactiveEntriesN = 0; var lastUiN = "None"; var lastAgeN = 0;
+            var firstUiTlN = -1; var firstUiAgeN = -1; var firstUiClockN = -1; var firstUiEffN = -1; var firstUiUiN = "None"; var firstUiOffYN = -1f;
+            var saw6500Age0N = false; var seenUiBefore6500N = false; var testedSlidingClickN = false; var clickRejectedSlidingN = false; var clickAcceptedAtChooserN = false;
+            var firstChooserAgeN = -1; var firstChooserClockN = -1; var firstChooserEntryClockN = -1; var firstChooserUiN = "None"; var firstChooserTlN = -1; var badIntroInteractiveN = false;
+            while (rtN.Phase != LevelPhase.Chooser && guardN++ < 2000)
+            {
+                if (rtN.DaveDialogueActive)
+                {
+                    if (rtN.AdvanceDaveDialogue()) clearedN++;
+                    await Frames(1); continue;
+                }
+                await Frames(1);
+                if (rtN.DaveDialogueActive) continue;
+                var uiN = ChooserPhase(sceneN); var ageN = Fld<int>(sceneN, "_chooserAgeTicks"); var tlN = rtN.TimelineTick; var effN = rtN.EffectiveCutsceneTick;
+                if (!firstUiSeenN && uiN != "None") { firstUiSeenN = true; firstUiTlN = tlN; firstUiAgeN = ageN; firstUiClockN = rtN.SimulationClockTick; firstUiEffN = effN; firstUiUiN = uiN; firstUiOffYN = (float)Call(sceneN, "ChooserPanelOffsetY")!; }
+                if (firstUiSeenN && (uiN == "SlidingOut" || uiN == "None")) badN = true;
+                if (firstUiSeenN && uiN != "None" && ageN < lastAgeN) monoN = false;
+                if (uiN == "Interactive" && lastUiN != "Interactive") { interactiveEntriesN++; if (rtN.Phase == LevelPhase.Intro) badIntroInteractiveN = true; }
+                if (uiN != "None") lastAgeN = ageN; lastUiN = uiN;
+                if (uiN != "None" && tlN < 6500) seenUiBefore6500N = true;
+                if (tlN == 6500 && uiN == "SlidingIn" && ageN == 0) saw6500Age0N = true;
+                if (uiN != "None" && rtN.Phase == LevelPhase.Intro)
+                {
+                    var expIntroAgeN = Math.Clamp((effN - 4000) / 10, 0, 25);
+                    if (ageN != expIntroAgeN || uiN != "SlidingIn") badAgeN = true;
+                }
+                if (uiN == "SlidingIn" && !testedSlidingClickN)
+                {
+                    testedSlidingClickN = true;
+                    var sunIdxN = Fld<int>(SeedById(sceneN, "SUNFLOWER"), "SeedIndex"); var centerN0 = (Vector2)Call(sceneN, "ChooserSlotCenterForTest", sunIdxN)!; var beforeBankN = BankCount(sceneN); var downN0 = (bool)Call(sceneN, "HandleChooserPointerDown", centerN0)!;
+                    clickRejectedSlidingN = !downN0 && beforeBankN == 0 && BankCount(sceneN) == 0 && Selection(sceneN).Count == 0 && rtN.Phase == LevelPhase.Intro;
+                }
+                if (rtN.Phase == LevelPhase.Chooser)
+                {
+                    firstChooserTlN = tlN; firstChooserUiN = uiN; firstChooserAgeN = ageN; firstChooserClockN = rtN.SimulationClockTick; firstChooserEntryClockN = rtN.ChooserEntrySimClockTick;
+                    var expChooserAgeN = 25 + Math.Max(0, firstChooserClockN - firstChooserEntryClockN); if (ageN != expChooserAgeN || uiN != "Interactive") badAgeN = true;
+                    break;
+                }
+            }
+            Engine.TimeScale = 0.0; await Frames(1);
+            var sunIdxNAccept = Fld<int>(SeedById(sceneN, "SUNFLOWER"), "SeedIndex"); var centerN1 = (Vector2)Call(sceneN, "ChooserSlotCenterForTest", sunIdxNAccept)!; var downN1 = (bool)Call(sceneN, "HandleChooserPointerDown", centerN1)!;
+            clickAcceptedAtChooserN = downN1 && rtN.Phase == LevelPhase.Chooser && BankCount(sceneN) == 1 && Selection(sceneN).Contains("SUNFLOWER");
+            Check("R104 5-1 first-time natural (TimeScale1 before AddChild, Dave variant first-1201 shift2500, dialogue cleared4, pool33): first chooser UI at timeline6500 Effective4000 is SlidingIn age0/offsetY>0, no UI before6500, never Intro/Interactive; click during slide rejected", clearedN == 4 && rtN.DaveShiftTicks == 2500 && rtN.DaveVariantId.Contains("1201", StringComparison.Ordinal) && rtN.ChooserPoolSeedIds.Count == 33 && firstUiSeenN && firstUiTlN == 6500 && firstUiEffN == 4000 && firstUiUiN == "SlidingIn" && firstUiAgeN == 0 && firstUiOffYN > 0f && !seenUiBefore6500N && saw6500Age0N && testedSlidingClickN && clickRejectedSlidingN && !badIntroInteractiveN && !badN && monoN && !badAgeN, $"daveVariant={rtN.DaveVariantId} shift={rtN.DaveShiftTicks} cleared={clearedN} pool={rtN.ChooserPoolSeedIds.Count} firstUi(tl={firstUiTlN} eff={firstUiEffN} clock={firstUiClockN} ui={firstUiUiN} age={firstUiAgeN} offY={firstUiOffYN:F2}) saw6500Age0={saw6500Age0N} before6500={seenUiBefore6500N} badIntroInteractive={badIntroInteractiveN} bad={badN} badAge={badAgeN} mono={monoN} clickRejected={clickRejectedSlidingN} guard={guardN}");
+            Check("R104 5-1 natural first PhaseChooser at Timeline6750/Effective4250: UI Interactive age =25+(same-frame post-entry ticks) (normally25), aligns logical clock; no SlidingOut/None/reopen; real seed click now accepted SUNFLOWER bank1", rtN.Phase == LevelPhase.Chooser && firstChooserTlN == 6750 && firstChooserUiN == "Interactive" && firstChooserEntryClockN > 0 && firstChooserAgeN == 25 + Math.Max(0, firstChooserClockN - firstChooserEntryClockN) && firstChooserAgeN >= 25 && clickAcceptedAtChooserN && BankCount(sceneN) == 1 && Selection(sceneN).SequenceEqual(new[] { "SUNFLOWER" }) && !badN && monoN && interactiveEntriesN == 1 && rtN.TimelineTick == 6750 && rtN.EffectiveCutsceneTick == 4250 && rtN.BattleTick == 0, $"phase={rtN.Phase} tl={rtN.TimelineTick} eff={rtN.EffectiveCutsceneTick} clock={firstChooserClockN} entryClock={firstChooserEntryClockN} ui={firstChooserUiN} age={firstChooserAgeN} expected={25 + Math.Max(0, firstChooserClockN - firstChooserEntryClockN)} ring={!badN}/mono{monoN}/entries{interactiveEntriesN} clickAccepted={clickAcceptedAtChooserN} bank={BankCount(sceneN)} sel=[{string.Join(",", Selection(sceneN))}]");
+            sceneN.QueueFree(); await Frames(3);
+
+            // ---------- R104 single huge frame crosses entire 4000..4250 slide window: overshoot ticks included in UI age ----------
+            var overshootProfile = WriteProfile("W5M2Overshoot", 42, false); OS.SetEnvironment("PVZ_PROFILE_PATH", overshootProfile);
+            Engine.TimeScale = 0.0; GetTree().Paused = false;
+            var sceneO = packed.Instantiate<LevelScene>(); SetFldReal(sceneO, "_levelId", "5-2"); SetFldReal(sceneO, "_seed", 20261277u); AddChild(sceneO); await Frames(4);
+            var rtO = Fld<LevelRuntime>(sceneO, "_runtime"); var simO = (SimClock?)Priv(rtO, "_clock") ?? throw new Exception("SimClock missing"); var bungeeO = ((IEnumerable<Actor>)Call(sceneO, "ActivePreviewActors")!).Cast<Actor>().Single(a => a.State.Definition.LegacyId == "BUNGEE_ZOMBIE");
+            rtO.SeekTo(3970); await Frames(2); var startElapsedO = bungeeO.State.BungeeAnimElapsed; var startClockO = simO.Tick;
+            Call(sceneO, "_Process", 0.30);
+            var clockO = simO.Tick; var entryClockO = rtO.ChooserEntrySimClockTick; var ageO = Fld<int>(sceneO, "_chooserAgeTicks"); var uiO = ChooserPhase(sceneO); var elapsedO = bungeeO.State.BungeeAnimElapsed;
+            Check("R104 OBS-01 single frame +30 ticks crosses whole slide+entry: SimClock30, entryClock28, Timeline4250, PhaseChooser UI Interactive age27 == clock-slideStart(3) not old25; extra post-entry ticks counted; preview elapsed427; runtime Tick425/Battle0", rtO.Phase == LevelPhase.Chooser && rtO.TimelineTick == 4250 && rtO.Tick == 425 && rtO.BattleTick == 0 && clockO == 30 && entryClockO == 28 && ageO == 27 && uiO == "Interactive" && elapsedO == startElapsedO + (clockO - startClockO) && elapsedO == 427, $"clock={clockO} entryClock={entryClockO} timeline={rtO.TimelineTick} rtTick={rtO.Tick} age={ageO} ui={uiO} elapsed={elapsedO} startElapsed={startElapsedO} startClock={startClockO}");
+            Call(sceneO, "_Process", 0.01); var ageO2 = Fld<int>(sceneO, "_chooserAgeTicks"); var clockO2 = simO.Tick; var elapsedO2 = bungeeO.State.BungeeAnimElapsed;
+            Check("R104 OBS-01 next +0.01 tick keeps age aligned (age28==clock31-slideStart3), preview elapsed428, runtime Tick425/Timeline4250/Battle0", clockO2 == 31 && ageO2 == 28 && ChooserPhase(sceneO) == "Interactive" && elapsedO2 == 428 && rtO.Tick == 425 && rtO.TimelineTick == 4250 && rtO.BattleTick == 0 && rtO.Phase == LevelPhase.Chooser, $"clock={clockO2} age={ageO2} ui={ChooserPhase(sceneO)} elapsed={elapsedO2} rtTick={rtO.Tick} tl={rtO.TimelineTick}");
+            sceneO.QueueFree(); await Frames(3);
+
+            // ---------- R104 TimeScale20 natural from tick0 (huge-frame chooser overshoot; 5-2 baseline) ----------
+            var scale20Profile = WriteProfile("W5M2Scale20", 42, false); OS.SetEnvironment("PVZ_PROFILE_PATH", scale20Profile);
+            Engine.TimeScale = 0.0; GetTree().Paused = false;
+            var sceneT = packed.Instantiate<LevelScene>(); SetFldReal(sceneT, "_levelId", "5-2"); SetFldReal(sceneT, "_seed", 20261277u);
+            Engine.TimeScale = 20.0; GetTree().Paused = false; AddChild(sceneT);
+            var rtT = Fld<LevelRuntime>(sceneT, "_runtime"); var simT = (SimClock?)Priv(rtT, "_clock") ?? throw new Exception("SimClock missing"); var bungeeT = ((IEnumerable<Actor>)Call(sceneT, "ActivePreviewActors")!).Cast<Actor>().Single(a => a.State.Definition.LegacyId == "BUNGEE_ZOMBIE");
+            var startElapsedT = bungeeT.State.BungeeAnimElapsed; var startClockT = simT.Tick; var startTimelineT = rtT.TimelineTick; var slideStartClockT = startClockT + (4000 - startTimelineT) / 10;
+            var firstUiSeenT = false; var firstUiClockT = -1; var firstUiAgeT = -1; var firstUiUiT = "None"; var badT = false; var monoT = true; var lastAgeT = 0; var entriesT = 0; var lastUiT = "None";
+            var firstChooserClockT = -1; var firstChooserAgeT = -1; var firstChooserUiT = "None"; var guardT = 0;
+            while (rtT.Phase != LevelPhase.Chooser && guardT++ < 300)
+            {
+                await Frames(1);
+                var uiT = ChooserPhase(sceneT); var ageT = Fld<int>(sceneT, "_chooserAgeTicks");
+                if (!firstUiSeenT && uiT != "None") { firstUiSeenT = true; firstUiClockT = rtT.SimulationClockTick; firstUiAgeT = ageT; firstUiUiT = uiT; }
+                if (firstUiSeenT && (uiT == "SlidingOut" || uiT == "None")) badT = true;
+                if (firstUiSeenT && uiT != "None" && ageT < lastAgeT) monoT = false;
+                if (uiT == "Interactive" && lastUiT != "Interactive") entriesT++;
+                if (uiT != "None") lastAgeT = ageT; lastUiT = uiT;
+                if (uiT != "None" && ageT != rtT.SimulationClockTick - slideStartClockT) badT = true;
+                if (rtT.Phase == LevelPhase.Chooser)
+                {
+                    firstChooserClockT = rtT.SimulationClockTick; firstChooserAgeT = ageT; firstChooserUiT = uiT;
+                    if (ageT != rtT.SimulationClockTick - slideStartClockT) badT = true;
+                    break;
+                }
+            }
+            Engine.TimeScale = 0.0; await Frames(2);
+            var finalElapsedT = bungeeT.State.BungeeAnimElapsed;
+            Check("R104 TimeScale20 natural from tick0 5-2: first visible/chooser frame overshoots slide+entry; UI age == clock-slideStartClock (no -5 undercount), Interactive; preview elapsed==SimClock; no SlidingOut/None/reopen; runtime Tick425/Timeline4250", firstUiSeenT && firstUiClockT >= slideStartClockT && firstUiAgeT == firstUiClockT - slideStartClockT && firstChooserUiT == "Interactive" && firstChooserClockT > slideStartClockT + 25 && firstChooserAgeT == firstChooserClockT - slideStartClockT && firstChooserAgeT > 25 && !badT && monoT && entriesT == 1 && finalElapsedT == startElapsedT + (simT.Tick - startClockT) && rtT.Phase == LevelPhase.Chooser && rtT.Tick == 425 && rtT.TimelineTick == 4250 && rtT.BattleTick == 0 && rtT.ChooserSelected.Count == 0, $"start(clock={startClockT} tl={startTimelineT} elapsed={startElapsedT}) slideStartClock={slideStartClockT} firstUi(clock={firstUiClockT} age={firstUiAgeT} ui={firstUiUiT}) chooser(clock={firstChooserClockT} age={firstChooserAgeT} ui={firstChooserUiT}) expectedAge={firstChooserClockT - slideStartClockT} bad={badT} mono={monoT} entries={entriesT} elapsed={finalElapsedT} simClock={simT.Tick} tl={rtT.TimelineTick} rtTick={rtT.Tick} frames={guardT}");
+            sceneT.QueueFree(); await Frames(3);
         }
         catch (Exception e) { Check("probe run completed without exception", false, e.ToString()); }
         finally { GD.Print($"R93M2 SUMMARY tag={_tag} wide={(_wide ? 1 : 0)} pass={_passed} fail={_failed} out={_outDir}"); Engine.TimeScale = 1.0; _tree.Quit(); }

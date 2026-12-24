@@ -364,6 +364,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>R103: the one authoritative logical 100Hz counter (SimClock.Tick); continues
     /// through Chooser preview-only ticks. Chooser UI uses this, not a delta accumulator.</summary>
     public int SimulationClockTick => _clock.Tick;
+    /// <summary>R104: SimClock.Tick at the natural Intro→Chooser transition; chooser UI ages
+    /// since slide start (25 logical ticks earlier) plus any later ticks in the same frame.</summary>
+    public int ChooserEntrySimClockTick { get; private set; }
     public int TimelineTick { get; private set; }
     public int BattleTick { get; private set; }
     public uint Seed => _seed;

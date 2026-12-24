@@ -131,6 +131,7 @@ public sealed partial class LevelRuntime
                 {
                     // CutScene::Update stops at TimeSeedChoserSlideOnEnd (4250 ms) when the
                     // chooser is fully on screen; mSeedChoosing freezes this timeline/camera.
+                    ChooserEntrySimClockTick = _clock.Tick;
                     Phase = LevelPhase.Chooser;
                     LogPhase(Phase, "cutscene checkpoint -> chooser wait");
                     break;
@@ -275,6 +276,7 @@ public sealed partial class LevelRuntime
     {
         if (ChooserEnabled && !_chooserConfirmed)
         {
+            ChooserEntrySimClockTick = _clock.Tick;
             Phase = LevelPhase.Chooser;
             LogPhase(Phase, "cutscene checkpoint -> chooser wait");
             return;
@@ -541,6 +543,7 @@ public sealed partial class LevelRuntime
             if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed)
             {
                 TimelineTick = ChooserEntryTick;
+                ChooserEntrySimClockTick = _clock.Tick;
                 Phase = LevelPhase.Chooser;
                 LogPhase(Phase, "skip -> cutscene checkpoint chooser wait");
             }
