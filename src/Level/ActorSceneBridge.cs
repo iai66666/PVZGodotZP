@@ -243,6 +243,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         entityRoot.AddChild(_groundShadows);
     }
 
+    /// <summary>R52 Zombie::DrawShadow 9540: PvzpAnimateCurveFloat(2000,100,mAltitude,0.1,1.5,LINEAR).</summary>
+    private static float BungeeShadowScale(float altitude)
+    {
+        var t = (altitude - 2000f) / (100f - 2000f);
+        if (t <= 0f) return 0.1f;
+        if (t >= 1f) return 1.5f;
+        return 0.1f + (1.5f - 0.1f) * t;
+    }
+
     private IReadOnlyList<GroundShadowItem> BuildGroundShadowItems()
     {
         _groundShadowItems.Clear();
@@ -279,12 +288,20 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // running (!mHasObject). The shared predicate drives both the Digger +14 branch
             // (actors.json Z_18 BackwardsOffsetX=-1 => world X+14) and the Yeti +20 branch.
             var shadowBackwards = ZombieAttackRules.IsWalkingBackwards(state);
+            // R52 Zombie::DrawShadow 9537-9546 Bungee: aScale = linear curve(2000→100, .1→1.5)
+            // and +mAltitude pins the shadow to the ground while body mBodyY=-altitude.
+            var isBungeeShadow = state.IsBungeeZombie;
+            var shadowScale = isBungeeShadow ? BungeeShadowScale(state.Altitude) : state.ZombieScale;
             _groundShadowItems.Add(new GroundShadowItem(
                 state.Definition.GroundShadowWorldX(state.X, shadowBackwards, state.ZombieScale),
                 // W4 Z_17: Zombie::DrawShadow 9545-9556 adds mAltitude while IsFlying()/HEIGHT_FALLING;
                 // all other zombies keep the original -mAltitude body offset (GroundShadowWorldY subtracts).
-                state.Definition.GroundShadowWorldY(state.Y, state.ShadowAddsAltitude ? -state.Altitude : state.Altitude),
-                shadow.ScaleX * state.ZombieScale, shadow.ScaleY * state.ZombieScale,
+                // Bungee source adds +mAltitude after the body's -mAltitude, pinning the shadow
+                // to its ground row (net 0 altitude); other zombies keep the helper's altitude input.
+                state.Definition.GroundShadowWorldY(state.Y,
+                    isBungeeShadow ? 0f : (state.ShadowAddsAltitude ? -state.Altitude : state.Altitude)),
+                isBungeeShadow ? shadowScale : shadow.ScaleX * state.ZombieScale,
+                isBungeeShadow ? shadowScale : shadow.ScaleY * state.ZombieScale,
                 GroundShadowKind.Zombie, 0, state.Row,
                 actor.WaveSpawnFadeAlpha));
         }
@@ -549,6 +566,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             {
                 if (_actors.Remove(handle, out var actor) && GodotObject.IsInstanceValid(actor))
                 {
+                    // R52: source BungeeDie runs from DieNoLoot at the actual removal (Zombie.cpp
+                    // 7441-7444), after any dying timeline; bridge removal is the port equivalent.
+                    // Idempotent (BungeeCleanupDone); instant DieNoLoot already ran it earlier.
+                    BungeeComponent.CleanupOnDeath(actor.State, this);
                     // Manual sibling limb particles (normal DropArm/DropHead) must not
                     // freeze when their owner leaves via DieNoLoot/ash in this same tick.
                     actor.PrepareForRemoval();
@@ -1509,8 +1530,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (!GodotObject.IsInstanceValid(actor))
                 continue;
             var state = actor.State;
-            if (!state.IsPlant || !state.IsAlive || state.Row != row ||
-                !state.Definition.HasComponent("flowerPot"))
+            if (!state.IsPlant || !state.IsAlive || state.IsPreview || state.Row != row ||
+                !state.Definition.HasComponent("flowerPot") || PlantStackRules.IsNotOnGround(state))
                 continue;
             if (BoardGeometry.PixelToGridX((int)MathF.Floor(state.X)) == column)
                 return true;
@@ -1587,7 +1608,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.IsBobsledTeamWithSled, state.GraveRising, state.InPool, state.IsTangleKelpTarget,
             state.IsMowDownPuffType, state.IsBossZombie, state.IsBungeeZombie, state.IsBalloonZombie,
             state.IsCatapultZombie, state.IsZamboniZombie, state.Definition.Dancer is not null,
-            state.BungeePhase, state.BungeeDropImmune);
+            state.BungeePhase, state.BungeeDropImmune, state.OnBungeeState, state.BodyTopOffset);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1638,7 +1659,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.IsBungee != state.IsBungeeZombie || s.IsBalloon != state.IsBalloonZombie ||
             s.IsCatapult != state.IsCatapultZombie || s.IsZamboni != state.IsZamboniZombie ||
             s.IsDancer != (state.Definition.Dancer is not null) ||
-            s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune)
+            s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune ||
+            s.OnBungeeState != state.OnBungeeState || !s.BodyTopOffset.Equals(state.BodyTopOffset))
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

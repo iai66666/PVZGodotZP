@@ -481,7 +481,7 @@ public sealed partial class LevelRuntime
                         if (!candidate.EffectedByDamage(lob.RangeFlags))
                             continue;
                         if (!lob.OverlapsZombieLob(candidate.Row, candidate.X, candidate.Y, candidate.Altitude,
-                                candidate.Body.Left, candidate.Body.Width))
+                                candidate.Body.Left, candidate.Body.Width, candidate.BodyTopOffset))
                             continue;
                         if (lobHit is { } previous && candidate.X >= previous.X)
                             continue;

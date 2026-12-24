@@ -56,6 +56,9 @@ public abstract partial class ActorSprite : Node2D
     private float _drawHeightOffsetY;
     // R50: dynamic PlantFlowerPotHeightOffset delta applied after Configure (FlowerPot covered/uncovered).
     private float _dynamicDrawHeightOffsetY;
+    private Vector2 _dynamicShadowOffset;
+    // R52: temporary shadow delta for a plant carried by Bungee (source Plant::Draw inside the
+    // carrier-translated graphics moves its shadow together with the body).
     // r118: live PlantDrawHeightOffset doFloating sine component (non-flying plants on pool squares).
     // Added to the draw translation AND the DrawShadow offset parameter, never to State.Y.
     private float _floatingOffsetY;
@@ -362,8 +365,8 @@ public abstract partial class ActorSprite : Node2D
         var sourceScale = new Vector2(spec.ScaleX * _shadowStageFactor, spec.ScaleY * _shadowStageFactor);
         var textureSize = new Vector2(_shadow.Texture.GetWidth(), _shadow.Texture.GetHeight());
         var topLeft = ActorShadow.CenterScaledTopLeft(
-            new Vector2(spec.OffsetX + _shadowOffsetDelta.X,
-                spec.OffsetY + _shadowOffsetDelta.Y + _floatingOffsetY + _dynamicDrawHeightOffsetY),
+            new Vector2(spec.OffsetX + _shadowOffsetDelta.X + _dynamicShadowOffset.X,
+                spec.OffsetY + _shadowOffsetDelta.Y + _floatingOffsetY + _dynamicDrawHeightOffsetY + _dynamicShadowOffset.Y),
             textureSize, sourceScale);
         _shadow.Position = new Vector2((topLeft.X - Position.X) / parentScaleX,
             (topLeft.Y - Position.Y) / parentScaleY);
@@ -385,6 +388,19 @@ public abstract partial class ActorSprite : Node2D
     }
 
     public float FloatingOffsetY => _floatingOffsetY;
+
+    /// <summary>R52: add a temporary actor-root-space shadow parameter delta (Bungee-held plant).
+    /// Body OffsetX/Y remains unchanged; UpdateShadowTransform recomputes world placement.</summary>
+    public void SetDynamicShadowOffset(Vector2 offset)
+    {
+        if (_dynamicShadowOffset == offset) return;
+        _dynamicShadowOffset = offset;
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        UpdateShadowTransform(parentScaleX, parentScaleY);
+    }
+
+    public Vector2 DynamicShadowOffset => _dynamicShadowOffset;
 
     /// <summary>r116 3-2: add a runtime delta to the data shadow offset without mutating the shared
     /// ShadowDefinition. Used by PlantActor to anchor a jumping Squash's shadow to its original cell.</summary>

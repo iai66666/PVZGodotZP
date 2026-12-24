@@ -85,4 +85,51 @@ public sealed class World5M1BungeeCoreTests
         a.ApplyDamage(40);
         Assert.Equal(370, a.Health);
     }
+
+    [Fact]
+    public void R52_Bungee_OnBungeeNotOnGround_SourceBodyRect_FreezeGate_AndBurnBurnedPhase()
+    {
+        var cat = Catalog;
+        var plantHost = new NullActorHost(0x52001u);
+        var pot = ActorSimulation.Spawn(cat, cat.Get("P_34"), 2, 40f, 0f, 0, 2, true, plantHost);
+        Assert.False(PlantStackRules.IsNotOnGround(pot));
+        pot.OnBungeeState = BungeeComponent.GettingGrabbed;
+        Assert.False(PlantStackRules.IsNotOnGround(pot)); // source NotOnGround only RISING_WITH_BUNGEE
+        pot.OnBungeeState = BungeeComponent.RisingWithBungee;
+        Assert.True(PlantStackRules.IsNotOnGround(pot));
+
+        var z21 = cat.Get("Z_21");
+        Assert.Equal(-20f, z21.Melee!.BodyLeft);
+        Assert.Equal(110f, z21.Melee.BodyWidth);
+        Assert.Equal(22f, z21.Melee.BodyTop);
+        Assert.Equal(0f, z21.Melee.AttackWidth);
+        Assert.NotNull(z21.Shadow); // R52 altitude-scaled Bungee ground shadow source branch
+
+        var host = new NullActorHost(0x52102u);
+        var b = ActorSimulation.Spawn(cat, z21, 9, 400f, 300f, 2, 0, true, host);
+        Assert.Equal(22f, b.BodyTopOffset);
+        b.BungeePhase = BungeeComponent.Grabbing;
+        b.BungeeAnimElapsed = 3;
+        b.StateTimer = 42;
+        b.IceTrapTicks = 300;
+        b.Altitude = 0f;
+        ActorSimulation.Step(b, host);
+        Assert.Equal(299, b.IceTrapTicks); // shared ice counter still counts down
+        Assert.Equal(3, b.BungeeAnimElapsed); // IsImmobilizied return: no animation cursor
+        Assert.Equal(42, b.StateTimer); // no mPhaseCounter decrement
+        Assert.Equal(BungeeComponent.Grabbing, b.BungeePhase);
+        b.IceTrapTicks = 0;
+        ActorSimulation.Step(b, host);
+        Assert.Equal(4, b.BungeeAnimElapsed);
+        Assert.Equal(41, b.StateTimer);
+
+        var burned = ActorSimulation.Spawn(cat, z21, 10, 400f, 300f, 2, 0, true, host);
+        burned.BungeePhase = BungeeComponent.Grabbing;
+        Assert.True(ActorSimulation.ApplyBurn(burned, host, DamageKind.Explosion));
+        Assert.True(burned.IsBurnedPhase);
+        Assert.Equal(300, burned.BurnedPhaseCounter);
+        Assert.False(burned.AshDeathStarted); // Bungee is burned-300, not charred corpse
+        for (var i = 0; i < 300; i++) ActorSimulation.Step(burned, host);
+        Assert.True(burned.RemoveRequested);
+    }
 }

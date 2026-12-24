@@ -13375,6 +13375,24 @@
         "y": -8.0,
         "evidence": "W5 Z_21: generic body overlay origin (mPosX+15, mPosY-8) plus Zombie::GetDrawPos 6151 Bungee branch mImageOffsetX -=18 => visual root (mPosX-3, mPosY-8); mBodyY=-mAltitude is applied by Sprite.SetAltitude(State.Altitude)."
       },
+      "melee": {
+        "bodyLeft": -20.0,
+        "bodyWidth": 110.0,
+        "bodyTop": 22.0,
+        "attackLeft": 0.0,
+        "attackWidth": 0.0,
+        "width": 120.0
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 14.0,
+        "offsetY": 100.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "W5 Z_21 R52 Zombie::DrawShadow 9372-9390,9537-9546: Bungee shadow param starts from GetDrawPos (imageOffset + bodyY=-altitude) and adds 23 (reanim) -12 + altitude; world X = mPosX+11, world Y = mPosY+92 pinned by +mAltitude, scale=PvzpAnimateCurveFloat(2000,100,mAltitude,0.1,1.5,LINEAR). visualRootOffset is (-3,-8), so actor-local spec = (14,100)."
+      },
       "legacyId": "BUNGEE_ZOMBIE",
       "legacyIndex": 20,
       "displayNameKey": "BUNGEE_ZOMBIE",

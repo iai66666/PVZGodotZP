@@ -450,6 +450,42 @@ public sealed partial class LevelRuntime
         if (requiresWater || isBase)
             return string.IsNullOrEmpty(placement?.NotInWaterAdviceKey)
                 ? "ADVICE_PLANT_NOT_ON_WATER" : placement!.NotInWaterAdviceKey;
+        if (Plan.Terrain == TerrainKind.Roof)
+        {
+            // R52 Board.cpp 3720-3729/3761-3764: PlantingReason -> advice key. The first-time
+            // adventure choice is derived from adventure state, not a level-id literal.
+            var underDefinition = underPlant is { } up ? SnapshotDefinition(up) : null;
+            var normalSnap = normalPlant;
+            var roofState = new FlowerPotCellState
+            {
+                IsRoof = true,
+                IsPool = false,
+                IsDirt = BoardGeometry.PlantRowFor(Plan.Terrain, gridY) == PlantRowType.Dirt,
+                HasNormalPlant = normalSnap is not null,
+                HasPumpkinPlant = pumpkinPlant is not null,
+                HasUnderPlant = underPlant is not null,
+                HasFlyingPlant = false,
+                UnderIsFlowerPot = underDefinition?.HasComponent("flowerPot") == true,
+                UnderIsLilyPad = underDefinition?.Placement?.IsAquaticBase == true,
+                UnderGrabbedByBungee = underPlant is { OnBungeeState: 1 },
+                NormalIsAsleep = false,
+                NormalIsWaking = false,
+                NormalGrabbedByBungee = normalSnap is { OnBungeeState: 1 },
+            };
+            var roofTraits = new FlowerPotSeedTraits
+            {
+                IsFlowerPot = definition.HasComponent("flowerPot"),
+                IsFlying = placement?.IsFlying == true,
+                IsAquaticOnly = placement?.RequiresWater == true,
+                IsSpikeweed = definition.HasComponent("spikeweed"),
+                IsPumpkin = definition.HasComponent("pumpkin"),
+            };
+            var reason = FlowerPotRules.CanPlant(roofState, roofTraits);
+            if (reason == PlantingReason.NeedsPot)
+                return !_daveAdventureFinished && Definition.Type == "adventure"
+                    ? "ADVICE_PLANT_NEED_POT1" : "ADVICE_PLANT_NEED_POT2";
+            if (reason == PlantingReason.NeedsGround) return "ADVICE_PLANTING_NEEDS_GROUND";
+        }
         return string.Empty;
     }
 
@@ -516,10 +552,10 @@ public sealed partial class LevelRuntime
                 HasFlyingPlant = false,
                 UnderIsFlowerPot = underDefinition?.HasComponent("flowerPot") == true,
                 UnderIsLilyPad = underDefinition?.Placement?.IsAquaticBase == true,
-                UnderGrabbedByBungee = false, // W5 M1 Bungee grab state not wired yet
+                UnderGrabbedByBungee = underPlant is { OnBungeeState: 1 }, // Board.cpp 2777 GETTING_GRABBED
                 NormalIsAsleep = false,      // only consulted for IsFlying seeds (Coffee Bean, M4)
                 NormalIsWaking = false,
-                NormalGrabbedByBungee = false,
+                NormalGrabbedByBungee = normalPlant is { OnBungeeState: 1 },
             };
             var traits = new FlowerPotSeedTraits
             {
@@ -624,6 +660,7 @@ public sealed partial class LevelRuntime
         foreach (var snapshot in combat.SnapshotActors())
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row ||
+                snapshot.OnBungeeState == BungeeComponent.RisingWithBungee ||
                 MathF.Abs(snapshot.X - plantX) >= 30f)
                 continue;
             if (snapshot.IsPumpkinPlant)

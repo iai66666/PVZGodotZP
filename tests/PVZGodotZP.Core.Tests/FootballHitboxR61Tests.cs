@@ -82,13 +82,24 @@ public class FootballHitboxR61Tests
                 Assert.Equal(50f, z.Melee.AttackLeft);
                 Assert.Equal(20f, z.Melee.AttackWidth);
             }
+            else if (z.Id == "Z_21")
+            {
+                // R52 W5 BUNGEE: Zombie.cpp 338 Rect(-20,22,110,94), attack rect zero.
+                Assert.Equal(-20f, body.Left);
+                Assert.Equal(110f, body.Width);
+                Assert.Equal(90f, body.Right);
+                Assert.Equal(-20f, z.Melee!.BodyLeft);
+                Assert.Equal(110f, z.Melee.BodyWidth);
+                Assert.Equal(22f, z.Melee.BodyTop);
+                Assert.Equal(0f, z.Melee.AttackWidth);
+            }
             else
             {
                 Assert.Equal(36f, body.Left);
                 Assert.Equal(42f, body.Width);
             }
         }
-        Assert.Equal(new[] { "Z_08", "Z_12", "Z_13", "Z_18" }, nonDefault.ToArray());
+        Assert.Equal(new[] { "Z_08", "Z_12", "Z_13", "Z_18", "Z_21" }, nonDefault.ToArray());
         // Explicit ordinary data (Z_01..Z_04, Z_06, Z_07) and null Melee (Z_05, Z_09+) agree.
         Assert.Equal(Ordinary, ZombieBodySpan.From(Catalog.Get("Z_01")));
         Assert.Equal(Ordinary, ZombieBodySpan.From(Catalog.Get("Z_05")));

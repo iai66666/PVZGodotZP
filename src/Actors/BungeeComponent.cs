@@ -73,9 +73,9 @@ public sealed class BungeeComponent : IActorComponent
             // 322-325: off-board Bungee phase CUTSCENE, mPhaseCounter = RandRangeInt(0,200).
             actor.BungeePhase = Cutscene;
             actor.StateTimer = context.Rng.NextBelow(_cutsceneTicks + 1);
-            // Preview actors are AI-disabled in this port: CutScene's per-tick Bungee curve never
-            // runs, so keep the preview within the visible street band instead of 3000px up.
-            actor.Altitude = 40f;
+            // R52 source Zombie.cpp 1389-1395 CUTSCENE: altitude is the sine curve over
+            // mPhaseCounter 200..0 (40 -> 0 -> 40; source formula evaluates the full sin wave).
+            actor.Altitude = CutsceneAltitudeFor(actor.StateTimer);
             return;
         }
         PickTarget(actor, context);
@@ -170,9 +170,37 @@ public sealed class BungeeComponent : IActorComponent
         actor.Y = host.GetZombieRowY(actor.X, picked.Y);
     }
 
+    /// <summary>R52 Zombie.cpp 1389-1395: PvzpAnimateCurve(200,0,counter,40,0,CURVE_SIN_WAVE),
+    /// int scale. mPhaseCounter is decremented only while not immobilized (4347-4350).</summary>
+    public static float CutsceneAltitudeFor(int phaseCounter)
+    {
+        if (phaseCounter >= 200 || phaseCounter <= 0) return 40f;
+        var t = (200f - phaseCounter) / 200f;
+        var v = (0f - 40f) * MathF.Sin(2f * MathF.PI * t) + 40f;
+        return MathF.Round(v, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>R52 off-board preview update: source Zombie::Update still runs for IsOnBoard()
+    /// false previews (4311-4375): mPhaseCounter--, UpdateZombieBungee CUTSCENE altitude curve,
+    /// Animate() advances anim_drop loop. Driven by the 100 Hz LevelRuntime.Step, not wall-clock.</summary>
+    public void TickPreview(ActorInstance actor)
+    {
+        if (!actor.IsPreview || !actor.IsAlive || actor.BungeePhase != Cutscene || actor.IceTrapTicks > 0)
+            return;
+        if (actor.StateTimer > 0) actor.StateTimer--;
+        actor.BungeeAnimElapsed++;
+        actor.Altitude = CutsceneAltitudeFor(actor.StateTimer);
+        if (actor.StateTimer <= 0) actor.StateTimer = 200;
+    }
+
     public void Tick(ActorInstance actor, ActorContext context)
     {
         if (actor.IsPreview || !actor.IsAlive)
+            return;
+        // R52 Zombie.cpp 1341-1343 UpdateZombieBungee: IsDeadOrDying() || IsImmobilizied()
+        // returns before phase work; 4347-4350 also guards the mPhaseCounter decrement. IceTrap
+        // counter itself is still decremented by the shared ActorSimulation Step top.
+        if (actor.IceTrapTicks > 0)
             return;
         if (actor.StateTimer > 0)
             actor.StateTimer--; // 4347-4350 mPhaseCounter-- before UpdateZombieBungee
@@ -283,6 +311,21 @@ public sealed class BungeeComponent : IActorComponent
         plant.BodyAnimationRateFps = 0.1f;
     }
 
+    /// <summary>R52 source Zombie::BungeeDropPlant (7384-7402), called by ApplyBurn 8692 before
+    /// the phase checks. Only GRABBING acts: reset GETTING_GRABBED back to NOT_ON_BUNGEE and
+    /// clear the target relation. RISING stays held and is killed later by BungeeDie/cleanup.</summary>
+    public static void DropPlantOnBurn(ActorInstance actor, IActorHost host)
+    {
+        if (actor is null || !actor.IsBungeeZombie || actor.BungeePhase != Grabbing)
+            return;
+        var plant = actor.BungeeTargetPlantHandle != 0 ? host.FindActor(actor.BungeeTargetPlantHandle) : null;
+        if (plant is null) return;
+        if (plant.OnBungeeState == GettingGrabbed) plant.OnBungeeState = NotOnBungee;
+        else if (plant.OnBungeeState == RisingWithBungee) ActorSimulation.ApplyDamage(plant, 1_000_000, DamageKind.Chomp, host);
+        plant.BungeeCarrierHandle = 0;
+        actor.BungeeTargetPlantHandle = 0;
+    }
+
     /// <summary>BungeeDie (7405-7424): phase GRABBING releases a grabbed plant; otherwise a
     /// target still attached while RISING_WITH_BUNGEE is killed. A carried airdrop zombie dies
     /// without loot. Idempotent via BungeeCleanupDone.</summary>
@@ -325,7 +368,10 @@ public sealed class BungeeComponent : IActorComponent
         carrier.BungeeAnimElapsed = 0;
         dropped.X = carrier.X - 15f;
         dropped.Row = gridY;
-        dropped.Y = host.GetZombieRowY(dropped.X, gridY);
+        // R52 source 1164: `theDroppedZombie->mPosY = GetPosYBasedOnRow(theGridY)` is the
+        // CARRIER's member call (Zombie.cpp 8006-8020 samples mPosX+40 of `this`). Use the
+        // carrier's already computed Y, not dropped.X's lower roof slope (col4 differed 3.75px).
+        dropped.Y = carrier.Y;
         dropped.BungeeDropImmune = true;
         dropped.Phase = ActorPhase.Idle;
         dropped.ComponentOwnsWalk = false;

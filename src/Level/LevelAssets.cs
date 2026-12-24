@@ -90,6 +90,11 @@ public sealed class LevelAssets
         if (string.IsNullOrWhiteSpace(relative))
             return null;
         var normalized = relative.Replace('\\', '/').TrimStart('/');
+        // R52 VIS-01: ProjectileDefinition.Image may be a genuine reanim texture path
+        // (CABBAGE -> reanim/textures/reanim/Cabbagepult_cabbage.png). Route those through the
+        // reanim root loader instead of prepending images/ and falling back to a green pea.
+        if (normalized.StartsWith("reanim/", StringComparison.OrdinalIgnoreCase))
+            return Presentation.Actors.ActorShadow.LoadTexture(_reanim?.RootPath ?? Path.Combine(AssetRoot, "reanim"), normalized);
         if (!normalized.StartsWith("images/", StringComparison.OrdinalIgnoreCase) &&
             !normalized.StartsWith("menu/", StringComparison.OrdinalIgnoreCase) &&
             !normalized.StartsWith("locale/", StringComparison.OrdinalIgnoreCase))

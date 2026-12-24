@@ -113,6 +113,12 @@ public static class StreetPreviewInterpreter
             foreach (var candidateType in composedCandidates)
                 countsByType[candidateType] = countsByType.GetValueOrDefault(candidateType) + 1;
             var totalCandidates = composedCandidates.Count;
+            // R52 CutScene.cpp 535-540: every occurrence still increments aTotalZombieCount, but
+            // ZOMBIE_BUNGEE (and BOBSLED) candidate counter is overwritten to 1 while scanning.
+            // This cap is what feeds the preview-count clamp; keep raw totalCandidates intact.
+            foreach (var candidateKey in countsByType.Keys.ToArray())
+                if (StreetPreviewRules.IsBungeePreview(candidateKey))
+                    countsByType[candidateKey] = 1;
             // r129: original PlaceStreetZombies first runs the large pass (one Zamboni if its
             // type is present, never its floor(c*capacity/total) share), then the small pass
             // in ascending ZombieType order. BOBSLED is skipped

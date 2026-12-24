@@ -674,7 +674,8 @@ public sealed partial class ActorInstance
         BlowingAway = false;
         HasObject = false;
         RowYOffset = 0f;
-        BodyTopOffset = 0f;
+        // R52: source mZombieRect.mY data (Bungee 22; Pogo component later overrides its own).
+        BodyTopOffset = definition.Melee?.BodyTop ?? 0f;
         PogoAnimationResetPending = false;
         ReleaseWalkPending = false;
         BalloonFlyingRateFps = 0f;

@@ -250,7 +250,15 @@ public static partial class ActorSimulation
             StepDeath(actor, host);
             return;
         }
-        if (!actor.AiEnabled || actor.IsPreview)
+        if (actor.IsPreview)
+        {
+            // R52: source off-board previews still update (Zombie::Update doUpdate true for
+            // ZOMBIE_WAVE_CUTSCENE, 4311-4375). Only Bungee needs a state clock here; the
+            // standard preview actors stay on their presentation idle as before.
+            actor.GetComponent<BungeeComponent>()?.TickPreview(actor);
+            return;
+        }
+        if (!actor.AiEnabled)
             return;
 
         actor.AgeTicks++;
@@ -722,7 +730,9 @@ public static partial class ActorSimulation
 
         if (died)
         {
-            BungeeComponent.CleanupOnDeath(actor, host);
+            // R52 source BungeeDie is called from DieNoLoot at actual removal, not on the
+            // lethal hit. Cleanup now lives in the removal path (bridge removal callback);
+            // GRABBING/RISING plants stay attached through the dying/death timeline as source.
             actor.BeginDeath(host);
             // Zombie::PlayDeathAnim 8959-8962: DropShield(1U) for every still-attached shield
             // after StopEating and before the death reanim. The data-driven Death contract is
@@ -825,6 +835,10 @@ public static partial class ActorSimulation
         // the chill count is cleared separately by BurnRow/FirePea RemoveColdEffects).
         if (actor.IceTrapTicks > 0)
             actor.IceTrapTicks = 0;
+        // R52 Zombie.cpp 8692: BungeeDropPlant runs before the immediate/burned/charred branch.
+        // GRABBING clears the grabbed plant/target relation; RISING remains held for BungeeDie.
+        if (actor.IsBungeeZombie)
+            BungeeComponent.DropPlantOnBurn(actor, host);
         // r122 Zombie::ApplyBurn 8694-8711: a zombie in one of those phases (or mInPool) calls
         // DieWithLoot() immediately: no charred reanimation, no RandRangeFloat(0.9,1.1) shared
         // RNG draw and no AshDeath event. DieWithLoot's regular DropLoot still runs.
@@ -855,7 +869,7 @@ public static partial class ActorSimulation
         // phase BURNED, counter 300, JustGotShotCounter 0, DropLoot. The body stays alive-
         // looking (Health untouched, no charred reanimation, no AshDeath, NO shared RNG
         // RandRangeFloat(.9,1.1)); UpdateBurn counts down and DieWithLoot at zero.
-        if (actor.HeadDropped || actor.Definition.Yeti is not null)
+        if (actor.HeadDropped || actor.Definition.Yeti is not null || actor.IsBungeeZombie)
         {
             BeginBurnedPhase(actor, host);
             host.ReportActorEvent(new ActorEvent(
@@ -1474,11 +1488,19 @@ public static partial class ActorSimulation
         var shotTick = actor.PendingShotTick;
         var shotFrame = actor.PendingShotFrame;
         var pendingGeneration = actor.PendingShotGeneration;
+        var lobbedShot = false;
         if (projectile.Motion == ProjectileMotionKind.Lobbed && actor.GetComponent<ShooterComponent>() is { } lobbed)
         {
+            // R52 Plant.cpp 4543 PlayFoley(THROW) runs BEFORE AddProjectile 4679 and its
+            // ProjectileInitialize rotation RandRangeFloat (-0.08,-0.02) in LevelRuntime.Host.
+            // The earlier order spawned (rotation draw) then cued (pitch/candidate draws) and
+            // shifted every later shared-board RNG consumer. Cue first for LOBBED only.
+            foreach (var cue in ShooterComponent.CuesFor(projectile))
+                host.PlayCue(cue);
             // W5 P_33: Plant::UpdateShooting at counter==1 calls FindTargetZombie(mRow) and
             // Plant::Fire(aZombie) for the pult family; the arc is computed at this fire tick.
             lobbed.ReleaseLobbedShot(actor, host, x, y);
+            lobbedShot = true;
         }
         else if (actor.PendingShotRangeFlags is { } pendingRangeFlags)
             host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1, pendingRangeFlags);
@@ -1487,8 +1509,11 @@ public static partial class ActorSimulation
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Shot, actor.Handle, actor.ActorId, 0, shotTick, (int)(shotFrame * 100f),
             0, x, y));
-        foreach (var cue in ShooterComponent.CuesFor(projectile))
-            host.PlayCue(cue);
+        if (!lobbedShot)
+        {
+            foreach (var cue in ShooterComponent.CuesFor(projectile))
+                host.PlayCue(cue);
+        }
         // r60 Plant::Fire seed 8 (Puff-shroom): AddPvzpParticle(originX+18, originY+13,
         // RENDER_LAYER_LAWN_MOWER row1, PARTICLE_PUFFSHROOM_MUZZLE); Scaredy-shroom uses
         // originX+27,originY+13 with the same particle. The offsets/z are data on ShootDefinition.

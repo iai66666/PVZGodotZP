@@ -345,6 +345,7 @@ public sealed partial class LevelRuntime
         // Same Board::StageHasPool predicate as the interpreter call in the constructor:
         // fog is a pool background for the street cell/jitter rules and the DUCKY entry.
         var poolStage = BoardGeometry.HasPool(Plan.Terrain);
+        var roofStage = Plan.Terrain == TerrainKind.Roof;
         var available = LevelSceneMath.CreateStreetZombieCells(street.GridColumns, street.GridRows);
         var count = Math.Clamp(StreetPreview?.Count ?? 0, 0, available.Count);
         var slots = new List<LevelSceneMath.StreetZombieSlot>(count);
@@ -358,23 +359,32 @@ public sealed partial class LevelRuntime
                 : street.Type;
             var actorTypeIndex = Data.Zombies.FirstOrDefault(zombie =>
                 string.Equals(zombie.ActorId, actorId, StringComparison.OrdinalIgnoreCase))?.TypeIndex ?? -1;
-            // r129 pool: CanZombieGoInGridSpot filters the x-major remaining grid per type
-            // (Zamboni right column, Pole Vaulter never col0/col1 in the pool, etc.).
-            var cell = LevelSceneMath.PickStreetZombieCell(available, _rng, actorTypeIndex,
-                street.GridColumns, street.GridRows, poolStage);
-            var (baseX, baseY) = LevelSceneMath.StreetZombieBasePosition(cell,
-                street.OriginX, street.OriginY, street.StepX, street.StepY, street.OddColumnYOffset);
+            var isBungeePreview = StreetPreviewRules.IsBungeePreview(actorTypeIndex);
+            // R52 CutScene.cpp 268-273/310-313/183-189: Bungee preview does NOT pick a grid
+            // cell, does NOT consume a Rand(available.Count) or jitter draw, does NOT occupy a
+            // cell; PlaceAZombie forces it to (950,50), row0, ground layer. Other roof types use
+            // the type-aware pick (roof forbids (0,0) in addition to generic (4,0)).
+            var cell = isBungeePreview
+                ? new LevelSceneMath.StreetZombieCell(0, 0)
+                : LevelSceneMath.PickStreetZombieCell(available, _rng, actorTypeIndex,
+                    street.GridColumns, street.GridRows, poolStage, roofStage);
+            var (baseX, baseY) = isBungeePreview
+                ? (950f, 50f)
+                : LevelSceneMath.StreetZombieBasePosition(cell,
+                    street.OriginX, street.OriginY, street.StepX, street.StepY, street.OddColumnYOffset);
             // 0x439140: AddZombieInRow/Zombie::Initialize (variant/x/groan/speed/idle/branch)
             // returns first, THEN the jitter Y/X Rand(15) draws and the slot coordinates are
             // written. ActorSimulation resolves that final position at this exact point so
             // the next preview's cell pick follows this preview's jitter.
-            LevelSceneMath.StreetZombieSlot resolvedSlot = default;
-            var hasResolvedSlot = false;
+            LevelSceneMath.StreetZombieSlot resolvedSlot = isBungeePreview
+                ? new LevelSceneMath.StreetZombieSlot(0, 0, 950f, 50f)
+                : default;
+            var hasResolvedSlot = isBungeePreview;
             var request = new ActorSpawnRequest(
                 actorId,
                 baseX,
                 baseY,
-                -2,
+                isBungeePreview ? 0 : -2,
                 street.AiEnabled,
                 true,
                 street.IdleAnimation,
@@ -385,11 +395,12 @@ public sealed partial class LevelRuntime
                 RollInitializeSpawnX: true,
                 PreviewPosition: host =>
                 {
-                    // r129: pool type offset/no-jitter for Zamboni is applied here, inside the
-                    // Spawn callback after Initialize RNG and before the Spawned event.
+                    if (isBungeePreview)
+                        return (950f, 50f); // no jitter draw; Bungee is pinned after Initialize RNG
+                    // r129/r52: pool/roof type offset/no-jitter rules applied after Initialize RNG.
                     resolvedSlot = LevelSceneMath.ApplyStreetZombieJitter(cell, street.OriginX, street.OriginY,
                         street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
-                        host.Rng, actorTypeIndex, poolStage, street.JitterOffsetX, street.JitterOffsetY);
+                        host.Rng, actorTypeIndex, poolStage, street.JitterOffsetX, street.JitterOffsetY, roofStage);
                     hasResolvedSlot = true;
                     return (resolvedSlot.X, resolvedSlot.Y);
                 });

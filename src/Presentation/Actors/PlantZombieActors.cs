@@ -566,16 +566,14 @@ public sealed partial class PlantActor : Actor
         if (State.OnBungeeState == 0 || State.BungeeCarrierHandle == 0)
         {
             Sprite.SetAltitude(0f);
+            Sprite.SetDynamicShadowOffset(Vector2.Zero);
             return;
         }
-        // Board::Draw skips such plants; source draws their shadow inside the carrier graphics
-        // at the lifted Y. ActorSprite's sibling shadow is world-fixed at the old ground cell,
-        // so suppress that stale ground shadow while the plant is being carried/rising.
-        Sprite.SetShadowVisible(false);
         var carrier = Host.FindActor(State.BungeeCarrierHandle);
         if (carrier is null || !carrier.IsAlive)
         {
             Sprite.SetAltitude(0f);
+            Sprite.SetDynamicShadowOffset(Vector2.Zero);
             return;
         }
         var extra = 30f;
@@ -583,8 +581,17 @@ public sealed partial class PlantActor : Actor
             extra -= 34f;
         if (BoardGeometry.PixelToGridX((int)MathF.Floor(State.X)) <= 4 && Host.Terrain == TerrainKind.Roof)
             extra += 10f;
+        var dx = carrier.X - State.X;
+        var dy = carrier.Y + extra - State.Y;
         Sprite.SetAltitude(carrier.Altitude);
-        Sprite.SetDrawOffset(carrier.X - State.X, carrier.Y + extra - State.Y);
+        Sprite.SetDrawOffset(dx, dy);
+        // R52 VIS-04: source Plant::Draw runs inside the carrier's translated Graphics, so the
+        // plant's shadow rises by the same (dx, dy - altitude) as the body. ActorSprite's shadow
+        // is normally world-fixed via spec.Offset; feed the held-body delta into its shadow param.
+        Sprite.SetDynamicShadowOffset(new Vector2(dx, dy - carrier.Altitude));
+        // R52 VIS-05: only the carrier's ARMS group should overpaint cargo/plant; raise the
+        // held plant to carrier+1 so carrier body (z) is behind it and arms overlay (z+2) is above.
+        ZIndex = ActorRenderOrderRules.BattleZIndex(carrier) + 1;
     }
 
     /// <summary>
@@ -1574,6 +1581,15 @@ public sealed partial class ZombieActor : Actor
     private bool _paperMadHeadApplied;
     // R50: cargo drawn following its Bungee carrier instead of hidden at its ground cell.
     private bool _bungeeCargoFollowApplied;
+    // R52 Bungee aux: rope behind body, paper target at landing, ARMS render group above cargo/plant.
+    private BungeeCordNode? _bungeeCordNode;
+    private Sprite2D? _bungeeTargetNode;
+    private ReanimPlayer? _bungeeArmsPlayer;
+    private static readonly string[] BungeeArmsTracks =
+    {
+        "Zombie_bungi_rightarm_lower2", "Zombie_bungi_rightarm_hand2",
+        "Zombie_bungi_leftarm_lower2", "Zombie_bungi_leftarm_hand2",
+    };
     private bool _vaulting;
     // W4 4-1 Z_16: Magnet disarm hide box/handle prefixes once (Plant.cpp 1951-1952).
     private bool _jackBoxHidden;
@@ -1906,6 +1922,8 @@ public sealed partial class ZombieActor : Actor
             Sprite.Visible = true;
             Sprite.SetAltitude(carrier.Altitude);
             Sprite.SetDrawOffset(0f, carrier.Y - State.Y);
+            // R52 VIS-05: carrier normal body z, cargo z+1, carrier ARMS overlay child z+2.
+            ZIndex = ActorRenderOrderRules.BattleZIndex(carrier) + 1;
             _bungeeCargoFollowApplied = true;
             Sprite.SeekSnorkelBodyFrame("anim_idle", 0f, 0f, true, false);
             return;
@@ -2082,6 +2100,11 @@ public sealed partial class ZombieActor : Actor
             HoldBurnedBody();
             return;
         }
+
+        // R52 W5 Z_21: off-board street previews run PHASE_BUNGEE_CUTSCENE (anim_drop loop,
+        // altitude curve from the 100 Hz BungeeComponent.TickPreview). Must come BEFORE the
+        // generic preview idle return, which used to keep them on anim_idle forever.
+        if (State.Definition.HasComponent("bungee") && ApplyBungeeVisual()) return;
 
         if (State.IsPreview || !State.AiEnabled)
         {
@@ -2635,6 +2658,87 @@ public sealed partial class ZombieActor : Actor
         }
         _tangleKelpGrabPlayer = null;
     }
+    /// <summary>R52 VIS-02/05: source DrawBungeeReanim order = DrawBungeeCord -> body normal ->
+    /// cargo/plant -> DrawRenderGroup(ARMS). The arms group holds the four *2 arm tracks
+    /// (Zombie.cpp 330-333). Base Sprite hides those tracks and a sibling ReanimPlayer draws only
+    /// them; its relative ZIndex 2 puts it above carrier body (z) and the held cargo/plant (z+1).</summary>
+    private void SyncBungeeAux(string clip, float normalized, float rate, bool loop)
+    {
+        if (Sprite?.Body is not { } body || Sprite.BodyDefinition is not { } bodyDef) return;
+        if (_bungeeCordNode is null)
+        {
+            _bungeeCordNode = new BungeeCordNode
+            {
+                Name = "BungeeCord",
+                CordTexture = ActorShadow.LoadTexture(Assets.RootPath, "BungeeCord.png"),
+                ZIndex = -1,
+            };
+            AddChild(_bungeeCordNode);
+        }
+        if (_bungeeTargetNode is null)
+        {
+            _bungeeTargetNode = new Sprite2D
+            {
+                Name = "BungeeTarget",
+                Texture = ActorShadow.LoadTexture(Assets.RootPath, "BungeeTarget.png"),
+                Centered = false,
+                ZIndex = -2,
+                Visible = false,
+            };
+            AddChild(_bungeeTargetNode);
+        }
+        if (_bungeeArmsPlayer is null)
+        {
+            var arms = new ReanimPlayer
+            {
+                Name = "BungeeArmsOverlay",
+                AutoAdvance = false,
+                Position = Vector2.Zero,
+                Scale = Vector2.One,
+                ZIndex = 2,
+                ZAsRelative = true,
+            };
+            for (var i = 0; i < bodyDef.Tracks.Count; i++)
+            {
+                var trackName = bodyDef.Tracks[i].Name;
+                if (Array.IndexOf(BungeeArmsTracks, trackName) < 0)
+                    arms.HiddenTracks.Add(trackName);
+                else
+                    body.HiddenTracks.Add(trackName);
+            }
+            Sprite.AddChild(arms);
+            arms.Configure(bodyDef, clip, loop, 1f);
+            _bungeeArmsPlayer = arms;
+        }
+        else if (!string.Equals(_bungeeArmsPlayer.CurrentAnimation?.Name, clip, StringComparison.OrdinalIgnoreCase))
+        {
+            _bungeeArmsPlayer.TryPlay(clip, loop, 1f);
+        }
+        var fps = Math.Max(0.001f, bodyDef.Fps);
+        _bungeeArmsPlayer.Speed = MathF.Abs(rate) / fps;
+        _bungeeArmsPlayer.AutoAdvance = false;
+        var armFrames = Math.Max(1f, _bungeeArmsPlayer.CurrentAnimation?.FrameCount ?? 1f);
+        _bungeeArmsPlayer.SeekFramePosition(Mathf.Clamp(normalized, 0f, 1f) * Math.Max(0f, armFrames - 1f));
+
+        // Cord: source GetTrackPosition("Zombie_bungi_body") anchor, then tile upward.
+        var anchorY = Sprite.Position.Y + body.GetTrackPointLocal("Zombie_bungi_body").Y;
+        _bungeeCordNode.Refresh(anchorY, Position.Y);
+
+        // Paper target: DrawBungeeTarget 5588-5610. Only on board, no cargo, not HitOuchy/Rising.
+        var showTarget = !State.IsPreview && State.BungeeRelatedHandle == 0 &&
+            State.BungeePhase is not (BungeeComponent.HitOuchy or BungeeComponent.Rising) &&
+            State.BungeePhase != 0;
+        if (_bungeeTargetNode is not null)
+        {
+            _bungeeTargetNode.Visible = showTarget;
+            if (showTarget)
+            {
+                var t = Mathf.Clamp((3000f - (int)State.Altitude) / 400f, 0f, 1f);
+                _bungeeTargetNode.Position = new Vector2(10f + 30f * (1f - t), 60f - 600f * (1f - t));
+            }
+        }
+    }
+
     /// <summary>W5 Z_21 Bungee clip selection from the fixed 100 Hz component cursor. Source
     /// PlayZombieReanim calls in Zombie.cpp 328/1236/1254/1330/1336: anim_drop LOOP@24,
     /// anim_grab ONCE_AND_HOLD blend20@24, anim_raise ONCE_AND_HOLD@36, anim_idle LOOP@24 with
@@ -2683,7 +2787,9 @@ public sealed partial class ZombieActor : Actor
             default:
                 return false;
         }
-        return Sprite.SeekSnorkelBodyFrame(clip, normalized, rate, loop, false);
+        if (!Sprite.SeekSnorkelBodyFrame(clip, normalized, rate, loop, false)) return false;
+        SyncBungeeAux(clip, normalized, rate, loop);
+        return true;
     }
 
     /// <summary>r116 3-3 SNORKEL state → body clip (names/rates from the snorkel component).</summary>

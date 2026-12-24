@@ -245,7 +245,11 @@ public readonly record struct ActorSnapshot(
     /// <summary>W5 Z_21: source ZombiePhase numeric value (4..10 Bungee states); 6 AT_BOTTOM/7 GRABBING are hittable.</summary>
     int BungeePhase = 0,
     /// <summary>W5: HEIGHT_GETTING_BUNGEE_DROPPED (cannot be hit / walker paused).</summary>
-    bool BungeeDropImmune = false)
+    bool BungeeDropImmune = false,
+    /// <summary>W5 R52: plant OnBungeeState (0 not on bungee, 1 getting grabbed, 2 rising with bungee).</summary>
+    int OnBungeeState = 0,
+    /// <summary>W5 R52: live mZombieRect top relative to Y (Pogo dynamic 17, Bungee data melee.bodyTop 22).</summary>
+    float BodyTopOffset = 0f)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all

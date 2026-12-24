@@ -210,6 +210,7 @@ public static class PlantStackRules
     /// Squash RISING/FALLING/DONE_FALLING, squished plant, dead/removal-pending plant.</summary>
     public static bool IsNotOnGround(ActorInstance plant) =>
         !plant.IsPlant || !plant.IsAlive || plant.RemoveRequested || plant.Squished ||
+        plant.OnBungeeState == BungeeComponent.RisingWithBungee ||
         (plant.Definition.HasComponent("squash") && SquashComponent.IsNotOnGround(plant.State));
 
     /// <summary>Board::GetPlantsOnLawn (Board.cpp 2167-2234) filled from the live plant list.

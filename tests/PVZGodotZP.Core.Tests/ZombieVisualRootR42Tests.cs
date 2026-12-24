@@ -96,7 +96,7 @@ public class ZombieVisualRootR42Tests
         // DrawShadow branch) => 14 declared zombie ground shadows. r144 adds Z_11 DUCKY_TUBE
         // (Zombie.cpp 9372-9560: no DUCKY branch, live body reanim => generic +23/+92 shadow)
         // => 15 declared zombie ground shadows.
-        Assert.Equal(19, shadowed.Count); // r160: + Z_20 YETI; r155: + Z_19 POGO (r150: + Z_18 DIGGER; r147: + Z_17 BALLOON)
+        Assert.Equal(20, shadowed.Count); // R52 W5: + Z_21 BUNGEE altitude-scaled source shadow; r160: + Z_20 YETI; r155: + Z_19 POGO (r150: + Z_18 DIGGER; r147: + Z_17 BALLOON)
         foreach (var zombie in shadowed)
         {
             var shadow = zombie.Shadow!;

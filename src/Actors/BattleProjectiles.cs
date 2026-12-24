@@ -708,7 +708,7 @@ public sealed class LobbedProjectile : BattleProjectile
 
     /// <summary>GetProjectileRect (mX,mY,40,40) against Zombie::GetZombieRect (body span, mY-mAltitude, 115).</summary>
     public bool OverlapsZombieLob(int zombieRow, float zombieX, float zombieY, float zombieAltitude,
-        float bodyLeft, float bodyWidth)
+        float bodyLeft, float bodyWidth, float bodyTopOffset = 0f)
     {
         if (zombieRow != Row)
             return false;
@@ -716,7 +716,7 @@ public sealed class LobbedProjectile : BattleProjectile
         var top = (float)CollisionY;
         var zLeft = zombieX + bodyLeft;
         var zRight = zLeft + bodyWidth;
-        var zTop = zombieY - zombieAltitude;
+        var zTop = zombieY - zombieAltitude + bodyTopOffset;
         const float zHeight = 115f;
         return left + 40f >= zLeft && left <= zRight && top + 40f >= zTop && top <= zTop + zHeight;
     }

@@ -16,6 +16,12 @@ public static class StreetPreviewRules
     /// <summary>ZombieType index 19: CutScene::PlaceStreetZombies 524-527 counts Yeti only on a
     /// Stormy Night stage (the Stormy replay wave list is its only source).</summary>
     public const int LegacyZombieYeti = 19;
+    /// <summary>ZombieType 20 ZOMBIE_BUNGEE: street preview is specially placed at (950,50),
+    /// does not pick/occupy a street grid cell, and its candidate counter is clamped to 1.</summary>
+    public const int LegacyZombieBungee = 20;
+    public static bool IsBungeePreview(int typeIndex) => typeIndex == LegacyZombieBungee;
+    public static bool IsSinglePreviewCandidate(int typeIndex) =>
+        typeIndex == LegacyZombieBungee || typeIndex == LegacyZombieBobsled;
 
     /// <summary>
     /// CutScene::PlaceStreetZombies 555-558 (PvZ-Portable d8be0dc): after the candidate-count
@@ -62,11 +68,15 @@ public static class StreetPreviewRules
         int gridRows,
         int column,
         int row,
-        bool poolStage)
+        bool poolStage,
+        bool roofStage = false)
     {
         if (column < 0 || row < 0 || column >= gridColumns || row >= gridRows)
             return false;
         if (column == LevelSceneMath.StreetForbiddenColumn && row == LevelSceneMath.StreetForbiddenRow)
+            return false;
+        // R52 CutScene.cpp 239-242: StageHasRoof also forbids (0,0) in addition to generic (4,0).
+        if (roofStage && column == 0 && row == 0)
             return false;
         if (!poolStage)
             return true;

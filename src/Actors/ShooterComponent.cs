@@ -428,8 +428,10 @@ public sealed class ShooterComponent : IActorComponent
             var body = zombie is not null
                 ? ZombieBodySpan.From(zombie)
                 : ZombieAttackRules.BodyForTarget(target, host.ZombieInstances);
-            var centerX = target.X + body.Left + body.Width * 0.5f;
-            var zTop = target.Y;
+            // R52 source Zombie::ZombieTargetLeadX 3939-3958: integer mZombieRect.mX +
+            // mWidth/2 (integer division). Same form as SquashTargetRules/World4SplitStar.
+            var centerX = (int)target.X + (int)body.Left + ((int)body.Width) / 2;
+            var zTop = target.Y + (zombie is { } zTarget ? zTarget.BodyTopOffset : target.Definition.Melee?.BodyTop ?? 0f);
             var lead = 0f;
             if (zombie is not null)
             {
@@ -443,7 +445,7 @@ public sealed class ShooterComponent : IActorComponent
                 if (TargetNotWalking(zombie))
                     speed = 0f;
                 lead = speed * 50f;
-                zTop = zombie.Y - zombie.Altitude + zombie.BodyTopOffset;
+                zTop = (int)(zombie.Y - zombie.Altitude) + zombie.BodyTopOffset;
             }
             rangeX = centerX - lead - x - 30f;
             rangeY = zTop - y;

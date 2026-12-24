@@ -46,6 +46,9 @@ public sealed class LevelLocalization
         ["ADVICE_SEASHROOM_ON_WATER"] = "Sea-shrooms can only be planted in water",
         ["ADVICE_POTATO_MINE_ON_LILY"] = "Potato mines can't be planted on lily pads",
         ["ADVICE_PLANTING_NEEDS_GROUND"] = "Spikeweeds can only be planted on solid ground",
+        // R52 Board.cpp 3720-3729: first roof adventure / replay roof pot advice.
+        ["ADVICE_PLANT_NEED_POT1"] = "You can only plant in flower pots",
+        ["ADVICE_PLANT_NEED_POT2"] = "Plant a flower pot first",
     };
 
     private static readonly Dictionary<string, string> ChineseDefaults = new(StringComparer.OrdinalIgnoreCase)
@@ -81,6 +84,8 @@ public sealed class LevelLocalization
         ["ADVICE_SEASHROOM_ON_WATER"] = "海蘑菇只能种在水里",
         ["ADVICE_POTATO_MINE_ON_LILY"] = "土豆类不能种在睡莲上",
         ["ADVICE_PLANTING_NEEDS_GROUND"] = "地刺只能种在坚固的地面上",
+        ["ADVICE_PLANT_NEED_POT1"] = "你只能种在花盆里",
+        ["ADVICE_PLANT_NEED_POT2"] = "请先种花盆",
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);

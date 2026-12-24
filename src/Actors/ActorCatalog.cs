@@ -871,9 +871,15 @@ public sealed class ActorCatalog
             errors.Add($"{actor.Id} shooter must also declare health.");
         // r116 3-3: the source mZombieAttackRect may start left of mX (Snorkel -5, 0, 55, 115
         // Zombie.cpp:492); the body rect left stays non-negative.
+        // R52: W5 Z_21 BUNGE source mZombieRect=Rect(-20,22,94/width110) (Zombie.cpp 338) and
+        // mZombieAttackRect=Rect(0,0,0,0) 339. Its bodyLeft may be negative and attack width zero;
+        // all other zombies keep the ordinary positive attack/body-left contract.
+        var bungeeMelee = actor.Kind == ActorKind.Zombie && actor.HasComponent("bungee");
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } melee &&
-            (melee.Width <= 0f || melee.BodyWidth <= 0f || melee.AttackWidth <= 0f ||
-             melee.BodyLeft < 0f || melee.AttackLeft < -20f))
+            (melee.Width <= 0f || melee.BodyWidth <= 0f || melee.BodyTop < 0f ||
+             (bungeeMelee
+                 ? (melee.AttackWidth < 0f || melee.AttackLeft < -20f)
+                 : (melee.AttackWidth <= 0f || melee.BodyLeft < 0f || melee.AttackLeft < -20f))))
             errors.Add($"{actor.Id} melee rect dimensions must be positive and bodyLeft >= 0 / attackLeft >= -20.");
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } squashMelee &&
             (!float.IsFinite(squashMelee.SquashOverlapThreshold) || !float.IsFinite(squashMelee.SquashTargetShift)))

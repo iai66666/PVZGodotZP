@@ -242,7 +242,8 @@ public static class LevelSceneMath
         int actorTypeIndex,
         int gridColumns,
         int gridRows,
-        bool poolStage)
+        bool poolStage,
+        bool roofStage = false)
     {
         ArgumentNullException.ThrowIfNull(available);
         ArgumentNullException.ThrowIfNull(rng);
@@ -250,7 +251,7 @@ public static class LevelSceneMath
         foreach (var cell in available)
         {
             if (StreetPreviewRules.CanUseGridCell(actorTypeIndex, gridColumns, gridRows,
-                    cell.X, cell.Y, poolStage))
+                    cell.X, cell.Y, poolStage, roofStage))
                 candidates.Add(cell);
         }
         if (candidates.Count == 0)
@@ -284,10 +285,18 @@ public static class LevelSceneMath
         int actorTypeIndex = -1,
         bool poolStage = false,
         int jitterMinX = 0,
-        int jitterMinY = 0)
+        int jitterMinY = 0,
+        bool roofStage = false)
     {
         ArgumentNullException.ThrowIfNull(rng);
         var (x, y) = StreetZombieBasePosition(cell, originX, originY, stepX, stepY, oddColumnYOffset);
+        // R52 CutScene.cpp 153-157: roof pre-jitter adjustment mPosY -= row*2 - col*7 + 30;
+        // mPosX -= 5 (the ordinary Y/X Rand(15) jitter still follows).
+        if (roofStage)
+        {
+            y -= cell.Row * 2 - cell.Column * 7 + 30;
+            x -= 5f;
+        }
         // r129 CutScene::PlaceAZombie's ZOMBONI branch adjusts the raw slot and skips the
         // Rand(15) Y/X jitter entirely. Only the original pool path opts into this; the
         // legacy generic method/default arguments keep their existing RNG sequence.
