@@ -302,13 +302,16 @@ public class SeedChooserLayoutTests
     public void R100_PreviewZombie_BungeeRectAltitude_MaxYPrecedence_AndTooltipAnchor()
     {
         // R10-DATA-01: source Zombie.cpp:204 default rect(36,0,42x115); BUNGEE :338 rect(-20,22,110x94),
-        // GetDrawPos mBodyY=-altitude (Zombie.cpp:6148-6158, cutscene curve 0..40 at :1389-1396).
+        // GetDrawPos mBodyY=-altitude (Zombie.cpp:6148-6158); CUTSCENE PvzpAnimateCurve sin full range 0..80 at :1389-1396.
         Assert.Equal(20, SeedChooserLayout.PreviewZombieBungeeLegacyIndex);
         Assert.Equal((550f, 72f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, isBungee: true, altitude: 0f));
         Assert.Equal((550f, 32f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, isBungee: true, altitude: 40f));
         Assert.Equal((930f, 72f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 0f, isBungee: true));
-        // Common clickable band for every Bungee altitude: local560,95 (world940,95) is inside the
-        // real Bungee rect but outside the old uniform rect (606..648,50..165).
+        // R101 correction: source sin curve spans 0..80 (counter150=0,50=80), not 0..40.
+        Assert.Equal((550f, 62f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, isBungee: true, altitude: 10f));
+        Assert.Equal((550f, -8f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, isBungee: true, altitude: 80f));
+        // At alt0/alt40 world(940,95) is inside the real Bungee rect and outside the old uniform
+        // rect (606..648,50..165). The full 0..80 cycle has no permanent y95 clickable band.
         var b0 = SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, true, 0f);
         var b40 = SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, true, 40f);
         Assert.True(560f >= b0.X && 560f < b0.X + b0.Width && 95f >= b0.Y && 95f < b0.Y + b0.Height);

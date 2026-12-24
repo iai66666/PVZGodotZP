@@ -23,6 +23,22 @@ public sealed partial class LevelRuntime
             SimulationTicksAdvanced?.Invoke(ticks);
     }
 
+    /// <summary>R101: chooser-phase 100Hz preview clock only. Source Board::Update still runs
+    /// UpdateGameObjects for off-board Zombies while mSeedChoosing; here we tick ONLY the
+    /// preview actors' Bungee CutScene clock (not Tick++, wave/countdown, plant/zombie AI,
+    /// Bridge.Tick or any gameplay). Must be called once per 100Hz chooser tick.</summary>
+    public void StepChooserPreviewActors()
+    {
+        if (Phase != LevelPhase.Chooser || Bridge is not ActorSceneBridge scene)
+            return;
+        foreach (var handle in _previewHandles)
+        {
+            var actor = scene.TryGetActorState(handle.Id);
+            if (actor is not null && actor.IsPreview)
+                ActorSimulation.StepPreviewClock(actor);
+        }
+    }
+
     /// <summary>固定 tick 推进（自测/截帧时用，不依赖真实时间）。</summary>
     public void Step()
     {

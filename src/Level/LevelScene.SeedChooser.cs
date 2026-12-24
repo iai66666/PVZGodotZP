@@ -432,6 +432,13 @@ public partial class LevelScene
     private void AdvanceChooserTick()
     {
         _chooserAgeTicks++;
+        // R101 W5M2-R11-MECH-01/DATA-01: source Board::Update during mSeedChoosing still
+        // calls UpdateGameObjects → off-board Zombie::Update → UpdateZombieBungee CUTSCENE.
+        // Tick ONLY preview actors' CutScene clocks (Bungee StateTimer/progress/Altitude);
+        // runtime gameplay/waves/Tick remain frozen in Phase.Chooser. The preview clock begins
+        // once the chooser is Interactive (slide-in ticks only animate the panel).
+        if (_chooserUiPhase == ChooserUiPhase.Interactive)
+            _runtime?.StepChooserPreviewActors();
         if (_chooserTooltipWarningFlashCounter > 0) _chooserTooltipWarningFlashCounter--;
         if (_chooserReselectActive && _chooserReselectQueue.Count > 0 &&
             _chooserAgeTicks >= _chooserReselectNextTick)

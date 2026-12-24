@@ -83,8 +83,8 @@ public static class SeedChooserLayout
     // Board::UpdateToolTip SCENE_LEVEL_INTRO preview-zombie tooltip uses
     // Zombie::GetZombieRect(): default (mPosX+36, mPosY, 42x115), with GetDrawPos mBodyY=-mAltitude
     // (Zombie.cpp:204/8305-8322). BUNGEE overrides mZombieRect = Rect(-20,22,110,94)
-    // (Zombie.cpp:338) and in the intro PHASE_BUNGEE_CUTSCENE animates altitude 40..0
-    // (Zombie.cpp:1389-1396), so its rect is x=actorX-20, y=actorY-altitude+22, 110x94.
+    // (Zombie.cpp:338) and PHASE_BUNGEE_CUTSCENE runs the sin curve 0..80 every chooser
+    // 100Hz tick (Zombie.cpp:1389-1396), so its rect is x=actorX-20, y=actorY-altitude+22, 110x94.
     // SpawnPreviewActors passes raw slot.X/Y as Actor.State.X/Y; State==mPos here (no overlay +15,-8).
     public const float PreviewZombieHitOffsetX = 36f;
     public const float PreviewZombieHitOffsetY = 0f;

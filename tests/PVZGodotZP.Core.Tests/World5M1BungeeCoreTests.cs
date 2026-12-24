@@ -132,4 +132,19 @@ public sealed class World5M1BungeeCoreTests
         for (var i = 0; i < 300; i++) ActorSimulation.Step(burned, host);
         Assert.True(burned.RemoveRequested);
     }
+
+    [Fact]
+    public void R101_BungeePreviewCutsceneAltitude_IsFullSine0To80_At100Hz()
+    {
+        // R101 source PvzpAnimateCurve(200,0,counter,40,0,CURVE_SIN_WAVE): sin makes the
+        // 0..80 full range (counter150->0, counter50->80, counter100->40), not 0..40.
+        Assert.Equal(1f, BungeeComponent.CutsceneAltitudeFor(157));
+        Assert.Equal(10f, BungeeComponent.CutsceneAltitudeFor(127));
+        Assert.Equal(0f, BungeeComponent.CutsceneAltitudeFor(150));
+        Assert.Equal(80f, BungeeComponent.CutsceneAltitudeFor(50));
+        Assert.Equal(40f, BungeeComponent.CutsceneAltitudeFor(100));
+        var range = System.Linq.Enumerable.Range(1, 199).Select(c => BungeeComponent.CutsceneAltitudeFor(c)).ToArray();
+        Assert.Equal(0f, range.Min()); Assert.Equal(80f, range.Max());
+        Assert.All(range, a => Assert.InRange(a, 0f, 80f));
+    }
 }

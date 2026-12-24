@@ -219,6 +219,18 @@ public static partial class ActorSimulation
         return actor;
     }
 
+    /// <summary>R101: the off-board preview CutScene clock only. Source Board::Update still
+    /// calls UpdateGameObjects/off-board Zombie::Update during mSeedChoosing; for the current
+    /// preview set only Bungee owns a 100Hz state clock (StateTimer, BungeeAnimProgress,
+    /// Altitude via BungeeComponent.TickPreview). No board Tick, wave, RNG or gameplay update
+    /// is part of this method, so the chooser can drive it independently.</summary>
+    public static void StepPreviewClock(ActorInstance actor)
+    {
+        if (actor is null || !actor.IsPreview || !actor.IsAlive)
+            return;
+        actor.GetComponent<BungeeComponent>()?.TickPreview(actor);
+    }
+
     public static void Step(ActorInstance actor, IActorHost host)
     {
         if (actor is null || host is null)
@@ -256,7 +268,7 @@ public static partial class ActorSimulation
             // R52: source off-board previews still update (Zombie::Update doUpdate true for
             // ZOMBIE_WAVE_CUTSCENE, 4311-4375). Only Bungee needs a state clock here; the
             // standard preview actors stay on their presentation idle as before.
-            actor.GetComponent<BungeeComponent>()?.TickPreview(actor);
+            StepPreviewClock(actor);
             return;
         }
         if (!actor.AiEnabled)
