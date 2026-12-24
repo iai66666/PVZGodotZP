@@ -317,6 +317,7 @@ public partial class GraveRiseR65Probe : Node
             var cells = new HashSet<(int Column, int Row)>();
             var typeCounts = new Dictionary<string, int>();
             var geometryOk = true;
+            var geometryDetail = new List<string>();
             var poseOk = true;
             var clipOk = true;
             var particleOk = true;
@@ -333,9 +334,11 @@ public partial class GraveRiseR65Probe : Node
                 if (!cellToGrave.ContainsKey(cell)) geometryOk = false;
                 cells.Add(cell);
                 var expectedX = BoardGeometry.GridToPixelX(gridCol) - 25f;
-                var expectedY = BoardGeometry.GridToPixelY(0, st.Row, runtime.Layout.Terrain) - 40f;
+                // Source Zombie::GetPosYBasedOnRow 8006-8031 = Board::GetPosYBasedOnRow - 30; RiseFromGrave 8196 uses it.
+                var expectedY = BoardGeometry.GridToPixelY(0, st.Row, runtime.Layout.Terrain) - 30f;
                 if (!Near(st.X, expectedX, 0.001f) || !Near(st.Y, expectedY, 0.001f)) geometryOk = false;
                 if (st.Definition.Id != "Z_01" && st.Definition.Id != "Z_02") geometryOk = false;
+                geometryDetail.Add($"h{handle} cell=({cell.gridCol},{cell.Row}) eligible={cellToGrave.ContainsKey(cell)} X={st.X:F3}/{expectedX:F3} Y={st.Y:F3}/{expectedY:F3} type={st.Definition.Id}");
                 typeCounts[st.Definition.Id] = typeCounts.GetValueOrDefault(st.Definition.Id) + 1;
                 node.SyncVisualFrame();
                 var body = node.Sprite?.Body;
@@ -351,8 +354,8 @@ public partial class GraveRiseR65Probe : Node
                 if (matching.Count != 1) particleOk = false;
                 particleDetail.Add($"h{handle}:({gridCol},{st.Row})x={st.X:F1} y={st.Y:F1} p={particleRow.Count} c=({expectedCenterX:F1},{expectedCenterY:F1})");
             }
-            Check("normal spawn cells distinct and equal eligible grave cells; X=gridX-25, Y=rowY; types only NORMAL/CONE",
-                geometryOk && cells.SetEquals(cellToGrave.Keys), $"cells={string.Join(";", cells.OrderBy(c => c.Row))} types={string.Join(",", typeCounts.Select(p => p.Key + "=" + p.Value))}");
+            Check("normal spawn cells distinct and equal eligible grave cells; X=gridX-25, Y=rowY-30 (Zombie::GetPosYBasedOnRow); types only NORMAL/CONE",
+                geometryOk && cells.SetEquals(cellToGrave.Keys), $"cells={string.Join(";", cells.OrderBy(c => c.Row))} types={string.Join(",", typeCounts.Select(p => p.Key + "=" + p.Value))} geo=[{string.Join(" | ", geometryDetail)}]");
             Check("normal spawned pose: GraveRising, altitude -200, StateTimer 150, WalkBlocked, GaitDriven",
                 poseOk && states.Count == handles.Count);
             Check("normal spawned body: anim_walk, clip shader active, bottomLocal -119 (full hidden at grave line)",

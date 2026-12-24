@@ -132,3 +132,43 @@ New src/Core/RowBandZ.cs is the single compressed row-band authority. LevelLayer
 | save-golden | pass=30 fail=0 | work/r14vis/r14vis-save-golden.log |
 
 Evidence root: `D:/all/项目/DSH工作区/` — logs `work/r14vis/r31/` (`list-4x3.txt`, `list-169.txt`, `matrix-results.txt`, `rerun4.ps1`, `run-list-4x3.ps1`, `run-list-169.ps1`, `matrix.ps1`, build[1-4]/core/coordinate/levelid/capability) and `runs/r31_*/run.log`. Work-only logs only; no commit. Round31 did not rerun R129 multi-seed (not part of this fix's requested regression).
+
+
+## Round32 — remaining 4 old red probes triaged by source + current product (fix pass; worktree only, no commit)
+
+- Scope: only old `src/Dev` probes. **No production/test change**; assertions are kept (some stale expectations/fixtures updated with source reasons below), nothing deleted. Base worktree = 853fe5f (Round31).
+- **R124SquashLayerProbe → 58/0 ×2.** The P3 "honest, too far left, stays NotReady" premise was stale. Source `Plant.cpp:1425-1482` (esp. 1454-1465): with the -60 facing shift for `PHASE_DOLPHIN_WALKING_IN_POOL`, aPlantX = attackRect.mX-60 = 320; landedX 289.359 → body [309.359,351.359], right 351.359 ≥ 320 and range = 380-351.359 = 28.641 ≤ 70 → source targets. Probe now asserts the source-correct StateLook at landing: target=dolphin, SquashLookLeft, anim_lookleft, `SquashTargetX = landingAim 290` (ZombieTargetLeadX lead0), look timer 80 at entry → 72 after 8 steps; moving the same actor to x=300 keeps the lock/target 290; at PRE_LAUNCH-completion the source re-aims from x=300 (Speed=0, lead0) → `expectedAim 301` for Rising/squash. (Old "aim 301 at Look" mixed the two phases; see source + SquashComponent StateLook/StatePreLaunch.) Other 56 checks unchanged.
+- **R116World3SnorkelProbe → 74/0 ×2.** All seven obsolete meta/fixture expectations verified against current product & data:
+  1. P_20 TANGLE_KELP and P_23 TORCHWOOD are now implemented (not DataOnly) — actors.json statuses; 3-3 pool still has no TORCHWOOD.
+  2. Routed count is 40 (1-1..4-10): data.Levels=50, GetLevel(24..30)=3-4..3-10 implemented, GetLevel(41..50)=5-1..5-10 still schema v2 pending (`LevelSceneRoute.IsImplemented(l.Definition,data)`); old count 23/pending 3-4..3-10 was r116-era.
+  3. Row-0 THREEPEATER now fires 3 projectiles rows [1,0,0] = 2 front row0 + 1 user-mandated side compensation row1 (ledger J05; previously 2-shot original). Assertion updated to count 3 with 1×row1 + 2×row0.
+  4. "while eating: Peashooter HP drops, Snorkel HP drops" was checked after a fixed 70-tick window; Peashooter launch counter is 136..150 ticks (source UpdateShooter mLaunchRate 150 - Rand(15)), so a fixed 70-tick window can miss the first shot. Probe now waits up to 250 ticks while EatingInPool for the first HP change (assertion unchanged). Product result: plantHp 300→148, snorkelHp 270→250 after waitTicks=101 → hit is real & source-consistent.
+  5. After Award next level 3-4 is now routed v3 LevelScene (not legacy v2 pending); assertion updated to IsImplemented("3-4") + GetUnsupportedReason==null.
+  6. 3-1 boot stayed Intro because 3-1 carries Dave `first-501` `dave` data; added `if (r31.DaveTimelineFrozen) r31.DevSkipDaveToIdle();` in the boot wait loop. Then 3-1 chooser pool17 without SQUASH/THREEPEATER (3-1 current pool 17) and the 3-1 LilyPad+Peashooter water-cell regression pass again.
+- **R118ResidualBProbe → 19/0 ×2.** TANGLE_KELP is not in the current 3-1 17-card pool; old picks TANGLE_KELP/SQUASH made the probe remain Intro. 3-4 is the first routed pool level whose 20-card chooser includes TANGLE_KELP (and LILY_PAD/SQUASH/PEASHOOTER/SUNFLOWER/WALL_NUT); fixture moved to 3-4: profile GetLevel(24), Level 24, `_levelId="3-4"`, picks unchanged (all valid in 3-4). 3-4 also has Dave first-501 data, so added `DaveTimelineFrozen → DevSkipDaveToIdle()` in the boot and post-confirm wait loops. All B-01 TANGLE_KELP/PoolSplash/Splash-layer assertions kept; Splash node z RowBandZ.Particle(2)=270 check still present. 3-1/3-2 no longer involved in this probe's fixture.
+- **GraveRiseR65Probe → 64/0 ×2.** Diagnostics showed all four handles had cell/eligible/type OK and X exact; Y was exactly 10 too high for the old expectation: actual st.Y=350/250/50 for GridToPixelY=380/280/80. Source `Zombie::GetPosYBasedOnRow` (Zombie.cpp 8006-8031) returns board row Y **−30**, and `RiseFromGrave` 8196 uses it; port records same (LevelRuntime.GraveRise comment r87). ExpectedY changed −40 → −30. No assertion deleted.
+- **R92GraveCoinProbe 16:9 is still not wide-aware (unchanged)**: 4:3 19/19; 16:9 18/1, only the fixed-4:3-ROI shadow pixel check fails (above=0 below=0). Kept as recorded residual; the 16:9 structural z checks pass.
+
+### Round32 run matrix (en, seed 20261213, real window; official runner unless noted)
+
+| Probe | 800x600 | 1280x720 -Wide | log tags |
+| --- | ---: | ---: | --- |
+| R124SquashLayerProbe | **58 / 0** | **58 / 0** | r32c_124_43, r32_124_169 |
+| R116World3SnorkelProbe | **74 / 0** | **74 / 0** | r32d_116snork_43, r32_116snork_169 |
+| R118ResidualBProbe | **19 / 0** | **19 / 0** | r32c_118b_43, r32_118b_169 |
+| GraveRiseR65Probe | **64 / 0** | **64 / 0** | r32c_grave65_43, r32_grave65_169 |
+| R134/R139/R120/R60/R92(4:3)/AshR40/R122Approx/R122ZombieAnim/R156/PlantsR24 | Round31 green (unchanged code) | Round31 green except R92 16:9 fixed ROI | see Round31 section |
+
+### Round32 baseline (fresh)
+
+| check | result | log |
+| --- | --- | --- |
+| dotnet build PVZGodotZP.sln -c Debug | 0 errors | work/r14vis/r32/build.log |
+| Core --no-build | **1878 passed / 0 failed / 0 skipped** | work/r14vis/r32/core.log |
+| CoordinateGate / LevelIdGate | PASS 190 / PASS 171 | work/r14vis/r32/{coordinate,levelid}.log |
+| capability --check | current | work/r14vis/r32/capability.log |
+| validate-data (isolated) | exit0 ... crossIssues=0 | work/r14vis/r14vis-validate-data.log |
+| 1-1 selftest | exit0 passes=239 failures=0 | work/r14vis/r14vis-selftest.log |
+| save-golden | pass=30 fail=0 | work/r14vis/r14vis-save-golden.log |
+
+Evidence: `D:/all/项目/DSH工作区/runs/r32*_/run.log` (and Round31 `r31_*`), scripts `work/r14vis/r31/round32*.ps1`; logs `work/r14vis/r32/`. No commit.

@@ -20,19 +20,21 @@ namespace PVZGodotZP.Dev;
 /// <summary>
 /// r124 independent real-window probe (non-headless). Drives the real 3-2 LevelScene /
 /// LevelRuntime / ActorSceneBridge / Actor nodes with Engine.TimeScale=0 and explicit Step().
-///   P1 render-order timeline on land row 4: control Sunflower stays row*10; a same-row Z_01
+///   P1 render-order timeline on land row 4: control Sunflower stays RowBandZ.Plant(4)=400; a same-row Z_01
 ///      covers the Squash while it is LOOK/PRE_LAUNCH; on the exact Step that switches
 ///      STATE_SQUASH_PRE_LAUNCH -> STATE_SQUASH_RISING the Actor root ZIndex goes
-///      40 -> 43 (row*10+3); it stays 43 through RISING/FALLING/DONE_FALLING and is 40 again
+///      400 -> RowBandZ.Particle(4)=470; it stays 470 through RISING/FALLING/DONE_FALLING and is 400 again
 ///      for a replanted Squash. Pixels A/B against squash-only / zombie-only / background
 ///      captures prove who covers whom before and after the switch.
-///   P2 neighbour rows: previous-row zombie (row*10-9) is below the raised Squash, next-row
-///      zombie (row*10+11) is above it; pixel A/B at apex and at the landed hold.
+///   P2 neighbour rows: previous-row zombie (RowBandZ.ZombieBody(3)=310) is below the raised Squash, next-row
+///      zombie (RowBandZ.ZombieBody(5)=510) is above it; pixel A/B at apex and at the landed hold.
 ///   P3 real Dolphin Rider flow on pool row 2: LilyPad + Squash at column 4; the rider walks
 ///      in, jumps over the plant and lands in PHASE_DOLPHIN_WALKING_IN_POOL to the LEFT of
 ///      the Squash. Ordinary zombies at the same left x and far right are NOT targets; the
-///      dolphin IS locked: StateLook, SquashLookLeft, anim_lookleft, aim 301 (< mX 360),
-///      jump left with the raised layer 20 -> 23 and the 1800 squash hit.
+///      landed WalkingInPool dolphin IS locked immediately at landing (x=289.359, right=351.359>=
+///      aPlantX 320, range 28.64<=70; source Plant.cpp:1454-1465): StateLook, SquashLookLeft,
+///      anim_lookleft, aim 290 (landed lead0), jump left with the raised layer 200 -> 270 and the
+///      1800 squash hit. The later x=300 move keeps the same target/aim lock.
 /// No production state is changed by this probe: it only spawns actors through the normal
 /// LevelRuntime test hooks, sets AiEnabled/Speed to freeze them and (P1/P2 only) inflates the
 /// target's Health via reflection so the one-shot 1800 hit does not remove the visual target
@@ -696,38 +698,39 @@ public partial class R124SquashLayerProbe : Node2D
         // stays PHASE_DOLPHIN_WALKING_IN_POOL/WALKING with the landed body rect [20,42].
         Freeze(rt, dH);
         var dNode = ActorNode(scene, dH);
-        Check("P3 landed dolphin is PHASE_DOLPHIN_WALKING_IN_POOL with landed body span [20,42], zombie layer 21",
+        Check("P3 landed dolphin is PHASE_DOLPHIN_WALKING_IN_POOL with landed body span [20,42], zombie layer RowBandZ.ZombieBody(2)=210",
             dS.DolphinPhase == DolphinRiderPhase.WalkingInPool && dS.Phase == ActorPhase.Walking &&
             dS.HasBodySpanOverride && dS.BodySpanLeftOverride == 20f && dS.BodySpanWidthOverride == 42f && dNode != null && dNode.ZIndex == RowBandZ.ZombieBody(2),
             "x=" + F(landedX) + " right=" + F(landedX + 62f) + " body=" + dS.BodySpanLeftOverride + "/" + dS.BodySpanWidthOverride + " dZ=" + dNode?.ZIndex);
-        // Honest geometry: this jump-over landing is still too far left for the source rule
-        // (right 305.4 &lt; aPlantX 320 and range 74.6 &gt; 70): the Squash must NOT trigger yet.
+        // Source Plant.cpp:1454-1465 for PHASE_DOLPHIN_WALKING_IN_POOL: aPlantX = attackRect.mX - 60 = 320.
+        // At the natural landing x=289.359 -> body [309.359,351.359], right=351.359 >= 320 and
+        // range = 380-351.359 = 28.641 <= 70 -> the source rule DOES target this landed rider.
+        var lookTimerAtLanding = sq.StateTimer;
         for (var i = 0; i < 8; i++) rt.Step();
-        L("P3 at natural landing x=" + F(landedX) + ": right=" + F(landedX + 62f) + " &lt; facingAnchor 320 and range=" + F(380f - (landedX + 62f)) + " &gt; 70 -> source does not target; sqState=" + sq.State + " target=" + sq.TargetHandle);
-        var naturalLandingRejected = sq.State == SquashComponent.StateNotReady && sq.TargetHandle == 0;
-        Check("P3 honest: at the natural jump-over landing x (too far left for anchor 320 / range 70) the squash stays NotReady",
-            naturalLandingRejected, "landedX=" + F(landedX) + " right=" + F(landedX + 62f) + " sqState=" + sq.State + " target=" + sq.TargetHandle);
+        var landingAim = (int)MathF.Truncate(landedX) + 20 + 42 / 2 - 40; // ZombieTargetLeadX(target,0) - mWidth/2 at StateLook entry (landedX 289.359 -> 290)
+        L("P3 at natural landing x=" + F(landedX) + ": right=" + F(landedX + 62f) + " facingAnchor 320 range=" + F(380f - (landedX + 62f)) + " -> source targets; sqState=" + sq.State + " target=" + sq.TargetHandle + " targetX=" + sq.SquashTargetX);
+        Check("P3 source geometry: natural jump-over landing right>=facingAnchor 320 and range<=70 -> Squash locks the dolphin in StateLook (X 289.359 -> aim 290), not NotReady",
+            sq.State == SquashComponent.StateLook && sq.TargetHandle == dH && sq.SquashLookLeft && sq.SquashTargetX == landingAim && lookTimerAtLanding == 80 && sq.StateTimer == lookTimerAtLanding - 8,
+            "landedX=" + F(landedX) + " right=" + F(landedX + 62f) + " sqState=" + sq.State + " target=" + sq.TargetHandle + " targetX=" + sq.SquashTargetX + " landingAim=" + landingAim + " lookTimerAtLanding=" + lookTimerAtLanding + " timer=" + sq.StateTimer);
 
-        // Put the SAME live WalkingInPool actor into the source's -60-only band (x=300):
-        // right edge 362 is left of attackLeft 380 (no ordinary facing) but &gt;= aPlantX 320.
-        // This is the state a pool-walking rider occupies e.g. while crossing the cell before
-        // a squash is placed beside it; the rest is the unmodified real runtime flow.
+        // Move the SAME live WalkingInPool actor into the source's -60-only band (x=300):
+        // right edge 362 is left of attackLeft 380 (no ordinary facing) but >= aPlantX 320.
+        // The already-locked target keeps the landing aim (290) during StateLook: FindSquashTarget
+        // returns the cached mTargetZombieID before any aim refresh. When StatePreLaunch timer
+        // reaches 0 the source re-aims from the current x=300 (lead0 after Speed=0) -> 301.
         var probeX = 300f;
         dS.X = probeX;
         await Frames(2);
-        var expectedAim = (int)MathF.Truncate(probeX) + 20 + 42 / 2 - 40; // ZombieTargetLeadX(0) - mWidth/2 = 301
-        Check("P3 same dolphin state moved to x=300 (row2 pool, WalkingInPool): right=362 &lt; attackLeft 380, &gt;= facing anchor 320 (source -60 only)",
+        var expectedAim = (int)MathF.Truncate(probeX) + 20 + 42 / 2 - 40; // StatePreLaunch completion re-aim = 301
+        Check("P3 same dolphin state moved to x=300 (row2 pool, WalkingInPool): right=362 < attackLeft 380, >= facing anchor 320 (source -60 only)",
             Math.Abs(dS.X - 300f) < 0.001f && dS.X + 62f < 380f && dS.X + 62f >= 320f && dS.DolphinPhase == DolphinRiderPhase.WalkingInPool && dS.Phase == ActorPhase.Walking && dNode != null && Math.Abs(dNode.Position.X - 300f) < 0.01f,
             "x=" + F(dS.X) + " right=" + F(dS.X + 62f) + " nodePos=" + dNode?.Position + " state=" + sq.State);
 
-        guard = 0;
-        while (sq.State == SquashComponent.StateNotReady && guard++ < 12) rt.Step();
         var dBody = sqNode.Sprite?.Body;
-        Check("P3 DOLPHIN LEFT TARGET LOCK: StateLook, target=dolphin handle, SquashTargetX=301 &lt; mX 360, SquashLookLeft=true, anim_lookleft, z stays 20",
-            sq.State == SquashComponent.StateLook && sq.TargetHandle == dH && sq.SquashLookLeft && sq.SquashTargetX == expectedAim && sq.SquashTargetX < 360 &&
-            dBody?.CurrentAnimation?.Name == "anim_lookleft" && sqNode.ZIndex == RowBandZ.Plant(2) && sq.StateTimer == 80 && guard <= 4,
-            "guard=" + guard + " state=" + sq.State + " target=" + sq.TargetHandle + " dH=" + dH + " targetX=" + sq.SquashTargetX + " expectedAim=" + expectedAim + " left=" + sq.SquashLookLeft + " anim=" + dBody?.CurrentAnimation?.Name + " z=" + sqNode.ZIndex);
-        L("P3 look tick=" + rt.Tick + " x=" + F(sq.X) + " targetX=" + sq.SquashTargetX + " left=" + sq.SquashLookLeft + " anim=" + dBody?.CurrentAnimation?.Name + "@" + F(dBody?.Cursor ?? -1) + " " + ZInfo(sqNode));
+        Check("P3 DOLPHIN LEFT TARGET LOCK: StateLook target lock persists at x=300, target=dolphin handle, aim=290 (landing lead) < mX 360, SquashLookLeft=true, anim_lookleft, z=RowBandZ.Plant(2), look timer 72",
+            sq.State == SquashComponent.StateLook && sq.TargetHandle == dH && sq.SquashLookLeft && sq.SquashTargetX == landingAim && sq.SquashTargetX < 360 &&
+            dBody?.CurrentAnimation?.Name == "anim_lookleft" && sqNode.ZIndex == RowBandZ.Plant(2) && sq.StateTimer == lookTimerAtLanding - 8,
+            "state=" + sq.State + " target=" + sq.TargetHandle + " dH=" + dH + " targetX=" + sq.SquashTargetX + " landingAim=" + landingAim + " left=" + sq.SquashLookLeft + " anim=" + dBody?.CurrentAnimation?.Name + " z=" + sqNode.ZIndex + " timer=" + sq.StateTimer);
         await CaptureAsync("p3_dolphin_lookleft");
 
         guard = 0;

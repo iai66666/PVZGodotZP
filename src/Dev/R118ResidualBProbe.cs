@@ -69,11 +69,12 @@ public partial class R118ResidualBProbe : Node2D
     private string WriteProfile(string name)
     {
         var data = GameDataLoader.LoadEmbedded();
-        var unlocks = data.GetLevel(21).Definition.SeedBank.Chooser!.Pool.ToList();
+        // Round32: TANGLE_KELP is no longer in the 3-1 chooser pool; 3-4 is the first routed pool level whose chooser offers it.
+        var unlocks = data.GetLevel(24).Definition.SeedBank.Chooser!.Pool.ToList();
         unlocks.Add("SHOVEL");
         var payload = new Dictionary<string, object?>
         {
-            ["Name"] = name, ["Language"] = "zh-Hans", ["Level"] = 21, ["Unlocks"] = unlocks,
+            ["Name"] = name, ["Language"] = "zh-Hans", ["Level"] = 24, ["Unlocks"] = unlocks,
             ["AdventureFinished"] = false, ["Purchases"] = 0,
         };
         var dir = Path.Combine(_outDir, "profiles");
@@ -141,16 +142,16 @@ public partial class R118ResidualBProbe : Node2D
             OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile("r118_residual_b_" + _tag));
             var packed = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn") ?? throw new Exception("LevelScene missing");
             scene = packed.Instantiate<LevelScene>();
-            typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(scene, "3-1");
+            typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(scene, "3-4");
             AddChild(scene);
             await Frames(3);
             var rt = Fld<LevelRuntime>(scene, "_runtime");
             var guard = 0;
-            while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 100000) rt.Step();
+            while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 100000) { if (rt.DaveTimelineFrozen) rt.DevSkipDaveToIdle(); rt.Step(); }
             if (rt.Phase == LevelPhase.Chooser) ConfirmThroughScene(scene, new[] { "TANGLE_KELP", "LILY_PAD", "SQUASH", "PEASHOOTER", "SUNFLOWER", "WALL_NUT" });
             guard = 0;
-            while (rt.Phase != LevelPhase.Battle && guard++ < 100000) rt.Step();
-            Check("3-1 real battle boots with TANGLE_KELP", rt.Phase == LevelPhase.Battle && Slot(rt, "TANGLE_KELP") >= 0, $"phase={rt.Phase} cards=[{string.Join(",", rt.BattleCards.Select(c => c.SeedId))}]");
+            while (rt.Phase != LevelPhase.Battle && guard++ < 100000) { if (rt.DaveTimelineFrozen) rt.DevSkipDaveToIdle(); rt.Step(); }
+            Check("3-4 real battle boots with TANGLE_KELP (3-4 pool offers it; 3-1 no longer does)", rt.Phase == LevelPhase.Battle && Slot(rt, "TANGLE_KELP") >= 0, $"phase={rt.Phase} cards=[{string.Join(",", rt.BattleCards.Select(c => c.SeedId))}]");
             SetFld(rt, "_battleSun", 100000);
 
             var kelpOk = rt.TryPlant(Slot(rt, "TANGLE_KELP"), 3, 2);

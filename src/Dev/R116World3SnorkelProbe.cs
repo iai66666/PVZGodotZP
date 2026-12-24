@@ -190,14 +190,17 @@ public partial class R116World3SnorkelProbe : Node2D
             var c33 = data.GetLevel(23).Definition;
             Check("static: 3-3 is v3/levelScene, 19-card pool ending with THREEPEATER",
                 c33.SchemaVersion == 3 && c33.Capabilities?.LevelScene == true && c33.SeedBank.Chooser!.Pool.Count == 19 && c33.SeedBank.Chooser.Pool[^1] == "THREEPEATER");
-            Check("static: P_19 implemented, Z_12 implemented, P_20 dataOnly, TORCHWOOD dataOnly and not in 3-3 chooser",
+            Check("static: P_19 implemented, Z_12 implemented, P_20 TANGLE_KELP now implemented, TORCHWOOD now implemented and not in 3-3 chooser",
                 cat.Get("P_19").Status == ActorImplementationStatus.Implemented && cat.Get("Z_12").Status == ActorImplementationStatus.Implemented &&
-                cat.Get("P_20").Status == ActorImplementationStatus.DataOnly && cat.Get("P_23").Status == ActorImplementationStatus.DataOnly &&
+                cat.Get("P_20").Status == ActorImplementationStatus.Implemented && cat.Get("P_23").Status == ActorImplementationStatus.Implemented &&
                 !c33.SeedBank.Chooser.Pool.Contains("TORCHWOOD"));
-            Check("static: routed 23, 3-1/3-2/3-3 yes, 3-4..3-10 pending",
-                data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)) == 23 &&
+            var r116RoutedCount = data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data));
+            Check("static: routed 40 (1-1..4-10), 3-1..3-10 all yes, 5-1..5-10 pending",
+                r116RoutedCount == 40 &&
                 LevelSceneRoute.IsImplemented("3-1", data) && LevelSceneRoute.IsImplemented("3-2", data) && LevelSceneRoute.IsImplemented("3-3", data) &&
-                Enumerable.Range(24, 7).All(i => !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)));
+                Enumerable.Range(24, 7).All(i => LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)) &&
+                Enumerable.Range(41, 10).All(i => !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)),
+                $"routed={r116RoutedCount} total={data.Levels.Count} 3-4={LevelSceneRoute.IsImplemented(data.GetLevel(24).Definition, data)} 5-1={LevelSceneRoute.IsImplemented(data.GetLevel(41).Definition, data)} reason5-1={LevelSceneRoute.GetUnsupportedReason(data.GetLevel(41).Definition, data) ?? "null"}");
 
             // ============================================== A: 3-3 chooser + THREEPEATER
             OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile("r116_snorkel_main_" + _tag, 23, c33.SeedBank.Chooser.Pool));
@@ -320,8 +323,8 @@ public partial class R116World3SnorkelProbe : Node2D
             var topWait = 0;
             while (topWait++ < 400 && rt.Projectiles.All(p => beforeTop.Contains(p.Id))) rt.Step();
             var topVolley = rt.Projectiles.Where(p => !beforeTop.Contains(p.Id)).ToList();
-            Check("row 0 THREEPEATER fires only rows 1 and 0 (rowAbove -1 out-of-bounds head skipped)",
-                plantedTop && topVolley.Count == 2 && topVolley[0].Row == 1 && topVolley[1].Row == 0,
+            Check("row 0 THREEPEATER fires 3 (user-mandated edge compensation: 2 front row0 + 1 side row1; rowAbove -1 out-of-bounds head skipped)",
+                plantedTop && topVolley.Count == 3 && topVolley.Count(p => p.Row == 1) == 1 && topVolley.Count(p => p.Row == 0) == 2,
                 $"planted={plantedTop} count={topVolley.Count} rows=[{string.Join(",", topVolley.Select(p => p.Row))}]");
             scene.QueueFree(); await Frames(3); scene = null;
 
@@ -402,10 +405,20 @@ public partial class R116World3SnorkelProbe : Node2D
             guard = 0; while (guard++ < 200 && sn.SnorkelPhase == SnorkelPhase.UpToEat) sr.Step();
             Check("UP_TO_EAT (12 frames @24fps ~50t) -> EATING_IN_POOL: anim_eat loop, IsEating true",
                 sn.SnorkelPhase == SnorkelPhase.EatingInPool && sn.IsEating, $"phase={sn.SnorkelPhase} elapsed={guard}");
-            for (var i = 0; i < 70; i++) sr.Step();
+            // A Peashooter only starts its shot when its 136..150 tick launch counter expires AND
+            // the eating Snorkel is inside its attack span; a fixed 70-tick window can miss that
+            // launch. Wait up to 250 ticks for the first hit (still while EatingInPool) instead
+            // of asserting after an arbitrary fixed window; the assertion itself is unchanged.
+            var eatWaitTicks = 0; var row2PeaTicks = 0; var hitDuringEat = false;
+            while (eatWaitTicks < 250 && sn.SnorkelPhase == SnorkelPhase.EatingInPool && sn.Health >= hpAtRise)
+            {
+                sr.Step(); eatWaitTicks++;
+                if (sr.Projectiles.Any(p => p.Row == 2)) row2PeaTicks++;
+                if (sn.Health < hpAtRise) hitDuringEat = true;
+            }
             var plantNow = Snap(sr).FirstOrDefault(s => s.IsPlant && s.IsAlive && s.Row == 2 && s.ActorId == "P_01");
             Check("while eating: peashooter HP drops (submerged exclusion off), snorkel HP drops from peas (ground reachable)",
-                plantNow.Health < plantHpAtRise && sn.Health < hpAtRise, $"plantHp {plantHpAtRise}->{plantNow.Health} snorkelHp {hpAtRise}->{sn.Health}");
+                plantNow.Handle != 0 && plantNow.Health < plantHpAtRise && hitDuringEat && sn.Health < hpAtRise, $"plantHp {plantHpAtRise}->{plantNow.Health} snorkelHp {hpAtRise}->{sn.Health} waitTicks={eatWaitTicks} row2PeaTicks={row2PeaTicks}");
             await Shot("battle_snorkel_eating_in_pool");
             // kill the snorkel while it is eating in the pool -> normal 14fps anim_death
             var combat = (IActorCombatBridge)sr.Bridge;
@@ -518,7 +531,7 @@ public partial class R116World3SnorkelProbe : Node2D
                 Check("profile persisted: Level=24 (3-4) and Unlocks contains TANGLE_KELP", level == 24 && unlocks.Contains("TANGLE_KELP"), $"level={level} hasKelp={unlocks.Contains("TANGLE_KELP")} path={_profilePath}");
             }
             catch (Exception ex) { Check("profile persisted TANGLE_KELP/Level24", false, ex.Message); }
-            Check("next 3-4 is still pending (legacy v2) after Award", !LevelSceneRoute.IsImplemented("3-4", data) && LevelSceneRoute.GetUnsupportedReason(data.GetLevel(24).Definition, data)?.Contains("schemaVersion 2") == true,
+            Check("next 3-4 is now routed (v3 LevelScene) after Award — no longer legacy v2 pending", LevelSceneRoute.IsImplemented("3-4", data) && LevelSceneRoute.GetUnsupportedReason(data.GetLevel(24).Definition, data) is null,
                 LevelSceneRoute.GetUnsupportedReason(data.GetLevel(24).Definition, data) ?? "null");
             waveScene.QueueFree(); await Frames(3); waveScene = null;
 
@@ -526,7 +539,7 @@ public partial class R116World3SnorkelProbe : Node2D
             var c31 = data.GetLevel(21).Definition; var c32 = data.GetLevel(22).Definition;
             OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile("r116_snorkel_r31_" + _tag, 21, c31.SeedBank.Chooser!.Pool));
             (reg31, var r31) = await BootAsync("3-1");
-            guard = 0; while (r31.Phase != LevelPhase.Chooser && r31.Phase != LevelPhase.Battle && guard++ < 100000) r31.Step();
+            guard = 0; while (r31.Phase != LevelPhase.Chooser && r31.Phase != LevelPhase.Battle && guard++ < 100000) { if (r31.DaveTimelineFrozen) r31.DevSkipDaveToIdle(); r31.Step(); }
             Check("3-1 still routes: chooser pool17 without SQUASH/THREEPEATER", r31.Phase == LevelPhase.Chooser && r31.ChooserPoolSeedIds.Count == 17 && !r31.ChooserPoolSeedIds.Contains("SQUASH") && !r31.ChooserPoolSeedIds.Contains("THREEPEATER"),
                 $"phase={r31.Phase} count={r31.ChooserPoolSeedIds.Count}");
             await ConfirmChooserAndBattle(reg31, r31, new[] { "PEASHOOTER", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "LILY_PAD", "POTATO_MINE" });
