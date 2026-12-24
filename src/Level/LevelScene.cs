@@ -1742,7 +1742,7 @@ public partial class LevelScene : Control
     // separate interior overlay and exit mask per background type. Positions are board-local;
     // the stage shift is applied by StageLayer / EntityRoot like the original board widget.
     private readonly record struct HouseGameOverArt(
-        string InteriorOverlay, Vector2 InteriorPosition, string Mask, Vector2 MaskPosition);
+        string? InteriorOverlay, Vector2 InteriorPosition, string Mask, Vector2 MaskPosition);
 
     /// <summary>Background-type door art for WalkIntoHouse / ZombiesWon; null = no art for that terrain.</summary>
     private static HouseGameOverArt? HouseGameOverArtFor(TerrainKind terrain) => terrain switch
@@ -1765,6 +1765,11 @@ public partial class LevelScene : Control
         TerrainKind.Fog => new HouseGameOverArt(
             "background4_gameover_interior_overlay.png", new Vector2(-172f, 246f),
             "background4_gameover_mask.png", new Vector2(-173f, 133f)),
+        // W5 M1 BACKGROUND_5_ROOF: Board::DrawHouseDoorBottom 6686-6696 has no roof case
+        // (nothing painted before the zombies). DrawHouseDoorTop 6706 draws
+        // IMAGE_BACKGROUND5_GAMEOVER_MASK at (-220,81). background6 remains pending.
+        TerrainKind.Roof => new HouseGameOverArt(
+            null, Vector2.Zero, "background5_gameover_mask.png", new Vector2(-220f, 81f)),
         _ => null,
     };
 
@@ -4123,7 +4128,8 @@ public partial class LevelScene : Control
         if ((_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
             HouseGameOverArtFor(_plan.Terrain) is { } houseArt)
         {
-            var doorBottom = _assets.Texture(houseArt.InteriorOverlay);
+            var doorBottom = string.IsNullOrEmpty(houseArt.InteriorOverlay)
+                ? null : _assets.Texture(houseArt.InteriorOverlay);
             if (doorBottom != null)
                 canvas.DrawTexture(doorBottom,
                     new Vector2(houseArt.InteriorPosition.X - camera, houseArt.InteriorPosition.Y));

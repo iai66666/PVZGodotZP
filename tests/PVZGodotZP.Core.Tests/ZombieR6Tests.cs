@@ -227,6 +227,15 @@ public class ZombieR6Tests
                 Assert.Equal(1f, plant.Shadow.ScaleY, 3);
                 continue;
             }
+            if (plant.LegacyId == "FLOWER_POT")
+            {
+                // W5 M1: Plant::DrawShadow 3886-3890 FLOWER_POT raw (-4,46) + height +26 = (-4,72).
+                Assert.Equal(-4f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(72f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleX, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleY, 3);
+                continue;
+            }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
             Assert.Equal(51f, plant.Shadow.OffsetY, 3);
         }

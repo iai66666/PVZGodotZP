@@ -412,6 +412,79 @@ public sealed class ShooterComponent : IActorComponent
             context.Cue(cue);
     }
 
+    /// <summary>W5 P_33 Plant::Fire 4564-4568, 4658-4723 for MOTION_LOBBED. Called at the fire
+    /// tick (UpdateShooting mShootingCounter==1 → FindTargetZombie(mRow, weapon) → Fire) so
+    /// the lead/range use the live target at the release tick, not the earlier launch tick.</summary>
+    internal void ReleaseLobbedShot(ActorInstance actor, IActorHost host, float x, float y)
+    {
+        var column = BoardGeometry.PixelToGridX((int)MathF.Floor(actor.X));
+        if (host.HasFlowerPotAt(column, actor.Row))
+            y -= 5f;
+        float rangeX, rangeY;
+        if (host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
+                actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out var target))
+        {
+            var zombie = host.FindActor(target.Handle);
+            var body = zombie is not null
+                ? ZombieBodySpan.From(zombie)
+                : ZombieAttackRules.BodyForTarget(target, host.ZombieInstances);
+            var centerX = target.X + body.Left + body.Width * 0.5f;
+            var zTop = target.Y;
+            var lead = 0f;
+            if (zombie is not null)
+            {
+                // Zombie::ZombieTargetLeadX 3939-3958: current rect centre minus mVelX*50
+                // (chilled .4, walking backwards negates, ZombieNotWalking zeroes).
+                var speed = zombie.Speed;
+                if (zombie.ChilledTicks > 0)
+                    speed *= 0.4f; // CHILLED_SPEED_FACTOR
+                if (ZombieAttackRules.IsWalkingBackwards(zombie))
+                    speed = -speed;
+                if (TargetNotWalking(zombie))
+                    speed = 0f;
+                lead = speed * 50f;
+                zTop = zombie.Y - zombie.Altitude + zombie.BodyTopOffset;
+            }
+            rangeX = centerX - lead - x - 30f;
+            rangeY = zTop - y;
+            if (zombie is not null)
+            {
+                if (zombie.Phase == ActorPhase.DolphinRiding)
+                    rangeX -= 60f;
+                if (zombie.Definition.Pogo is not null && zombie.HasObject)
+                    rangeX -= 60f; // POGO carrying its stick
+                if (zombie.Definition.HasComponent("snorkel") && zombie.InPool && !zombie.IsEating)
+                    rangeX -= 40f;
+                if (zombie.IsBossZombie)
+                    rangeY = host.GetGridPixelY(8, actor.Row) - y;
+            }
+        }
+        else
+        {
+            rangeX = 700f - x;
+            rangeY = 0f;
+        }
+        if (rangeX < _projectile.LobbedMinRangeX)
+            rangeX = _projectile.LobbedMinRangeX;
+        var div = MathF.Max(1f, _projectile.LobbedRangeDivisorTicks);
+        host.SpawnLobbedProjectileRequest(actor, _projectile, x, y, actor.Row, rangeX / div, 0f,
+            rangeY / div + _projectile.LobbedVelocityZBase, _projectile.LobbedAccelerationZ, _rangeFlags);
+    }
+
+    /// <summary>Zombie::ZombieNotWalking 3961-4028 for the lead formula's common 5-1 states
+    /// (walking, eating, frozen, bungee, grave riser). The rare Gargantuar/Digger/Dancer
+    /// phases are not reachable in this milestone.</summary>
+    private static bool TargetNotWalking(ActorInstance z)
+    {
+        if (z.IceTrapTicks > 0 || z.IsEating || z.GraveRising || z.IsBungeeZombie ||
+            z.IsBossZombie || z.IsCatapultZombie)
+            return true;
+        return z.Phase is ActorPhase.Idle or ActorPhase.Attacking or ActorPhase.Vaulting or
+            ActorPhase.Submerged or ActorPhase.EnteringPool or ActorPhase.SledRiding or
+            ActorPhase.SledCrashing or ActorPhase.DolphinIntoPool or ActorPhase.DolphinRiding or
+            ActorPhase.DolphinInJump or ActorPhase.BalloonPopping;
+    }
+
     // Fire audio is data: every projectile's FireCues are the actual AudioDirector cues.
     // An omitted list has no projectile-id switch; it defaults to the ordinary throw cue.
     internal static IReadOnlyList<string> CuesFor(ProjectileDefinition projectile) =>

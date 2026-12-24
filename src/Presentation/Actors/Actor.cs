@@ -126,8 +126,7 @@ public abstract partial class Actor : Node2D
                 state.Definition.ArmorAppearance,
                 new Vector2(state.Definition.VisualRootOffsetX, state.Definition.VisualRootOffsetY),
                 host.IsNight,
-                state.IsZombie ? 0f : state.Definition.PlantDrawHeightOffsetAt(state.Row,
-                    BoardGeometry.PixelToGridX((int)MathF.Floor(state.X))),
+                state.IsZombie ? 0f : PlantDrawHeightOffsetFor(state, host),
                 state.IsZombie ? state.ZombieScale : 1f);
             Sprite.HideTracksLocked(WithoutTypeAlwaysShownPrefixes(state.Definition, extraHiddenTracks));
             Sprite.SetVariant(state.Variant);
@@ -446,6 +445,21 @@ public abstract partial class Actor : Node2D
         for (var i = 0; i < layers.Count; i++)
             allowed[i] = MultiRowFireRules.HeadFires(State.Row, layers[i].RowOffset, Host.RowCount);
         return allowed;
+    }
+
+    /// <summary>W5 M1 PlantDrawHeightOffset: static plant/cell offset plus PlantFlowerPotHeightOffset(seed,1)
+    /// when a live FlowerPot is under a different seed (Plant.cpp 3576-3580). The pot's own +26
+    /// already lives in PlantDrawHeightOffsetY; FlowerPotHeightOffsetY is -5 default, -10 Chomper/
+    /// Plantern and 0 Scaredy-shroom (3486-3536 at scale 1).</summary>
+    private static float PlantDrawHeightOffsetFor(ActorInstance state, IActorHost host)
+    {
+        var column = BoardGeometry.PixelToGridX((int)MathF.Floor(state.X));
+        var height = state.Definition.PlantDrawHeightOffsetAt(state.Row, column);
+        if (state.IsPreview || state.Definition.HasComponent("flowerpot"))
+            return height;
+        if (host.HasFlowerPotAt(column, state.Row))
+            height += state.Definition.FlowerPotHeightOffsetY;
+        return height;
     }
 
     /// <summary>r118: original PlantDrawHeightOffset doFloating (Plant.cpp:3543-3572): every

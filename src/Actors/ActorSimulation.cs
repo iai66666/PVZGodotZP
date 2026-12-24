@@ -1470,7 +1470,13 @@ public static partial class ActorSimulation
         var shotTick = actor.PendingShotTick;
         var shotFrame = actor.PendingShotFrame;
         var pendingGeneration = actor.PendingShotGeneration;
-        if (actor.PendingShotRangeFlags is { } pendingRangeFlags)
+        if (projectile.Motion == ProjectileMotionKind.Lobbed && actor.GetComponent<ShooterComponent>() is { } lobbed)
+        {
+            // W5 P_33: Plant::UpdateShooting at counter==1 calls FindTargetZombie(mRow) and
+            // Plant::Fire(aZombie) for the pult family; the arc is computed at this fire tick.
+            lobbed.ReleaseLobbedShot(actor, host, x, y);
+        }
+        else if (actor.PendingShotRangeFlags is { } pendingRangeFlags)
             host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1, pendingRangeFlags);
         else
             host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1);

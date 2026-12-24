@@ -39,8 +39,8 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27", "P_29", "P_30", "P_32"
-        }, visible);
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27", "P_29", "P_30", "P_32", "P_33"
+        }, visible); // W5 M1: P_33 Cabbagepult anim_blink 5f
         // Original reanims without an anim_blink layer have no overlay. P_19 is now in the list:
         // r118 A-15 wires its three per-head anim_blink1/2/3 clips and Rand(3).
         foreach (var id in new[] { "P_03", "P_07", "P_12", "P_13", "P_16" })
@@ -186,7 +186,7 @@ public class BlinkClipsR58Tests
             Assert.Equal(1, blink.CompletedBlinks);
             Assert.Equal(quietHash, host.Rng.StateHash()); // clip progress / EndBlink never draw
         }
-        Assert.Equal(20, checkedCount); // r155: + P_32 MAGNET_SHROOM plain anim_blink 3f (r150: + P_30 STARFRUIT; r144 18)
+        Assert.Equal(21, checkedCount); // W5 M1: + P_33 CABBAGE_PULT anim_blink 5f (r155 20: + P_32)
     }
 
     [Fact]

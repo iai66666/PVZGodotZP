@@ -31,10 +31,22 @@ public sealed partial class LevelRuntime
         // r116 3-3 Threepeater: Fire applies mShadowY += 80 (row above) / -= 80 (row below)
         // after ProjectileInitialize's target-row anchor; the vertical velocity starts there.
         shadowY += request.ShadowOffsetY;
+        // W5 P_33 ProjectileInitialize 104-107: Cabbage/Butter roll mRotationSpeed =
+        // RandRangeFloat(-0.08,-0.02) after setting mRotation = -7*PI/25. This draw happens at
+        // the Fire/AddProjectile point, before any later board RNG consumer.
+        var rotation = request.RotationSpeed;
+        var rotationStart = 0f;
+        if (definition.Motion == ProjectileMotionKind.Lobbed)
+        {
+            rotationStart = definition.LobbedRotationStart;
+            var lo = definition.LobbedRotationSpeedMin;
+            var hi = MathF.Max(lo, definition.LobbedRotationSpeedMax);
+            rotation = hi > lo ? lo + (float)_rng.NextFloatRange(hi - lo) : lo;
+        }
         var projectile = BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
             request.Row, request.VelocityX, request.Damage, shadowY, onHighGround, request.RangeFlags,
-            request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay, request.RotationSpeed,
-            Plan.Terrain, Plan.Rows);
+            request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay, rotation,
+            Plan.Terrain, Plan.Rows, request.LobbedVelocityZ, request.LobbedAccelerationZ, rotationStart);
         _projectiles.Add(projectile);
         SpawnProjectileTrail(projectile);
     }

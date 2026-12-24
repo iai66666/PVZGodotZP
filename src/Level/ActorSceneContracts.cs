@@ -126,7 +126,9 @@ public readonly record struct ActorProjectileRequest(
     bool ThreepeaterMotion = false,
     float VelocityYDecay = 0.97f,
     /// <summary>W4 P_30 PROJECTILE_STAR initial mRotationSpeed (Plant.cpp 922-944; ProjectileInitialize 142-149).</summary>
-    float RotationSpeed = 0f);
+    float RotationSpeed = 0f,
+    /// <summary>W5 P_33 MOTION_LOBBED: Plant::Fire 4719-4723 mVelZ/mAccZ and initial Z=0.</summary>
+    float LobbedVelocityZ = 0f, float LobbedAccelerationZ = 0f);
 
 public readonly record struct ActorSceneEvent(string Kind, int ActorId, int Value, string Text);
 

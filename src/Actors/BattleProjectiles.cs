@@ -17,6 +17,9 @@ public enum ProjectileMotionKind
     Backwards = 3,
     /// <summary>W4 P_30: MOTION_STAR (Projectile.cpp 673-683 own velX/velY, shadowY+=velY, row update when velY !=0).</summary>
     Star = 4,
+    /// <summary>W5 P_33: MOTION_LOBBED (Projectile.cpp 511-640; Plant::Fire 4682-4723): mVelZ += accZ;
+    /// mPosX += velX; mPosY += velY; mPosZ += velZ; collisions ignore rising/net-zero Z early.</summary>
+    Lobbed = 5,
 }
 
 /// <summary>
@@ -38,6 +41,9 @@ public enum ProjectileFamily
     Spike = 3,
     /// <summary>W4 P_30 PROJECTILE_STAR: IMAGE_PROJECTILE_STAR, rotated about the cel centre, STAR splat.</summary>
     Star = 4,
+    /// <summary>W5 P_33 PROJECTILE_CABBAGE: IMAGE_REANIM_CABBAGEPULT_CABBAGE cel, rotated about its centre;
+    /// 40x40 collision rect, bypass-shield lobbed damage (Projectile.cpp 42, 411-414, 1013-1015).</summary>
+    Cabbage = 5,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
@@ -225,9 +231,14 @@ public abstract class BattleProjectile
     public static BattleProjectile Create(int id, ProjectileDefinition definition, float x, float y, int row,
         float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
         float velocityY = 0f, bool threepeaterMotion = false, float velocityYDecay = 0.97f,
-        float rotationSpeed = 0f, TerrainKind terrain = TerrainKind.Day, int rows = 5)
+        float rotationSpeed = 0f, TerrainKind terrain = TerrainKind.Day, int rows = 5,
+        float lobbedVelocityZ = 0f, float lobbedAccelerationZ = 0f, float lobbedRotationStart = 0f)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Motion == ProjectileMotionKind.Lobbed)
+            return new LobbedProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround,
+                rangeFlags, velocityY, lobbedVelocityZ, lobbedAccelerationZ, rotationSpeed, lobbedRotationStart,
+                terrain, rows);
         if (definition.Motion == ProjectileMotionKind.Backwards)
             return new BackwardsPeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.Motion == ProjectileMotionKind.Star)
@@ -620,6 +631,107 @@ public sealed class StraightSporeProjectile : SporeProjectile
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Straight;
 
     public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => ProjectileCollision.IsOutsideBoard(X, window);
+}
+
+/// <summary>
+/// W5 P_33 CABBAGE-PULT / MOTION_LOBBED. Source: Projectile.cpp 511-640 UpdateLobMotion,
+/// 741-777 UpdateMotion, 1075-1152 DrawShadow, 1172-1197 GetProjectileRect, 403-426 GetDamageFlags.
+/// mPosY is the flight origin; mPosZ is the height above it. The collision rect uses the
+/// integer truncated (mX, mY + mPosZ). The ground-hit height, minimum collision Z, gravity,
+/// rotation range and shadow scale are ProjectileDefinition data (CABBAGE entry).
+/// </summary>
+public sealed class LobbedProjectile : BattleProjectile
+{
+    public LobbedProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
+        float velocityY, float velocityZ, float accelerationZ, float rotationSpeed, float rotationStart,
+        TerrainKind terrain, int rows)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+        VelocityY = velocityY;
+        VelocityZ = velocityZ;
+        AccelerationZ = accelerationZ;
+        RotationSpeed = rotationSpeed;
+        Rotation = rotationStart;
+        Terrain = terrain;
+        Rows = rows;
+    }
+
+    public float Z { get; private set; }
+    public float VelocityY { get; private set; }
+    public float VelocityZ { get; private set; }
+    public float AccelerationZ { get; }
+    public float Rotation { get; private set; }
+    public float RotationSpeed { get; }
+    public TerrainKind Terrain { get; }
+    public int Rows { get; }
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Lobbed;
+    public override bool HasGroundShadow => true;
+    public override int CollisionLeftExtend => 0;
+    public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
+    public override float DrawRotationRadians => Rotation;
+    public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => false;
+    public override DamageFlags DamageFlagsOnHit(bool fireResistant) => DamageFlags.BypassShield;
+    public int CollisionX => (int)X;
+    public int CollisionY => (int)(Y + Z);
+
+    /// <summary>Projectile::UpdateLobMotion 524-531 + UpdateMotion 749-774 slope hand-off.</summary>
+    public void AdvanceLobMotion()
+    {
+        if (Dead)
+            return;
+        AgeTicks++;
+        var oldRow = Row;
+        var oldY = BoardGeometry.GetPosYBasedOnRow(X, oldRow, Terrain);
+        VelocityZ += AccelerationZ;
+        X += VelocityX;
+        Y += VelocityY;
+        Z += VelocityZ;
+        Rotation += RotationSpeed;
+        var slope = BoardGeometry.GetPosYBasedOnRow(X, oldRow, Terrain) - oldY;
+        Y += slope;
+        Z -= slope;
+        ShadowY += slope;
+    }
+
+    /// <summary>UpdateLobMotion 533-575: after age 20 a rising or still-net-zero shot cannot hit.</summary>
+    public bool CollisionAllowedThisTick =>
+        !(AgeTicks > 20 && (VelocityZ < 0f || Z <= Definition.LobbedMinCollisionZ));
+
+    /// <summary>UpdateLobMotion 588-593: hitGround once mPosZ is strictly above 80.</summary>
+    public bool HitGround => Z > Definition.LobbedGroundZ;
+
+    /// <summary>GetProjectileRect (mX,mY,40,40) against Zombie::GetZombieRect (body span, mY-mAltitude, 115).</summary>
+    public bool OverlapsZombieLob(int zombieRow, float zombieX, float zombieY, float zombieAltitude,
+        float bodyLeft, float bodyWidth)
+    {
+        if (zombieRow != Row)
+            return false;
+        var left = (float)CollisionX;
+        var top = (float)CollisionY;
+        var zLeft = zombieX + bodyLeft;
+        var zRight = zLeft + bodyWidth;
+        var zTop = zombieY - zombieAltitude;
+        const float zHeight = 115f;
+        return left + 40f >= zLeft && left <= zRight && top + 40f >= zTop && top <= zTop + zHeight;
+    }
+
+    public override void AfterSurvivingTick(TerrainKind terrain)
+    {
+        // Slope hand-off already ran inside AdvanceLobMotion (one pass per tick).
+    }
+
+    public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor)
+    {
+        var height = Math.Clamp(-Z, 0f, 200f);
+        var scale = Definition.LobbedShadowScale * (200f / (height + 200f));
+        return ProjectileShadow.TryAnchor(new ProjectileShadow.Style(Definition.LobbedShadowOffsetX,
+            scale, scale), X, ShadowY + Definition.LobbedShadowOffsetY, Row, terrain,
+            ShadowOnHighGround, out anchor);
+    }
+
+    public override ProjectileDrawFrame ResolveDraw(float textureWidth, float textureHeight) =>
+        new(X, Y + Z, textureWidth, textureHeight);
 }
 
 /// <summary>

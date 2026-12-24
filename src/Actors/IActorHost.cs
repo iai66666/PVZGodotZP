@@ -374,6 +374,11 @@ public interface IActorHost
     void CraterRequest(ActorInstance source, float worldX, int row, int durationTicks) { }
 
     void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction);
+    /// <summary>W5 P_33 MOTION_LOBBED request (Plant::Fire 4682-4723): source-computed arc values
+    /// from the fire-tick target. Bare hosts inherit a straight fallback so legacy unit hosts still compile.</summary>
+    void SpawnLobbedProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        int row, float velocityX, float velocityY, float velocityZ, float accelerationZ, DamageRangeFlags rangeFlags) =>
+        SpawnProjectileRequest(owner, projectile, x, y, row, 1, rangeFlags);
     /// <summary>r144: per-shot mDamageRangeFlags override (Plant::Fire 4680 sets the projectile's
     /// flags from GetDamageRangeFlags(thePlantWeapon), e.g. Cactus low=1 / high=2). Hosts that
     /// do not override keep their old behaviour and the projectile definition's RangeFlags.</summary>
@@ -562,6 +567,13 @@ public interface IActorHost
     /// unconditionally (even when the level has no fog). The LevelRuntime bridge forwards to
     /// LevelRuntime.BlowFogWithBlover(); bare hosts inherit a no-op.</summary>
     void BloverBlowRequest(ActorInstance source) { }
+    /// <summary>W5 P_33: Board::GetFlowerPotAt(column,row) live (not bungee-grabbed) FlowerPot.
+    /// Used by Plant::Fire 4658-4660 mY-5 and PlantDrawHeightOffset 3576-3580.</summary>
+    bool HasFlowerPotAt(int column, int row) => false;
+    /// <summary>W5: true when a live non-FlowerPot plant stands in this cell; FlowerPot's body
+    /// anim rate is 0 while covered (Plant.cpp 495-500) and re-rolled 10..15 when uncovered
+    /// (Plant::Die 4955-4963).</summary>
+    bool HasPlantAbovePotAt(int column, int row) => false;
 }
 
 /// <summary>Headless/default host: deterministic tick + RNG, records requests, no targets.</summary>

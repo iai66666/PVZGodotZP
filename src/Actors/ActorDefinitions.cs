@@ -322,6 +322,9 @@ public sealed class ActorDefinition
 
     [JsonIgnore]
     public float PlantDrawHeightOffset => PlantDrawHeightOffsetY ?? 0f;
+    /// <summary>W5 M1 PlantFlowerPotHeightOffset(seed, 1.0f) from Plant.cpp 3486-3536. At scale 1
+    /// the aScaleOffsetFix cancels, leaving -5 default, -10 Chomper/Plantern, 0 Scaredy-shroom.</summary>
+    public float FlowerPotHeightOffsetY { get; set; } = -5f;
 
     /// <summary>
     /// r116 3-7: optional per-cell PlantDrawHeightOffset overrides (first matching rule wins;
@@ -2056,6 +2059,8 @@ public sealed class ActorPlacementDefinition
     /// <summary>r153 Board::CanPlantAt 2823-2829: a normal plant of this kind lets a pumpkin
     /// shell be planted on water without a Lily Pad (Cattail).</summary>
     public bool HostsPumpkinWithoutLilypad { get; set; }
+    /// <summary>W5 P_36 INSTANT_COFFEE: Plant::IsFlying true (Roof pot gate exemption; needs asleep target).</summary>
+    public bool IsFlying { get; set; }
 }
 
 /// <summary>Original Plant::GetPlantRect horizontal span relative to the plant mX
@@ -2303,6 +2308,25 @@ public sealed class ProjectileDefinition
     public string Reanim { get; set; } = string.Empty;
     public string Animation { get; set; } = string.Empty;
     public string Evidence { get; set; } = string.Empty;
+
+    // W5 P_33 CABBAGE-PULT MOTION_LOBBED (Projectile.cpp 511-640, 1075-1152, Plant.cpp 4682-4723).
+    /// <summary>UpdateLobMotion 545-565: Cabbage/Kernel minimum Z after age 20 = -30.</summary>
+    public float LobbedMinCollisionZ { get; set; } = -30f;
+    /// <summary>UpdateLobMotion 588-593: aGroundZ = 80.</summary>
+    public float LobbedGroundZ { get; set; } = 80f;
+    /// <summary>ProjectileInitialize 104-107: mRotation = -7*PI/25, RandRangeFloat(-.08,-.02).</summary>
+    public float LobbedRotationStart { get; set; } = -7f * MathF.PI / 25f;
+    public float LobbedRotationSpeedMin { get; set; } = -0.08f;
+    public float LobbedRotationSpeedMax { get; set; } = -0.02f;
+    /// <summary>DrawShadow 1119-1127: +3 x, +10 y, scale 1.6; 1145-1149 lob depth shrink.</summary>
+    public float LobbedShadowOffsetX { get; set; } = 3f;
+    public float LobbedShadowOffsetY { get; set; } = 10f;
+    public float LobbedShadowScale { get; set; } = 1.6f;
+    /// <summary>Plant::Fire 4720-4723: mVelX = rangeX/120, mVelZ = rangeY/120 - 7, mAccZ = 0.115.</summary>
+    public float LobbedAccelerationZ { get; set; } = 0.115f;
+    public float LobbedRangeDivisorTicks { get; set; } = 120f;
+    public float LobbedMinRangeX { get; set; } = 40f;
+    public float LobbedVelocityZBase { get; set; } = -7f;
 }
 
 /// <summary>

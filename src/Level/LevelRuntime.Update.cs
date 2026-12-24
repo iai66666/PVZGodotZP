@@ -465,6 +465,56 @@ public sealed partial class LevelRuntime
             // mPosX += mVelX. ExpiredAfterMotion = the CheckForCollision pre-checks that run
             // BEFORE FindCollisionTarget: MOTION_PUFF age>=75 -> Die(), then board bounds.
             var projectile = _projectiles[i];
+            // W5 P_33: MOTION_LOBBED has its own source update (UpdateLobMotion). Its collision
+            // test needs the vertical zombie rect and may also hit the ground; it never uses
+            // the straight/z-only collision path below.
+            if (projectile is LobbedProjectile lob)
+            {
+                lob.AdvanceLobMotion();
+                if (lob.CollisionAllowedThisTick)
+                {
+                    ActorSnapshot? lobHit = null;
+                    foreach (var candidate in combat.SnapshotActors())
+                    {
+                        if (!candidate.IsZombie || !candidate.IsAlive || candidate.Row != lob.Row)
+                            continue;
+                        if (!candidate.EffectedByDamage(lob.RangeFlags))
+                            continue;
+                        if (!lob.OverlapsZombieLob(candidate.Row, candidate.X, candidate.Y, candidate.Altitude,
+                                candidate.Body.Left, candidate.Body.Width))
+                            continue;
+                        if (lobHit is { } previous && candidate.X >= previous.X)
+                            continue;
+                        lobHit = candidate;
+                    }
+                    if (lobHit is { } lobZombie)
+                    {
+                        var lobCues = new List<string>(2);
+                        ArmorFoley.AppendProjectileImpactCues(lobCues, lobZombie.HelmetType);
+                        foreach (var lobCue in lobCues) Audio.PlayCue(lobCue);
+                        // Projectile::DoImpact 840-841: TakeDamage(40, GetDamageFlags) where
+                        // GetDamageFlags(411-414) sets DAMAGE_BYPASSES_SHIELD for MOTION_LOBBED.
+                        combat.ApplyDamageToActor(lobZombie.Handle, lob.Damage, DamageKind.Normal,
+                            lob.DamageFlagsOnHit(lobZombie.FireResistant));
+                        GD.Print($"LEVEL lob hit id={lob.Id} type={lob.ProjectileId} damage={lob.Damage} " +
+                                 $"flags={lob.DamageFlagsOnHit(lobZombie.FireResistant)} hitX={lob.CollisionX} hitY={lob.CollisionY} " +
+                                 $"zX={lobZombie.X:F1} zHelmet={lobZombie.HelmetHealth} zHealth={lobZombie.Health} row={lob.Row}");
+                        _projectiles.RemoveAt(i);
+                        continue;
+                    }
+                    if (lob.HitGround)
+                    {
+                        // DoImpact(nullptr) still plays the generic splat foley. The source
+                        // PARTICLE_CABBAGE_SPLAT at (lastX-38,lastY+23) is not present in the
+                        // current particles.json slice (open W5 M1 visual debt).
+                        foreach (var lobCue in ArmorFoley.ProjectileImpactCues(0)) Audio.PlayCue(lobCue);
+                        GD.Print($"LEVEL lob ground id={lob.Id} type={lob.ProjectileId} x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
+                        _projectiles.RemoveAt(i);
+                        continue;
+                    }
+                }
+                continue;
+            }
             projectile.AdvanceMotion();
             // r118: Pre-check against the real-view window (4:3 = original 0..800; 16:9 = the
             // visible world span + 50px right margin) so a projectile is not culled inside the

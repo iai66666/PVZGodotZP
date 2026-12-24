@@ -33,6 +33,8 @@ public class ShadowR41Tests
         "CACTUS" => (-8f, 50f),
         // r153 P_31: DrawShadow PUMPKINSHELL branch aShadowOffsetY=46 (assignment); height +15 → 61.
         "PUMPKIN" => (-3f, 46f),
+        // W5 M1: DrawShadow 3886-3890 FLOWER_POT raw (-4,46); height +26 → 72.
+        "FLOWER_POT" => (-4f, 46f),
         _ => (-3f, 51f),
     };
 
@@ -92,7 +94,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(26, shadowed.Count); // r155: + P_32 MAGNET_SHROOM (-3,51); r153: + P_31 PUMPKIN (-3,61) scale 1.4; r150: + P_29 SPLIT_PEA (-3,51); P_30 STARFRUIT has no shadow — r147 23
+        Assert.Equal(28, shadowed.Count); // W5 M1: + P_33 CABBAGE_PULT (-3,51) + P_34 FLOWER_POT (-4,46); r155 26: + P_32
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -192,6 +194,15 @@ public class ShadowR41Tests
                 Assert.Equal(1f, shadow.ScaleX);
                 Assert.Equal(1f, shadow.ScaleY);
                 Assert.Equal(0f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId == "FLOWER_POT")
+            {
+                // W5 M1: DrawShadow 3886-3890 FLOWER_POT raw (-4,46), scale 1; height +26 → 72.
+                Assert.Equal(-4f, shadow.OffsetX);
+                Assert.Equal(72f, shadow.OffsetY);
+                Assert.Equal(1f, shadow.ScaleX);
+                Assert.Equal(1f, shadow.ScaleY);
+                Assert.Equal(26f, plant.PlantDrawHeightOffset);
             }
             else
             {

@@ -1234,6 +1234,16 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             rangeFlags, projectile));
     }
 
+    /// <summary>W5 P_33 MOTION_LOBBED request: velocities are already the Plant::Fire target-arc values.</summary>
+    public void SpawnLobbedProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        int row, float velocityX, float velocityY, float velocityZ, float accelerationZ, DamageRangeFlags rangeFlags)
+    {
+        _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
+            velocityX, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue,
+            rangeFlags, projectile, velocityY, 0f, false, 0.97f, 0f, velocityZ, accelerationZ));
+    }
+
     /// <summary>W4 P_30: Starfruit PROJECTILE_STAR request with independent velocityX/velocityY
     /// and the shared-RNG rolled rotationSpeed.</summary>
     void IActorHost.SpawnStarfruitProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
@@ -1465,6 +1475,39 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
 
     public bool HasGraveStoneAt(int column, int row) =>
         _host is LevelRuntime runtime && runtime.HasGraveAt(column, row);
+    /// <summary>W5: a live non-pot plant in the cell (FlowerPot anim rate freeze / restore).</summary>
+    public bool HasPlantAbovePotAt(int column, int row)
+    {
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!state.IsPlant || !state.IsAlive || state.IsPreview || state.Row != row ||
+                state.Definition.HasComponent("flowerpot"))
+                continue;
+            if (BoardGeometry.PixelToGridX((int)MathF.Floor(state.X)) == column)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>W5: Board::GetFlowerPotAt live FlowerPot in the cell (not bungee-grabbed yet).</summary>
+    public bool HasFlowerPotAt(int column, int row)
+    {
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!state.IsPlant || !state.IsAlive || state.Row != row ||
+                !state.Definition.HasComponent("flowerPot"))
+                continue;
+            if (BoardGeometry.PixelToGridX((int)MathF.Floor(state.X)) == column)
+                return true;
+        }
+        return false;
+    }
 
     public bool TryConsumeGraveStoneAt(float worldX, int row) =>
         _host is LevelRuntime runtime && runtime.TryConsumeGraveAt(worldX, row);
@@ -1528,7 +1571,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.ShieldHealth, state.ShieldMaxHealth,
             state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
-            state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant,
+            state.Definition.Placement?.IsAquaticBase == true || state.Definition.HasComponent("flowerPot"),
+            state.IsSubmergedForDamage, state.IsFireResistant,
             state.Altitude, state.Flying, state.Underground, state.OffGroundOnly,
             state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"),
             state.IsBobsledTeamWithSled, state.GraveRising, state.InPool, state.IsTangleKelpTarget,
@@ -1569,7 +1613,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.ExcludeFromWaveHealth != state.Definition.ExcludeFromWaveHealth ||
             s.MindControlled != state.MindControlled || s.IceTrapTicks != state.IceTrapTicks ||
             s.Phase != state.Phase ||
-            s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true) ||
+            s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true || state.Definition.HasComponent("flowerPot")) ||
             s.SourceSubmerged != state.IsSubmergedForDamage ||
             s.FireResistant != state.IsFireResistant ||
             !s.Altitude.Equals(state.Altitude) ||

@@ -43,6 +43,7 @@ public static class ComponentParameterRules
         new Dictionary<string, IReadOnlyDictionary<string, ComponentParameterSpec>>(StringComparer.OrdinalIgnoreCase)
         {
             ["health"] = Specs(),
+            ["flowerpot"] = Specs(),
             ["newspaper"] = Specs(),
             ["dancer"] = Specs(),
             ["backupDancer"] = Specs(),

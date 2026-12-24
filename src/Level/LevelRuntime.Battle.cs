@@ -98,6 +98,7 @@ public sealed partial class LevelRuntime
         _houseEntryRow = -1;
         InitializeModeBattle();
         PrepareGravesForBattle();
+        PlaceRoofFlowerPots();
         GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
     }
@@ -498,6 +499,37 @@ public sealed partial class LevelRuntime
         var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         FindPlantsAtCell(plantX, gridY, out var underPlant, out var pumpkinPlant, out var normalPlant);
         var normalDefinition = normalPlant is { } normal ? SnapshotDefinition(normal) : null;
+        // W5 M1: the generic roof model (FlowerPotRules, M0) is selected by terrain only.
+        // For every pre-W5 terrain the existing PlantPlacementRules call below is untouched.
+        if (Plan.Terrain == TerrainKind.Roof)
+        {
+            var underDefinition = underPlant is { } under ? SnapshotDefinition(under) : null;
+            var state = new FlowerPotCellState
+            {
+                IsRoof = true,
+                IsPool = false,
+                IsDirt = BoardGeometry.PlantRowFor(Plan.Terrain, gridY) == PlantRowType.Dirt,
+                HasNormalPlant = normalPlant is not null,
+                HasPumpkinPlant = pumpkinPlant is not null,
+                HasUnderPlant = underPlant is not null,
+                HasFlyingPlant = false,
+                UnderIsFlowerPot = underDefinition?.HasComponent("flowerPot") == true,
+                UnderIsLilyPad = underDefinition?.Placement?.IsAquaticBase == true,
+                UnderGrabbedByBungee = false, // W5 M1 Bungee grab state not wired yet
+                NormalIsAsleep = false,      // only consulted for IsFlying seeds (Coffee Bean, M4)
+                NormalIsWaking = false,
+                NormalGrabbedByBungee = false,
+            };
+            var traits = new FlowerPotSeedTraits
+            {
+                IsFlowerPot = actorDefinition.HasComponent("flowerPot"),
+                IsFlying = actorDefinition.Placement?.IsFlying == true,
+                IsAquaticOnly = actorDefinition.Placement?.RequiresWater == true,
+                IsSpikeweed = actorDefinition.HasComponent("spikeweed"),
+                IsPumpkin = actorDefinition.HasComponent("pumpkin"),
+            };
+            return FlowerPotRules.CanPlant(state, traits) == PlantingReason.Ok;
+        }
         return PlantPlacementRules.CanPlant(
             water,
             actorDefinition.Placement?.RequiresWater == true,
@@ -519,10 +551,14 @@ public sealed partial class LevelRuntime
 
         var plantX = BoardGeometry.GridToPixelX(gridX);
         Bridge.TryGetActorDefinition(card.ActorId, out var plantedDefinition);
-        var plantedIsBase = plantedDefinition?.Placement?.IsAquaticBase == true;
+        var plantedIsBase = plantedDefinition?.Placement?.IsAquaticBase == true ||
+                            plantedDefinition?.HasComponent("flowerPot") == true;
         // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
         // PlantDrawHeightOffset is presentation-only (ActorSprite), not part of State.Y.
-        var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
+        // Source PlantInitialize mPos = (GridToPixelX(theGridX), GridToPixelY(theGridX,theRow)).
+        // Only Roof's GridToPixelY depends on the column (x<5 slope, Board.cpp 8973-9001);
+        // the old constant column-0 call put every roof plant on col0's slope height.
+        var rowY = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain);
         // Board::DoPlantingEffects (PvZ-Portable Board.cpp:2055-2096): a pool square plays
         // FOLEY_PLANT_WATER (52) whether the top plant or a LilyPad base is placed; land and
         // flying plants keep FOLEY_PLANT (7).  The check is terrain/grid based, never level id.

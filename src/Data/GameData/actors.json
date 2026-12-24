@@ -150,6 +150,34 @@
         "shoot"
       ],
       "evidence": "r150 W4 P_29 SPLIT_PEA secondary projectile: Plant.cpp 4744-4747 sets MOTION_BACKWARDS on the normal PROJECTILE_PEA; Projectile.cpp 644-647 mPosX -= 3.33; GetDamageFlags 411-414 => DAMAGE_BYPASSES_SHIELD (flags=1)."
+    },
+    {
+      "id": "CABBAGE",
+      "family": "cabbage",
+      "damage": 40,
+      "speed": 3.33,
+      "hitRadius": 40,
+      "maxX": 800,
+      "damageRangeFlags": 13,
+      "motion": "lobbed",
+      "lobbedMinCollisionZ": -30,
+      "lobbedGroundZ": 80,
+      "lobbedRotationStart": -0.879645943,
+      "lobbedRotationSpeedMin": -0.08,
+      "lobbedRotationSpeedMax": -0.02,
+      "lobbedShadowOffsetX": 3,
+      "lobbedShadowOffsetY": 10,
+      "lobbedShadowScale": 1.6,
+      "lobbedAccelerationZ": 0.115,
+      "lobbedRangeDivisorTicks": 120,
+      "lobbedMinRangeX": 40,
+      "lobbedVelocityZBase": -7,
+      "image": "reanim/textures/reanim/Cabbagepult_cabbage.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": [
+        "throw"
+      ],
+      "evidence": "W5 M1 P_33 CABBAGE: Projectile.cpp 42 damage40; 511-640 MOTION_LOBBED (min Z -30 Cabbage/Kernel, groundZ80, shadow scale 1.6*200/(clamp(-Z,0,200)+200)); 1013-1015 Draw IMAGE_REANIM_CABBAGEPULT_CABBAGE scale1; 403-426 LOBBED bypasses shield (damageRangeFlags13 from Plant::GetDamageRangeFlags 616-620); Plant.cpp 4682-4723 arc; Plant::Fire 4543 FOLEY_THROW; ProjectileInitialize 104-107 rotation -7PI/25 + RandRangeFloat(-.08,-.02); shadow 1119-1127 (+3,+10,1.6). Splat particle PARTICLE_CABBAGE_SPLAT is not yet in the startup_slice particles.json (open M1 visual debt)."
     }
   ],
   "plants": [
@@ -800,6 +828,7 @@
     {
       "actorId": "P_07",
       "plantDrawHeightOffsetY": 0.0,
+      "flowerPotHeightOffsetY": -10,
       "kind": "plant",
       "legacyId": "CHOMPER",
       "legacyIndex": 6,
@@ -1632,6 +1661,7 @@
     {
       "actorId": "P_14",
       "plantDrawHeightOffsetY": -14.0,
+      "flowerPotHeightOffsetY": 0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -3048,6 +3078,7 @@
     {
       "actorId": "P_26",
       "plantDrawHeightOffsetY": 0,
+      "flowerPotHeightOffsetY": -10,
       "kind": "plant",
       "legacyId": "PLANTERN",
       "legacyIndex": 25,
@@ -3902,17 +3933,89 @@
       "attackInterval": 300,
       "projectile": "CABBAGE",
       "muzzle": null,
-      "shoot": null,
-      "reanim": null,
+      "shoot": {
+        "layer": "body",
+        "animation": "anim_shooting",
+        "startFrame": 36,
+        "endFrame": 73,
+        "frameCount": 38,
+        "rate": 35,
+        "counter": 32,
+        "originX": 5,
+        "originY": -12,
+        "evidence": "W5 M1 Plant.cpp 786-813: body reanim anim_shooting, PLAY_ONCE_AND_HOLD, blend20, 35 fps, mShootingCounter=32 (line 795); UpdateShooting 3248/3288-3301 fires at counter==1 via FindTargetZombie(row,PRIMARY); Fire 4564-4568 origin mX+5,mY-12, pot -5 (4658-4660); Cabbagepult.json anim_shooting 36..73=38f."
+      },
+      "reanim": {
+        "body": "Cabbagepult",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Cabbagepult.json (startup_slice reanim/json; EN compiled/reanim/Cabbagepult.reanim.compiled): anim_blink 0..4, anim_idle 5..35, anim_shooting 36..73, anim_face 5..73. PlantInitialize body reanim (Plant.cpp 162-184) draws generic rate/blink."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "shooter",
+          "params": {
+            "burstCount": 1,
+            "launchRate": 300,
+            "launchResetJitter": 15,
+            "attackOffsetX": 60,
+            "attackWidth": 800,
+            "damageRangeFlags": 13,
+            "holdShotAfterRelease": true
+          }
         }
       ],
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "Plant.cpp 162-168 every body-reanim plant rolls RandRangeFloat(10,15); Cabbagepult is not in the pea-family 15..20 switch (220-238); PlayIdleAnim(def FPS) restores on clip completion."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 5
+          }
+        ],
+        "hideTrackPrefix": "anim_eye",
+        "evidence": "Plant.cpp 184 mBlinkCountdown=400+Rand(400) for every body-reanim plant; Cabbagepult.json anim_blink 0..4=5f attached to anim_face (Cactus-equivalent default path); DoBlink 3015-3050."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "layer": "actor",
+        "evidence": "Plant.cpp DrawShadow 3810-3835 default raw (-3,51), PlantDrawHeightOffset 0 (Cabbagepult not in 3611-3671 specials), daylight plantshadow.png."
+      },
       "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "evidence": "W5 M1 Cabbage-pult runtime code landed (shooter/lobbed/shield-bypass/roof shadow); status kept dataOnly because full 5-1 vertical slice (Bungee sky drop, true-window dual probe) and Cabbage splat particle remain open; 5-1 capability stays off."
     },
     {
       "actorId": "P_34",
@@ -3930,16 +4033,60 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Pot",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Reanimator.cpp 99 REANIM_FLOWER_POT -> reanim/Pot.reanim; startup_slice reanim/json/Pot.json anim_idle 0..12 (13f), anim_zengarden 13..25, anim_waterplants 26..38."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "flowerpot"
         }
       ],
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "Plant.cpp 162-168 every body-reanim in-play plant draws mAnimRate=RandRangeFloat(10,15); FlowerPot is not in the pea-family/fixed override switch."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "clips": [],
+        "evidence": "Plant.cpp 184 mBlinkCountdown=400+Rand(400) for every body-reanim plant; Pot.json has no anim_blink clip, so the countdown still consumes the shared rolls without an overlay (same as other r58 empty-clip plants)."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -4,
+        "offsetY": 72,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "layer": "actor",
+        "evidence": "Plant.cpp DrawShadow 3886-3890 SEED_FLOWERPOT raw (-4,46) + Plant::Draw parameter aOffsetY from PlantDrawHeightOffset +26 (3583-3586) = actor-local (-4,72), matching the data convention of every other plant shadow."
+      },
       "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "evidence": "W5 M1 FlowerPot runtime code/data landed (Pot reanim, flowerpot component, planting rules); status kept dataOnly until 5-1 vertical slice is actually green; 5-1 capability stays off."
     },
     {
       "actorId": "P_35",

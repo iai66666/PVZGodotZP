@@ -116,7 +116,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(39, known.Count); // r160: + yeti (r155: + pogo + magnetShroom; r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
+        Assert.Equal(40, known.Count); // W5 M1: + flowerpot (r160 39: + yeti)
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(39, ComponentParameterRules.KnownComponentTypes.Count()); // r160: + yeti (r155: + pogo + magnetShroom; r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
+        Assert.Equal(40, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M1: + flowerpot (r160 39: + yeti)
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");

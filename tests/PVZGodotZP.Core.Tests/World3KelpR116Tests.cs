@@ -111,7 +111,7 @@ public class World3KelpR116Tests
         Assert.Equal("body", blink.AttachTo);
         Assert.Equal("anim_face", blink.AttachTrack);
         Assert.Equal("anim_eye", blink.HideTrackPrefix);
-        Assert.Equal(39, ActorCatalog.KnownComponentTypes.Count); // r160: + yeti (r155: + pogo + magnetShroom; r153: + pumpkin; r147: + blover + balloon; r144 cactus)
+        Assert.Equal(40, ActorCatalog.KnownComponentTypes.Count); // W5 M1: + flowerpot (r160 39: + yeti)
         Assert.Contains("tangleKelp", ActorCatalog.KnownComponentTypes);
         Assert.Contains("zamboni", ActorCatalog.KnownComponentTypes);
         Assert.Contains("bobsled", ActorCatalog.KnownComponentTypes);
