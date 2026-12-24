@@ -1845,7 +1845,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     {
         if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
             return false;
-        if (!ActorSimulation.ApplyButter(actor.State))
+        if (!ActorSimulation.ApplyButter(actor.State, this))
             return false;
         actor.SyncVisualFrame();
         return true;

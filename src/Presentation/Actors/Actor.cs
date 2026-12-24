@@ -42,6 +42,10 @@ public abstract partial class Actor : Node2D
     private bool _helmetDepletedApplied;
     private int _shieldStage = -1;
     private bool _shieldDepletedApplied;
+    // R106 Zombie::DrawButter (Zombie.cpp 6247-6295,6327-6330): persistent butter splat
+    // image over the head while mButteredCounter>0 (400 ticks). Texture is the original
+    // IMAGE_REANIM_CORNPULT_BUTTER_SPLAT asset copied to the runtime slice.
+    private Sprite2D? _butterSplatOverlay;
     // Armor drops use their own deterministic stream, not the level/wave RNG.
     private readonly Mt19937 _armorDropRng = new(0xC024u);
     // r113: -1 = this actor has no wave entrance fade; 0..30 = elapsed 100 Hz simulation ticks
@@ -268,6 +272,7 @@ public abstract partial class Actor : Node2D
 
         ApplyPoolFloatingOffset();
         ApplyVisualState();
+        SyncButterOverlay();
         // W5 M3 Plant.cpp 798-809/3288-3302: STATE_KERNELPULT_BUTTER shows Cornpult_butter
         // and hides Cornpult_kernal during the shooting clip; Fire resets to kernel tracks.
         if (State.IsPlant && State.Definition.LegacyId == "KERNEL_PULT" && Sprite?.Body is { } kernelBody)
@@ -506,6 +511,37 @@ public abstract partial class Actor : Node2D
     /// thresholds, override symbols/files, hides/restores and the drop particle all come
     /// from Definition.ArmorAppearance. No actor, legacy or level id is consulted.
     /// </summary>
+    /// <summary>R106 Zombie::DrawButter: original Cornpult_butter_splat.png 52x49 at the
+    /// anim_head1 track; visible for the entire ButteredCounter lifespan, hidden at 0.</summary>
+    private void SyncButterOverlay()
+    {
+        if (State is null || !State.IsZombie)
+        {
+            if (_butterSplatOverlay is not null) _butterSplatOverlay.Visible = false;
+            return;
+        }
+        var show = State.ButteredCounter > 0;
+        if (_butterSplatOverlay is null)
+        {
+            if (!show || Sprite is null) return;
+            var texture = ActorShadow.LoadTexture(Assets.RootPath, "reanim/textures/reanim/Cornpult_butter_splat.png");
+            if (texture is null) return;
+            _butterSplatOverlay = new Sprite2D
+            {
+                Name = "DrawButter", Texture = texture, Centered = true, ZIndex = 1,
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            };
+            Sprite.AddChild(_butterSplatOverlay);
+        }
+        _butterSplatOverlay.Visible = show;
+        if (!show) return;
+        // GetTrackPosition("anim_head1") normal-zombie branch. Use the live head track centre
+        // (the cel centre) with the source's +11/+21 head placement bias folded into the
+        // sprite centre; the splat is drawn over the buttered zombie head.
+        if (Sprite?.Body is { } body && body.HasTrack("anim_head1"))
+            _butterSplatOverlay.Position = body.GetTrackCenterLocal("anim_head1") + new Vector2(0f, -7f);
+    }
+
     private void ApplyArmorAppearance()
     {
         if (Sprite is null || State.Definition.ArmorAppearance is not { } armor)

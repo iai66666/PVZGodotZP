@@ -11,6 +11,7 @@ namespace PVZGodotZP.Actors;
 /// to HEIGHT_FALLING; missing ladder also starts falling. Diggers ignore ladders.</summary>
 public static class LadderClimbRules
 {
+    private static readonly LadderDefinition DefaultLadderSpec = new();
     public static void BeginClimb(ActorInstance actor, int column)
     {
         actor.LadderClimbActive = true;
@@ -46,6 +47,8 @@ public static class LadderClimbRules
     public static void StepClimb(ActorInstance actor, IActorHost host)
     {
         if (!actor.IsZombie || !actor.IsAlive || !actor.LadderClimbActive || actor.Immobilized) return;
+        // Z22 supplies data overrides; every other Walker uses the source defaults (0.8/0.5/90/0.5).
+        var spec = actor.Definition.Ladder ?? DefaultLadderSpec;
         var ladderOriginX = BoardGeometry.PixelToGridXKeepOnBoard((int)(actor.X + 5f + actor.Altitude * 0.5f));
         if (!host.HasLadderAt(ladderOriginX, actor.Row))
         {
@@ -54,9 +57,9 @@ public static class LadderClimbRules
             actor.Falling = true; // HEIGHT_FALLING from current altitude
             return;
         }
-        actor.Altitude += 0.8f;
-        if (actor.Speed < 0.5f) actor.X -= 0.5f;
-        if (actor.Altitude >= 90f)
+        actor.Altitude += spec.ClimbStep;
+        if (actor.Speed < spec.ClimbSlowSpeedThreshold) actor.X -= spec.ClimbSlowStepX;
+        if (actor.Altitude >= spec.ClimbExitAltitude)
         {
             actor.LadderClimbActive = false;
             actor.ComponentOwnsWalk = false;
@@ -105,7 +108,8 @@ public sealed class LadderComponent : IActorComponent
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (!actor.IsAlive || actor.Immobilized) return;
+        // Zombie::UpdateLadder 4076-4077: dead/no-head/mind-controlled zombies never place.
+        if (!actor.IsAlive || actor.Immobilized || actor.HeadDropped || actor.MindControlled) return;
         if (actor.LadderPlacing)
         {
             actor.ComponentOwnsWalk = true;
@@ -116,7 +120,11 @@ public sealed class LadderComponent : IActorComponent
                 var column = PlantStackRules.CellColumn(target.X);
                 if (context.Host.AddLadderAt(column, actor.Row))
                 {
-                    // AddALadder + mUseLadderCol + DetachShield -> StartWalkAnim(0) and climb.
+                    // Source order: AddALadder -> PlaySample(SOUND_LADDER_ZOMBIE) -> set
+                    // height/useCol -> DetachShield -> StartWalkAnim(0). Direct sample cue
+                    // (AudioDirector non-Foley Cues row), no shared board RNG draw.
+                    context.Host.PlayCue("ladder_zombie");
+                    // mUseLadderCol + DetachShield -> StartWalkAnim(0) and climb.
                     actor.LadderPlacing = false;
                     actor.LadderCarrying = false;
                     actor.ComponentOwnsWalk = false;
@@ -138,7 +146,8 @@ public sealed class LadderComponent : IActorComponent
             actor.Phase = ActorPhase.Walking;
             return;
         }
-        if (actor.LadderCarrying && !actor.LadderClimbActive && !actor.Falling &&
+        if (actor.LadderCarrying && actor.ShieldType == ArmorFoley.ShieldLadder && actor.ShieldHealth > 0 &&
+            !actor.LadderClimbActive && !actor.Falling &&
             actor.Altitude <= 0.001f && actor.Phase is not (ActorPhase.Dying or ActorPhase.Dead))
         {
             if (context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Ladder, out _))

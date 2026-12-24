@@ -266,6 +266,10 @@ public static class IceTrapRules
         // W4 Z_19 / Zombie.cpp 8082: IsBouncingPogo() (phases 20..28) can be chilled but not
         // frozen. Once PogoBreak returns to NORMAL the zombie is freezable again.
         !(zombie.Definition.Pogo is not null && PogoComponent.IsBouncingState(zombie.State)) &&
+        // R106: Jack PHASE_JACK_IN_THE_BOX_POPPING is DamageImmune during its component
+        // state; also reject the phase directly so ApplyButter mirrors CanBeFrozen even on
+        // a state assigned without running the component tick.
+        !(zombie.Definition.JackInTheBox is not null && zombie.State == JackInTheBoxComponent.StatePopping) &&
         zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
             or ActorPhase.DolphinInJump or ActorPhase.SledCrashing) &&
         // R62 / Zombie.cpp 8065-8086 CanBeFrozen last line: Bungee only while AT_BOTTOM.

@@ -2306,10 +2306,17 @@ public sealed partial class ZombieActor : Actor
                 var fps = Sprite.BodyDefinition?.Fps ?? 12f;
                 var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
                 var paperlessClip = State.Definition.Reanim?.PaperEatNoPaper;
-                var hasCursor = State.Definition.Reanim is { EatFrameCount: > 0 };
-                var canSeek = hasCursor && (!_paperMad || !string.IsNullOrWhiteSpace(paperlessClip));
-                if (!canSeek || !Sprite.SeekEatFrame(State.EatAnimTime, eatSpeed,
-                        _paperMad ? paperlessClip : null))
+                // R106 Zombie::StartEating 6722-6751: PHASE_LADDER_CARRYING plays the
+                // dedicated anim_laddereat clip (24f), not anim_eat. Once placed/detached the
+                // carrying flag clears and the ordinary eat clip resumes.
+                var ladderEatClip = State.LadderCarrying && State.Definition.Ladder is { } ladderEatSpec
+                    ? ladderEatSpec.CarryEatAnimation : null;
+                var eatClipOverride = !string.IsNullOrWhiteSpace(ladderEatClip)
+                    ? ladderEatClip : (_paperMad ? paperlessClip : null);
+                var hasCursor = State.Definition.Reanim is { EatFrameCount: > 0 } ||
+                                !string.IsNullOrWhiteSpace(ladderEatClip);
+                var canSeek = hasCursor && (!_paperMad || !string.IsNullOrWhiteSpace(paperlessClip) || !string.IsNullOrWhiteSpace(ladderEatClip));
+                if (!canSeek || !Sprite.SeekEatFrame(State.EatAnimTime, eatSpeed, eatClipOverride))
                 {
                     if (_paperMad)
                         Sprite.PlayEatNoPaper(eatScale);

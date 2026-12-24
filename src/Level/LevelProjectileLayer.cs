@@ -157,12 +157,14 @@ public partial class LevelProjectileLayer : Node2D
                 // linearly from .3 to 1 over ages 0..30 (Projectile::Draw PUFF branch).
                 var frame = projectile.ResolveDraw(texture.GetWidth(), texture.GetHeight());
                 var rotation = projectile.DrawRotationRadians;
+                var drawScale = projectile.DrawScale;
                 if (MathF.Abs(rotation) > 0.000001f)
                 {
                     // W4 P_30 PROJECTILE_STAR: Projectile::Draw 1057-1063 rotates the full
-                    // 30x30 cel about its centre; DrawImage top-left otherwise.
+                    // cel about its native centre; R106 KERNEL/BUTTER also use aScale
+                    // .95/.8 in the same centre-scale-rotate transform (Projectile.cpp 1013-1063).
                     var center = new Vector2(frame.X + frame.Width * 0.5f, frame.Y + frame.Height * 0.5f);
-                    DrawSetTransform(center, rotation, Vector2.One);
+                    DrawSetTransform(center, rotation, new Vector2(drawScale, drawScale));
                     DrawTextureRectRegion(texture,
                         new Rect2(-frame.Width * 0.5f, -frame.Height * 0.5f, frame.Width, frame.Height),
                         new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), tint);
@@ -170,7 +172,7 @@ public partial class LevelProjectileLayer : Node2D
                 }
                 else
                 {
-                    DrawTextureRectRegion(texture, new Rect2(frame.X, frame.Y, frame.Width, frame.Height),
+                    DrawTextureRectRegion(texture, new Rect2(frame.X, frame.Y, frame.Width * drawScale, frame.Height * drawScale),
                         new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), tint);
                 }
             }

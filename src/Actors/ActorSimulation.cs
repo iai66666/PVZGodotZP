@@ -603,8 +603,9 @@ public static partial class ActorSimulation
         // R12-M01 follow-up: DropShield LADDER -> DetachShield 8859-8877 calls StartWalkAnim(0)
         // when not eating (PickRandomSpeed + Rand(2)); eating only plays anim_eat with no RNG.
         // The pre-clear inside ActorInstance.ApplyDamage removes ShieldType, so capture before.
-        var ladderShieldDrop = normalMowerDrop && actor.IsAlive &&
-                               actor.ShieldType == ArmorFoley.ShieldLadder;
+        var ladderShieldDrop = actor.IsAlive && actor.Definition.Ladder is not null &&
+                               actor.ShieldType == ArmorFoley.ShieldLadder && actor.ShieldHealth > 0 &&
+                               (normalMowerDrop || (amount > 0 && !flags.HasFlag(DamageFlags.BypassShield)));
         var headBeforeDamage = actor.HeadDropped;
         // r116 3-6 Zombie::TakeBodyDamage ZAMBONI branch 7844-7856: every body hit without
         // DAMAGE_DOESNT_CAUSE_FLASH plays FOLEY_SHIELD_HIT (the vehicle clang).
@@ -1137,13 +1138,30 @@ public static partial class ActorSimulation
     /// <summary>W5 M3 Zombie::ApplyButter 8524-8532: sets mButteredCounter=400 unless the
     /// zombie cannot be frozen (dead/no head; zamboni/boss/tanglekelp/bobsled-with-sled/
     /// flying are excluded by the source). While positive IsImmobilizied skips actions.</summary>
-    public static bool ApplyButter(ActorInstance actor)
+    public static bool ApplyButter(ActorInstance actor, IActorHost? host = null)
     {
-        if (actor is null || !actor.IsZombie || !actor.IsAlive || actor.HeadDropped ||
-            actor.Flying || actor.IsBobsledTeamWithSled || actor.IsTangleKelpTarget ||
-            actor.IsBossZombie || actor.IsCatapultZombie || actor.Definition.HasComponent("bungee"))
+        // R106: source Zombie.cpp 8524-8532 uses the shared CanBeFrozen gate (CanBeChilled
+        // plus phase exclusions; BUNGEE is allowed only in PHASE_BUNGEE_AT_BOTTOM). CATAPULT
+        // is not excluded by ApplyButter; Only the explicit post-gate families below are.
+        if (actor is null || !actor.IsZombie || actor.HeadDropped || !IceTrapRules.CanBeFrozen(actor))
+            return false;
+        if (actor.Definition.HasComponent("zamboni") || actor.IsBossZombie ||
+            actor.IsTangleKelpTarget || actor.IsBobsledTeamWithSled || actor.Flying)
             return false;
         actor.ButteredCounter = 400;
+        // :8533-8538 clear a bungee related-zombie relation in both directions.
+        if (actor.BungeeRelatedHandle != 0)
+        {
+            var related = host?.FindActor(actor.BungeeRelatedHandle);
+            if (related is not null) related.BungeeRelatedHandle = 0;
+            actor.BungeeRelatedHandle = 0;
+        }
+        // :8540-8547 POGO: reset altitude to ground (port has no reachable HIGH_GROUND cell).
+        if (actor.Definition.Pogo is not null)
+            actor.Altitude = 0f;
+        // :8548-8562 BALLOON propeller off / Zombotany head rate0 / UpdateAnimSpeed /
+        // StopZombieSound are presentation/runtime side effects; the CanBeFrozen gate above
+        // already excludes a flying balloon (only a non-flying walking balloon can reach here).
         return true;
     }
 

@@ -297,7 +297,8 @@ public sealed partial class LevelRuntime
         var splatFromX = projectile is LobbedProjectile lob ? lob.LastX : projectileX;
         var splatFromY = projectile is LobbedProjectile lob2 ? lob2.LastWorldY : projectile.Y;
         var (splatX, splatY) = ProjectileHitParticles.ZombieAttachedPosition(
-            kind, splatFromX, splatFromY, zombie.X, zombieOriginY);
+            kind, splatFromX, splatFromY, zombie.X, zombieOriginY,
+            lobbed: projectile.Motion == ProjectileMotionKind.Lobbed);
         _projectileParticles.Spawn(kind, splatX, splatY, projectile.Row,
             zombie.Handle, zombie.X, zombie.Y);
         ProjectileHitCount++;

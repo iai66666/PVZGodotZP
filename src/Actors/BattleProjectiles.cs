@@ -118,6 +118,8 @@ public abstract class BattleProjectile
     public virtual bool IsFireball => false;
     /// <summary>W4 P_30 PROJECTILE_STAR cel rotation around (X+width/2,Y+height/2); 0 for all other types.</summary>
     public virtual float DrawRotationRadians => 0f;
+    /// <summary>R106 Projectile::Draw aScale (KERNEL .95 / BUTTER .8), applied about native cel centre.</summary>
+    public virtual float DrawScale => 1f;
     /// <summary>Projectile::GetDamageFlags(theZombie) 403-426. Pea/snow 0; backwards or LEFT-moving
     /// star DAMAGE_BYPASSES_SHIELD; fireball splash DAMAGE_HITS_SHIELD_AND_BODY.</summary>
     public virtual DamageFlags DamageFlagsOnHit(bool fireResistant) => DamageFlags.None;
@@ -686,6 +688,7 @@ public sealed class LobbedProjectile : BattleProjectile
         _ => ProjectileSplatKind.Cabbage,
     };
     public override float DrawRotationRadians => Rotation;
+    public override float DrawScale => Definition.DrawScale;
     /// <summary>Projectile::DoImpact 844-845: splat origin uses the previous (last) position.</summary>
     public float LastX { get; private set; }
     public float LastWorldY { get; private set; }

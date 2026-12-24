@@ -2325,6 +2325,9 @@ public sealed class ProjectileDefinition
     public bool ClearColdOnHit { get; set; }
 
     public string Image { get; set; } = string.Empty;
+    /// <summary>R106 Projectile::Draw 1013-1024: KERNEL aScale .95, BUTTER .8, default1.
+    /// Presentation scales around the native cel centre; collision rect is unchanged.</summary>
+    public float DrawScale { get; set; } = 1f;
     /// <summary>Hex sRGB with alpha last: #RRGGBBAA. Empty/white = untinted.</summary>
     public string Tint { get; set; } = "#FFFFFFFF";
     /// <summary>

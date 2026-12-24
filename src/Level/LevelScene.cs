@@ -736,7 +736,9 @@ public partial class LevelScene : Control
             var ladderLayer = new LevelDrawLayer
             {
                 Name = $"LadderLayer_{row}", MouseFilter = MouseFilterEnum.Ignore,
-                ZIndex = RowBandZ.At(row, RowBandZ.HighestActorSlot + 1),
+                // R106 VIS-01: source GridItem_LADDER renderOrder MakeRenderOrder(PLANT,row,800)
+                // is below every same-row zombie. Compressed band: immediately below zombie body slot10.
+                ZIndex = RowBandZ.At(row, RowBandZ.ZombieBodySlot - 1),
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 DrawAction = canvas => DrawLadders(canvas, ladderRow),
             };

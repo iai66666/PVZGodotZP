@@ -294,7 +294,7 @@ public static class ProjectileParticleCatalog
         BitsFrictionY = new(new ParticleTrackNode(0.4f, 0f, 0f, false), new ParticleTrackNode(1f, 0.1f, 0.1f, false)),
         BitsAccelerationX = ParticleTrack.Empty,
         BitsAccelerationY = new(new ParticleTrackNode(0f, 10f, 10f, false)),
-        BitsSpinSpeed = ParticleTrack.Empty,
+        BitsSpinSpeed = new(new ParticleTrackNode(0f, -200f, 200f, true)),
         BitsRadiusMax = 20f,
     };
 
@@ -651,11 +651,14 @@ public static class ProjectileHitParticles
     /// not at the point where the projectile was culled.
     /// </summary>
     public static (float X, float Y) ZombieAttachedPosition(
-        ProjectileSplatKind kind, float projectileX, float projectileY, float zombieX, float zombieY)
+        ProjectileSplatKind kind, float projectileX, float projectileY, float zombieX, float zombieY,
+        bool lobbed = false)
     {
         var (splatX, splatY) = WorldPosition(kind, projectileX, projectileY);
         var localX = splatX + 52f - zombieX;
-        if (kind != ProjectileSplatKind.Cabbage && projectileX > zombieX + 40f)
+        // R106 Projectile.cpp 911-936: the -60 shift is suppressed for motion==LOBBED (all
+        // Cabbage/Kernel/Butter), not by a kind != Cabbage special case.
+        if (!lobbed && projectileX > zombieX + 40f)
             localX -= 60f;
         var localY = Math.Clamp(splatY - zombieY, 20f, 100f);
         return (zombieX + localX, zombieY + localY);

@@ -54,8 +54,17 @@ public class HitFlashShieldR60Tests
         Assert.Equal(new[] { "Zombie_paper_hands" }, paperShield.OverShieldGroupTracks);
         Assert.Null(paperShield.ArmPose);
 
-        // Only the two shield zombies opt in; every other zombie has no shield group data.
-        Assert.Equal(new[] { "Z_06", "Z_07" }, c.Zombies.Where(z =>
+        // W5 M3 R106: Z_22 LADDER also opts into shield group data (Zombie_ladder_1).
+        var ladderShield = c.Get("Z_22").ArmorAppearance!.Shield!;
+        Assert.Equal(new[] { "Zombie_ladder_1" }, ladderShield.ShieldGroupTracks);
+        Assert.Equal("Zombie_ladder_1", ladderShield.Track);
+        Assert.Equal(2, ladderShield.Stages.Count);
+        Assert.Equal("reanim/Zombie_ladder_1_damage1.png", ladderShield.Stages[0].ImageFile);
+        Assert.Equal("reanim/Zombie_ladder_1_damage2.png", ladderShield.Stages[1].ImageFile);
+        Assert.NotNull(ladderShield.Depleted?.Particle);
+        Assert.Equal("reanim/Zombie_ladder_1_damage2.png", ladderShield.Depleted!.Particle!.Image);
+        // Only the three shield zombies opt in; every other zombie has no shield group data.
+        Assert.Equal(new[] { "Z_06", "Z_07", "Z_22" }, c.Zombies.Where(z =>
             z.ArmorAppearance?.Shield is { ShieldGroupTracks.Count: > 0 }).Select(z => z.Id).ToArray());
     }
 

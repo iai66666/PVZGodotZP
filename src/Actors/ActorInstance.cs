@@ -996,7 +996,23 @@ public sealed partial class ActorInstance
         // calls PlayImpactSound first), so the breaking hit keeps the armor sound and only
         // subsequent hits see the cleared class and fall back to the body/plain foley.
         if (shieldDepleted)
+        {
             ShieldType = 0;
+            // R106: DropShield LADDER -> DetachShield 8859-8877 sets PHASE_ZOMBIE_NORMAL
+            // (no longer carrying/placing), restores outerarm and StartWalkAnim(0) unless
+            // eating. The wrapper starts the walk/RNG; here clear the logical carrying mode.
+            if (Definition.Ladder is not null)
+            {
+                LadderCarrying = false;
+                LadderPlacing = false;
+                LadderPlacementTicks = 0;
+                LadderClimbActive = false;
+                ComponentOwnsWalk = false;
+                WalkOverride = null;
+                WalkHardCutPending = true;
+                if (Phase != ActorPhase.Attacking) Phase = ActorPhase.Walking;
+            }
+        }
         if (helmetDepleted)
             HelmetType = 0;
         if (flags.HasFlag(DamageFlags.DoesntLeaveBody))
@@ -1077,6 +1093,9 @@ public sealed partial class ActorInstance
             if (!HeadDropped &&
                 BodyHealth < (BodyMaxHealth * damageStates.HeadNumerator) / damageStates.HeadDenominator)
             {
+                // R106 Zombie::DropHead 3514-3523: losing the head first clears butter
+                // immobilization (mButteredCounter=0, UpdateAnimSpeed) before mHasHead=false.
+                if (ButteredCounter > 0) ButteredCounter = 0;
                 HeadDropped = true;
                 if (!suppressDropParticles)
                 {

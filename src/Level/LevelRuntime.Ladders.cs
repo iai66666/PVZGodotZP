@@ -17,6 +17,11 @@ public sealed partial class LevelRuntime
 {
     private readonly List<LadderRuntime> _ladders = new();
     private static ActorCatalog? _ladderCleanupCatalog;
+    // R106 Plant::Die 4946-4953: ANY non-flying plant dying in a ladder cell calls
+    // GridItemDie, independent of what other plant(s) remain in that cell. Track the
+    // previous Battle tick's live handles and clear a ladder when any previous occupant
+    // in its cell has disappeared (the Bridge.Tick snapshot is after all death paths).
+    private readonly Dictionary<int, (int Column, int Row)> _ladderTrackedPlants = new();
     public IReadOnlyList<LadderRuntime> Ladders => _ladders;
     public bool HasLadderAt(int column, int row)
     {
@@ -75,28 +80,35 @@ public sealed partial class LevelRuntime
     /// cell. Called after each Bridge.Tick so shovel/eat/explosion deaths all converge here.</summary>
     public void CleanupLaddersWithoutPlants()
     {
-        if (_ladders.Count == 0) return;
         if (Bridge is not IActorCombatBridge combat) return;
-        var live = new bool[_ladders.Count];
+        var catalog = _ladderCleanupCatalog ??= ActorCatalog.LoadEmbedded();
+        var current = new Dictionary<int, (int Column, int Row)>();
         foreach (var snapshot in combat.SnapshotActors())
         {
-            // Ladder is placed only on WALL_NUT/TALL_NUT/PUMPKIN. When that host dies,
-            // the underlying FLOWER_POT is still alive; Plant::Die still clears the ladder
-            // (source checks the dying plant, not whether any lower plant remains).
             if (!snapshot.IsPlant || !snapshot.IsAlive) continue;
-            var catalog = _ladderCleanupCatalog ??= ActorCatalog.LoadEmbedded();
-            if (!catalog.Get(snapshot.ActorId).LadderTarget) continue;
-            var col = PlantStackRules.CellColumn(snapshot.X);
-            for (var i = 0; i < _ladders.Count; i++)
+            if (catalog.Get(snapshot.ActorId).PlantFlying) continue; // Plant::IsFlying excludes INSTANT_COFFEE
+            current[snapshot.Handle] = (PlantStackRules.CellColumn(snapshot.X), snapshot.Row);
+        }
+        if (_ladders.Count > 0)
+        {
+            for (var i = _ladders.Count - 1; i >= 0; i--)
             {
-                if (_ladders[i].Column == col && _ladders[i].Row == snapshot.Row) live[i] = true;
+                var ladder = _ladders[i];
+                var anyDiedInCell = false;
+                foreach (var previous in _ladderTrackedPlants)
+                {
+                    if (previous.Value.Column != ladder.Column || previous.Value.Row != ladder.Row) continue;
+                    // Handle absent/dead this tick => that plant ran Plant::Die in this Tick.
+                    if (current.ContainsKey(previous.Key)) continue;
+                    anyDiedInCell = true;
+                    break;
+                }
+                if (!anyDiedInCell) continue;
+                ladder.IsAlive = false;
+                _ladders.RemoveAt(i);
             }
         }
-        for (var i = _ladders.Count - 1; i >= 0; i--)
-        {
-            if (live[i]) continue;
-            _ladders[i].IsAlive = false;
-            _ladders.RemoveAt(i);
-        }
+        _ladderTrackedPlants.Clear();
+        foreach (var pair in current) _ladderTrackedPlants[pair.Key] = pair.Value;
     }
 }
