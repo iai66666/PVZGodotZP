@@ -93,7 +93,7 @@ public sealed class World5M1CoreTests
             var postY = sy + (sunTy - sy) / SunCoinRules.CollectStepDivisor;
             var postDist = MathF.Sqrt((sunTx - postX) * (sunTx - postX) + (sunTy - postY) * (sunTy - postY));
             var scale = SunCoinRules.CollectedScaleForValue(25, pre);
-            var alpha = MathF.Clamp(pre * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f);
+            var alpha = Math.Clamp(pre * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f);
             // The pre-move scalar is what the runtime stores as token.CollectionDistance this tick.
             Assert.Equal(pre, MathF.Sqrt((sunTx - sx) * (sunTx - sx) + (sunTy - sy) * (sunTy - sy)));
             Assert.True(postDist < pre);
@@ -117,8 +117,8 @@ public sealed class World5M1CoreTests
             var postY = cy + (coinTy - cy) / CoinRules.CollectStepDivisor;
             var postDist = MathF.Sqrt((coinTx - postX) * (coinTx - postX) + (coinTy - postY) * (coinTy - postY));
             coinLastPre = pre; coinLastPost = postDist;
-            coinLastScale = MathF.Clamp(pre * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
-            coinLastAlpha = MathF.Clamp(pre * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
+            coinLastScale = Math.Clamp(pre * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+            coinLastAlpha = Math.Clamp(pre * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
             cx = postX; cy = postY; coinSamples++;
         }
         Assert.Equal(71, coinSamples);
@@ -129,8 +129,8 @@ public sealed class World5M1CoreTests
         Assert.True(MathF.Abs(coinLastAlpha - 0.420703388f) < 0.000002f);
         // The post-move distance would produce the old (1-tick early) .572385/.400669; ensure the
         // sweep's source scalar is strictly distinct and that this credit tick would not render.
-        var oldPostScale = MathF.Clamp(coinLastPost * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
-        var oldPostAlpha = MathF.Clamp(coinLastPost * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
+        var oldPostScale = Math.Clamp(coinLastPost * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+        var oldPostAlpha = Math.Clamp(coinLastPost * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
         Assert.True(coinLastScale - oldPostScale > 0.02f); Assert.True(coinLastAlpha - oldPostAlpha > 0.015f);
         Assert.True(coinLastPost < CoinRules.MoneyCollectArriveDistance); // next pre-move tick credits/dies
 
