@@ -341,9 +341,9 @@ public partial class PuffFumeR60Probe : Node
             Near(_runtime.ProjectileTrails[0].CenterX, puffProj.X + 13f) && Near(_runtime.ProjectileTrails[0].CenterY, puffProj.Y + 13f),
             _runtime.ProjectileTrails.Count == 0 ? "no trail" : $"name={_runtime.ProjectileTrails[0].Name} center=({Shot(_runtime.ProjectileTrails[0].CenterX)},{Shot(_runtime.ProjectileTrails[0].CenterY)})");
         var muzzleNodes = ParticleNodes("puff_shroom_muzzle");
-        Check("real muzzle ParticleEffectNode at (mX+58,mY+53) z=LevelLayerZ.TopParticle=591 spawns 6..8 puff2 particles",
+        Check("real muzzle ParticleEffectNode at (mX+58,mY+53) z=RowBandZ.At(row,61) spawns 6..8 puff2 particles",
             muzzleNodes.Count == 1 && muzzleNodes[0].State is { } ms && Near(ms.CenterX, px + 58f) && Near(ms.CenterY, py + 53f) &&
-            muzzleNodes[0].ZIndex == LevelLayerZ.TopParticle && !muzzleNodes[0].ZAsRelative && ms.Name == "puff_shroom_muzzle" && ms.LiveParticleCount >= 6 && ms.LiveParticleCount <= 8 &&
+            muzzleNodes[0].ZIndex == RowBandZ.At(puffProj.Row, 61) && muzzleNodes[0].ZAsRelative && ms.Name == "puff_shroom_muzzle" && ms.LiveParticleCount >= 6 && ms.LiveParticleCount <= 8 &&
             muzzleNodes[0].IsInsideTree(),
             muzzleNodes.Count == 0 ? "no muzzle node" : $"center=({Shot(muzzleNodes[0].State!.CenterX)},{Shot(muzzleNodes[0].State!.CenterY)}) z={muzzleNodes[0].ZIndex} live={muzzleNodes[0].State!.LiveParticleCount} total={muzzleNodes[0].State!.TotalSpawned}");
         var puffFireCues = _runtime.Audio.CueLog.Skip(puffCueBase).Where(c => c == "shoot" || c == "puff").ToList();
