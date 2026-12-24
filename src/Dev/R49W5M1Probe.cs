@@ -470,6 +470,13 @@ public partial class R49W5M1Probe : Node2D
             var cabShadowNode = cabSprite?.GetNodeOrNull<Node2D>("Shadow");
             var cabShadowBaseWorldY = cabSprite is null || cabShadowNode is null ? 0f : cabSprite.Position.Y + cabShadowNode.Position.Y;
             var cabInst = bridge.TryGetActorState(cabbages[0].Handle);
+            // R69 REVIEW10-MECH-01: settle any previous target practice shot, then give the held
+            // Cabbage a short cooldown so the ability gate is observable (entry tick decrements once
+            // before BungeeStealTarget sets OnBungeeState=1; all Grabbing/Rising ticks must freeze).
+            var cabSettleGuard = 0;
+            while (cabInst.ShotActive && cabInst.IsAlive && cabSettleGuard++ < 250) rt.Step();
+            cabInst.AttackCooldown = 10;
+            var heldShotsBefore = cabInst.ShotsFired;
             var bh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 40f,
                 BoardGeometry.GetZombiePosYBasedOnRow(40f, 2, TerrainKind.Roof), 2, true, false,
                 string.Empty, Array.Empty<string>()));
@@ -520,6 +527,10 @@ public partial class R49W5M1Probe : Node2D
             while (heldBungee.IsAlive && heldBungee.BungeePhase != BungeeComponent.Rising && riseGuard++ < 200) rt.Step();
             for (var i = 0; i < 18 && heldBungee.IsAlive; i++) rt.Step();
             var heldAlt = heldBungee.Altitude;
+            var heldAbilityOk = cabInst.AttackCooldown == 9 && cabInst.ShotsFired == heldShotsBefore && !cabInst.ShotActive;
+            Check("R69 held Cabbage UpdateAbilities gate: entry tick Cabbage ticks once (cooldown10→9), then BungeeStealTarget sets OnBungeeState=1; during all Grabbing+Rising ticks cooldown stays9, ShotsFired unchanged, ShotActive=false (no shoot while held)",
+                heldAbilityOk,
+                $"onBungeeState={cabInst.OnBungeeState} cooldown={cabInst.AttackCooldown} shots={cabInst.ShotsFired}/before={heldShotsBefore} shotActive={cabInst.ShotActive} settle={cabSettleGuard} phase={heldBungee.BungeePhase}");
             var heldY = cabSprite?.Position.Y ?? 0f;
             var expectedHeldDelta = (heldBungee.Y + 40f - cabInst.Y) - heldAlt;
             var expectedShadowDelta = new Vector2(heldBungee.X - cabInst.X, heldBungee.Y + 40f - cabInst.Y - heldAlt);
@@ -794,6 +805,59 @@ public partial class R49W5M1Probe : Node2D
             Check("R66 REANIM_LOOP: real Z21 warm AtBottom 299 ticks & chilled-from-landing 299 ticks: every-tick BungeeAnimProgress == float32 add→while subtract1 source model and CurrentGlobalFrame matches model; warm t124 progress≈1.788e-6/frame0 (not 1.999998/frame18), chilled t248 progress≈.9999976/frame18 (not 2.000005/frame0)",
                 loopWarmOk && loopChilledOk && loopWarmFramesOk && loopChilledFramesOk,
                 $"warm[{loopWarmFinal}] {warm124Report}; chilled[{loopChilledFinal}] {chilled248Report}");
+
+            // ---- R69 REVIEW10-MECH-02: real Chomper/PotatoMine target queries vs Bungee target column ----
+            foreach (var rz in combat.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).Select(s => s.Handle).ToList())
+                ActorSimulation.DieNoLoot(bridge.TryGetActorState(rz)!, bridge);
+            rt.Step();
+            var r69ChompH = rt.Bridge.Spawn(new ActorSpawnRequest("P_07", 120f,
+                BoardGeometry.GridToPixelY(1, 2, TerrainKind.Roof), 2, true, false, string.Empty, Array.Empty<string>()));
+            var r69Chomp = bridge.TryGetActorState(r69ChompH.Id);
+            r69Chomp.Column = 1;
+            var r69ChompB = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 120f,
+                BoardGeometry.GetZombiePosYBasedOnRow(120f, 2, TerrainKind.Roof), 2, true, false, string.Empty, Array.Empty<string>()));
+            var r69Cb = bridge.TryGetActorState(r69ChompB.Id);
+            r69Cb.BungeePhase = BungeeComponent.AtBottom; r69Cb.BungeeTargetCol = 1; r69Cb.BungeeTargetPlantHandle = 0;
+            r69Cb.Row = 2; r69Cb.X = 120f; r69Cb.Y = BoardGeometry.GetZombiePosYBasedOnRow(120f, 2, TerrainKind.Roof);
+            r69Cb.Altitude = 0f; r69Cb.StateTimer = 1000000; r69Cb.BungeeAnimElapsed = 0;
+            var r69ChompQuerySame = bridge.TryGetZombieTargetInAttackRect(r69Chomp, r69Chomp.X + 80f, r69Chomp.X + 120f, 0f, 60f, out var r69ChompTarget);
+            r69Cb.BungeeTargetCol = 0;
+            var r69ChompQueryOther = bridge.TryGetZombieTargetInAttackRect(r69Chomp, r69Chomp.X + 80f, r69Chomp.X + 120f, 0f, 60f, out var r69ChompOtherTarget);
+            r69Cb.BungeeTargetCol = 1;
+            rt.Step();
+            var r69ChompOk = !r69ChompQuerySame && r69ChompQueryOther && r69Chomp.State == MeleeConsumeComponent.StateReady && r69Chomp.TargetHandle == 0 &&
+                r69Cb.IsAlive && r69Cb.BungeePhase == BungeeComponent.AtBottom && r69Cb.BungeeTargetCol == 1;
+            Check("R69 real Chomper P_07 vs Bungee: targetCol==plantCol query returns false and Chomper stays READY/TargetHandle0 (no bite), while targetCol!=plantCol remains a normal candidate; real Step keeps Bungee AtBottom alive",
+                r69ChompOk,
+                $"sameColQuery={r69ChompQuerySame} sameTarget={(r69ChompQuerySame ? r69ChompTarget.Handle : 0)} otherColQuery={r69ChompQueryOther} otherTarget={(r69ChompQueryOther ? r69ChompOtherTarget.Handle : 0)} chompState={r69Chomp.State} chompTarget={r69Chomp.TargetHandle} col={r69Chomp.Column} bTargetCol={r69Cb.BungeeTargetCol} bPhase={r69Cb.BungeePhase} bAlive={r69Cb.IsAlive}");
+            await Shot("03j_chomper_does_not_bite_bungee");
+            ActorSimulation.DieNoLoot(r69Cb, bridge);
+            if (r69Chomp.IsAlive) ActorSimulation.ApplyDamage(r69Chomp, 999999, DamageKind.Shovel, bridge);
+            rt.Step();
+            var r69MineH = rt.Bridge.Spawn(new ActorSpawnRequest("P_05", 120f,
+                BoardGeometry.GridToPixelY(1, 3, TerrainKind.Roof), 3, true, false, string.Empty, Array.Empty<string>()));
+            var r69Mine = bridge.TryGetActorState(r69MineH.Id);
+            r69Mine.Column = 1; r69Mine.State = ProximityMineComponent.StateArmed; r69Mine.StateTimer = 0;
+            var r69MineB = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 40f,
+                BoardGeometry.GetZombiePosYBasedOnRow(40f, 3, TerrainKind.Roof), 3, true, false, string.Empty, Array.Empty<string>()));
+            var r69Mb = bridge.TryGetActorState(r69MineB.Id);
+            r69Mb.BungeePhase = BungeeComponent.AtBottom; r69Mb.BungeeTargetCol = 0; r69Mb.BungeeTargetPlantHandle = 0;
+            r69Mb.Row = 3; r69Mb.X = 40f; r69Mb.Y = BoardGeometry.GetZombiePosYBasedOnRow(40f, 3, TerrainKind.Roof);
+            r69Mb.Altitude = 0f; r69Mb.StateTimer = 1000000; r69Mb.BungeeAnimElapsed = 0;
+            var r69MineQueryAdj = bridge.TryGetZombieTargetInRange(r69Mine, r69Mine.X, r69Mine.X + 55f, 30f, out var r69MineTarget);
+            r69Mb.BungeeTargetCol = 1;
+            var r69MineQuerySame = bridge.TryGetZombieTargetInRange(r69Mine, r69Mine.X, r69Mine.X + 55f, 30f, out var r69MineOtherTarget);
+            r69Mb.BungeeTargetCol = 0;
+            rt.Step();
+            var r69MineOk = !r69MineQueryAdj && r69MineQuerySame && r69Mine.IsAlive && r69Mine.State == ProximityMineComponent.StateArmed &&
+                r69Mb.IsAlive && r69Mb.BungeePhase == BungeeComponent.AtBottom && r69Mb.Health == r69Mb.MaxHealth && r69Mb.BungeeTargetCol == 0;
+            Check("R69 real armed Potato Mine P_05 vs adjacent-left-col Bungee: mTargetCol0 != plantCol1 query returns false, real Step does not explode mine or kill Bungee; targetCol==1 query is true control",
+                r69MineOk,
+                $"adjQuery={r69MineQueryAdj} adjTarget={(r69MineQueryAdj ? r69MineTarget.Handle : 0)} sameColQuery={r69MineQuerySame} sameColTarget={(r69MineQuerySame ? r69MineOtherTarget.Handle : 0)} mineAlive={r69Mine.IsAlive} mineState={r69Mine.State} mineCol={r69Mine.Column} bAlive={r69Mb.IsAlive} bHp={r69Mb.Health}/{r69Mb.MaxHealth} bTargetCol={r69Mb.BungeeTargetCol} bPhase={r69Mb.BungeePhase}");
+            await Shot("03k_potato_mine_ignores_adjacent_bungee");
+            ActorSimulation.DieNoLoot(r69Mb, bridge);
+            if (r69Mine.IsAlive) ActorSimulation.ApplyDamage(r69Mine, 999999, DamageKind.Shovel, bridge);
+            rt.Step();
 
             ActorSimulation.DieNoLoot(blendB, bridge);
             rt.Step();

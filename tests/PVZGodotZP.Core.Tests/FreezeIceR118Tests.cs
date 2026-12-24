@@ -332,6 +332,56 @@ public class FreezeIceR118Tests
     }
 
     [Fact]
+    public void R69_PlantUpdateAbilities_OnBungeeStateGate_FreezesShooterAndFlowerPot_RestoresWhenReleased()
+    {
+        var host = new Host();
+        var cabbage = Spawn(host, "P_33", 0x6901, 40f, 2);
+        var pot = Spawn(host, "P_34", 0x6902, 120f, 2);
+        Assert.True(cabbage.IsPlant && pot.IsPlant);
+        cabbage.AttackCooldown = 10; cabbage.ShotActive = false; cabbage.ShotTick = 0; cabbage.ShotReleasePending = false;
+        var shotsBefore = cabbage.ShotsFired;
+        pot.State = FlowerPotComponent.InvulnerableState; pot.StateTimer = 50;
+        foreach (var held in new[] { BungeeComponent.GettingGrabbed, BungeeComponent.RisingWithBungee })
+        {
+            cabbage.OnBungeeState = held; pot.OnBungeeState = held;
+            for (var i = 0; i < 5; i++) { host.Tick++; ActorSimulation.Step(cabbage, host); host.Tick++; ActorSimulation.Step(pot, host); }
+            Assert.Equal(10, cabbage.AttackCooldown);
+            Assert.Equal(shotsBefore, cabbage.ShotsFired);
+            Assert.False(cabbage.ShotActive);
+            Assert.Equal(50, pot.StateTimer);
+            Assert.Equal(FlowerPotComponent.InvulnerableState, pot.State);
+        }
+        cabbage.OnBungeeState = BungeeComponent.NotOnBungee; pot.OnBungeeState = BungeeComponent.NotOnBungee;
+        host.Tick++; ActorSimulation.Step(cabbage, host);
+        host.Tick++; ActorSimulation.Step(pot, host);
+        Assert.Equal(9, cabbage.AttackCooldown);
+        Assert.Equal(49, pot.StateTimer);
+    }
+
+    [Fact]
+    public void R69_ChomperAndPotatoMine_BungeeTargetColumnExceptions_MatchSource()
+    {
+        var host = new Host();
+        var chomper = Spawn(host, "P_07", 0x6911, 120f, 2); chomper.Column = 1;
+        var mine = Spawn(host, "P_05", 0x6912, 120f, 3); mine.Column = 1;
+        var bungee = Spawn(host, "Z_21", 0x6913, 120f, 2);
+        Assert.True(bungee.IsBungeeZombie);
+        // Plant.cpp 4839-4841: Chomper skips Bungee only when targeting this Chomper's column.
+        bungee.BungeeTargetCol = 1;
+        Assert.True(PogoComponent.ChomperSkipsTarget(chomper, bungee));
+        bungee.BungeeTargetCol = 0;
+        Assert.False(PogoComponent.ChomperSkipsTarget(chomper, bungee));
+        // Plant.cpp 4864-4867: Potato Mine skips Bungee when targeting a different column.
+        Assert.True(PogoComponent.PotatoMineSkipsTarget(mine, bungee));
+        bungee.BungeeTargetCol = 1;
+        Assert.False(PogoComponent.PotatoMineSkipsTarget(mine, bungee));
+        // Empty-column sentinel must behave like 'not this plant column' for both rules.
+        bungee.BungeeTargetCol = -1;
+        Assert.False(PogoComponent.ChomperSkipsTarget(chomper, bungee));
+        Assert.True(PogoComponent.PotatoMineSkipsTarget(mine, bungee));
+    }
+
+    [Fact]
     public void IceBlast_InPoolZombies_Get300Ticks_OrdinaryUsesPosition_AndBoardCounterIs300()
     {
         var host = new Host();

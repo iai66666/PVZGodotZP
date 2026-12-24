@@ -95,17 +95,23 @@ public sealed class PogoComponent : IActorComponent
     public string Type => "pogo";
     public PogoDefinition Spec => _spec;
 
-    /// <summary>Plant::FindTargetZombie 4850-4856: a Potato Mine skips a POGO that still
-    /// carries its stick (mHasObject), exactly like the pole-vaulter in-vault skips.</summary>
+    /// <summary>Plant::FindTargetZombie 4850-4856 + 4864-4867: a Potato Mine skips a POGO that still
+    /// carries its stick (mHasObject), exactly like the pole-vaulter in-vault skips. R69: it also
+    /// skips Z_21 Bungee whenever mTargetCol != mPlantCol (adjacent-column body overlap must not
+    /// arm/explode the mine; only a Bungee targeting this mine's column is a candidate).</summary>
     public static bool PotatoMineSkipsTarget(ActorInstance plant, ActorInstance zombie) =>
         plant.Definition.FindComponent("proximityMine") is not null &&
-        zombie.Definition.Pogo is not null && zombie.HasObject;
+        ((zombie.Definition.Pogo is not null && zombie.HasObject) ||
+         (zombie.IsBungeeZombie && zombie.BungeeTargetCol != plant.Column));
 
     /// <summary>Plant::FindTargetZombie 4839-4842: Chomper skips only PHASE_POGO_BOUNCING (20),
-    /// not HIGH_BOUNCE_1 / FORWARD_BOUNCE_2.</summary>
+    /// not HIGH_BOUNCE_1 / FORWARD_BOUNCE_2. R69: it also skips a Z_21 Bungee targeting this
+    /// Chomper's own column (mTargetCol == mPlantCol); a Bungee targeting another column remains
+    /// a normal candidate under the ordinary range/eligibility rules.</summary>
     public static bool ChomperSkipsTarget(ActorInstance plant, ActorInstance zombie) =>
         plant.Definition.FindComponent("meleeConsume") is not null &&
-        zombie.Definition.Pogo is not null && zombie.State == StateBouncing;
+        ((zombie.Definition.Pogo is not null && zombie.State == StateBouncing) ||
+         (zombie.IsBungeeZombie && zombie.BungeeTargetCol == plant.Column));
 
     public static bool IsBouncingState(int state) => state >= 20 && state <= 28;
     public bool IsBouncing(ActorInstance actor) => IsBouncingState(actor.State);

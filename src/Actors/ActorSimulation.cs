@@ -309,10 +309,20 @@ public static partial class ActorSimulation
         // r102: index loops over the IReadOnlyList<IActorComponent> surface (a foreach over
         // the interface would box List<T>.Enumerator once per loop per actor per tick).
         var components = actor.Components;
-        for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
+        // R69 REVIEW10-MECH-01 / Plant.cpp 2542-2543: UpdateAbilities returns immediately when
+        // mIsAsleep || mSquished || mOnBungeeState != NOT_ON_BUNGEE
+        // (Sleeping is already checked inside each ability component.) A plant being grabbed
+        // or lifted skips ALL ability updates: shooter AttackCooldown/UpdateShooting,
+        // state countdowns, FlowerPot timers, etc. Plant::Animate/UpdateReanim still runs in
+        // the post-component tail below, so the held pose/animation is not hard-frozen.
+        var plantAbilitiesSkipped = actor.IsPlant && actor.OnBungeeState != 0;
+        if (!plantAbilitiesSkipped)
         {
-            if (components[componentIndex] is IPreTickActorComponent preTick)
-                preTick.PreTick(actor, context);
+            for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
+            {
+                if (components[componentIndex] is IPreTickActorComponent preTick)
+                    preTick.PreTick(actor, context);
+            }
         }
         // r116 3-9: Zombie::UpdateActions -> UpdateZombieFalling 3327-3345, before the phase
         // components in the same tick. A TallNut-bonked pole-vaulter/dolphin rider has
@@ -321,8 +331,11 @@ public static partial class ActorSimulation
         // target acquisition (WalkerComponent gates on !Falling); movement still runs.
         if (actor.IsZombie && actor.IsAlive && actor.Falling && actor.IceTrapTicks <= 0)
             StepFalling(actor);
-        for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
-            components[componentIndex].Tick(actor, context);
+        if (!plantAbilitiesSkipped)
+        {
+            for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
+                components[componentIndex].Tick(actor, context);
+        }
 
         // r118 A-10: UpdateZombieBobsled clears the sled on the crash-terminal tick, then
         // UpdateZombiePosition/UpdateZombieWalking runs in that SAME source tick. Walker was
