@@ -146,6 +146,74 @@ public sealed class World5M1CoreTests
         var displayedDistance = MathF.Sqrt((displayedX - (sunTx - shift)) * (displayedX - (sunTx - shift)) + (sy - sunTy) * (sy - sunTy));
         Assert.Equal(sunLastPost, displayedDistance, 4);
     }
+    [Fact]
+    public void R83_FlowerPotUncoveredReroll_IsSynchronousAtPlantDeath_WithSharedRngOrderAndNoDelayedTickDraw()
+    {
+        var cat = Catalog;
+        var hostA = new NullActorHost(0x8317u); var hostB = new NullActorHost(0x8317u);
+        var potA = ActorSimulation.Spawn(cat, cat.Get("P_34"), 1, 40f, 170f, 2, 0, true, hostA);
+        var topA = ActorSimulation.Spawn(cat, cat.Get("P_33"), 2, 40f, 170f, 2, 0, true, hostA);
+        var potB = ActorSimulation.Spawn(cat, cat.Get("P_34"), 1, 40f, 170f, 2, 0, true, hostB);
+        var topB = ActorSimulation.Spawn(cat, cat.Get("P_33"), 2, 40f, 170f, 2, 0, true, hostB);
+        hostA.Plants.Add(potA); hostA.Plants.Add(topA); hostB.Plants.Add(potB); hostB.Plants.Add(topB);
+        potA.BodyAnimationRateFps = 0f; potB.BodyAnimationRateFps = 0f;
+        // A preceding shared-RNG consumer runs before the death; the pot reroll must take
+        // the NEXT token synchronously at RequestRemove (not a later FlowerPotComponent.Tick).
+        var priorA = hostA.Rng.NextFloatRange(7f); var priorB = hostB.Rng.NextFloatRange(7f);
+        Assert.Equal(priorB, priorA);
+        var oracle = hostA.Rng.Clone();
+        var expectedRate = 10f + (float)oracle.NextFloatRange(5f);
+        topA.RequestRemove();
+        Assert.True(topA.RemoveRequested); Assert.False(topA.IsAlive); Assert.True(potA.IsAlive);
+        Assert.Equal(expectedRate, potA.BodyAnimationRateFps);
+        Assert.Equal(oracle.StateHash(), hostA.Rng.StateHash()); // exactly one draw consumed at death
+        var expectedNext = (float)oracle.NextFloatRange(11f);
+        Assert.Equal(expectedNext, (float)hostA.Rng.NextFloatRange(11f)); // following consumer gets the next token
+        var hashAfterDeath = hostA.Rng.StateHash(); var rateAfterDeath = potA.BodyAnimationRateFps;
+        var potComponent = potA.GetComponent<FlowerPotComponent>()!;
+        potComponent.Tick(potA, new ActorContext(potA, hostA));
+        Assert.Equal(hashAfterDeath, hostA.Rng.StateHash()); // delayed Tick transition draws no RNG
+        Assert.Equal(rateAfterDeath, potA.BodyAnimationRateFps);
+        // No covering plant and no dying top plant elsewhere: the control does not consume RNG.
+        var control = hostB.Rng.Clone(); topB.BodyAnimationRateFps = topB.BodyAnimationRateFps;
+        var topInOtherCell = ActorSimulation.Spawn(cat, cat.Get("P_33"), 3, 600f, 170f, 2, 0, true, hostB);
+        hostB.Plants.Add(topInOtherCell);
+        var controlHash = hostB.Rng.StateHash(); topInOtherCell.RequestRemove();
+        Assert.Equal(controlHash, hostB.Rng.StateHash());
+    }
+
+    [Fact]
+    public void R83_LobbedProjectile_GateAndHitGroundUsePreSlopeZ_BlockAge116AllowAge117()
+    {
+        var proj = Catalog.GetProjectile("CABBAGE");
+        // Real Cabbage-pult roof shot values from REVIEW19: first-move state age=1 X=48.0916672,
+        // Y+Z=315.356659, origin (45,323), row2; vX=3.0916667, vZ0=-7.75833321, acc=.115.
+        var shadowY = ProjectileShadow.InitialShadowY(45f, 2, TerrainKind.Roof);
+        var lob = new LobbedProjectile(7, proj, 45f, 323f, 2, 3.0916667f, proj.Damage, shadowY, false, proj.RangeFlags,
+            velocityY: 0f, velocityZ: -7.75833321f, accelerationZ: proj.LobbedAccelerationZ,
+            rotationSpeed: -0.05f, rotationStart: 0f, terrain: TerrainKind.Roof, rows: 5);
+        while (lob.AgeTicks < 115) lob.AdvanceLobMotion();
+        Assert.Equal(115, lob.AgeTicks);
+        Assert.True(MathF.Abs(lob.PreSlopeZ - (-37.0465279f)) < 0.001f, $"age115 preSlope={lob.PreSlopeZ}");
+        Assert.False(lob.CollisionAllowedThisTick);
+        lob.AdvanceLobMotion();
+        Assert.Equal(116, lob.AgeTicks);
+        Assert.True(MathF.Abs(lob.PreSlopeZ - (-30.6919518f)) < 0.001f, $"age116 preSlope={lob.PreSlopeZ}");
+        // Source gate reads slope-prior mPosZ <= aMinCollisionZ (-30): block this tick even
+        // though the post-slope Z is slightly above -30 (which the old ordering wrongly allowed).
+        Assert.True(lob.Z > proj.LobbedMinCollisionZ, $"postSlopeZ={lob.Z}");
+        Assert.False(lob.CollisionAllowedThisTick);
+        lob.AdvanceLobMotion();
+        Assert.Equal(117, lob.AgeTicks);
+        Assert.True(MathF.Abs(lob.PreSlopeZ - (-24.2223759f)) < 0.001f, $"age117 preSlope={lob.PreSlopeZ}");
+        Assert.True(lob.CollisionAllowedThisTick);
+        // Source Bungee AT_BOTTOM rect at review sample: x411,y210,alt0, bodyLeft-20,width110,top22.
+        Assert.True(lob.OverlapsZombieLob(2, 411f, 210f, 0f, -20f, 110f, 22f));
+        Assert.False(lob.OverlapsZombieLob(1, 411f, 210f, 0f, -20f, 110f, 22f));
+        // Final slope hand-off is preserved: Z remains the post-slope height used for draw/shadow.
+        Assert.True(lob.Z > lob.PreSlopeZ, $"Z={lob.Z} preSlopeZ={lob.PreSlopeZ}");
+    }
+
     private static LobbedProjectile NewLob(float x, float y, int row, float rangeX, float rangeY,
         TerrainKind terrain = TerrainKind.Day, float rotationSpeed = -0.05f)
     {

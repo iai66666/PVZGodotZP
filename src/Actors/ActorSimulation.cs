@@ -47,6 +47,7 @@ public static partial class ActorSimulation
 
         var actor = new ActorInstance();
         actor.Initialize(definition, handle, x, y, row, column, aiEnabled, isPreview);
+        actor.SimulationHost = host; // R83: synchronous FlowerPot reroll during RequestRemove
         // Relation fields must be visible to component OnSpawn (BackupDancerComponent enters
         // DANCER_RISING when the summoner passes its leader handle + slot).
         actor.RelatedLeaderHandle = relatedLeaderHandle;

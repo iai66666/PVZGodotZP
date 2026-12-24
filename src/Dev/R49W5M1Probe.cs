@@ -1830,6 +1830,92 @@ public partial class R49W5M1Probe : Node2D
                 }
                 scene73.QueueFree(); await Frames(2);
             }
+
+            // ---- R83 REVIEW19-MECH-01/02: fresh real 5-1 Battle for synchronous FlowerPot reroll and pre-slope lob gate ----
+            {
+                var r83ProfilePath = WriteProfile("W5M1R83", 41, false);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", r83ProfilePath);
+                var scene83 = packed.Instantiate<LevelScene>();
+                SetFld(scene83, "_levelId", "5-1"); SetFld(scene83, "_seed", Seed);
+                AddChild(scene83); await Frames(3);
+                var rt83 = Fld<LevelRuntime>(scene83, "_runtime");
+                var bridge83 = (ActorSceneBridge)rt83.Bridge;
+                var combat83 = (IActorCombatBridge)rt83.Bridge;
+                var g83 = 0; while (rt83.Phase == LevelPhase.Intro && g83++ < 50000) rt83.SeekTo(rt83.TimelineTick + 1);
+                var r83Chosen = new[] { "CABBAGE_PULT", "SPIKEWEED", "CHOMPER", "POTATO_MINE", "BLOVER", "PEASHOOTER" }.Where(id => rt83.ChooserPoolSeedIds.Contains(id)).ToArray();
+                if (rt83.Phase == LevelPhase.Chooser) rt83.ConfirmChooser(r83Chosen);
+                g83 = 0; while (rt83.Phase != LevelPhase.Battle && g83++ < 50000) rt83.SeekTo(rt83.TimelineTick + 1);
+                var r83CabSlot = -1; for (var csi = 0; csi < rt83.BattleCards.Count; csi++) if (rt83.BattleCards[csi].SeedId == "CABBAGE_PULT") r83CabSlot = csi;
+                // --- FlowerPot: shared-RNG hash + preceding-consumer rate oracle at actual shovel death ---
+                SetFld(rt83, "_battleSun", 500); if (r83CabSlot >= 0) rt83.BattleCards[r83CabSlot].CooldownTicks = 0;
+                var r83PotPlanted = r83CabSlot >= 0 && rt83.TryPlant(r83CabSlot, 1, 1);
+                var r83PotSnap = combat83.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_34" && s.Row == 1 && MathF.Abs(s.X - 120f) < 0.6f);
+                var r83PotCabSnap = combat83.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 1 && MathF.Abs(s.X - 120f) < 4f);
+                rt83.Step();
+                var r83PotState = r83PotSnap.Handle == 0 ? null : bridge83.TryGetActorState(r83PotSnap.Handle);
+                var r83PotCabState = r83PotCabSnap.Handle == 0 ? null : bridge83.TryGetActorState(r83PotCabSnap.Handle);
+                var r83PotRateCovered = r83PotState?.BodyAnimationRateFps ?? -99f;
+                var r83PriorConsumer = (float)bridge83.Rng.NextFloatRange(7f); // preceding shared-RNG consumer
+                var r83RngClone = bridge83.Rng.Clone();
+                var r83ExpectedPotRate = 10f + (float)r83RngClone.NextFloatRange(5f);
+                var r83PreHash = bridge83.Rng.StateHash();
+                var r83ShovelOk = r83PotCabState is not null && combat83.ApplyDamageToActor((int)r83PotCabState.Handle, 999999, DamageKind.Shovel, DamageFlags.None);
+                var r83PotAfter = r83PotSnap.Handle == 0 ? null : bridge83.TryGetActorState(r83PotSnap.Handle);
+                var r83PotRateAtDeath = r83PotAfter?.BodyAnimationRateFps ?? -99f;
+                var r83HashAtDeath = bridge83.Rng.StateHash(); var r83ExpectedHash = r83RngClone.StateHash();
+                var r83HashBeforeDelayedTick = r83HashAtDeath; var r83RateBeforeDelayedTick = r83PotRateAtDeath;
+                if (r83PotAfter is not null) r83PotAfter.GetComponent<FlowerPotComponent>()!.Tick(r83PotAfter, new ActorContext(r83PotAfter, bridge83));
+                var r83DelayedTickHash = bridge83.Rng.StateHash(); var r83DelayedTickRate = r83PotAfter?.BodyAnimationRateFps ?? -99f;
+                var r83PotSyncOk = r83PotPlanted && r83ShovelOk && r83PotState is not null && r83PotCabState is not null &&
+                    MathF.Abs(r83PotRateCovered) < 0.001f && MathF.Abs(r83PotRateAtDeath - r83ExpectedPotRate) < 0.0001f &&
+                    r83HashAtDeath == r83ExpectedHash && r83PreHash != r83HashAtDeath &&
+                    r83DelayedTickHash == r83HashBeforeDelayedTick && MathF.Abs(r83DelayedTickRate - r83RateBeforeDelayedTick) < 0.0001f;
+                GD.Print($"R49 R83 POT tag={_tag} wide={(_wide ? 1 : 0)} planted={r83PotPlanted} shovelOk={r83ShovelOk} coveredRate={r83PotRateCovered:F4} priorConsumer={r83PriorConsumer:R} expectedRate={r83ExpectedPotRate:R} deathRate={r83PotRateAtDeath:R} preHash={r83PreHash:X16} deathHash={r83HashAtDeath:X16} expectedHash={r83ExpectedHash:X16} delayedHash={r83DelayedTickHash:X16} delayedRate={r83DelayedTickRate:R}");
+                Check("R83 REVIEW19-MECH-01 FlowerPot uncovered reroll at real shovel Plant::Die point: preceding shared-RNG consumer then death takes NEXT token synchronously (rate==10+oracle nextFloat(5)); RNG StateHash equals oracle after exactly one draw and changes from preHash; delayed FlowerPotComponent.Tick draws no RNG and keeps same rate (no next-tick delay)",
+                    r83PotSyncOk,
+                    $"planted={r83PotPlanted} coveredRate={r83PotRateCovered:F4} expectedRate={r83ExpectedPotRate:R} deathRate={r83PotRateAtDeath:R} preHash={r83PreHash:X16} deathHash={r83HashAtDeath:X16} expectedHash={r83ExpectedHash:X16} delayedSameHash={r83DelayedTickHash == r83HashBeforeDelayedTick} delayedSameRate={MathF.Abs(r83DelayedTickRate - r83RateBeforeDelayedTick) < 0.0001f}");
+
+                // --- Lobbed projectile: real Cabbage-pult on roof (0,2) vs Z_21 AT_BOTTOM at x411 row2 ---
+                SetFld(rt83, "_battleSun", 500); if (r83CabSlot >= 0) rt83.BattleCards[r83CabSlot].CooldownTicks = 0;
+                var r83LobCabPlanted = r83CabSlot >= 0 && rt83.TryPlant(r83CabSlot, 0, 2);
+                var r83LobCabSnap = combat83.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 2 && MathF.Abs(s.X - 40f) < 4f);
+                var r83LobCabState = r83LobCabSnap.Handle == 0 ? null : bridge83.TryGetActorState(r83LobCabSnap.Handle);
+                var r83BungeeH = rt83.Bridge.Spawn(new ActorSpawnRequest("Z_21", 411f, 210f, 2, true, false, string.Empty, Array.Empty<string>()));
+                var r83BungeeState = bridge83.TryGetActorState(r83BungeeH.Id);
+                r83BungeeState.BungeePhase = BungeeComponent.AtBottom; r83BungeeState.StateTimer = 100000;
+                r83BungeeState.Altitude = 0f; r83BungeeState.Row = 2; r83BungeeState.X = 411f; r83BungeeState.Y = 210f;
+                r83BungeeState.SetBodySpanOverride(-20f, 110f); r83BungeeState.BodyTopOffset = 22f; r83BungeeState.BungeeAnimElapsed = 0;
+                if (r83LobCabState is not null) r83LobCabState.AttackCooldown = 1;
+                var r83Hp0 = combat83.SnapshotActors().FirstOrDefault(s => s.Handle == r83BungeeH.Id).Health;
+                var r83ZPre115 = float.NaN; var r83ZPre116 = float.NaN; var r83ZPost116 = float.NaN;
+                var r83Allow115 = true; var r83Allow116 = true; var r83HpAt116 = -1; var r83LastLiveAge = -1; var r83HitAge = -1; var r83HpAfterHit = -1;
+                for (var gLob = 0; gLob < 600; gLob++)
+                {
+                    rt83.Step();
+                    var r83LiveLob = rt83.Projectiles.OfType<LobbedProjectile>().FirstOrDefault(pl => pl.ProjectileId == "CABBAGE");
+                    if (r83LiveLob is not null)
+                    {
+                        r83LastLiveAge = r83LiveLob.AgeTicks;
+                        if (r83LiveLob.AgeTicks == 115) { r83ZPre115 = r83LiveLob.PreSlopeZ; r83Allow115 = r83LiveLob.CollisionAllowedThisTick; }
+                        if (r83LiveLob.AgeTicks == 116) { r83ZPre116 = r83LiveLob.PreSlopeZ; r83ZPost116 = r83LiveLob.Z; r83Allow116 = r83LiveLob.CollisionAllowedThisTick; r83HpAt116 = combat83.SnapshotActors().FirstOrDefault(s => s.Handle == r83BungeeH.Id).Health; }
+                    }
+                    var r83HpNow = combat83.SnapshotActors().FirstOrDefault(s => s.Handle == r83BungeeH.Id).Health;
+                    if (r83HpNow < r83Hp0)
+                    {
+                        r83HitAge = r83LiveLob?.AgeTicks ?? (r83LastLiveAge + 1); r83HpAfterHit = r83HpNow; break;
+                    }
+                }
+                var r83LobOk = r83LobCabPlanted && r83LobCabState is not null && r83HitAge == 117 &&
+                    MathF.Abs(r83ZPre115 - (-37.0465279f)) < 0.02f && MathF.Abs(r83ZPre116 - (-30.6919518f)) < 0.02f &&
+                    MathF.Abs(r83ZPost116 - (-29.9190331f)) < 0.02f && r83ZPost116 > -30f && !r83Allow116 && r83HpAt116 == r83Hp0 &&
+                    r83HpAfterHit == r83Hp0 - 40;
+                GD.Print($"R49 R83 LOB tag={_tag} wide={(_wide ? 1 : 0)} planted={r83LobCabPlanted} age115pre={r83ZPre115:R} allow115={r83Allow115} age116pre={r83ZPre116:R} age116post={r83ZPost116:R} allow116={r83Allow116} hp0={r83Hp0} hpAt116={r83HpAt116} hitAge={r83HitAge} hpAfter={r83HpAfterHit} lastLiveAge={r83LastLiveAge}");
+                Check("R83 REVIEW19-MECH-02 real roof Cabbage lob vs Bungee AT_BOTTOM: age116 PreSlopeZ==-30.6919518 <= -30 blocks collision even though post-slope Z==-29.9190331 > -30; Bungee HP unchanged at age116; next age117 allowed and real hit drops HP by40 (hitAge117, not early age116); final post-slope Z/slope handoff preserved",
+                    r83LobOk,
+                    $"planted={r83LobCabPlanted} age115pre={r83ZPre115:R} allow115={r83Allow115} age116pre={r83ZPre116:R} age116post={r83ZPost116:R} allow116={r83Allow116} hp0={r83Hp0} hpAt116={r83HpAt116} hpAfter={r83HpAfterHit} hitAge={r83HitAge} lastLiveAge={r83LastLiveAge}");
+                await Frames(1); await Shot("11_r83_lob_preslope_gate");
+                scene83.QueueFree(); await Frames(2);
+            }
         }
         catch (Exception exception)
         {

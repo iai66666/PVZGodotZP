@@ -658,6 +658,11 @@ public sealed class LobbedProjectile : BattleProjectile
     }
 
     public float Z { get; private set; }
+    /// <summary>R83 REVIEW19-MECH-02 / Projectile.cpp 533-575, 588-593: mPosZ at the instant
+    /// UpdateLobMotion checks the age&gt;20 gate and hitGround, BEFORE UpdateMotion's roof slope
+    /// hand-off (mPosY += slope; mPosZ -= slope). CollisionAllowedThisTick and HitGround read
+    /// this value; Z remains the final post-slope render/flight height.</summary>
+    public float PreSlopeZ { get; private set; }
     public float VelocityY { get; private set; }
     public float VelocityZ { get; private set; }
     public float AccelerationZ { get; }
@@ -693,6 +698,10 @@ public sealed class LobbedProjectile : BattleProjectile
         Y += VelocityY;
         Z += VelocityZ;
         Rotation += RotationSpeed;
+        // R83 REVIEW19-MECH-02: source UpdateLobMotion evaluates the age/rising/min-Z gate
+        // (Projectile.cpp 533-575) and hitGround (588-593) using this pre-slope mPosZ. Only
+        // after it returns does UpdateMotion apply the roof slope hand-off (749-776).
+        PreSlopeZ = Z;
         var slope = BoardGeometry.GetPosYBasedOnRow(X, oldRow, Terrain) - oldY;
         Y += slope;
         Z -= slope;
@@ -701,10 +710,10 @@ public sealed class LobbedProjectile : BattleProjectile
 
     /// <summary>UpdateLobMotion 533-575: after age 20 a rising or still-net-zero shot cannot hit.</summary>
     public bool CollisionAllowedThisTick =>
-        !(AgeTicks > 20 && (VelocityZ < 0f || Z <= Definition.LobbedMinCollisionZ));
+        !(AgeTicks > 20 && (VelocityZ < 0f || PreSlopeZ <= Definition.LobbedMinCollisionZ));
 
     /// <summary>UpdateLobMotion 588-593: hitGround once mPosZ is strictly above 80.</summary>
-    public bool HitGround => Z > Definition.LobbedGroundZ;
+    public bool HitGround => PreSlopeZ > Definition.LobbedGroundZ;
 
     /// <summary>GetProjectileRect (mX,mY,40,40) against Zombie::GetZombieRect (body span, mY-mAltitude, 115).</summary>
     public bool OverlapsZombieLob(int zombieRow, float zombieX, float zombieY, float zombieAltitude,

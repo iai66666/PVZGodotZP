@@ -151,6 +151,10 @@ public sealed partial class ActorInstance
     public bool IsAwakeChewImmune => Definition.AwakeChewImmune && !Sleeping;
     public ActorPhase Phase { get; set; } = ActorPhase.Idle;
     public bool RemoveRequested { get; private set; }
+    /// <summary>R83 REVIEW19-MECH-01: the simulation host assigned at Spawn, used only to
+    /// resolve the source Plant::Die FlowerPot reanimation rate re-roll on the shared board RNG
+    /// synchronously at RequestRemove (all death paths), never stored in the definition.</summary>
+    internal IActorHost? SimulationHost { get; set; }
 
     public int AgeTicks { get; set; }
     public int AttackCooldown { get; set; }
@@ -1658,8 +1662,15 @@ public sealed partial class ActorInstance
 
     public void RequestRemove()
     {
+        var firstRemoval = !RemoveRequested;
         RemoveRequested = true;
         Phase = ActorPhase.Dead;
+        // R83 REVIEW19-MECH-01 (Plant.cpp 4955-4963 / Board.cpp 4035-4039): Plant::Die re-rolls
+        // the now-exposed FlowerPot's animation rate on the shared board RNG at this exact
+        // death point, before any later plant/zombie RNG consumer in the same tick. All death
+        // paths (shovel, eat, explosion, Bungee, DoSpecial, etc.) converge on RequestRemove.
+        if (firstRemoval && IsPlant && SimulationHost is { } host)
+            FlowerPotComponent.RerollForUncoveredPotAfterPlantDeath(this, host);
     }
 
     public void MarkDying() => Phase = ActorPhase.Dying;

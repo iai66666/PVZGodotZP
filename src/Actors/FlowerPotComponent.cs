@@ -53,9 +53,34 @@ public sealed class FlowerPotComponent : IActorComponent
         }
         else if (_covered)
         {
-            // Plant::Die 4962: aPotReanim->mAnimRate = RandRangeFloat(10.0f, 15.0f).
-            actor.BodyAnimationRateFps = 10f + (float)context.Rng.NextFloatRange(5f);
+            // R83 REVIEW19-MECH-01: the 10..15 re-roll was moved to Plant::Die equivalent
+            // (ActorInstance.RequestRemove -> RerollForUncoveredPotAfterPlantDeath) so it happens
+            // synchronously on death, not one 100Hz tick later inside this component. Only keep
+            // the visual covered flag in sync here; never draw RNG on this delayed transition.
             _covered = false;
         }
+    }
+
+    /// <summary>R83 / Plant.cpp 4955-4963 Plant::Die: after mDead() removes dying from the
+    /// live plant set, if the Bungee-order top plant of this cell is a live FlowerPot (a pot
+    /// that was just uncovered), set its rate to RandRangeFloat(10,15) on the shared board RNG
+    /// at this exact death point. Called from ActorInstance.RequestRemove after its alive flags
+    /// are cleared, covering every plant death path.</summary>
+    public static bool RerollForUncoveredPotAfterPlantDeath(ActorInstance dying, IActorHost host)
+    {
+        if (dying is null || host is null || !dying.IsPlant || dying.IsPreview || dying.Row < 0)
+            return false;
+        var column = PlantStackRules.CellColumn(dying.X);
+        var top = PlantStackRules.GetTopPlantAt(host.PlantInstances, column, dying.Row, PlantPriority.BungeeOrder);
+        if (top is null || ReferenceEquals(top, dying) || !top.IsAlive || top.IsPreview ||
+            !top.Definition.HasComponent("flowerpot"))
+            return false;
+        var component = top.GetComponent<FlowerPotComponent>();
+        if (component is null)
+            return false;
+        // Source: aPotReanim->mAnimRate = RandRangeFloat(10.0f, 15.0f).
+        top.BodyAnimationRateFps = 10f + (float)host.Rng.NextFloatRange(5f);
+        component._covered = false;
+        return true;
     }
 }
