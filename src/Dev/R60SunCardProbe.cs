@@ -523,7 +523,9 @@ public partial class R60SunCardProbe : Node2D
                     if (cur.Id == 0) { paid = runtime.Sun == before + value; break; }
                     var view = SunViews(scene)[token.Id] as SunSprite;
                     if (view?.Player == null) { scaleOk = false; mismatch = "no view"; break; }
-                    var distance = new Vector2(cur.X, cur.Y).DistanceTo(runtime.SunCollectTarget);
+                    // R79 REVIEW15-MECH-01: collected scale uses the tick's pre-move mCollectionDistance
+                    // saved on the token, not the post-move token position relative to target.
+                    var distance = cur.CollectionDistance;
                     var expected = Math.Clamp(distance * 0.05f, 0.5f, 1f) * oracleS;
                     var actual = view.Player.Scale.X;
                     if (MathF.Abs(actual - expected) > 1e-4f) { scaleOk = false; mismatch = $"tick{flightTicks} dist={Fmt(distance)} actual={Fmt(actual)} expected={Fmt(expected)}"; }

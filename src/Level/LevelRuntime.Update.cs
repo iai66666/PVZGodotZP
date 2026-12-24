@@ -188,10 +188,14 @@ public sealed partial class LevelRuntime
                     SunCollectedCount++;
                     continue;
                 }
+                // R79 REVIEW15-MECH-01: source mCollectionDistance = this tick's PRE-move delta
+                // distance. Save it on the moved token so SunSprite scale/alpha uses the same
+                // value the runtime used to test arrival (post-move geometry must not leak in).
                 _suns[i] = sun with
                 {
                     X = sun.X + dx / SunCoinRules.CollectStepDivisor,
                     Y = sun.Y + dy / SunCoinRules.CollectStepDivisor,
+                    CollectionDistance = distance,
                 };
                 continue;
             }

@@ -41,7 +41,10 @@ public readonly record struct CoinToken(
     // r72: shared creation-order key across money coins and suns. Original Board keeps both in
     // the single mCoins list and normal silver/gold/diamond/sun all initialize the same render
     // order, so a higher order (and, on the original >= tie, the later entry) is on top.
-    long DrawOrder = 0);
+    long DrawOrder = 0,
+    // R79 REVIEW15-MECH-01 / Coin.cpp 670-689: mCollectionDistance is the PRE-move aDelta
+    // distance for this collected update tick; presentation scale/alpha reads this scalar.
+    float CollectionDistance = 0f);
 
 /// <summary>
 /// r66 generic coin economy: Board::DropLootPiece at every original loot call site, money
@@ -687,7 +690,9 @@ public sealed partial class LevelRuntime
                 if (coin.Y > targetY) nextY -= deltaY / CoinRules.CollectStepDivisor;
                 else if (coin.Y < targetY) nextY += deltaY / CoinRules.CollectStepDivisor;
                 var distance = MathF.Sqrt(deltaX * deltaX + deltaY * deltaY);
-                coin = coin with { X = nextX, Y = nextY };
+                // R79: mCollectionDistance is the pre-move aDelta distance (current distance),
+                // saved for the surviving post-move token used by presentation this tick.
+                coin = coin with { X = nextX, Y = nextY, CollectionDistance = distance };
                 if (distance < CoinRules.MoneyCollectArriveDistance)
                 {
                     _coins.RemoveAt(i);

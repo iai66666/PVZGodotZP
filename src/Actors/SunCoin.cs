@@ -146,4 +146,8 @@ public readonly record struct SunToken(
     // money in the one mCoins list; normal sun/silver/gold/diamond all initialize the same
     // render order (COIN_BANK, 0, 1), so the later-created entry is the topmost click winner.
     // 0 = ad-hoc/default token not created by LevelRuntime.
-    long DrawOrder = 0);
+    long DrawOrder = 0,
+    // R79 REVIEW15-MECH-01 / Coin.cpp 670-689: mCollectionDistance captured from the
+    // PRE-move aDelta on the collected update tick that produced this post-move token.
+    // 0 until the first collected update; presentation scale/alpha reads this scalar.
+    float CollectionDistance = 0f);

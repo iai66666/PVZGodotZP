@@ -46,17 +46,18 @@ public partial class SunSprite : Node2D
     public void Apply(in SunToken sun, Vector2 collectTarget)
         => Apply(sun, collectTarget, new Vector2(sun.X, sun.Y));
 
-    /// <summary>R78 REVIEW14-VIS-01: scale/alpha distance must be measured in the SAME space
-    /// as the actually displayed sun view. Wide collected flights pass their presentation
-    /// position (runtime token + visual offset) and the shifted HUD target; 4:3 passes token X/Y
-    /// and the original target, so both windows use one consistent visible geometry.</summary>
+    /// <summary>R78 REVIEW14-VIS-01: the sun is drawn at the actual displayed position passed by
+    /// LevelScene (runtime token + wide presentation offset). R79 REVIEW15-MECH-01: collected
+    /// scale/alpha distance is the source mCollectionDistance saved on the token = PRE-move
+    /// aDelta distance for this tick, not post-move geometry. collectTarget remains in the
+    /// signature for the 4:3/non-collected contract and same-space layout documentation.</summary>
     public void Apply(in SunToken sun, Vector2 collectTarget, Vector2 visualPosition)
     {
         _drawOrder = sun.DrawOrder;
         if (_player is null)
             return;
         Position = visualPosition;
-        var distance = visualPosition.DistanceTo(collectTarget);
+        var distance = sun.Collected ? sun.CollectionDistance : visualPosition.DistanceTo(collectTarget);
         var scale = sun.Collected
             ? SunCoinRules.CollectedScaleForValue(sun.Value, distance)
             : Mathf.Max(0.01f, sun.Scale);

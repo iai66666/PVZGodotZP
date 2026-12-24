@@ -69,18 +69,18 @@ public partial class CoinSprite : Node2D
     public void Apply(in CoinToken coin, Vector2 collectTarget)
         => Apply(coin, collectTarget, new Vector2(coin.X, coin.Y));
 
-    /// <summary>R78 REVIEW14-VIS-01: coin scale/alpha distance uses the actual displayed
-    /// position (content token + presentation offset) against its same-space visual target. The
-    /// parent Position carries only that visual offset; CoinSprite._Draw keeps the original
-    /// local-space coin.X/Y drawing math.</summary>
+    /// <summary>R78 REVIEW14-VIS-01: the coin is drawn at the actual displayed position
+    /// (content token + wide presentation offset). R79 REVIEW15-MECH-01: COLLECTED scale/alpha
+    /// distance is the source mCollectionDistance saved on the token = PRE-move aDelta distance
+    /// for this tick (Coin.cpp 670-689), not the post-move geometric distance. Parent Position
+    /// still carries only the presentation offset and _Draw keeps local-space coin.X/Y math.</summary>
     public void Apply(in CoinToken coin, Vector2 collectTarget, Vector2 visualPosition)
     {
         _coin = coin;
         if (_player is null)
             return;
         Position = visualPosition - new Vector2(coin.X, coin.Y);
-        var current = visualPosition;
-        var distance = coin.Collected ? current.DistanceTo(collectTarget) : 0f;
+        var distance = coin.Collected ? coin.CollectionDistance : 0f;
         var alpha = coin.Collected
             ? Mathf.Clamp(distance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f)
             : coin.FadeTicks > 0 ? Mathf.Clamp(coin.FadeTicks / (float)CoinRules.FadeTicks, 0f, 1f) : 1f;

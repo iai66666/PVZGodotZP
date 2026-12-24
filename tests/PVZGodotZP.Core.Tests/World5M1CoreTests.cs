@@ -78,43 +78,71 @@ public sealed class World5M1CoreTests
     }
 
     [Fact]
-    public void R78_CollectedPresentationDistance_UsesDisplayedPosition_AndLastFrameScaleAlphaMatches800()
+    public void R79_CollectedScaleAlpha_UsesPreMoveCollectionDistance_PureSweep_AndGoldSourceAnchors()
     {
+        // Pure source sweep: each collected update tick computes mCollectionDistance from the
+        // PRE-move aDelta, then moves the token; the moved token is drawn with scale/alpha from
+        // that pre-move scalar. (Coin.cpp 670-689/717-729/775-780; Sun sibling same ordering.)
+        const float sunTx = SunCoinRules.GameplaySunCollectTargetX; const float sunTy = SunCoinRules.GameplaySunCollectTargetY;
+        float sx = 411f, sy = 60f; var sunSamples = 0; var sunLastPre = 0f; var sunLastPost = 0f; var sunLastScale = 0f; var sunLastAlpha = 0f;
+        while (sunSamples < 300)
+        {
+            var pre = MathF.Sqrt((sunTx - sx) * (sunTx - sx) + (sunTy - sy) * (sunTy - sy));
+            if (pre < SunCoinRules.CollectArriveDistance) break; // credit tick: token removed before draw
+            var postX = sx + (sunTx - sx) / SunCoinRules.CollectStepDivisor;
+            var postY = sy + (sunTy - sy) / SunCoinRules.CollectStepDivisor;
+            var postDist = MathF.Sqrt((sunTx - postX) * (sunTx - postX) + (sunTy - postY) * (sunTy - postY));
+            var scale = SunCoinRules.CollectedScaleForValue(25, pre);
+            var alpha = MathF.Clamp(pre * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f);
+            // The pre-move scalar is what the runtime stores as token.CollectionDistance this tick.
+            Assert.Equal(pre, MathF.Sqrt((sunTx - sx) * (sunTx - sx) + (sunTy - sy) * (sunTy - sy)));
+            Assert.True(postDist < pre);
+            sunLastPre = pre; sunLastPost = postDist; sunLastScale = scale; sunLastAlpha = alpha;
+            sx = postX; sy = postY; sunSamples++;
+        }
+        Assert.Equal(79, sunSamples); // 79 visible moved frames + next tick credits (latency 80)
+        Assert.True(sunLastPre >= 8f && sunLastPost < 8f);
+        Assert.Equal(0.5f, sunLastScale, 4); Assert.Equal(0.35f, sunLastAlpha, 4);
+
+        // Gold: SpawnCoinForTest(Gold,300,300,Coin) → AddCoin top-left (300-10,300-8) = (290,292),
+        // target coin bank (39,558), arrival radius 12. The last visible frame is the 71st
+        // pre-move step (pre=12.02009, post=11.44769); the next tick's pre<12 credits and is not drawn.
+        const float coinTx = CoinRules.CoinBankTargetX; const float coinTy = CoinRules.CoinBankTargetY;
+        float cx = 290f, cy = 292f; var coinSamples = 0; var coinLastPre = 0f; var coinLastPost = 0f; var coinLastScale = 0f; var coinLastAlpha = 0f;
+        while (coinSamples < 300)
+        {
+            var pre = MathF.Sqrt((coinTx - cx) * (coinTx - cx) + (coinTy - cy) * (coinTy - cy));
+            if (pre < CoinRules.MoneyCollectArriveDistance) break; // source ScoreCoin → Die, not drawn
+            var postX = cx + (coinTx - cx) / CoinRules.CollectStepDivisor;
+            var postY = cy + (coinTy - cy) / CoinRules.CollectStepDivisor;
+            var postDist = MathF.Sqrt((coinTx - postX) * (coinTx - postX) + (coinTy - postY) * (coinTy - postY));
+            coinLastPre = pre; coinLastPost = postDist;
+            coinLastScale = MathF.Clamp(pre * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+            coinLastAlpha = MathF.Clamp(pre * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
+            cx = postX; cy = postY; coinSamples++;
+        }
+        Assert.Equal(71, coinSamples);
+        Assert.True(MathF.Abs(coinLastPre - 12.0200968f) < 0.00003f);
+        Assert.True(MathF.Abs(coinLastPost - 11.4476995f) < 0.00003f);
+        // Source expected anchors from ROUND 15 review: pre-move 12.0200968 → .60100484/.420703388.
+        Assert.True(MathF.Abs(coinLastScale - 0.60100484f) < 0.000002f);
+        Assert.True(MathF.Abs(coinLastAlpha - 0.420703388f) < 0.000002f);
+        // The post-move distance would produce the old (1-tick early) .572385/.400669; ensure the
+        // sweep's source scalar is strictly distinct and that this credit tick would not render.
+        var oldPostScale = MathF.Clamp(coinLastPost * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+        var oldPostAlpha = MathF.Clamp(coinLastPost * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
+        Assert.True(coinLastScale - oldPostScale > 0.02f); Assert.True(coinLastAlpha - oldPostAlpha > 0.015f);
+        Assert.True(coinLastPost < CoinRules.MoneyCollectArriveDistance); // next pre-move tick credits/dies
+
+        // R78 displayed geometry still uses actual displayed position with normalized progress;
+        // R79 only changes the scale/alpha distance to the token's stored pre-move scalar.
         const float shift = 133f;
-        var sunRuntimeTargetX = SunCoinRules.GameplaySunCollectTargetX;
-        var sunRuntimeTargetY = SunCoinRules.GameplaySunCollectTargetY;
-        var sunStartX = 411f; var sunStartY = 60f;
-        var sunStartDistance = MathF.Sqrt((sunStartX - sunRuntimeTargetX) * (sunStartX - sunRuntimeTargetX) + (sunStartY - sunRuntimeTargetY) * (sunStartY - sunRuntimeTargetY));
-        var sunLastX = 52.7540131f; var sunLastY = 30.6355762f;
-        var sunLastRuntimeDistance = MathF.Sqrt((sunLastX - sunRuntimeTargetX) * (sunLastX - sunRuntimeTargetX) + (sunLastY - sunRuntimeTargetY) * (sunLastY - sunRuntimeTargetY));
-        Assert.Equal(0f, SunCoinRules.CollectedPresentationProgress(sunStartDistance, sunStartDistance, SunCoinRules.CollectArriveDistance));
-        var sunProgress = SunCoinRules.CollectedPresentationProgress(sunStartDistance, sunLastRuntimeDistance, SunCoinRules.CollectArriveDistance);
-        Assert.Equal(1f, sunProgress); // last-flight-frame runtime distance is inside the <8 arrival band
-        var sunDisplayX = sunLastX - shift * sunProgress; var sunDisplayY = sunLastY;
-        var sunVisibleDistance = MathF.Sqrt((sunDisplayX - (sunRuntimeTargetX - shift)) * (sunDisplayX - (sunRuntimeTargetX - shift)) + (sunDisplayY - sunRuntimeTargetY) * (sunDisplayY - sunRuntimeTargetY));
-        Assert.Equal(sunLastRuntimeDistance, sunVisibleDistance, 4); // displayed position vs displayed HUD target
-        var sunScaleWide = SunCoinRules.CollectedScaleForValue(25, sunVisibleDistance);
-        var sunScale800 = SunCoinRules.CollectedScaleForValue(25, sunLastRuntimeDistance);
-        Assert.Equal(0.5f, sunScaleWide, 4); Assert.Equal(sunScale800, sunScaleWide);
-        var sunAlphaWide = Math.Clamp(sunVisibleDistance * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f);
-        Assert.Equal(0.35f, sunAlphaWide, 4);
-
-        // Money uses the <12 arrival band and its own clamp(.05,.5,1) scale; sample is the
-        // review14 last displayed coin distance 11.4477 (baseline 800 0.572385/0.4006695).
-        const float coinRuntimeTargetX = CoinRules.CoinBankTargetX; const float coinTargetY = CoinRules.CoinBankTargetY;
-        const float coinLastX = 39f + 11.4477f; const float coinLastY = coinTargetY;
-        var coinProgress = SunCoinRules.CollectedPresentationProgress(400f, 11.4477f, CoinRules.MoneyCollectArriveDistance);
-        Assert.Equal(1f, coinProgress);
-        var coinDisplayX = coinLastX - shift * coinProgress;
-        var coinVisibleDistance = MathF.Sqrt((coinDisplayX - (coinRuntimeTargetX - shift)) * (coinDisplayX - (coinRuntimeTargetX - shift)) + (coinLastY - coinTargetY) * (coinLastY - coinTargetY));
-        Assert.Equal(11.4477f, coinVisibleDistance, 4);
-        var coinScale = Math.Clamp(coinVisibleDistance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
-        var coinAlpha = Math.Clamp(coinVisibleDistance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
-        Assert.Equal(11.4477f * 0.05f, coinScale, 4);
-        Assert.Equal(0.572385f, coinScale, 5);
-        Assert.Equal(0.4006695f, coinAlpha, 5);
+        var sunProgress = SunCoinRules.CollectedPresentationProgress(367f, sunLastPost, SunCoinRules.CollectArriveDistance);
+        Assert.Equal(1f, sunProgress);
+        var displayedX = sx - shift * sunProgress; // sx is the last post-move token position
+        var displayedDistance = MathF.Sqrt((displayedX - (sunTx - shift)) * (displayedX - (sunTx - shift)) + (sy - sunTy) * (sy - sunTy));
+        Assert.Equal(sunLastPost, displayedDistance, 4);
     }
-
     private static LobbedProjectile NewLob(float x, float y, int row, float rangeX, float rangeY,
         TerrainKind terrain = TerrainKind.Day, float rotationSpeed = -0.05f)
     {

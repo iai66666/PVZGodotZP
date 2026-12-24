@@ -381,7 +381,9 @@ public partial class R80CoinRenderProbe : Node
             var v = View(lv, id);
             if (c.Collected && v is not null)
             {
-                var dist = Math.Sqrt((c.X - CoinRules.CoinBankTargetX) * (double)(c.X - CoinRules.CoinBankTargetX) + (c.Y - CoinRules.CoinBankTargetY) * (double)(c.Y - CoinRules.CoinBankTargetY));
+                // R79 REVIEW15-MECH-01: the rendered scale/alpha use the tick's pre-move
+                // mCollectionDistance saved on the token, not post-move geometry.
+                var dist = c.CollectionDistance;
                 var expScale = (float)Math.Clamp(dist * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1.0);
                 var expAlpha = (float)Math.Clamp(dist * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1.0);
                 if (!(Math.Abs(v.AppliedScale - expScale) < 0.002f && Math.Abs(v.AppliedAlpha - expAlpha) < 0.002f))
@@ -429,7 +431,8 @@ public partial class R80CoinRenderProbe : Node
         Id: _nextProbeToken++, Kind: kind, Value: kind == CoinKind.Diamond ? 100 : kind == CoinKind.Gold ? 5 : 1,
         X: x, Y: y, VelocityX: 0f, VelocityY: 0f, GroundY: 592f, Age: 0, DisappearCounter: 0,
         HitGround: false, Collected: collected, FromPresent: false, Scale: scale, FadeTicks: 0,
-        DisappearTicks: 1000, HasBouncyArrow: false, AnimPhase: 0f, AnimRateFps: 24f, DrawOrder: 20000 + _nextProbeToken);
+        DisappearTicks: 1000, HasBouncyArrow: false, AnimPhase: 0f, AnimRateFps: 24f, DrawOrder: 20000 + _nextProbeToken,
+        CollectionDistance: collected ? MathF.Sqrt((x - CoinRules.CoinBankTargetX) * (x - CoinRules.CoinBankTargetX) + (y - CoinRules.CoinBankTargetY) * (y - CoinRules.CoinBankTargetY)) : 0f);
 
     private async Task TestOverlayGeometry(Booted b)
     {
