@@ -668,8 +668,11 @@ public sealed class LobbedProjectile : BattleProjectile
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Lobbed;
     public override bool HasGroundShadow => true;
     public override int CollisionLeftExtend => 0;
-    public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
+    public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Cabbage;
     public override float DrawRotationRadians => Rotation;
+    /// <summary>Projectile::DoImpact 844-845: splat origin uses the previous (last) position.</summary>
+    public float LastX { get; private set; }
+    public float LastWorldY { get; private set; }
     public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => false;
     public override DamageFlags DamageFlagsOnHit(bool fireResistant) => DamageFlags.BypassShield;
     public int CollisionX => (int)X;
@@ -681,6 +684,8 @@ public sealed class LobbedProjectile : BattleProjectile
         if (Dead)
             return;
         AgeTicks++;
+        LastX = X;
+        LastWorldY = Y + Z;
         var oldRow = Row;
         var oldY = BoardGeometry.GetPosYBasedOnRow(X, oldRow, Terrain);
         VelocityZ += AccelerationZ;

@@ -496,6 +496,10 @@ public sealed partial class LevelRuntime
                         // GetDamageFlags(411-414) sets DAMAGE_BYPASSES_SHIELD for MOTION_LOBBED.
                         combat.ApplyDamageToActor(lobZombie.Handle, lob.Damage, DamageKind.Normal,
                             lob.DamageFlagsOnHit(lobZombie.FireResistant));
+                        // Projectile::DoImpact 892-896: CabbageSplat from the previous position
+                        // (lastX-38,lastY+23); zombie branch attaches it with the generic
+                        // AddAttachedParticle offset (52, clamp20..100) and no LOBBED x-shift.
+                        SpawnProjectileHitParticles(lob, lob.X, lobZombie);
                         GD.Print($"LEVEL lob hit id={lob.Id} type={lob.ProjectileId} damage={lob.Damage} " +
                                  $"flags={lob.DamageFlagsOnHit(lobZombie.FireResistant)} hitX={lob.CollisionX} hitY={lob.CollisionY} " +
                                  $"zX={lobZombie.X:F1} zHelmet={lobZombie.HelmetHealth} zHealth={lobZombie.Health} row={lob.Row}");
@@ -504,10 +508,10 @@ public sealed partial class LevelRuntime
                     }
                     if (lob.HitGround)
                     {
-                        // DoImpact(nullptr) still plays the generic splat foley. The source
-                        // PARTICLE_CABBAGE_SPLAT at (lastX-38,lastY+23) is not present in the
-                        // current particles.json slice (open W5 M1 visual debt).
+                        // DoImpact(nullptr) still plays the generic splat foley and spawns
+                        // PARTICLE_CABBAGE_SPLAT at (lastX-38,lastY+23) (CabbageSplat profile).
                         foreach (var lobCue in ArmorFoley.ProjectileImpactCues(0)) Audio.PlayCue(lobCue);
+                        SpawnProjectileHitParticles(lob, lob.X);
                         GD.Print($"LEVEL lob ground id={lob.Id} type={lob.ProjectileId} x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
                         _projectiles.RemoveAt(i);
                         continue;

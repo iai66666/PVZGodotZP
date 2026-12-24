@@ -241,7 +241,11 @@ public readonly record struct ActorSnapshot(
     bool IsZamboni = false,
     /// <summary>R16-M02: Lead Dancing Zombie (Definition.Dancer) — its mRenderOrder is body13,
     /// so +1/+2 puff effects map to DancerArm14 / slot15 rather than ordinary 11/12.</summary>
-    bool IsDancer = false)
+    bool IsDancer = false,
+    /// <summary>W5 Z_21: source ZombiePhase numeric value (4..10 Bungee states); 6 AT_BOTTOM/7 GRABBING are hittable.</summary>
+    int BungeePhase = 0,
+    /// <summary>W5: HEIGHT_GETTING_BUNGEE_DROPPED (cannot be hit / walker paused).</summary>
+    bool BungeeDropImmune = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all
@@ -254,9 +258,15 @@ public readonly record struct ActorSnapshot(
     /// <summary>Data horizontal body footprint used by every snapshot-based hit rule.</summary>
     public ZombieBodySpan Body => new(BodyLeft, BodyWidth);
     /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
-    public bool EffectedByDamage(DamageRangeFlags rangeFlags) =>
-        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags, SourceSubmerged, Flying,
+    public bool EffectedByDamage(DamageRangeFlags rangeFlags)
+    {
+        if (IsBungee && BungeePhase is not (6 or 7))
+            return false; // Zombie.cpp 8107-8110
+        if (BungeeDropImmune)
+            return false; // Zombie.cpp 8112-8115
+        return CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags, SourceSubmerged, Flying,
             Underground, OffGroundOnly);
+    }
 }
 
 /// <summary>r116 3-8 P_23 TORCHWOOD zone: one live torchwood plant's attack span, source row and

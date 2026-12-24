@@ -52,13 +52,15 @@ public class World5M0RoofAudioTests
     }
 
     [Fact]
-    public void M0_NoLevelJsonReferencesGrazeTheRoof_AndRoofLevelsStayUnrouted()
+    public void R49_Only51ReferencesGrazeTheRoof_AndOtherRoofLevelsStayUnrouted()
     {
-        // M0 only prepares assets/rules; do not flip W5 routing or rewrite the legacy 5-x data.
+        // W5 M1 R49: 5-1 v3 is routed with source grazettheroof scheme1; 5-2..5-9 keep legacy
+        // mainmusic until their own milestones, and 5-10 keeps metadata-only cap=false.
         var data = GameDataLoader.LoadEmbedded();
-        Assert.DoesNotContain(data.Levels, l => string.Equals(l.Definition.Music.Track, "grazetheroof", StringComparison.OrdinalIgnoreCase));
-        Assert.Equal(40, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
-        for (var i = 41; i <= 50; i++)
+        Assert.Equal(new[] { "5-1" }, data.Levels.Where(l => string.Equals(l.Definition.Music.Track, "grazetheroof", StringComparison.OrdinalIgnoreCase)).Select(l => l.Id).ToArray());
+        Assert.Equal("grazetheroof", data.GetLevel(41).Definition.Music.Track);
+        Assert.Equal(41, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        for (var i = 42; i <= 50; i++)
         {
             var def = data.GetLevel(i).Definition;
             Assert.False(LevelSceneRoute.IsImplemented(def, data), def.Id);

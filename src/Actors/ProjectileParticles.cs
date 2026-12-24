@@ -16,6 +16,8 @@ public enum ProjectileSplatKind
     SnowPea,
     Puff,
     Star,
+    /// <summary>W5 CabbageSplat: same Pea textures, source offsets lastX-38/lastY+23.</summary>
+    Cabbage,
 }
 
 /// <summary>One decoded float-track node. Original dist 0 = constant low, 1 = random low..high.</summary>
@@ -230,9 +232,45 @@ public static class ProjectileParticleCatalog
         BitsRadiusMax = 10f,
     };
 
+    // W5 CabbageSplat.xml.compiled (EN compiled/particles/CabbageSplat.xml.compiled): same
+    // IMAGE_PEA_SPLATS (4 cels)/IMAGE_PEA_PARTICLES (3 cels), 20-tick systems; DoImpact
+    // 892-896 places it at (lastX-38, lastY+23). Tracks match Pea.
+    private static readonly ProjectileParticleProfile Cabbage = new()
+    {
+        Id = "CABBAGE",
+        SplatTexture = "PeaSplats.png",
+        SplatCelWidth = 24,
+        SplatCelHeight = 24,
+        SplatFrames = 4,
+        SplatDuration = 20,
+        SplatScale = new(new ParticleTrackNode(0f, 0.4f, 0.6f, true), new ParticleTrackNode(1f, 0.8f, 1.2f, true)),
+        SplatAlpha = new(new ParticleTrackNode(0f, 0.9f, 0.9f, false),
+            new ParticleTrackNode(0.7f, 0.9f, 0.9f, false), new ParticleTrackNode(1f, 0f, 0f, false)),
+        SplatOffsetX = -38f,
+        SplatOffsetY = 23f,
+        BitsTexture = "PeaParticles.png",
+        BitsCelWidth = 11,
+        BitsCelHeight = 11,
+        BitsFrames = 3,
+        BitsDuration = 20,
+        BitsCountMin = 6f,
+        BitsCountMax = 10f,
+        BitsLaunchSpeed = new(new ParticleTrackNode(0f, 150f, 150f, false)),
+        BitsScale = new(new ParticleTrackNode(0f, 0.8f, 1.2f, true)),
+        BitsAlpha = new(new ParticleTrackNode(0f, 1f, 1f, false),
+            new ParticleTrackNode(0.8f, 1f, 1f, false), new ParticleTrackNode(1f, 0f, 0f, false)),
+        BitsFrictionX = new(new ParticleTrackNode(0.4f, 0f, 0f, false), new ParticleTrackNode(1f, 0.1f, 0.1f, false)),
+        BitsFrictionY = new(new ParticleTrackNode(0.4f, 0f, 0f, false), new ParticleTrackNode(1f, 0.1f, 0.1f, false)),
+        BitsAccelerationX = ParticleTrack.Empty,
+        BitsAccelerationY = new(new ParticleTrackNode(0f, 10f, 10f, false)),
+        BitsSpinSpeed = new(new ParticleTrackNode(0f, -200f, 200f, true)),
+        BitsRadiusMax = 10f,
+    };
+
     public static ProjectileParticleProfile? Get(ProjectileSplatKind kind) => kind switch
     {
         ProjectileSplatKind.Pea => Pea,
+        ProjectileSplatKind.Cabbage => Cabbage,
         ProjectileSplatKind.SnowPea => SnowPea,
         ProjectileSplatKind.Puff => Puff,
         ProjectileSplatKind.Star => Star,
@@ -579,7 +617,7 @@ public static class ProjectileHitParticles
     {
         var (splatX, splatY) = WorldPosition(kind, projectileX, projectileY);
         var localX = splatX + 52f - zombieX;
-        if (projectileX > zombieX + 40f)
+        if (kind != ProjectileSplatKind.Cabbage && projectileX > zombieX + 40f)
             localX -= 60f;
         var localY = Math.Clamp(splatY - zombieY, 20f, 100f);
         return (zombieX + localX, zombieY + localY);

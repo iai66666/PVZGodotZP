@@ -103,7 +103,7 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(40, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
+        Assert.Equal(41, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
             level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
@@ -116,7 +116,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(40, known.Count); // W5 M1: + flowerpot (r160 39: + yeti)
+        Assert.Equal(41, known.Count); // W5 M1 R49: + flowerpot + bungee (r160 39)
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(40, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M1: + flowerpot (r160 39: + yeti)
+        Assert.Equal(41, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M1 R49: + flowerpot + bungee
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -442,14 +442,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // r155: P_32 MAGNET_SHROOM is implemented too; P_33 CABBAGE_PULT (still dataOnly) is the seeded gate subject.
-        level.Definition.SeedBank.Seeds.Add("CABBAGE_PULT");
+        // W5 M1 R49: P_33 CABBAGE_PULT is implemented; P_35 KERNEL_PULT is the dataOnly gate subject.
+        level.Definition.SeedBank.Seeds.Add("KERNEL_PULT");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("CABBAGE_PULT", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_33", StringComparison.Ordinal));
+            issue.Message.Contains("KERNEL_PULT", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_35", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -457,14 +457,13 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // r160: Z_20 ZOMBIE_YETI is implemented too; Z_21 BUNGEE_ZOMBIE (still dataOnly)
-        // is the allowed-zombie gate subject.
-        level.Definition.AllowedZombies.Add("BUNGEE_ZOMBIE");
+        // W5 M1 R49: Z_21 BUNGEE_ZOMBIE is implemented; Z_22 LADDER_ZOMBIE is the dataOnly subject.
+        level.Definition.AllowedZombies.Add("LADDER_ZOMBIE");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.zombie.dataOnly" &&
             issue.Source == "levels/1-1.json" &&
-            issue.Message.Contains("BUNGEE_ZOMBIE", StringComparison.Ordinal) &&
-            issue.Message.Contains("Z_21", StringComparison.Ordinal));
+            issue.Message.Contains("LADDER_ZOMBIE", StringComparison.Ordinal) &&
+            issue.Message.Contains("Z_22", StringComparison.Ordinal));
     }
 }

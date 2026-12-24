@@ -337,7 +337,8 @@ public static partial class ActorSimulation
         // logical mPosY (State.Y) toward Zombie::GetPosYBasedOnRow(mRow) by at most 1 px/tick.
         // Flat rows keep a constant Y; the roof is a real slope and must not snap or be ignored.
         // Frozen / falling / grave-rising heights skip UpdateZombiePosition in the original.
-        if (actor.IsZombie && actor.IsAlive && actor.IceTrapTicks <= 0 && !actor.Falling && !actor.GraveRising)
+        if (actor.IsZombie && actor.IsAlive && actor.IceTrapTicks <= 0 && !actor.Falling && !actor.GraveRising &&
+            !actor.BungeeDropImmune)
             StepZombieRowPosition(actor, host);
 
         // r116 3-4 P_20 TANGLE_KELP target: attached anim_grab 100 Hz cursor and the source
@@ -721,6 +722,7 @@ public static partial class ActorSimulation
 
         if (died)
         {
+            BungeeComponent.CleanupOnDeath(actor, host);
             actor.BeginDeath(host);
             // Zombie::PlayDeathAnim 8959-8962: DropShield(1U) for every still-attached shield
             // after StopEating and before the death reanim. The data-driven Death contract is
@@ -1206,6 +1208,7 @@ public static partial class ActorSimulation
         StopZombieSoundAtDieNoLoot(actor, host);
         if (!actor.DieWithLoot())
             return false;
+        BungeeComponent.CleanupOnDeath(actor, host);
         // DieNoLoot 7437-7440 -> BobsledDie 7333-7360: a sled-team member removed by
         // DieWithLoot kills the leader and all three followers too, without individual loot.
         KillBobsledTeamNoLoot(actor, host);
@@ -1220,7 +1223,7 @@ public static partial class ActorSimulation
     /// <summary>Zombie::DieNoLoot 7426-7449 (board-edge exit CheckForBoardEdge 4544-4550):
     /// StopZombieSound -> AttachmentDie -> mDead=true -> BobsledDie, with NO DropLoot request
     /// (no zombie loot RNG, no mKilledYeti diamonds). Unlike DieWithLoot, no RequestZombieLoot.</summary>
-    private static void DieNoLoot(ActorInstance actor, IActorHost host)
+    public static void DieNoLoot(ActorInstance actor, IActorHost host)
     {
         if (actor is null || !actor.IsZombie || actor.RemoveRequested ||
             !(actor.IsAlive || actor.IsBobsledBurned || actor.IsBurnedPhase || actor.Phase == ActorPhase.Dying))
@@ -1228,6 +1231,7 @@ public static partial class ActorSimulation
         StopZombieSoundAtDieNoLoot(actor, host);
         if (!actor.DieWithLoot())
             return;
+        BungeeComponent.CleanupOnDeath(actor, host);
         KillBobsledTeamNoLoot(actor, host);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex,

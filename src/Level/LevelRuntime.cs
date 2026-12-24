@@ -110,9 +110,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         LevelDaveResumeBinding? daveResume = null,
         bool poolCleanerOwned = false,
         int rakeCharges = 0,
-        bool sawYeti = false)
+        bool sawYeti = false,
+        bool roofCleanerOwned = false)
     {
         PoolCleanerOwned = poolCleanerOwned;
+        RoofCleanerOwned = roofCleanerOwned;
         SawYetiBeforePick = sawYeti;
         _deferResumeAudio = deferStartupAudio;
         Data = data;
@@ -348,6 +350,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// LawnMowerInitialize uses LAWNMOWER_POOL only when this is true; otherwise the water
     /// rows get an ordinary LawnMower (which falls into the water and dies at mPosX > 50).</summary>
     public bool PoolCleanerOwned { get; }
+    /// <summary>W5: GameConfig StoreItem STORE_ITEM_ROOF_CLEANER purchased; without it a roof board
+    /// has no mowers at all (Board.cpp InitLawnMowers 1616-1637).</summary>
+    public bool RoofCleanerOwned { get; }
 
     public int Tick { get; private set; }
     public int TimelineTick { get; private set; }

@@ -1,5 +1,6 @@
 # W5 M1 5-1 垂直切片 — 部分实现（未完成、未开 capability、未 commit）
 
+> 更新：R49 已完成并打开 5-1（见 docs/W5_M1_R49.md）；本文件保留 728735e 之前首轮部分实现记录。
 > 实现代理：w5-m1；tree=`tree-e9fc03cd373e4dd5`。基线：`D:\all\项目\PVZGodotZP` HEAD `d882fde`（W5 M0）。
 > 本文件诚实记录本轮已落的可验证代码与未完成项；**5-1/5-2..5-10 的 JSON、capability、路由、奖励链均未改动**，5-1 仍 pending、5-10 仍 cap=false。
 > 结论：M1 验收条件（双窗 5-1 专项真窗探针全绿、BUNGEE/sky-drop、完整 v3 数据与奖励）未满足，不能打开 `capabilities.levelScene`，不能交付为已完成 M1。

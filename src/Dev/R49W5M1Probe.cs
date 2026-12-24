@@ -1,0 +1,416 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Level;
+using PVZGodotZP.UI.Menus;
+using PVZGodotZP.UI.Startup;
+
+namespace PVZGodotZP.Dev;
+
+/// <summary>Round49 W5 M1 5-1 real-window dual-resolution probe (800x600 / 1280x720).</summary>
+public partial class R49W5M1Probe : Node2D
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
+    private const uint Seed = 20261213u;
+    private static int _passed, _failed;
+    private string _outDir = "work/w5-research/m1-r49/probe";
+    private string _tag = "r49w5";
+    private bool _wide;
+    private static SceneTree _tree = null!;
+
+    private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private void Check(string name, bool ok, string detail = "")
+    {
+        if (ok) _passed++; else _failed++;
+        var line = (ok ? "R49 PASS " : "R49 FAIL ") + name + (detail.Length > 0 ? " | " + detail : string.Empty);
+        GD.Print(line);
+        if (!ok) GD.PrintErr(line);
+    }
+
+    private async Task Frames(int n)
+    {
+        for (var i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task Shot(string name)
+    {
+        await Frames(2);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var img = GetViewport().GetTexture()?.GetImage();
+        if (img == null) { Check("capture " + name, false, "no viewport image"); return; }
+        var path = Path.Combine(_outDir, _tag + "_" + name + ".png");
+        var e = img.SavePng(path);
+        Check("capture " + name, e == Error.Ok && File.Exists(path), path);
+    }
+
+    private static T Fld<T>(object o, string name)
+    {
+        var f = o.GetType().GetField(name, Flags) ?? throw new Exception("missing field " + name);
+        return (T)f.GetValue(o)!;
+    }
+
+    private static void SetFld(object o, string name, object? value)
+    {
+        var f = o.GetType().GetField(name, Flags) ?? throw new Exception("missing field " + name);
+        f.SetValue(o, value);
+    }
+
+    private static string Digest(LevelRuntime rt)
+    {
+        var combat = (IActorCombatBridge)rt.Bridge;
+        return string.Join(";", combat.SnapshotActors().Select(s =>
+            $"{s.Handle}:{s.ActorId}:{s.Row}:{s.X.ToString("F3", CultureInfo.InvariantCulture)}:{s.Y.ToString("F3", CultureInfo.InvariantCulture)}:{s.Health}:{s.IsAlive}:{s.BungeePhase}:{s.BungeeDropImmune}"));
+    }
+
+    private string WriteProfile(string name, int ordinal, bool finished)
+    {
+        var data = GameDataLoader.LoadEmbedded();
+        // Real first-run profile at 5-1: 4-10 already awarded CABBAGE_PULT (seed index 32), so
+        // the available bank is exactly seeds 0..32; FLOWER_POT (#33) is the next reward.
+        var list = data.Plants.Where(p => p.SeedIndex <= 32).Select(p => p.Id).Distinct().ToList();
+        if (!list.Contains("SHOVEL")) list.Add("SHOVEL");
+        list.RemoveAll(id => string.Equals(id, "FLOWER_POT", StringComparison.OrdinalIgnoreCase));
+        Directory.CreateDirectory(Path.Combine(_outDir, "profiles"));
+        var path = Path.Combine(_outDir, "profiles", name + "_" + _tag + ".json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["Name"] = name, ["Language"] = "en", ["Level"] = ordinal, ["Unlocks"] = list,
+            ["AdventureFinished"] = finished, ["Purchases"] = 0,
+        }));
+        return path;
+    }
+
+    private static UserProfile ReadProfile(string path)
+    {
+        OS.SetEnvironment("PVZ_PROFILE_PATH", path);
+        return UserProfileStore.LoadOrCreate();
+    }
+
+    public override void _Ready()
+    {
+        _tree = GetTree();
+        foreach (var raw in OS.GetCmdlineUserArgs())
+        {
+            if (raw.StartsWith("--out=", StringComparison.Ordinal)) _outDir = raw[6..];
+            else if (raw.StartsWith("--tag=", StringComparison.Ordinal)) _tag = raw[6..];
+            else if (raw == "--wide=1") _wide = true;
+        }
+        _outDir = Path.GetFullPath(_outDir);
+        Directory.CreateDirectory(_outDir);
+        Directory.CreateDirectory(Path.Combine(_outDir, "profiles"));
+        _ = RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        try
+        {
+            Engine.TimeScale = 0.0; GetTree().Paused = false;
+            MenuSettings.EnsureLoaded();
+            MenuSettings.Widescreen16x9 = _wide;
+            MenuSettings.Acceleration3D = true;
+            DisplayServer.WindowSetSize(new Vector2I(_wide ? 1280 : 800, _wide ? 720 : 600));
+            PVZGodotZP.UI.WidescreenLayout.ApplyDisplayMode(_wide, false);
+            await Frames(4);
+            var visible = GetViewport().GetVisibleRect().Size;
+            Check("real window (not headless)", DisplayServer.GetName() != "headless", "display=" + DisplayServer.GetName());
+            Check("window visible size", _wide ? MathF.Abs(visible.X - 1066.667f) < 2f && MathF.Abs(visible.Y - 600f) < 1f
+                : MathF.Abs(visible.X - 800f) < 1f && MathF.Abs(visible.Y - 600f) < 1f,
+                $"visible={visible.X}x{visible.Y} window={DisplayServer.WindowGetSize()}");
+
+            var data = GameDataLoader.LoadEmbedded();
+            var catalog = ActorCatalog.LoadEmbedded();
+            var lv = data.Levels.FirstOrDefault(l => l.Definition.Id == "5-1") ?? throw new Exception("5-1 missing");
+            var def = lv.Definition;
+            Check("5-1 data v3 capability true roof5 playable0..4 bg5 -220 seedbank6 slots6",
+                def.SchemaVersion == 3 && def.Capabilities?.LevelScene == true && def.Terrain.Kind == "roof" &&
+                def.Terrain.Rows == 5 && def.Terrain.PlayableRows.SequenceEqual(new[] { 0, 1, 2, 3, 4 }) &&
+                def.Background?.Texture == "background5.jpg" && def.Background?.OffsetX == -220 &&
+                def.Presentation?.Background == "background5.jpg" && def.Presentation?.BackgroundOffsetX == -220 &&
+                def.Presentation?.SeedBankSlots == 6 && def.SeedBank.Mode == "chooser" && def.SeedBank.Capacity == 10,
+                $"schema={def.SchemaVersion} cap={def.Capabilities?.LevelScene} terrain={def.Terrain?.Kind} bg={def.Background?.Texture}/{def.Background?.OffsetX} slots={def.Presentation?.SeedBankSlots}");
+            Check("5-1 chooser pool 33 required6 includes CABBAGE_PULT not FLOWER_POT; allowed legacy ids match",
+                def.SeedBank.Chooser is { Required: 6 } ch && ch.Pool.Count == 33 && ch.Pool.Contains("CABBAGE_PULT") &&
+                !ch.Pool.Contains("FLOWER_POT") && def.AllowedZombies.SequenceEqual(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUNGEE_ZOMBIE" }),
+                $"pool={def.SeedBank.Chooser?.Pool.Count} required={def.SeedBank.Chooser?.Required} allowed=[{string.Join(",", def.AllowedZombies)}]");
+            Check("5-1 music grazetheroof loopOffset; Dave 1201; reward FLOWER_POT; countdown1800 replay1800; 10 waves flag9 BUNGEE at5/9",
+                def.Music.Track == "grazetheroof" && Math.Abs((double)def.Music.LoopOffsetSeconds - 3.999637188208617) < 0.00001 &&
+                def.Dave?.Variants.Count == 1 && def.Dave.Variants[0].StartKey == 1201 &&
+                def.Reward?.Seeds.SequenceEqual(new[] { "FLOWER_POT" }) == true &&
+                def.Waves.Count == 10 && def.Waves.FirstCountdown == 1800 && def.FirstCountdownReplay == 1800 &&
+                def.Waves.Points.FlagWaves.SequenceEqual(new[] { 9 }) &&
+                def.Waves.Points.Budgets[5].ForcedZombies.Contains("BUNGEE_ZOMBIE") &&
+                def.Waves.Points.Budgets[9].ForcedZombies.Contains("BUNGEE_ZOMBIE") &&
+                def.Waves.Points.Budgets[5].IntroZombie == "BUNGEE_ZOMBIE" && def.Waves.Points.Budgets[9].IntroZombie == "BUNGEE_ZOMBIE",
+                $"music={def.Music.Track}/{def.Music.LoopOffsetSeconds} dave={def.Dave?.Variants.FirstOrDefault()?.StartKey} reward={string.Join(",", (def.Reward?.Seeds ?? new List<string>()))} waves={def.Waves.Count} budgets={def.Waves.Points.Budgets.Count}");
+            var intro = def.Intro;
+            Check("5-1 intro roof: house PLAYERS_ROOF, types Z_01/Z_02/Z_21, duration8380, lawn550 ready1830",
+                intro?.HouseLabel?.TextKey == "PLAYERS_ROOF" &&
+                intro.StreetZombies?.Types.SequenceEqual(new[] { "Z_01", "Z_02", "Z_21" }) == true &&
+                intro.StreetZombies?.Capacity == 10 &&
+                intro.DurationTicks == 8380 && def.Lawn?.MowerEntryTicks == 550 &&
+                def.ReadySetPlant is { Enabled: true, DurationTicks: 1830 },
+                $"label={intro?.HouseLabel?.TextKey} types=[{string.Join(",", (intro?.StreetZombies?.Types ?? new List<string>()))}] dur={intro?.DurationTicks} lawn={def.Lawn?.MowerEntryTicks} ready={def.ReadySetPlant?.DurationTicks}");
+            var impl5 = data.Levels.Where(l => l.Definition.Area == 5 && LevelSceneRoute.IsImplemented(l.Definition, data)).Select(l => l.Definition.Id).ToList();
+            Check("only 5-1 implemented among 5-x; 5-2..5-10 not implemented incl 5-10 cap false",
+                impl5.SequenceEqual(new[] { "5-1" }) && !LevelSceneRoute.IsImplemented("5-2", data) &&
+                !LevelSceneRoute.IsImplemented("5-10", data) &&
+                data.Levels.First(l => l.Definition.Id == "5-10").Definition.Capabilities?.LevelScene == false,
+                $"impl5=[{string.Join(",", impl5)}] impl52={LevelSceneRoute.IsImplemented("5-2", data)} impl510={LevelSceneRoute.IsImplemented("5-10", data)}");
+            Check("P_33/P_34/Z_21 implemented data", catalog.Get("P_33").Status == ActorImplementationStatus.Implemented &&
+                catalog.Get("P_34").Status == ActorImplementationStatus.Implemented &&
+                catalog.Get("Z_21").Status == ActorImplementationStatus.Implemented,
+                $"P33={catalog.Get("P_33").Status} P34={catalog.Get("P_34").Status} Z21={catalog.Get("Z_21").Status}");
+
+            var profilePath = WriteProfile("W5M1", 41, false);
+            var before = ReadProfile(profilePath);
+            Check("pre-run profile Level41, FLOWER_POT locked", before.Level == 41 && !before.Unlocks.Contains("FLOWER_POT", StringComparer.OrdinalIgnoreCase),
+                $"level={before.Level} hasPot={before.Unlocks.Contains("FLOWER_POT", StringComparer.OrdinalIgnoreCase)}");
+            OS.SetEnvironment("PVZ_PROFILE_PATH", profilePath);
+            var packed = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn") ?? throw new Exception("LevelScene missing");
+            var scene = packed.Instantiate<LevelScene>();
+            SetFld(scene, "_levelId", "5-1");
+            SetFld(scene, "_seed", Seed);
+            AddChild(scene);
+            await Frames(3);
+            var rt = Fld<LevelRuntime>(scene, "_runtime");
+            Check("booted real 5-1 Intro roof: phase Intro, chooser enabled, BattleTick0, 0 pots yet",
+                rt.Definition.Id == "5-1" && rt.Phase == LevelPhase.Intro && rt.ChooserEnabled && rt.BattleTick == 0 &&
+                rt.RoofFlowerPotsPlaced == 0 && rt.StageHasFog == false && rt.Plan.Terrain == TerrainKind.Roof,
+                $"phase={rt.Phase} chooser={rt.ChooserEnabled} bt={rt.BattleTick} pots={rt.RoofFlowerPotsPlaced} terrain={rt.Plan.Terrain}");
+            await Shot("01_intro");
+            var guard = 0;
+            while (rt.Phase == LevelPhase.Intro && guard++ < 50000) rt.SeekTo(rt.TimelineTick + 1);
+            Check("5-1 intro reaches chooser (pool 33 required6)", rt.Phase == LevelPhase.Chooser &&
+                rt.ChooserPoolSeedIds.Count == 33 && rt.ChooserRequiredCount == 6,
+                $"phase={rt.Phase} guard={guard} pool={rt.ChooserPoolSeedIds.Count} req={rt.ChooserRequiredCount}");
+            var chosen = rt.ChooserPoolSeedIds.Take(rt.ChooserRequiredCount - 1).Append("CABBAGE_PULT").Distinct().ToArray();
+            rt.ConfirmChooser(chosen);
+            guard = 0;
+            while (rt.Phase != LevelPhase.Battle && guard++ < 50000) rt.SeekTo(rt.TimelineTick + 1);
+            Check("5-1 chooser confirm → natural lawn/ready → battle; battle music grazetheroof; 25 preplaced pots",
+                rt.Phase == LevelPhase.Battle && rt.BattleTick >= 1 && rt.RoofFlowerPotsPlaced == 25 &&
+                rt.Audio.LastMusicTrack == "grazetheroof" && rt.Definition.Music.Track == "grazetheroof",
+                $"phase={rt.Phase} bt={rt.BattleTick} pots={rt.RoofFlowerPotsPlaced} music={rt.Audio.LastMusicTrack} guard={guard}");
+            var combat = (IActorCombatBridge)rt.Bridge;
+            var bridge = (ActorSceneBridge)rt.Bridge;
+            var snap = combat.SnapshotActors();
+            var pots = snap.Where(s => s.IsPlant && s.IsAlive && s.ActorId == "P_34").ToList();
+            var cellsOk = Enumerable.Range(0, 5).All(row => Enumerable.Range(0, 5).All(col =>
+                pots.Any(s => s.Row == row && MathF.Abs(s.X - (40f + col * 80f)) < 0.6f &&
+                    MathF.Abs(s.Y - BoardGeometry.GridToPixelY(col, row, TerrainKind.Roof)) < 0.6f)));
+            var mowerCount = ((System.Collections.IDictionary)Fld<object>(rt, "_mowers")).Count;
+            Check("roof has zero mowers without ROOF_CLEANER purchase (Board::InitLawnMowers 1616-1637)",
+                mowerCount == 0 && !rt.RoofCleanerOwned, $"mowers={mowerCount} owned={rt.RoofCleanerOwned}");
+            Check("25 preplaced FLOWER_POT at roof cols0..4 rows0..4 with actual column-slope Y, base slot",
+                pots.Count == 25 && pots.All(p => p.IsBasePlant) && cellsOk,
+                $"pots={pots.Count} base={pots.Count(p => p.IsBasePlant)} cellsOk={cellsOk} first={pots.FirstOrDefault().X}/{pots.FirstOrDefault().Y}");
+            var battleDigest = Digest(rt);
+            var battleHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(battleDigest)))[..16];
+            GD.Print($"R49 DIGEST battle={battleHash} len={battleDigest.Length} tag={_tag}");
+            await Frames(2);
+            await Shot("02_battle_25_pots");
+
+            SetFld(rt, "_battleSun", 500);
+            var slot = -1; for (var i = 0; i < rt.BattleCards.Count; i++) if (rt.BattleCards[i].SeedId == "CABBAGE_PULT") { slot = i; break; }
+            Check("CABBAGE_PULT card selected from real chooser", slot >= 0 && rt.SelectBattleCard(slot), $"slot={slot} cards=[{string.Join(",", rt.BattleCards.Select(c => c.SeedId))}]");
+            var bareReject = !rt.CanPlantSelectedAt(5, 2) && !rt.TryPlantSelected(5, 2);
+            Check("bare roof cell (5,2) rejects Cabbage-pult (needs pot)", bareReject &&
+                !combat.SnapshotActors().Any(s => s.IsPlant && s.IsAlive && s.Row == 2 && s.X == 440f),
+                $"can={rt.CanPlantSelectedAt(5, 2)}");
+            var potCan = rt.CanPlantSelectedAt(0, 2);
+            var planted = rt.TryPlantSelected(0, 2);
+            var cabbages = combat.SnapshotActors().Where(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 2).ToList();
+            Check("cell (0,2) preplaced pot accepts CABBAGE_PULT; plant at x40 row2 on slope Y0",
+                potCan && planted && cabbages.Count == 1 && MathF.Abs(cabbages[0].X - 40f) < 0.6f &&
+                MathF.Abs(cabbages[0].Y - BoardGeometry.GridToPixelY(0, 2, TerrainKind.Roof)) < 0.6f,
+                $"can={potCan} planted={planted} cabbages={cabbages.Count} x={cabbages.FirstOrDefault().X} y={cabbages.FirstOrDefault().Y}");
+            rt.Step();
+            var potHandles = pots.Where(p => p.Row == 2 && MathF.Abs(p.X - 40f) < 0.6f).Select(p => p.Handle).ToList();
+            var potUnder = potHandles.Count == 1 ? bridge.TryGetActorState(potHandles[0]) : null;
+            Check("canopy pot under Cabbage-pult has anim rate 0 after cover (Plant.cpp 495-500)",
+                potUnder is not null && potUnder.BodyAnimationRateFps == 0f,
+                $"potUnder={potUnder?.BodyAnimationRateFps}");
+
+            var targetHandle = rt.Bridge.Spawn(new ActorSpawnRequest("Z_07", 420f,
+                BoardGeometry.GetZombiePosYBasedOnRow(420f, 2, TerrainKind.Roof), 2, false, false,
+                string.Empty, Array.Empty<string>()));
+            var targetSnap0 = combat.SnapshotActors().FirstOrDefault(s => s.Handle == targetHandle.Id);
+            var sawLob = false; float minZ = 0f, maxZ = 0f;
+            var lobTypes = new HashSet<string>();
+            var hitGuard = 0; var hitDone = false; ActorSnapshot targetSnap1 = default;
+            for (; hitGuard < 900; hitGuard++)
+            {
+                rt.Step();
+                foreach (var p in rt.Projectiles)
+                {
+                    if (p is LobbedProjectile lob)
+                    {
+                        sawLob = true; lobTypes.Add(lob.ProjectileId);
+                        if (lob.Z < minZ) minZ = lob.Z; if (lob.Z > maxZ) maxZ = lob.Z;
+                    }
+                }
+                var s1 = combat.SnapshotActors().FirstOrDefault(s => s.Handle == targetHandle.Id);
+                if (s1.IsAlive && s1.Health < 270)
+                {
+                    hitDone = true; targetSnap1 = s1; break;
+                }
+            }
+            Check("Cabbage-pult emits a real LobbedProjectile CABBAGE and arcs (rise minZ<0 then hit)",
+                sawLob && lobTypes.Contains("CABBAGE") && minZ < -50f && hitDone,
+                $"saw={sawLob} minZ={F(minZ)} maxZ={F(maxZ)} hit={hitDone} ticks={hitGuard} types=[{string.Join(",", lobTypes)}]");
+            Check("LOBBED hit bypasses shield: Z_07 shield 1100 unchanged, body 270→230 (40 dmg)",
+                targetSnap0.IsAlive && targetSnap0.ShieldHealth == 1100 && hitDone &&
+                targetSnap1.Health == 230 && targetSnap1.ShieldHealth == 1100,
+                $"before hp={targetSnap0.Health} shield={targetSnap0.ShieldHealth}; after hp={targetSnap1.Health} shield={targetSnap1.ShieldHealth} ticks={hitGuard}");
+            await Frames(1);
+            await Shot("03_cabbage_planted");
+            if (targetSnap1.IsAlive) combat.KillActorWithLoot(targetHandle.Id);
+
+            var planBungee = true;
+            foreach (var w in new[] { 5, 9 })
+            {
+                var hit = false;
+                foreach (var t in rt.WaveZombiePlan[w])
+                    if (rt.Bridge.TryGetActorIdForZombie(t, out var aid) && aid == "Z_21") hit = true;
+                if (!hit) planBungee = false;
+            }
+            Check("5-1 wave plan contains Z_21 BUNGEE at budget indices 5 and 9", planBungee,
+                $"plan5=[{string.Join(",", rt.WaveZombiePlan[5])}] plan9=[{string.Join(",", rt.WaveZombiePlan[9])}]");
+            var bungeeWaves = new HashSet<int>();
+            var waveGuard = 0;
+            while (rt.Phase == LevelPhase.Battle && !rt.LevelAwardActive && rt.WaveIndex < rt.WaveCount && waveGuard++ < 250000)
+            {
+                rt.Step();
+                var now = combat.SnapshotActors();
+                if (now.Any(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_21"))
+                    bungeeWaves.Add(Math.Clamp(rt.WaveIndex - 1, 0, rt.WaveCount - 1));
+                if (rt.WaveIndex < rt.WaveCount)
+                    foreach (var z in now.Where(s => s.IsZombie && s.IsAlive).ToList())
+                        combat.KillActorWithLoot(z.Handle);
+            }
+            Check("natural 5-1 wave table reaches final wave index 10; BUNGEE observed live at wave5 and plan contains 5/9",
+                rt.WaveIndex == 10 && rt.WaveCount == 10 && planBungee && bungeeWaves.Contains(5),
+                $"waveIndex={rt.WaveIndex} waveGuard={waveGuard} bungeeWaves=[{string.Join(",", bungeeWaves.OrderBy(x => x))}] phase={rt.Phase}");
+            Check("final wave spawned real living zombies (before sky drop; 200-tick delay scheduled)",
+                rt.AliveEnemyZombieCount > 0 && rt.FinalWaveGraveRiseCountdown > 0 && rt.SkyDropSpawnedCount == 0,
+                $"alive={rt.AliveEnemyZombieCount} rise={rt.FinalWaveGraveRiseCountdown} sky={rt.SkyDropSpawnedCount}");
+
+            var skyGuard = 0;
+            while (rt.SkyDropSpawnedCount < 2 && skyGuard++ < 300 && rt.Phase == LevelPhase.Battle)
+            {
+                rt.Step();
+                // Final-wave followers are released one per stagger tick; observe the forced wave9
+                // BUNGEE while it is genuinely live (before the +200t sky-drop carriers exist).
+                if (rt.SkyDropSpawnedCount == 0 && rt.WaveIndex == 10 && rt.PendingWaveSpawnCount > 0 &&
+                    combat.SnapshotActors().Any(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_21"))
+                    bungeeWaves.Add(9);
+            }
+            Check("wave9 final-wave forced BUNGEE observed live before sky-drop carriers spawn",
+                bungeeWaves.Contains(9), $"bungeeWaves=[{string.Join(",", bungeeWaves.OrderBy(x => x))}] pending={rt.PendingWaveSpawnCount}");
+            var carriers = rt.SkyDropCarrierHandles.Select(h => bridge.TryGetActorState(h)).ToList();
+            var drops = rt.SkyDropDroppedHandles.Select(h => bridge.TryGetActorState(h)).ToList();
+            var skyValid = rt.SkyDropSpawnedCount == 2 && carriers.Count == 2 && carriers.All(c => c is not null) &&
+                drops.Count == 2 && drops.All(d => d is not null) &&
+                carriers.All(c => c!.IsBungeeZombie && c.BungeePhase == BungeeComponent.Diving && c.Altitude > 2500f &&
+                    c.BungeeRelatedHandle != 0 && c.Row is >= 0 and <= 4) &&
+                drops.All(d => d!.BungeeDropImmune && d.IsZombie && d.IsAlive && d.Row is >= 0 and <= 4) &&
+                carriers.Zip(drops, (c, d) => (int)c!.BungeeTargetCol is >= 4 and <= 8 && MathF.Abs((c.X - 15f) - d!.X) < 0.01f).All(ok => ok);
+            Check("last wave +200t sky drop: 2 BUNGEE carriers Diving alt>2500 with related dropped zombie immune, cells x4..8 y0..4",
+                skyValid, $"sky={rt.SkyDropSpawnedCount} guard={skyGuard} carriers=[{string.Join(",", carriers.Select(c => c is null ? "null" : $"ph{c.BungeePhase}/alt{F(c.Altitude)}/col{c.BungeeTargetCol}"))}] drops=[{string.Join(",", drops.Select(d => d is null ? "null" : $"imm{d.BungeeDropImmune}/x{F(d.X)}"))}]");
+            await Frames(2);
+            await Shot("04_bungee_sky_drop");
+            var dropGuard = 0; var released = false; var carrierRising = false; var releasedDrops = 0; var midShot = false;
+            while (dropGuard++ < 800 && rt.Phase == LevelPhase.Battle && !released)
+            {
+                rt.Step();
+                if (!midShot && carriers.Any(c => c is { IsAlive: true } && c.Altitude < 600f))
+                {
+                    midShot = true;
+                    await Shot("04b_bungee_descending");
+                }
+                foreach (var d in drops)
+                {
+                    if (d is { IsAlive: true, BungeeDropImmune: false } && d.Phase == ActorPhase.Walking) released = true;
+                }
+                if (released)
+                {
+                    releasedDrops = drops.Count(d => d is { IsAlive: true, BungeeDropImmune: false });
+                    carrierRising = carriers.Any(c => c is { IsAlive: true, BungeePhase: BungeeComponent.Rising });
+                }
+            }
+            Check("Bungee landing releases dropped cargo: dropImmune false, Phase Walking, carrier Rising (within 800t)",
+                released && releasedDrops >= 1 && carrierRising,
+                $"released={released} drops={releasedDrops} carrierRising={carrierRising} guard={dropGuard}");
+
+            var clearGuard = 0;
+            while (rt.Phase == LevelPhase.Battle && !rt.LevelAwardActive && clearGuard++ < 5000)
+            {
+                foreach (var z in combat.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).Select(s => s.Handle).ToList())
+                    combat.KillActorWithLoot(z);
+                rt.Step();
+            }
+            Check("5-1 final wave cleared → WinLevel seed award FLOWER_POT active",
+                rt.Phase == LevelPhase.Battle && rt.LevelAwardActive && rt.LevelAwardKind == "seed" &&
+                rt.LevelAwardSeedId == "FLOWER_POT" && ReferenceEquals(rt.LevelAwardReward, rt.Definition.Reward),
+                $"phase={rt.Phase} active={rt.LevelAwardActive} kind={rt.LevelAwardKind} seed={rt.LevelAwardSeedId} clearGuard={clearGuard}");
+            await Shot("05_flower_pot_seed_packet");
+            var awardLandGuard = 0;
+            while (!rt.LevelAwardLanded && rt.LevelAwardActive && awardLandGuard++ < 900) rt.Step();
+            var collected = rt.LevelAwardLanded && rt.CollectLevelAward();
+            var wonAt = -1;
+            for (var t = 1; t <= 700; t++) { rt.Step(); if (rt.Phase == LevelPhase.Won) { wonAt = t; break; } }
+            Check("FLOWER_POT seed packet lands and real CollectLevelAward→600t fade→Phase.Won",
+                collected && wonAt == 600 && rt.Phase == LevelPhase.Won && !rt.LevelAwardActive,
+                $"landed={rt.LevelAwardLanded} landedTicks={rt.LevelAwardLandedTicks} collected={collected} wonAt={wonAt} phase={rt.Phase}");
+            await Frames(8);
+            var saved = ReadProfile(profilePath);
+            var persisted = Fld<bool>(scene, "_awardCompletionPersisted");
+            Check("5-1 completion persists Level41→42 and unlock FLOWER_POT once; AdventureFinished false",
+                persisted && saved.Level == 42 && saved.Unlocks.Contains("FLOWER_POT", StringComparer.OrdinalIgnoreCase) &&
+                saved.Unlocks.Count(u => string.Equals(u, "FLOWER_POT", StringComparison.OrdinalIgnoreCase)) == 1 &&
+                !saved.AdventureFinished && (def.Completion?.FinishesAdventure ?? false) == false,
+                $"persisted={persisted} level={saved.Level} hasPot={saved.Unlocks.Contains("FLOWER_POT", StringComparer.OrdinalIgnoreCase)} finish={saved.AdventureFinished}");
+            for (var i = 0; i < 220; i++) rt.Step();
+            await Frames(3);
+            var screenLayer = scene.GetType().GetField("_awardScreenLayer", Flags)!.GetValue(scene) as CanvasItem;
+            var awardSeed = (string?)typeof(LevelScene).GetProperty("AwardSeedId", Flags)?.GetValue(scene) ?? string.Empty;
+            var loc = scene.GetType().GetField("_loc", Flags)!.GetValue(scene)!;
+            var title = (string)(typeof(LevelScene).GetMethod("AwardTitleFor", Flags)!.Invoke(null, new object?[] { loc, def.Reward }) ?? string.Empty);
+            var plantName = (string)(typeof(LevelScene).GetMethod("AwardPlantNameFor", Flags)!.Invoke(null, new object?[] { loc, "FLOWER_POT" }) ?? string.Empty);
+            Check("AwardScreen shows FLOWER_POT unlock (NEW PLANT title, plant name, overlay visible after fade-in)",
+                rt.Phase == LevelPhase.Won && rt.AwardScreenTicks >= 180 && screenLayer?.Visible == true &&
+                string.Equals(awardSeed, "FLOWER_POT", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(plantName) && title.Contains("NEW PLANT", StringComparison.OrdinalIgnoreCase),
+                $"ticks={rt.AwardScreenTicks} visible={screenLayer?.Visible} seed={awardSeed} title='{title}' name='{plantName}'");
+            Check("5-2 remains unrouted/pending after 5-1 win; only 5-1 opened",
+                !LevelSceneRoute.IsImplemented("5-2", data) &&
+                !string.IsNullOrWhiteSpace(LevelSceneRoute.GetUnsupportedReason(data.Levels.First(l => l.Definition.Id == "5-2").Definition, data)),
+                $"impl52={LevelSceneRoute.IsImplemented("5-2", data)}");
+            GD.Print($"R49 VALUES tag={_tag} wide={(_wide ? 1 : 0)} pass={_passed} fail={_failed} potCount={pots.Count} cabbageHitHealth={targetSnap1.Health} shield={targetSnap1.ShieldHealth} bungeeWaves=[{string.Join(",", bungeeWaves.OrderBy(x => x))}] sky={rt.SkyDropSpawnedCount} releasedDrops={releasedDrops} awardSeed={awardSeed} savedLevel={saved.Level} hasFlowerPot={saved.Unlocks.Contains("FLOWER_POT", StringComparer.OrdinalIgnoreCase)}");
+            GD.Print($"R49 DIGEST battleHash={battleHash} battleLen={battleDigest.Length} tag={_tag}");
+            await Shot("06_award_flower_pot");
+            scene.QueueFree(); await Frames(2);
+        }
+        catch (Exception exception)
+        {
+            Check("R49 completed without exception", false, exception.ToString());
+            try { Engine.TimeScale = 0.0; } catch { }
+        }
+        GD.Print($"R49 SUMMARY tag={_tag} pass={_passed} fail={_failed} out={_outDir}");
+        _tree.Quit(_failed == 0 ? 0 : 1);
+    }
+}

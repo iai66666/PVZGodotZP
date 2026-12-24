@@ -43,6 +43,8 @@ public class ZombieVisualRootR42Tests
                 "POGO_ZOMBIE" => (15f, 8f),
                 // W4 r160 Z_20 YETI: GetDrawPos 5974-5975 mImageOffsetY -= 20 -> (15,-28).
                 "ZOMBIE_YETI" => (15f, -28f),
+                // W5 M1 Z_21 BUNGEE: GetDrawPos 6151 mImageOffsetX -= 18 -> (15-18,-8).
+                "BUNGEE_ZOMBIE" => (-3f, -8f),
                 _ => (15f, -8f),
             };
             Assert.Equal(expectedX, zombie.VisualRootOffset!.X);

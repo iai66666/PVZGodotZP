@@ -1221,7 +1221,11 @@ public partial class LevelScene : Control
                 ? _pendingResume.ScaryPotterRakeChargesInitial
                 : (chooserProfile.StorePurchases.TryGetValue("RAKE", out var rakeCount) ? rakeCount : 0),
             // r160 R3-D1: the one-shot mSawYeti value read by the initial PickZombieWaves.
-            sawYeti: _sawYetiFromRestart);
+            sawYeti: _sawYetiFromRestart,
+            // W5: Board::InitLawnMowers 1616-1637 requires STORE_ITEM_ROOF_CLEANER before any
+            // roof mower exists. Default-absent purchase = zero mowers on the roof board.
+            roofCleanerOwned: chooserProfile.StorePurchases.TryGetValue("ROOF_CLEANER", out var roofCleanerCount) &&
+                              roofCleanerCount > 0);
         // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
         _sawYetiFromRestart = false;
         // Source evidence (source-r2): the visible sun center lands at (45,30) in

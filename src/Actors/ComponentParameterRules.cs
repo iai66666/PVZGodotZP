@@ -44,6 +44,10 @@ public static class ComponentParameterRules
         {
             ["health"] = Specs(),
             ["flowerpot"] = Specs(),
+            ["bungee"] = Specs(
+                N("initialAltitude"), I("altitudeJitterMax"), N("diveStep"), N("screamAltitude"),
+                N("landingThreshold"), N("grassstepAltitude"), N("risingStep"), N("risingExitAltitude"),
+                I("atBottomTicks"), I("grabTicks"), I("cutsceneTicks")),
             ["newspaper"] = Specs(),
             ["dancer"] = Specs(),
             ["backupDancer"] = Specs(),

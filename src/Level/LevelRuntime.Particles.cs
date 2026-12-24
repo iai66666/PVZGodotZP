@@ -240,8 +240,10 @@ public sealed partial class LevelRuntime
         // Actor.Y is the reanim render origin (battle zombies spawn 40 px above the original
         // mY). Zombie::AddParticle uses the original mY, so map the row back to its board Y.
         var zombieOriginY = BoardGeometry.GetPosYBasedOnRow(zombie.X, projectile.Row, Plan.Terrain);
+        var splatFromX = projectile is LobbedProjectile lob ? lob.LastX : projectileX;
+        var splatFromY = projectile is LobbedProjectile lob2 ? lob2.LastWorldY : projectile.Y;
         var (splatX, splatY) = ProjectileHitParticles.ZombieAttachedPosition(
-            kind, projectileX, projectile.Y, zombie.X, zombieOriginY);
+            kind, splatFromX, splatFromY, zombie.X, zombieOriginY);
         _projectileParticles.Spawn(kind, splatX, splatY, projectile.Row,
             zombie.Handle, zombie.X, zombie.Y);
         ProjectileHitCount++;
@@ -257,7 +259,9 @@ public sealed partial class LevelRuntime
         var kind = projectile.SplatKind;
         if (kind == ProjectileSplatKind.None)
             return;
-        var (splatX, splatY) = ProjectileHitParticles.WorldPosition(kind, projectileX, projectile.Y);
+        var worldX = projectile is LobbedProjectile lob ? lob.LastX : projectileX;
+        var worldY = projectile is LobbedProjectile lob2 ? lob2.LastWorldY : projectile.Y;
+        var (splatX, splatY) = ProjectileHitParticles.WorldPosition(kind, worldX, worldY);
         _projectileParticles.Spawn(kind, splatX, splatY, projectile.Row);
     }
 }

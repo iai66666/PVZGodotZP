@@ -270,7 +270,7 @@ public class PoolStreetPreviewR129Tests
     {
         var catalog = Catalog;
         var implemented = catalog.Zombies.Where(zombie => zombie.Status == ActorImplementationStatus.Implemented).ToArray();
-        Assert.Equal(19, implemented.Length); // r160: + Z_20 YETI (r155: + Z_19 POGO; r150: + Z_18 DIGGER; r147: + Z_17 BALLOON)
+        Assert.Equal(20, implemented.Length); // W5 M1 R49: + Z_21 BUNGEE (r160 19: + Z_20 YETI)
         foreach (var zombie in implemented)
         {
             Assert.NotNull(zombie.Reanim);

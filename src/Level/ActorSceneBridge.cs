@@ -662,6 +662,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         _host is LevelRuntime { Phase: LevelPhase.Lost };
     public Mt19937 Rng => _host?.Rng ?? new Mt19937(1);
     public int RowCount => _host?.Layout.Rows ?? 5;
+    public TerrainKind Terrain => _host?.Layout.Terrain ?? TerrainKind.Day;
 
     /// <summary>Board::CountZombiesOnScreen: living, headed, not mind-controlled, on-board zombies.</summary>
     public int ZombiesOnScreenCount
@@ -1577,7 +1578,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"),
             state.IsBobsledTeamWithSled, state.GraveRising, state.InPool, state.IsTangleKelpTarget,
             state.IsMowDownPuffType, state.IsBossZombie, state.IsBungeeZombie, state.IsBalloonZombie,
-            state.IsCatapultZombie, state.IsZamboniZombie, state.Definition.Dancer is not null);
+            state.IsCatapultZombie, state.IsZamboniZombie, state.Definition.Dancer is not null,
+            state.BungeePhase, state.BungeeDropImmune);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1627,7 +1629,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.MowDownPuffType != state.IsMowDownPuffType || s.IsBoss != state.IsBossZombie ||
             s.IsBungee != state.IsBungeeZombie || s.IsBalloon != state.IsBalloonZombie ||
             s.IsCatapult != state.IsCatapultZombie || s.IsZamboni != state.IsZamboniZombie ||
-            s.IsDancer != (state.Definition.Dancer is not null))
+            s.IsDancer != (state.Definition.Dancer is not null) ||
+            s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

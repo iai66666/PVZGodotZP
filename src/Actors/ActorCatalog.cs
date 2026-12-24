@@ -70,6 +70,7 @@ public sealed class ActorCatalog
         "yeti",
         "magnetShroom",
         "flowerpot",
+        "bungee",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

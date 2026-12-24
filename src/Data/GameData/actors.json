@@ -4014,8 +4014,8 @@
         "layer": "actor",
         "evidence": "Plant.cpp DrawShadow 3810-3835 default raw (-3,51), PlantDrawHeightOffset 0 (Cabbagepult not in 3611-3671 specials), daylight plantshadow.png."
       },
-      "status": "dataOnly",
-      "evidence": "W5 M1 Cabbage-pult runtime code landed (shooter/lobbed/shield-bypass/roof shadow); status kept dataOnly because full 5-1 vertical slice (Bungee sky drop, true-window dual probe) and Cabbage splat particle remain open; 5-1 capability stays off."
+      "status": "implemented",
+      "evidence": "W5 M1 P_33 CABBAGE-PULT source-exact: Plant.cpp 82/616-620/786-813/4564-4568/4658-4723; Projectile.cpp 42/511-640/1013-1015/1172-1197. Data: Cabbagepult reanim, body anim_shooting counter32, shooter launchRate300 flags13, bodyRate/blink, LOBBED projectile. PARTICLE_CABBAGE_SPLAT is implemented via the R49 CabbageSplat particle profile (same Pea textures, source lastX-38/lastY+23). See docs/W5_M1_R49.md."
     },
     {
       "actorId": "P_34",
@@ -4085,8 +4085,8 @@
         "layer": "actor",
         "evidence": "Plant.cpp DrawShadow 3886-3890 SEED_FLOWERPOT raw (-4,46) + Plant::Draw parameter aOffsetY from PlantDrawHeightOffset +26 (3583-3586) = actor-local (-4,72), matching the data convention of every other plant shadow."
       },
-      "status": "dataOnly",
-      "evidence": "W5 M1 FlowerPot runtime code/data landed (Pot reanim, flowerpot component, planting rules); status kept dataOnly until 5-1 vertical slice is actually green; 5-1 capability stays off."
+      "status": "implemented",
+      "evidence": "W5 M1 P_34 FLOWER_POT source-exact: Plant.cpp 83/467-472/495-500/1623-1627/3486-3536/3576-3586/3886-3890; CutScene.cpp 1036-1070; Board.cpp AddFlowerPots 41..50 columns. Data: Pot reanim, flowerpot component, bodyRate/blink, shadow (-4,72), Roof-only preplaced via FlowerPotRules; pot height offsets for P_07/P_14/P_26 data."
     },
     {
       "actorId": "P_35",
@@ -13371,9 +13371,9 @@
       "actorId": "Z_21",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
+        "x": -3.0,
         "y": -8.0,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "evidence": "W5 Z_21: generic body overlay origin (mPosX+15, mPosY-8) plus Zombie::GetDrawPos 6151 Bungee branch mImageOffsetX -=18 => visual root (mPosX-3, mPosY-8); mBodyY=-mAltitude is applied by Sprite.SetAltitude(State.Altitude)."
       },
       "legacyId": "BUNGEE_ZOMBIE",
       "legacyIndex": 20,
@@ -13388,7 +13388,23 @@
       "muzzle": null,
       "walk": null,
       "idle": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Zombie_bungi",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "startup_slice reanim/json/Zombie_bungi.json (EN compiled/reanim/Zombie_bungi.reanim.compiled): anim_idle 0..19, anim_drop 20..28, anim_grab 29..43, anim_hold 44..53, anim_raise 54..66, anim_head1 0..66. Zombie::Initialize 328 PlayZombieReanim(anim_drop, LOOP, 0,24); 1236 anim_grab ONCE_AND_HOLD blend20 rate24; 1254/1330 anim_raise ONCE_AND_HOLD rate36; 1336 anim_idle LOOP blend5 rate24 animTime=.5."
+      },
       "attachment": null,
       "appearance": {
         "variantChance": 0.2,
@@ -13398,18 +13414,11 @@
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); Bungee Initialize 340 then pins mVariant=false. Data keeps the generic catalog shape; BungeeComponent.OnSpawn sets actor.Variant=false."
       },
       "components": [
         {
           "type": "health"
-        },
-        {
-          "type": "armor",
-          "params": {
-            "helmetHealth": 0,
-            "shieldHealth": 0
-          }
         },
         {
           "type": "walker",
@@ -13421,10 +13430,26 @@
             "chilledEatIntervalFactor": 2.0,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "bungee",
+          "params": {
+            "initialAltitude": 3000.0,
+            "altitudeJitterMax": 150,
+            "diveStep": 8.0,
+            "screamAltitude": 1500.0,
+            "landingThreshold": 40.0,
+            "grassstepAltitude": 2596.0,
+            "risingStep": 8.0,
+            "risingExitAltitude": 600.0,
+            "atBottomTicks": 300,
+            "grabTicks": 63,
+            "cutsceneTicks": 200
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "status": "implemented",
+      "evidence": "W5 Z_21 Bungee: Zombie.cpp 304-342 Initialize (alt3000+RandRangeInt(0,150), PickBungeeZombieTarget, Diving); 1090-1151 target weights 1/10000 skipping grave/dirt/grabbed/GraveBuster/CobCannon and last-sunflower protection; 1153-1168 BungeeDropZombie cargo relation; 1234-1290 steal/lift plant; 1292-1339 landing/release/AtBottom 300; 1341-1400 dive -8 / rising +8 / die at 600; 7384-7424 BungeeDropPlant/BungeeDie; 8107-8115 hittable only AT_BOTTOM/GRABBING and cargo immune. Full umbrella interaction/5-5 BungeeBlitz remain subsequent W5 milestones; bungee_scream audio asset absent from startup slice.",
       "excludeFromWaveHealth": true
     },
     {

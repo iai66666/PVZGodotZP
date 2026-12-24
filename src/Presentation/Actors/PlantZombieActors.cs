@@ -1861,6 +1861,15 @@ public sealed partial class ZombieActor : Actor
     {
         if (Sprite is null)
             return;
+        // W5 Z_21 HEIGHT_GETTING_BUNGEE_DROPPED: source Zombie::Draw 6299-6300 hides the own body
+        // while it is drawn by the carrier's DrawBungeeReanim; restore on release.
+        if (State.BungeeDropImmune)
+        {
+            Sprite.Visible = false;
+            return;
+        }
+        if (!Sprite.Visible && State.IsAlive && !State.ImmediateBodyRemoval)
+            Sprite.Visible = true;
         Sprite.SetAltitude(State.Altitude);
         // r116 3-4: TangleKelp's attached anim_grab player lives on the grabbed zombie.
         if (!State.IsAlive || State.TangleKelpGrabberHandle == 0)
@@ -2089,6 +2098,9 @@ public sealed partial class ZombieActor : Actor
             HoldBodyForIceTrap();
             return;
         }
+
+        // W5 Z_21 BUNGEE: component phase drives anim_drop/anim_grab/anim_raise/anim_idle.
+        if (State.Definition.HasComponent("bungee") && ApplyBungeeVisual()) return;
 
         // W4 Z_19 POGO_ZOMBIE: bouncing (phases 20..28) owns anim_pogo; normal/walking after
         // PogoBreak falls through to the shared walker seek.
@@ -2576,6 +2588,48 @@ public sealed partial class ZombieActor : Actor
         }
         _tangleKelpGrabPlayer = null;
     }
+    /// <summary>W5 Z_21 Bungee clip selection from the fixed 100 Hz component cursor. Source
+    /// PlayZombieReanim calls in Zombie.cpp 328/1236/1254/1330/1336: anim_drop LOOP@24,
+    /// anim_grab ONCE_AND_HOLD blend20@24, anim_raise ONCE_AND_HOLD@36, anim_idle LOOP@24 with
+    /// mAnimTime=.5. The anim thickness/frames live in Zombie_bungi.json.</summary>
+    private bool ApplyBungeeVisual()
+    {
+        if (Sprite is null) return false;
+        var def = State.Definition.FindComponent("bungee");
+        if (def is null) return false;
+        string clip; float rate; bool loop; float normalized;
+        var elapsed = State.BungeeAnimElapsed;
+        switch (State.BungeePhase)
+        {
+            case BungeeComponent.Diving:
+            case BungeeComponent.DivingScreaming:
+                clip = "anim_drop"; rate = 24f; loop = true;
+                normalized = (elapsed * rate / 100f / 9f) % 1f;
+                break;
+            case BungeeComponent.AtBottom:
+                clip = "anim_idle"; rate = 24f; loop = true;
+                normalized = (0.5f + elapsed * rate / 100f / 20f) % 1f;
+                break;
+            case BungeeComponent.Grabbing:
+                clip = "anim_grab"; rate = 24f; loop = false;
+                normalized = Mathf.Min(1f, elapsed * rate / (100f * 15f));
+                break;
+            case BungeeComponent.Rising:
+                clip = "anim_raise"; rate = 36f; loop = false;
+                normalized = Mathf.Min(1f, elapsed * rate / (100f * 13f));
+                break;
+            case BungeeComponent.HitOuchy:
+                clip = "anim_raise"; rate = 36f; loop = false; normalized = 1f; break;
+            case BungeeComponent.Cutscene:
+                clip = "anim_drop"; rate = 24f; loop = true;
+                normalized = (elapsed * rate / 100f / 9f) % 1f;
+                break;
+            default:
+                return false;
+        }
+        return Sprite.SeekSnorkelBodyFrame(clip, normalized, rate, loop, false);
+    }
+
     /// <summary>r116 3-3 SNORKEL state → body clip (names/rates from the snorkel component).</summary>
     private void ApplySnorkelPoolVisual(ComponentDefinition snorkel)
     {

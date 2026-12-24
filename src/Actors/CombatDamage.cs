@@ -121,9 +121,15 @@ public static class CombatEligibility
 
     /// <summary>Original EffectedByDamage against a live actor, including Snorkel mInPool and the
     /// generic IsFlying() input (r144: ActorInstance.Flying).</summary>
-    public static bool EffectedByDamage(ActorInstance zombie, DamageRangeFlags rangeFlags) =>
-        EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage, zombie.Flying,
+    public static bool EffectedByDamage(ActorInstance zombie, DamageRangeFlags rangeFlags)
+    {
+        if (zombie.IsZombie && zombie.IsBungeeZombie && zombie.BungeePhase is not (6 or 7))
+            return false; // Zombie.cpp 8107-8110
+        if (zombie.BungeeDropImmune)
+            return false; // Zombie.cpp 8112-8115
+        return EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage, zombie.Flying,
             zombie.Underground, zombie.OffGroundOnly);
+    }
 
     /// <summary>Board::KillAllZombiesInRadius 9377 / Plant::BurnRow 4233 skip only mDead; after
     /// that EffectedByDamage(8088-8101) rejects IsDeadOrDying unless the range mask carries

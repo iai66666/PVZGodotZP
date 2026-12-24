@@ -70,6 +70,8 @@ public interface IActorHost
 
     /// <summary>Rows on the current board (5 for every night lawn). Used by row-bound actor relations.</summary>
     int RowCount => 5;
+    /// <summary>W5: board terrain for Bungee dirt-cell filtering; bare hosts default to Day.</summary>
+    TerrainKind Terrain => TerrainKind.Day;
 
     /// <summary>r116: true when the given board row is a pool water row (BoardGeometry.IsWaterRow).
     /// Bare/headless hosts and the legacy 20 levels inherit false.</summary>

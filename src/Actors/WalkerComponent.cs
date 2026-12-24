@@ -54,6 +54,11 @@ public sealed class WalkerComponent : IActorComponent
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         _vault = actor.GetComponent<VaultComponent>();
+        // W5 Z_21: BungeeComponent owns the single generic PickRandomSpeed draw and all
+        // movement; the walker component stays declared for the shared implemented-zombie data
+        // contract but must not perform the ordinary second speed roll / walk-clip Rand(2).
+        if (actor.Definition.HasComponent("bungee"))
+            return;
         // Zombie::Initialize calls PickRandomSpeed first (0x52279d). On-board zombies then
         // go through LoadReanim -> StartWalkAnim(0) (0x52f2e0), which calls PickRandomSpeed
         // a second time and only afterwards burns Rand(2) to choose anim_walk2/anim_walk.
@@ -117,6 +122,25 @@ public sealed class WalkerComponent : IActorComponent
         actor.Phase = ActorPhase.Walking;
     }
 
+    /// <summary>W5 Bungee landing release (Zombie.cpp 1326): StartWalkAnim(0) = one PickRandomSpeed +
+    /// the walk-clip Rand(2) selection, clearing HEIGHT_GETTING_BUNGEE_DROPPED's movement block.</summary>
+    internal void StartWalkAfterBungeeDrop(ActorInstance actor, IActorHost host)
+    {
+        actor.WalkBlocked = false;
+        actor.ComponentOwnsWalk = false;
+        PickRandomSpeed(actor, host);
+        var walk = actor.WalkOverride ?? _walk;
+        actor.GaitDriven = walk is not null;
+        if (walk is not null)
+            RollWalkAnimation(actor, host, walk);
+        actor.WalkFrameCursor = 0f;
+        actor.WalkFrame = 0;
+        actor.WalkRateFps = walk is null ? 0f : ScaleAwareRate(actor, walk);
+        actor.WalkDeltaX = 0f;
+        actor.Phase = ActorPhase.Walking;
+        actor.WalkHardCutPending = true;
+    }
+
     /// <summary>Source UpdatePlaying/UpdateActions/UpdateZombiePosition/CheckForPool order:
     /// UpdateZombiePool advances the current height first, the phase action runs, then
     /// CheckForPool tests the post-move square and may start the next transition.</summary>
@@ -124,6 +148,8 @@ public sealed class WalkerComponent : IActorComponent
     {
         if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.ComponentOwnsWalk || actor.IceTrapTicks > 0)
             return;
+        if (actor.BungeeDropImmune)
+            return; // HEIGHT_GETTING_BUNGEE_DROPPED: WalkBlocked, no walking/eat/pool transition
         AdvancePoolHeight(actor, context);
         TickActions(actor, context);
         if (actor.IsAlive && !actor.ComponentOwnsWalk && actor.IceTrapTicks <= 0)

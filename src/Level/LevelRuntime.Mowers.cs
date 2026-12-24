@@ -91,6 +91,10 @@ public sealed partial class LevelRuntime
         _mowers.Clear();
         if (!_boardMode.UsesMowers)
             return;
+        // Board::InitLawnMowers 1616-1637: StageHasRoof() && !mPurchases[STORE_ITEM_ROOF_CLEANER]
+        // returns immediately: a roof board without the shop upgrade has NO mowers at all.
+        if (Plan.Terrain == TerrainKind.Roof && !RoofCleanerOwned)
+            return;
         // r141: optional data mower rows. 4-5 mLevel35 has mowers on all 6 rows while only
         // rows 0..4 are playable (Board.cpp 1628-1635). Empty = every playable row as before.
         var mowerRows = Definition.Lawn?.MowerRows is { Count: > 0 } explicitRows

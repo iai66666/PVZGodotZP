@@ -1,0 +1,329 @@
+using System;
+using System.Collections.Generic;
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>W5 Z_21 BUNGEE_ZOMBIE 5-1 slice (PvZ-Portable Zombie.cpp 304-342, 1090-1400, 7384-7449).
+/// Component owns target column/plant, altitude dive/rise, BungeeDropZombie landing/carrying,
+/// stealing/lifting plant, death cleanup. Phases use the source ZombiePhase numbers 4..10.
+/// The full umbrella interaction and 5-5 BungeeBlitz mode are out of this milestone.</summary>
+public sealed class BungeeComponent : IActorComponent
+{
+    public const int Diving = 4;
+    public const int DivingScreaming = 5;
+    public const int AtBottom = 6;
+    public const int Grabbing = 7;
+    public const int Rising = 8;
+    public const int HitOuchy = 9;
+    public const int Cutscene = 10;
+    public const int NotOnBungee = 0;
+    public const int GettingGrabbed = 1;
+    public const int RisingWithBungee = 2;
+    private readonly float _initialAltitude;
+    private readonly int _altitudeJitterMax;
+    private readonly float _diveStep;
+    private readonly float _screamAltitude;
+    private readonly float _landingThreshold;
+    private readonly float _grassstepAltitude;
+    private readonly float _risingStep;
+    private readonly float _risingExitAltitude;
+    private readonly int _atBottomTicks;
+    private readonly int _grabTicks;
+    private readonly int _cutsceneTicks;
+
+    public BungeeComponent(ComponentDefinition definition)
+    {
+        _initialAltitude = definition.GetFloat("initialAltitude", 3000f);
+        _altitudeJitterMax = Math.Max(0, definition.GetInt("altitudeJitterMax", 150));
+        _diveStep = definition.GetFloat("diveStep", 8f);
+        _screamAltitude = definition.GetFloat("screamAltitude", 1500f);
+        _landingThreshold = definition.GetFloat("landingThreshold", 40f);
+        _grassstepAltitude = definition.GetFloat("grassstepAltitude", 2596f);
+        _risingStep = definition.GetFloat("risingStep", 8f);
+        _risingExitAltitude = definition.GetFloat("risingExitAltitude", 600f);
+        _atBottomTicks = Math.Max(0, definition.GetInt("atBottomTicks", 300));
+        _grabTicks = Math.Max(1, definition.GetInt("grabTicks", 63));
+        _cutsceneTicks = Math.Max(0, definition.GetInt("cutsceneTicks", 200));
+    }
+
+    public string Type => "bungee";
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        actor.ComponentOwnsWalk = true;
+        actor.Variant = false; // Zombie.cpp 340: Bungee sets mVariant=false after the generic roll
+        // Zombie::Initialize 240: generic PickRandomSpeed draws once before the type switch;
+        // Bungee 307/309 then pins mVelX=0 and sets mAnimFrames=4.
+        var lo = actor.Definition.SpeedMin;
+        var hi = MathF.Max(lo, actor.Definition.SpeedMax);
+        var rolledSpeed = hi > lo ? lo + (float)context.Rng.NextFloatRange(hi - lo) : lo;
+        actor.Speed = 0f;
+        actor.AnimTicksPerFrame = rolledSpeed < 0.3f ? 12 : 15;
+        // 308: mAltitude = 3000 + RandRangeInt(0,150) (always drawn, preview included).
+        actor.Altitude = _initialAltitude + context.Rng.NextBelow(_altitudeJitterMax + 1);
+        actor.BungeeTargetCol = -1;
+        actor.BungeeTargetPlantHandle = 0;
+        actor.BungeeRelatedHandle = 0;
+        actor.BungeeAnimElapsed = 0;
+        actor.BungeeDropImmune = false;
+        actor.OnBungeeState = NotOnBungee;
+        if (actor.IsPreview)
+        {
+            // 322-325: off-board Bungee phase CUTSCENE, mPhaseCounter = RandRangeInt(0,200).
+            actor.BungeePhase = Cutscene;
+            actor.StateTimer = context.Rng.NextBelow(_cutsceneTicks + 1);
+            // Preview actors are AI-disabled in this port: CutScene's per-tick Bungee curve never
+            // runs, so keep the preview within the visible street band instead of 3000px up.
+            actor.Altitude = 40f;
+            return;
+        }
+        PickTarget(actor, context);
+        if (actor.RemoveRequested || !actor.IsAlive)
+            return;
+        actor.BungeePhase = Diving; // 320
+        actor.StateTimer = 0;
+    }
+
+    private static bool MakesSun(ActorInstance plant) =>
+        plant.Definition.HasComponent("sunProducer");
+
+    private static bool BungeeTargetExcluded(ActorInstance plant) =>
+        plant.Definition.HasComponent("graveconsume") ||
+        string.Equals(plant.Definition.LegacyId, "COBCANNON", StringComparison.Ordinal);
+
+    private static bool BungeeIsTargetingCell(IActorHost host, int column, int row)
+    {
+        var zombies = host.ZombieInstances;
+        for (var i = 0; i < zombies.Count; i++)
+        {
+            var z = zombies[i];
+            if (z is null || !z.IsZombie || !z.IsAlive) continue;
+            if (z.IsBungeeZombie && z.Row == row && z.BungeeTargetCol == column) return true;
+        }
+        return false;
+    }
+
+    private static int CountBungeesTargetingSunFlowers(IActorHost host)
+    {
+        var count = 0;
+        var zombies = host.ZombieInstances;
+        var plants = host.PlantInstances;
+        for (var i = 0; i < zombies.Count; i++)
+        {
+            var z = zombies[i];
+            if (z is null || !z.IsZombie || !z.IsAlive || !z.IsBungeeZombie || z.BungeeTargetCol < 0) continue;
+            var top = PlantStackRules.GetTopPlantAt(plants, z.BungeeTargetCol, z.Row, PlantPriority.BungeeOrder);
+            if (top is not null && MakesSun(top)) count++;
+        }
+        return count;
+    }
+
+    private static void PickTarget(ActorInstance actor, ActorContext context)
+    {
+        var host = context.Host;
+        var plants = host.PlantInstances;
+        var sunFlowers = 0;
+        for (var i = 0; i < plants.Count; i++)
+            if (plants[i] is { IsPlant: true, IsAlive: true } p && MakesSun(p)) sunFlowers++;
+        // 1093-1096: when all remaining sun flowers are already targeted, stop allowing them.
+        var allowSunFlower = CountBungeesTargetingSunFlowers(host) != sunFlowers - 1;
+        var picks = new List<(int X, int Y, int Weight)>(45);
+        for (var x = 0; x < BoardGeometry.Columns; x++)
+        {
+            for (var y = 0; y < host.RowCount; y++)
+            {
+                if (host.HasGraveStoneAt(x, y)) continue;
+                if (BoardGeometry.PlantRowFor(host.Terrain, y) == PlantRowType.Dirt) continue;
+                var weight = 1;
+                var plant = PlantStackRules.GetTopPlantAt(plants, x, y, PlantPriority.BungeeOrder);
+                if (plant is not null)
+                {
+                    if (!allowSunFlower && MakesSun(plant)) continue;
+                    if (BungeeTargetExcluded(plant)) continue;
+                    weight = 10000; // 1126
+                }
+                if (BungeeIsTargetingCell(host, x, y)) continue;
+                picks.Add((x, y, weight));
+            }
+        }
+        if (picks.Count == 0)
+        {
+            // 1140-1144: no pickable cell -> DieNoLoot. (No umbrella/lily special cells exist here.)
+            ActorSimulation.DieNoLoot(actor, host);
+            return;
+        }
+        var total = 0;
+        for (var i = 0; i < picks.Count; i++) total += picks[i].Weight;
+        // PvzpPickFromWeightedGridArray 153-178: Rand(totalWeight), then subtract in order.
+        var roll = context.Rng.NextBelow(total);
+        var picked = picks[^1];
+        for (var i = 0; i < picks.Count; i++)
+        {
+            roll -= picks[i].Weight;
+            if (roll < 0) { picked = picks[i]; break; }
+        }
+        // 1147-1150: mTargetCol, SetRow, mPosX=GridToPixelX, mPosY=GetPosYBasedOnRow.
+        actor.BungeeTargetCol = picked.X;
+        actor.Row = picked.Y;
+        actor.X = BoardGeometry.GridToPixelX(picked.X);
+        actor.Y = host.GetZombieRowY(actor.X, picked.Y);
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (actor.IsPreview || !actor.IsAlive)
+            return;
+        if (actor.StateTimer > 0)
+            actor.StateTimer--; // 4347-4350 mPhaseCounter-- before UpdateZombieBungee
+        actor.BungeeAnimElapsed++;
+        switch (actor.BungeePhase)
+        {
+            case Diving:
+            case DivingScreaming:
+                StepDiving(actor, context);
+                break;
+            case AtBottom:
+                if (actor.StateTimer <= 0)
+                {
+                    StealTarget(actor, context);
+                    actor.BungeePhase = Grabbing;
+                    actor.BungeeAnimElapsed = 0;
+                }
+                break;
+            case Grabbing:
+                if (actor.BungeeAnimElapsed >= _grabTicks) // anim_grab loop complete
+                {
+                    LiftTarget(actor, context);
+                    actor.BungeePhase = Rising;
+                    actor.BungeeAnimElapsed = 0;
+                }
+                break;
+            case Rising:
+                actor.Altitude += _risingStep;
+                if (actor.Altitude >= _risingExitAltitude)
+                    ActorSimulation.DieNoLoot(actor, context.Host);
+                break;
+            case HitOuchy:
+                if (actor.StateTimer <= 0)
+                    ActorSimulation.DieWithLoot(actor, context.Host);
+                break;
+            case Cutscene:
+                actor.Altitude = 40f; // previews are AI-disabled; no on-board actor enters CUTSCENE
+                if (actor.StateTimer <= 0) actor.StateTimer = _cutsceneTicks;
+                break;
+        }
+    }
+
+    private void StepDiving(ActorInstance actor, ActorContext context)
+    {
+        var oldAltitude = actor.Altitude;
+        actor.Altitude -= _diveStep;
+        // 1350-1353: grassstep when the target marker reaches 3000-404 and there is no cargo.
+        if (actor.BungeePhase == Diving && actor.Altitude <= _grassstepAltitude &&
+            oldAltitude > _grassstepAltitude && actor.BungeeRelatedHandle == 0)
+            context.Cue("grassstep");
+        Landing(actor, context); // 1355
+    }
+
+    private void Landing(ActorInstance actor, ActorContext context)
+    {
+        // 1294-1298: diving scream below 1500 (final boss exception not in 5-1).
+        if (actor.BungeePhase == Diving && actor.Altitude < _screamAltitude)
+        {
+            // Original FOLEY_BUNGEE_SCREAM (bungee_scream.ogg) is absent from the startup slice;
+            // keep the phase transition but do not play a wrong substitute sound.
+            actor.BungeePhase = DivingScreaming;
+        }
+        if (actor.Altitude > _landingThreshold) return;
+        // TODO umbrella plant reflection (5-7 scope); 5-1 has no umbrella.
+        if (actor.Altitude > 0f) return;
+        actor.Altitude = 0f;
+        var dropped = actor.BungeeRelatedHandle != 0 ? context.Host.FindActor(actor.BungeeRelatedHandle) : null;
+        if (dropped is { IsZombie: true, IsAlive: true } cargo)
+        {
+            // 1322-1331: release cargo -> HEIGHT_ZOMBIE_NORMAL, StartWalkAnim(0), rising.
+            cargo.BungeeDropImmune = false;
+            cargo.Phase = ActorPhase.Walking;
+            cargo.GetComponent<WalkerComponent>()?.StartWalkAfterBungeeDrop(cargo, context.Host);
+            actor.BungeeRelatedHandle = 0;
+            actor.BungeePhase = Rising;
+            actor.BungeeAnimElapsed = 0;
+        }
+        else
+        {
+            // 1332-1338: otherwise wait at the bottom, 300 ticks then grab.
+            actor.BungeePhase = AtBottom;
+            actor.StateTimer = _atBottomTicks;
+            actor.BungeeAnimElapsed = 0;
+        }
+    }
+
+    private static void StealTarget(ActorInstance actor, ActorContext context)
+    {
+        // 1234-1250: GetTopPlantAt(BUNGEE_ORDER) and flag GETTING_GRABBED_BY_BUNGEE.
+        var top = PlantStackRules.GetTopPlantAt(context.Host.PlantInstances, actor.BungeeTargetCol,
+            actor.Row, PlantPriority.BungeeOrder);
+        if (top is null || PlantStackRules.IsNotOnGround(top)) return;
+        if (BungeeTargetExcluded(top)) return;
+        actor.BungeeTargetPlantHandle = top.Handle;
+        top.OnBungeeState = GettingGrabbed;
+    }
+
+    private static void LiftTarget(ActorInstance actor, ActorContext context)
+    {
+        // 1252-1290: plant state RISING_WITH_BUNGEE, FOLEY_FLOOP, reanim rate 0.1.
+        var plant = actor.BungeeTargetPlantHandle != 0
+            ? context.Host.FindActor(actor.BungeeTargetPlantHandle) : null;
+        if (plant is not { IsPlant: true }) return;
+        plant.OnBungeeState = RisingWithBungee;
+        context.Cue("floop");
+        plant.BodyAnimationRateFps = 0.1f;
+    }
+
+    /// <summary>BungeeDie (7405-7424): phase GRABBING releases a grabbed plant; otherwise a
+    /// target still attached while RISING_WITH_BUNGEE is killed. A carried airdrop zombie dies
+    /// without loot. Idempotent via BungeeCleanupDone.</summary>
+    public static void CleanupOnDeath(ActorInstance actor, IActorHost host)
+    {
+        if (actor is null || !actor.IsZombie || !actor.IsBungeeZombie || actor.BungeeCleanupDone)
+            return;
+        actor.BungeeCleanupDone = true;
+        var plant = actor.BungeeTargetPlantHandle != 0 ? host.FindActor(actor.BungeeTargetPlantHandle) : null;
+        if (actor.BungeePhase == Grabbing && plant is { IsPlant: true, IsAlive: true })
+        {
+            if (plant.OnBungeeState == GettingGrabbed) plant.OnBungeeState = NotOnBungee;
+            plant = null; // BungeeDropPlant nulls mTargetPlantID for the GRABBING branch
+        }
+        if (plant is { IsPlant: true, IsAlive: true } && plant.OnBungeeState == RisingWithBungee)
+        {
+            plant.OnBungeeState = NotOnBungee;
+            ActorSimulation.ApplyDamage(plant, 1_000_000, DamageKind.Chomp, host);
+        }
+        var dropped = actor.BungeeRelatedHandle != 0 ? host.FindActor(actor.BungeeRelatedHandle) : null;
+        if (dropped is { IsZombie: true, IsAlive: true })
+            ActorSimulation.DieNoLoot(dropped, host);
+    }
+
+    /// <summary>BungeeDropZombie (Zombie.cpp 1153-1168): carrier gets target col/row + relation,
+    /// dropped zombie is positioned at carrier X-15 and becomes HEIGHT_GETTING_BUNGEE_DROPPED.
+    /// Called by LevelRuntime.SpawnZombiesFromSky after both AddZombie initializations complete.</summary>
+    public static void BungeeDropZombie(ActorInstance carrier, ActorInstance dropped, int gridX, int gridY, IActorHost host)
+    {
+        carrier.ComponentOwnsWalk = true;
+        carrier.BungeeTargetCol = gridX;
+        carrier.Row = gridY;
+        carrier.X = BoardGeometry.GridToPixelX(gridX);
+        carrier.Y = host.GetZombieRowY(carrier.X, gridY);
+        carrier.BungeeRelatedHandle = dropped.Handle;
+        carrier.BungeePhase = Diving;
+        carrier.BungeeAnimElapsed = 0;
+        dropped.X = carrier.X - 15f;
+        dropped.Row = gridY;
+        dropped.Y = host.GetZombieRowY(dropped.X, gridY);
+        dropped.BungeeDropImmune = true;
+        dropped.Phase = ActorPhase.Idle;
+        dropped.ComponentOwnsWalk = false;
+        dropped.WalkBlocked = true;
+    }
+}

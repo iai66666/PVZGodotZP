@@ -1,0 +1,88 @@
+using System;
+using System.Linq;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using Xunit;
+
+namespace PVZGodotZP.Core.Tests;
+
+public sealed class World5M1BungeeCoreTests
+{
+    private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
+
+    [Fact]
+    public void RoofSkyDropRules_MatchSourceLevelThresholdsAndGrid()
+    {
+        Assert.Equal(new RoofSkyDropSpec(2, 3), RoofSkyDropRules.ForLevel(41));
+        Assert.Equal(new RoofSkyDropSpec(2, 3), RoofSkyDropRules.ForLevel(42));
+        Assert.Equal(new RoofSkyDropSpec(3, 5), RoofSkyDropRules.ForLevel(43));
+        Assert.Equal(new RoofSkyDropSpec(3, 5), RoofSkyDropRules.ForLevel(45));
+        Assert.Equal(new RoofSkyDropSpec(3, 7), RoofSkyDropRules.ForLevel(46));
+        Assert.Equal(new RoofSkyDropSpec(3, 7), RoofSkyDropRules.ForLevel(50));
+        var cells = RoofSkyDropRules.SetupBungeeDrop();
+        Assert.Equal(25, cells.Length);
+        Assert.Equal(Enumerable.Range(4, 5).SelectMany(x => Enumerable.Range(0, 5).Select(y => (x, y))),
+            cells.Select(c => (c.X, c.Y)));
+        Assert.All(cells, c => Assert.Equal(10000, c.Weight));
+        var rng = new Mt19937(20261213u);
+        var pick = RoofSkyDropRules.PickWeightedIndex(Enumerable.Repeat(10000, 25).ToArray(), rng);
+        Assert.InRange(pick, 0, 24);
+        Assert.Equal(-1, RoofSkyDropRules.PickWeightedIndex(new[] { 0, 0 }, rng));
+    }
+
+    [Fact]
+    public void CabbageSplat_Profile_IsDecodedFromSourceCabbageSplatAndKeepsTextures()
+    {
+        var p = ProjectileParticleCatalog.Get(ProjectileSplatKind.Cabbage);
+        Assert.NotNull(p);
+        Assert.Equal("CABBAGE", p!.Id);
+        Assert.Equal(-38f, p.SplatOffsetX);
+        Assert.Equal(23f, p.SplatOffsetY);
+        Assert.Equal(4, p.SplatFrames);
+        Assert.Equal(3, p.BitsFrames);
+        Assert.Equal(20, p.SplatDuration);
+        Assert.Equal(20, p.BitsDuration);
+        Assert.Equal(6f, p.BitsCountMin);
+        Assert.Equal(10f, p.BitsCountMax);
+        var z = Catalog.GetProjectile("CABBAGE");
+        var lob = BattleProjectile.Create(1, z, 100f, 200f, 2, 2.5f, 40, 300f, false, z.RangeFlags,
+            rotationSpeed: -0.05f, velocityY: 0f, lobbedVelocityZ: -7f, lobbedAccelerationZ: 0.115f,
+            lobbedRotationStart: z.LobbedRotationStart, terrain: TerrainKind.Roof, rows: 5);
+        Assert.Equal(ProjectileSplatKind.Cabbage, lob.SplatKind);
+        Assert.Equal(102f, ProjectileHitParticles.WorldPosition(lob.SplatKind, 140f, 210f).X);
+        Assert.Equal(233f, ProjectileHitParticles.WorldPosition(lob.SplatKind, 140f, 210f).Y);
+    }
+
+    [Fact]
+    public void Bungee_DataAndDamageGate_OnlyAtBottomOrGrabbingHittable()
+    {
+        var cat = Catalog;
+        var bungee = cat.Get("Z_21");
+        Assert.Equal(ActorImplementationStatus.Implemented, bungee.Status);
+        Assert.Equal("Zombie_bungi", bungee.Reanim!.Body);
+        Assert.Contains(bungee.Components, c => c.Type == "bungee");
+        Assert.Contains(bungee.Components, c => c.Type == "walker");
+        Assert.Equal(-3f, bungee.VisualRootOffsetX);
+        Assert.Equal(-8f, bungee.VisualRootOffsetY);
+        Assert.Equal(3000f, bungee.FindComponent("bungee")!.GetFloat("initialAltitude", 0));
+        var host = new NullActorHost(0x52101u);
+        var a = ActorSimulation.Spawn(cat, bungee, 9, 0f, 0f, 0, 0, true, host);
+        Assert.True(a.IsBungeeZombie);
+        Assert.Equal(BungeeComponent.Diving, a.BungeePhase);
+        Assert.True(a.Altitude >= 3000f && a.Altitude <= 3150f);
+        Assert.Equal(450, a.Health);
+        Assert.False(a.BungeeDropImmune);
+        Assert.False(a.ApplyDamage(40));
+        Assert.Equal(450, a.Health); // Diving: EffectedByDamage 8107 false
+        a.BungeeDropImmune = true;
+        a.BungeePhase = BungeeComponent.AtBottom;
+        Assert.False(a.ApplyDamage(40));
+        Assert.Equal(450, a.Health); // GETTING_BUNGEE_DROPPED immune
+        a.BungeeDropImmune = false;
+        a.ApplyDamage(40);
+        Assert.Equal(410, a.Health); // AT_BOTTOM/GRABBING vulnerable
+        a.BungeePhase = BungeeComponent.Grabbing;
+        a.ApplyDamage(40);
+        Assert.Equal(370, a.Health);
+    }
+}

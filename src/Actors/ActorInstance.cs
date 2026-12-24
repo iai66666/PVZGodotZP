@@ -106,6 +106,17 @@ public sealed partial class ActorInstance
     public bool DamageImmune { get; set; }
     /// <summary>Zombie::mAnimTicksPerFrame (Jack Initialize 502 sets 6; generic default 12).</summary>
     public int AnimTicksPerFrame { get; set; } = 12;
+    // W5 Z_21 BUNGEE (Zombie.cpp 304-342, 1090-1400): phase enum numbers 4..10 are the source
+    // ZombiePhase values; target col/row and plant handle are the mTargetCol/mTargetPlantID pair.
+    public int BungeePhase { get; set; }
+    public int BungeeTargetCol { get; set; } = -1;
+    public long BungeeTargetPlantHandle { get; set; }
+    public long BungeeRelatedHandle { get; set; }
+    public int BungeeAnimElapsed { get; set; }
+    public bool BungeeDropImmune { get; set; }
+    public int OnBungeeState { get; set; }
+    public bool BungeeCleanupDone { get; set; }
+    public bool BungeeHitUmbrella { get; set; }
     public int MindControlAnimTicksPerFrame { get; internal set; } = 18;
 
     public bool AiEnabled { get; set; } = true;
@@ -513,7 +524,7 @@ public sealed partial class ActorInstance
     /// DieWithLoot removes the actor at removeRequested. The implemented game has no
     /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
     public bool ShowsGroundShadow =>
-        IsZombie && Definition.Shadow is not null && !RemoveRequested && !GraveRising && !InPool && !HideGroundShadow &&
+        IsZombie && Definition.Shadow is not null && !RemoveRequested && !GraveRising && !InPool && !HideGroundShadow && !BungeeDropImmune &&
         Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool) &&
         // r122 HasShadow 9306-9317: PHASE_BOBSLED_BOARDING never draws a ground shadow for any
         // of the four members (leader Phase stays Walking, followers SledRiding).
@@ -560,6 +571,15 @@ public sealed partial class ActorInstance
         EatenFlashCountdown = 0;
         RecentlyEatenSetTick = -1;
         EatenFlashSetTick = -1;
+        BungeePhase = 0;
+        BungeeTargetCol = -1;
+        BungeeTargetPlantHandle = 0;
+        BungeeRelatedHandle = 0;
+        BungeeAnimElapsed = 0;
+        BungeeDropImmune = false;
+        OnBungeeState = 0;
+        BungeeCleanupDone = false;
+        BungeeHitUmbrella = false;
         JustGotShotCounter = 0;
         ShieldJustGotShotCounter = 0;
         ShieldRecoilCounter = 0;
@@ -834,6 +854,12 @@ public sealed partial class ActorInstance
     public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal, DamageFlags flags = DamageFlags.None)
     {
         if (amount <= 0 || !IsAlive)
+            return false;
+        // W5 Zombie::EffectedByDamage 8107-8115: Bungee only AT_BOTTOM/GRABBING; an airdropped
+        // zombie cannot be hit while HEIGHT_GETTING_BUNGEE_DROPPED.
+        if (IsZombie && IsBungeeZombie && BungeePhase is not (6 or 7))
+            return false;
+        if (BungeeDropImmune)
             return false;
         if (kind == DamageKind.Eaten && (!CanBeEaten || IsAwakeChewImmune))
             return false;

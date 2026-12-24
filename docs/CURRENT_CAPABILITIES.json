@@ -10,8 +10,8 @@
   },
   "levels": {
     "total": 50,
-    "routedCount": 40,
-    "pendingCount": 10,
+    "routedCount": 41,
+    "pendingCount": 9,
     "routedIds": [
       "1-1",
       "1-2",
@@ -52,10 +52,10 @@
       "4-7",
       "4-8",
       "4-9",
-      "4-10"
+      "4-10",
+      "5-1"
     ],
     "pendingIds": [
-      "5-1",
       "5-2",
       "5-3",
       "5-4",
@@ -67,13 +67,13 @@
       "5-10"
     ],
     "schemaVersionCounts": {
-      "2": 9,
-      "3": 41
+      "2": 8,
+      "3": 42
     },
     "levelSceneDeclarations": {
-      "true": 40,
+      "true": 41,
       "false": 1,
-      "unspecified": 9
+      "unspecified": 8
     },
     "byArea": [
       {
@@ -151,19 +151,19 @@
           "roof"
         ],
         "total": 10,
-        "routed": 0,
+        "routed": 1,
         "schemaVersionCounts": {
-          "2": 9,
-          "3": 1
+          "2": 8,
+          "3": 2
         },
         "levelSceneDeclarations": {
-          "true": 0,
+          "true": 1,
           "false": 1,
-          "unspecified": 9
+          "unspecified": 8
         },
         "unsupportedReasons": {
           "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability": 1,
-          "schemaVersion 2 is legacy; LevelScene needs v3+": 9
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 8
         }
       }
     ],
@@ -733,14 +733,14 @@
         "id": "5-1",
         "area": 5,
         "terrain": "roof",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "handler": "adventure",
         "minigameMode": "",
         "conveyorMode": "",
-        "declaresLevelScene": null,
+        "declaresLevelScene": true,
         "finishesAdventure": false,
-        "routable": false,
-        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+        "routable": true,
+        "unsupportedReason": null
       },
       {
         "index": 42,
@@ -873,8 +873,8 @@
   "actors": {
     "plants": {
       "total": 49,
-      "implemented": 32,
-      "dataOnly": 17,
+      "implemented": 34,
+      "dataOnly": 15,
       "implementedIds": [
         "P_01",
         "P_02",
@@ -907,11 +907,11 @@
         "P_29",
         "P_30",
         "P_31",
-        "P_32"
+        "P_32",
+        "P_33",
+        "P_34"
       ],
       "dataOnlyIds": [
-        "P_33",
-        "P_34",
         "P_35",
         "P_36",
         "P_37",
@@ -931,8 +931,8 @@
     },
     "zombies": {
       "total": 33,
-      "implemented": 19,
-      "dataOnly": 14,
+      "implemented": 20,
+      "dataOnly": 13,
       "implementedIds": [
         "Z_01",
         "Z_02",
@@ -952,11 +952,11 @@
         "Z_17",
         "Z_18",
         "Z_19",
-        "Z_20"
+        "Z_20",
+        "Z_21"
       ],
       "dataOnlyIds": [
         "Z_11",
-        "Z_21",
         "Z_22",
         "Z_23",
         "Z_24",
