@@ -85,6 +85,13 @@ public partial class R127ThreepeaterPreviewEdgeProbe
         var mineSlot = Slot(rt, "POTATO_MINE");
         Check("A01 3-3 battle has THREEPEATER / PEASHOOTER / POTATO_MINE cards", slot >= 0 && peaSlot >= 0 && mineSlot >= 0, "slots=" + slot + "/" + peaSlot + "/" + mineSlot);
 
+        // r43: runtime Phase=Battle (reached via explicit runtime.Step calls) does not mean the viewport
+        // has painted the Battle screen yet: the last frame can still be the Intro "House" screen and can
+        // flip to the full HUD mid-capture (the A23 whole-window baseline race, Round19 §4). Keep _Process
+        // on until consecutive viewport images are identical, then freeze and run the isolated screenshots.
+        L("PREVIEW settle wait starts: process on, expecting a settled Battle frame (not Intro House)");
+        await WaitForSettledViewportAsync("preview_battle");
+
         // Own the preview state deterministically: LevelScene._Process would call
         // UpdatePlantCursorPreview(mouse) every frame and re-show the views; with process off
         // the probe can hide individual layers for isolated screenshot diffs and still invoke
@@ -96,6 +103,16 @@ public partial class R127ThreepeaterPreviewEdgeProbe
         Check("A02 SelectBattleCard(THREEPEATER) via the real runtime selection entry", rt.SelectBattleCard(slot) && rt.SelectedCard == slot);
         UpdatePreview(lv, waterMouse);
         await Frames(2);
+
+        // r43 second settle: with _Process off the successful SelectBattleCard() does not reliably repaint
+        // the HUD seed-packet "selected" darkening. In an r43 stress run that repaint landed between the
+        // base and ghost captures and added the 60x84 card ROI to ghostBox (282x269 instead of 82x92).
+        // Let _Process queue/repaint the selected state now, wait until the viewport is stable, freeze again.
+        L("PREVIEW selected-state settle wait starts (HUD packet darkening; process on)");
+        lv.SetProcess(true);
+        await WaitForSettledViewportAsync("preview_selected_battle");
+        lv.SetProcess(false);
+        await Frames(1);
 
         var ghostBody = ghost.Body;
         var gridBody = grid.Body;

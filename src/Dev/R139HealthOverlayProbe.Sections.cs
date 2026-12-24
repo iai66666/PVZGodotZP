@@ -438,6 +438,17 @@ public partial class R139HealthOverlayProbe
             if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
         var w = baseImg.GetWidth(); var h = baseImg.GetHeight();
         var a = baseImg.GetData(); var c = coverImg.GetData(); var labBytes = labelImg.GetData(); var b = bothImg.GetData();
+        // r43: the persistent bottom-left FPS/TPS readout is still visible in the captured frame even though
+        // MenuSettings.ShowPerformanceStats=false was logged; its changing digits pollute whole-frame diffs.
+        // It is not a cover or a health label: exclude only that physical ROI (wide 1280x720 ink x<=90,y>=648;
+        // mask x<200,y>=600). At 4:3 the screenshot is h=600, so the mask is empty and that oracle is unchanged.
+        bool IsPerfHudPixel(int byteOffset)
+        {
+            var pixel = byteOffset >> 2;
+            var px = pixel % w;
+            var py = pixel / w;
+            return px < 200 && py >= 600;
+        }
         int MaxDelta(byte[] x, byte[] y, int i)
         {
             var d = Math.Abs(x[i] - y[i]);
@@ -450,6 +461,7 @@ public partial class R139HealthOverlayProbe
         long bothDeltaSum = 0, labelDeltaSum = 0;
         for (var i = 0; i < a.Length; i += 4)
         {
+            if (IsPerfHudPixel(i)) continue;
             var coverPaints = MaxDelta(c, a, i) > 2;
             var labelPaints = MaxDelta(labBytes, a, i) > 2;
             if (coverPaints) coverPixels++;
@@ -578,6 +590,7 @@ public partial class R139HealthOverlayProbe
     private async Task PixelOcclusionAsync()
     {
         L("=== C: r141 label overlap is preserved; same-row zombie text over plant text; three overlapping zombie labels all draw ===");
+        L("C oracle mask: CoverTest excludes dynamic FPS/TPS pixels x<200 && y>=600 (wide h=720); 4:3 h=600 is unaffected; z/thresholds unchanged");
         MenuSettings.ShowPerformanceStats = false;
         PerformanceDisplay.Instance?.RefreshFromSettings("r141-probe-pixel-isolation");
         await Frames(2);

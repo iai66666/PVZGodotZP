@@ -145,12 +145,23 @@ public partial class R119PreviewHintProbe : Node2D
     private async Task<bool> ReachBattle(LevelScene scene, LevelRuntime rt)
     {
         var guard = 0;
+        var daveAdvances = 0;
         while (rt.Phase != LevelPhase.Battle && guard++ < 120000)
         {
             if (rt.Phase == LevelPhase.Chooser) ConfirmThroughScene(scene, Picks);
+            else if (rt.Phase == LevelPhase.Intro && rt.DaveDialogueActive)
+            {
+                // r43: r132 added the source 3-1 "first-501" Crazy Dave line. runtime.Step() alone
+                // freezes the intro timeline while Dave is talking, so a probe waiting for Battle
+                // must click through the dialogue exactly like a player (same path as other probes).
+                rt.AdvanceDaveDialogue();
+                daveAdvances++;
+            }
             else rt.Step();
         }
         await Frames(2);
+        if (daveAdvances > 0)
+            GD.Print($"R119 DAVE advanced lines={daveAdvances} phase={rt.Phase} battle={rt.Phase == LevelPhase.Battle}");
         return rt.Phase == LevelPhase.Battle;
     }
 
@@ -191,7 +202,10 @@ public partial class R119PreviewHintProbe : Node2D
             for (var x = px0; x <= px1; x++)
             {
                 var c = img.GetPixel(x, y); sr += c.R8; sg += c.G8; sb += c.B8; n++;
-                if (c.R8 >= 235 && c.G8 >= 235 && c.B8 >= 232) white++;
+                // r43: count neutral placeholder white only (background3.jpg hole is 255,255,255).
+                // Bright cyan caustic twinkles (e.g. 239,255,255) are legitimate rendered water.
+                var cmax = Math.Max(c.R8, Math.Max(c.G8, c.B8)); var cmin = Math.Min(c.R8, Math.Min(c.G8, c.B8));
+                if (cmin >= 235 && cmax - cmin <= 10 && c.B8 >= 232) white++;
             }
         return (n > 0 ? sr / n : 0, n > 0 ? sg / n : 0, n > 0 ? sb / n : 0, n, white);
     }
@@ -229,7 +243,7 @@ public partial class R119PreviewHintProbe : Node2D
             var stats = SampleContent(img, visible, root, x0, y0, x1, y1);
             Check(label + ": visible outer pool strip is rendered water (no uncovered white pixels)",
                 stats.n > 100 && stats.nearWhite == 0 && stats.r < 205 && stats.g > 150 && stats.b - stats.r > 35,
-                $"contentRect=[{F(x0)},{F(y0)}..{F(x1)},{F(y1)}] pixels={stats.n} nearWhite(RGB>=235)={stats.nearWhite} avg=({stats.r:F1},{stats.g:F1},{stats.b:F1})");
+                $"contentRect=[{F(x0)},{F(y0)}..{F(x1)},{F(y1)}] pixels={stats.n} nearWhite(neutral RGB>=235, spread<=10)={stats.nearWhite} avg=({stats.r:F1},{stats.g:F1},{stats.b:F1})");
         }
         var wclip = Prop(water, "LastClipRect") is Rect2 wc ? wc : new Rect2(0f, 0f, 800f, 600f);
         var expectedTris = ExpectedCausticTriangles(wclip, StageCamera(scene));
@@ -290,7 +304,13 @@ public partial class R119PreviewHintProbe : Node2D
                 CheckWideWater("preview intro start (right edge)", img, scene, rt, s.x0, 300f, s.x1, 420f);
             }
 
+            // r43: r132 added 3-1 Dave first-501 (+2500 timeline shift) so a bare SeekTo(2600)
+            // now lands at EffectiveCutsceneTick=100 (Intro House frame, camera -87) instead of
+            // the historical green camera-pan tick2600. Seek again by the shift to address the
+            // cutscene clock the camera track actually evaluates (EffectiveCutsceneTick).
             rt.SeekTo(2600);
+            if (rt.EffectiveCutsceneTick < 2600 && rt.DaveShiftTicks > 0)
+                rt.SeekTo(2600 + rt.DaveShiftTicks);
             await Frames(2);
             img = await Shot("preview_intro_mid");
             PreviewRecord(scene, rt, "preview_intro_mid", img!);
@@ -301,6 +321,8 @@ public partial class R119PreviewHintProbe : Node2D
             }
 
             rt.SeekTo(3500);
+            if (rt.EffectiveCutsceneTick < 3500 && rt.DaveShiftTicks > 0)
+                rt.SeekTo(3500 + rt.DaveShiftTicks);
             await Frames(2);
             img = await Shot("preview_intro_end");
             PreviewRecord(scene, rt, "preview_intro_end", img!);

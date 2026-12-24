@@ -277,3 +277,8 @@ Probe-agent addendum (Round38): ScaredySporeR61/PuffFumeR60 captures are now wid
 ## 27. Round40 — review17 FOG+1 AboveFog + CursorPreview/TOP tie
 
 Seam: HighestBoard590 < TopParticle591 == CursorPreview591 (PlantPreview earlier sibling) < Fog/Storm593 < AboveFog594 < TopUi/Hud595. Actor.ParticleCanvasZ maps source FOG+1/>=500000 to AboveFog594 (Plantern P26 500001 rel/eff594 ZAsRelative=false > Fog593), TOP400000/legacy44/45 stays TopParticle591. R164 true4-1 PCZ400000=591 PCZ500001=594, previewIndex4<EntityRoot8, dirt591=Fog? <Fog593, Plantern handle147 eff594. R164 89/0 both; R131 4:3 103/0; R141Fog 4:3 67/0; Core1881/0; selftest239/0; golden30/0; gates190/171; validate crossIssues0; capability current. R134/R139/R120 seam static updated not rerun. Docs W4_REVIEW17_ABOVEFOG_PREVIEW_R40.md. No commit.
+
+
+## 28. Round43 — close Round19 four probe debts (probe-only)
+
+R151 digger_rise z → ZombieEffectZ(dz)=411 & actor+1: 60/0×2. R119 zh-Hans: ReachBattle clicks Dave first-501 (lines=5) → Battle; also re-seek 2600/3500 by DaveShift (eff tick restored) and nearWhite=neutral placeholder white only: 61/0 4:3, 80/0 16:9. R127: added settled-viewport waits before & after SelectBattleCard (Intro→Battle and HUD selected-packet repaint races; geometry asserts unchanged): final 11/11 runs 189/0 (5×4:3 + 6×wide incl smoke), pre-fix stress 169_2 188/1 recorded. R139: CoverTest wide oracle excludes dynamic FPS/TPS ROI x<200,y>=600 only (4:3 mask empty; thresholds/z unchanged): wide 5/5 & 4:3 3/3 all160/0. Baseline build0 Core1881/0 gates190/171 capability current validate crossIssues0 selftest239/0 golden30/0. Docs W4_ROUND43_VALIDATION_DEBT_R43.md. No commit.

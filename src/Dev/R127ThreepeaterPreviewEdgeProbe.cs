@@ -269,6 +269,33 @@ public partial class R127ThreepeaterPreviewEdgeProbe : Node2D
         return image;
     }
 
+    /// <summary>r43: wait until the viewport has painted a settled frame (same RGBA image on stableFrames
+    /// consecutive frames) while LevelScene._Process is left enabled. Used before the first isolated
+    /// preview capture so the base and all ghost/grid variants are taken on the same Battle screen,
+    /// never across the Intro-House -> Battle-HUD transition. Geometry assertions are unchanged.</summary>
+    private async Task WaitForSettledViewportAsync(string label, int stableFrames = 3, int maxFrames = 240)
+    {
+        Image? prev = null;
+        var stable = 0;
+        for (var i = 0; i < maxFrames; i++)
+        {
+            await Frames(1);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var img = GetViewport().GetTexture()?.GetImage();
+            if (img is null) continue;
+            if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
+            var same = prev is not null && DiffBox(prev, img).Empty;
+            stable = same ? stable + 1 : 0;
+            prev = img;
+            if (stable >= stableFrames)
+            {
+                L("SETTLE " + label + " frames=" + (i + 1) + " stable=" + stableFrames + " window=" + img.GetWidth() + "x" + img.GetHeight());
+                return;
+            }
+        }
+        throw new InvalidOperationException("viewport did not settle for " + label + " in " + maxFrames + " frames");
+    }
+
     private sealed record Box(int Count, int MinX, int MinY, int MaxX, int MaxY)
     {
         public bool Empty => Count == 0;
