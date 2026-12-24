@@ -4090,6 +4090,14 @@ public partial class LevelScene : Control
             return; // StoreScreenOverlay owns Escape/Return and the board is already Won.
         if (IsChooserStoreOpen)
             return; // Chooser-owned store owns Escape/Return; chooser clock/input stay frozen.
+        // R96 W5M2R3-MECH-01: the active warning LawnDialog owns Y/Space/Enter=YES and N/Esc=NO
+        // before the chooser's ESC=menu or any pause/battle shortcut sees the key.
+        if (!string.IsNullOrEmpty(_chooserWarningKey))
+        {
+            HandleChooserWarningKey(key.Keycode);
+            AcceptEvent();
+            return;
+        }
         if (_resumePrompt)
         {
             if (HandleResumePromptKey(key.Keycode))

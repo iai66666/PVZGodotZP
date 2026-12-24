@@ -213,12 +213,25 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // r70: keep an owned copy of the profile inputs so a live Dave YES that is
             // persisted mid-intro can re-evaluate the same chooser gate immediately.
             _chooserPolicyOverride = chooserPolicy;
+            var w5FinishedReplayDisabled = chooserProfile?.AdventureFinished == true && definition.Area == 5;
+            var snapshotUnlocks = chooserProfile?.Unlocks.ToArray() ?? Array.Empty<string>();
+            if (w5FinishedReplayDisabled)
+            {
+                // R96 scope decision (WORLD5_SCOPE): W5 this milestone is first-time only;
+                // finished-adventure replay is deferred until after M9 (full replay schedule,
+                // 5-1 introduced-BUNGEE, pool49 art for dataOnly cards). A finished profile
+                // opening a W5 level therefore falls back to that level's first-run data pool,
+                // no auto-pick, and the normal first-time wave schedule. Do not alter W4.
+                snapshotUnlocks = definition.SeedBank.Chooser is { Pool.Count: > 0 } firstRunPool
+                    ? firstRunPool.Pool.ToArray() : Array.Empty<string>();
+                GD.Print($"LEVEL W5 finished-adventure replay DISABLED for first-run scope level={definition.Id} fallbackPool={snapshotUnlocks.Length}; deferred replay/pool49 work after M9");
+            }
             _chooserProfileSnapshot = chooserProfile == null
                 ? null
                 : new SeedChooserProfile
                 {
-                    Unlocks = chooserProfile.Unlocks.ToArray(),
-                    AdventureFinished = chooserProfile.AdventureFinished,
+                    Unlocks = snapshotUnlocks,
+                    AdventureFinished = w5FinishedReplayDisabled ? false : chooserProfile.AdventureFinished,
                     Purchases = chooserProfile.Purchases,
                     Level = chooserProfile.Level,
                     Coins = chooserProfile.Coins,
@@ -392,7 +405,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool ChooserEnabled => _chooserDecision is { ShowChooser: true };
     /// <summary>W5 M2: finished-adventure adventure replay. Source SeedChooserScreen ctor runs
     /// CrazyDavePickSeeds only for IsAdventureMode() &amp;&amp; !IsFirstTimeAdventureMode().</summary>
-    public bool ChooserAdventureReplay => _chooserProfileSnapshot is { AdventureFinished: true } && !Plan.IsMinigame &&
+    public bool ChooserAdventureReplay => _chooserProfileSnapshot is { AdventureFinished: true } && Plan.Area != 5 && !Plan.IsMinigame &&
         string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase);
     /// <summary>R94: source IsFirstTimeAdventureMode() for chooser warning branches (first-time
     /// mLevel11/mLevel21 specially named warnings only; finished replay/other modes use generic).</summary>

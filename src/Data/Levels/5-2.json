@@ -72,7 +72,6 @@
     "BUNGEE_ZOMBIE"
   ],
   "firstCountdownReplay": 1800,
-  "finishedAdventureReplaySchedule": true,
   "waves": {
     "mode": "points",
     "count": 20,

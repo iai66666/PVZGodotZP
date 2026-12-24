@@ -31,7 +31,11 @@ public sealed class World5M2CoreTests
         Assert.Equal("chooseyourseeds", d.Intro.Music.Track); Assert.True(d.Intro.Music.FromStart); Assert.Equal("hugewave.ogg", d.Intro.HugeWaveSound); Assert.Equal("siren.ogg", d.Intro.SirenSound);
         Assert.Null(d.Dave); // 5-2 has no Dave branch/variant; intro is still present (4-2 is the no-Dave template).
         Assert.NotNull(d.Lawn); Assert.Equal(550, d.Lawn.MowerEntryTicks); Assert.NotNull(d.ReadySetPlant); Assert.True(d.ReadySetPlant.Enabled); Assert.Equal(1830, d.ReadySetPlant.DurationTicks);
-        Assert.Equal(1800, d.FirstCountdownReplay); Assert.True(d.FinishedAdventureReplaySchedule); Assert.False(data.GetLevel(41).Definition.FinishedAdventureReplaySchedule); Assert.Equal("grazetheroof", d.Music.Track); Assert.Equal(3.999637188208617d, d.Music.LoopOffsetSeconds, 9);
+        Assert.Equal(1800, d.FirstCountdownReplay);
+        // R96 W5_SCOPE: first-time only this milestone; NO W5 level opts into finished-adventure replay.
+        Assert.False(d.FinishedAdventureReplaySchedule);
+        foreach (var w5 in data.Levels.Where(l => l.Definition.Area == 5)) Assert.False(w5.Definition.FinishedAdventureReplaySchedule, $"W5 replay disabled: {w5.Id}");
+        Assert.Equal("grazetheroof", d.Music.Track); Assert.Equal(3.999637188208617d, d.Music.LoopOffsetSeconds, 9);
         Assert.Equal("background5.jpg", d.Presentation.Background); Assert.Equal(-220f, d.Presentation.BackgroundOffsetX); Assert.Equal(6, d.Presentation.SeedBankSlots);
         Assert.Equal("background5.jpg", d.Background.Texture); Assert.Equal(-220f, d.Background.OffsetX); Assert.Equal(0f, d.Background.OffsetY); Assert.Equal(0f, d.Background.CameraX);
         Assert.Equal("5-3", d.NextLevel); Assert.Equal("KERNEL_PULT", Assert.Single(d.Reward.Seeds));
@@ -167,37 +171,33 @@ public sealed class World5M2CoreTests
         Assert.Equal(("WINTER_MELON", "MELON_PULT"), (multiUpgrade[1].UpgradeTo, multiUpgrade[1].UpgradeFrom));
         Assert.Equal("SEED_CHOOSER_UPGRADE_WARNING", multiUpgrade[0].MessageKey);
 
-        // R95 mechanism candidate: finished5-1 replay actual available tree has pool49 with FLOWER_POT although static pool is33.
+        // R96 W5 replay disabled/scope rollback: the enabled first-run pool for5-1 is the data pool33 (no FLOWER_POT seed);
+        // the old R95 finished5-1 pool49 ROOF exercise is no longer a W5 reachable route (pool49/replay deferred after M9).
         var p51 = data.GetLevel(41).Definition;
-        var actual51Pool = data.Plants.Select(plant => plant.Id).ToList();
         var roofNoPot51 = new[] { "SUNFLOWER", "PEASHOOTER", "WALL_NUT", "SNOW_PEA", "CHERRY_BOMB", "SQUASH" };
-        Assert.Equal(33, p51.SeedBank.Chooser!.Pool.Count); Assert.DoesNotContain("FLOWER_POT", p51.SeedBank.Chooser.Pool); Assert.Equal(49, actual51Pool.Count); Assert.Contains("FLOWER_POT", actual51Pool);
-        Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(p51, roofNoPot51, firstTimeAdventure: false)); // static legacy pool deliberately lacks POT
-        var actualWarnings51 = SeedChooserAdvisor.EvaluateStartButtonWarnings(p51, roofNoPot51, firstTimeAdventure: false, availableSeedIds: actual51Pool);
-        Assert.Equal(SeedChooserStartWarning.Roof, Assert.Single(actualWarnings51).Warning); Assert.Equal("SEED_CHOOSER_ROOF_WARNING", actualWarnings51[0].MessageKey);
-        Assert.Empty(SeedChooserAdvisor.EvaluateStartButtonWarnings(p51, roofNoPot51.Append("FLOWER_POT"), firstTimeAdventure: false, availableSeedIds: actual51Pool));
+        Assert.Equal(33, p51.SeedBank.Chooser!.Pool.Count); Assert.DoesNotContain("FLOWER_POT", p51.SeedBank.Chooser.Pool);
+        Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(p51, roofNoPot51, firstTimeAdventure: true));
+        Assert.Empty(SeedChooserAdvisor.EvaluateStartButtonWarnings(p51, roofNoPot51, firstTimeAdventure: true, availableSeedIds: p51.SeedBank.Chooser.Pool));
+        // Pure advisor API still honors an explicitly supplied HasSeedType pool (future debt, not a W5 runtime path).
+        var hypotheticalPool = p51.SeedBank.Chooser.Pool.Append("FLOWER_POT").ToList();
+        var hypotheticalWarnings = SeedChooserAdvisor.EvaluateStartButtonWarnings(p51, roofNoPot51, firstTimeAdventure: false, availableSeedIds: hypotheticalPool);
+        Assert.Equal(SeedChooserStartWarning.Roof, Assert.Single(hypotheticalWarnings).Warning);
     }
 
     [Fact]
-    public void Level52_FinishedAdventureReplay_Is30Waves_SourceFormula_FlagsAndNoIntroducedZombie()
+    public void W5M2_FinishedAdventureReplayDisabled_NegativeGate_NoW5OptIn_FirstRun20Waves_UtilityKeptForFutureDebt()
     {
         var data = GameDataLoader.LoadEmbedded(); var d = data.GetLevel(42).Definition;
+        foreach (var w5 in data.Levels.Where(l => l.Definition.Area == 5)) Assert.False(w5.Definition.FinishedAdventureReplaySchedule, $"W5 finished replay must stay disabled: {w5.Id}");
         var firstPlan = LevelInterpreter.Interpret(d, data); var first = firstPlan.Waves;
         Assert.Equal(20, first.WaveCount); Assert.True(first.Points!.IntroducedZombieTypeIndex < 0);
-        Assert.Equal(4, first.Points.Budgets[10 - 1].BasePoints); // wave index9 first-time: 9/3+1=4
-        var replay = WaveReplayRules.BuildFinishedAdventureSchedule(first, data);
-        Assert.Equal(30, replay.WaveCount); Assert.Equal(30, replay.Points!.Budgets.Count);
-        Assert.Equal(Enumerable.Range(0, 30).Where(i => i is 9 or 19 or 29), replay.Points.FlagWaveIndices);
-        Assert.Equal(Enumerable.Range(0, 30).Where(i => i is 9 or 19 or 29), replay.Flags.Select((flag, i) => (flag, i)).Where(t => t.flag).Select(t => t.i));
-        Assert.All(replay.Points.Budgets, b => { Assert.Equal(b.Index * 2 / 5 + 1, b.BasePoints); Assert.Equal(-1, b.IntroZombieTypeIndex); Assert.Equal(1.0, b.PointMultiplier); });
-        Assert.Equal(5, replay.Points.Budgets[10].BasePoints); // reviewer oracle: wave10 aWave*2/5+1 => 5
-        Assert.Equal(8, replay.Points.Budgets[19].PlainNormals); // min(8, cap8)
-        Assert.Equal(8, replay.Points.Budgets[29].PlainNormals);
-        Assert.Equal(8, replay.Points.Budgets[29].ForcedZombieTypeIndices.Count(z => z == 0));
-        Assert.Equal(9, replay.Points.Budgets[29].ForcedZombieTypeIndices.Count);
-        Assert.All(replay.Points.Budgets[29].ForcedZombieTypeIndices, t => Assert.Contains(t, new[] { 0, 1 }));
-        Assert.Equal(1800, replay.FirstCountdownTicks); Assert.Equal(1800, replay.FirstCountdownReplayTicks);
-        // 5-1 boundary preserved: its introduced BUNGEE plan is not routed through the plain generator.
+        Assert.Equal(new[] { 9, 19 }, first.Points.FlagWaveIndices.ToArray());
+        Assert.Equal(4, first.Points.Budgets[10 - 1].BasePoints); // first-run wave index9: 9/3+1=4 (not replay5)
+        // Generic utility remains pure/future only (debt after M9); no W5 runtime path opts into it in R96.
+        var futureUtility = WaveReplayRules.BuildFinishedAdventureSchedule(first, data);
+        Assert.Equal(30, futureUtility.WaveCount); Assert.Equal(5, futureUtility.Points!.Budgets[10].BasePoints);
+        Assert.Equal(Enumerable.Range(0, 30).Where(i => i is 9 or 19 or 29), futureUtility.Points.FlagWaveIndices);
+        // 5-1 introduced-BUNGEE replay also remains deferred debt and is not generated by the plain utility.
         var plan51 = LevelInterpreter.Interpret(data.GetLevel(41).Definition, data);
         Assert.True(plan51.Waves.Points!.IntroducedZombieTypeIndex >= 0);
         Assert.Throws<InvalidOperationException>(() => WaveReplayRules.BuildFinishedAdventureSchedule(plan51.Waves, data));

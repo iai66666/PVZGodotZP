@@ -958,6 +958,7 @@ public partial class LevelScene
     private Rect2 ChooserWarningNoRect() => new Rect2(425f, 338f, 150f, 34f);
 
     /// <summary>W5 M2/R94 SeedChooserScreen::OnStartButton: full source order, localized from
+    /// the real LawnStrings table; show one queued warning (R95).</summary>
     private void ShowChooserStartWarning(SeedChooserStartDecision decision)
     {
         _chooserWarningKey = decision.MessageKey;
@@ -1004,38 +1005,59 @@ public partial class LevelScene
         ConfirmChooser(_chooserSelection.ToList());
     }
 
-    private void HandleChooserWarningDialogClick(Vector2 position)
+    /// <summary>R95/R96: the YES action shared by mouse click and LawnDialog::KeyDown</summary>
+    private void AcceptChooserWarning()
     {
         if (_chooserWarningKey.Length == 0) return;
         var key = _chooserWarningKey;
-        if (ChooserWarningYesRect().HasPoint(position))
+        _audio.PlaySfx("tap.ogg", -8f);
+        // R95 source OnStartButton: YES returns true from DisplayRepickWarningDialog and
+        // CONTINUES to the next check. Only after the entire ordered queue is exhausted
+        // (all checks returned true) does CloseSeedChooser/ConfirmChooser run.
+        _chooserWarningIndex++;
+        if (_chooserWarningIndex < _chooserWarningQueue.Count)
         {
-            _audio.PlaySfx("tap.ogg", -8f);
-            // R95 source OnStartButton: YES returns true from DisplayRepickWarningDialog and
-            // CONTINUES to the next check. Only after the entire ordered queue is exhausted
-            // (all checks returned true) does CloseSeedChooser/ConfirmChooser run.
-            _chooserWarningIndex++;
-            if (_chooserWarningIndex < _chooserWarningQueue.Count)
-            {
-                GD.Print($"LEVEL chooser WARNING_ACCEPT key={key} -> NEXT {_chooserWarningIndex + 1}/{_chooserWarningQueue.Count} (chooser stays interactive/unconfirmed)");
-                ShowChooserStartWarning(_chooserWarningQueue[_chooserWarningIndex]);
-            }
-            else
-            {
-                ClearChooserWarningState();
-                GD.Print($"LEVEL chooser WARNING_ACCEPT_FINAL key={key} all warnings exhausted selected=[{string.Join(",", _chooserSelection)}]");
-                ConfirmChooser(_chooserSelection.ToList());
-            }
+            GD.Print($"LEVEL chooser WARNING_ACCEPT key={key} -> NEXT {_chooserWarningIndex + 1}/{_chooserWarningQueue.Count} (chooser stays interactive/unconfirmed)");
+            ShowChooserStartWarning(_chooserWarningQueue[_chooserWarningIndex]);
         }
-        else if (ChooserWarningNoRect().HasPoint(position))
+        else
         {
             ClearChooserWarningState();
-            _audio.PlaySfx("tap.ogg", -8f);
-            GD.Print($"LEVEL chooser WARNING_REPICK key={key} selected=[{string.Join(",", _chooserSelection)}]");
+            GD.Print($"LEVEL chooser WARNING_ACCEPT_FINAL key={key} all warnings exhausted selected=[{string.Join(",", _chooserSelection)}]");
+            ConfirmChooser(_chooserSelection.ToList());
         }
-        else return;
         QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
     }
+
+    /// <summary>R95/R96: the NO/Repick action shared by mouse click and LawnDialog::KeyDown.</summary>
+    private void RepickChooserWarning()
+    {
+        if (_chooserWarningKey.Length == 0) return;
+        var key = _chooserWarningKey;
+        ClearChooserWarningState();
+        _audio.PlaySfx("tap.ogg", -8f);
+        GD.Print($"LEVEL chooser WARNING_REPICK key={key} selected=[{string.Join(",", _chooserSelection)}]");
+        QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
+    }
+
+    private void HandleChooserWarningDialogClick(Vector2 position)
+    {
+        if (_chooserWarningKey.Length == 0) return;
+        if (ChooserWarningYesRect().HasPoint(position)) AcceptChooserWarning();
+        else if (ChooserWarningNoRect().HasPoint(position)) RepickChooserWarning();
+    }
+
+    /// <summary>R96 W5M2R3-MECH-01 LawnDialog::KeyDown (210-234) for BUTTONS_YES_NO:
+    /// Space/Return/KP_Enter/Y → YES (accept current warning, continue next); Escape/N → NO
+    /// (Re-pick, return to chooser without opening the pause menu). Returns true when consumed.</summary>
+    public bool HandleChooserWarningKey(Key code)
+    {
+        if (_chooserWarningKey.Length == 0) return false;
+        if (code is Key.Y or Key.Space or Key.Enter or Key.KpEnter) { AcceptChooserWarning(); return true; }
+        if (code is Key.Escape or Key.N) { RepickChooserWarning(); return true; }
+        return false;
+    }
+
     private void DrawChooserWarningDialog(CanvasItem canvas)
     {
         if (string.IsNullOrEmpty(_chooserWarningKey)) return;
