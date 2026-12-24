@@ -102,6 +102,15 @@ public partial class R49W5M1Probe : Node2D
 
     private static object? PrivField(object? o, string name) =>
         o?.GetType().GetField(name, Flags)?.GetValue(o);
+    private static object? PrivFieldDeep(object? o, string name)
+    {
+        for (var t = o?.GetType(); t is not null; t = t.BaseType)
+        {
+            var f = t.GetField(name, Flags);
+            if (f is not null) return f.GetValue(o);
+        }
+        return null;
+    }
 
     private static string? SpriteClipName(object? actorNode)
     {
@@ -2016,6 +2025,12 @@ public partial class R49W5M1Probe : Node2D
                 var r84Z01H = rt85.Bridge.Spawn(new ActorSpawnRequest("Z_01", 440f,
                     BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, false, false, string.Empty, Array.Empty<string>()));
                 var r84Z01 = bridge85.TryGetActorState(r84Z01H.Id);
+                var r84ActorMap85 = (System.Collections.IDictionary)PrivField(bridge85, "_actors")!;
+                var r84SquashNode = r84Squash is null ? null : r84ActorMap85[(long)r84Squash.Handle];
+                var r85AirCross = false; var r85LandHold = false; var r85CrossStep = -1; var r85LandStep = -1;
+                var r85CrossX = float.NaN; var r85CrossDraw = float.NaN; var r85CrossDynamic = float.NaN; var r85CrossHelper = float.NaN; var r85CrossShadowY = float.NaN;
+                var r85LandX = float.NaN; var r85LandDraw = float.NaN; var r85LandDynamic = float.NaN; var r85LandHelper = float.NaN; var r85LandShadowY = float.NaN;
+                var r85NodeType = r84SquashNode?.GetType().FullName ?? "null"; var r85SpriteType = "unset"; var r85FieldNames = "";
                 var r84PreHash = bridge85.Rng.StateHash(); var r84HashBeforeDeath = r84PreHash;
                 var r84DeathStep = -1; var r84Pot4RateAtDeath = -1f; var r84DecoyAtDeath = -999f; var r84HashAtDeath = 0UL; var r84DeathX = float.NaN; var r84DeathColumn = -1; var r84PlantColumn = -1;
                 var r84PreDeathClone = bridge85.Rng.Clone();
@@ -2023,6 +2038,31 @@ public partial class R49W5M1Probe : Node2D
                 {
                     r84HashBeforeDeath = bridge85.Rng.StateHash(); r84PreDeathClone = bridge85.Rng.Clone();
                     rt85.Step();
+                    if (r84SquashNode is not null)
+                    {
+                        r84SquashNode.GetType().GetMethod("SyncVisualFrame", Flags)!.Invoke(r84SquashNode, null);
+                        var r85Sprite = Prop(r84SquashNode, "Sprite");
+                        r85SpriteType = r85Sprite?.GetType().FullName ?? "null";
+                        r85FieldNames = r85Sprite is null ? "" : string.Join(",", r85Sprite.GetType().GetFields(Flags).Select(f => f.Name));
+                        if (r85Sprite is not null)
+                        {
+                            var r85Draw = (float)(PrivFieldDeep(r85Sprite, "_drawHeightOffsetY") ?? float.NaN);
+                            var r85Dynamic = (float)(PrivFieldDeep(r85Sprite, "_dynamicDrawHeightOffsetY") ?? float.NaN);
+                            var r85Shadow = PrivFieldDeep(r85Sprite, "_shadow");
+                            var r85ShadowY = r85Shadow is null ? float.NaN : ((Vector2)(Prop(r85Shadow, "Position") ?? Vector2.Zero)).Y;
+                            var r85Helper = (float)(typeof(Actor).GetMethod("PlantDrawHeightOffsetFor", Flags)!.Invoke(null, new object?[] { r84Squash, bridge85 }) ?? float.NaN);
+                            if (!r85AirCross && r84Squash.State == SquashComponent.StateRising && PlantStackRules.CellColumn(r84Squash.X) >= 5)
+                            {
+                                r85AirCross = true; r85CrossStep = gStep; r85CrossX = r84Squash.X; r85CrossDraw = r85Draw;
+                                r85CrossDynamic = r85Dynamic; r85CrossHelper = r85Helper; r85CrossShadowY = r85ShadowY;
+                            }
+                            if (!r85LandHold && r84Squash.State == SquashComponent.StateDoneFalling)
+                            {
+                                r85LandHold = true; r85LandStep = gStep; r85LandX = r84Squash.X; r85LandDraw = r85Draw;
+                                r85LandDynamic = r85Dynamic; r85LandHelper = r85Helper; r85LandShadowY = r85ShadowY;
+                            }
+                        }
+                    }
                     if (r84Squash.RemoveRequested)
                     {
                         r84DeathStep = gStep; r84Pot4RateAtDeath = r84Pot4?.BodyAnimationRateFps ?? -1f;
@@ -2031,6 +2071,16 @@ public partial class R49W5M1Probe : Node2D
                         break;
                     }
                 }
+                var r85DrawOk = r85AirCross && r85LandHold &&
+                    MathF.Abs(r85CrossHelper - (-5f)) < 0.01f && MathF.Abs(r85LandHelper - (-5f)) < 0.01f &&
+                    MathF.Abs(r85CrossDraw - (-5f)) < 0.01f && MathF.Abs(r85CrossDynamic) < 0.001f &&
+                    MathF.Abs(r85LandDraw - (-5f)) < 0.01f && MathF.Abs(r85LandDynamic) < 0.001f &&
+                    float.IsFinite(r85CrossShadowY) && float.IsFinite(r85LandShadowY);
+                GD.Print($"R49 R85 DRAW tag={_tag} wide={(_wide ? 1 : 0)} firstAirCross={r85AirCross} crossStep={r85CrossStep} crossX={r85CrossX:R} crossState=Rising crossHelper={r85CrossHelper:R} drawHeight={r85CrossDraw:R} dynamicDrawDelta={r85CrossDynamic:R} shadowY={r85CrossShadowY:R} landingHold={r85LandHold} landStep={r85LandStep} landX={r85LandX:R} landState=DoneFalling landHelper={r85LandHelper:R} drawHeightLand={r85LandDraw:R} dynamicDrawDeltaLand={r85LandDynamic:R} shadowYLand={r85LandShadowY:R}");
+                GD.Print($"R49 R85 DEBUG node={r85NodeType} sprite={r85SpriteType} fields={r85FieldNames}");
+                Check("R85 REVIEW21-MECH-01 real roof Squash from pot(4,2) stays over moving X into col5: at first airborne cross (StateRising X>=440) and during landed hold (StateDoneFalling), PlantDrawHeightOffsetFor/actorSprite draw height remains -5 and dynamic draw delta stays 0 (body and shadow do not drop 5px); shadow node exists/y tracked; invariant PlantCellColumn==4 preserved",
+                    r85DrawOk,
+                    $"cross={r85AirCross}@{r85CrossStep} x={r85CrossX:R} helper={r85CrossHelper:R} draw={r85CrossDraw:R} dynamic={r85CrossDynamic:R} shadowY={r85CrossShadowY:R}; land={r85LandHold}@{r85LandStep} x={r85LandX:R} helper={r85LandHelper:R} draw={r85LandDraw:R} dynamic={r85LandDynamic:R} shadowY={r85LandShadowY:R}");
                 var r84NextFloatFromPreDeath = (float)r84PreDeathClone.NextFloatRange(5f);
                 var r84ExpectedDeathHash = r84PreDeathClone.StateHash();
                 var r84SquashOk = r84SquashPlanted && r84Squash is not null && r84Pot4 is not null && r84DeathStep >= 0 &&

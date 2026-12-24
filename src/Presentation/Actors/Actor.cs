@@ -453,7 +453,11 @@ public abstract partial class Actor : Node2D
     /// Plantern and 0 Scaredy-shroom (3486-3536 at scale 1).</summary>
     protected static float PlantDrawHeightOffsetFor(ActorInstance state, IActorHost host)
     {
-        var column = BoardGeometry.PixelToGridX((int)MathF.Floor(state.X));
+        // R85 REVIEW21-MECH-01: Plant::Draw uses the invariant mPlantCol, not moving mX.
+        // Squash jumps from its pot(4,2) to landing column 5; using dynamic geometry here
+        // dropped the original pot's FlowerPotHeightOffsetY (-5) for the airborne/landing tail.
+        // CellColumn(state) reads stored PlantCellColumn (ad-hoc fallback only when unset).
+        var column = PlantStackRules.CellColumn(state);
         var height = state.Definition.PlantDrawHeightOffsetAt(state.Row, column);
         if (state.IsPreview || state.Definition.HasComponent("flowerpot"))
             return height;
