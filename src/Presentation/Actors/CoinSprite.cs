@@ -67,11 +67,19 @@ public partial class CoinSprite : Node2D
     }
 
     public void Apply(in CoinToken coin, Vector2 collectTarget)
+        => Apply(coin, collectTarget, new Vector2(coin.X, coin.Y));
+
+    /// <summary>R78 REVIEW14-VIS-01: coin scale/alpha distance uses the actual displayed
+    /// position (content token + presentation offset) against its same-space visual target. The
+    /// parent Position carries only that visual offset; CoinSprite._Draw keeps the original
+    /// local-space coin.X/Y drawing math.</summary>
+    public void Apply(in CoinToken coin, Vector2 collectTarget, Vector2 visualPosition)
     {
         _coin = coin;
         if (_player is null)
             return;
-        var current = new Vector2(coin.X, coin.Y);
+        Position = visualPosition - new Vector2(coin.X, coin.Y);
+        var current = visualPosition;
         var distance = coin.Collected ? current.DistanceTo(collectTarget) : 0f;
         var alpha = coin.Collected
             ? Mathf.Clamp(distance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f)

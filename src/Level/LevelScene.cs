@@ -3199,29 +3199,32 @@ public partial class LevelScene : Control
                 view.Configure(definition);
                 _sunViews[sun.Id] = view;
             }
+            var sunDisplayPosition = new Vector2(sun.X, sun.Y);
+            var sunDisplayTarget = sunRuntimeTarget;
             if (sun.Collected && sunWideShiftX > 0.01f)
             {
                 if (!_sunWideFlightStartDistance.TryGetValue(sun.Id, out var startDistance))
                 {
-                    startDistance = new Vector2(sun.X, sun.Y).DistanceTo(sunRuntimeTarget);
+                    startDistance = sunDisplayPosition.DistanceTo(sunRuntimeTarget);
                     _sunWideFlightStartDistance[sun.Id] = startDistance;
                 }
-                var currentDistance = new Vector2(sun.X, sun.Y).DistanceTo(sunRuntimeTarget);
-                var flightProgress = startDistance > 0.001f ? Mathf.Clamp(1f - currentDistance / startDistance, 0f, 1f) : 1f;
-                // Runtime X/Y still follow the original content target; only this presentation
-                // view slides left toward the screen-anchored wide HUD counter.
-                view.Apply(sun, sunVisualTarget);
-                view.Position += new Vector2(-sunWideShiftX * flightProgress, 0f);
+                var currentDistance = sunDisplayPosition.DistanceTo(sunRuntimeTarget);
+                // R78 REVIEW14-VIS-01: normalized progress reaches 1 at the runtime arrival band
+                // (<8px), so at the last displayed frame offset=-WideShift and the displayed
+                // position is token-shift. Distance to the shifted HUD target then equals the
+                // original runtime distance: last-frame scale/alpha are exactly the 4:3 values.
+                var flightProgress = SunCoinRules.CollectedPresentationProgress(startDistance, currentDistance, SunCoinRules.CollectArriveDistance);
+                sunDisplayPosition += new Vector2(-sunWideShiftX * flightProgress, 0f);
+                sunDisplayTarget = sunVisualTarget;
             }
             else
             {
                 _sunWideFlightStartDistance.Remove(sun.Id);
-                // SunSprite.Apply sets Position to the token's content X/Y (unlike CoinSprite's
-                // local-space _Draw). Do not zero it here: that would leave every non-collected
-                // sun frozen at (0,0). The presentation-only offset is added only in the
-                // collected/wide branch above; Apply itself restores the unshifted position here.
-                view.Apply(sun, sunRuntimeTarget);
             }
+            // One sprite call gets both the actual displayed position and its same-space target;
+            // scale/alpha distance is measured against what is really drawn (non-collected/
+            // 4:3 passes the unshifted token position and original runtime target).
+            view.Apply(sun, sunDisplayTarget, sunDisplayPosition);
         }
 
         if (_sunViews.Count > alive.Count)
@@ -3282,24 +3285,29 @@ public partial class LevelScene : Control
                     _coinAwardGlowTexture);
                 _coinViews[coin.Id] = view;
             }
+            var coinDisplayPosition = new Vector2(coin.X, coin.Y);
+            var coinDisplayTarget = coinRuntimeTarget;
             if (coin.Collected && coinWideShiftX > 0.01f)
             {
                 if (!_coinWideFlightStartDistance.TryGetValue(coin.Id, out var startDistance))
                 {
-                    startDistance = new Vector2(coin.X, coin.Y).DistanceTo(coinRuntimeTarget);
+                    startDistance = coinDisplayPosition.DistanceTo(coinRuntimeTarget);
                     _coinWideFlightStartDistance[coin.Id] = startDistance;
                 }
-                var currentDistance = new Vector2(coin.X, coin.Y).DistanceTo(coinRuntimeTarget);
-                var flightProgress = startDistance > 0.001f ? Mathf.Clamp(1f - currentDistance / startDistance, 0f, 1f) : 1f;
-                view.Apply(coin, coinVisualTarget);
-                view.Position = new Vector2(-coinWideShiftX * flightProgress, 0f);
+                var currentDistance = coinDisplayPosition.DistanceTo(coinRuntimeTarget);
+                // R78: normalized progress hits 1 at the money arrival band (<12px); the last
+                // displayed coin has full HUD offset so its scale/alpha distance matches 4:3.
+                var flightProgress = SunCoinRules.CollectedPresentationProgress(startDistance, currentDistance, CoinRules.MoneyCollectArriveDistance);
+                coinDisplayPosition += new Vector2(-coinWideShiftX * flightProgress, 0f);
+                coinDisplayTarget = coinVisualTarget;
             }
             else
             {
                 _coinWideFlightStartDistance.Remove(coin.Id);
-                view.Apply(coin, coinRuntimeTarget);
-                view.Position = Vector2.Zero;
             }
+            // CoinSprite keeps local-space coin.X/Y _Draw, and stores visualPosition - token
+            // position in its parent Position. Its scale/alpha distance uses our actual display pos.
+            view.Apply(coin, coinDisplayTarget, coinDisplayPosition);
         }
         if (_coinViews.Count > alive.Count)
         {

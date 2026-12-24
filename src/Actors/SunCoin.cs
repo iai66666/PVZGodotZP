@@ -27,6 +27,18 @@ public static class SunCoinRules
     /// window; widescreen offsets are presentation-only.</summary>
     public const float GameplaySunCollectTargetX = 45f;
     public const float GameplaySunCollectTargetY = 30f;
+
+    /// <summary>R78 REVIEW14-VIS-01: normalized wide-HUD presentation progress from the runtime
+    /// distance to the original gameplay target. Reaches 1 exactly when the runtime enters the
+    /// arrival band (sun &lt;8 / money &lt;12), where the presentation offset equals the full HUD
+    /// shift so the actually displayed distance to the shifted HUD target equals the original
+    /// runtime distance. Thus the last-flight-frame scale/alpha curves are identical to 4:3.</summary>
+    public static float CollectedPresentationProgress(float startDistance, float currentDistance, float arriveDistance)
+    {
+        var span = startDistance - arriveDistance;
+        if (span <= 0.001f) return 1f;
+        return Math.Clamp((startDistance - currentDistance) / span, 0f, 1f);
+    }
     public const float CollectScaleFactor = 0.05f;
     public const float CollectScaleMin = 0.5f;
     public const float CollectAlphaFactor = 0.035f;

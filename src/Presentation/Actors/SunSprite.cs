@@ -44,12 +44,19 @@ public partial class SunSprite : Node2D
     /// Alpha is clamp(dist*0.035,0.35,1); FadeTicks uses the final 15-tick linear alpha fade.
     /// </summary>
     public void Apply(in SunToken sun, Vector2 collectTarget)
+        => Apply(sun, collectTarget, new Vector2(sun.X, sun.Y));
+
+    /// <summary>R78 REVIEW14-VIS-01: scale/alpha distance must be measured in the SAME space
+    /// as the actually displayed sun view. Wide collected flights pass their presentation
+    /// position (runtime token + visual offset) and the shifted HUD target; 4:3 passes token X/Y
+    /// and the original target, so both windows use one consistent visible geometry.</summary>
+    public void Apply(in SunToken sun, Vector2 collectTarget, Vector2 visualPosition)
     {
         _drawOrder = sun.DrawOrder;
         if (_player is null)
             return;
-        Position = new Vector2(sun.X, sun.Y);
-        var distance = Position.DistanceTo(collectTarget);
+        Position = visualPosition;
+        var distance = visualPosition.DistanceTo(collectTarget);
         var scale = sun.Collected
             ? SunCoinRules.CollectedScaleForValue(sun.Value, distance)
             : Mathf.Max(0.01f, sun.Scale);

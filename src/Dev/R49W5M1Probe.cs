@@ -13,7 +13,9 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
+using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -117,6 +119,14 @@ public partial class R49W5M1Probe : Node2D
         var combat = (IActorCombatBridge)rt.Bridge;
         return string.Join(";", combat.SnapshotActors().Select(s =>
             $"{s.Handle}:{s.ActorId}:{s.Row}:{s.X.ToString("F3", CultureInfo.InvariantCulture)}:{s.Y.ToString("F3", CultureInfo.InvariantCulture)}:{s.Health}:{s.IsAlive}:{s.BungeePhase}:{s.BungeeDropImmune}"));
+    }
+
+    private static float WsOffsetForR49(LevelScene scene)
+    {
+        // WidescreenLayout.ContentOffset uses the actual visible window; the scene root is moved
+        // by exactly that content offset. Probe reflection avoids touching private WsOffsetX.
+        var visible = scene.GetViewport().GetVisibleRect().Size;
+        return WidescreenLayout.ContentOffset(visible).X;
     }
 
     private string WriteProfile(string name, int ordinal, bool finished, bool roofCleaner = false)
@@ -1617,7 +1627,24 @@ public partial class R49W5M1Probe : Node2D
                     var sunSpawnOk = firstSkySun.Id != 0 && firstSkySun.Value > 0;
                     var collectTick = rt73.BattleTick; var collectStep = rt73.Tick;
                     var sunCollected = sunSpawnOk && rt73.CollectSunAt(new Vector2(firstSkySun.X, firstSkySun.Y));
-                    var arrivalSteps = 0; while (rt73.Sun == beforeSpawnSun && arrivalSteps++ < 300) rt73.Step();
+                    var syncSunViews73 = typeof(LevelScene).GetMethod("SyncSunViews", Flags)!;
+                    var sunViewMap73 = (System.Collections.IDictionary)PrivField(scene73, "_sunViews")!;
+                    var sunView73 = sunSpawnOk && sunViewMap73[firstSkySun.Id] is SunSprite sv0 ? sv0 : null;
+                    var lastSunScale73 = -1f; var lastSunAlpha73 = -1f; var lastSunViewX73 = float.NaN; var lastSunRuntimeDistance73 = -1f; var lastSunViewDistance73 = -1f; var lastSunTokenX73 = float.NaN;
+                    var arrivalSteps = 0;
+                    while (rt73.Sun == beforeSpawnSun && arrivalSteps++ < 300)
+                    {
+                        rt73.Step();
+                        syncSunViews73.Invoke(scene73, null);
+                        var liveSun73 = rt73.Suns.FirstOrDefault(s => s.Id == firstSkySun.Id);
+                        if (liveSun73.Id != 0 && sunViewMap73[liveSun73.Id] is SunSprite liveSunView73 && liveSunView73.Player is not null)
+                        {
+                            lastSunScale73 = liveSunView73.Player.Scale.X; lastSunAlpha73 = liveSunView73.Player.Opacity;
+                            lastSunViewX73 = liveSunView73.Position.X; lastSunTokenX73 = liveSun73.X;
+                            lastSunRuntimeDistance73 = new Vector2(liveSun73.X, liveSun73.Y).DistanceTo(rt73.SunCollectTarget);
+                            lastSunViewDistance73 = liveSunView73.Position.DistanceTo(rt73.SunCollectTarget + new Vector2(-WsOffsetForR49(scene73), 0f));
+                        }
+                    }
                     var arrivalBattleTick = rt73.BattleTick; var arrivalStep = rt73.Tick;
                     var latencyBattleTicks = arrivalBattleTick - collectTick; var latencySteps = arrivalStep - collectStep;
                     var expX = firstSkySun.X; var expY = firstSkySun.Y; var expectedFlightTicks = 0;
@@ -1629,6 +1656,53 @@ public partial class R49W5M1Probe : Node2D
                     Check("R75 REVIEW13-VIS-03 runtime SunCollectTarget fixed original content (45,30) and CoinCollectTarget original on this window; real first sky sun clicked via CollectSunAt credits exactly at original-target flight latency (same battle tick/state both 800 and wide; no window-dependent gameplay target)",
                         sunGameplayTargetOk && sunSpawnOk && sunCreditOk,
                         vis03Detail);
+                    // R78 REVIEW14-VIS-01: the last displayed sun uses its actual visual position
+                    // (token + -shift*progress) and that same-space HUD target for scale/alpha.
+                    var r78Shift = WsOffsetForR49(scene73);
+                    var r78SunScaleExpected = SunCoinRules.CollectedScaleForValue(firstSkySun.Value, lastSunViewDistance73);
+                    var r78SunAlphaExpected = Mathf.Clamp(lastSunViewDistance73 * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f);
+                    var r78SunOk = lastSunScale73 > 0f && MathF.Abs(lastSunScale73 - r78SunScaleExpected) < 0.001f &&
+                        MathF.Abs(lastSunAlpha73 - r78SunAlphaExpected) < 0.001f &&
+                        MathF.Abs(lastSunScale73 - 0.5f) < 0.002f && MathF.Abs(lastSunAlpha73 - 0.35f) < 0.002f &&
+                        MathF.Abs(lastSunViewDistance73 - lastSunRuntimeDistance73) < 0.01f &&
+                        MathF.Abs((lastSunTokenX73 - lastSunViewX73) - r78Shift) < 0.02f;
+                    GD.Print($"R49 R78 SUN tag={_tag} wide={(_wide ? 1 : 0)} rootShift={r78Shift:F1} lastTokenX={lastSunTokenX73:F3} lastViewX={lastSunViewX73:F3} runtimeDist={lastSunRuntimeDistance73:F4} visibleDist={lastSunViewDistance73:F4} PlayerScale={lastSunScale73:F4} PlayerOpacity={lastSunAlpha73:F4} expectedScale={r78SunScaleExpected:F4} expectedAlpha={r78SunAlphaExpected:F4}");
+                    Check("R78 REVIEW14-VIS-01 collected sky sun last visible frame: SunSprite scale/alpha computed from its actual displayed position vs shifted HUD target; both window paths give 0.5/0.35 at dist7.78 (not 1/1), view offset reaches -shift and visible distance == runtime original-target distance",
+                        r78SunOk, $"scale={lastSunScale73:F4} alpha={lastSunAlpha73:F4} viewDist={lastSunViewDistance73:F4} runtimeDist={lastSunRuntimeDistance73:F4} tokenX={lastSunTokenX73:F3} viewX={lastSunViewX73:F3} shift={r78Shift:F1} expectedScale={r78SunScaleExpected:F4} expectedAlpha={r78SunAlphaExpected:F4}");
+
+                    // Real AddCoin path (SpawnCoinForTest) -> real CollectCoinAt; sample the last
+                    // displayed CoinSprite frame, including its parent presentation offset.
+                    var r78CoinsBefore = rt73.CoinsCollected;
+                    var r78CoinId = rt73.SpawnCoinForTest(CoinKind.Gold, 300, 300, CoinSpawnMotion.Coin);
+                    var syncCoinViews73 = typeof(LevelScene).GetMethod("SyncCoinViews", Flags)!;
+                    var coinViewMap73 = (System.Collections.IDictionary)PrivField(scene73, "_coinViews")!;
+                    syncCoinViews73.Invoke(scene73, null);
+                    var r78CoinSpawned = rt73.Coins.FirstOrDefault(c => c.Id == r78CoinId);
+                    var r78CoinClick = r78CoinId != 0 && rt73.CollectCoinAt(new Vector2(r78CoinSpawned.X + 30f, r78CoinSpawned.Y + 30f));
+                    var r78CoinScale = -1f; var r78CoinAlpha = -1f; var r78CoinViewX = float.NaN; var r78CoinTokenX = float.NaN;
+                    var r78CoinRuntimeDistance = -1f; var r78CoinViewDistance = -1f; var r78CoinSteps = 0;
+                    while (r78CoinId != 0 && rt73.Coins.Any(c => c.Id == r78CoinId) && r78CoinSteps++ < 300)
+                    {
+                        rt73.Step();
+                        syncCoinViews73.Invoke(scene73, null);
+                        var liveCoin73 = rt73.Coins.FirstOrDefault(c => c.Id == r78CoinId);
+                        if (liveCoin73.Id != 0 && coinViewMap73[liveCoin73.Id] is CoinSprite liveCoinView73)
+                        {
+                            r78CoinScale = liveCoinView73.AppliedScale; r78CoinAlpha = liveCoinView73.AppliedAlpha;
+                            r78CoinViewX = liveCoinView73.Position.X; r78CoinTokenX = liveCoin73.X;
+                            r78CoinRuntimeDistance = new Vector2(liveCoin73.X, liveCoin73.Y).DistanceTo(rt73.CoinCollectTarget);
+                            r78CoinViewDistance = (new Vector2(liveCoin73.X, liveCoin73.Y) + new Vector2(liveCoinView73.Position.X, liveCoinView73.Position.Y)).DistanceTo(rt73.CoinCollectTarget + new Vector2(-r78Shift, 0f));
+                        }
+                    }
+                    var r78CoinScaleExpected = Mathf.Clamp(r78CoinViewDistance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+                    var r78CoinAlphaExpected = Mathf.Clamp(r78CoinViewDistance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
+                    var r78CoinOk = r78CoinId != 0 && r78CoinClick && r78CoinSteps < 300 && rt73.CoinsCollected > r78CoinsBefore &&
+                        r78CoinScale > 0f && MathF.Abs(r78CoinScale - r78CoinScaleExpected) < 0.001f && MathF.Abs(r78CoinAlpha - r78CoinAlphaExpected) < 0.001f &&
+                        MathF.Abs(r78CoinViewDistance - r78CoinRuntimeDistance) < 0.01f &&
+                        MathF.Abs((-r78CoinViewX) - r78Shift) < 0.02f;
+                    GD.Print($"R49 R78 COIN tag={_tag} wide={(_wide ? 1 : 0)} rootShift={r78Shift:F1} coinId={r78CoinId} steps={r78CoinSteps} lastTokenX={r78CoinTokenX:F3} parentOffsetX={r78CoinViewX:F3} runtimeDist={r78CoinRuntimeDistance:F4} visibleDist={r78CoinViewDistance:F4} AppliedScale={r78CoinScale:F6} AppliedAlpha={r78CoinAlpha:F6} expectedScale={r78CoinScaleExpected:F6} expectedAlpha={r78CoinAlphaExpected:F6} coinsCollectedBefore={r78CoinsBefore} after={rt73.CoinsCollected}");
+                    Check("R78 REVIEW14-VIS-01 collected gold coin last visible frame: real AddCoin→CollectCoinAt path; CoinSprite AppliedScale/AppliedAlpha use actual displayed position against shifted coin-bank target; both windows shrink/fade to the same 800-equivalent values (wide not 1/1); parent offset reaches -shift and visible distance == runtime original-target distance",
+                        r78CoinOk, $"click={r78CoinClick} spawnedId={r78CoinId} steps={r78CoinSteps} tokenX={r78CoinTokenX:F3} parentX={r78CoinViewX:F3} runtimeDist={r78CoinRuntimeDistance:F4} viewDist={r78CoinViewDistance:F4} scale={r78CoinScale:F6} alpha={r78CoinAlpha:F6} expectedScale={r78CoinScaleExpected:F6} expectedAlpha={r78CoinAlphaExpected:F6}");
                 }
                 scene73.QueueFree(); await Frames(2);
             }

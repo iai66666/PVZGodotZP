@@ -77,6 +77,44 @@ public sealed class World5M1CoreTests
         Assert.True(CreditLatency(411f, 60f, 45f - 133f, 30f) > 80);
     }
 
+    [Fact]
+    public void R78_CollectedPresentationDistance_UsesDisplayedPosition_AndLastFrameScaleAlphaMatches800()
+    {
+        const float shift = 133f;
+        var sunRuntimeTargetX = SunCoinRules.GameplaySunCollectTargetX;
+        var sunRuntimeTargetY = SunCoinRules.GameplaySunCollectTargetY;
+        var sunStartX = 411f; var sunStartY = 60f;
+        var sunStartDistance = MathF.Sqrt((sunStartX - sunRuntimeTargetX) * (sunStartX - sunRuntimeTargetX) + (sunStartY - sunRuntimeTargetY) * (sunStartY - sunRuntimeTargetY));
+        var sunLastX = 52.7540131f; var sunLastY = 30.6355762f;
+        var sunLastRuntimeDistance = MathF.Sqrt((sunLastX - sunRuntimeTargetX) * (sunLastX - sunRuntimeTargetX) + (sunLastY - sunRuntimeTargetY) * (sunLastY - sunRuntimeTargetY));
+        Assert.Equal(0f, SunCoinRules.CollectedPresentationProgress(sunStartDistance, sunStartDistance, SunCoinRules.CollectArriveDistance));
+        var sunProgress = SunCoinRules.CollectedPresentationProgress(sunStartDistance, sunLastRuntimeDistance, SunCoinRules.CollectArriveDistance);
+        Assert.Equal(1f, sunProgress); // last-flight-frame runtime distance is inside the <8 arrival band
+        var sunDisplayX = sunLastX - shift * sunProgress; var sunDisplayY = sunLastY;
+        var sunVisibleDistance = MathF.Sqrt((sunDisplayX - (sunRuntimeTargetX - shift)) * (sunDisplayX - (sunRuntimeTargetX - shift)) + (sunDisplayY - sunRuntimeTargetY) * (sunDisplayY - sunRuntimeTargetY));
+        Assert.Equal(sunLastRuntimeDistance, sunVisibleDistance, 4); // displayed position vs displayed HUD target
+        var sunScaleWide = SunCoinRules.CollectedScaleForValue(25, sunVisibleDistance);
+        var sunScale800 = SunCoinRules.CollectedScaleForValue(25, sunLastRuntimeDistance);
+        Assert.Equal(0.5f, sunScaleWide, 4); Assert.Equal(sunScale800, sunScaleWide);
+        var sunAlphaWide = Math.Clamp(sunVisibleDistance * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f);
+        Assert.Equal(0.35f, sunAlphaWide, 4);
+
+        // Money uses the <12 arrival band and its own clamp(.05,.5,1) scale; sample is the
+        // review14 last displayed coin distance 11.4477 (baseline 800 0.572385/0.4006695).
+        const float coinRuntimeTargetX = CoinRules.CoinBankTargetX; const float coinTargetY = CoinRules.CoinBankTargetY;
+        const float coinLastX = 39f + 11.4477f; const float coinLastY = coinTargetY;
+        var coinProgress = SunCoinRules.CollectedPresentationProgress(400f, 11.4477f, CoinRules.MoneyCollectArriveDistance);
+        Assert.Equal(1f, coinProgress);
+        var coinDisplayX = coinLastX - shift * coinProgress;
+        var coinVisibleDistance = MathF.Sqrt((coinDisplayX - (coinRuntimeTargetX - shift)) * (coinDisplayX - (coinRuntimeTargetX - shift)) + (coinLastY - coinTargetY) * (coinLastY - coinTargetY));
+        Assert.Equal(11.4477f, coinVisibleDistance, 4);
+        var coinScale = Math.Clamp(coinVisibleDistance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+        var coinAlpha = Math.Clamp(coinVisibleDistance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
+        Assert.Equal(11.4477f * 0.05f, coinScale, 4);
+        Assert.Equal(0.572385f, coinScale, 5);
+        Assert.Equal(0.4006695f, coinAlpha, 5);
+    }
+
     private static LobbedProjectile NewLob(float x, float y, int row, float rangeX, float rangeY,
         TerrainKind terrain = TerrainKind.Day, float rotationSpeed = -0.05f)
     {
