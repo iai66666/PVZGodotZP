@@ -361,6 +361,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool RoofCleanerOwned { get; }
 
     public int Tick { get; private set; }
+    /// <summary>R103: the one authoritative logical 100Hz counter (SimClock.Tick); continues
+    /// through Chooser preview-only ticks. Chooser UI uses this, not a delta accumulator.</summary>
+    public int SimulationClockTick => _clock.Tick;
     public int TimelineTick { get; private set; }
     public int BattleTick { get; private set; }
     public uint Seed => _seed;

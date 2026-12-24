@@ -52,7 +52,10 @@ public partial class LevelScene
     private bool _chooserHasImitater;
     private int _chooserAgeTicks;
     private int _chooserCloseStartTick;
-    private double _chooserTickAccumulator;
+    // R103: last runtime SimClock.Tick consumed by the chooser UI logical clock.
+    // No independent delta accumulator: Intro slide-in and Interactive chooser both advance
+    // once per logical runtime 100Hz tick (the same clock that drives R102 previews).
+    private int _chooserUiClockTick;
     private int _chooserSeedsInBank;
     private int _chooserSeedsInFlight;
     // r107/r108: the 16:9 X shift the currently stored seed X values were built with (-O).
@@ -115,7 +118,7 @@ public partial class LevelScene
         _chooserHasImitater = false;
         _chooserAgeTicks = 0;
         _chooserCloseStartTick = 0;
-        _chooserTickAccumulator = 0;
+        _chooserUiClockTick = 0;
         _chooserSeedsInBank = 0;
         _chooserSeedsInFlight = 0;
         _chooserAnchorShift = ChooserShiftX;
@@ -190,7 +193,23 @@ public partial class LevelScene
         }
         _chooserUiPhase = ChooserUiPhase.SlidingIn;
         _chooserAgeTicks = 0;
-        _chooserTickAccumulator = 0;
+        _chooserUiClockTick = 0;
+        // R103: BeginChooser can happen after AdvanceRuntime already consumed several logical
+        // ticks of this frame (e.g. 3970→4020 +5 tick hitch). Seed the UI with only the ticks
+        // since slide-on 4000 (never the whole frame delta): at 4020 age=2, at 4240 age=24,
+        // at 4250 age=25 Interactive exactly when runtime switches Phase Intro→Chooser.
+        // A synthetic SeekTo/--start-phase enters PhaseChooser with SimClock.Tick==0: keep
+        // age0 SlidingIn so manual SettleChooserForTest selftests retain their contract.
+        var naturalBegin = _runtime != null && _runtime.SimulationClockTick > 0 &&
+            ((_runtime.Phase == LevelPhase.Intro && _runtime.ChooserSlideOnDue) ||
+             (_runtime.Phase == LevelPhase.Chooser));
+        if (naturalBegin)
+        {
+            var elapsedTicksSinceSlideStart = Math.Clamp(
+                (_runtime!.TimelineTick - SeedChooserLayout.ChooserSlideOnCutsceneStartTick) / 10,
+                0, SeedChooserLayout.SlideTicks);
+            _chooserUiClockTick = _runtime.SimulationClockTick - elapsedTicksSinceSlideStart;
+        }
         LoadChooserLastPicks();
         if (_runtime.ChooserAdventureReplay && _runtime.RestoredChooserSelection.Count == 0)
             ApplyCrazyDaveChooserPicks();
@@ -407,9 +426,12 @@ public partial class LevelScene
         EnsureChooserState();
         if (_chooserUiPhase == ChooserUiPhase.None)
             return;
-        // Safety: if some other path confirmed the runtime directly (e.g. resume replay),
-        // still play the panel slide-out instead of leaving a frozen interactive overlay.
-        if (_chooserUiPhase == ChooserUiPhase.Interactive && _runtime.Phase != LevelPhase.Chooser)
+        // R103: only a real confirmation/runtime departure may abort an Interactive panel.
+        // Phase==Intro (UI-early) is NOT a departure: during a hitch the runtime may be at
+        // 4240/Intro while UI is ready; do not false-SlidingOut/close/reopen the chooser.
+        var runtimeConfirmedOrLeft = _runtime.ChooserConfirmed ||
+            _runtime.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant or LevelPhase.Battle or LevelPhase.Won or LevelPhase.Lost;
+        if (_chooserUiPhase == ChooserUiPhase.Interactive && runtimeConfirmedOrLeft)
         {
             AbortChooserReselect("runtime-left-chooser");
             _chooserUiPhase = ChooserUiPhase.SlidingOut;
@@ -419,14 +441,17 @@ public partial class LevelScene
         SyncChooserAnchor();
         if (_paused || _resumePrompt || _inLevelAlmanacOpen || IsChooserStoreOpen)
             return;
-        _chooserTickAccumulator += delta;
-        var ticks = (int)(_chooserTickAccumulator / 0.01);
+        // R103: the chooser UI consumes the SAME logical 100Hz ticks as runtime/previews.
+        // `delta` is intentionally unused here (SimClock.Advance already consumed it in
+        // AdvanceRuntime earlier this _Process frame). No second fractional accumulator.
+        var targetTick = _runtime.SimulationClockTick;
+        var ticks = targetTick - _chooserUiClockTick;
         if (ticks <= 0)
             return;
         ticks = Math.Min(ticks, 500);
-        _chooserTickAccumulator -= ticks * 0.01;
         for (var i = 0; i < ticks; i++)
             AdvanceChooserTick();
+        _chooserUiClockTick += ticks;
     }
 
     private void AdvanceChooserTick()

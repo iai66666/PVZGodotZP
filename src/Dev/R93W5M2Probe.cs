@@ -603,6 +603,81 @@ public partial class R93W5M2Probe : Node2D
             var afterManualAgeH = Fld<int>(sceneH, "_chooserAgeTicks"); var afterManualElapsedH = bungeeH.State.BungeeAnimElapsed; var afterManualClockH = simH.Tick;
             Check("R102 manual chooser30 after real handoff remains exact: age+30, elapsed+30, timer/alt advance, SimClock.Tick frozen, runtime Tick425/Timeline4250/Battle0, UI Interactive", ChooserPhase(sceneH) == "Interactive" && afterManualAgeH == beforeManualAgeH + 30 && afterManualElapsedH == beforeManualElapsedH + 30 && afterManualElapsedH == startElapsedH + (beforeManualClockH - startClockH) + 30 && afterManualClockH == beforeManualClockH && rtH.Tick == 425 && rtH.TimelineTick == 4250 && rtH.BattleTick == 0 && rtH.Phase == LevelPhase.Chooser, $"age={beforeManualAgeH}→{afterManualAgeH} elapsed={beforeManualElapsedH}→{afterManualElapsedH} clockTick={beforeManualClockH}→{afterManualClockH} timer={bungeeH.State.StateTimer} alt={bungeeH.State.Altitude} ui={ChooserPhase(sceneH)} rtTick={rtH.Tick} tl={rtH.TimelineTick}");
             sceneH.QueueFree(); await Frames(3);
+
+            // ---------- R103 W5M2-R13-MECH-01: hitch across4000 (+5 tick frame) then only to4240; UI logical age/no false SlidingOut ----------
+            var hitchProfile = WriteProfile("W5M2Hitch", 42, false); OS.SetEnvironment("PVZ_PROFILE_PATH", hitchProfile);
+            Engine.TimeScale = 0.0; GetTree().Paused = false;
+            var sceneD = packed.Instantiate<LevelScene>(); SetFldReal(sceneD, "_levelId", "5-2"); SetFldReal(sceneD, "_seed", 20261277u); AddChild(sceneD); await Frames(4);
+            var rtD = Fld<LevelRuntime>(sceneD, "_runtime"); var simD = (SimClock?)Priv(rtD, "_clock") ?? throw new Exception("SimClock missing");
+            var bungeeD = ((IEnumerable<Actor>)Call(sceneD, "ActivePreviewActors")!).Cast<Actor>().Single(a => a.State.Definition.LegacyId == "BUNGEE_ZOMBIE");
+            rtD.SeekTo(3970); await Frames(2);
+            var startElapsedD = bungeeD.State.BungeeAnimElapsed; var startClockD = simD.Tick; var invariantD = startElapsedD == 397 && startClockD == 0 && rtD.Phase == LevelPhase.Intro;
+            var seenUiD = false; var badUiD = false; var monoD = true; var interactiveEntriesD = 0; var lastUiD = "None"; var lastAgeD = 0;
+            void SampleD()
+            {
+                var ui = ChooserPhase(sceneD); var age = Fld<int>(sceneD, "_chooserAgeTicks");
+                if (seenUiD && (ui == "SlidingOut" || ui == "None")) badUiD = true;
+                if (!seenUiD && ui != "None") seenUiD = true;
+                if (seenUiD && ui != "None" && age < lastAgeD) monoD = false;
+                if (ui == "Interactive" && lastUiD != "Interactive") interactiveEntriesD++;
+                if (ui != "None") lastAgeD = age;
+                if (bungeeD.State.BungeeAnimElapsed != startElapsedD + (simD.Tick - startClockD)) invariantD = false;
+                lastUiD = ui;
+            }
+            SampleD();
+            Call(sceneD, "_Process", 0.05); SampleD();
+            var hitchAgeD = Fld<int>(sceneD, "_chooserAgeTicks"); var hitchUiD = ChooserPhase(sceneD); var hitchTlD = rtD.TimelineTick; var hitchClockD = simD.Tick; var hitchPreviewD = bungeeD.State.BungeeAnimElapsed;
+            Check("R103 hitch crossing4000 +5 ticks frame: runtime Intro4020/Tick402/SimClock5/preview402, chooser UI age seeded only logical ticks since4000 =2 (not whole50ms=5), SlidingIn", hitchTlD == 4020 && rtD.Tick == 402 && hitchClockD == 5 && hitchPreviewD == 402 && hitchAgeD == 2 && hitchUiD == "SlidingIn" && !badUiD && invariantD, $"timeline={hitchTlD} rtTick={rtD.Tick} clock={hitchClockD} elapsed={hitchPreviewD} ui={hitchUiD} age={hitchAgeD} bad={badUiD}");
+            for (var i = 0; i < 17; i++) { Call(sceneD, "_Process", 0.01); SampleD(); }
+            Call(sceneD, "_Process", 0.04); SampleD();
+            Call(sceneD, "_Process", 0.01); SampleD();
+            var at4240AgeD = Fld<int>(sceneD, "_chooserAgeTicks"); var at4240UiD = ChooserPhase(sceneD);
+            Check("R103 hitch sequence 0.05→17x0.01→0.04→0.01 stops at4240: PhaseIntro UI SlidingIn age24, NEVER SlidingOut/None/reopen; preview single clock elapsed424==397+27 invariant", rtD.Phase == LevelPhase.Intro && rtD.TimelineTick == 4240 && simD.Tick == 27 && at4240UiD == "SlidingIn" && at4240AgeD == 24 && !badUiD && monoD && seenUiD && interactiveEntriesD == 0 && invariantD && bungeeD.State.BungeeAnimElapsed == 424, $"phase={rtD.Phase} tl={rtD.TimelineTick} clock={simD.Tick} ui={at4240UiD} age={at4240AgeD} bad={badUiD} mono={monoD} entries={interactiveEntriesD} elapsed={bungeeD.State.BungeeAnimElapsed} invariant={invariantD}");
+            Call(sceneD, "_Process", 0.01); SampleD();
+            Check("R103 next +0.01 frame at4250: PhaseChooser and UI Interactive age25 same logical tick (one entry, no SlidingOut/None/second Begin); preview elapsed425, runtime Tick425/TL4250/Battle0", rtD.Phase == LevelPhase.Chooser && rtD.TimelineTick == 4250 && rtD.Tick == 425 && rtD.BattleTick == 0 && simD.Tick == 28 && ChooserPhase(sceneD) == "Interactive" && Fld<int>(sceneD, "_chooserAgeTicks") == 25 && !badUiD && monoD && interactiveEntriesD == 1 && invariantD && bungeeD.State.BungeeAnimElapsed == 425, $"phase={rtD.Phase} tl={rtD.TimelineTick} rtTick={rtD.Tick} clock={simD.Tick} ui={ChooserPhase(sceneD)} age={Fld<int>(sceneD, "_chooserAgeTicks")} bad={badUiD} entries={interactiveEntriesD} elapsed={bungeeD.State.BungeeAnimElapsed}");
+            sceneD.QueueFree(); await Frames(3);
+
+            // ---------- R103 natural _Process with variable frame rate / jitter (real ProcessFrame, TimeScale varied per frame) ----------
+            var jitterProfile = WriteProfile("W5M2Jitter", 42, false); OS.SetEnvironment("PVZ_PROFILE_PATH", jitterProfile);
+            Engine.TimeScale = 0.0; GetTree().Paused = false;
+            var sceneV = packed.Instantiate<LevelScene>(); SetFldReal(sceneV, "_levelId", "5-2"); SetFldReal(sceneV, "_seed", 20261277u); AddChild(sceneV); await Frames(4);
+            var rtV = Fld<LevelRuntime>(sceneV, "_runtime"); var simV = (SimClock?)Priv(rtV, "_clock") ?? throw new Exception("SimClock missing");
+            var bungeeV = ((IEnumerable<Actor>)Call(sceneV, "ActivePreviewActors")!).Cast<Actor>().Single(a => a.State.Definition.LegacyId == "BUNGEE_ZOMBIE");
+            rtV.SeekTo(3970); await Frames(2);
+            var startElapsedV = bungeeV.State.BungeeAnimElapsed; var startClockV = simV.Tick; var invariantV = startElapsedV == 397 && startClockV == 0 && rtV.Phase == LevelPhase.Intro;
+            var seenUiV = false; var badUiV = false; var monoV = true; var interactiveEntriesV = 0; var lastUiV = "None"; var lastAgeV = 0;
+            void SampleV()
+            {
+                var ui = ChooserPhase(sceneV); var age = Fld<int>(sceneV, "_chooserAgeTicks");
+                if (seenUiV && (ui == "SlidingOut" || ui == "None")) badUiV = true;
+                if (!seenUiV && ui != "None") seenUiV = true;
+                if (seenUiV && ui != "None" && age < lastAgeV) monoV = false;
+                if (ui == "Interactive" && lastUiV != "Interactive") interactiveEntriesV++;
+                if (ui != "None") lastAgeV = age;
+                if (bungeeV.State.BungeeAnimElapsed != startElapsedV + (simV.Tick - startClockV)) invariantV = false;
+                lastUiV = ui;
+            }
+            SampleV();
+            Engine.TimeScale = 1.0; GetTree().Paused = false;
+            var scalesV = new[] { 1.0, 2.5, 0.5, 4.0, 1.0, 3.0, 0.75, 1.5 };
+            var framesV = 0;
+            while (rtV.Phase == LevelPhase.Intro && framesV++ < 600)
+            {
+                Engine.TimeScale = scalesV[framesV % scalesV.Length];
+                await Frames(1); SampleV();
+            }
+            var transAgeV = Fld<int>(sceneV, "_chooserAgeTicks"); var transClockV = simV.Tick; var transElapsedV = bungeeV.State.BungeeAnimElapsed; var transUiV = ChooserPhase(sceneV);
+            Check("R103 natural variable-TimeScale/jitter Process Intro3970→Chooser: PhaseChooser first frame UI Interactive age==logical ticks since4000 (clock-3; may include same-frame extra chooser ticks) and never leads; no SlidingOut/None/reopen; preview single clock invariant", rtV.Phase == LevelPhase.Chooser && transUiV == "Interactive" && transAgeV >= 25 && transAgeV == transClockV - 3 && transClockV > 0 && transElapsedV == startElapsedV + (transClockV - startClockV) && !badUiV && monoV && seenUiV && interactiveEntriesV == 1 && invariantV && rtV.TimelineTick == 4250, $"frames={framesV} phase={rtV.Phase} tl={rtV.TimelineTick} clock={transClockV} elapsed={transElapsedV} ui={transUiV} age={transAgeV} expectedAgeFrom4000={transClockV - 3} bad={badUiV} mono={monoV} entries={interactiveEntriesV} invariant={invariantV}");
+            var afterFramesV = 0;
+            while (Fld<int>(sceneV, "_chooserAgeTicks") < transAgeV + 30 && afterFramesV++ < 600)
+            {
+                Engine.TimeScale = scalesV[(framesV + afterFramesV) % scalesV.Length];
+                await Frames(1); SampleV();
+            }
+            Engine.TimeScale = 0.0; await Frames(2); SampleV();
+            var finalClockV = simV.Tick; var finalAgeV = Fld<int>(sceneV, "_chooserAgeTicks"); var finalElapsedV = bungeeV.State.BungeeAnimElapsed; var finalUiV = ChooserPhase(sceneV);
+            Check("R103 variable-framerate chooser+30: UI age delta == SimClock tick delta, UI Interactive throughout (one entry), no SlidingOut/None/reopen; preview elapsed==397+SimClock.Tick; runtime Tick425/TL4250/Battle0", finalAgeV - transAgeV >= 30 && finalAgeV - transAgeV == finalClockV - transClockV && finalClockV > transClockV && finalUiV == "Interactive" && !badUiV && monoV && interactiveEntriesV == 1 && invariantV && finalElapsedV == startElapsedV + (finalClockV - startClockV) && rtV.Phase == LevelPhase.Chooser && rtV.Tick == 425 && rtV.TimelineTick == 4250 && rtV.BattleTick == 0 && rtV.ChooserSelected.Count == 0, $"framesAfter={afterFramesV} trans(clock={transClockV} age={transAgeV} elapsed={transElapsedV}) final(clock={finalClockV} age={finalAgeV} elapsed={finalElapsedV} ui={finalUiV}) ageDelta={finalAgeV - transAgeV} clockDelta={finalClockV - transClockV} bad={badUiV} entries={interactiveEntriesV} invariant={invariantV} rtTick={rtV.Tick} tl={rtV.TimelineTick} battle={rtV.BattleTick}");
+            sceneV.QueueFree(); await Frames(3);
         }
         catch (Exception e) { Check("probe run completed without exception", false, e.ToString()); }
         finally { GD.Print($"R93M2 SUMMARY tag={_tag} wide={(_wide ? 1 : 0)} pass={_passed} fail={_failed} out={_outDir}"); Engine.TimeScale = 1.0; _tree.Quit(); }
