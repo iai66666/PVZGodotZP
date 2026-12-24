@@ -374,6 +374,7 @@ public partial class R80CoinRenderProbe : Node
         Check("silver: real mouse hit test starts collection", clicked);
         await Frames(2);
         var samples = 0; var allFormulaOk = true; var allCenterOk = true; var removedTicks = -1;
+        var gapSamples = 0; var preMoveSamples = 0;
         for (var t = 0; t < 200; t++)
         {
             if (!rt.Coins.Any(c => c.Id == id)) { removedTicks = t; break; }
@@ -381,15 +382,28 @@ public partial class R80CoinRenderProbe : Node
             var v = View(lv, id);
             if (c.Collected && v is not null)
             {
-                // R79 REVIEW15-MECH-01: the rendered scale/alpha use the tick's pre-move
-                // mCollectionDistance saved on the token, not post-move geometry.
+                // R81 REVIEW16/17: HasCollectionDistance distinguishes the source gap frame
+                // (Collected=true before the first collected Update: keep old mScale, alpha .35)
+                // from R79 pre-move collection-distance frames (scale/alpha from CollectionDistance).
+                var hasDistance = c.HasCollectionDistance;
                 var dist = c.CollectionDistance;
-                var expScale = (float)Math.Clamp(dist * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1.0);
-                var expAlpha = (float)Math.Clamp(dist * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1.0);
+                float expScale; float expAlpha;
+                if (hasDistance)
+                {
+                    preMoveSamples++;
+                    expScale = (float)Math.Clamp(dist * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1.0);
+                    expAlpha = (float)Math.Clamp(dist * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1.0);
+                }
+                else
+                {
+                    gapSamples++;
+                    expScale = MathF.Max(0.01f, c.Scale); // source old mScale until first collected Update
+                    expAlpha = 0.35f;                      // GetColor with mCollectionDistance=0
+                }
                 if (!(Math.Abs(v.AppliedScale - expScale) < 0.002f && Math.Abs(v.AppliedAlpha - expAlpha) < 0.002f))
                 {
                     allFormulaOk = false;
-                    Log($"COLLECT formula mismatch tick={t} state=({c.X:F3},{c.Y:F3}) dist={dist:F4} viewScale={v.AppliedScale:F5} expScale={expScale:F5} viewAlpha={v.AppliedAlpha:F5} expAlpha={expAlpha:F5}");
+                    Log($"COLLECT formula mismatch tick={t} state=({c.X:F3},{c.Y:F3}) hasDistance={hasDistance} oldScale={c.Scale:F5} dist={dist:F4} viewScale={v.AppliedScale:F5} expScale={expScale:F5} viewAlpha={v.AppliedAlpha:F5} expAlpha={expAlpha:F5}");
                 }
                 if (v.AppliedScale < 0.995f && samples < 4)
                 {
@@ -419,9 +433,9 @@ public partial class R80CoinRenderProbe : Node
             // process_frame fires before _process, so two frames guarantee LevelScene.SyncCoinViews ran.
             await Frames(2);
         }
-        Log($"COLLECT removedTicks={removedTicks} samples={samples}");
+        Log($"COLLECT removedTicks={removedTicks} samples={samples} gapSamples={gapSamples} preMoveSamples={preMoveSamples}");
         Check("collected flight: sampled at least 2 shrinking (scale<1) in-flight frames from the real runtime", samples >= 2, $"samples={samples} removedTicks={removedTicks}");
-        Check("collected flight: CoinSprite.AppliedScale/AppliedAlpha match the runtime formula at every sampled tick", allFormulaOk);
+        Check("collected flight: CoinSprite.AppliedScale/AppliedAlpha match the runtime formula at every sampled tick (Has=false gap keeps old token.Scale + alpha.35; Has=true uses pre-move CollectionDistance)", allFormulaOk, $"gapSamples={gapSamples} preMoveSamples={preMoveSamples}");
         Check("collected flight: all pixel bbox centers match the anchored (pos+size/2) original geometry", allCenterOk && samples > 0);
         Check("collected flight: coin reaches the bank and is removed/scored", removedTicks > 0, $"removedTicks={removedTicks}");
     }
@@ -432,7 +446,8 @@ public partial class R80CoinRenderProbe : Node
         X: x, Y: y, VelocityX: 0f, VelocityY: 0f, GroundY: 592f, Age: 0, DisappearCounter: 0,
         HitGround: false, Collected: collected, FromPresent: false, Scale: scale, FadeTicks: 0,
         DisappearTicks: 1000, HasBouncyArrow: false, AnimPhase: 0f, AnimRateFps: 24f, DrawOrder: 20000 + _nextProbeToken,
-        CollectionDistance: collected ? MathF.Sqrt((x - CoinRules.CoinBankTargetX) * (x - CoinRules.CoinBankTargetX) + (y - CoinRules.CoinBankTargetY) * (y - CoinRules.CoinBankTargetY)) : 0f);
+        CollectionDistance: collected ? MathF.Sqrt((x - CoinRules.CoinBankTargetX) * (x - CoinRules.CoinBankTargetX) + (y - CoinRules.CoinBankTargetY) * (y - CoinRules.CoinBankTargetY)) : 0f,
+        HasCollectionDistance: collected); // synthetic collected fixture represents post-first-Update token (distance16 → .8/.56)
 
     private async Task TestOverlayGeometry(Booted b)
     {
