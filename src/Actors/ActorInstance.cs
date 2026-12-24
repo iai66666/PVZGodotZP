@@ -121,13 +121,13 @@ public sealed partial class ActorInstance
         set
         {
             _bungeeAnimElapsed = value;
-            if (value == 0) BungeeAnimProgress = 0.0;
+            if (value == 0) BungeeAnimProgress = 0.0f;
         }
     }
     /// <summary>R62: source Zombie body reanim mAnimTime (0..1+) accumulated per 100Hz update at
     /// the chilled-adjusted rate: 24fps idle/grab/drop or 36fps raise, halved while ChilledTicks>0.
     /// Entry tick includes the same-tick UpdateReanim advance. Any BungeeAnimElapsed=0 reset also clears this.</summary>
-    public double BungeeAnimProgress { get; set; }
+    public float BungeeAnimProgress { get; set; }
     public bool BungeeDropImmune { get; set; }
     public int OnBungeeState { get; set; }
     public bool BungeeCleanupDone { get; set; }

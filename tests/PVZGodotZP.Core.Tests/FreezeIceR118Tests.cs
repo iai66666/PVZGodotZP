@@ -181,6 +181,78 @@ public class FreezeIceR118Tests
         Assert.False(IceTrapRules.CanBeFrozen(bungee));
     }
 
+    private static int R64FloatSourceStepsAfterEntry(int k)
+    {
+        // Source Reanimator.h: `float mAnimTime; constexpr const double SECONDS_PER_UPDATE = 0.01f;`
+        // and Reanimator.cpp:434: mAnimTime = (float)((double)mAnimTime + SECONDS_PER_UPDATE*mAnimRate/frames).
+        float t = 0f;
+        for (var i = 0; i < k; i++) t = (float)((double)t + (double)0.01f * 24f / 15f);
+        var stepsAfterEntry = k - 1;
+        while (t < 1.0f)
+        {
+            t = (float)((double)t + (double)0.01f * 12f / 15f);
+            stepsAfterEntry++;
+        }
+        return stepsAfterEntry + 1; // UpdateZombieBungee reads mLoopCount on the following tick
+    }
+
+    [Fact]
+    public void R64_BungeeFloatProgress_MixedWarmToChilled_AllK1To63_MatchFloat32Source()
+    {
+        var expected = new Dictionary<int, int> { [49] = 76, [50] = 76, [51] = 75, [55] = 71, [60] = 66, [62] = 64, [63] = 63 };
+        long handle = 0x6400;
+        for (var k = 1; k <= 63; k++)
+        {
+            var host = new Host();
+            var b = Spawn(host, "Z_21", handle++, 440f, 2);
+            b.BungeePhase = BungeeComponent.AtBottom; b.BungeeTargetCol = 8; b.BungeeTargetPlantHandle = 0;
+            b.BungeeRelatedHandle = 0; b.Row = 2; b.X = 440f; b.Altitude = 0f; b.StateTimer = 0;
+            b.BungeeAnimElapsed = 0; b.ChilledTicks = 0; b.IceTrapTicks = 0;
+            host.Tick++; ActorSimulation.Step(b, host); // entry tick = first warm update
+            Assert.Equal(BungeeComponent.Grabbing, b.BungeePhase);
+            for (var i = 1; i < k; i++) { host.Tick++; ActorSimulation.Step(b, host); }
+            Assert.Equal(BungeeComponent.Grabbing, b.BungeePhase);
+            Assert.True(ActorSimulation.ApplyChill(b, 1000, 0.4f));
+            var stepsAfterEntry = k - 1;
+            var guard = 0;
+            while (b.BungeePhase == BungeeComponent.Grabbing && guard++ < 300)
+            {
+                host.Tick++; ActorSimulation.Step(b, host); stepsAfterEntry++;
+            }
+            Assert.Equal(BungeeComponent.Rising, b.BungeePhase);
+            Assert.Equal(R64FloatSourceStepsAfterEntry(k), stepsAfterEntry);
+            if (expected.TryGetValue(k, out var explicitExpected)) Assert.Equal(explicitExpected, stepsAfterEntry);
+        }
+        // Pure warm (no chill): entry update =1, 63 total updates; UpdateZombieBungee sees loopCount on T63.
+        {
+            var host = new Host(); var b = Spawn(host, "Z_21", handle++, 440f, 2);
+            b.BungeePhase = BungeeComponent.AtBottom; b.BungeeTargetCol = 8; b.BungeeTargetPlantHandle = 0;
+            b.BungeeRelatedHandle = 0; b.Row = 2; b.X = 440f; b.Altitude = 0f; b.StateTimer = 0;
+            b.BungeeAnimElapsed = 0; b.ChilledTicks = 0; b.IceTrapTicks = 0;
+            host.Tick++; ActorSimulation.Step(b, host);
+            Assert.Equal(BungeeComponent.Grabbing, b.BungeePhase);
+            var steps = 0;
+            while (b.BungeePhase == BungeeComponent.Grabbing && steps++ < 300) { host.Tick++; ActorSimulation.Step(b, host); }
+            Assert.Equal(BungeeComponent.Rising, b.BungeePhase);
+            Assert.Equal(63, steps);
+        }
+        // Pure chilled entry (chill active before AtBottom->Grabbing): entry is 12fps already;
+        // 125 updates incl. entry reach >=1, lift observed on the following tick.
+        {
+            var host = new Host(); var b = Spawn(host, "Z_21", handle++, 440f, 2);
+            b.BungeePhase = BungeeComponent.AtBottom; b.BungeeTargetCol = 8; b.BungeeTargetPlantHandle = 0;
+            b.BungeeRelatedHandle = 0; b.Row = 2; b.X = 440f; b.Altitude = 0f; b.StateTimer = 0;
+            b.BungeeAnimElapsed = 0; b.ChilledTicks = 0; b.IceTrapTicks = 0;
+            Assert.True(ActorSimulation.ApplyChill(b, 1000, 0.4f));
+            host.Tick++; ActorSimulation.Step(b, host);
+            Assert.Equal(BungeeComponent.Grabbing, b.BungeePhase);
+            var steps = 0;
+            while (b.BungeePhase == BungeeComponent.Grabbing && steps++ < 300) { host.Tick++; ActorSimulation.Step(b, host); }
+            Assert.Equal(BungeeComponent.Rising, b.BungeePhase);
+            Assert.Equal(125, steps);
+        }
+    }
+
     [Fact]
     public void IceBlast_InPoolZombies_Get300Ticks_OrdinaryUsesPosition_AndBoardCounterIs300()
     {

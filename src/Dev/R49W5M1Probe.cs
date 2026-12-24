@@ -711,6 +711,37 @@ public partial class R49W5M1Probe : Node2D
             ActorSimulation.DieNoLoot(coldB, bridge);
             rt.Step();
 
+            // ---- R64 REVIEW7-MECH-01: mixed warm→chilled Grabbing at k=49..63; source float mAnimTime rounding matches exact lift tick ----
+            var mixedExpected = new Dictionary<int, int> { [49] = 76, [50] = 76, [51] = 75, [55] = 71, [60] = 66, [62] = 64, [63] = 63 };
+            var mixedObserved = new List<string>(); var mixedOk = true;
+            foreach (var mk in mixedExpected.Keys)
+            {
+                var mh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 440f,
+                    BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, true, false,
+                    string.Empty, Array.Empty<string>()));
+                var mb = bridge.TryGetActorState(mh.Id);
+                mb.BungeePhase = BungeeComponent.AtBottom; mb.BungeeTargetCol = 8; mb.BungeeTargetPlantHandle = 0;
+                mb.BungeeRelatedHandle = 0; mb.Row = 2; mb.X = 440f;
+                mb.Y = BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof);
+                mb.Altitude = 0f; mb.StateTimer = 0; mb.BungeeAnimElapsed = 0; mb.ChilledTicks = 0; mb.IceTrapTicks = 0;
+                rt.Step(); // entry tick = first warm update (AtBottom->Grabbing empty target)
+                var mkEntryOk = mb.BungeePhase == BungeeComponent.Grabbing && mb.BungeeAnimElapsed == 0;
+                for (var mi = 1; mi < mk; mi++) rt.Step(); // k-1 additional warm updates; phase still Grabbing
+                var mkApplied = bridge.ApplyChillToActor((int)mb.Handle, 1000, 0.4f);
+                var mkSteps = mk - 1; var mkGuard = 0;
+                while (mb.IsAlive && mb.BungeePhase == BungeeComponent.Grabbing && mkGuard++ < 300)
+                {
+                    rt.Step(); mkSteps++;
+                }
+                var mkExpected = mixedExpected[mk]; var mkThisOk = mkEntryOk && mkApplied && mb.BungeePhase == BungeeComponent.Rising && mkSteps == mkExpected;
+                mixedOk &= mkThisOk; mixedObserved.Add($"k{mk}:{mkSteps}/exp{mkExpected}/applied{mkApplied}/phase{mb.BungeePhase}");
+                ActorSimulation.DieNoLoot(mb, bridge);
+                rt.Step();
+            }
+            Check("R64 real-window mixed warm→chilled Grabbing k=49,50,51,55,60,62,63: bridge.ApplyChillToActor(1000,.4) true after k warm updates; lift stepsAfterEntry match float32 source 76,76,75,71,66,64,63 (double previously 75/74/70/65/63 at k50..62)",
+                mixedOk,
+                $"mix=[{string.Join(";", mixedObserved)}]");
+
             ActorSimulation.DieNoLoot(blendB, bridge);
             rt.Step();
 
