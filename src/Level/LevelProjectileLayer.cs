@@ -158,11 +158,14 @@ public partial class LevelProjectileLayer : Node2D
                 var frame = projectile.ResolveDraw(texture.GetWidth(), texture.GetHeight());
                 var rotation = projectile.DrawRotationRadians;
                 var drawScale = projectile.DrawScale;
-                if (MathF.Abs(rotation) > 0.000001f)
+                // R107 Projectile.cpp 1052-1063: plain top-left draw is used only when
+                // rotation≈0 AND scale≈1. KERNEL's first frame has rotation0 with aScale.95,
+                // so it must still use the native-centre transform (avoiding a half-pixel
+                // top-left scaling shift).
+                if (MathF.Abs(rotation) > 0.000001f || MathF.Abs(drawScale - 1f) > 0.000001f)
                 {
-                    // W4 P_30 PROJECTILE_STAR: Projectile::Draw 1057-1063 rotates the full
-                    // cel about its native centre; R106 KERNEL/BUTTER also use aScale
-                    // .95/.8 in the same centre-scale-rotate transform (Projectile.cpp 1013-1063).
+                    // W4 P_30 PROJECTILE_STAR: native-centre rotate; KERNEL/BUTTER also use
+                    // aScale .95/.8 in the same centre-scale(-rotate) transform.
                     var center = new Vector2(frame.X + frame.Width * 0.5f, frame.Y + frame.Height * 0.5f);
                     DrawSetTransform(center, rotation, new Vector2(drawScale, drawScale));
                     DrawTextureRectRegion(texture,

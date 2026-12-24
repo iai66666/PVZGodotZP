@@ -320,6 +320,13 @@ public static partial class ActorSimulation
             actor.ChilledTicks--;
 
         var context = new ActorContext(actor, host);
+        // R107 Zombie::IsImmobilizied (Zombie.cpp 6591-6594) includes ButteredCounter>0.
+        // UpdatePlaying 4649-4657 skips ALL UpdateActions/position/prey work while buttered:
+        // globally suppress every component's PreTick/Tick (Jack song/timer, Digger tunnel,
+        // Newspaper gasp, Dancer, Pogo, Balloon, Bobsled, Snorkel, Zamboni, Yeti, ...), not
+        // merely Walker/Bungee/Ladder. Counters were already decremented at the top; the tick
+        // that reaches 0 resumes actions.
+        var butterFrozen = actor.IsZombie && actor.ButteredCounter > 0;
         // W5 M3 Zombie::UpdateActions -> UpdateClimbingLadder (4404-4433), before phase work.
         if (actor.IsZombie && actor.IsAlive && actor.LadderClimbActive)
             LadderClimbRules.StepClimb(actor, host);
@@ -341,7 +348,7 @@ public static partial class ActorSimulation
         // (and Die below zero) continues; its post-gate UpdateBlover timer stays frozen.
         if (plantAbilitiesSkipped)
             actor.GetComponent<BloverComponent>()?.TickPreGate(actor, context);
-        if (!plantAbilitiesSkipped)
+        if (!plantAbilitiesSkipped && !butterFrozen)
         {
             for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
             {
@@ -356,7 +363,7 @@ public static partial class ActorSimulation
         // target acquisition (WalkerComponent gates on !Falling); movement still runs.
         if (actor.IsZombie && actor.IsAlive && actor.Falling && !actor.Immobilized)
             StepFalling(actor);
-        if (!plantAbilitiesSkipped)
+        if (!plantAbilitiesSkipped && !butterFrozen)
         {
             for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
                 components[componentIndex].Tick(actor, context);
@@ -365,14 +372,14 @@ public static partial class ActorSimulation
         // r118 A-10: UpdateZombieBobsled clears the sled on the crash-terminal tick, then
         // UpdateZombiePosition/UpdateZombieWalking runs in that SAME source tick. Walker was
         // earlier in the component order and saw ComponentOwnsWalk=true, so run its one pass now.
-        if (actor.BobsledReleaseWalkPending)
+        if (!butterFrozen && actor.BobsledReleaseWalkPending)
         {
             actor.BobsledReleaseWalkPending = false;
             actor.GetComponent<WalkerComponent>()?.Tick(actor, context);
         }
         // W4 Z_17: PHASE_BALLOON_POPPING -> PHASE_BALLOON_WALKING releases the shared walker
         // in UpdateZombieFlyer (UpdateActions) and UpdateZombiePosition runs in the same tick.
-        if (actor.ReleaseWalkPending)
+        if (!butterFrozen && actor.ReleaseWalkPending)
         {
             actor.ReleaseWalkPending = false;
             actor.GetComponent<WalkerComponent>()?.Tick(actor, context);
@@ -390,7 +397,7 @@ public static partial class ActorSimulation
         // r116 3-4 P_20 TANGLE_KELP target: attached anim_grab 100 Hz cursor and the source
         // ZombieHeight::HEIGHT_DRAGGED_UNDER branch of UpdateZombiePool (altitude-- every
         // update while not ice-immobilized, Zombie.cpp:3295-3298).
-        if (actor.IsZombie && actor.IsAlive)
+        if (actor.IsZombie && actor.IsAlive && !actor.Immobilized)
             StepTangleKelpTarget(actor);
 
         // Plant::Animate (after UpdateAbilities -> component ticks): AnimateNuts' eaten
@@ -1149,6 +1156,10 @@ public static partial class ActorSimulation
             actor.IsTangleKelpTarget || actor.IsBobsledTeamWithSled || actor.Flying)
             return false;
         actor.ButteredCounter = 400;
+        // :8561-8562 ApplyButter tail: UpdateAnimSpeed(); StopZombieSound();
+        // Stop looping Jack/Digger/Dancer/Target cues now; buttered components stay frozen
+        // (global butterFrozen gate in Step) until the 400-tick countdown reaches zero.
+        if (host is not null) StopZombieSoundAtDieNoLoot(actor, host);
         // :8533-8538 clear a bungee related-zombie relation in both directions.
         if (actor.BungeeRelatedHandle != 0)
         {

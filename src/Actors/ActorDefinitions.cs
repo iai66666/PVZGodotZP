@@ -1167,6 +1167,10 @@ public sealed class ArmorDepletedDefinition
 
     /// <summary>Track whose centre is the particle origin; empty falls back to the layer track.</summary>
     public string ParticleTrack { get; set; } = string.Empty;
+    /// <summary>R107: optional fixed actor-root-relative particle origin (source mPos + offset).
+    /// LADDER DropShield uses (31,80) rather than a moving track centre; when set these win.</summary>
+    public float? ParticleActorOffsetX { get; set; }
+    public float? ParticleActorOffsetY { get; set; }
 
     /// <summary>Particle contract (same fields as limb drops; e.g. ZombieTrafficCone).</summary>
     public LimbParticleDefinition? Particle { get; set; }

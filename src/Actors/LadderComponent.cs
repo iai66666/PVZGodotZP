@@ -138,12 +138,17 @@ public sealed class LadderComponent : IActorComponent
                     return;
                 }
             }
-            // Target disappeared before placement completed -> back to carrying with ladderwalk.
+            // R107 source UpdateLadder 4098-4102: target disappeared before placement
+            // completed -> PHASE_LADDER_CARRYING + StartWalkAnim(0). Our StartWalkAnim
+            // carrying branch consumes PickRandomSpeed (.79..81) and selects anim_ladderwalk
+            // WITHOUT Rand(2); restore the carry override first.
             actor.LadderPlacing = false;
             actor.ComponentOwnsWalk = false;
+            actor.LadderCarrying = true;
             if (_carryWalk is not null) actor.WalkOverride = _carryWalk;
             actor.WalkHardCutPending = true;
             actor.Phase = ActorPhase.Walking;
+            actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host);
             return;
         }
         if (actor.LadderCarrying && actor.ShieldType == ArmorFoley.ShieldLadder && actor.ShieldHealth > 0 &&

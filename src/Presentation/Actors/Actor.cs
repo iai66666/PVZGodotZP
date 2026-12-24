@@ -504,15 +504,10 @@ public abstract partial class Actor : Node2D
         Sprite.SetFloatingOffsetY(MathF.Sin(phase) * 2f);
     }
 
-    /// <summary>
-    /// Zombie::GetHelmDamageIndex / GetShieldDamageIndex + TakeHelmDamage / TakeShieldDamage
-    /// + DropHelm / DropShield presentation (r24-assets-evidence/ref/Zombie.cpp:5804-5864,
-    /// 7624-7807). Reads the live armor health from ActorInstance every visual sync; stage
-    /// thresholds, override symbols/files, hides/restores and the drop particle all come
-    /// from Definition.ArmorAppearance. No actor, legacy or level id is consulted.
-    /// </summary>
-    /// <summary>R106 Zombie::DrawButter: original Cornpult_butter_splat.png 52x49 at the
-    /// anim_head1 track; visible for the entire ButteredCounter lifespan, hidden at 0.</summary>
+    /// <summary>R106/R107 Zombie::DrawButter 6247-6295: original Cornpult_butter_splat.png
+    /// 52x49 drawn top-left in Sprite local coordinates at trackCenter("anim_head1") +
+    /// (VisualRootOffsetX-29, VisualRootOffsetY-36), same relative Z as the body (0); visible
+    /// for the entire ButteredCounter lifespan, hidden at 0/death.</summary>
     private void SyncButterOverlay()
     {
         if (State is null || !State.IsZombie)
@@ -528,20 +523,27 @@ public abstract partial class Actor : Node2D
             if (texture is null) return;
             _butterSplatOverlay = new Sprite2D
             {
-                Name = "DrawButter", Texture = texture, Centered = true, ZIndex = 1,
+                Name = "DrawButter", Texture = texture, Centered = false, ZIndex = 0,
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             };
             Sprite.AddChild(_butterSplatOverlay);
         }
         _butterSplatOverlay.Visible = show;
         if (!show) return;
-        // GetTrackPosition("anim_head1") normal-zombie branch. Use the live head track centre
-        // (the cel centre) with the source's +11/+21 head placement bias folded into the
-        // sprite centre; the splat is drawn over the buttered zombie head.
+        // R107 source DrawButter: GetTrackPosition("anim_head1") in actor-root space;
+        // top-left = trackCenter + (-29,-36). Sprite local adds the visual-root offset.
         if (Sprite?.Body is { } body && body.HasTrack("anim_head1"))
-            _butterSplatOverlay.Position = body.GetTrackCenterLocal("anim_head1") + new Vector2(0f, -7f);
+            _butterSplatOverlay.Position = body.GetTrackCenterLocal("anim_head1") +
+                new Vector2(State.Definition.VisualRootOffsetX - 29f, State.Definition.VisualRootOffsetY - 36f);
     }
 
+    /// <summary>
+    /// Zombie::GetHelmDamageIndex / GetShieldDamageIndex + TakeHelmDamage / TakeShieldDamage
+    /// + DropHelm / DropShield presentation (r24-assets-evidence/ref/Zombie.cpp:5804-5864,
+    /// 7624-7807). Reads the live armor health from ActorInstance every visual sync; stage
+    /// thresholds, override symbols/files, hides/restores and the drop particle all come
+    /// from Definition.ArmorAppearance. No actor, legacy or level id is consulted.
+    /// </summary>
     private void ApplyArmorAppearance()
     {
         if (Sprite is null || State.Definition.ArmorAppearance is not { } armor)
@@ -597,7 +599,9 @@ public abstract partial class Actor : Node2D
         if (suppressDropParticle)
             return;
         var track = string.IsNullOrWhiteSpace(depleted.ParticleTrack) ? layer.Track : depleted.ParticleTrack;
-        SpawnArmorDropParticle(depleted.Particle, track, slot);
+        Vector2? fixedActorOrigin = depleted.ParticleActorOffsetX is { } ox && depleted.ParticleActorOffsetY is { } oy
+            ? new Vector2(State.X + ox, State.Y + oy) : null;
+        SpawnArmorDropParticle(depleted.Particle, track, slot, fixedActorOrigin);
     }
 
     /// <summary>
@@ -637,7 +641,7 @@ public abstract partial class Actor : Node2D
     /// parented beside the actor and samples Host.Tick so it survives actor death and
     /// advances identically at every render FPS.
     /// </summary>
-    private void SpawnArmorDropParticle(LimbParticleDefinition? spec, string track, string slot)
+    private void SpawnArmorDropParticle(LimbParticleDefinition? spec, string track, string slot, Vector2? fixedActorOrigin = null)
     {
         if (spec is null || Sprite is null)
             return;
@@ -654,7 +658,7 @@ public abstract partial class Actor : Node2D
         if (Sprite.Body is { } body && !string.IsNullOrWhiteSpace(track) && body.HasTrack(track))
             local = body.GetTrackCenterLocal(track);
         // r105: stage-world coordinates (actor layer local, same space as State.X/Y).
-        var world = SpritePointToStageWorld(local);
+        var world = fixedActorOrigin ?? SpritePointToStageWorld(local);
 
         var node = new LimbParticleNode
         {

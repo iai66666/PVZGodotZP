@@ -187,8 +187,9 @@ public partial class LevelScene : Control
     // row gravestone layer (row*10-1) and row plants (row*10). DrawCrater uses crater.png or,
     // while counter<9000, crater_fading.png; night boards select cel column 1 (GOTY 241-313).
     private readonly List<LevelDrawLayer> _craterLayers = new();
-    // W5 M3 Board::DrawGridItems GRIDITEM_LADDER: per-row layer, source renderOrder
-    // MakeRenderOrder(PLANT,row,800) compressed above all same-row actors and below projectile.
+    // W5 M3/R107 Board::DrawGridItems GRIDITEM_LADDER: per-row layer, source renderOrder
+    // MakeRenderOrder(PLANT,row,800) is ABOVE plants but BELOW all same-row zombies in the
+    // source (PLANT=302000+800 < ZOMBIE=303000). Compressed below zombie body slot10.
     private readonly List<LevelDrawLayer> _ladderLayers = new();
     // r107: draw the crater art on whole native texels (Nearest) so the source's transparent
     // border colours cannot be bilinearly sampled into a light fringe at scaled window sizes.
@@ -4476,7 +4477,8 @@ public partial class LevelScene : Control
     }
 
     /// <summary>W5 M3 GridItem::DrawLadder 403-410: ladder5 image at GridToPixelX+25,
-    /// GridToPixelY-4, uniform scale0.8. Layer sits at PLANT layer offset800 (above actors).</summary>
+    /// GridToPixelY-4, uniform scale0.8. R107: row layer Z=ZombieBodySlot-1=row*100+9,
+    /// above plants but below every same-row zombie (source PLANT+800 < ZOMBIE).</summary>
     private void DrawLadders(CanvasItem canvas, int row)
     {
         if (_runtime is null) return;

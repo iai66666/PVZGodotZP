@@ -941,11 +941,25 @@ public sealed partial class ActorInstance
         // the pre-hit shield state before invoking us); presentation sees the cleared armor.
         if (kind == DamageKind.Mower && Definition.MowerSquash is not null)
         {
+            if (ButteredCounter > 0) ButteredCounter = 0;
             if (ShieldHealth > 0 || ShieldType != 0)
             {
                 ShieldHealth = 0;
                 ShieldType = 0;
                 ShieldDropParticleSuppressed = false;
+                // R107 MowDown DropShield LADDER -> DetachShield 8859-8877: clear carrying
+                // state before the wrapper StartWalkAnim(0) so ordinary .23..37 + Rand(2) run.
+                if (Definition.Ladder is not null)
+                {
+                    LadderCarrying = false;
+                    LadderPlacing = false;
+                    LadderPlacementTicks = 0;
+                    LadderClimbActive = false;
+                    ComponentOwnsWalk = false;
+                    WalkOverride = null;
+                    WalkHardCutPending = true;
+                    if (Phase != ActorPhase.Attacking) Phase = ActorPhase.Walking;
+                }
             }
             if (HelmetHealth > 0 || HelmetType != 0)
             {
@@ -1010,7 +1024,15 @@ public sealed partial class ActorInstance
                 ComponentOwnsWalk = false;
                 WalkOverride = null;
                 WalkHardCutPending = true;
-                if (Phase != ActorPhase.Attacking) Phase = ActorPhase.Walking;
+                if (Phase == ActorPhase.Attacking)
+                {
+                    // R107 DATA-01 / source DetachShield 8866-8871: eating restarts
+                    // PlayZombieReanim("anim_eat",...,0) => mAnimTime=0, last=-1. Keep
+                    // Attacking (no StartWalkAnim/RNG) and reset the eat cursor.
+                    EatAnimTime = 0f;
+                    EatAnimLastTime = -1f;
+                }
+                else Phase = ActorPhase.Walking;
             }
         }
         if (helmetDepleted)
@@ -1205,6 +1227,8 @@ public sealed partial class ActorInstance
     {
         if (!IsAlive || !IsZombie || AshDeathStarted)
             return false;
+        // R107 Zombie::ApplyBurn 8689: clears butter on entry (both charred and 1800-damage branches).
+        if (ButteredCounter > 0) ButteredCounter = 0;
         var profile = Definition.Burn ?? BurnDefinition.Default;
         if (BodyHealth >= profile.Threshold || Definition.LegacyIndex == 0x19)
             return ApplyDamage(profile.Damage, DamageKind.Explosion, profile.Flags);
@@ -1247,6 +1271,7 @@ public sealed partial class ActorInstance
         DeathAnimation = string.Empty;
         DeathTicks = 0;
         CorpseFade = -1;
+        if (ButteredCounter > 0) ButteredCounter = 0; // R107 DieWithLoot/death clears butter overlay
         ImmediateBodyRemoval = true;
         Phase = ActorPhase.Dead;
         RemoveRequested = true;
@@ -1426,6 +1451,8 @@ public sealed partial class ActorInstance
     {
         if (DeathStarted || MowerSquashStarted || RemoveRequested)
             return;
+        // R107 Zombie::PlayDeathAnim 8918-8930 clears mButteredCounter on entering death.
+        if (ButteredCounter > 0) ButteredCounter = 0;
 
         // Zombie.cpp 8956: PlayDeathAnim first unconditionally kills attachments of type
         // REANIM_ZOMBIE_SURPRISE (AttachmentReanimTypeDie -> ReanimationDie). This must happen
@@ -1583,6 +1610,7 @@ public sealed partial class ActorInstance
     {
         if (MowerSquashStarted || Definition.MowerSquash is not { } mower || RemoveRequested)
             return false;
+        if (ButteredCounter > 0) ButteredCounter = 0; // R107 MowDown clears butter overlay/immobilization
         MowerSquashStarted = true;
         MowerSquashTicks = 0;
         MowerSquashUpdates = 0;

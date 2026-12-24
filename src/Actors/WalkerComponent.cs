@@ -67,7 +67,12 @@ public sealed class WalkerComponent : IActorComponent
         // a vault actor with EnterPreVaultOnSpawn only enters PRE_VAULT (0xB) below, after
         // this generic part. Off-board previews keep the single generic roll and never
         // enter the branch (LoadReanim takes the idle path for them).
-        PickRandomSpeed(actor, context.Host);
+        // R107 source PickRandomSpeed 1209-1211: on-board LADDERS are born CARRYING; the first
+        // generic roll (.23..37) is overwritten by the second StartWalkAnim roll which sees
+        // PHASE_LADDER_CARRYING and draws .79..81. Previews keep only the first generic roll.
+        var ladderCarryWalk = actor.Definition.Ladder is { } ladderSpec &&
+            string.Equals(actor.WalkOverride?.Animation, ladderSpec.CarryWalkAnimation, StringComparison.Ordinal);
+        PickRandomSpeed(actor, context.Host, ignoreLadderCarrying: ladderCarryWalk);
         if (!actor.IsPreview && _spawnSpeedRolls >= 2)
             PickRandomSpeed(actor, context.Host);
 
@@ -77,8 +82,6 @@ public sealed class WalkerComponent : IActorComponent
         // the original .23..37 range.
         var spawnWalk = actor.WalkOverride ?? _walk;
         actor.GaitDriven = spawnWalk is not null;
-        var ladderCarryWalk = actor.Definition.Ladder is { } ladderSpec &&
-            string.Equals(actor.WalkOverride?.Animation, ladderSpec.CarryWalkAnimation, StringComparison.Ordinal);
         if (spawnWalk is not null)
             actor.WalkAnimation = spawnWalk.Animation;
         // Source StartWalkAnim: PHASE_LADDER_CARRYING selects anim_ladderwalk after
@@ -826,6 +829,20 @@ public sealed class WalkerComponent : IActorComponent
     public void StartWalkAnim(ActorInstance actor, IActorHost host)
     {
         PickRandomSpeed(actor, host);
+        // R107 source StartWalkAnim 6754-6764: PHASE_LADDER_CARRYING selects
+        // anim_ladderwalk after PickRandomSpeed and consumes no Rand(2). Keep the carry gait
+        // installed by LadderComponent (only the plating fallback calls StartWalkAnim while
+        // still carrying; successful placement clears LadderCarrying first for anim_walk).
+        if (actor.IsZombie && actor.LadderCarrying && actor.WalkOverride is { } carryWalk)
+        {
+            actor.WalkAnimation = carryWalk.Animation;
+            actor.WalkRateFps = ScaleAwareRate(actor, carryWalk);
+            actor.WalkFrame = 0;
+            actor.WalkFrameCursor = 0f;
+            actor.WalkDeltaX = 0f;
+            actor.WalkHardCutPending = true;
+            return;
+        }
         // Zombie::StartWalkAnim 6769-6771: mInPool && height != IN/OUT && TrackExists(anim_swim)
         // selects the swim loop before the default Rand(2) branch (so no Rand(2) is drawn).
         if (actor.InPool && actor.PoolHeight == PoolHeight.Normal &&
@@ -848,7 +865,7 @@ public sealed class WalkerComponent : IActorComponent
     }
 
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>
-    private void PickRandomSpeed(ActorInstance actor, IActorHost host)
+    private void PickRandomSpeed(ActorInstance actor, IActorHost host, bool ignoreLadderCarrying = false)
     {
         // Zombie::PickRandomSpeed 1191-1198: ZOMBIE_YETI has two fixed branches, no RNG draw:
         // PHASE_YETI_RUNNING -> 0.8 and otherwise -> 0.4. The same routine is called by the
@@ -856,6 +873,13 @@ public sealed class WalkerComponent : IActorComponent
         if (actor.Definition.Yeti is { } yeti)
         {
             actor.Speed = actor.State == yeti.RunningState ? yeti.RunningSpeed : yeti.WalkSpeed;
+            return;
+        }
+        // R107 Zombie::PickRandomSpeed 1209-1211: PHASE_LADDER_CARRYING uses .79..81.
+        // DetachShield clears LadderCarrying before its StartWalkAnim(0), restoring ordinary range.
+        if (!ignoreLadderCarrying && actor.IsZombie && actor.LadderCarrying)
+        {
+            actor.Speed = 0.79f + (float)host.Rng.NextFloatRange(0.81f - 0.79f);
             return;
         }
         float min;
