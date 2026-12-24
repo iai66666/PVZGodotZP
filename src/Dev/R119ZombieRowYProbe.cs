@@ -60,7 +60,7 @@ public partial class R119ZombieRowYProbe : Node2D
     {
         var sx = posX + 40f;
         float boardY = terrain == TerrainKind.Roof
-            ? row * 85f + 80f - 10f - 30f + (sx < 440f ? (440f - sx) * 0.25f : 0f)
+            ? row * 85f + 80f - 10f + (sx < 440f ? (440f - sx) * 0.25f : 0f) // Board.cpp 1063-1071: roof rows are NORMAL, no high-ground -30
             : terrain is TerrainKind.Pool or TerrainKind.Fog ? row * 85f + 80f : row * 100f + 80f;
         return boardY - 30f;
     }
@@ -188,7 +188,7 @@ public partial class R119ZombieRowYProbe : Node2D
             if (terrain == TerrainKind.Roof)
             {
                 var expectedIdleMowerY = BoardGeometry.GetPosYBasedOnRow(-160f + 40f, 2, terrain) + 23f;
-                Check("roof idle mower mPosY stays initial sample from mPosX=-160 (373 at row2)", MathF.Abs(rt.MowerY(2) - expectedIdleMowerY) < 0.02f && MathF.Abs(expectedIdleMowerY - 373f) < 0.02f,
+                Check("roof idle mower mPosY stays initial sample from mPosX=-160 (403 at row2)", MathF.Abs(rt.MowerY(2) - expectedIdleMowerY) < 0.02f && MathF.Abs(expectedIdleMowerY - 403f) < 0.02f,
                     $"mowerX={F(rt.MowerX(2))} mowerY={F(rt.MowerY(2))} expectedInit={F(expectedIdleMowerY)} liveFormulaAtIdle={F(BoardGeometry.GetPosYBasedOnRow(rt.MowerX(2) + 40f, 2, terrain) + 23f)}");
             }
             var terrainName = terrain.ToString().ToLowerInvariant();

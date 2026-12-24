@@ -83,9 +83,10 @@ public class ProjectileShadowTests
     }
 
     [Fact]
-    public void RoofShadowStartsAtGridPlus67Minus12AndFollowsSlope()
+    public void RoofShadowStartsAtGridPlus67Minus12_FollowsSlope_WithNoHighGroundStep()
     {
-        // Roof row 2, spawn gridX=1 (x=120): GridToPixelY=320; +67; roof x<480 -> -12.
+        // Board.cpp 8959-9002 roof row2 col1 = 2*85 + (5-1)*20 + 80 - 10 = 320;
+        // ProjectileInitialize adds 67 and the x<480 roof lift -12 -> 375.
         Assert.Equal(375f, ProjectileShadow.InitialShadowY(120f, 2, TerrainKind.Roof));
         // GetPosYBasedOnRow on the roof follows the 0.25 px/px slope under roof x<440.
         var y0 = ProjectileShadow.InitialShadowY(200f, 2, TerrainKind.Roof);
@@ -94,14 +95,23 @@ public class ProjectileShadowTests
         Assert.InRange(y1 - y0, expectedDelta - 0.001f, expectedDelta + 0.001f);
         Assert.InRange(y1 - y0, -0.834f, -0.831f);
 
-        // Low-ground spawn crossing into roof cols 4..8 gets DrawShadow's -30 hand-off.
+        // Roof rows are all PLANTROW_NORMAL (Board.cpp 1063-1071): there is no
+        // GRIDSQUARE_HIGH_GROUND cell, so no -30 DrawShadow hand-off at cols 4..8.
+        Assert.False(ProjectileShadow.IsHighGround(TerrainKind.Roof, 370f, 2));
         ProjectileShadow.TryAnchor("PEA", 370f, y0, 2, TerrainKind.Roof, spawnedOnHighGround: false, out var crossing);
-        Assert.Equal(y0 - 30f, crossing.Y, 3);
+        Assert.Equal(y0, crossing.Y, 3);
         Assert.Equal(373f, crossing.X, 3);
-        // A projectile that spawned on roof high ground keeps its normal anchor there.
+        // Source InitialShadowY at x=400 (gridX4, row2): GridToPixelY=260; +67-12=315.
         var highY = ProjectileShadow.InitialShadowY(400f, 2, TerrainKind.Roof);
-        Assert.True(ProjectileShadow.IsHighGround(TerrainKind.Roof, 400f, 2));
-        ProjectileShadow.TryAnchor("PEA", 500f, highY, 2, TerrainKind.Roof, spawnedOnHighGround: true, out var staying);
+        Assert.Equal(315f, highY, 3);
+        Assert.False(ProjectileShadow.IsHighGround(TerrainKind.Roof, 400f, 2));
+        ProjectileShadow.TryAnchor("PEA", 500f, highY, 2, TerrainKind.Roof, spawnedOnHighGround: false, out var staying);
         Assert.Equal(highY, staying.Y, 3);
+        Assert.Equal(503f, staying.X, 3);
+        // DrawShadow's +-30 transition branch is kept verbatim (Projectile.cpp 1089-1096);
+        // with no high-ground cell live roof spawns never set the flag true. A synthetic
+        // stale mOnHighGround=true would still add +30 exactly as source does.
+        ProjectileShadow.TryAnchor("PEA", 500f, highY, 2, TerrainKind.Roof, spawnedOnHighGround: true, out var staleFlag);
+        Assert.Equal(highY + 30f, staleFlag.Y, 3);
     }
 }

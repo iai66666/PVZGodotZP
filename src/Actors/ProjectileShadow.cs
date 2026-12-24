@@ -61,13 +61,18 @@ public static class ProjectileShadow
     public static int CelCol(TerrainKind terrain) =>
         BoardGeometry.StageIsNight(terrain) ? NightCelCol : 0;
 
-    /// <summary>Grid square type HIGH_GROUND exists on roof columns 4..8 only.</summary>
+    /// <summary>
+    /// Board::mGridSquareType[x][row] == GRIDSQUARE_HIGH_GROUND (Board.cpp 1089-1092).
+    /// The grid type is set only from a PLANTROW_HIGH_GROUND row; no source board assigns
+    /// such a row. Roof rows 0..4 are all PLANTROW_NORMAL (Board.cpp 1063-1071), so this is
+    /// false for every roof cell (and every other terrain in this port). The old roof
+    /// columns 4..8 assumption was a 30 px error. Uses DrawShadow's PixelToGridXKeepOnBoard
+    /// position (Projectile.cpp 1083).
+    /// </summary>
     public static bool IsHighGround(TerrainKind terrain, float x, int row)
     {
-        if (terrain != TerrainKind.Roof)
-            return false;
         var gridX = Math.Max(0, BoardGeometry.PixelToGridX((int)x));
-        return BoardGeometry.IsHighGround(gridX, row);
+        return BoardGeometry.IsHighGround(terrain, gridX, row);
     }
 
     /// <summary>
@@ -98,7 +103,10 @@ public static class ProjectileShadow
     /// <summary>
     /// Resolve the DrawShadow top-left in world space from the projectile's mPosX, tracked
     /// mShadowY, row and spawn high-ground flag. Returns false for types not drawing
-    /// IMAGE_PEA_SHADOWS in this slice (PUFF returns early in the original too).
+    /// IMAGE_PEA_SHADOWS in this slice (PUFF returns early in the original too). Source
+    /// DrawShadow 1089-1096 still has the +-30 hand-off for mOnHighGround transitions; it is
+    /// kept verbatim below, but no board in this port creates a high-ground cell, so live
+    /// roof projectiles always spawn with the flag false and never take that branch.
     /// </summary>
     public static bool TryAnchor(string? projectileId, float x, float shadowY, int row, TerrainKind terrain,
         bool spawnedOnHighGround, out ProjectileShadowAnchor anchor)

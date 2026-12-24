@@ -25,8 +25,9 @@ public class ZombieRowAnchorR119Tests
         float boardY;
         if (terrain == TerrainKind.Roof)
         {
-            // GridToPixelY(8,row): col8 is high ground, no column slope. Board slope uses x+40.
-            boardY = row * 85f + 80f - 10f - 30f + (sampleX < 440f ? (440f - sampleX) * 0.25f : 0f);
+            // Board.cpp 1063-1071/1089-1092: roof plant rows are all NORMAL (no high-ground
+            // lift). GridToPixelY(8,row) = row*85 + 80 - 10; the board slope samples x+40.
+            boardY = row * 85f + 80f - 10f + (sampleX < 440f ? (440f - sampleX) * 0.25f : 0f);
         }
         else if (terrain is TerrainKind.Pool or TerrainKind.Fog)
         {
@@ -61,7 +62,7 @@ public class ZombieRowAnchorR119Tests
         {
             Assert.Equal(50f + row * 100f, SourceZombieY(TerrainKind.Day, 500f, row));
             Assert.Equal(50f + row * 100f, SourceZombieY(TerrainKind.Night, 500f, row));
-            Assert.Equal(10f + row * 85f, SourceZombieY(TerrainKind.Roof, 600f, row));
+            Assert.Equal(40f + row * 85f, SourceZombieY(TerrainKind.Roof, 600f, row));
         }
         for (var row = 0; row < 6; row++)
         {
@@ -101,7 +102,7 @@ public class ZombieRowAnchorR119Tests
             rollInitializeSpawnX: true);
         Assert.InRange(zombie.X, 780f, 819f);
         Assert.Equal(SourceZombieY(TerrainKind.Roof, zombie.X, 2), zombie.Y);
-        Assert.Equal(180f, zombie.Y); // x+40 >= 440, mPosY=row*85+10
+        Assert.Equal(210f, zombie.Y); // x+40 >= 440, mPosY=row*85+40
     }
 
     [Fact]
@@ -129,7 +130,7 @@ public class ZombieRowAnchorR119Tests
         var host = new NullActorHost(0x119C) { Terrain = TerrainKind.Roof };
         var catalog = ActorCatalog.LoadEmbedded();
         var z = ActorSimulation.Spawn(catalog, catalog.Get("Z_01"), 7001, 600f, 0f, 2, 0, true, host);
-        Assert.Equal(180f, z.Y);
+        Assert.Equal(210f, z.Y);
         // Force a target-Y gap without changing Y (same effect as a large sudden roof slope delta).
         z.X = 100f;
         var y0 = z.Y;
@@ -176,9 +177,10 @@ public class ZombieRowAnchorR119Tests
                 Assert.Equal(expected, BoardGeometry.GetZombiePosYBasedOnRow(x, row, TerrainKind.Roof));
             }
         }
-        // E.g. left low-ground row2 at mX100: 40+170+75-30 = 255; high x600: 40+170-30=180.
-        Assert.Equal(255f, SourceZombieY(TerrainKind.Roof, 100f, 2));
-        Assert.Equal(180f, SourceZombieY(TerrainKind.Roof, 600f, 2));
+        // E.g. row2 at mX100 (sample 140): 170+70+75-30 = 285; x600: 170+70-30 = 210.
+        // Roof has no high-ground lift: the old 255/180 were 30 px too high.
+        Assert.Equal(285f, SourceZombieY(TerrainKind.Roof, 100f, 2));
+        Assert.Equal(210f, SourceZombieY(TerrainKind.Roof, 600f, 2));
     }
 
     [Fact]

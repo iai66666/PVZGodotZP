@@ -67,6 +67,9 @@ public partial class AudioDirector : Node
         "loonboon", "conveyer", "crazy_dave",
         // r141 W4: Fog Rigor Mormist (A: Music.cpp FOG tune4 order 0x7D) and Scary Potter Cerebrawl (order 0xB1).
         "fog_rigormormist", "cerebrawl",
+        // W5 M0: Graze the Roof (Music.cpp ROOF tune order 0xB8, subsong 11); assets +
+        // scheme are prepared but no level data references this track yet.
+        "grazetheroof",
     };
 
     // Local PvzpFoley (0x515020 / 0x514fe0 / 0x514f70): every Foley type owns 8 instance

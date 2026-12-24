@@ -9,12 +9,25 @@ public enum TerrainKind
     Roof,
 }
 
+/// <summary>Original PlantRowType (ConstEnums.h 766-772).</summary>
+public enum PlantRowType
+{
+    Dirt = 0,
+    Normal = 1,
+    Pool = 2,
+    HighGround = 3,
+}
+
 /// <summary>
 /// Lawn geometry of the original 800x600 board (1.0.0.1051).
-/// Columns are 80 px wide starting at x=40; rows are 100 px (85 in pool/fog)
-/// starting at y=80. The roof adds a 20 px per-column slope for columns 0..4.
-/// Sources: Board::GridToPixelX/Y and PixelToGridX/Y in the reference reimplementation,
-/// cross-checked against the original background art dimensions.
+/// Columns are 80 px wide starting at x=40; rows are 100 px (day/night) or 85 px
+/// (pool/fog) starting at y=80. The roof adds a 20 px per-column slope for columns 0..4
+/// and a -10 px baseline (Board.cpp 8959-9002). It does NOT add the 30 px
+/// GRIDSQUARE_HIGH_GROUND lift: BACKGROUND_5_ROOF's mPlantRow[0..4] are all NORMAL (Board.cpp
+/// 1063-1071) and the only HIGH_GROUND assignment (1089-1092) requires a
+/// PLANTROW_HIGH_GROUND row, which no source board sets.
+/// Sources: Board::GridToPixelX/Y, PixelToGridX/Y, GetPosYBasedOnRow in
+/// PvZ-Portable src/Lawn/Board.cpp 8862-9002, cross-checked against background art.
 /// </summary>
 public static class BoardGeometry
 {
@@ -54,9 +67,31 @@ public static class BoardGeometry
 
     public static int GridToPixelX(int gridX) => gridX * ColumnWidth + LawnXMin;
 
-    /// <summary>High ground is roof columns 4..8 on the five lawn rows.</summary>
-    public static bool IsHighGround(int gridX, int gridY) =>
-        gridX is >= 4 and <= 8 && gridY is >= 0 and <= 4;
+    /// <summary>
+    /// Original mPlantRow base table after PickBackground (Board.cpp 1015-1071).
+    /// 1-1..1-3 first-time adventure dirt overrides and non-adventure modes are outside
+    /// this base table. Crucially no terrain here is PLANTROW_HIGH_GROUND: source
+    /// Board.cpp has no assignment to that enum at all, so GRIDSQUARE_HIGH_GROUND is never
+    /// built (1081-1092). Roof rows 0..4 are NORMAL and row 5 is DIRT.
+    /// </summary>
+    public static PlantRowType PlantRowFor(TerrainKind terrain, int gridY)
+    {
+        if (gridY < 0 || gridY >= MaxRows) return PlantRowType.Dirt;
+        return terrain switch
+        {
+            TerrainKind.Pool or TerrainKind.Fog => gridY is 2 or 3 ? PlantRowType.Pool : PlantRowType.Normal,
+            _ => gridY <= 4 ? PlantRowType.Normal : PlantRowType.Dirt,
+        };
+    }
+
+    /// <summary>
+    /// Original mGridSquareType[x][y] == GRIDSQUARE_HIGH_GROUND predicate (Board.cpp
+    /// 1089-1092): only PLANTROW_HIGH_GROUND sets it. No source board has such a row, so
+    /// this is false for every cell in this port; the HIGH_GROUND_HEIGHT correction in
+    /// GridToPixelY stays for source fidelity and is unreachable.
+    /// </summary>
+    public static bool IsHighGround(TerrainKind terrain, int gridX, int gridY) =>
+        gridX is >= 4 and <= 8 && PlantRowFor(terrain, gridY) == PlantRowType.HighGround;
 
     public static int GridToPixelY(int gridX, int gridY, TerrainKind terrain)
     {
@@ -67,7 +102,8 @@ public static class BoardGeometry
             _ => gridY * RowHeightNormal + LawnYMin,
         };
 
-        if (terrain == TerrainKind.Roof && IsHighGround(gridX, gridY))
+        // Board.cpp 8996-8999: only a real GRIDSQUARE_HIGH_GROUND cell subtracts 30.
+        if (gridX != -1 && IsHighGround(terrain, gridX, gridY))
         {
             y -= HighGroundHeight;
         }
@@ -88,48 +124,35 @@ public static class BoardGeometry
     public static int PixelToGridY(int x, int y, TerrainKind terrain, int rows)
     {
         var gridX = PixelToGridX(x);
-        if (gridX < 0)
+        // Board.cpp 8898-8900: off-board X and y < LAWN_YMIN are rejected before
+        // any roof slope adjustment. This is intentionally not a round-trip inverse.
+        if (gridX < 0 || y < LawnYMin)
         {
             return -1;
         }
 
+        var maxRow = Math.Min(rows, RowsFor(terrain)) - 1;
         if (terrain == TerrainKind.Roof)
         {
-            // Exact inverse of GridToPixelY (including the -10 baseline and the high-ground
-            // lift). The reference reimplementation uses an asymmetric inverse here; we prefer
-            // a round-tripping inverse so planting hit-tests stay consistent. Pending
-            // confirmation against the original binary.
+            // Board.cpp 8902-8908: if (aGridX < 5) theY -= (4 - aGridX) * 20; then
+            // clamp((theY - LAWN_YMIN) / 85, 0, MAX_GRID_SIZE_Y - 2 == 4).
+            // The -10 GridToPixelY baseline and the (4-x) vs (5-x) slope offset make this
+            // source function asymmetric (the top of roof row 0 on columns 5..8 is at y=70,
+            // but PixelToGridY rejects everything < 80). Do not "fix" that.
             if (gridX < 5)
             {
-                y -= (5 - gridX) * RoofSlopeStep;
+                y -= (4 - gridX) * RoofSlopeStep;
             }
 
-            // Roof always has 5 valid rows, so columns 4..8 are always high ground.
-            if (gridX >= 4)
-            {
-                y += HighGroundHeight;
-            }
-
-            // Roof row 0 on the high ground is drawn at y=40, above LAWN_YMIN.
-            if (y < LawnYMin - 10)
-            {
-                return -1;
-            }
-
-            return Math.Clamp((y - (LawnYMin - 10)) / RowHeightPool, 0, rows - 1);
-        }
-
-        if (y < LawnYMin)
-        {
-            return -1;
+            return Math.Clamp((y - LawnYMin) / RowHeightPool, 0, maxRow);
         }
 
         if (HasPool(terrain))
         {
-            return Math.Clamp((y - LawnYMin) / RowHeightPool, 0, rows - 1);
+            return Math.Clamp((y - LawnYMin) / RowHeightPool, 0, maxRow);
         }
 
-        return Math.Clamp((y - LawnYMin) / RowHeightNormal, 0, rows - 1);
+        return Math.Clamp((y - LawnYMin) / RowHeightNormal, 0, maxRow);
     }
 
     /// <summary>Zombie Y position for a row; on the roof the Y follows the slope by X.</summary>
@@ -171,14 +194,18 @@ public static class BoardGeometry
     public static float StepZombiePosY(float currentY, float desiredY) =>
         currentY + Math.Clamp(desiredY - currentY, -ZombiePosYMaxStep, ZombiePosYMaxStep);
 
-    /// <summary>Zombie::IsOnHighGround grid predicate: roof square at (int(mX)+75, row).</summary>
+    /// <summary>Zombie::IsOnHighGround grid predicate (Zombie.cpp 6969-6973): square at
+    /// (int(mX)+75, row) is GRIDSQUARE_HIGH_GROUND. False for every cell here (no board
+    /// creates a high-ground row), including the roof; kept for source call-site parity.</summary>
     public static bool IsZombieOnHighGround(float zombiePosX, int row, TerrainKind terrain) =>
-        terrain == TerrainKind.Roof && IsHighGround(PixelToGridX((int)zombiePosX + 75), row);
+        IsHighGround(terrain, PixelToGridX((int)zombiePosX + 75), row);
 
     /// <summary>
     /// Zombie::RiseFromGrave non-pool particle Y (Zombie.cpp:8252-8257): mPosY + 110 with
     /// mPosY = GetZombiePosYBasedOnRow, and an extra -HIGH_GROUND_HEIGHT when IsOnHighGround().
     /// For ordinary day/night rows this is GridY + 80 (e.g. row 2: 360), not GridY + 110.
+    /// On the roof IsOnHighGround() is always false (all plant rows NORMAL), so the roof
+    /// particle is GetZombiePosYBasedOnRow + 110 with no second 30 px lift.
     /// </summary>
     public static float GetZombieRiseParticleY(float zombiePosX, int row, TerrainKind terrain)
     {

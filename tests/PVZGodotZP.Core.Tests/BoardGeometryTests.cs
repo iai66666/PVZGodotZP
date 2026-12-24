@@ -44,16 +44,16 @@ public class BoardGeometryTests
 
     [Theory]
     [InlineData(0, 0, 170)]
-    [InlineData(4, 0, 60)]
-    [InlineData(5, 0, 40)]
-    [InlineData(8, 0, 40)]
+    [InlineData(4, 0, 90)]
+    [InlineData(5, 0, 70)]
+    [InlineData(8, 0, 70)]
     [InlineData(0, 4, 510)]
-    [InlineData(8, 4, 380)]
-    public void Roof_AppliesSlopeAndHighGround(int gridX, int gridY, int expected)
+    [InlineData(8, 4, 410)]
+    public void Roof_AppliesSlopeWithNoHighGroundLift(int gridX, int gridY, int expected)
         => Assert.Equal(expected, BoardGeometry.GridToPixelY(gridX, gridY, TerrainKind.Roof));
 
     [Fact]
-    public void RoofPixelToGrid_RoundTripsEveryCell()
+    public void RoofPixelToGrid_AtCellTops_FollowsSourceAsymmetry()
     {
         for (var gridX = 0; gridX < BoardGeometry.Columns; gridX++)
         {
@@ -63,7 +63,12 @@ public class BoardGeometryTests
                 var y = BoardGeometry.GridToPixelY(gridX, gridY, TerrainKind.Roof);
 
                 Assert.Equal(gridX, BoardGeometry.PixelToGridX(x));
-                Assert.Equal(gridY, BoardGeometry.PixelToGridY(x, y, TerrainKind.Roof, 5));
+                // Source Board::PixelToGridY is NOT a round-trip inverse (Board.cpp 8898-8908):
+                // y<80 is rejected before the slope subtraction; for columns 5..8 the -10
+                // GridToPixelY baseline shifts a cell top one row up (row0 top y=70 -> -1;
+                // row1 top y=155 -> row0). Columns 0..4 round-trip at their cell tops.
+                var expected = y < BoardGeometry.LawnYMin ? -1 : gridX < 5 ? gridY : Math.Max(gridY - 1, 0);
+                Assert.Equal(expected, BoardGeometry.PixelToGridY(x, y, TerrainKind.Roof, 5));
             }
         }
     }
@@ -127,7 +132,7 @@ public class BoardGeometryTests
     }
 
     [Fact]
-    public void ZombieRowY_OnRoof_SamplesBoardAtBodyCentre_AndKeepsRiseHighGroundExtra30()
+    public void ZombieRowY_OnRoof_SamplesBoardAtBodyCentre_WithNoHighGroundLift()
     {
         // Zombie::GetPosYBasedOnRow -> Board::GetPosYBasedOnRow(mPosX + 40, row) - 30.
         const float leftLowX = 100f;
@@ -137,12 +142,17 @@ public class BoardGeometryTests
         Assert.Equal(BoardGeometry.GetZombiePosYBasedOnRow(leftLowX, 1, TerrainKind.Roof) + 110f,
             BoardGeometry.GetZombieRiseParticleY(leftLowX, 1, TerrainKind.Roof));
 
-        // Roof columns 4..8 are high ground: RiseFromGrave subtracts HIGH_GROUND_HEIGHT once more.
+        // Roof rows 0..4 are PLANTROW_NORMAL: no roof cell is GRIDSQUARE_HIGH_GROUND, so
+        // neither mPosY nor RiseFromGrave subtracts HIGH_GROUND_HEIGHT a second time.
         const float highX = 400f;
-        Assert.True(BoardGeometry.IsZombieOnHighGround(highX, 1, TerrainKind.Roof));
-        Assert.Equal(BoardGeometry.GetZombiePosYBasedOnRow(highX, 1, TerrainKind.Roof) + 110f - BoardGeometry.HighGroundHeight,
+        Assert.False(BoardGeometry.IsZombieOnHighGround(highX, 1, TerrainKind.Roof));
+        Assert.Equal(BoardGeometry.GetZombiePosYBasedOnRow(highX, 1, TerrainKind.Roof) + 110f,
             BoardGeometry.GetZombieRiseParticleY(highX, 1, TerrainKind.Roof));
-        Assert.Equal(95f, BoardGeometry.GetZombiePosYBasedOnRow(highX, 1, TerrainKind.Roof));
-        Assert.Equal(175f, BoardGeometry.GetZombieRiseParticleY(highX, 1, TerrainKind.Roof));
+        // Board.cpp 8959-9002: row1 col8 = 85 + 70 = 155; zombie = 155 - 30 = 125;
+        // rise particle = 125 + 110 = 235 (old high-ground bug: 95 / 175).
+        Assert.Equal(125f, BoardGeometry.GetZombiePosYBasedOnRow(highX, 1, TerrainKind.Roof));
+        Assert.Equal(235f, BoardGeometry.GetZombieRiseParticleY(highX, 1, TerrainKind.Roof));
+        Assert.Equal(200f, BoardGeometry.GetZombiePosYBasedOnRow(leftLowX, 1, TerrainKind.Roof));
+        Assert.Equal(310f, BoardGeometry.GetZombieRiseParticleY(leftLowX, 1, TerrainKind.Roof));
     }
 }

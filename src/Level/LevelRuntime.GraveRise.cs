@@ -79,7 +79,8 @@ public sealed partial class LevelRuntime
     /// MakeRenderOrder(RENDER_LAYER_PARTICLE,row,0), PARTICLE_ZOMBIE_RISE or
     /// PARTICLE_WHACK_A_ZOMBIE_RISE). mPosY = Zombie::GetPosYBasedOnRow = board row Y - 30;
     /// r87 callers pass the final centre from BoardGeometry.GetZombieRiseParticleY (includes
-    /// the original high-ground -30). state.Y's -40 actor snapshot is not used.
+    /// the source -30 and its high-ground branch; no terrain/roof cell is high ground, so
+    /// that branch is false on the roof). state.Y's -40 actor snapshot is not used.
     /// </summary>
     private void SpawnGraveRiseParticles(string particleName, float particleX, float particleY, int row, int handle)
     {
@@ -121,7 +122,8 @@ public sealed partial class LevelRuntime
     /// PARTICLE_DANCER_RISE), then FOLEY_GRAVESTONE_RUMBLE (the component plays the cue).
     /// State.Y is the row-top-40 snapshot while source mPosY = GetPosYBasedOnRow(theRow), hence
     /// the shared GetZombieRiseParticleY helper (already includes the source -30 and the roof
-    /// high-ground -30) is the single correct ground/roof anchor. Calling does not touch board RNG.
+    /// high-ground branch, which never fires because roof rows are PLANTROW_NORMAL) is the
+    /// single correct ground/roof anchor. Calling does not touch board RNG.
     /// </summary>
     internal void RequestDancerRiseParticle(ActorInstance backup)
     {
