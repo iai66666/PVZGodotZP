@@ -171,40 +171,56 @@ public static class SeedChooserAdvisor
         return null;
     }
 
-    /// <summary>Full SeedChooserScreen::OnStartButton (610-696) source order. Pure advisor only;
-    /// it never blocks a plant or purchase. firstTimeAdventure is profile !AdventureFinished,
-    /// waveZombieIds is the actual mZombiesInWave composition, plantedSeedIds are live plants
-    /// checked by FlyProtectionCurrentlyPlanted (empty while choosing before battle).</summary>
-    public static SeedChooserStartDecision EvaluateStartButton(LevelDefinition definition, IEnumerable<string> picked,
+    /// <summary>All SeedChooserScreen::OnStartButton (610-696) warnings in source check order.
+    /// Each YES only permits continuing to the next entry; Repick returns to the chooser.
+    /// Pure advisor only; it never blocks a plant or purchase. availableSeedIds is the ACTUAL
+    /// current HasSeedType tree/chooser pool (e.g. finished5-1 replay pool49 includes FLOWER_POT).</summary>
+    public static List<SeedChooserStartDecision> EvaluateStartButtonWarnings(LevelDefinition definition, IEnumerable<string> picked,
         bool firstTimeAdventure = true, IEnumerable<string>? waveZombieIds = null, IEnumerable<string>? plantedSeedIds = null,
-        string? gameMode = null)
+        string? gameMode = null, IEnumerable<string>? availableSeedIds = null)
     {
         var chosen = picked.ToList(); var planted = (plantedSeedIds ?? Array.Empty<string>()).ToList();
+        var available = availableSeedIds is null ? null : new HashSet<string>(availableSeedIds, StringComparer.OrdinalIgnoreCase);
         var mode = string.IsNullOrEmpty(gameMode) ? definition.MinigameMode : gameMode;
-        if (string.Equals(mode, "seeing_stars", StringComparison.OrdinalIgnoreCase) && !Picked(chosen, "STARFRUIT")) return Warn(SeedChooserStartWarning.SeeingStars);
-        if (firstTimeAdventure && definition.Index == NightSunTutorialLevelIndex && !Picked(chosen, "PUFF_SHROOM")) return Warn(SeedChooserStartWarning.PuffShroom);
+        var decisions = new List<SeedChooserStartDecision>();
+        if (string.Equals(mode, "seeing_stars", StringComparison.OrdinalIgnoreCase) && !Picked(chosen, "STARFRUIT")) decisions.Add(Warn(SeedChooserStartWarning.SeeingStars));
+        if (firstTimeAdventure && definition.Index == NightSunTutorialLevelIndex && !Picked(chosen, "PUFF_SHROOM")) decisions.Add(Warn(SeedChooserStartWarning.PuffShroom));
         if (!SunProducerSeeds.Any(id => Picked(chosen, id)) && !string.Equals(mode, "last_stand", StringComparison.OrdinalIgnoreCase))
-            return Warn(firstTimeAdventure && definition.Index == NightSunTutorialLevelIndex ? SeedChooserStartWarning.NightSun : SeedChooserStartWarning.Sun);
+            decisions.Add(Warn(firstTimeAdventure && definition.Index == NightSunTutorialLevelIndex ? SeedChooserStartWarning.NightSun : SeedChooserStartWarning.Sun));
         if (StageHasPool(definition) && !new[] { "LILY_PAD", "SEA_SHROOM", "TANGLE_KELP" }.Any(id => Picked(chosen, id)))
-            return Warn(firstTimeAdventure && definition.Index == LilyTutorialLevelIndex ? SeedChooserStartWarning.Lily : SeedChooserStartWarning.Pool);
-        if (StageHasRoof(definition) && !Picked(chosen, FlowerPot) && UnlockedForAutoPick(definition, FlowerPot)) return Warn(SeedChooserStartWarning.Roof);
-        if (string.Equals(mode, "art_challenge_wallnut", StringComparison.OrdinalIgnoreCase) && !Picked(chosen, "WALL_NUT")) return Warn(SeedChooserStartWarning.ArtWallnut);
+            decisions.Add(Warn(firstTimeAdventure && definition.Index == LilyTutorialLevelIndex ? SeedChooserStartWarning.Lily : SeedChooserStartWarning.Pool));
+        if (StageHasRoof(definition) && !Picked(chosen, FlowerPot) && UnlockedForAutoPick(definition, FlowerPot, available)) decisions.Add(Warn(SeedChooserStartWarning.Roof));
+        if (string.Equals(mode, "art_challenge_wallnut", StringComparison.OrdinalIgnoreCase) && !Picked(chosen, "WALL_NUT")) decisions.Add(Warn(SeedChooserStartWarning.ArtWallnut));
         if (string.Equals(mode, "art_challenge_sunflower", StringComparison.OrdinalIgnoreCase) &&
-            (!Picked(chosen, "STARFRUIT") || !Picked(chosen, Umbrella) || !Picked(chosen, "WALL_NUT"))) return Warn(SeedChooserStartWarning.ArtSunflower);
+            (!Picked(chosen, "STARFRUIT") || !Picked(chosen, Umbrella) || !Picked(chosen, "WALL_NUT"))) decisions.Add(Warn(SeedChooserStartWarning.ArtSunflower));
         // SeedChooserScreen::FlyersAreComming (568-583) scans the actual wave table, NOT allowedZombies.
         var flyersAreComing = (waveZombieIds ?? Array.Empty<string>()).Any(id => string.Equals(id, "BALLOON_ZOMBIE", StringComparison.OrdinalIgnoreCase));
-        var flyProtectionPlanted = planted.Any(id => string.Equals(id, "CATTAIL", StringComparison.OrdinalIgnoreCase) || string.Equals(id, "CACTUS", StringComparison.OrdinalIgnoreCase) || string.Equals(id, Blover, StringComparison.OrdinalIgnoreCase));
-        if (flyersAreComing && !flyProtectionPlanted && !new[] { "CATTAIL", "CACTUS", Blover }.Any(id => Picked(chosen, id))) return Warn(SeedChooserStartWarning.Flyer);
-        var upgrade = FirstMissingUpgradeBase(chosen);
-        if (upgrade is { } pair) return new SeedChooserStartDecision { Warning = SeedChooserStartWarning.Upgrade, MessageKey = "SEED_CHOOSER_UPGRADE_WARNING", UpgradeTo = pair.UpgradeTo, UpgradeFrom = pair.UpgradeFrom };
-        return new SeedChooserStartDecision { Warning = SeedChooserStartWarning.None, MessageKey = string.Empty };
+        // FlyProtectionCurrentlyPlanted (585-596) checks only living CATTAIL/CACTUS; BLOVER is allowed only in the picked branch (680).
+        var flyProtectionPlanted = planted.Any(id => string.Equals(id, "CATTAIL", StringComparison.OrdinalIgnoreCase) || string.Equals(id, "CACTUS", StringComparison.OrdinalIgnoreCase));
+        if (flyersAreComing && !flyProtectionPlanted && !new[] { "CATTAIL", "CACTUS", Blover }.Any(id => Picked(chosen, id))) decisions.Add(Warn(SeedChooserStartWarning.Flyer));
+        foreach (var pair in UpgradePairs)
+        {
+            if (Picked(chosen, pair.UpgradeTo) && !Picked(chosen, pair.UpgradeFrom))
+                decisions.Add(new SeedChooserStartDecision { Warning = SeedChooserStartWarning.Upgrade, MessageKey = "SEED_CHOOSER_UPGRADE_WARNING", UpgradeTo = pair.UpgradeTo, UpgradeFrom = pair.UpgradeFrom });
+        }
+        return decisions;
     }
 
-    /// <summary>Convenience predicate returning only the first warning enum; full UI should call
-    /// EvaluateStartButton to get the localized key and upgrade placeholders.</summary>
+    /// <summary>First source-order warning convenience (null-equivalent None when all pass).</summary>
+    public static SeedChooserStartDecision EvaluateStartButton(LevelDefinition definition, IEnumerable<string> picked,
+        bool firstTimeAdventure = true, IEnumerable<string>? waveZombieIds = null, IEnumerable<string>? plantedSeedIds = null,
+        string? gameMode = null, IEnumerable<string>? availableSeedIds = null)
+    {
+        var all = EvaluateStartButtonWarnings(definition, picked, firstTimeAdventure, waveZombieIds, plantedSeedIds, gameMode, availableSeedIds);
+        return all.Count > 0 ? all[0] : new SeedChooserStartDecision { Warning = SeedChooserStartWarning.None, MessageKey = string.Empty };
+    }
+
+    /// <summary>Convenience predicate returning only the first warning enum; full UI must use
+    /// EvaluateStartButtonWarnings so every YES advances to the next source warning.</summary>
     public static SeedChooserStartWarning CheckStartButton(LevelDefinition definition, IEnumerable<string> picked,
         bool firstTimeAdventure = true, IEnumerable<string>? waveZombieIds = null, IEnumerable<string>? plantedSeedIds = null,
-        string? gameMode = null) => EvaluateStartButton(definition, picked, firstTimeAdventure, waveZombieIds, plantedSeedIds, gameMode).Warning;
+        string? gameMode = null, IEnumerable<string>? availableSeedIds = null) =>
+        EvaluateStartButton(definition, picked, firstTimeAdventure, waveZombieIds, plantedSeedIds, gameMode, availableSeedIds).Warning;
 
     public static string StartWarningTextKey(SeedChooserStartWarning warning) => warning switch
     {

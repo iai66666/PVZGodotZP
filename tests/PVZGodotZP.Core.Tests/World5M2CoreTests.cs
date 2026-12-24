@@ -142,11 +142,40 @@ public sealed class World5M2CoreTests
             Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, protectedPicks, true, new[] { "BALLOON_ZOMBIE" }));
         }
         Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, new[] { "BALLOON_ZOMBIE" }, plantedSeedIds: new[] { "CACTUS" }));
+        Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, new[] { "BALLOON_ZOMBIE" }, plantedSeedIds: new[] { "CATTAIL" }));
+        // R95 R2-DATA-F2: planted BLOVER is NOT in FlyProtectionCurrentlyPlanted (only living CATTAIL/CACTUS); picked BLOVER still protects per source680.
+        Assert.Equal(SeedChooserStartWarning.Flyer, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, new[] { "BALLOON_ZOMBIE" }, plantedSeedIds: new[] { "BLOVER" }));
         Assert.Equal("SEED_CHOOSER_FLYER_WARNING", SeedChooserAdvisor.StartWarningTextKey(SeedChooserStartWarning.Flyer));
         Assert.Equal(SeedChooserStartWarning.SeeingStars, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, gameMode: "seeing_stars"));
         Assert.Equal(SeedChooserStartWarning.ArtWallnut, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, gameMode: "art_challenge_wallnut"));
         Assert.Equal(SeedChooserStartWarning.ArtSunflower, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, gameMode: "art_challenge_sunflower"));
         Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, new[] { "FLOWER_POT" }, true, gameMode: "last_stand"));
+
+        // R95 R2-DATA-F1 ordered ALL-warning API: fresh roof no-sun/no-pot → SUN then ROOF (each YES continues).
+        var noSunNoPot = new[] { "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "SNOW_PEA", "CHERRY_BOMB", "SQUASH" };
+        var freshAll = SeedChooserAdvisor.EvaluateStartButtonWarnings(d, noSunNoPot);
+        Assert.Equal(new[] { SeedChooserStartWarning.Sun, SeedChooserStartWarning.Roof }, freshAll.Select(x => x.Warning).ToArray());
+        Assert.Equal(new[] { "SEED_CHOOSER_SUN_WARNING", "SEED_CHOOSER_ROOF_WARNING" }, freshAll.Select(x => x.MessageKey).ToArray());
+        Assert.Equal(SeedChooserStartWarning.Sun, SeedChooserAdvisor.EvaluateStartButton(d, noSunNoPot).Warning);
+        var freshAllPlusFlyer = SeedChooserAdvisor.EvaluateStartButtonWarnings(d, noSunNoPot, true, new[] { "BALLOON_ZOMBIE" });
+        Assert.Equal(new[] { SeedChooserStartWarning.Sun, SeedChooserStartWarning.Roof, SeedChooserStartWarning.Flyer }, freshAllPlusFlyer.Select(x => x.Warning).ToArray());
+        Assert.Empty(SeedChooserAdvisor.EvaluateStartButtonWarnings(d, new[] { "SUNFLOWER", "FLOWER_POT", "PEASHOOTER" }));
+        // Replay two missing upgrade bases: source pair order GATLING_PEA→REPEATER then WINTER_MELON→MELON_PULT (all returned, not only first).
+        var multiUpgrade = SeedChooserAdvisor.EvaluateStartButtonWarnings(d, new[] { "SUN_SHROOM", "FLOWER_POT", "GATLING_PEA", "WINTER_MELON" });
+        Assert.Equal(new[] { SeedChooserStartWarning.Upgrade, SeedChooserStartWarning.Upgrade }, multiUpgrade.Select(x => x.Warning).ToArray());
+        Assert.Equal(("GATLING_PEA", "REPEATER"), (multiUpgrade[0].UpgradeTo, multiUpgrade[0].UpgradeFrom));
+        Assert.Equal(("WINTER_MELON", "MELON_PULT"), (multiUpgrade[1].UpgradeTo, multiUpgrade[1].UpgradeFrom));
+        Assert.Equal("SEED_CHOOSER_UPGRADE_WARNING", multiUpgrade[0].MessageKey);
+
+        // R95 mechanism candidate: finished5-1 replay actual available tree has pool49 with FLOWER_POT although static pool is33.
+        var p51 = data.GetLevel(41).Definition;
+        var actual51Pool = data.Plants.Select(plant => plant.Id).ToList();
+        var roofNoPot51 = new[] { "SUNFLOWER", "PEASHOOTER", "WALL_NUT", "SNOW_PEA", "CHERRY_BOMB", "SQUASH" };
+        Assert.Equal(33, p51.SeedBank.Chooser!.Pool.Count); Assert.DoesNotContain("FLOWER_POT", p51.SeedBank.Chooser.Pool); Assert.Equal(49, actual51Pool.Count); Assert.Contains("FLOWER_POT", actual51Pool);
+        Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(p51, roofNoPot51, firstTimeAdventure: false)); // static legacy pool deliberately lacks POT
+        var actualWarnings51 = SeedChooserAdvisor.EvaluateStartButtonWarnings(p51, roofNoPot51, firstTimeAdventure: false, availableSeedIds: actual51Pool);
+        Assert.Equal(SeedChooserStartWarning.Roof, Assert.Single(actualWarnings51).Warning); Assert.Equal("SEED_CHOOSER_ROOF_WARNING", actualWarnings51[0].MessageKey);
+        Assert.Empty(SeedChooserAdvisor.EvaluateStartButtonWarnings(p51, roofNoPot51.Append("FLOWER_POT"), firstTimeAdventure: false, availableSeedIds: actual51Pool));
     }
 
     [Fact]

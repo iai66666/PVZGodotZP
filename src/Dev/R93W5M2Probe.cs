@@ -201,22 +201,31 @@ public partial class R93W5M2Probe : Node2D
             Check("real hover FLOWER_POT on roof => recommended (empty warning), tooltip remains39px", potWarn.Length == 0 && potRect.Size.X > 0 && MathF.Abs(potRect.Size.Y - 39f) < 0.01f, $"warning={potWarn} rect={potRect.Size}");
             await Shot("03_tooltip_flowerpot_recommended");
 
-            // Pick6 real cards using the actual chooser handler, deliberately no FLOWER_POT.
-            foreach (var id in new[] { "SUNFLOWER", "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "SNOW_PEA", "CHERRY_BOMB" }) await PickSeedUi(scene, id);
-            var noPotSel = Selection(scene).ToList();
-            Check("real pointer picks6 non-pot cards -> bank6/6 ready, selection has sun/no FlowerPot", BankCount(scene) == 6 && noPotSel.Count == 6 && noPotSel.Contains("SUNFLOWER") && !noPotSel.Contains("FLOWER_POT"), $"bank={BankCount(scene)} selected=[{string.Join(",", noPotSel)}]");
-            await ClickStart(scene); var roofWarn = Fld<string>(scene, "_chooserWarningKey"); var roofMsg = Fld<string>(scene, "_chooserWarningMessageText"); var locEn = Fld<LevelLocalization>(scene, "_loc");
-            Check("R94 VIS-01 EN Start without FLOWER_POT => official 'Are you sure want to play this level without flower pots?' / Warning / YES / Re-pick; no raw key/fallback; phase stays Chooser", roofWarn == "SEED_CHOOSER_ROOF_WARNING" && roofMsg == "Are you sure want to play this level without flower pots?" && locEn.Text("DIALOG_WARNING", string.Empty) == "Warning" && locEn.Text("DIALOG_BUTTON_YES", string.Empty) == "YES" && locEn.Text("REPICK_BUTTON", string.Empty) == "Re-pick" && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive", $"warningKey={roofWarn} text='{roofMsg}' title='{locEn.Text("DIALOG_WARNING", string.Empty)}' yes='{locEn.Text("DIALOG_BUTTON_YES", string.Empty)}' repick='{locEn.Text("REPICK_BUTTON", string.Empty)}' phase={rt.Phase} ui={ChooserPhase(scene)}");
-            await Shot("04_start_roof_warning_modal");
+            // R95: pick six with NO sun producer and NO FLOWER_POT to exercise TWO source warnings in sequence.
+            foreach (var id in new[] { "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "SNOW_PEA", "CHERRY_BOMB", "SQUASH" }) await PickSeedUi(scene, id);
+            var noSunNoPotSel = Selection(scene).ToList();
+            Check("R95 fresh real pointer picks6 no-sun/no-pot -> bank6/6 ready", BankCount(scene) == 6 && noSunNoPotSel.Count == 6 && !noSunNoPotSel.Contains("SUNFLOWER") && !noSunNoPotSel.Contains("FLOWER_POT") && !noSunNoPotSel.Contains("SUN_SHROOM") && !noSunNoPotSel.Contains("TWIN_SUNFLOWER"), $"bank={BankCount(scene)} selected=[{string.Join(",", noSunNoPotSel)}]");
+            await ClickStart(scene); var locEn = Fld<LevelLocalization>(scene, "_loc"); var sunWarn = Fld<string>(scene, "_chooserWarningKey"); var sunMsg = Fld<string>(scene, "_chooserWarningMessageText"); var freshQueueCount = ((ICollection)Priv(scene, "_chooserWarningQueue")!).Count;
+            Check("R95 R2-DATA-F1 fresh Start no-sun/no-pot => first SUN warning official EN, queue has2 ordered warnings; phase Chooser/Interactive/unconfirmed", sunWarn == "SEED_CHOOSER_SUN_WARNING" && sunMsg == "You haven't chosen any sun producing plants, are you sure you want to continue?" && freshQueueCount == 2 && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && rt.ChooserSelected.Count == 0, $"key={sunWarn} text='{sunMsg}' queue={freshQueueCount} phase={rt.Phase} ui={ChooserPhase(scene)}");
+            await Shot("04a_start_sun_warning_modal");
+            var sunLineCount = Fld<int>(scene, "_chooserLastWarningLineCount"); var sunMaxLineWidth = Fld<float>(scene, "_chooserLastWarningMaxLineWidth");
+            Check("R95 modal long official SUN sentence wraps inside420px body (not clipped; >=2 lines)", sunLineCount >= 2 && sunMaxLineWidth <= 420.01f, $"lines={sunLineCount} maxLineWidth={sunMaxLineWidth}");
+            var yesCenterFresh = ((Rect2)Call(scene, "ChooserWarningYesRect")!).GetCenter(); Call(scene, "HandleChooserPointerDown", yesCenterFresh); await Frames(1);
+            var roofWarn = Fld<string>(scene, "_chooserWarningKey"); var roofMsg = Fld<string>(scene, "_chooserWarningMessageText"); var warningIndexAfterSunYes = Fld<int>(scene, "_chooserWarningIndex");
+            Check("R95 R2-DATA-F1 fresh SUN YES → continues to ROOF warning (official EN), index2/2, still Chooser/Interactive/unconfirmed same6; YES did not jump to LawnLay", roofWarn == "SEED_CHOOSER_ROOF_WARNING" && roofMsg == "Are you sure want to play this level without flower pots?" && warningIndexAfterSunYes == 1 && locEn.Text("DIALOG_WARNING", string.Empty) == "Warning" && locEn.Text("DIALOG_BUTTON_YES", string.Empty) == "YES" && locEn.Text("REPICK_BUTTON", string.Empty) == "Re-pick" && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && Selection(scene).SequenceEqual(noSunNoPotSel) && rt.ChooserSelected.Count == 0, $"warningKey={roofWarn} text='{roofMsg}' index={warningIndexAfterSunYes} phase={rt.Phase} ui={ChooserPhase(scene)} confirmed={rt.ChooserSelected.Count}");
+            await Shot("04b_roof_after_sun_yes");
             var noCenter = ((Rect2)Call(scene, "ChooserWarningNoRect")!).GetCenter();
             Call(scene, "HandleChooserPointerDown", noCenter); await Frames(1);
-            Check("warning modal Repick button => dismiss, return Interactive chooser, same6 picks, not confirmed", Fld<string>(scene, "_chooserWarningKey").Length == 0 && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && Selection(scene).Count == 6 && rt.ChooserSelected.Count == 0, $"key='{Fld<string>(scene, "_chooserWarningKey")}' phase={rt.Phase} ui={ChooserPhase(scene)} selected={Selection(scene).Count}");
-            // Cancel SNOW_PEA by clicking its real bank packet, then pick FLOWER_POT through its real chooser cell.
+            Check("R95 ROOF Repick button after SUN YES => dismiss queue, return Interactive chooser, same6 picks, not confirmed", Fld<string>(scene, "_chooserWarningKey").Length == 0 && Fld<string>(scene, "_chooserWarningMessageText").Length == 0 && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && Selection(scene).Count == 6 && rt.ChooserSelected.Count == 0, $"key='{Fld<string>(scene, "_chooserWarningKey")}' phase={rt.Phase} ui={ChooserPhase(scene)} selected={Selection(scene).Count}");
+            // Cancel SNOW_PEA and SQUASH, then pick FLOWER_POT and SUNFLOWER so the final Start has no warning.
             var snowSeed = SeedById(scene, "SNOW_PEA"); var sx = Fld<int>(snowSeed, "X"); var sy = Fld<int>(snowSeed, "Y");
             Call(scene, "HandleChooserPointerDown", new Vector2(sx + 25f, sy + 35f)); await AdvanceChooser(scene);
             Check("real bank click cancels SNOW_PEA -> bank5/6, FLOWER_POT still InChooser", BankCount(scene) == 5 && SeedState(SeedById(scene, "SNOW_PEA")) == "InChooser" && SeedState(SeedById(scene, "FLOWER_POT")) == "InChooser", $"bank={BankCount(scene)} snow={SeedState(SeedById(scene, "SNOW_PEA"))}");
-            await PickSeedUi(scene, "FLOWER_POT"); var potSel = Selection(scene).ToList();
-            Check("real pointer pick FLOWER_POT card (grid index33) => bank6/6 InBank, selection includes FLOWER_POT", BankCount(scene) == 6 && SeedState(SeedById(scene, "FLOWER_POT")) == "InBank" && potSel.Contains("FLOWER_POT") && potSel.Count == 6, $"bank={BankCount(scene)} state={SeedState(SeedById(scene, "FLOWER_POT"))} selected=[{string.Join(",", potSel)}]");
+            var squashSeed = SeedById(scene, "SQUASH"); var qx = Fld<int>(squashSeed, "X"); var qy = Fld<int>(squashSeed, "Y");
+            Call(scene, "HandleChooserPointerDown", new Vector2(qx + 25f, qy + 35f)); await AdvanceChooser(scene);
+            Check("real bank click cancels SQUASH -> bank4/6, SUNFLOWER/FLOWER_POT still InChooser", BankCount(scene) == 4 && SeedState(SeedById(scene, "SQUASH")) == "InChooser" && SeedState(SeedById(scene, "SUNFLOWER")) == "InChooser" && SeedState(SeedById(scene, "FLOWER_POT")) == "InChooser", $"bank={BankCount(scene)} squash={SeedState(SeedById(scene, "SQUASH"))}");
+            await PickSeedUi(scene, "FLOWER_POT"); await PickSeedUi(scene, "SUNFLOWER"); var potSel = Selection(scene).ToList();
+            Check("real pointer pick FLOWER_POT + SUNFLOWER => bank6/6 InBank, selection includes FLOWER_POT & a sun producer (no warnings remain)", BankCount(scene) == 6 && SeedState(SeedById(scene, "FLOWER_POT")) == "InBank" && SeedState(SeedById(scene, "SUNFLOWER")) == "InBank" && potSel.Contains("FLOWER_POT") && potSel.Contains("SUNFLOWER") && potSel.Count == 6, $"bank={BankCount(scene)} state={SeedState(SeedById(scene, "FLOWER_POT"))} selected=[{string.Join(",", potSel)}]");
             await Shot("05_chooser_selected_flowerpot");
             await ClickStart(scene);
             Check("real Start with FLOWER_POT => no warning, confirms chooser, leaves Chooser toward LawnLay/Ready, selected stored", Fld<string>(scene, "_chooserWarningKey").Length == 0 && rt.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant && rt.ChooserSelected.SequenceEqual(potSel), $"warning='{Fld<string>(scene, "_chooserWarningKey")}' phase={rt.Phase} confirmed=[{string.Join(",", rt.ChooserSelected)}]");
@@ -275,14 +284,18 @@ public partial class R93W5M2Probe : Node2D
             Check("R94 MECH-02 FlashWarning timeline: 70→69 black(counter%20<10), 69→60 black, 50 red, 40 black, →0 red again", flash69 == 69 && col69.R < 0.01f && col69.G < 0.01f && flash60 == 60 && col60.R < 0.01f && flash50 == 50 && col50.R > 0.99f && col50.G < 0.01f && flash40 == 40 && col40.R < 0.01f && col40.G < 0.01f && flash0 == 0 && col0.R > 0.99f && col0.G < 0.01f, $"69={flash69}/{col69} 60={flash60}/{col60} 50={flash50}/{col50} 40={flash40}/{col40} 0={flash0}/{col0}");
             await Shot("09c_replay_dave_flash0_red");
 
-            // R94 DATA-F4: real replay pool49 picks WINTER_MELON without MELON_PULT (sun+pot present).
-            foreach (var extra in new[] { "SUNFLOWER", "FLOWER_POT", "WINTER_MELON" }) await PickSeedUi(scene2, extra);
-            Check("R94 DATA-F4 replay pool49 add3 real pointer picks => bank6 incl WINTER_MELON/FLOWER_POT/SUNFLOWER no MELON_PULT", BankCount(scene2) == 6 && Selection(scene2).Contains("WINTER_MELON") && Selection(scene2).Contains("FLOWER_POT") && Selection(scene2).Contains("SUNFLOWER") && !Selection(scene2).Contains("MELON_PULT"), $"bank={BankCount(scene2)} selected=[{string.Join(",", Selection(scene2))}]");
-            await ClickStart(scene2); var upWarn = Fld<string>(scene2, "_chooserWarningKey"); var upMsg = Fld<string>(scene2, "_chooserWarningMessageText");
-            Check("R94 DATA-F4 real Start => SEED_CHOOSER_UPGRADE_WARNING for WINTER_MELON without MELON_PULT; official template localized/substituted (no raw key/placeholder); phase stays Chooser", upWarn == "SEED_CHOOSER_UPGRADE_WARNING" && upMsg.Length > 40 && upMsg.StartsWith("Are you sure you want to use the ", StringComparison.Ordinal) && upMsg.Contains(" without the ", StringComparison.Ordinal) && !upMsg.Contains('{') && rt2.Phase == LevelPhase.Chooser && ChooserPhase(scene2) == "Interactive", $"warningKey={upWarn} text='{upMsg}' phase={rt2.Phase} ui={ChooserPhase(scene2)}");
-            await Shot("10_upgrade_warning_modal");
+            // R95 R2-DATA-F1: real replay pool49 adds TWIN_SUNFLOWER(no SUNFLOWER) + WINTER_MELON(no MELON_PULT) + FLOWER_POT.
+            foreach (var extra in new[] { "TWIN_SUNFLOWER", "FLOWER_POT", "WINTER_MELON" }) await PickSeedUi(scene2, extra);
+            Check("R95 replay pool49 add3 real pointer picks => bank6 incl TWIN_SUNFLOWER/FLOWER_POT/WINTER_MELON without SUNFLOWER/MELON_PULT: TWO upgrade warnings queued", BankCount(scene2) == 6 && Selection(scene2).Contains("WINTER_MELON") && Selection(scene2).Contains("FLOWER_POT") && Selection(scene2).Contains("TWIN_SUNFLOWER") && !Selection(scene2).Contains("SUNFLOWER") && !Selection(scene2).Contains("MELON_PULT"), $"bank={BankCount(scene2)} selected=[{string.Join(",", Selection(scene2))}]");
+            await ClickStart(scene2); var upWarn = Fld<string>(scene2, "_chooserWarningKey"); var upMsg = Fld<string>(scene2, "_chooserWarningMessageText"); var replayQueueCount = ((ICollection)Priv(scene2, "_chooserWarningQueue")!).Count;
+            Check("R95 replay Start first upgrade warning = WINTER_MELON/MELON_PULT (source pair order; queue2), official template substituted, phase Chooser/Interactive/unconfirmed", upWarn == "SEED_CHOOSER_UPGRADE_WARNING" && upMsg.Contains("Winter Melon", StringComparison.Ordinal) && upMsg.Contains("Melon-pult", StringComparison.Ordinal) && upMsg.StartsWith("Are you sure you want to use the ", StringComparison.Ordinal) && !upMsg.Contains('{') && replayQueueCount == 2 && rt2.Phase == LevelPhase.Chooser && ChooserPhase(scene2) == "Interactive" && rt2.ChooserSelected.Count == 0, $"warningKey={upWarn} text='{upMsg}' queue={replayQueueCount} phase={rt2.Phase} ui={ChooserPhase(scene2)}");
+            await Shot("10a_upgrade_warning_winter_melon");
             var yesCenter = ((Rect2)Call(scene2, "ChooserWarningYesRect")!).GetCenter(); Call(scene2, "HandleChooserPointerDown", yesCenter); await Frames(1);
-            Check("R94 upgrade modal YES accepts warning → chooser confirms/leaves Chooser; warning/message cleared", Fld<string>(scene2, "_chooserWarningKey").Length == 0 && Fld<string>(scene2, "_chooserWarningMessageText").Length == 0 && rt2.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant && rt2.ChooserSelected.Contains("WINTER_MELON"), $"key='{Fld<string>(scene2, "_chooserWarningKey")}' phase={rt2.Phase} selected=[{string.Join(",", rt2.ChooserSelected)}]");
+            var secondWarn = Fld<string>(scene2, "_chooserWarningKey"); var secondMsg = Fld<string>(scene2, "_chooserWarningMessageText"); var secondIndex = Fld<int>(scene2, "_chooserWarningIndex");
+            Check("R95 R2-DATA-F1 replay first Upgrade YES → continues to SECOND Upgrade warning TWIN_SUNFLOWER/SUNFLOWER, index2/2, stays Chooser/Interactive/unconfirmed", secondWarn == "SEED_CHOOSER_UPGRADE_WARNING" && secondMsg.Length > 40 && secondMsg != upMsg && secondMsg.Contains("Twin Sunflower", StringComparison.Ordinal) && secondMsg.Contains(" without the ", StringComparison.Ordinal) && !secondMsg.Contains('{') && secondIndex == 1 && rt2.Phase == LevelPhase.Chooser && ChooserPhase(scene2) == "Interactive" && rt2.ChooserSelected.Count == 0, $"warningKey={secondWarn} text='{secondMsg}' index={secondIndex} phase={rt2.Phase} ui={ChooserPhase(scene2)} confirmed={rt2.ChooserSelected.Count}");
+            await Shot("10b_upgrade_warning_twin_sunflower_after_yes");
+            Call(scene2, "HandleChooserPointerDown", yesCenter); await Frames(1);
+            Check("R95 replay second Upgrade YES (queue exhausted) → confirms/leaves Chooser; warning/message/queue cleared; selected has TWIN_SUNFLOWER+WINTER_MELON", Fld<string>(scene2, "_chooserWarningKey").Length == 0 && Fld<string>(scene2, "_chooserWarningMessageText").Length == 0 && ((ICollection)Priv(scene2, "_chooserWarningQueue")!).Count == 0 && rt2.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant && rt2.ChooserSelected.Contains("WINTER_MELON") && rt2.ChooserSelected.Contains("TWIN_SUNFLOWER"), $"key='{Fld<string>(scene2, "_chooserWarningKey")}' phase={rt2.Phase} selected=[{string.Join(",", rt2.ChooserSelected)}]");
             await AdvanceChooser(scene2, 120);
             var replayGuard = 0; while (rt2.Phase != LevelPhase.Battle && replayGuard++ < 100000) rt2.SeekTo(rt2.TimelineTick + 1); await Frames(3);
             var replaySchedule = rt2.WaveSchedule; var replayPoints = replaySchedule.Points!; var replayFlags = replaySchedule.Flags.Select((flag, i) => (flag, i)).Where(t => t.flag).Select(t => t.i).ToArray();
@@ -306,6 +319,38 @@ public partial class R93W5M2Probe : Node2D
             var cnNoCenter = ((Rect2)Call(scene3, "ChooserWarningNoRect")!).GetCenter(); Call(scene3, "HandleChooserPointerDown", cnNoCenter); await Frames(1);
             Check("R94 CN Re-pick dismisses warning, returns Interactive Chooser with same6, not confirmed", Fld<string>(scene3, "_chooserWarningKey").Length == 0 && ChooserPhase(scene3) == "Interactive" && rt3.Phase == LevelPhase.Chooser && Selection(scene3).Count == 6 && rt3.ChooserSelected.Count == 0, $"key='{Fld<string>(scene3, "_chooserWarningKey")}' ui={ChooserPhase(scene3)} selected={Selection(scene3).Count}");
             scene3.QueueFree(); await Frames(2);
+
+            // ---------- R95 mechanism: finished5-1 replay uses actual HasSeedType pool49 incl FLOWER_POT → ROOF warning rescued ----------
+            var actualPool51 = data.Plants.Select(plant => plant.Id).ToList();
+            var replaySeed51 = Seed; var auto51 = new List<string>(); var found51 = false;
+            for (var candidate = Seed; candidate < Seed + 200; candidate++)
+            {
+                var trial = SeedChooserAdvisor.CrazyDavePickSeeds(d51, data, candidate, availableSeedIds: actualPool51);
+                if (!trial.Contains("FLOWER_POT")) { replaySeed51 = candidate; auto51 = trial; found51 = true; break; }
+            }
+            Check("R95 mechanism setup: found finished5-1 seed whose auto3 excludes FLOWER_POT; static data pool33 lacks POT while actual unlocked pool49 has it", found51 && auto51.Count == 3 && !auto51.Contains("FLOWER_POT") && d51.SeedBank.Chooser!.Pool.Count == 33 && !d51.SeedBank.Chooser.Pool.Contains("FLOWER_POT") && actualPool51.Count == 49 && actualPool51.Contains("FLOWER_POT"), $"seed={replaySeed51} auto=[{string.Join(",", auto51)}] staticPool={d51.SeedBank.Chooser.Pool.Count} actualPool={actualPool51.Count}");
+            var replay51Profile = WriteProfile("W5M2Replay51", 41, true); OS.SetEnvironment("PVZ_PROFILE_PATH", replay51Profile);
+            var scene51 = packed.Instantiate<LevelScene>(); SetFldReal(scene51, "_levelId", "5-1"); SetFldReal(scene51, "_seed", replaySeed51); AddChild(scene51); await Frames(4);
+            var rt51 = Fld<LevelRuntime>(scene51, "_runtime");
+            await AdvanceIntroToChooser(scene51, rt51);
+            var picked51 = ChooserSeeds(scene51).Cast<object>().Where(x => Fld<bool>(x, "CrazyDavePicked")).OrderBy(x => Fld<int>(x, "SeedIndexInBank")).Select(x => Fld<string>(x, "SeedId")).ToList();
+            Check("R95 mechanism finished5-1 replay real Chooser: AdventureFinished actual pool49 (has FLOWER_POT) and auto-picked3 equal model", rt51.ChooserAdventureReplay && rt51.ChooserPoolSeedIds.Count == 49 && rt51.ChooserPoolSeedIds.Contains("FLOWER_POT") && picked51.SequenceEqual(auto51), $"pool={rt51.ChooserPoolSeedIds.Count} auto=[{string.Join(",", picked51)}] model=[{string.Join(",", auto51)}]");
+            var extras51 = new List<string>();
+            if (!auto51.Contains("SUNFLOWER")) extras51.Add("SUNFLOWER");
+            foreach (var safe in new[] { "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "CHERRY_BOMB", "SQUASH", "SNOW_PEA" })
+            {
+                if (extras51.Count >= 3) break;
+                if (!auto51.Contains(safe) && !extras51.Contains(safe)) extras51.Add(safe);
+            }
+            foreach (var extra51 in extras51) await PickSeedUi(scene51, extra51);
+            var sel51 = Selection(scene51);
+            Check("R95 mechanism finished5-1 replay real picks => bank6 has sun producer, excludes FLOWER_POT although actual pool49 contains it (HasSeedType true)", BankCount(scene51) == 6 && sel51.Count == 6 && !sel51.Contains("FLOWER_POT") && (sel51.Contains("SUNFLOWER") || sel51.Contains("TWIN_SUNFLOWER") || sel51.Contains("SUN_SHROOM")), $"bank={BankCount(scene51)} selected=[{string.Join(",", sel51)}]");
+            await ClickStart(scene51); var w51 = Fld<string>(scene51, "_chooserWarningKey"); var m51 = Fld<string>(scene51, "_chooserWarningMessageText");
+            Check("R95 mechanism finished5-1 replay: ROOF warning must use actual HasSeedType pool49 (not static pool33); official EN message, stays Chooser/Interactive/unconfirmed", w51 == "SEED_CHOOSER_ROOF_WARNING" && m51 == "Are you sure want to play this level without flower pots?" && rt51.Phase == LevelPhase.Chooser && ChooserPhase(scene51) == "Interactive" && rt51.ChooserSelected.Count == 0, $"key={w51} text='{m51}' pool={rt51.ChooserPoolSeedIds.Count} phase={rt51.Phase} ui={ChooserPhase(scene51)} confirmed={rt51.ChooserSelected.Count}");
+            await Shot("13_replay51_roof_warning_actual_pool49");
+            var no51 = ((Rect2)Call(scene51, "ChooserWarningNoRect")!).GetCenter(); Call(scene51, "HandleChooserPointerDown", no51); await Frames(1);
+            Check("R95 mechanism finished5-1 replay ROOF Re-pick returns to Interactive chooser, same6, unconfirmed", Fld<string>(scene51, "_chooserWarningKey").Length == 0 && ChooserPhase(scene51) == "Interactive" && rt51.Phase == LevelPhase.Chooser && Selection(scene51).Count == 6 && rt51.ChooserSelected.Count == 0, $"key='{Fld<string>(scene51, "_chooserWarningKey")}' ui={ChooserPhase(scene51)} phase={rt51.Phase}");
+            scene51.QueueFree(); await Frames(2);
         }
         catch (Exception e) { Check("probe run completed without exception", false, e.ToString()); }
         finally { GD.Print($"R93M2 SUMMARY tag={_tag} wide={(_wide ? 1 : 0)} pass={_passed} fail={_failed} out={_outDir}"); Engine.TimeScale = 1.0; _tree.Quit(); }

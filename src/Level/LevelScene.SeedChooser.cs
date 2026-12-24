@@ -74,6 +74,11 @@ public partial class LevelScene
     // W5 M2: SeedChooserScreen::DisplayRepickWarningDialog warning key (empty = no dialog).
     private string _chooserWarningKey = string.Empty;
     private string _chooserWarningMessageText = string.Empty;
+    private float _chooserLastWarningMaxLineWidth;
+    private int _chooserLastWarningLineCount;
+    // R95: all source-order warnings for the current Start click; YES advances the index to the next.
+    private readonly List<SeedChooserStartDecision> _chooserWarningQueue = new();
+    private int _chooserWarningIndex;
     // r123 “重选上次卡牌”: saved Let's Rock history loaded when the chooser opens, and the
     // staggered playback queue that re-picks legal saved cards with the native flight.
     private List<string> _chooserLastPicks = new();
@@ -121,6 +126,9 @@ public partial class LevelScene
         _chooserTooltipWarningFlashCounter = 0;
         _chooserWarningKey = string.Empty;
         _chooserWarningMessageText = string.Empty;
+        _chooserLastWarningMaxLineWidth = 0f; _chooserLastWarningLineCount = 0;
+        _chooserWarningQueue.Clear();
+        _chooserWarningIndex = 0;
         _chooserLastPicks.Clear();
         _chooserReselectQueue.Clear();
         _chooserReselectActive = false;
@@ -950,7 +958,27 @@ public partial class LevelScene
     private Rect2 ChooserWarningNoRect() => new Rect2(425f, 338f, 150f, 34f);
 
     /// <summary>W5 M2/R94 SeedChooserScreen::OnStartButton: full source order, localized from
-    /// the real LawnStrings table. YES proceeds, [REPICK_BUTTON] returns to picking.</summary>
+    private void ShowChooserStartWarning(SeedChooserStartDecision decision)
+    {
+        _chooserWarningKey = decision.MessageKey;
+        _chooserWarningMessageText = _loc.Text(decision.MessageKey, string.Empty);
+        if (decision.Warning == SeedChooserStartWarning.Upgrade)
+        {
+            _chooserWarningMessageText = _chooserWarningMessageText
+                .Replace("{UPGRADE_TO}", CardDisplayName(decision.UpgradeTo), StringComparison.Ordinal)
+                .Replace("{UPGRADE_FROM}", CardDisplayName(decision.UpgradeFrom), StringComparison.Ordinal);
+        }
+        _chooserPressedButton = ChooserButton.None;
+        _chooserTooltipWarningFlashCounter = 0;
+        GD.Print($"LEVEL chooser WARNING_SHOW index={_chooserWarningIndex + 1}/{_chooserWarningQueue.Count} key={_chooserWarningKey} warning={decision.Warning} upgradeTo={decision.UpgradeTo} upgradeFrom={decision.UpgradeFrom} text=\"{_chooserWarningMessageText}\" selected=[{string.Join(",", _chooserSelection)}] bank={_chooserSeedsInBank}/{RequiredChooserCount()}");
+    }
+
+    private void ClearChooserWarningState()
+    {
+        _chooserWarningKey = string.Empty; _chooserWarningMessageText = string.Empty;
+        _chooserWarningQueue.Clear(); _chooserWarningIndex = 0; _chooserTooltipWarningFlashCounter = 0;
+    }
+
     private void TryStartChooserCheckingWarnings()
     {
         if (_runtime == null) return;
@@ -959,26 +987,19 @@ public partial class LevelScene
         foreach (var wave in _runtime.WaveZombiePlan)
             foreach (var typeIndex in wave)
                 if (zombiesById.TryGetValue(typeIndex, out var zombieId)) actualWaveZombies.Add(zombieId);
-        var decision = SeedChooserAdvisor.EvaluateStartButton(_runtime.Definition, _chooserSelection,
-            _runtime.ChooserIsFirstTimeAdventure, actualWaveZombies);
-        if (decision.Warning != SeedChooserStartWarning.None)
+        var decisions = SeedChooserAdvisor.EvaluateStartButtonWarnings(_runtime.Definition, _chooserSelection,
+            _runtime.ChooserIsFirstTimeAdventure, actualWaveZombies, availableSeedIds: _runtime.ChooserPoolSeedIds);
+        _chooserWarningQueue.Clear(); _chooserWarningIndex = 0;
+        if (decisions.Count > 0)
         {
-            _chooserWarningKey = decision.MessageKey;
-            _chooserWarningMessageText = _loc.Text(decision.MessageKey, string.Empty);
-            if (decision.Warning == SeedChooserStartWarning.Upgrade)
-            {
-                _chooserWarningMessageText = _chooserWarningMessageText
-                    .Replace("{UPGRADE_TO}", CardDisplayName(decision.UpgradeTo), StringComparison.Ordinal)
-                    .Replace("{UPGRADE_FROM}", CardDisplayName(decision.UpgradeFrom), StringComparison.Ordinal);
-            }
-            _chooserPressedButton = ChooserButton.None;
-            _chooserTooltipWarningFlashCounter = 0;
+            _chooserWarningQueue.AddRange(decisions);
             _audio.PlaySfx("buzzer.ogg", -8f);
-            GD.Print($"LEVEL chooser START WARNING key={_chooserWarningKey} warning={decision.Warning} upgradeTo={decision.UpgradeTo} upgradeFrom={decision.UpgradeFrom} text=\"{_chooserWarningMessageText}\" selected=[{string.Join(",", _chooserSelection)}] bank={_chooserSeedsInBank}/{RequiredChooserCount()}");
+            GD.Print($"LEVEL chooser START WARNING QUEUE count={decisions.Count} keys=[{string.Join(",", decisions.Select(d => d.MessageKey))}] availablePool={_runtime.ChooserPoolSeedIds.Count} selected=[{string.Join(",", _chooserSelection)}] bank={_chooserSeedsInBank}/{RequiredChooserCount()}");
+            ShowChooserStartWarning(decisions[0]);
             QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
             return;
         }
-        _chooserWarningKey = string.Empty; _chooserWarningMessageText = string.Empty;
+        ClearChooserWarningState();
         GD.Print($"LEVEL chooser START OK warning=None selected=[{string.Join(",", _chooserSelection)}]");
         ConfirmChooser(_chooserSelection.ToList());
     }
@@ -989,21 +1010,32 @@ public partial class LevelScene
         var key = _chooserWarningKey;
         if (ChooserWarningYesRect().HasPoint(position))
         {
-            _chooserWarningKey = string.Empty; _chooserWarningMessageText = string.Empty; _chooserTooltipWarningFlashCounter = 0;
             _audio.PlaySfx("tap.ogg", -8f);
-            GD.Print($"LEVEL chooser WARNING_ACCEPT key={key} selected=[{string.Join(",", _chooserSelection)}]");
-            ConfirmChooser(_chooserSelection.ToList());
+            // R95 source OnStartButton: YES returns true from DisplayRepickWarningDialog and
+            // CONTINUES to the next check. Only after the entire ordered queue is exhausted
+            // (all checks returned true) does CloseSeedChooser/ConfirmChooser run.
+            _chooserWarningIndex++;
+            if (_chooserWarningIndex < _chooserWarningQueue.Count)
+            {
+                GD.Print($"LEVEL chooser WARNING_ACCEPT key={key} -> NEXT {_chooserWarningIndex + 1}/{_chooserWarningQueue.Count} (chooser stays interactive/unconfirmed)");
+                ShowChooserStartWarning(_chooserWarningQueue[_chooserWarningIndex]);
+            }
+            else
+            {
+                ClearChooserWarningState();
+                GD.Print($"LEVEL chooser WARNING_ACCEPT_FINAL key={key} all warnings exhausted selected=[{string.Join(",", _chooserSelection)}]");
+                ConfirmChooser(_chooserSelection.ToList());
+            }
         }
         else if (ChooserWarningNoRect().HasPoint(position))
         {
-            _chooserWarningKey = string.Empty; _chooserWarningMessageText = string.Empty; _chooserTooltipWarningFlashCounter = 0;
+            ClearChooserWarningState();
             _audio.PlaySfx("tap.ogg", -8f);
             GD.Print($"LEVEL chooser WARNING_REPICK key={key} selected=[{string.Join(",", _chooserSelection)}]");
         }
         else return;
         QueueRedraw(); _hudLayer.QueueRedraw(); _overlayLayer.QueueRedraw();
     }
-
     private void DrawChooserWarningDialog(CanvasItem canvas)
     {
         if (string.IsNullOrEmpty(_chooserWarningKey)) return;
@@ -1014,15 +1046,44 @@ public partial class LevelScene
         canvas.DrawRect(box, new Color(0.23f, 0.12f, 0.055f, 0.98f));
         canvas.DrawRect(new Rect2(box.Position, new Vector2(box.Size.X - 1f, box.Size.Y - 1f)), new Color(1f, 0.93f, 0.7f), false, 2f);
         var title = _loc.Text("DIALOG_WARNING", string.Empty);
-        var messageLines = _loc.IsChinese
-            ? SeedChooserLayout.WrapTooltipLinesCnv2(_chooserWarningMessageText, 420f, ch => bodyFont.Measure(ch.ToString(), 1f))
-            : SeedChooserLayout.WrapTooltipLines(_chooserWarningMessageText, 420f, ch => bodyFont.Measure(ch.ToString(), 1f));
+        var messageLines = WrapChooserDialogText(bodyFont, _chooserWarningMessageText, 420f);
         DrawChooserTooltipLine(canvas, bodyFont, title, box.Position.X, box.Size.X, box.Position.Y + 28f, Colors.White);
         var bodyAscent = ChooserTooltipAscent(bodyFont);
+        _chooserLastWarningLineCount = messageLines.Count; _chooserLastWarningMaxLineWidth = messageLines.Count == 0 ? 0f : messageLines.Max(line => bodyFont.Measure(line, 1f));
         for (var lineIndex = 0; lineIndex < messageLines.Count; lineIndex++)
             DrawChooserTooltipLine(canvas, bodyFont, messageLines[lineIndex], box.Position.X + 20f, box.Size.X - 40f, box.Position.Y + 60f + lineIndex * (bodyAscent + 2f), Colors.White);
         DrawChooserWarningButton(canvas, bodyFont, ChooserWarningYesRect(), _loc.Text("DIALOG_BUTTON_YES", string.Empty));
         DrawChooserWarningButton(canvas, bodyFont, ChooserWarningNoRect(), _loc.Text("REPICK_BUTTON", string.Empty));
+    }
+
+    /// <summary>LawnMessageBox body wrap: fit every localized sentence inside the modal. The
+    /// chooser tooltip's source break rule only breaks after the width is already exceeded at
+    /// a space/CJK char, so it can leave a long no-break word (and the official EN SUN warning)
+    /// overflowing the dialog. Wrap by words, then character-split overlong CJK paragraphs.</summary>
+    private static List<string> WrapChooserDialogText(MenuFont font, string text, float maxWidth)
+    {
+        var lines = new List<string>();
+        foreach (var paragraph in text.Split('\n'))
+        {
+            var line = string.Empty;
+            foreach (var word in paragraph.Split(' '))
+            {
+                var candidate = line.Length == 0 ? word : line + " " + word;
+                if (line.Length > 0 && font.Measure(candidate, 1f) > maxWidth)
+                {
+                    lines.Add(line); line = word;
+                }
+                else line = candidate;
+                while (line.Length > 1 && font.Measure(line, 1f) > maxWidth)
+                {
+                    var take = line.Length - 1;
+                    while (take > 1 && font.Measure(line[..take], 1f) > maxWidth) take--;
+                    lines.Add(line[..take]); line = line[take..];
+                }
+            }
+            if (line.Length > 0) lines.Add(line);
+        }
+        return lines;
     }
 
     private static void DrawChooserWarningButton(CanvasItem canvas, MenuFont font, Rect2 rect, string label)
