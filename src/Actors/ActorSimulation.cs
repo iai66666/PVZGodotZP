@@ -316,6 +316,11 @@ public static partial class ActorSimulation
         // state countdowns, FlowerPot timers, etc. Plant::Animate/UpdateReanim still runs in
         // the post-component tail below, so the held pose/animation is not hard-frozen.
         var plantAbilitiesSkipped = actor.IsPlant && actor.OnBungeeState != 0;
+        // R71 REVIEW11-MECH-02: Plant.cpp 2519-2527 DOINGSPECIAL mDisappearCountdown runs
+        // BEFORE the 2542-2543 OnBungeeState gate. Even while held, Blover's pre-gate countdown
+        // (and Die below zero) continues; its post-gate UpdateBlover timer stays frozen.
+        if (plantAbilitiesSkipped)
+            actor.GetComponent<BloverComponent>()?.TickPreGate(actor, context);
         if (!plantAbilitiesSkipped)
         {
             for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)

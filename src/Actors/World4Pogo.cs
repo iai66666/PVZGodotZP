@@ -102,7 +102,9 @@ public sealed class PogoComponent : IActorComponent
     public static bool PotatoMineSkipsTarget(ActorInstance plant, ActorInstance zombie) =>
         plant.Definition.FindComponent("proximityMine") is not null &&
         ((zombie.Definition.Pogo is not null && zombie.HasObject) ||
-         (zombie.IsBungeeZombie && zombie.BungeeTargetCol != plant.Column));
+         // R71: ActorSceneBridge.Spawn passes column:0, so ActorInstance.Column is NOT the
+         // planted cell. Use the authoritative X-derived PlantStackRules.CellColumn (mPlantCol).
+         (zombie.IsBungeeZombie && zombie.BungeeTargetCol != PlantStackRules.CellColumn(plant)));
 
     /// <summary>Plant::FindTargetZombie 4839-4842: Chomper skips only PHASE_POGO_BOUNCING (20),
     /// not HIGH_BOUNCE_1 / FORWARD_BOUNCE_2. R69: it also skips a Z_21 Bungee targeting this
@@ -111,7 +113,8 @@ public sealed class PogoComponent : IActorComponent
     public static bool ChomperSkipsTarget(ActorInstance plant, ActorInstance zombie) =>
         plant.Definition.FindComponent("meleeConsume") is not null &&
         ((zombie.Definition.Pogo is not null && zombie.State == StateBouncing) ||
-         (zombie.IsBungeeZombie && zombie.BungeeTargetCol == plant.Column));
+         // R71: real planted column comes from X (PlantStackRules.CellColumn), never Column=0.
+         (zombie.IsBungeeZombie && zombie.BungeeTargetCol == PlantStackRules.CellColumn(plant)));
 
     public static bool IsBouncingState(int state) => state >= 20 && state <= 28;
     public bool IsBouncing(ActorInstance actor) => IsBouncingState(actor.State);

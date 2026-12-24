@@ -42,7 +42,10 @@ public sealed class BloverComponent : IActorComponent, IOnEatAttemptActorCompone
             actor.SquishDisappearCountdown = Math.Max(0, _spec.DisappearTicks);
     }
 
-    public void Tick(ActorInstance actor, ActorContext context)
+    /// <summary>R71 REVIEW11-MECH-02: Plant.cpp 2519-2527 runs BEFORE the 2542-2543 sleep/squish/
+    /// OnBungeeState gate. DOINGSPECIAL still decrements mDisappearCountdown (and dies below 0)
+    /// while the plant is grabbed/lifted; ActorSimulation calls this pre-gate even when held.</summary>
+    public void TickPreGate(ActorInstance actor, ActorContext context)
     {
         if (actor.IsPreview || !actor.AiEnabled) return;
         // Plant::UpdateAbilities 2519-2527: DOINGSPECIAL / mSquished decrements
@@ -59,6 +62,16 @@ public sealed class BloverComponent : IActorComponent, IOnEatAttemptActorCompone
                 return;
             }
         }
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (actor.IsPreview || !actor.AiEnabled) return;
+        TickPreGate(actor, context);
+        // 2542-2543: all UpdateAbilities after the pre-gate disappear countdown stop when
+        // asleep/squished/OnBungeeState!=NOT_ON_BUNGEE. In particular mDoSpecialCountdown
+        // (StateTimer -> UpdateBlover) must not run while held; the pre-gate above still does.
+        if (actor.OnBungeeState != 0) return;
         // 2536-2538: the sleep/squish/on-bungee guards precede UpdateBlover and the timer tail.
         if (actor.Sleeping || actor.Squished) return;
         if (actor.StateTimer > 0)

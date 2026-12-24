@@ -338,9 +338,14 @@ public partial class R49W5M1Probe : Node2D
             Check("5-1 intro reaches chooser (pool 33 required6)", rt.Phase == LevelPhase.Chooser &&
                 rt.ChooserPoolSeedIds.Count == 33 && rt.ChooserRequiredCount == 6,
                 $"phase={rt.Phase} guard={guard} pool={rt.ChooserPoolSeedIds.Count} req={rt.ChooserRequiredCount}");
-            var chosen = rt.ChooserPoolSeedIds.Take(rt.ChooserRequiredCount - 1).Append("CABBAGE_PULT").Distinct().ToArray();
-            if (rt.ChooserPoolSeedIds.Contains("SPIKEWEED") && !chosen.Contains("SPIKEWEED"))
-                chosen = chosen.Take(chosen.Length - 2).Append("SPIKEWEED").Append("CABBAGE_PULT").ToArray();
+            // R71: choose the real 5-1 cards needed for true card-plant regressions (Chomper,
+            // Potato Mine, Blover) alongside the previously required Cabbage/Spikeweed; no test
+            // fills Column manually any more.
+            var r71PreferredCards = new[] { "CABBAGE_PULT", "SPIKEWEED", "CHOMPER", "POTATO_MINE", "BLOVER", "PEASHOOTER" };
+            var r71ChosenList = r71PreferredCards.Where(id => rt.ChooserPoolSeedIds.Contains(id)).ToList();
+            foreach (var pid in rt.ChooserPoolSeedIds)
+                if (r71ChosenList.Count < rt.ChooserRequiredCount && !r71ChosenList.Contains(pid)) r71ChosenList.Add(pid);
+            var chosen = r71ChosenList.Take(rt.ChooserRequiredCount).ToArray();
             rt.ConfirmChooser(chosen);
             guard = 0;
             while (rt.Phase != LevelPhase.Battle && guard++ < 50000) rt.SeekTo(rt.TimelineTick + 1);
@@ -806,61 +811,131 @@ public partial class R49W5M1Probe : Node2D
                 loopWarmOk && loopChilledOk && loopWarmFramesOk && loopChilledFramesOk,
                 $"warm[{loopWarmFinal}] {warm124Report}; chilled[{loopChilledFinal}] {chilled248Report}");
 
-            // ---- R69 REVIEW10-MECH-02: real Chomper/PotatoMine target queries vs Bungee target column ----
+            // ---- R69/R71 REVIEW11-MECH-01: REAL card-planted Chomper/PotatoMine (no manual Column) + Bungee target-column rules ----
             foreach (var rz in combat.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).Select(s => s.Handle).ToList())
                 ActorSimulation.DieNoLoot(bridge.TryGetActorState(rz)!, bridge);
             rt.Step();
-            var r69ChompH = rt.Bridge.Spawn(new ActorSpawnRequest("P_07", 120f,
-                BoardGeometry.GridToPixelY(1, 2, TerrainKind.Roof), 2, true, false, string.Empty, Array.Empty<string>()));
-            var r69Chomp = bridge.TryGetActorState(r69ChompH.Id);
-            r69Chomp.Column = 1;
+            int R71CardSlot(string seedId)
+            {
+                for (var csi = 0; csi < rt.BattleCards.Count; csi++)
+                    if (rt.BattleCards[csi].SeedId == seedId) return csi;
+                return -1;
+            }
+            ActorInstance? R71PlantCard(string seedId, int col, int row)
+            {
+                var csi = R71CardSlot(seedId);
+                if (csi < 0) return null;
+                rt.BattleCards[csi].CooldownTicks = 0; SetFld(rt, "_battleSun", 500);
+                if (!rt.TryPlant(csi, col, row)) return null;
+                var x = 40f + col * 80f;
+                var snap = combat.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == rt.BattleCards[csi].ActorId && s.Row == row && MathF.Abs(s.X - x) < 0.6f);
+                return snap.Handle == 0 ? null : bridge.TryGetActorState(snap.Handle);
+            }
+            var r69Chomp = R71PlantCard("CHOMPER", 1, 2);
+            var r69ChompReal = r69Chomp is { IsAlive: true, IsPlant: true } && r69Chomp.Column == 0 && PlantStackRules.CellColumn(r69Chomp) == 1 && MathF.Abs(r69Chomp.X - 120f) < 0.6f;
             var r69ChompB = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 120f,
                 BoardGeometry.GetZombiePosYBasedOnRow(120f, 2, TerrainKind.Roof), 2, true, false, string.Empty, Array.Empty<string>()));
             var r69Cb = bridge.TryGetActorState(r69ChompB.Id);
             r69Cb.BungeePhase = BungeeComponent.AtBottom; r69Cb.BungeeTargetCol = 1; r69Cb.BungeeTargetPlantHandle = 0;
             r69Cb.Row = 2; r69Cb.X = 120f; r69Cb.Y = BoardGeometry.GetZombiePosYBasedOnRow(120f, 2, TerrainKind.Roof);
             r69Cb.Altitude = 0f; r69Cb.StateTimer = 1000000; r69Cb.BungeeAnimElapsed = 0;
-            var r69ChompQuerySame = bridge.TryGetZombieTargetInAttackRect(r69Chomp, r69Chomp.X + 80f, r69Chomp.X + 120f, 0f, 60f, out var r69ChompTarget);
+            ActorTarget r69ChompTarget = default; ActorTarget r69ChompOtherTarget = default;
+            var r69ChompQuerySame = r69Chomp is not null && bridge.TryGetZombieTargetInAttackRect(r69Chomp, r69Chomp.X + 80f, r69Chomp.X + 120f, 0f, 60f, out r69ChompTarget);
             r69Cb.BungeeTargetCol = 0;
-            var r69ChompQueryOther = bridge.TryGetZombieTargetInAttackRect(r69Chomp, r69Chomp.X + 80f, r69Chomp.X + 120f, 0f, 60f, out var r69ChompOtherTarget);
+            var r69ChompQueryOther = r69Chomp is not null && bridge.TryGetZombieTargetInAttackRect(r69Chomp, r69Chomp.X + 80f, r69Chomp.X + 120f, 0f, 60f, out r69ChompOtherTarget);
             r69Cb.BungeeTargetCol = 1;
             rt.Step();
-            var r69ChompOk = !r69ChompQuerySame && r69ChompQueryOther && r69Chomp.State == MeleeConsumeComponent.StateReady && r69Chomp.TargetHandle == 0 &&
+            var r69ChompOk = r69ChompReal && r69Chomp is not null && !r69ChompQuerySame && r69ChompQueryOther && r69Chomp.State == MeleeConsumeComponent.StateReady && r69Chomp.TargetHandle == 0 &&
                 r69Cb.IsAlive && r69Cb.BungeePhase == BungeeComponent.AtBottom && r69Cb.BungeeTargetCol == 1;
-            Check("R69 real Chomper P_07 vs Bungee: targetCol==plantCol query returns false and Chomper stays READY/TargetHandle0 (no bite), while targetCol!=plantCol remains a normal candidate; real Step keeps Bungee AtBottom alive",
+            Check("R69/R71 REAL CARD-planted Chomper at cell(1,2): ActorInstance.Column stays0 but X-derived CellColumn=1; targetCol==1 Bungee query false and Chomper stays READY/TargetHandle0 after Step (no bite); targetCol0 control query true; no manual Column mutation",
                 r69ChompOk,
-                $"sameColQuery={r69ChompQuerySame} sameTarget={(r69ChompQuerySame ? r69ChompTarget.Handle : 0)} otherColQuery={r69ChompQueryOther} otherTarget={(r69ChompQueryOther ? r69ChompOtherTarget.Handle : 0)} chompState={r69Chomp.State} chompTarget={r69Chomp.TargetHandle} col={r69Chomp.Column} bTargetCol={r69Cb.BungeeTargetCol} bPhase={r69Cb.BungeePhase} bAlive={r69Cb.IsAlive}");
+                $"planted={r69Chomp is not null} real={r69ChompReal} colField={r69Chomp?.Column} cellCol={(r69Chomp is null ? -1 : PlantStackRules.CellColumn(r69Chomp))} x={F(r69Chomp?.X ?? -1)} sameColQuery={r69ChompQuerySame} sameTarget={(r69ChompQuerySame ? r69ChompTarget.Handle : 0)} otherColQuery={r69ChompQueryOther} otherTarget={(r69ChompQueryOther ? r69ChompOtherTarget.Handle : 0)} chompState={r69Chomp?.State} chompTarget={r69Chomp?.TargetHandle} bTargetCol={r69Cb.BungeeTargetCol} bPhase={r69Cb.BungeePhase} bAlive={r69Cb.IsAlive} cards=[{string.Join(",", rt.BattleCards.Select(c => c.SeedId))}]");
             await Shot("03j_chomper_does_not_bite_bungee");
             ActorSimulation.DieNoLoot(r69Cb, bridge);
-            if (r69Chomp.IsAlive) ActorSimulation.ApplyDamage(r69Chomp, 999999, DamageKind.Shovel, bridge);
+            if (r69Chomp is { IsAlive: true }) ActorSimulation.ApplyDamage(r69Chomp, 999999, DamageKind.Shovel, bridge);
             rt.Step();
-            var r69MineH = rt.Bridge.Spawn(new ActorSpawnRequest("P_05", 120f,
-                BoardGeometry.GridToPixelY(1, 3, TerrainKind.Roof), 3, true, false, string.Empty, Array.Empty<string>()));
-            var r69Mine = bridge.TryGetActorState(r69MineH.Id);
-            r69Mine.Column = 1; r69Mine.State = ProximityMineComponent.StateArmed; r69Mine.StateTimer = 0;
+
+            var r69Mine = R71PlantCard("POTATO_MINE", 1, 3);
+            var r69MineReal = r69Mine is { IsAlive: true, IsPlant: true } && r69Mine.Column == 0 && PlantStackRules.CellColumn(r69Mine) == 1 && MathF.Abs(r69Mine.X - 120f) < 0.6f;
+            if (r69Mine is not null) { r69Mine.State = ProximityMineComponent.StateArmed; r69Mine.StateTimer = 0; } // harness shortens the real card's burial arming only
             var r69MineB = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 40f,
                 BoardGeometry.GetZombiePosYBasedOnRow(40f, 3, TerrainKind.Roof), 3, true, false, string.Empty, Array.Empty<string>()));
             var r69Mb = bridge.TryGetActorState(r69MineB.Id);
             r69Mb.BungeePhase = BungeeComponent.AtBottom; r69Mb.BungeeTargetCol = 0; r69Mb.BungeeTargetPlantHandle = 0;
             r69Mb.Row = 3; r69Mb.X = 40f; r69Mb.Y = BoardGeometry.GetZombiePosYBasedOnRow(40f, 3, TerrainKind.Roof);
             r69Mb.Altitude = 0f; r69Mb.StateTimer = 1000000; r69Mb.BungeeAnimElapsed = 0;
-            var r69MineQueryAdj = bridge.TryGetZombieTargetInRange(r69Mine, r69Mine.X, r69Mine.X + 55f, 30f, out var r69MineTarget);
+            ActorTarget r69MineTarget = default; ActorTarget r69MineOtherTarget = default;
+            var r69MineQueryAdj = r69Mine is not null && bridge.TryGetZombieTargetInRange(r69Mine, r69Mine.X, r69Mine.X + 55f, 30f, out r69MineTarget);
             r69Mb.BungeeTargetCol = 1;
-            var r69MineQuerySame = bridge.TryGetZombieTargetInRange(r69Mine, r69Mine.X, r69Mine.X + 55f, 30f, out var r69MineOtherTarget);
+            var r69MineQuerySame = r69Mine is not null && bridge.TryGetZombieTargetInRange(r69Mine, r69Mine.X, r69Mine.X + 55f, 30f, out r69MineOtherTarget);
             r69Mb.BungeeTargetCol = 0;
             rt.Step();
-            var r69MineOk = !r69MineQueryAdj && r69MineQuerySame && r69Mine.IsAlive && r69Mine.State == ProximityMineComponent.StateArmed &&
+            var r69MineOk = r69MineReal && r69Mine is not null && !r69MineQueryAdj && r69MineQuerySame && r69Mine.IsAlive && r69Mine.State == ProximityMineComponent.StateArmed &&
                 r69Mb.IsAlive && r69Mb.BungeePhase == BungeeComponent.AtBottom && r69Mb.Health == r69Mb.MaxHealth && r69Mb.BungeeTargetCol == 0;
-            Check("R69 real armed Potato Mine P_05 vs adjacent-left-col Bungee: mTargetCol0 != plantCol1 query returns false, real Step does not explode mine or kill Bungee; targetCol==1 query is true control",
+            Check("R69/R71 REAL CARD-planted armed Potato Mine at cell(1,3): Column stays0 but CellColumn=1; adjacent-left-col Bungee targetCol0 query false and real Step does NOT explode mine/kill Bungee; targetCol1 control query true; no manual Column mutation",
                 r69MineOk,
-                $"adjQuery={r69MineQueryAdj} adjTarget={(r69MineQueryAdj ? r69MineTarget.Handle : 0)} sameColQuery={r69MineQuerySame} sameColTarget={(r69MineQuerySame ? r69MineOtherTarget.Handle : 0)} mineAlive={r69Mine.IsAlive} mineState={r69Mine.State} mineCol={r69Mine.Column} bAlive={r69Mb.IsAlive} bHp={r69Mb.Health}/{r69Mb.MaxHealth} bTargetCol={r69Mb.BungeeTargetCol} bPhase={r69Mb.BungeePhase}");
+                $"planted={r69Mine is not null} real={r69MineReal} colField={r69Mine?.Column} cellCol={(r69Mine is null ? -1 : PlantStackRules.CellColumn(r69Mine))} x={F(r69Mine?.X ?? -1)} adjQuery={r69MineQueryAdj} sameColQuery={r69MineQuerySame} sameColTarget={(r69MineQuerySame ? r69MineOtherTarget.Handle : 0)} mineAlive={r69Mine?.IsAlive} mineState={r69Mine?.State} bAlive={r69Mb.IsAlive} bHp={r69Mb.Health}/{r69Mb.MaxHealth} bTargetCol={r69Mb.BungeeTargetCol} bPhase={r69Mb.BungeePhase}");
             await Shot("03k_potato_mine_ignores_adjacent_bungee");
             ActorSimulation.DieNoLoot(r69Mb, bridge);
-            if (r69Mine.IsAlive) ActorSimulation.ApplyDamage(r69Mine, 999999, DamageKind.Shovel, bridge);
+            if (r69Mine is { IsAlive: true }) ActorSimulation.ApplyDamage(r69Mine, 999999, DamageKind.Shovel, bridge);
             rt.Step();
 
-            ActorSimulation.DieNoLoot(blendB, bridge);
+            // ---- R71 REVIEW11-MECH-02: REAL card-planted Blover DOINGSPECIAL disappears while held (pre-gate countdown), ability timer frozen ----
+            var r71Blover = R71PlantCard("BLOVER", 1, 1);
+            var r71BloverReal = r71Blover is { IsAlive: true, IsPlant: true } && r71Blover.Column == 0 && PlantStackRules.CellColumn(r71Blover) == 1;
+            var r71DoSpecialGuard = 0;
+            while (r71Blover is { IsAlive: true } && r71Blover.State != BloverComponent.StateDoingSpecial && r71DoSpecialGuard++ < 120) rt.Step();
+            var r71DoSpecial = r71Blover is { State: BloverComponent.StateDoingSpecial } && r71Blover.StateTimer == 0 && r71Blover.SquishDisappearCountdown == 200;
+            var r71Bh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 120f,
+                BoardGeometry.GetZombiePosYBasedOnRow(120f, 1, TerrainKind.Roof), 1, true, false, string.Empty, Array.Empty<string>()));
+            var r71Bb = bridge.TryGetActorState(r71Bh.Id);
+            r71Bb.BungeePhase = BungeeComponent.AtBottom; r71Bb.BungeeTargetCol = 1; r71Bb.BungeeTargetPlantHandle = 0;
+            r71Bb.Row = 1; r71Bb.X = 120f; r71Bb.Y = BoardGeometry.GetZombiePosYBasedOnRow(120f, 1, TerrainKind.Roof);
+            r71Bb.Altitude = 0f; r71Bb.StateTimer = 150; r71Bb.BungeeAnimElapsed = 0;
+            for (var r71i = 0; r71i < 150; r71i++) rt.Step();
+            var r71GrabOk = r71Bb.BungeePhase == BungeeComponent.Grabbing && r71Bb.BungeeTargetPlantHandle == r71Blover?.Handle && r71Blover is not null && r71Blover.OnBungeeState == 1;
+            var r71GrabStateTimer = r71Blover?.StateTimer ?? -1; var r71GrabCd = r71Blover?.SquishDisappearCountdown ?? -1; var r71GrabBungeePhase = r71Bb.BungeePhase;
+            var r71CdSeq = new List<int>();
+            for (var r71i = 0; r71i < 51 && r71Blover is not null; r71i++)
+            {
+                rt.Step();
+                r71CdSeq.Add(r71Blover.SquishDisappearCountdown);
+            }
+            var r71DeadOk = r71Blover is not null && r71Blover.SquishDisappearCountdown == -1 && r71Blover.StateTimer == r71GrabStateTimer && r71CdSeq.Count == 51 &&
+                r71CdSeq.Take(50).SequenceEqual(Enumerable.Range(1, 50).Select(j => 50 - j)) && r71CdSeq[50] == -1 &&
+                (r71Blover.RemoveRequested || !r71Blover.IsAlive || !bridge.TryGetActorState((int)r71Blover.Handle).IsAlive);
+            var r71StillGrabbingAtDeath = r71Bb.IsAlive && r71Bb.BungeePhase == BungeeComponent.Grabbing;
+            Check("R71 REAL CARD Blover at(1,1): natural DOINGSPECIAL cd200; Bungee AtBottom StateTimer150 grabs same tick plant pre-gate cd=50; while held Grabbing cd decrements 49..0 then -1/Die at +51 (not frozen, not delayed to BungeeDie), while StateTimer (ability tail) stays frozen and Bungee still Grabbing",
+                r71BloverReal && r71DoSpecial && r71GrabOk && r71CdSeq.Count == 51 && r71GrabCd == 50 && r71DeadOk && r71StillGrabbingAtDeath,
+                $"planted={r71Blover is not null} real={r71BloverReal} colField={r71Blover?.Column} cellCol={(r71Blover is null ? -1 : PlantStackRules.CellColumn(r71Blover))} doSpecial={r71DoSpecial} guard={r71DoSpecialGuard} grab={r71GrabOk} grabPhase={r71GrabBungeePhase} cdAtGrab={r71GrabCd} stateTimerAtGrab={r71GrabStateTimer} cdSeq=[{string.Join(",", r71CdSeq)}] deadOk={r71DeadOk} bAlive={r71Bb.IsAlive} bPhase={r71Bb.BungeePhase} removeReq={r71Blover?.RemoveRequested} plantAlive={r71Blover?.IsAlive} stillGrabbingAtDeath={r71StillGrabbingAtDeath}");
+            await Shot("03l_held_blover_pregate_countdown_dead_while_grabbing");
+            ActorSimulation.DieNoLoot(r71Bb, bridge);
             rt.Step();
+
+            // ---- R71 REVIEW11-MECH-03: source plants-before-zombies tick order even when Bungee is older than a newly card-planted Cabbage ----
+            var r71OrderB = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 200f,
+                BoardGeometry.GetZombiePosYBasedOnRow(200f, 0, TerrainKind.Roof), 0, true, false, string.Empty, Array.Empty<string>()));
+            var r71Ob = bridge.TryGetActorState(r71OrderB.Id);
+            r71Ob.BungeePhase = BungeeComponent.AtBottom; r71Ob.BungeeTargetCol = 2; r71Ob.BungeeTargetPlantHandle = 0;
+            r71Ob.Row = 0; r71Ob.X = 200f; r71Ob.Y = BoardGeometry.GetZombiePosYBasedOnRow(200f, 0, TerrainKind.Roof);
+            r71Ob.Altitude = 0f; r71Ob.StateTimer = 0; r71Ob.BungeeAnimElapsed = 0;
+            rt.BattleCards[slot].CooldownTicks = 0; SetFld(rt, "_battleSun", 500);
+            var r71CabbagePlanted = rt.TryPlant(slot, 2, 0);
+            var r71CabSnap = combat.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 0 && MathF.Abs(s.X - 200f) < 0.6f);
+            var r71Cab = r71CabSnap.Handle == 0 ? null : bridge.TryGetActorState(r71CabSnap.Handle);
+            if (r71Cab is not null) r71Cab.AttackCooldown = 10;
+            var r71OldBungeeFirst = r71Cab is not null && r71Ob.Handle < r71Cab.Handle;
+            rt.Step();
+            var r71OrderOk = r71CabbagePlanted && r71Cab is not null && r71OldBungeeFirst && r71Cab.OnBungeeState == 1 && r71Cab.AttackCooldown == 9 &&
+                r71Ob.BungeePhase == BungeeComponent.Grabbing && r71Ob.BungeeTargetPlantHandle == r71Cab.Handle;
+            Check("R71 plants-before-zombies tick: older Bungee(handle<spawned-later Cabbage) AtBottom StateTimer0 targetCol2(row0), then REAL CARD Cabbage planted on pot(2,0) with cooldown10; one Step => Cabbage ticks first 10→9 then is grabbed OnBungeeState1; Bungee Grabbing targets it (not insertion-order lost tick)",
+                r71OrderOk,
+                $"planted={r71CabbagePlanted} oldBungeeFirst={r71OldBungeeFirst} bH={r71Ob.Handle} cabH={r71Cab?.Handle} cooldown={r71Cab?.AttackCooldown} onBungee={r71Cab?.OnBungeeState} bPhase={r71Ob.BungeePhase} bTarget={r71Ob.BungeeTargetPlantHandle} cabX={F(r71Cab?.X ?? -1)} colField={r71Cab?.Column} cellCol={(r71Cab is null ? -1 : PlantStackRules.CellColumn(r71Cab))}");
+            ActorSimulation.DieNoLoot(r71Ob, bridge);
+            if (r71Cab is { IsAlive: true }) ActorSimulation.ApplyDamage(r71Cab, 999999, DamageKind.Shovel, bridge);
+            rt.Step();
+
+            // ---- R52 MECH-01/02: grabbed empty pot denies planting; frozen Bungee state stops; Rising pot NotOnGround; thaw resumes ----
 
             // ---- R52 MECH-01/02: grabbed empty pot denies planting; frozen Bungee state stops; Rising pot NotOnGround; thaw resumes ----
             var freezePotSnap = pots.First(p => p.Row == 4 && MathF.Abs(p.X - 360f) < 0.6f);

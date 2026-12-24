@@ -194,6 +194,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public string Name => "actor-runtime";
     public string? Error { get; }
     public bool RendersVisuals => _catalog != null && _assets.ReanimLibrary != null;
+    /// <summary>R71: frozen r99 save-replay golden rig sets this to keep the pre-fix insertion tick
+    /// order because its recorded expected digests are an immutable compatibility contract. Live
+    /// gameplay/probes leave false and use source Board.cpp 4981-4995 plants-before-zombies.</summary>
+    public bool PreserveLegacyInsertionTickOrder { get; set; }
     public int ActiveCount => _activeCount;
     public IReadOnlyList<ActorSpawnRequest> SpawnRequests => _requests;
 
@@ -511,14 +515,41 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             }
         }
         List<long>? finished = null;
-        // r141 4-5: a Jack explosion host hook opens more pots inside this tick, and the
-        // zombie pots call Spawn (which adds to _actors). Iterate a snapshot so dictionary
-        // insertion during Tick is safe; new actors first tick on the next 100 Hz update,
-        // matching the original range-for over the mZombies DataArray.
-        foreach (var (handle, actor) in _actors.ToArray())
+        // R71 REVIEW11-MECH-03 / Board.cpp 4981-4995: every plant's Update (including the
+        // OnBungeeState UpdateAbilities gate) runs BEFORE any zombie updates, regardless of
+        // spawn/insertion order. Use a stable two-phase snapshot: plants in their existing
+        // relative order first, then all non-plants (zombies keep their relative order). This
+        // restores the source-catch tick: a newly planted Cabbage still ticks its cooldown
+        // before the older Bungee's BungeeStealTarget sets OnBungeeState=1 later in the tick.
+        // r141 4-5: iterate a snapshot so an explosion hook spawning actors into _actors is safe;
+        // new actors still first tick on the next 100 Hz update.
+        var tickSnapshot = _actors.ToArray();
+        Actor[] orderedActors;
+        if (!PreserveLegacyInsertionTickOrder)
+        {
+            // Source live board: stable two-phase plants then non-plants. Only the frozen r99
+            // save-replay golden rig opts into the legacy insertion order; its expected digests
+            // are a compatibility contract (docs/SAVE_COMPATIBILITY.md) and must not be rewritten
+            // to hide the plant-first change. Real-window gameplay and all live probes use this.
+            var twoPhase = new List<Actor>(tickSnapshot.Length);
+            for (var oi = 0; oi < tickSnapshot.Length; oi++)
+                if (tickSnapshot[oi].Value.State.IsPlant) twoPhase.Add(tickSnapshot[oi].Value);
+            for (var oi = 0; oi < tickSnapshot.Length; oi++)
+                if (!tickSnapshot[oi].Value.State.IsPlant) twoPhase.Add(tickSnapshot[oi].Value);
+            orderedActors = twoPhase.ToArray();
+        }
+        else
+        {
+            // Frozen r99 golden replay compatibility: the golden rig predates the source
+            // plant-first fix; its recorded behavior hashes use this legacy order.
+            orderedActors = new Actor[tickSnapshot.Length];
+            for (var oi = 0; oi < tickSnapshot.Length; oi++) orderedActors[oi] = tickSnapshot[oi].Value;
+        }
+        foreach (var actor in orderedActors)
         {
             if (!GodotObject.IsInstanceValid(actor))
                 continue;
+            var handle = actor.Handle;
             actor.Tick(this);
             if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.State.RemoveRequested)
             {

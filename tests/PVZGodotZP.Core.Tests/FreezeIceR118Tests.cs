@@ -362,8 +362,12 @@ public class FreezeIceR118Tests
     public void R69_ChomperAndPotatoMine_BungeeTargetColumnExceptions_MatchSource()
     {
         var host = new Host();
-        var chomper = Spawn(host, "P_07", 0x6911, 120f, 2); chomper.Column = 1;
-        var mine = Spawn(host, "P_05", 0x6912, 120f, 3); mine.Column = 1;
+        // R71: never set Column manually — production card spawning leaves Column=0; the
+        // Bungee exceptions must use the X-derived PlantStackRules.CellColumn (mPlantCol).
+        var chomper = Spawn(host, "P_07", 0x6911, 120f, 2);
+        var mine = Spawn(host, "P_05", 0x6912, 120f, 3);
+        Assert.Equal(0, chomper.Column); Assert.Equal(1, PlantStackRules.CellColumn(chomper));
+        Assert.Equal(0, mine.Column); Assert.Equal(1, PlantStackRules.CellColumn(mine));
         var bungee = Spawn(host, "Z_21", 0x6913, 120f, 2);
         Assert.True(bungee.IsBungeeZombie);
         // Plant.cpp 4839-4841: Chomper skips Bungee only when targeting this Chomper's column.
@@ -379,6 +383,27 @@ public class FreezeIceR118Tests
         bungee.BungeeTargetCol = -1;
         Assert.False(PogoComponent.ChomperSkipsTarget(chomper, bungee));
         Assert.True(PogoComponent.PotatoMineSkipsTarget(mine, bungee));
+    }
+
+    [Fact]
+    public void R71_BloverPreGateDisappearCountdown_ContinuesWhileHeld_AbilityTimerFrozen()
+    {
+        var host = new Host();
+        var b = Spawn(host, "P_28", 0x7101, 120f, 1);
+        Assert.Equal(1, PlantStackRules.CellColumn(b));
+        b.State = BloverComponent.StateDoingSpecial; b.StateTimer = 17; b.SquishDisappearCountdown = 3;
+        b.OnBungeeState = BungeeComponent.GettingGrabbed;
+        for (var i = 0; i < 3; i++)
+        {
+            host.Tick++; ActorSimulation.Step(b, host);
+            Assert.Equal(2 - i, b.SquishDisappearCountdown);
+            Assert.Equal(17, b.StateTimer);
+            Assert.False(b.RemoveRequested);
+        }
+        host.Tick++; ActorSimulation.Step(b, host);
+        Assert.Equal(-1, b.SquishDisappearCountdown);
+        Assert.Equal(17, b.StateTimer);
+        Assert.True(b.RemoveRequested);
     }
 
     [Fact]
