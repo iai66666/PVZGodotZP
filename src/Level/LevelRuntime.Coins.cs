@@ -43,8 +43,11 @@ public readonly record struct CoinToken(
     // order, so a higher order (and, on the original >= tie, the later entry) is on top.
     long DrawOrder = 0,
     // R79 REVIEW15-MECH-01 / Coin.cpp 670-689: mCollectionDistance is the PRE-move aDelta
-    // distance for this collected update tick; presentation scale/alpha reads this scalar.
-    float CollectionDistance = 0f);
+    // distance for this collected update tick; presentation scale/alpha reads it only when
+    // HasCollectionDistance is true. Before the first collected update source keeps old mScale
+    // and alpha .35 (GetColor with mCollectionDistance=0) — R81 zero-tick/AutoCollect first frame.
+    float CollectionDistance = 0f,
+    bool HasCollectionDistance = false);
 
 /// <summary>
 /// r66 generic coin economy: Board::DropLootPiece at every original loot call site, money
@@ -692,7 +695,7 @@ public sealed partial class LevelRuntime
                 var distance = MathF.Sqrt(deltaX * deltaX + deltaY * deltaY);
                 // R79: mCollectionDistance is the pre-move aDelta distance (current distance),
                 // saved for the surviving post-move token used by presentation this tick.
-                coin = coin with { X = nextX, Y = nextY, CollectionDistance = distance };
+                coin = coin with { X = nextX, Y = nextY, CollectionDistance = distance, HasCollectionDistance = true };
                 if (distance < CoinRules.MoneyCollectArriveDistance)
                 {
                     _coins.RemoveAt(i);

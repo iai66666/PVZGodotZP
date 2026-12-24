@@ -1632,6 +1632,7 @@ public partial class R49W5M1Probe : Node2D
                     var sunView73 = sunSpawnOk && sunViewMap73[firstSkySun.Id] is SunSprite sv0 ? sv0 : null;
                     var lastSunScale73 = -1f; var lastSunAlpha73 = -1f; var lastSunViewX73 = float.NaN; var lastSunRuntimeDistance73 = -1f; var lastSunViewDistance73 = -1f; var lastSunTokenX73 = float.NaN; var lastSunCollectionDistance73 = -1f;
                     var arrivalSteps = 0;
+                    var r81SunSweepOk = true; var r81SunSweepSamples = 0;
                     while (rt73.Sun == beforeSpawnSun && arrivalSteps++ < 300)
                     {
                         rt73.Step();
@@ -1643,6 +1644,11 @@ public partial class R49W5M1Probe : Node2D
                             lastSunViewX73 = liveSunView73.Position.X; lastSunTokenX73 = liveSun73.X; lastSunCollectionDistance73 = liveSun73.CollectionDistance;
                             lastSunRuntimeDistance73 = new Vector2(liveSun73.X, liveSun73.Y).DistanceTo(rt73.SunCollectTarget);
                             lastSunViewDistance73 = liveSunView73.Position.DistanceTo(rt73.SunCollectTarget + new Vector2(-WsOffsetForR49(scene73), 0f));
+                            r81SunSweepSamples++;
+                            var r81SunExpScale = SunCoinRules.CollectedScaleForValue(liveSun73.Value, liveSun73.CollectionDistance);
+                            var r81SunExpAlpha = Mathf.Clamp(liveSun73.CollectionDistance * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f);
+                            if (!liveSun73.HasCollectionDistance || MathF.Abs(lastSunScale73 - r81SunExpScale) > 0.001f || MathF.Abs(lastSunAlpha73 - r81SunExpAlpha) > 0.001f)
+                                r81SunSweepOk = false;
                         }
                     }
                     var arrivalBattleTick = rt73.BattleTick; var arrivalStep = rt73.Tick;
@@ -1653,6 +1659,8 @@ public partial class R49W5M1Probe : Node2D
                     var sunCreditOk = sunCollected && rt73.Sun == beforeSpawnSun + firstSkySun.Value && latencyBattleTicks == expectedFlightTicks + 1;
                     var vis03Detail = $"sunTarget=({rt73.SunCollectTarget.X:F1},{rt73.SunCollectTarget.Y:F1}) coinTarget=({rt73.CoinCollectTarget.X:F1},{rt73.CoinCollectTarget.Y:F1}) rootX={(Prop(scene73, "Position") is Vector2 r75RootV ? r75RootV.X : -999f):F1} firstSkySun=({firstSkySun.X:F1},{firstSkySun.Y:F1}) value={firstSkySun.Value} spawnWait={sunWait} collectBattleTick={collectTick} collectTick={collectStep} arrivalBattleTick={arrivalBattleTick} arrivalTick={arrivalStep} latencyBattleTicks={latencyBattleTicks} latencySteps={latencySteps} expectedFlightTicks={expectedFlightTicks} sunBefore={beforeSpawnSun} sunAfter={rt73.Sun} collectedCount={rt73.SunCollectedCount}";
                     GD.Print($"R49 VIS03 tag={_tag} wide={(_wide ? 1 : 0)} {vis03Detail}");
+                    Check("R81 full-flight sky sun sweep (all displayed collected ticks): HasCollectionDistance=true and SunSprite Player.Scale.X/Opacity equal source pre-move clamp formulas from token.CollectionDistance every tick (not post-move geometry); same sequence both windows",
+                        r81SunSweepOk && r81SunSweepSamples >= 79, $"samples={r81SunSweepSamples} sweepOk={r81SunSweepOk} lastPre={lastSunCollectionDistance73:F4}");
                     Check("R75 REVIEW13-VIS-03 runtime SunCollectTarget fixed original content (45,30) and CoinCollectTarget original on this window; real first sky sun clicked via CollectSunAt credits exactly at original-target flight latency (same battle tick/state both 800 and wide; no window-dependent gameplay target)",
                         sunGameplayTargetOk && sunSpawnOk && sunCreditOk,
                         vis03Detail);
@@ -1684,6 +1692,7 @@ public partial class R49W5M1Probe : Node2D
                     var r78CoinClick = r78CoinId != 0 && rt73.CollectCoinAt(new Vector2(r78CoinSpawned.X + 30f, r78CoinSpawned.Y + 30f));
                     var r78CoinScale = -1f; var r78CoinAlpha = -1f; var r78CoinViewX = float.NaN; var r78CoinTokenX = float.NaN;
                     var r78CoinRuntimeDistance = -1f; var r78CoinViewDistance = -1f; var r78CoinSteps = 0; var r79CoinCollectionDistance = -1f;
+                    var r81CoinSweepOk = true; var r81CoinSweepSamples = 0;
                     while (r78CoinId != 0 && rt73.Coins.Any(c => c.Id == r78CoinId) && r78CoinSteps++ < 300)
                     {
                         rt73.Step();
@@ -1695,6 +1704,11 @@ public partial class R49W5M1Probe : Node2D
                             r78CoinViewX = liveCoinView73.Position.X; r78CoinTokenX = liveCoin73.X; r79CoinCollectionDistance = liveCoin73.CollectionDistance;
                             r78CoinRuntimeDistance = new Vector2(liveCoin73.X, liveCoin73.Y).DistanceTo(rt73.CoinCollectTarget);
                             r78CoinViewDistance = (new Vector2(liveCoin73.X, liveCoin73.Y) + new Vector2(liveCoinView73.Position.X, liveCoinView73.Position.Y)).DistanceTo(rt73.CoinCollectTarget + new Vector2(-r78Shift, 0f));
+                            r81CoinSweepSamples++;
+                            var r81CoinExpScale = Mathf.Clamp(liveCoin73.CollectionDistance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+                            var r81CoinExpAlpha = Mathf.Clamp(liveCoin73.CollectionDistance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f);
+                            if (!liveCoin73.HasCollectionDistance || MathF.Abs(r78CoinScale - r81CoinExpScale) > 0.001f || MathF.Abs(r78CoinAlpha - r81CoinExpAlpha) > 0.001f)
+                                r81CoinSweepOk = false;
                         }
                     }
                     // R79 REVIEW15-MECH-01: pre-move mCollectionDistance is the source scale-alpha input.
@@ -1709,8 +1723,110 @@ public partial class R49W5M1Probe : Node2D
                         MathF.Abs(r78CoinViewDistance - r78CoinRuntimeDistance) < 0.01f &&
                         MathF.Abs((-r78CoinViewX) - r78Shift) < 0.02f;
                     GD.Print($"R49 R78 COIN tag={_tag} wide={(_wide ? 1 : 0)} rootShift={r78Shift:F1} coinId={r78CoinId} steps={r78CoinSteps} lastTokenX={r78CoinTokenX:F3} parentOffsetX={r78CoinViewX:F3} runtimeDist={r78CoinRuntimeDistance:F4} visibleDist={r78CoinViewDistance:F4} collectionDistancePre={r79CoinCollectionDistance:F7} AppliedScale={r78CoinScale:F9} AppliedAlpha={r78CoinAlpha:F9} expectedScale={r78CoinScaleExpected:F9} expectedAlpha={r78CoinAlphaExpected:F9} sourceGoldAnchor={r79GoldAnchorOk} coinsCollectedBefore={r78CoinsBefore} after={rt73.CoinsCollected}");
+                    Check("R81 full-flight gold coin sweep (every displayed collected tick): HasCollectionDistance=true and CoinSprite AppliedScale/AppliedAlpha equal source pre-move formulas from token.CollectionDistance every tick; same sequence both windows; real AddCoin→CollectCoinAt",
+                        r81CoinSweepOk && r81CoinSweepSamples >= 71, $"samples={r81CoinSweepSamples} sweepOk={r81CoinSweepOk} lastPre={r79CoinCollectionDistance:F7}");
                     Check("R79 REVIEW15-MECH-01 collected gold coin last visible frame: real AddCoin→CollectCoinAt path; CoinSprite AppliedScale/AppliedAlpha use token pre-move CollectionDistance (prevRd12.0200968) → source anchors 0.60100484/0.420703388 both windows; R78 display parent offset reaches -shift and geometric visible distance==runtime post-move distance preserved",
                         r78CoinOk, $"click={r78CoinClick} spawnedId={r78CoinId} steps={r78CoinSteps} tokenX={r78CoinTokenX:F3} parentX={r78CoinViewX:F3} runtimeDist={r78CoinRuntimeDistance:F4} viewDist={r78CoinViewDistance:F4} scale={r78CoinScale:F6} alpha={r78CoinAlpha:F6} expectedScale={r78CoinScaleExpected:F6} expectedAlpha={r78CoinAlphaExpected:F6}");
+
+                    // ---- R81 REVIEW16-MECH-01: Collected-but-not-yet-updated gap frames ----
+                    var r81PrevAuto = MenuSettings.AutoCollect;
+                    MenuSettings.AutoCollect = false;
+                    // Manual sun: CollectSunAt -> 0-tick Advance(0.004) -> Sync (no UpdateSuns yet).
+                    rt73.SpawnSun(25, 400, 200);
+                    var r81SunId = rt73.Suns.Max(s => s.Id);
+                    syncSunViews73.Invoke(scene73, null);
+                    var r81PreSunTok = rt73.Suns.First(s => s.Id == r81SunId);
+                    var r81PreSunView = sunViewMap73[r81SunId] as SunSprite;
+                    var r81PreSunScale = r81PreSunView?.Player?.Scale.X ?? -1f;
+                    var r81SunClick = rt73.CollectSunAt(new Vector2(r81PreSunTok.X, r81PreSunTok.Y));
+                    var r81ZeroTickBefore = rt73.Tick;
+                    rt73.Advance(0.004);
+                    var r81ZeroTickAfter = rt73.Tick;
+                    syncSunViews73.Invoke(scene73, null);
+                    var r81GapSun = rt73.Suns.First(s => s.Id == r81SunId);
+                    var r81GapSunView = sunViewMap73[r81SunId] as SunSprite;
+                    var r81GapSunScale = r81GapSunView?.Player?.Scale.X ?? -1f; var r81GapSunAlpha = r81GapSunView?.Player?.Opacity ?? -1f;
+                    var r81SunGapOk = r81SunClick && r81GapSun.Collected && !r81GapSun.HasCollectionDistance && r81ZeroTickBefore == r81ZeroTickAfter &&
+                        r81GapSunView?.Player is not null && MathF.Abs(r81GapSunScale - r81PreSunScale) < 0.001f &&
+                        MathF.Abs(r81GapSunAlpha - 0.35f) < 0.001f && r81PreSunScale > 0.51f;
+                    rt73.Step();
+                    syncSunViews73.Invoke(scene73, null);
+                    var r81AfterSun = rt73.Suns.First(s => s.Id == r81SunId);
+                    var r81AfterSunView = sunViewMap73[r81SunId] as SunSprite;
+                    var r81AfterSunScaleExpected = SunCoinRules.CollectedScaleForValue(r81AfterSun.Value, r81AfterSun.CollectionDistance);
+                    var r81SunAfterOk = r81AfterSun.HasCollectionDistance && r81AfterSunView?.Player is not null &&
+                        MathF.Abs(r81AfterSunView.Player.Scale.X - r81AfterSunScaleExpected) < 0.001f &&
+                        MathF.Abs(r81AfterSunView.Player.Opacity - Mathf.Clamp(r81AfterSun.CollectionDistance * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f)) < 0.001f;
+                    Check("R81 REVIEW16 manual Sun zero-tick frame: CollectSunAt→Advance(0.004) does not tick UpdateSuns; token.Collected=true/HasCollectionDistance=false; Player.Scale keeps pre-collect old Scale (not .5×valueScale) and opacity .35 (cd0); next real Step sets Has=true and pre-move formula",
+                        r81SunGapOk && r81SunAfterOk,
+                        $"click={r81SunClick} tick={r81ZeroTickBefore}->{r81ZeroTickAfter} preScale={r81PreSunScale:F4} gapScale={r81GapSunScale:F4} gapAlpha={r81GapSunAlpha:F4} gapHas={r81GapSun.HasCollectionDistance} afterHas={r81AfterSun.HasCollectionDistance} afterScale={r81AfterSunView?.Player?.Scale.X:F4} expectedAfterScale={r81AfterSunScaleExpected:F4} afterAlpha={r81AfterSunView?.Player?.Opacity:F4} cd={r81AfterSun.CollectionDistance:F4}");
+
+                    // Manual coin: SpawnCoinForTest -> CollectCoinAt -> same zero-tick Advance(0.004).
+                    var r81CoinId = rt73.SpawnCoinForTest(CoinKind.Silver, 500, 300, CoinSpawnMotion.Coin);
+                    syncCoinViews73.Invoke(scene73, null);
+                    var r81PreCoinTok = rt73.Coins.First(c => c.Id == r81CoinId);
+                    var r81PreCoinView = coinViewMap73[r81CoinId] as CoinSprite;
+                    var r81PreCoinScale = r81PreCoinView?.AppliedScale ?? -1f;
+                    var r81CoinClick = rt73.CollectCoinAt(new Vector2(r81PreCoinTok.X + 30f, r81PreCoinTok.Y + 30f));
+                    var r81CoinZeroBefore = rt73.Tick;
+                    rt73.Advance(0.004);
+                    var r81CoinZeroAfter = rt73.Tick;
+                    syncCoinViews73.Invoke(scene73, null);
+                    var r81GapCoin = rt73.Coins.First(c => c.Id == r81CoinId);
+                    var r81GapCoinView = coinViewMap73[r81CoinId] as CoinSprite;
+                    var r81GapCoinScale = r81GapCoinView?.AppliedScale ?? -1f; var r81GapCoinAlpha = r81GapCoinView?.AppliedAlpha ?? -1f;
+                    var r81CoinGapOk = r81CoinClick && r81GapCoin.Collected && !r81GapCoin.HasCollectionDistance && r81CoinZeroBefore == r81CoinZeroAfter &&
+                        r81GapCoinView is not null && MathF.Abs(r81GapCoinScale - r81PreCoinScale) < 0.001f &&
+                        MathF.Abs(r81GapCoinAlpha - 0.35f) < 0.001f && r81PreCoinScale > 0.51f;
+                    rt73.Step();
+                    syncCoinViews73.Invoke(scene73, null);
+                    var r81AfterCoin = rt73.Coins.First(c => c.Id == r81CoinId);
+                    var r81AfterCoinView = coinViewMap73[r81CoinId] as CoinSprite;
+                    var r81AfterCoinScaleExpected = Mathf.Clamp(r81AfterCoin.CollectionDistance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+                    var r81CoinAfterOk = r81AfterCoin.HasCollectionDistance && r81AfterCoinView is not null &&
+                        MathF.Abs(r81AfterCoinView.AppliedScale - r81AfterCoinScaleExpected) < 0.001f &&
+                        MathF.Abs(r81AfterCoinView.AppliedAlpha - Mathf.Clamp(r81AfterCoin.CollectionDistance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f)) < 0.001f;
+                    Check("R81 REVIEW16 manual coin zero-tick frame: CollectCoinAt→Advance(0.004) no collected UpdateCoins; Collected=true/HasCollectionDistance=false; AppliedScale keeps pre-collect old Scale and AppliedAlpha=.35; next real Step Has=true and pre-move formula",
+                        r81CoinGapOk && r81CoinAfterOk,
+                        $"click={r81CoinClick} tick={r81CoinZeroBefore}->{r81CoinZeroAfter} preScale={r81PreCoinScale:F4} gapScale={r81GapCoinScale:F4} gapAlpha={r81GapCoinAlpha:F4} gapHas={r81GapCoin.HasCollectionDistance} afterHas={r81AfterCoin.HasCollectionDistance} afterScale={r81AfterCoinView?.AppliedScale:F4} expectedAfterScale={r81AfterCoinScaleExpected:F4} afterAlpha={r81AfterCoinView?.AppliedAlpha:F4} cd={r81AfterCoin.CollectionDistance:F4}");
+
+                    // Auto Collect ON: production SpawnSun/SpawnCoinForTest hooks set Collected at creation (before any collected update).
+                    MenuSettings.AutoCollect = true;
+                    rt73.SpawnSun(25, 520, 220);
+                    var r81AutoSunId = rt73.Suns.Max(s => s.Id);
+                    syncSunViews73.Invoke(scene73, null);
+                    var r81AutoSun = rt73.Suns.First(s => s.Id == r81AutoSunId);
+                    var r81AutoSunView = sunViewMap73[r81AutoSunId] as SunSprite;
+                    var r81AutoSunGapScale = r81AutoSunView?.Player?.Scale.X ?? -1f; var r81AutoSunGapAlpha = r81AutoSunView?.Player?.Opacity ?? -1f;
+                    var r81AutoSunGapOk = r81AutoSun.Collected && !r81AutoSun.HasCollectionDistance && r81AutoSun.Scale > 0.51f &&
+                        r81AutoSunView?.Player is not null && MathF.Abs(r81AutoSunGapScale - r81AutoSun.Scale) < 0.001f && MathF.Abs(r81AutoSunGapAlpha - 0.35f) < 0.001f;
+                    rt73.Step(); syncSunViews73.Invoke(scene73, null);
+                    var r81AutoSunAfter = rt73.Suns.First(s => s.Id == r81AutoSunId);
+                    var r81AutoSunAfterView = sunViewMap73[r81AutoSunId] as SunSprite;
+                    var r81AutoSunAfterScaleExpected = SunCoinRules.CollectedScaleForValue(r81AutoSunAfter.Value, r81AutoSunAfter.CollectionDistance);
+                    var r81AutoSunAfterOk = r81AutoSunAfter.HasCollectionDistance && r81AutoSunAfterView?.Player is not null &&
+                        MathF.Abs(r81AutoSunAfterView.Player.Scale.X - r81AutoSunAfterScaleExpected) < 0.001f && r81AutoSunAfterView.Player.Scale.X > 0.51f;
+                    Check("R81 REVIEW16 AutoCollect ON spawn sun first frame: production SpawnSun returns Collected=true immediately before any UpdateSuns; HasCollectionDistance=false; Player.Scale retains token.Scale(old) NOT .5×valueScale, alpha .35; next Step Has=true and pre-move formula (no 1-frame pop)",
+                        r81AutoSunGapOk && r81AutoSunAfterOk,
+                        $"spawnCollected={r81AutoSun.Collected} spawnHas={r81AutoSun.HasCollectionDistance} tokenScale={r81AutoSun.Scale:F4} firstScale={r81AutoSunGapScale:F4} firstAlpha={r81AutoSunGapAlpha:F4} afterHas={r81AutoSunAfter.HasCollectionDistance} afterScale={r81AutoSunAfterView?.Player?.Scale.X:F4} expectedAfter={r81AutoSunAfterScaleExpected:F4} cd={r81AutoSunAfter.CollectionDistance:F4}");
+
+                    var r81AutoCoinId = rt73.SpawnCoinForTest(CoinKind.Gold, 500, 300, CoinSpawnMotion.Coin);
+                    syncCoinViews73.Invoke(scene73, null);
+                    var r81AutoCoin = rt73.Coins.First(c => c.Id == r81AutoCoinId);
+                    var r81AutoCoinView = coinViewMap73[r81AutoCoinId] as CoinSprite;
+                    var r81AutoCoinGapScale = r81AutoCoinView?.AppliedScale ?? -1f; var r81AutoCoinGapAlpha = r81AutoCoinView?.AppliedAlpha ?? -1f;
+                    var r81AutoCoinGapOk = r81AutoCoin.Collected && !r81AutoCoin.HasCollectionDistance && r81AutoCoin.Scale > 0.51f &&
+                        r81AutoCoinView is not null && MathF.Abs(r81AutoCoinGapScale - r81AutoCoin.Scale) < 0.001f && MathF.Abs(r81AutoCoinGapAlpha - 0.35f) < 0.001f;
+                    rt73.Step(); syncCoinViews73.Invoke(scene73, null);
+                    var r81AutoCoinAfter = rt73.Coins.First(c => c.Id == r81AutoCoinId);
+                    var r81AutoCoinAfterView = coinViewMap73[r81AutoCoinId] as CoinSprite;
+                    var r81AutoCoinAfterScaleExpected = Mathf.Clamp(r81AutoCoinAfter.CollectionDistance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f);
+                    var r81AutoCoinAfterOk = r81AutoCoinAfter.HasCollectionDistance && r81AutoCoinAfterView is not null &&
+                        MathF.Abs(r81AutoCoinAfterView.AppliedScale - r81AutoCoinAfterScaleExpected) < 0.001f && r81AutoCoinAfterView.AppliedScale > 0.51f;
+                    Check("R81 REVIEW16 AutoCollect ON spawn Gold coin first frame: production AddCoin auto hook Collected=true before first UpdateCoins; HasCollectionDistance=false; AppliedScale keeps token.Scale(old 1) NOT .5, AppliedAlpha .35; next Step Has=true and pre-move formula (no 1-frame pop)",
+                        r81AutoCoinGapOk && r81AutoCoinAfterOk,
+                        $"spawnCollected={r81AutoCoin.Collected} spawnHas={r81AutoCoin.HasCollectionDistance} tokenScale={r81AutoCoin.Scale:F4} firstScale={r81AutoCoinGapScale:F4} firstAlpha={r81AutoCoinGapAlpha:F4} afterHas={r81AutoCoinAfter.HasCollectionDistance} afterScale={r81AutoCoinAfterView?.AppliedScale:F4} expectedAfter={r81AutoCoinAfterScaleExpected:F4} cd={r81AutoCoinAfter.CollectionDistance:F4}");
+                    MenuSettings.AutoCollect = r81PrevAuto;
                 }
                 scene73.QueueFree(); await Frames(2);
             }

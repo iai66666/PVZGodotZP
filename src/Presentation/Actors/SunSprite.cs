@@ -57,8 +57,12 @@ public partial class SunSprite : Node2D
         if (_player is null)
             return;
         Position = visualPosition;
-        var distance = sun.Collected ? sun.CollectionDistance : visualPosition.DistanceTo(collectTarget);
-        var scale = sun.Collected
+        // R81 REVIEW16: 0 is a real pre-move distance only after HasCollectionDistance=true.
+        // Collected-but-not-yet-updated frames (zero-tick draw / auto-collect spawn frame) keep
+        // the source pre-collect mScale (sun.Scale); alpha below uses cd=0 → source .35.
+        var hasDistance = sun.Collected && sun.HasCollectionDistance;
+        var distance = sun.Collected ? (hasDistance ? sun.CollectionDistance : 0f) : visualPosition.DistanceTo(collectTarget);
+        var scale = hasDistance
             ? SunCoinRules.CollectedScaleForValue(sun.Value, distance)
             : Mathf.Max(0.01f, sun.Scale);
         var alpha = sun.Collected

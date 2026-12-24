@@ -196,6 +196,7 @@ public sealed partial class LevelRuntime
                     X = sun.X + dx / SunCoinRules.CollectStepDivisor,
                     Y = sun.Y + dy / SunCoinRules.CollectStepDivisor,
                     CollectionDistance = distance,
+                    HasCollectionDistance = true,
                 };
                 continue;
             }

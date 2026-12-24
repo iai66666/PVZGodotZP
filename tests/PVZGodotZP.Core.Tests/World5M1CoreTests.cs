@@ -80,6 +80,9 @@ public sealed class World5M1CoreTests
     [Fact]
     public void R79_CollectedScaleAlpha_UsesPreMoveCollectionDistance_PureSweep_AndGoldSourceAnchors()
     {
+        // R81 REVIEW16: 0 distance is not a real collected-update value until HasCollectionDistance
+        // is set by the first collected Update; default tokens are the pre-update gap frame.
+        Assert.False(default(SunToken).HasCollectionDistance);
         // Pure source sweep: each collected update tick computes mCollectionDistance from the
         // PRE-move aDelta, then moves the token; the moved token is drawn with scale/alpha from
         // that pre-move scalar. (Coin.cpp 670-689/717-729/775-780; Sun sibling same ordering.)

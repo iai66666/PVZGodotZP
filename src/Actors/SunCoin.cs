@@ -149,5 +149,9 @@ public readonly record struct SunToken(
     long DrawOrder = 0,
     // R79 REVIEW15-MECH-01 / Coin.cpp 670-689: mCollectionDistance captured from the
     // PRE-move aDelta on the collected update tick that produced this post-move token.
-    // 0 until the first collected update; presentation scale/alpha reads this scalar.
-    float CollectionDistance = 0f);
+    // 0 until the first collected update; presentation scale/alpha reads this scalar only
+    // when HasCollectionDistance is true (R81). Until then source keeps the pre-collect mScale
+    // and GetColor alpha .35 (mCollectionDistance defaults 0), rather than treating 0 as a
+    // real collected distance and shrinking to .5*valueScale on zero-tick/auto-collect frames.
+    float CollectionDistance = 0f,
+    bool HasCollectionDistance = false);

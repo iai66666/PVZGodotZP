@@ -80,11 +80,14 @@ public partial class CoinSprite : Node2D
         if (_player is null)
             return;
         Position = visualPosition - new Vector2(coin.X, coin.Y);
-        var distance = coin.Collected ? coin.CollectionDistance : 0f;
+        // R81 REVIEW16: Collected with HasCollectionDistance=false is the source gap frame
+        // before the first UpdateCollected. Keep old mScale (coin.Scale); alpha uses cd=0 → .35.
+        var hasDistance = coin.Collected && coin.HasCollectionDistance;
+        var distance = coin.Collected ? (hasDistance ? coin.CollectionDistance : 0f) : 0f;
         var alpha = coin.Collected
             ? Mathf.Clamp(distance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f)
             : coin.FadeTicks > 0 ? Mathf.Clamp(coin.FadeTicks / (float)CoinRules.FadeTicks, 0f, 1f) : 1f;
-        var scale = coin.Collected
+        var scale = hasDistance
             ? Mathf.Clamp(distance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f)
             : MathF.Max(0.01f, coin.Scale);
         AppliedAlpha = alpha;
