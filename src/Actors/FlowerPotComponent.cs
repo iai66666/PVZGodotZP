@@ -70,7 +70,10 @@ public sealed class FlowerPotComponent : IActorComponent
     {
         if (dying is null || host is null || !dying.IsPlant || dying.IsPreview || dying.Row < 0)
             return false;
-        var column = PlantStackRules.CellColumn(dying.X);
+        // R84 REVIEW20-MECH-01: Plant::Die uses the invariant mPlantCol, NOT dying.X. Squash
+        // jumps from its planted column to the landing column while mPlantCol stays fixed;
+        // GetTopPlantAt must look up the original pot column (landing-column pot must not roll).
+        var column = PlantStackRules.CellColumn(dying);
         var top = PlantStackRules.GetTopPlantAt(host.PlantInstances, column, dying.Row, PlantPriority.BungeeOrder);
         if (top is null || ReferenceEquals(top, dying) || !top.IsAlive || top.IsPreview ||
             !top.Definition.HasComponent("flowerpot"))

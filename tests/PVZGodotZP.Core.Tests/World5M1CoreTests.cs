@@ -214,6 +214,48 @@ public sealed class World5M1CoreTests
         Assert.True(lob.Z > lob.PreSlopeZ, $"Z={lob.Z} preSlopeZ={lob.PreSlopeZ}");
     }
 
+    [Fact]
+    public void R84_FlowerPotReroll_UsesFixedPlantCellColumn_NotSquashLandingX()
+    {
+        var cat = Catalog; var host = new NullActorHost(0x8421u);
+        var pot4X = BoardGeometry.GridToPixelX(4); var pot5X = BoardGeometry.GridToPixelX(5);
+        var pot4 = ActorSimulation.Spawn(cat, cat.Get("P_34"), 1, pot4X, 170f, 2, 0, true, host);
+        var pot5 = ActorSimulation.Spawn(cat, cat.Get("P_34"), 2, pot5X, 170f, 2, 0, true, host);
+        var squash = ActorSimulation.Spawn(cat, cat.Get("P_18"), 3, pot4X, 170f, 2, 0, true, host);
+        host.Plants.Add(pot4); host.Plants.Add(pot5); host.Plants.Add(squash);
+        Assert.Equal(4, squash.PlantCellColumn); Assert.Equal(0, squash.Column);
+        Assert.Equal(4, PlantStackRules.CellColumn(squash));
+        // Squash RISING/FALLING changes only mX to the landing column (x449 col5); mPlantCol stays 4.
+        squash.X = pot5X + 9f;
+        Assert.Equal(5, PlantStackRules.CellColumn(squash.X)); // moving geometry would find col5
+        Assert.Equal(4, squash.PlantCellColumn); Assert.Equal(4, PlantStackRules.CellColumn(squash));
+        Assert.Same(squash, PlantStackRules.GetTopPlantAt(host.Plants, 4, 2, PlantPriority.BungeeOrder));
+        pot4.BodyAnimationRateFps = 0f; pot5.BodyAnimationRateFps = 0f;
+        var oracle = host.Rng.Clone(); var expectedRoll = 10f + (float)oracle.NextFloatRange(5f);
+        squash.RequestRemove();
+        Assert.True(squash.RemoveRequested);
+        Assert.Equal(expectedRoll, pot4.BodyAnimationRateFps);
+        Assert.Equal(0f, pot5.BodyAnimationRateFps); // landing-column pot must NOT be rolled
+        Assert.Equal(oracle.StateHash(), host.Rng.StateHash()); // exactly one shared RNG draw for original pot
+        Assert.Same(pot4, PlantStackRules.GetTopPlantAt(host.Plants, 4, 2, PlantPriority.BungeeOrder));
+        Assert.Same(pot5, PlantStackRules.GetTopPlantAt(host.Plants, 5, 2, PlantPriority.BungeeOrder));
+    }
+
+    [Fact]
+    public void R84_CoveredPotZeroIdleRateIsPresentationFreeze_OtherPlantsZeroStillFallback()
+    {
+        var pot = Catalog.Get("P_34"); var cabbage = Catalog.Get("P_33"); var chomper = Catalog.Get("P_07");
+        // Covered pot: 0 is the real source freeze state -> playback speed 0.
+        Assert.Equal(0f, PlantAnimationRates.PresentationIdleFps(pot, false, 0f, 12f));
+        // After uncover reroll the normal nonzero rate still drives fps/baseFps.
+        Assert.Equal(14.2059f, PlantAnimationRates.PresentationIdleFps(pot, false, 14.2059f, 12f));
+        // Other plants use 0 as their unset sentinel -> base fps fallback (not frozen).
+        Assert.Equal(12f, PlantAnimationRates.PresentationIdleFps(cabbage, false, 0f, 12f));
+        Assert.Equal(12f, PlantAnimationRates.PresentationIdleFps(chomper, false, 0f, 12f));
+        // Preview pot is not the in-play covered state; keep the legacy base fallback.
+        Assert.Equal(12f, PlantAnimationRates.PresentationIdleFps(pot, true, 0f, 12f));
+    }
+
     private static LobbedProjectile NewLob(float x, float y, int row, float rangeX, float rangeY,
         TerrainKind terrain = TerrainKind.Day, float rotationSpeed = -0.05f)
     {

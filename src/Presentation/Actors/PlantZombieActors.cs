@@ -898,7 +898,9 @@ public sealed partial class PlantActor : Actor
         // r57 / R56-A01: the idle body reads the PlantInitialize body rate (generic 10..15,
         // pea-family override 15..20, Potato Mine fixed 12). The old PlayIdle(1f) pinned 13/16
         // implemented plants to definition fps 12 and lost both the display rate and parity.
-        var fps = State.BodyAnimationRateFps > 0f ? State.BodyAnimationRateFps : baseFps;
+        // R84 REVIEW20-VIS-01: covered FlowerPot rate0 is a real freeze (Body.Speed=0, anim_idle
+        // cursor not reset); other plants with rate0 keep the unset→baseFps fallback.
+        var fps = PlantAnimationRates.PresentationIdleFps(State.Definition, State.IsPreview, State.BodyAnimationRateFps, baseFps);
         // W4 P_28 BLOVER off-board (PlantInitialize 214-218): body anim_idle at 10.0f.
         if (State.IsPreview && State.Definition.Blover is { } bloverPreview)
             fps = bloverPreview.OffBoardIdleRateFps;

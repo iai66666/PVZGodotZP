@@ -198,7 +198,12 @@ public static class PlantStackRules
     /// <summary>Original mPlantCol: PixelToGridX(mX). Board::AddPlant stores this at planting;
     /// the port's scene bridge spawns every plant with Column=0, so derive it from X here.
     /// </summary>
-    public static int CellColumn(ActorInstance plant) => CellColumn(plant.X);
+    /// <summary>R84 REVIEW20-MECH-01: mPlantCol is fixed at planting. Squash moves mX across
+    /// columns while mPlantCol stays the original cell, so actor lookups use the stored
+    /// PlantCellColumn (initial placement X) rather than the moving X. Fall back to geometry
+    /// only for ad-hoc actors constructed without Initialize/PlantCellColumn.</summary>
+    public static int CellColumn(ActorInstance plant) =>
+        plant.PlantCellColumn >= 0 ? plant.PlantCellColumn : CellColumn(plant.X);
 
     /// <summary>Same lookup for any world X. KeepOnBoard matches mPlantCol's 0..8 range
     /// (a Puff/Sea-shroom PlantInitialize jitter of -5 at column 0 puts mX below 40; the

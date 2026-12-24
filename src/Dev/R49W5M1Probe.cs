@@ -1916,6 +1916,135 @@ public partial class R49W5M1Probe : Node2D
                 await Frames(1); await Shot("11_r83_lob_preslope_gate");
                 scene83.QueueFree(); await Frames(2);
             }
+
+            // ---- R84 REVIEW20-VIS-01: covered FlowerPot presentation speed/cursor freeze (real Sprite.Body) ----
+            {
+                var r84ProfilePath = WriteProfile("W5M1R84V", 41, false);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", r84ProfilePath);
+                var scene84 = packed.Instantiate<LevelScene>();
+                SetFld(scene84, "_levelId", "5-1"); SetFld(scene84, "_seed", Seed);
+                AddChild(scene84); await Frames(3);
+                var rt84 = Fld<LevelRuntime>(scene84, "_runtime"); var bridge84 = (ActorSceneBridge)rt84.Bridge; var combat84 = (IActorCombatBridge)rt84.Bridge;
+                var g84 = 0; while (rt84.Phase == LevelPhase.Intro && g84++ < 50000) rt84.SeekTo(rt84.TimelineTick + 1);
+                var r84Chosen = new[] { "CABBAGE_PULT", "SPIKEWEED", "CHOMPER", "POTATO_MINE", "BLOVER", "PEASHOOTER" }.Where(id => rt84.ChooserPoolSeedIds.Contains(id)).Take(rt84.ChooserRequiredCount).ToArray();
+                if (rt84.Phase == LevelPhase.Chooser) rt84.ConfirmChooser(r84Chosen);
+                g84 = 0; while (rt84.Phase != LevelPhase.Battle && g84++ < 50000) rt84.SeekTo(rt84.TimelineTick + 1);
+                var r84CabSlot = -1; for (var csi = 0; csi < rt84.BattleCards.Count; csi++) if (rt84.BattleCards[csi].SeedId == "CABBAGE_PULT") r84CabSlot = csi;
+                SetFld(rt84, "_battleSun", 500); if (r84CabSlot >= 0) rt84.BattleCards[r84CabSlot].CooldownTicks = 0;
+                var r84PotPlanted = r84CabSlot >= 0 && rt84.TryPlant(r84CabSlot, 1, 1);
+                var r84PotSnap = combat84.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_34" && s.Row == 1 && MathF.Abs(s.X - 120f) < 0.6f);
+                var r84CabSnap = combat84.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 1 && MathF.Abs(s.X - 120f) < 8f);
+                // Seed a nonzero idle cursor while the pot is still uncovered/moving, then cover it:
+                // the freeze assertion below must hold on a real mid-cycle cursor, not only at zero.
+                var r84SeedMap = (System.Collections.IDictionary)PrivField(bridge84, "_actors")!;
+                var r84SeedNode = r84PotSnap.Handle == 0 ? null : r84SeedMap[(long)r84PotSnap.Handle];
+                if (r84SeedNode is not null)
+                {
+                    r84SeedNode.GetType().GetMethod("SyncVisualFrame", Flags)!.Invoke(r84SeedNode, null);
+                    var r84SeedBody = Prop(Prop(r84SeedNode, "Sprite"), "Body");
+                    if (r84SeedBody is not null)
+                    {
+                        var r84SeedAdvance = r84SeedBody.GetType().GetMethods(Flags).First(m => m.Name == "Advance" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(float));
+                        r84SeedAdvance.Invoke(r84SeedBody, new object[] { 0.02f }); r84SeedAdvance.Invoke(r84SeedBody, new object[] { 0.02f });
+                    }
+                }
+                rt84.Step();
+                var r84PotState = r84PotSnap.Handle == 0 ? null : bridge84.TryGetActorState(r84PotSnap.Handle);
+                var r84CabState = r84CabSnap.Handle == 0 ? null : bridge84.TryGetActorState(r84CabSnap.Handle);
+                var r84ActorMap = (System.Collections.IDictionary)PrivField(bridge84, "_actors")!;
+                var r84PotNode = r84PotSnap.Handle == 0 ? null : r84ActorMap[(long)r84PotSnap.Handle];
+                var r84CabNode = r84CabSnap.Handle == 0 ? null : r84ActorMap[(long)r84CabSnap.Handle];
+                var r84PotRate = r84PotState?.BodyAnimationRateFps ?? -1f;
+                if (r84PotNode is not null) r84PotNode.GetType().GetMethod("SyncVisualFrame", Flags)!.Invoke(r84PotNode, null);
+                var r84PotSprite = Prop(r84PotNode, "Sprite"); var r84PotBody = Prop(r84PotSprite, "Body");
+                var r84PotSpeed = r84PotBody is null ? -1f : (float)(Prop(r84PotBody, "Speed") ?? -1f);
+                var r84PotCursor0 = r84PotBody is null ? -1f : (float)(Prop(r84PotBody, "Cursor") ?? -1f);
+                if (r84PotBody is not null)
+                {
+                    var r84Advance = r84PotBody.GetType().GetMethods(Flags).First(m => m.Name == "Advance" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(float));
+                    r84Advance.Invoke(r84PotBody, new object[] { 0.01f }); r84Advance.Invoke(r84PotBody, new object[] { 0.01f }); r84Advance.Invoke(r84PotBody, new object[] { 0.01f });
+                }
+                var r84PotCursor1 = r84PotBody is null ? -1f : (float)(Prop(r84PotBody, "Cursor") ?? -1f);
+                var r84CoveredOk = r84PotPlanted && r84PotState is not null && MathF.Abs(r84PotRate) < 0.001f && r84PotBody is not null &&
+                    MathF.Abs(r84PotSpeed) < 0.001f && MathF.Abs(r84PotCursor1 - r84PotCursor0) < 0.0001f;
+                // Non-pot rate0 is the unset sentinel: it must keep the old base-fps fallback (Speed 1), not freeze.
+                var r84CabOriginalRate = r84CabState?.BodyAnimationRateFps ?? -1f;
+                var r84CabSpeedZero = -1f;
+                if (r84CabState is not null && r84CabNode is not null)
+                {
+                    r84CabState.BodyAnimationRateFps = 0f;
+                    r84CabNode.GetType().GetMethod("SyncVisualFrame", Flags)!.Invoke(r84CabNode, null);
+                    var r84CabBody = Prop(Prop(r84CabNode, "Sprite"), "Body"); r84CabSpeedZero = r84CabBody is null ? -1f : (float)(Prop(r84CabBody, "Speed") ?? -1f);
+                    r84CabState.BodyAnimationRateFps = r84CabOriginalRate;
+                }
+                var r84OtherPlantOk = r84CabState is not null && r84CabOriginalRate > 0f && MathF.Abs(r84CabSpeedZero - 1f) < 0.001f;
+                Check("R84 REVIEW20-VIS-01 covered FlowerPot rate0 freezes presentation: real ActorSprite.Body.Speed==0 while token rate==0 (covered), Body.Advance(0.01)x3 leaves Cursor unchanged; other non-pot plant rate0 still uses baseFps fallback Speed==1 (not mistakenly frozen)",
+                    r84CoveredOk && r84OtherPlantOk,
+                    $"planted={r84PotPlanted} simRate={r84PotRate:F4} potSpeed={r84PotSpeed:F6} cursor0={r84PotCursor0:F6} cursor1={r84PotCursor1:F6} cursorDelta={r84PotCursor1 - r84PotCursor0:F6} cabOriginalRate={r84CabOriginalRate:F4} cabRate0Speed={r84CabSpeedZero:F6}");
+                await Frames(1); await Shot("12_r84_covered_pot_frozen_presentation");
+                scene84.QueueFree(); await Frames(2);
+            }
+
+            // ---- R84 REVIEW20-MECH-01: real 5-1 Squash jumps pot(4,2)→col5, dies at landing but must reroll original-col pot ----
+            {
+                var r84ProfilePath = WriteProfile("W5M1R84S", 41, false);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", r84ProfilePath);
+                var scene85 = packed.Instantiate<LevelScene>();
+                SetFld(scene85, "_levelId", "5-1"); SetFld(scene85, "_seed", Seed);
+                AddChild(scene85); await Frames(3);
+                var rt85 = Fld<LevelRuntime>(scene85, "_runtime"); var bridge85 = (ActorSceneBridge)rt85.Bridge; var combat85 = (IActorCombatBridge)rt85.Bridge;
+                var g85 = 0; while (rt85.Phase == LevelPhase.Intro && g85++ < 50000) rt85.SeekTo(rt85.TimelineTick + 1);
+                var r84SChosen = new[] { "SQUASH", "CABBAGE_PULT", "SPIKEWEED", "CHOMPER", "POTATO_MINE", "PEASHOOTER" }.Where(id => rt85.ChooserPoolSeedIds.Contains(id)).Take(rt85.ChooserRequiredCount).ToArray();
+                if (rt85.Phase == LevelPhase.Chooser) rt85.ConfirmChooser(r84SChosen);
+                g85 = 0; while (rt85.Phase != LevelPhase.Battle && g85++ < 50000) rt85.SeekTo(rt85.TimelineTick + 1);
+                var r84SquashSlot = -1; for (var csi = 0; csi < rt85.BattleCards.Count; csi++) if (rt85.BattleCards[csi].SeedId == "SQUASH") r84SquashSlot = csi;
+                var r84Pot4X = BoardGeometry.GridToPixelX(4); var r84Pot5X = BoardGeometry.GridToPixelX(5);
+                SetFld(rt85, "_battleSun", 500); if (r84SquashSlot >= 0) rt85.BattleCards[r84SquashSlot].CooldownTicks = 0;
+                var r84SquashPlanted = r84SquashSlot >= 0 && rt85.TryPlant(r84SquashSlot, 4, 2);
+                var r84Pot4Snap = combat85.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_34" && s.Row == 2 && MathF.Abs(s.X - r84Pot4X) < 0.6f);
+                var r84SquashSnap = combat85.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_18" && s.Row == 2);
+                var r84Pot4 = r84Pot4Snap.Handle == 0 ? null : bridge85.TryGetActorState(r84Pot4Snap.Handle);
+                var r84Squash = r84SquashSnap.Handle == 0 ? null : bridge85.TryGetActorState(r84SquashSnap.Handle);
+                rt85.Step();
+                var r84Pot4RateBefore = r84Pot4?.BodyAnimationRateFps ?? -1f;
+                // Decoy live FlowerPot at landing column 5: old dynamic CellColumn(squash.X) would roll this one.
+                var r84DecoyH = rt85.Bridge.Spawn(new ActorSpawnRequest("P_34", r84Pot5X,
+                    BoardGeometry.GridToPixelY(5, 2, TerrainKind.Roof), 2, true, false, string.Empty, Array.Empty<string>()));
+                var r84Decoy = bridge85.TryGetActorState(r84DecoyH.Id);
+                const float r84DecoyRateSentinel = 1.2345f;
+                r84Decoy.BodyAnimationRateFps = r84DecoyRateSentinel;
+                var r84Z01H = rt85.Bridge.Spawn(new ActorSpawnRequest("Z_01", 440f,
+                    BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, false, false, string.Empty, Array.Empty<string>()));
+                var r84Z01 = bridge85.TryGetActorState(r84Z01H.Id);
+                var r84PreHash = bridge85.Rng.StateHash(); var r84HashBeforeDeath = r84PreHash;
+                var r84DeathStep = -1; var r84Pot4RateAtDeath = -1f; var r84DecoyAtDeath = -999f; var r84HashAtDeath = 0UL; var r84DeathX = float.NaN; var r84DeathColumn = -1; var r84PlantColumn = -1;
+                var r84PreDeathClone = bridge85.Rng.Clone();
+                for (var gStep = 0; gStep < 500 && r84Squash is not null; gStep++)
+                {
+                    r84HashBeforeDeath = bridge85.Rng.StateHash(); r84PreDeathClone = bridge85.Rng.Clone();
+                    rt85.Step();
+                    if (r84Squash.RemoveRequested)
+                    {
+                        r84DeathStep = gStep; r84Pot4RateAtDeath = r84Pot4?.BodyAnimationRateFps ?? -1f;
+                        r84DecoyAtDeath = r84Decoy.BodyAnimationRateFps; r84HashAtDeath = bridge85.Rng.StateHash();
+                        r84DeathX = r84Squash.X; r84DeathColumn = PlantStackRules.CellColumn(r84Squash.X); r84PlantColumn = r84Squash.PlantCellColumn;
+                        break;
+                    }
+                }
+                var r84NextFloatFromPreDeath = (float)r84PreDeathClone.NextFloatRange(5f);
+                var r84ExpectedDeathHash = r84PreDeathClone.StateHash();
+                var r84SquashOk = r84SquashPlanted && r84Squash is not null && r84Pot4 is not null && r84DeathStep >= 0 &&
+                    MathF.Abs(r84Pot4RateBefore) < 0.001f && r84PlantColumn == 4 && r84DeathColumn == 5 && r84DeathX >= r84Pot5X && r84DeathX < r84Pot5X + 80f &&
+                    MathF.Abs(r84Pot4RateAtDeath - (10f + r84NextFloatFromPreDeath)) < 0.0001f &&
+                    r84Pot4RateAtDeath >= 10f && r84Pot4RateAtDeath <= 15f && MathF.Abs(r84DecoyAtDeath - r84DecoyRateSentinel) < 0.0001f &&
+                    r84HashAtDeath != r84HashBeforeDeath && r84HashAtDeath == r84ExpectedDeathHash;
+                GD.Print($"R49 R84 SQUASH tag={_tag} wide={(_wide ? 1 : 0)} planted={r84SquashPlanted} pot4X={r84Pot4X:F1} pot5X={r84Pot5X:F1} pot4RateBefore={r84Pot4RateBefore:R} deathStep={r84DeathStep} deathX={r84DeathX:R} deathColumn={r84DeathColumn} plantCellColumn={r84PlantColumn} pot4RateAtDeath={r84Pot4RateAtDeath:R} decoyRate={r84DecoyAtDeath:R} decoySentinel={r84DecoyRateSentinel:R} preDeathHash={r84HashBeforeDeath:X16} deathHash={r84HashAtDeath:X16} expectedHash={r84ExpectedDeathHash:X16} preDeathNextFloat5={r84NextFloatFromPreDeath:R}");
+                Check("R84 REVIEW20-MECH-01 real 5-1 Squash on pot(4,2) jumps to landing x449 col5 and dies: invariant PlantCellColumn remains4 while CellColumn(X) moves to5; original pot(4,2) covered rate0→10..15 at death, landing-column decoy pot stays sentinel (not rerolled), shared RNG hash advances at death (original pot gets the roll)",
+                    r84SquashOk,
+                    $"planted={r84SquashPlanted} rateBefore={r84Pot4RateBefore:R} deathStep={r84DeathStep} deathX={r84DeathX:R} deathCol={r84DeathColumn} plantCol={r84PlantColumn} rateDeath={r84Pot4RateAtDeath:R} decoy={r84DecoyAtDeath:R} hashBefore={r84HashBeforeDeath:X16} hashDeath={r84HashAtDeath:X16}");
+                await Frames(1); await Shot("13_r84_squash_landing_col_pot_reroll");
+                scene85.QueueFree(); await Frames(2);
+            }
         }
         catch (Exception exception)
         {

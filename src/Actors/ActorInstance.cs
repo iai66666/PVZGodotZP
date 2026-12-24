@@ -20,6 +20,11 @@ public sealed partial class ActorInstance
     public float Y { get; set; }
     public int Row { get; set; }
     public int Column { get; set; }
+    /// <summary>R84 REVIEW20-MECH-01 / source Plant::mPlantCol: fixed planting cell column stored
+    /// once at Spawn from the initial placed X. Never changes when Squash jumps to another
+    /// column (mX moves but mPlantCol is invariant); ActorInstance.Column is the legacy bridge
+    /// parameter and remains 0 for real cards. -1 for previews/non-plants.</summary>
+    public int PlantCellColumn { get; set; } = -1;
 
     public int MaxHealth { get; private set; }
     public int Health { get; private set; }
@@ -580,6 +585,10 @@ public sealed partial class ActorInstance
         Y = y;
         Row = row;
         Column = column;
+        // R84: source PlantInitialize mPlantCol=theGridX; bridge Column is not propagated, so
+        // capture the invariant column from the planting X once here (Squash X changes later).
+        PlantCellColumn = definition.Kind == ActorKind.Plant && !isPreview
+            ? PlantStackRules.CellColumn(x) : -1;
         AiEnabled = aiEnabled;
         IsPreview = isPreview;
         CanBeEaten = true;

@@ -26,6 +26,18 @@ namespace PVZGodotZP.Actors;
 /// </summary>
 public static class PlantAnimationRates
 {
+    /// <summary>R84 REVIEW20-VIS-01: presentation idle rate (before Blover-preview/HealthStages
+    /// overrides). A non-preview FlowerPot with BodyAnimationRateFps==0 is the source covered
+    /// freeze state (Plant.cpp 495-500 mAnimRate=0); it must play at Speed0 without resetting
+    /// cursor. For every other plant 0 is the "unset" sentinel and keeps baseFps fallback.</summary>
+    public static float PresentationIdleFps(ActorDefinition definition, bool isPreview,
+        float bodyAnimationRateFps, float baseFps)
+    {
+        if (!isPreview && definition.HasComponent("flowerpot") && bodyAnimationRateFps <= 0f)
+            return 0f;
+        return bodyAnimationRateFps > 0f ? bodyAnimationRateFps : baseFps;
+    }
+
     /// <summary>True when the plant definition owns a body reanim (PlantInitialize's rate branch).</summary>
     public static bool HasBodyReanim(ActorDefinition? definition) =>
         definition is { Kind: ActorKind.Plant, Reanim.Body.Length: > 0 };

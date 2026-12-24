@@ -1547,7 +1547,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (!state.IsPlant || !state.IsAlive || state.IsPreview || state.Row != row ||
                 state.Definition.HasComponent("flowerpot"))
                 continue;
-            if (BoardGeometry.PixelToGridX((int)MathF.Floor(state.X)) == column)
+            if (PlantStackRules.CellColumn(state) == column)
                 return true;
         }
         return false;
@@ -1564,7 +1564,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (!state.IsPlant || !state.IsAlive || state.IsPreview || state.Row != row ||
                 !state.Definition.HasComponent("flowerPot") || PlantStackRules.IsNotOnGround(state))
                 continue;
-            if (BoardGeometry.PixelToGridX((int)MathF.Floor(state.X)) == column)
+            if (PlantStackRules.CellColumn(state) == column)
                 return true;
         }
         return false;
