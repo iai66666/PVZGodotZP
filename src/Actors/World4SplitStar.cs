@@ -213,7 +213,7 @@ public sealed class SplitPeaComponent : IActorComponent
         // Plant::Fire 4610-4623: mX + aOffsetX + 24, mY + aOffsetY - 33. The live muzzle
         // already carries GetPeaHeadOffset's raw track translation + (24,-33).
         var x = actor.X + actor.MuzzleLocalX;
-        var y = actor.Y + actor.MuzzleLocalY;
+        var y = ActorSimulation.AdjustPlantFireOriginY(actor, context.Host, actor.Y + actor.MuzzleLocalY);
         context.Host.SpawnProjectileRequest(actor, _projectile, x, y, actor.Row, 1, _frontFlags);
         context.Report(ActorEventType.Shot, 0, _frontTick, (int)(_frontTick * _frontShoot.Rate), 0, x, y);
         if (!string.IsNullOrEmpty(_spec.ThrowCue)) context.Cue(_spec.ThrowCue);
@@ -226,7 +226,7 @@ public sealed class SplitPeaComponent : IActorComponent
         // back origin is the front origin - 88. Plant::Fire 4744-4747 MOTION_BACKWARDS and
         // Projectile.cpp 644-647 mPosX -= 3.33 (direction -1).
         var x = actor.X + actor.MuzzleLocalX + _spec.BackOriginDeltaX;
-        var y = actor.Y + actor.MuzzleLocalY;
+        var y = ActorSimulation.AdjustPlantFireOriginY(actor, context.Host, actor.Y + actor.MuzzleLocalY);
         context.Host.SpawnProjectileRequest(actor, _backProjectile, x, y, actor.Row, -1, _backFlags);
         context.Report(ActorEventType.Shot, 0, _backTick, (int)(_backTick * _backShoot.Rate), 0, x, y);
         if (!string.IsNullOrEmpty(_spec.ThrowCue)) context.Cue(_spec.ThrowCue);

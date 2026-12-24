@@ -359,7 +359,8 @@ public sealed class ShooterComponent : IActorComponent
     private void FireMultiRow(ActorInstance actor, ActorContext context)
     {
         var x = _shoot is { OriginX: { } ox } ? actor.X + ox : actor.X + 45f;
-        var y = _shoot is { OriginY: { } oy } ? actor.Y + oy : actor.Y + 10f;
+        var potOffsetY = ActorSimulation.PlantFirePotOffsetY(actor, context.Host);
+        var y = (_shoot is { OriginY: { } oy } ? actor.Y + oy : actor.Y + 10f) + potOffsetY;
         // r127: every attached head contributes one projectile; out-of-bounds lanes are
         // compensated on the shooter's own row (same row -> straight pea branch below).
         // r136: only the Compensated shot asks the host for its mouth AND the projectile draw
@@ -375,7 +376,7 @@ public sealed class ShooterComponent : IActorComponent
                 context.Host.TryGetProjectileDrawCenterOffset(_projectile, out var drawCentre))
             {
                 shotX = actor.X + mouth.X - drawCentre.X;
-                shotY = actor.Y + mouth.Y - drawCentre.Y;
+                shotY = actor.Y + mouth.Y - drawCentre.Y + potOffsetY;
             }
             FireMultiRowShot(actor, context, shot.Row, shotX, shotY);
         }
@@ -405,7 +406,7 @@ public sealed class ShooterComponent : IActorComponent
     private void FireImmediate(ActorInstance actor, ActorContext context)
     {
         var x = actor.X + actor.MuzzleLocalX;
-        var y = actor.Y + actor.MuzzleLocalY;
+        var y = ActorSimulation.AdjustPlantFireOriginY(actor, context.Host, actor.Y + actor.MuzzleLocalY);
         context.Host.SpawnProjectileRequest(actor, _projectile, x, y, actor.Row, 1);
         context.Report(ActorEventType.Shot, 0, 0, 0, 0, x, y);
         foreach (var cue in CuesFor(_projectile))
@@ -417,9 +418,8 @@ public sealed class ShooterComponent : IActorComponent
     /// the lead/range use the live target at the release tick, not the earlier launch tick.</summary>
     internal void ReleaseLobbedShot(ActorInstance actor, IActorHost host, float x, float y)
     {
-        var column = BoardGeometry.PixelToGridX((int)MathF.Floor(actor.X));
-        if (host.HasFlowerPotAt(column, actor.Row))
-            y -= 5f;
+        // R87: the shared Plant::Fire pot tail is applied once in ActorSimulation.ReleaseShot
+        // (fixed mPlantCol via CellColumn(actor)); never subtract again for lobbed shots.
         float rangeX, rangeY;
         if (host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
                 actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out var target))

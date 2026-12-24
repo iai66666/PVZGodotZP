@@ -32,6 +32,17 @@ public partial class R49W5M1Probe : Node2D
     private bool _wide;
     private static SceneTree _tree = null!;
 
+    private sealed class R87ShotCase
+    {
+        public string Seed = "", ActorId = "", ProjectileId = "";
+        public int Col, Row, Slot = -1; public bool PotApplies, Lob, Planted;
+        public ActorInstance? State; public Actor? Node;
+        public bool Captured; public int CapStep = -1; public long CapId;
+        public int CapRow; public float ProjX, ProjY, ActorX, ActorY, MuzzleY, BaseX, BaseY;
+        public float? OriginY; public float SlopeDelta, SpawnY, SourceY, DrawHeightOffset;
+        public bool Pot; public string ShootLayer = "";
+    }
+
     private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
     private void Check(string name, bool ok, string detail = "")
@@ -2110,6 +2121,99 @@ public partial class R49W5M1Probe : Node2D
                     $"planted={r84SquashPlanted} rateBefore={r84Pot4RateBefore:R} deathStep={r84DeathStep} deathX={r84DeathX:R} deathCol={r84DeathColumn} plantCol={r84PlantColumn} rateDeath={r84Pot4RateAtDeath:R} decoy={r84DecoyAtDeath:R} hashBefore={r84HashBeforeDeath:X16} hashDeath={r84HashAtDeath:X16}");
                 await Frames(1); await Shot("13_r84_squash_landing_col_pot_reroll");
                 scene85.QueueFree(); await Frames(2);
+            }
+
+            // ---- R87 REVIEW24-VIS-01: all Plant::Fire shooters on roof pots get one -5 Y tail; Starfruit bypass gets none; Cabbage lob gets -5 once ----
+            {
+                var r87ProfilePath = WriteProfile("W5M1R87", 41, false);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", r87ProfilePath);
+                var scene86 = packed.Instantiate<LevelScene>();
+                SetFld(scene86, "_levelId", "5-1"); SetFld(scene86, "_seed", Seed);
+                AddChild(scene86); await Frames(3);
+                var rt86 = Fld<LevelRuntime>(scene86, "_runtime"); var bridge86 = (ActorSceneBridge)rt86.Bridge; var combat86 = (IActorCombatBridge)rt86.Bridge;
+                SetFld(rt86, "_waveCountdown", 1000000000);
+                var g86 = 0; while (rt86.Phase == LevelPhase.Intro && g86++ < 50000) rt86.SeekTo(rt86.TimelineTick + 1);
+                var r87Chosen = new[] { "PEASHOOTER", "REPEATER", "THREEPEATER", "CACTUS", "CABBAGE_PULT", "STARFRUIT" };
+                if (rt86.Phase == LevelPhase.Chooser) rt86.ConfirmChooser(r87Chosen);
+                g86 = 0; while (rt86.Phase != LevelPhase.Battle && g86++ < 50000) rt86.SeekTo(rt86.TimelineTick + 1);
+                SetFld(rt86, "_waveCountdown", 1000000000); SetFld(rt86, "_skySunCountdown", 1000000000); SetFld(rt86, "_battleSun", 1000000);
+                var r87ActorMap = (System.Collections.IDictionary)PrivField(bridge86, "_actors")!;
+                var r87Cases = new List<R87ShotCase>
+                {
+                    new() { Seed="PEASHOOTER", ActorId="P_01", ProjectileId="PEA", Col=0, Row=0, PotApplies=true },
+                    new() { Seed="REPEATER", ActorId="P_08", ProjectileId="PEA", Col=1, Row=1, PotApplies=true },
+                    new() { Seed="THREEPEATER", ActorId="P_19", ProjectileId="PEA", Col=2, Row=2, PotApplies=true },
+                    new() { Seed="CACTUS", ActorId="P_27", ProjectileId="SPIKE", Col=3, Row=3, PotApplies=true },
+                    new() { Seed="CABBAGE_PULT", ActorId="P_33", ProjectileId="CABBAGE", Col=4, Row=4, PotApplies=true, Lob=true },
+                    new() { Seed="STARFRUIT", ActorId="P_30", ProjectileId="STAR", Col=1, Row=0, PotApplies=false },
+                };
+                foreach (var c in r87Cases)
+                {
+                    for (var i = 0; i < rt86.BattleCards.Count; i++) if (string.Equals(rt86.BattleCards[i].SeedId, c.Seed, StringComparison.OrdinalIgnoreCase)) c.Slot = i;
+                    if (c.Slot < 0) continue;
+                    rt86.BattleCards[c.Slot].CooldownTicks = 0;
+                    c.Planted = rt86.TryPlant(c.Slot, c.Col, c.Row);
+                    var r87Snap = bridge86.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == c.ActorId && s.Row == c.Row && MathF.Abs(s.X - BoardGeometry.GridToPixelX(c.Col)) < 0.6f);
+                    if (r87Snap.Handle != 0) { c.State = bridge86.TryGetActorState(r87Snap.Handle); c.Node = r87ActorMap[(long)r87Snap.Handle] as Actor; }
+                }
+                for (var row = 0; row < 5; row++)
+                    rt86.Bridge.Spawn(new ActorSpawnRequest("Z_01", 560f, BoardGeometry.GetZombiePosYBasedOnRow(560f, row, TerrainKind.Roof), row, false, false, string.Empty, Array.Empty<string>()));
+                var r87Setup = r87Cases.All(c => c.Planted && c.State is not null && c.Node is not null) && rt86.RoofFlowerPotsPlaced == 25;
+                Check("R87 setup real 5-1 chooser six cards (PEA/REPEATER/THREEPEATER/CACTUS/CABBAGE/STARFRUIT) planted on preplaced roof pots + real targets; no synthetic shooter/pot",
+                    r87Setup,
+                    $"phase={rt86.Phase} pots={rt86.RoofFlowerPotsPlaced} " + string.Join("; ", r87Cases.Select(c => $"{c.Seed}:slot={c.Slot},planted={c.Planted},actor={(c.State?.ActorId.Value ?? "null")},col={c.Col},row={c.Row},x={c.State?.X:R},y={c.State?.Y:R},pot={bridge86.HasFlowerPotAt(c.Col, c.Row)}")));
+                if (r87Setup)
+                {
+                    var r87Seen = new HashSet<int>(); var r87CapturedAt = -1;
+                    for (var step = 0; step < 1800; step++)
+                    {
+                        rt86.Step();
+                        foreach (var c in r87Cases) c.Node?.SyncVisualFrame();
+                        foreach (var pr in rt86.Projectiles)
+                        {
+                            if (!r87Seen.Add(pr.Id)) continue;
+                            foreach (var c in r87Cases)
+                            {
+                                if (c.Captured || c.State is null) continue;
+                                if (pr.Row != c.Row || !string.Equals(pr.ProjectileId, c.ProjectileId, StringComparison.OrdinalIgnoreCase)) continue;
+                                if (pr.X < c.State.X - 1f) continue;
+                                var st = c.State; var shoot = st.ActiveShoot ?? st.Definition.Shoot;
+                                c.Captured = true; c.CapStep = step; c.CapId = pr.Id; c.CapRow = pr.Row; c.ProjX = pr.X; c.ProjY = pr.Y;
+                                c.ActorX = st.X; c.ActorY = st.Y; c.MuzzleY = st.MuzzleLocalY; c.OriginY = shoot?.OriginY; c.ShootLayer = shoot?.Layer ?? "";
+                                c.BaseX = shoot?.OriginX is float ox ? st.X + ox : st.X + st.MuzzleLocalX;
+                                c.BaseY = shoot?.OriginY is float oy ? st.Y + oy : st.Y + st.MuzzleLocalY;
+                                c.Pot = bridge86.HasFlowerPotAt(c.Col, c.Row);
+                                c.SlopeDelta = c.Lob ? BoardGeometry.GetPosYBasedOnRow(pr.X, pr.Row, TerrainKind.Roof) - BoardGeometry.GetPosYBasedOnRow(c.BaseX, pr.Row, TerrainKind.Roof) : 0f;
+                                c.SpawnY = pr.Y - c.SlopeDelta;
+                                c.SourceY = c.PotApplies ? c.BaseY - 5f : c.BaseY;
+                                c.DrawHeightOffset = c.Node?.Sprite is null ? float.NaN : (float)(PrivFieldDeep(c.Node.Sprite, "_drawHeightOffsetY") ?? float.NaN);
+                            }
+                        }
+                        if (r87CapturedAt < 0 && r87Cases.All(c => c.Captured)) r87CapturedAt = step;
+                        if (r87CapturedAt >= 0 && step >= r87CapturedAt + 3) break;
+                    }
+                    foreach (var c in r87Cases)
+                    {
+                        var r87Detail = $"seed={c.Seed} captured={c.Captured} capStep={c.CapStep} id={c.CapId} projId={c.ProjectileId} row={c.CapRow} actor=({c.ActorX:R},{c.ActorY:R}) col={c.Col} pot={c.Pot} shootLayer={c.ShootLayer} originY={(c.OriginY?.ToString("R", CultureInfo.InvariantCulture) ?? "null")} muzzleY={c.MuzzleY:R} base=({c.BaseX:R},{c.BaseY:R}) slopeDelta={c.SlopeDelta:R} proj=({c.ProjX:R},{c.ProjY:R}) spawnY={c.SpawnY:R} sourceExpectedY={c.SourceY:R} delta={c.SpawnY - c.SourceY:R} drawHeightOffset={c.DrawHeightOffset:R}";
+                        if (c.Seed == "STARFRUIT")
+                        {
+                            var r87StarOk = c.Captured && c.Pot && MathF.Abs(c.SpawnY - c.BaseY) < 0.02f && MathF.Abs(c.SpawnY - (c.ActorY + 25f)) < 0.02f && MathF.Abs(c.SpawnY - (c.BaseY - 5f)) > 0.1f;
+                            Check("R87 negative-control STARFRUIT on roof pot (real StarFruitFire direct bypass): first STAR Y = mY+25, NO Plant::Fire -5 pot tail (not mistaken for a shooter origin)", r87StarOk, r87Detail);
+                        }
+                        else if (c.Seed == "CABBAGE_PULT")
+                        {
+                            var r87LobOk = c.Captured && c.Pot && MathF.Abs(c.SpawnY - c.SourceY) < 0.02f && MathF.Abs(c.SpawnY - (c.BaseY - 5f)) < 0.02f && MathF.Abs(c.SpawnY - (c.BaseY - 10f)) > 0.1f;
+                            Check("R87 control CABBAGE_PULT lobbed Fire on roof pot: source mY-12 plus shared Plant::Fire -5 ONCE (spawnY=baseY-5, NOT double -10); slope handoff undone; no regression", r87LobOk, r87Detail);
+                        }
+                        else
+                        {
+                            var r87FireOk = c.Captured && c.Pot && MathF.Abs(c.SpawnY - c.SourceY) < 0.02f && MathF.Abs(c.SpawnY - (c.BaseY - 5f)) < 0.02f && MathF.Abs(c.SpawnY - c.BaseY) > 0.1f;
+                            Check($"R87 REVIEW24-VIS-01 {c.Seed} real roof-pot first shot: source Plant.cpp 4658-4660 Plant::Fire pot tail applied exactly once: spawnY={F(c.SpawnY)} == actorY+muzzle/origin base-5 = {F(c.SourceY)} (old missing -5 would be base {F(c.BaseY)}); Shot X/Z/damage path unchanged", r87FireOk, r87Detail);
+                        }
+                    }
+                }
+                await Frames(1); await Shot("14_r87_fire_shooters_pot_origin");
+                scene86.QueueFree(); await Frames(2);
             }
         }
         catch (Exception exception)

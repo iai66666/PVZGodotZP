@@ -1485,6 +1485,20 @@ public static partial class ActorSimulation
             DamageFlags.BypassShield | DamageFlags.DoesntCauseFlash);
     }
 
+    /// <summary>R87 REVIEW24-VIS-01 / Plant.cpp 4658-4660 Plant::Fire tail: if a live
+    /// FlowerPot is at this plant's invariant mPlantCol/mRow, every Fire caller's originY
+    /// is lowered by 5. Uses fixed PlantStackRules.CellColumn(state), never moving X or level id.</summary>
+    public static float PlantFirePotOffsetY(ActorInstance actor, IActorHost host)
+    {
+        if (actor is null || host is null || !actor.IsPlant || actor.IsPreview)
+            return 0f;
+        return host.HasFlowerPotAt(PlantStackRules.CellColumn(actor), actor.Row) ? -5f : 0f;
+    }
+
+    /// <summary>Apply the source Plant::Fire flowerpot tail to an absolute origin Y.</summary>
+    public static float AdjustPlantFireOriginY(ActorInstance actor, IActorHost host, float originY)
+        => originY + PlantFirePotOffsetY(actor, host);
+
     /// <summary>
     /// Releases the pending shot at the animation frame where the original counter hits 1.
     /// The muzzle is sampled by <see cref="Presentation.Actors.Actor"/> at that same frame;
@@ -1500,6 +1514,8 @@ public static partial class ActorSimulation
         var shoot = actor.ActiveShoot ?? actor.Definition.Shoot;
         var x = shoot?.OriginX is { } originX ? actor.X + originX : actor.X + muzzleX;
         var y = shoot?.OriginY is { } originY ? actor.Y + originY : actor.Y + muzzleY;
+        // R87: one Plant::Fire tail for all callers (lob and straight/other non-lob alike).
+        y = AdjustPlantFireOriginY(actor, host, y);
         // The owed release carries the animation frame/counter at which it reached FireTick.
         // ShotTick/ShotFrame/ShotActive may already belong to the next Repeater animation
         // restarted by FindTargetAndFire in the same 100 Hz tick (local 0x45F8A0 counter==0
@@ -1539,7 +1555,8 @@ public static partial class ActorSimulation
         if (shoot is { FireParticle.Length: > 0 })
         {
             var particleOriginX = shoot.OriginX ?? muzzleX;
-            var particleOriginY = shoot.OriginY ?? muzzleY;
+            // Source computes muzzle particles after aOriginY -= 5, using the adjusted origin.
+            var particleOriginY = (shoot.OriginY ?? muzzleY) + PlantFirePotOffsetY(actor, host);
             host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
                 shoot.FireParticleZIndex, 0, 0, actor.X + particleOriginX + shoot.FireParticleOffsetX,
                 actor.Y + particleOriginY + shoot.FireParticleOffsetY, 0, shoot.FireParticle));
