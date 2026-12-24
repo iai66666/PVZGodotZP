@@ -2682,7 +2682,8 @@ public sealed partial class ZombieActor : Actor
                 Name = "BungeeTarget",
                 Texture = ActorShadow.LoadTexture(Assets.RootPath, "BungeeTarget.png"),
                 Centered = false,
-                ZIndex = -2,
+                ZAsRelative = true,
+                ZIndex = 0, // relative value computed each sync below (absolute source PROJECTILE+1 equivalent)
                 Visible = false,
             };
             AddChild(_bungeeTargetNode);
@@ -2730,6 +2731,10 @@ public sealed partial class ZombieActor : Actor
             State.BungeePhase != 0;
         if (_bungeeTargetNode is not null)
         {
+            // Target is an independent source render item at MakeRenderOrder(PROJECTILE,row,1).
+            // Actor child ZIndex is relative to carrier root; compute so effective z equals
+            // RowBandZ.Projectile(row)+3 (above carrier body50/cargo51/ARMS52).
+            _bungeeTargetNode.ZIndex = ActorRenderOrderRules.BungeeTargetZIndex(State.Row) - ZIndex;
             _bungeeTargetNode.Visible = showTarget;
             if (showTarget)
             {

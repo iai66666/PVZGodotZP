@@ -346,6 +346,14 @@ public sealed partial class LevelRuntime
         // fog is a pool background for the street cell/jitter rules and the DUCKY entry.
         var poolStage = BoardGeometry.HasPool(Plan.Terrain);
         var roofStage = Plan.Terrain == TerrainKind.Roof;
+        // R54 source CutScene.cpp 172-180: CanShowAlmanac() = finished || level>=15;
+        // CanShowStore() = finished || seen-upsell || level>=25. 5-1 (Index 41, first run) is true.
+        var canShowAlmanac = _daveAdventureFinished || Definition.Index >= 15;
+        var canShowStore = _daveAdventureFinished || Definition.Index >= 25;
+        // M1/W5 scope: apply the row4 branch on ROOF street previews only. Pre-W5 non-roof
+        // golden replay snapshots were captured before this source rule was ported and are a
+        // frozen compatibility contract (docs/SAVE_COMPATIBILITY.md); keep their legacy RNG.
+        var row4XOnly = roofStage && (canShowAlmanac || canShowStore);
         var available = LevelSceneMath.CreateStreetZombieCells(street.GridColumns, street.GridRows);
         var count = Math.Clamp(StreetPreview?.Count ?? 0, 0, available.Count);
         var slots = new List<LevelSceneMath.StreetZombieSlot>(count);
@@ -360,10 +368,10 @@ public sealed partial class LevelRuntime
             var actorTypeIndex = Data.Zombies.FirstOrDefault(zombie =>
                 string.Equals(zombie.ActorId, actorId, StringComparison.OrdinalIgnoreCase))?.TypeIndex ?? -1;
             var isBungeePreview = StreetPreviewRules.IsBungeePreview(actorTypeIndex);
-            // R52 CutScene.cpp 268-273/310-313/183-189: Bungee preview does NOT pick a grid
-            // cell, does NOT consume a Rand(available.Count) or jitter draw, does NOT occupy a
-            // cell; PlaceAZombie forces it to (950,50), row0, ground layer. Other roof types use
-            // the type-aware pick (roof forbids (0,0) in addition to generic (4,0)).
+            // R52/R54 CutScene.cpp 268-273/310-313/139-196: Bungee preview does NOT pick a grid
+            // cell and does NOT occupy one, but PlaceAZombie still runs the generic post-Initialize
+            // jitter else-branch (Y then X Rand(15)) before 183-189 overrides it to (950,50),
+            // row0, ground layer. R54 keeps those two discarded draws in the shared RNG stream.
             var cell = isBungeePreview
                 ? new LevelSceneMath.StreetZombieCell(0, 0)
                 : LevelSceneMath.PickStreetZombieCell(available, _rng, actorTypeIndex,
@@ -396,11 +404,18 @@ public sealed partial class LevelRuntime
                 PreviewPosition: host =>
                 {
                     if (isBungeePreview)
-                        return (950f, 50f); // no jitter draw; Bungee is pinned after Initialize RNG
+                    {
+                        // R54 source PlaceAZombie 139-180: AddZombieInRow/Initialize returns, roof
+                        // correction has no branch exit, gridY=0 falls to else: Rand(15) Y then X
+                        // (discarded), then 183-189 pins Bungee (950,50)/row0/GROUND.
+                        if (street.JitterY > 0) host.Rng.NextBelow(street.JitterY);
+                        if (street.JitterX > 0) host.Rng.NextBelow(street.JitterX);
+                        return (950f, 50f);
+                    }
                     // r129/r52: pool/roof type offset/no-jitter rules applied after Initialize RNG.
                     resolvedSlot = LevelSceneMath.ApplyStreetZombieJitter(cell, street.OriginX, street.OriginY,
                         street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
-                        host.Rng, actorTypeIndex, poolStage, street.JitterOffsetX, street.JitterOffsetY, roofStage);
+                        host.Rng, actorTypeIndex, poolStage, street.JitterOffsetX, street.JitterOffsetY, roofStage, row4XOnly);
                     hasResolvedSlot = true;
                     return (resolvedSlot.X, resolvedSlot.Y);
                 });

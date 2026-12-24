@@ -286,7 +286,8 @@ public static class LevelSceneMath
         bool poolStage = false,
         int jitterMinX = 0,
         int jitterMinY = 0,
-        bool roofStage = false)
+        bool roofStage = false,
+        bool row4XOnly = false)
     {
         ArgumentNullException.ThrowIfNull(rng);
         var (x, y) = StreetZombieBasePosition(cell, originX, originY, stepX, stepY, oddColumnYOffset);
@@ -305,6 +306,15 @@ public static class LevelSceneMath
         // r132 LittleTrouble: CutScene.cpp:163-167 adds Rand(50)-25 to Y then X (jitterMin = -25)
         // instead of the ordinary Rand(15) non-negative jitter. The draw order (Y then X) and
         // draw count (2) stay identical; only the offsets differ (data-driven, default 0).
+        // R54 W5R2-MECH-01 source CutScene.cpp 172-180: when CanShowAlmanac()/CanShowStore()
+        // (unlocked by level>=15/25 or finished adventure), row4 zombies take X-only jitter:
+        // no Y draw at all, X uses the FIRST Rand(15) this preview would otherwise spend on Y.
+        if (row4XOnly && cell.Row == 4)
+        {
+            var onlyX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
+            return new StreetZombieSlot(cell.Column, cell.Row,
+                x + jitterMinX + onlyX, y + jitterMinY);
+        }
         var jitterOffsetY = jitterY > 0 ? rng.NextBelow(jitterY) : 0;
         var jitterOffsetX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
         return new StreetZombieSlot(cell.Column, cell.Row,

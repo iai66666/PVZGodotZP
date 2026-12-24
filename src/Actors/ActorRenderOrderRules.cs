@@ -66,11 +66,22 @@ public static class ActorRenderOrderRules
         actor.IsPlant && actor.Definition.FindComponent("squash") is not null &&
         SquashComponent.IsNotOnGround(actor.State);
 
+    /// <summary>R54 W5R2-MECH-02 source Zombie.cpp 336-337/898,1247: Bungee initial
+    /// mRenderOrder=MakeRenderOrder(GRAVE_STONE,row,7) is BELOW plant(302000). In the compressed
+    /// RowBandZ the three Bungee composite layers (body/cargo/arms) occupy grave..(-1), all
+    /// below PlantSlot=0. From BungeeStealTarget on (flag BungeeProjectileLayer) the root uses
+    /// RowBandZ.Projectile(row)=50, cargo/plant=51, ARMS overlay=52. Target is a separate
+    /// source render item at PROJECTILE+1 above the entire composite; in the port it sits at
+    /// ProjectileSlot+3 (53) so it is strictly above arms(52).</summary>
+    public static int BungeeTargetZIndex(int row) => RowBandZ.At(row, RowBandZ.ProjectileSlot + 3);
+
     /// <summary>Battle actor root ZIndex relative to EntityRoot (add LevelLayerZ.EntityRoot=5 for the absolute CanvasItem ZIndex).</summary>
     public static int BattleZIndex(ActorInstance actor) =>
         UsesRaisedRenderOrder(actor)
             ? RowBandZ.Particle(actor.Row)
-            : IsHighOffsetZombie(actor)
-                ? RowBandZ.DancerBody(actor.Row)
-                : RowBandZ.At(actor.Row, actor.IsZombie ? RowBandZ.ZombieBodySlot : RowBandZ.PlantSlot);
+            : actor.IsBungeeZombie
+                ? (actor.BungeeProjectileLayer ? RowBandZ.Projectile(actor.Row) : RowBandZ.Grave(actor.Row))
+                : IsHighOffsetZombie(actor)
+                    ? RowBandZ.DancerBody(actor.Row)
+                    : RowBandZ.At(actor.Row, actor.IsZombie ? RowBandZ.ZombieBodySlot : RowBandZ.PlantSlot);
 }

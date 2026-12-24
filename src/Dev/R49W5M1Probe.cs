@@ -214,12 +214,16 @@ public partial class R49W5M1Probe : Node2D
                 $"phase={rt.Phase} chooser={rt.ChooserEnabled} bt={rt.BattleTick} pots={rt.RoofFlowerPotsPlaced} terrain={rt.Plan.Terrain}");
             var bridge = (ActorSceneBridge)rt.Bridge;
             var actorMap = (System.Collections.IDictionary)Fld<object>(bridge, "_actors");
+            var rngAfterPreview = Fld<Mt19937>(rt, "_rng");
+            var postPreviewHash = rngAfterPreview.StateHash();
+            var expectedNextSky = rngAfterPreview.Clone().NextRange(425, 701);
             var previewStates = rt.PreviewHandles.Select(h => bridge.TryGetActorState(h.Id)).ToList();
             var previewB = previewStates.FirstOrDefault(s => s is { IsBungeeZombie: true });
             var previewBNode = previewB is null ? null : actorMap[(long)previewB.Handle];
             var previewSlots = rt.StreetSlots;
             var previewSlotOk = previewSlots.Count == 9 && previewStates.Count == 9 && previewB is not null;
             var previewNormalCells = new HashSet<(int, int)>();
+            var previewRow4 = new List<(int Column, float BaseY, float X, float Y)>();
             for (var pi = 0; pi < previewSlots.Count && pi < previewStates.Count && previewSlotOk; pi++)
             {
                 var ps = previewStates[pi]; var psNode = actorMap[(long)ps!.Handle]; var pslot = previewSlots[pi];
@@ -234,12 +238,24 @@ public partial class R49W5M1Probe : Node2D
                     var bx = 830f + pslot.Column * 56f - 5f;
                     var by = 70f + pslot.Row * 90f + (pslot.Column % 2 == 1 ? 30f : 0f) -
                         (pslot.Row * 2 - pslot.Column * 7 + 30f);
-                    previewSlotOk &= !(pslot.Column == 0 && pslot.Row == 0) && pslot.X >= bx && pslot.X <= bx + 14f &&
-                        pslot.Y >= by && pslot.Y <= by + 14f && ps.Row == -2;
+                    if (pslot.Row == 4)
+                    {
+                        // R54 CutScene.cpp 172-180: row4 under CanShowAlmanac/Store takes X-only
+                        // jitter (no Y draw); Y must equal the roof-corrected base exactly.
+                        previewSlotOk &= pslot.X >= bx && pslot.X <= bx + 14f && MathF.Abs(pslot.Y - by) < 0.01f && ps.Row == -2;
+                        previewRow4.Add((pslot.Column, by, pslot.X, pslot.Y));
+                    }
+                    else
+                    {
+                        previewSlotOk &= !(pslot.Column == 0 && pslot.Row == 0) && pslot.X >= bx && pslot.X <= bx + 14f &&
+                            pslot.Y >= by && pslot.Y <= by + 14f && ps.Row == -2;
+                    }
                     previewNormalCells.Add((pslot.Column, pslot.Row));
                 }
             }
-            previewSlotOk &= previewNormalCells.Count == 8 &&
+            previewSlotOk &= previewNormalCells.Count == 8 && previewRow4.Count >= 1 &&
+                previewRow4[0].Column == 2 && MathF.Abs(previewRow4[0].X - 940f) < 0.01f &&
+                MathF.Abs(previewRow4[0].Y - 406f) < 0.01f &&
                 rt.StreetPreview!.CandidateCounts.GetValueOrDefault(StreetPreviewRules.LegacyZombieBungee) == 1 &&
                 rt.StreetPreview.Count == 9 && rt.StreetPreview.TotalCandidateCount == 19;
             var previewAlpha = new HashSet<int>(); var previewCurveOk = previewB is not null; var previewClipDrop = previewB is not null;
@@ -261,7 +277,10 @@ public partial class R49W5M1Probe : Node2D
             }
             Check("R52 5-1 roof street preview: no normal zombie at roof-forbidden (0,0); roof (row*2-col*7+30, x-5) coords; Bungee fixed (950,50) row0 no grid; candidate cap1 total19",
                 previewSlotOk,
-                $"slots=[{string.Join(";", previewSlots.Select(s => $"({s.Column},{s.Row})@{s.X},{s.Y}"))}] cand17={rt.StreetPreview?.CandidateCounts.GetValueOrDefault(17)} cand20={rt.StreetPreview?.CandidateCounts.GetValueOrDefault(20)} total={rt.StreetPreview?.TotalCandidateCount} ok={previewSlotOk}");
+                $"slots=[{string.Join(";", previewSlots.Select(s => $"({s.Column},{s.Row})@{s.X},{s.Y}"))}] row4=[{string.Join(";", previewRow4.Select(r => $"c{r.Column} baseY{F(r.BaseY)} @{F(r.X)},{F(r.Y)}"))}] cand20={rt.StreetPreview?.CandidateCounts.GetValueOrDefault(20)} total={rt.StreetPreview?.TotalCandidateCount} ok={previewSlotOk}");
+            Check("R54 preview RNG parity after row4 X-only + Bungee two discarded jitter draws: old post-preview hash F53490D0556E37D3 replaced; post hash=" + postPreviewHash.ToString("X16") + " nextSky=" + expectedNextSky,
+                postPreviewHash != 0xF53490D0556E37D3UL && expectedNextSky == 591,
+                $"postPreviewHash={postPreviewHash:X16} expectedNextSky={expectedNextSky}");
             Check("R52 Bungee preview runs PHASE_BUNGEE_CUTSCENE: anim_drop loop + source sin-curve altitude 40→0→40 sampled from 100Hz ticks",
                 previewSamples > 20 && previewAlpha.Count >= 12 && previewCurveOk && previewClipDrop,
                 $"samples={previewSamples} distinctAlts={previewAlpha.Count} min={previewAlpha.DefaultIfEmpty().Min()} max={previewAlpha.DefaultIfEmpty().Max()} curveOk={previewCurveOk} clipDrop={previewClipDrop} phase={previewB?.BungeePhase} clip={SpriteClipName(previewBNode)}");
@@ -278,6 +297,9 @@ public partial class R49W5M1Probe : Node2D
                 rt.Phase == LevelPhase.Battle && rt.BattleTick >= 1 && rt.RoofFlowerPotsPlaced == 25 &&
                 rt.Audio.LastMusicTrack == "grazetheroof" && rt.Definition.Music.Track == "grazetheroof",
                 $"phase={rt.Phase} bt={rt.BattleTick} pots={rt.RoofFlowerPotsPlaced} music={rt.Audio.LastMusicTrack} guard={guard}");
+            Check("R54 sky-sun countdown comes from the post-preview next consumer: cloned post-preview RNG predicts it (both windows), observed=" + rt.SkySunCountdown,
+                Math.Abs(rt.SkySunCountdown - expectedNextSky) <= 1 && expectedNextSky == 591,
+                $"SkySunCountdown={rt.SkySunCountdown} expectedNextSky={expectedNextSky} BattleTick={rt.BattleTick}");
             var combat = (IActorCombatBridge)rt.Bridge;
             var snap = combat.SnapshotActors();
             var pots = snap.Where(s => s.IsPlant && s.IsAlive && s.ActorId == "P_34").ToList();
@@ -402,16 +424,23 @@ public partial class R49W5M1Probe : Node2D
                 string.Empty, Array.Empty<string>()));
             var heldBungee = bridge.TryGetActorState(bh.Id);
             var heldNode = actorMap[(long)heldBungee.Handle];
+            var heldInitialRow = heldBungee.Row; // PickTarget row used for the spawn SyncVisualFrame
             heldBungee.BungeePhase = BungeeComponent.AtBottom;
             heldBungee.BungeeTargetCol = 0; heldBungee.BungeeTargetPlantHandle = 0;
             heldBungee.Row = 2; heldBungee.X = 40f;
             heldBungee.Y = BoardGeometry.GetZombiePosYBasedOnRow(40f, 2, TerrainKind.Roof);
             heldBungee.Altitude = 0f; heldBungee.StateTimer = 0; heldBungee.BungeeAnimElapsed = 0;
+            var heldZInitial = (int)Prop(heldNode, "ZIndex")!;
             rt.Step();
             var heldTarget = PrivField(heldNode, "_bungeeTargetNode") as CanvasItem;
+            var heldZGrabbing = (int)Prop(heldNode, "ZIndex")!;
+            var heldTargetAbs = heldZGrabbing + (heldTarget?.ZIndex ?? 0);
+            var heldLayerOk = heldZInitial == RowBandZ.Grave(heldInitialRow) && heldZInitial < RowBandZ.Plant(heldInitialRow) &&
+                heldZGrabbing == RowBandZ.Projectile(2) &&
+                heldTargetAbs == ActorRenderOrderRules.BungeeTargetZIndex(2) && heldTargetAbs > heldZGrabbing + 2;
             var grabbedOk = cabInst.OnBungeeState == 1 && !PlantStackRules.IsNotOnGround(cabInst) &&
                 heldBungee.BungeePhase == BungeeComponent.Grabbing &&
-                heldBungee.BungeeTargetPlantHandle == cabInst.Handle && heldTarget is not null && heldTarget.Visible;
+                heldBungee.BungeeTargetPlantHandle == cabInst.Handle && heldTarget is not null && heldTarget.Visible && heldLayerOk;
             var riseGuard = 0;
             while (heldBungee.IsAlive && heldBungee.BungeePhase != BungeeComponent.Rising && riseGuard++ < 200) rt.Step();
             for (var i = 0; i < 18 && heldBungee.IsAlive; i++) rt.Step();
@@ -427,7 +456,7 @@ public partial class R49W5M1Probe : Node2D
                 grabbedOk && cabInst.OnBungeeState == 2 && PlantStackRules.IsNotOnGround(cabInst) && heldBungee.BungeePhase == BungeeComponent.Rising && heldAlt > 100f &&
                 MathF.Abs((heldY - cabBaseY) - expectedHeldDelta) < 0.1f && (gotShadowDelta - expectedShadowDelta).Length() < 0.1f && shadowFollowed && heldZOk &&
                 !ReferenceEquals(cabSprite, null) && cabSprite!.Visible,
-                $"grabbed={grabbedOk} state={cabInst.OnBungeeState} notGround={PlantStackRules.IsNotOnGround(cabInst)} phase={heldBungee.BungeePhase} alt={heldAlt:F1} baseY={cabBaseY:F2} heldY={heldY:F2} observedDelta={heldY - cabBaseY:F2} expected={expectedHeldDelta:F2} shadow={gotShadowDelta} expectedShadow={expectedShadowDelta} shadowDeltaObs={cabShadowWorldY - cabShadowBaseWorldY:F3} shadowFollowed={shadowFollowed} shadowNode={(cabShadowNode is not null)} zOK={heldZOk}");
+                $"grabbed={grabbedOk} layerOk={heldLayerOk} initialRow={heldInitialRow} initZ={heldZInitial} grabZ={heldZGrabbing} targetAbs={heldTargetAbs} targetRule={ActorRenderOrderRules.BungeeTargetZIndex(2)} state={cabInst.OnBungeeState} notGround={PlantStackRules.IsNotOnGround(cabInst)} phase={heldBungee.BungeePhase} alt={heldAlt:F1} baseY={cabBaseY:F2} heldY={heldY:F2} observedDelta={heldY - cabBaseY:F2} expected={expectedHeldDelta:F2} shadow={gotShadowDelta} expectedShadow={expectedShadowDelta} shadowDeltaObs={cabShadowWorldY - cabShadowBaseWorldY:F3} shadowFollowed={shadowFollowed} shadowNode={(cabShadowNode is not null)} zOK={heldZOk}");
             await Frames(1);
             await Shot("03b_bungee_holding_plant");
             var cleanupGuard = 0;
@@ -597,12 +626,22 @@ public partial class R49W5M1Probe : Node2D
                 var body = Prop(cs, "Body");
                 var hiddenSet = Prop(body, "HiddenTracks") as System.Collections.IEnumerable;
                 var hiddenCount = hiddenSet?.Cast<object>().Count() ?? 0;
+                var carrierRow = carriers[bi]!.Row;
+                var carrierZ = (int)Prop(cn, "ZIndex")!;
+                var cargoZ = (int)Prop(dropNodes[bi], "ZIndex")!;
+                var spriteZ = (int)Prop(cs, "ZIndex")!;
+                var armsAbs = carrierZ + spriteZ + (arms?.ZIndex ?? 0);
+                var targetAbs = carrierZ + (tgt?.ZIndex ?? 0);
+                // R54 W5R2-MECH-02: initial Bungee layer is below plants (-3 grave slot + cargo/arms +1/+2),
+                // not the ordinary zombie body slot; target is independent at projectile-band +1 equivalent.
                 bungeeAuxOk &= cord is not null && cord.Visible && Prop(cord, "CordTexture") is Texture2D &&
                     arms is not null && arms.ZIndex == 2 && arms.GetParent() == cs &&
                     tgt is not null && Prop(tgt, "Texture") is Texture2D && !tgt.Visible &&
                     hiddenCount >= 4 &&
-                    (int)Prop(cn, "ZIndex")! + 1 == (int)Prop(dropNodes[bi], "ZIndex")!;
-                bungeeAuxDetail += $"c{bi}:cord={cord?.Visible}/tex{Prop(cord, "CordTexture") is Texture2D} armsZ={arms?.ZIndex}/parent{arms?.GetParent() == cs} hidden={hiddenCount} target={tgt?.Visible} carrierZ={Prop(cn, "ZIndex")} cargoZ={Prop(dropNodes[bi], "ZIndex")}; ";
+                    carrierZ == RowBandZ.Grave(carrierRow) && carrierZ < RowBandZ.Plant(carrierRow) &&
+                    cargoZ == carrierZ + 1 && armsAbs == carrierZ + 2 && armsAbs < RowBandZ.Plant(carrierRow) &&
+                    targetAbs == ActorRenderOrderRules.BungeeTargetZIndex(carrierRow) && targetAbs > armsAbs;
+                bungeeAuxDetail += $"c{bi}:cord={cord?.Visible}/tex{Prop(cord, "CordTexture") is Texture2D} armsZ={arms?.ZIndex}/parent{arms?.GetParent() == cs} armsAbs={armsAbs} hidden={hiddenCount} target={tgt?.Visible} targetAbs={targetAbs} carrierZ={carrierZ} cargoZ={cargoZ} plantZ={RowBandZ.Plant(carrierRow)}; ";
             }
             Check("R52 Bungee aux: cord texture/node visible, paper target hidden with cargo, ARMS overlay group z+2 with base arms hidden, cargo z+1",
                 bungeeAuxOk, bungeeAuxDetail);
@@ -610,9 +649,9 @@ public partial class R49W5M1Probe : Node2D
             var shItems = Fld<List<GroundShadowItem>>(bridge, "_groundShadowItems");
             var bungeeShadowOk = carriers.All(c => c is not null && shItems.Any(i =>
                 i.Kind == GroundShadowKind.Zombie && i.Row == c.Row &&
-                MathF.Abs(i.X - (c.X + 11f)) < 0.1f && MathF.Abs(i.Y - (c.Y + 92f)) < 0.1f &&
+                MathF.Abs(i.X - (c.X - 7f)) < 0.1f && MathF.Abs(i.Y - (c.Y + 92f)) < 0.1f &&
                 MathF.Abs(i.ScaleX - 0.1f) < 0.001f && MathF.Abs(i.ScaleY - 0.1f) < 0.001f));
-            Check("R52 Bungee altitude shadow: declared ground item at worldX X+11, pinned worldY Y+92, high-altitude scale .1 (curve 2000→100 .1→1.5)",
+            Check("R54 Bungee altitude shadow: itemX == state.X-7 (GetDrawPos -18 accounted), pinned Y+92, high-alt scale .1 (2000→100 .1→1.5)",
                 bungeeShadowOk, $"items={shItems.Count} carriers=[{string.Join(";", carriers.Select(c => c is null ? "null" : $"row{c.Row} alt{F(c.Altitude)} X{F(c.X)} Y{F(c.Y)}"))}] bshadow=[{string.Join(";", shItems.Where(i => i.Kind == GroundShadowKind.Zombie).Take(8).Select(i => $"r{i.Row}@{F(i.X)},{F(i.Y)} s{F(i.ScaleX)}"))}]");
             await Shot("04_bungee_sky_drop");
             var dropGuard = 0; var released = false; var carrierRising = false; var releasedDrops = 0; var midShot = false;

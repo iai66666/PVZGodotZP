@@ -119,6 +119,9 @@ public sealed partial class ActorInstance
     public int OnBungeeState { get; set; }
     public bool BungeeCleanupDone { get; set; }
     public bool BungeeHitUmbrella { get; set; }
+    /// <summary>R54 W5R2-MECH-02: source BungeeStealTarget sets mRenderOrder to RENDER_LAYER_PROJECTILE
+    /// (Zombie.cpp 1247). False = initial GRAVE_STONE layer (below plant); true from AtBottom grab start on.</summary>
+    public bool BungeeProjectileLayer { get; set; }
     public int MindControlAnimTicksPerFrame { get; internal set; } = 18;
 
     public bool AiEnabled { get; set; } = true;
@@ -583,6 +586,7 @@ public sealed partial class ActorInstance
         OnBungeeState = 0;
         BungeeCleanupDone = false;
         BungeeHitUmbrella = false;
+        BungeeProjectileLayer = false;
         JustGotShotCounter = 0;
         ShieldJustGotShotCounter = 0;
         ShieldRecoilCounter = 0;
