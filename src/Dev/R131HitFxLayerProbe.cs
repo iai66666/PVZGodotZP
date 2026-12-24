@@ -422,8 +422,9 @@ public partial class R131HitFxLayerProbe : Node2D
             }
             Check("T: R14 expanded Z table row0..5 hit rel45,145,.. / eff50,150,..: above own plant/ordinary/Dancer arm, below hit<projectile50<mower60<particle70<dust75<health, next-row ice, preview/HUD",
                 zTableOk, "rel=[" + string.Join(",", allLayers.Select(l => l.ZIndex)) + "] eff=[" + string.Join(",", allLayers.Select(EffectiveZ)) + "]");
-            Check("T: R14 expanded board/UI seam constants (HighestBoardZ=590 CursorPreview=591 Hud=592 EntityRoot=5 RowStride=100, HitSlot45)",
-                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.Hud == 592 && LevelLayerZ.TopUi == 592 &&
+            Check("T: R16 strict seam constants (HighestBoardZ=590 TopParticle=591 CursorPreview=592 Fog=593 Hud/TopUi=594 EntityRoot=5 RowStride=100, HitSlot45)",
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == 592 &&
+                LevelLayerZ.Fog == 593 && LevelLayerZ.Hud == 594 && LevelLayerZ.TopUi == 594 &&
                 LevelLayerZ.EntityRoot == 5 && LevelLayerZ.RowStride == 100 && RowBandZ.HitParticleSlot == 45,
                 "highest=" + LevelLayerZ.HighestBoardZ + " preview=" + LevelLayerZ.CursorPreview + " hud=" + LevelLayerZ.Hud);
 
@@ -871,7 +872,7 @@ public partial class R131HitFxLayerProbe : Node2D
             Check(name + ": PIXEL ORACLE - row5 " + expectedId + " hit particle is PAINTED ON TOP of the row5 zombie (target-exclusive overlap visible, >80% and hidden<visible); no next row exists (nextOverlap must be 0)",
                 AboveOwnZombie(st) && st.NextOverlap == 0, StatFields(st));
             Check(name + ": row5 hit layer eff550 stays below CursorPreview591 and HUD592 (expanded HighestBoardZ590)",
-                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.Hud == 592 && 5 + RowBandZ.HitParticle(5) < LevelLayerZ.CursorPreview && 5 + RowBandZ.HitParticle(5) < LevelLayerZ.Hud);
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 592 && LevelLayerZ.Hud == 594 && 5 + RowBandZ.HitParticle(5) < LevelLayerZ.CursorPreview && 5 + RowBandZ.HitParticle(5) < LevelLayerZ.Hud);
         }
         finally { scene.QueueFree(); await Frames(3); }
     }

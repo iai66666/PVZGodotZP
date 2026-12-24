@@ -69,6 +69,7 @@ public partial class R164BurnReview5Probe : Node2D
         foreach (var value in dict.Values) if (value is Actor a && a.State.Handle == handle) return a;
         return null;
     }
+    private static bool AddMethodResult(object? result) => result is bool b && b;
     private static int EffectiveCanvasZ(Node? node)
     {
         var z = 0;
@@ -101,13 +102,13 @@ public partial class R164BurnReview5Probe : Node2D
         confirm.Invoke(scene, new object[] { picks });
         typeof(LevelScene).GetMethod("AdvanceChooserForTest", Flags)!.Invoke(scene, new object[] { 200 });
     }
-    private async Task<(LevelScene Scene, LevelRuntime Rt)> OpenBattle(string profileName)
+    private async Task<(LevelScene Scene, LevelRuntime Rt)> OpenBattle(string profileName, string levelId = "1-1")
     {
-        var level = GameDataLoader.LoadEmbedded().Levels.First(l => l.Definition.Id == "1-1");
+        var level = GameDataLoader.LoadEmbedded().Levels.First(l => l.Definition.Id == levelId);
         OS.SetEnvironment("PVZ_PROFILE_PATH", WriteProfile(level, profileName));
         var packed = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn") ?? throw new Exception("LevelScene missing");
         var scene = packed.Instantiate<LevelScene>();
-        typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(scene, "1-1");
+        typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(scene, levelId);
         typeof(LevelScene).GetField("_seed", Flags)!.SetValue(scene, _seed);
         AddChild(scene); await Frames(3);
         var rt = (LevelRuntime)typeof(LevelScene).GetField("_runtime", Flags)!.GetValue(scene)!;
@@ -1308,6 +1309,69 @@ public partial class R164BurnReview5Probe : Node2D
                 EffectiveCanvasZ(doorM) > LevelLayerZ.EntityRoot + RowBandZ.Grave(3) &&
                 EffectiveCanvasZ(doorM) < LevelLayerZ.EntityRoot + RowBandZ.Plant(3),
                 $"doorRel={doorM?.ZIndex} doorEff={EffectiveCanvasZ(doorM)} row2HighestEff={LevelLayerZ.EntityRoot + RowBandZ.HighestEffect(2)} row3GraveEff={LevelLayerZ.EntityRoot + RowBandZ.Grave(3)} row3PlantEff={LevelLayerZ.EntityRoot + RowBandZ.Plant(3)}");
+
+            // ---------- Scene N: R16-D01/V01/M01 real 1-5 conveyor EXPLODE_O_NUT Powie TOP ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (sn36, rtn) = await OpenBattle("r164_burn_n_" + _tag, "1-5"); scene = sn36; await Frames(2);
+            var conveyorN = typeof(LevelRuntime).GetField("_conveyor", Flags)?.GetValue(rtn);
+            var addCardN = conveyorN?.GetType().GetMethod("AddCard", Flags);
+            var addedN = addCardN != null && AddMethodResult(addCardN.Invoke(conveyorN, new object[] { "EXPLODE_O_NUT" }));
+            var cardsN = (System.Collections.IList)typeof(LevelRuntime).GetField("_battleCards", Flags)!.GetValue(rtn)!;
+            var nutSlotN = cardsN.Count - 1;
+            var selectedN = addedN && rtn.SelectBattleCard(nutSlotN);
+            var plantedN = selectedN && rtn.TryPlantSelected(1, 2);
+            await Frames(2);
+            var nutN = rtn.BowlingNuts.LastOrDefault(n => n.Explosive);
+            var nutHandleN = nutN?.Id ?? 0;
+            var (znActorN, znNodeN) = nutN != null ? SpawnZ(rtn, "Z_01", nutN.X + 55f, nutN.Row) : (null!, null!);
+            if (znNodeN != null) { await Frames(2); znNodeN.State.AiEnabled = false; }
+            var nguard = 0;
+            while (nguard++ < 140 && !sn36.FindChildren("ParticleEffect_powie*", "", true, false).OfType<ParticleEffectNode>().Any(n => GodotObject.IsInstanceValid(n) && n.Visible)) rtn.Step();
+            await Frames(2);
+            var powieN = sn36.FindChildren("ParticleEffect_powie*", "", true, false).OfType<ParticleEffectNode>().FirstOrDefault(n => GodotObject.IsInstanceValid(n) && n.Visible);
+            var powieNEff = EffectiveCanvasZ(powieN);
+            Check("R16-D01/V01/M01 1-5 conveyor EXPLODE_O_NUT real hit: ExplosionFx Powie uses TOP via Actor.ParticleCanvasZ rel591/eff591 ZAsRelative=false above all rows",
+                conveyorN != null && addedN && selectedN && plantedN && nutHandleN != 0 && nguard < 140 && powieN != null &&
+                powieN.ZIndex == LevelLayerZ.TopParticle && !powieN.ZAsRelative && powieNEff == LevelLayerZ.TopParticle &&
+                powieNEff > LevelLayerZ.HighestBoardZ && powieNEff < LevelLayerZ.Fog,
+                $"added={addedN} selected={selectedN} planted={plantedN} nut={nutHandleN} slot={nutSlotN} guard={nguard} powieRel={powieN?.ZIndex} eff={powieNEff} asRelative={powieN?.ZAsRelative} top={LevelLayerZ.TopParticle} fog={LevelLayerZ.Fog}");
+
+            // ---------- Scene O: R16-M02 Lead Dancer mower puff +2 slot15 / cloud +1 slot14 ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (so, rto) = await OpenBattle("r164_burn_o_" + _tag); scene = so; await Frames(2);
+            var (daO, dnO) = SpawnZ(rto, "Z_09", -17f, mowerRow);
+            await Frames(2); dnO.SyncVisualFrame(); dnO.State.AiEnabled = false;
+            var dancerBodyO = RowBandZ.DancerBody(mowerRow); var dancerArmO = RowBandZ.DancerArm(mowerRow);
+            dnO.State.Phase = ActorPhase.Dying; // source puff row !IsAlive / DYING, real trajectory
+            var oguard = 0;
+            rto.Step(); await Frames(3);
+            var puffO = so.FindChildren("OneShotReanim_Puff_*", "", true, false).OfType<OneShotReanimEffect>().FirstOrDefault(n => GodotObject.IsInstanceValid(n));
+            var cloudO = so.FindChildren("ParticleEffect_mower_cloud_*", "", true, false).OfType<ParticleEffectNode>().FirstOrDefault(n => GodotObject.IsInstanceValid(n));
+            var puffOZ = EffectiveCanvasZ(puffO); var cloudOZ = EffectiveCanvasZ(cloudO);
+            Check("R16-M02 Lead Dancer mower puff uses body+2 slot15 eff220 and cloud body+1 slot14 eff219: above Dancer body218/arm219 (ordinary stays12/11)",
+                puffO != null && cloudO != null &&
+                puffO.ZIndex == RowBandZ.At(mowerRow, RowBandZ.DancerBodySlot + 2) && cloudO.ZIndex == RowBandZ.At(mowerRow, RowBandZ.DancerBodySlot + 1) &&
+                puffOZ == LevelLayerZ.EntityRoot + RowBandZ.At(mowerRow, RowBandZ.DancerBodySlot + 2) &&
+                cloudOZ == LevelLayerZ.EntityRoot + RowBandZ.At(mowerRow, RowBandZ.DancerBodySlot + 1) &&
+                puffOZ > cloudOZ && cloudOZ == LevelLayerZ.EntityRoot + dancerArmO &&
+                puffOZ > LevelLayerZ.EntityRoot + dancerArmO && cloudOZ > LevelLayerZ.EntityRoot + dancerBodyO,
+                $"body={dancerBodyO} arm={dancerArmO} puffRel={puffO?.ZIndex} puffEff={puffOZ} cloudRel={cloudO?.ZIndex} cloudEff={cloudOZ} ordinaryPuff={RowBandZ.At(mowerRow, RowBandZ.ZombieBodySlot + 2)} ordinaryCloud={RowBandZ.At(mowerRow, RowBandZ.ZombieBodySlot + 1)} guard={oguard}");
+
+            // ---------- Scene P: R16-V02 strict TOP < CursorPreview < Fog/Storm < TopUi in real 4-1 fog ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (sp, rtp) = await OpenBattle("r164_burn_p_" + _tag, "4-1"); scene = sp; await Frames(3);
+            var fogP = sp.FindChild("FogLayer", true, false) as CanvasItem;
+            var topP = sp.FindChild("PlantingParticles", true, false) as CanvasItem;
+            var previewP = sp.FindChild("PlantPreviewLayer", true, false) as CanvasItem;
+            var topPEff = EffectiveCanvasZ(topP); var previewPEff = EffectiveCanvasZ(previewP); var fogPEff = EffectiveCanvasZ(fogP);
+            Check("R16-V02 real 4-1 stage fog: HighestBoard590 < TOP dirt591 < CursorPreview592 < FogLayer593 < TopUi594; fog visible/thick, so planting dirt is under fog",
+                rtp.StageHasFog && fogP != null && fogP.Visible && rtp.FogOpacityAt(6, 0) > 0 && topP != null && previewP != null &&
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == 592 &&
+                LevelLayerZ.Fog == 593 && LevelLayerZ.TopUi == 594 && LevelLayerZ.TopParticle < LevelLayerZ.CursorPreview &&
+                LevelLayerZ.CursorPreview < LevelLayerZ.Fog && LevelLayerZ.Fog < LevelLayerZ.TopUi &&
+                topPEff == LevelLayerZ.TopParticle && previewPEff == LevelLayerZ.CursorPreview && fogPEff == LevelLayerZ.Fog &&
+                topPEff > LevelLayerZ.HighestBoardZ && topPEff < previewPEff && previewPEff < fogPEff && fogPEff < LevelLayerZ.TopUi,
+                $"fog={rtp.StageHasFog} fogVisible={fogP?.Visible} opacity(6,0)={rtp.FogOpacityAt(6, 0)} topEff={topPEff} previewEff={previewPEff} fogEff={fogPEff} highestBoard={LevelLayerZ.HighestBoardZ} topUi={LevelLayerZ.TopUi}");
 
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }

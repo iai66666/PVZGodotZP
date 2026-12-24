@@ -236,7 +236,10 @@ public readonly record struct ActorSnapshot(
     bool IsBalloon = false,
     /// <summary>R7-D2 source MowDown 8570-8584 special explosion branches before the Puff table.</summary>
     bool IsCatapult = false,
-    bool IsZamboni = false)
+    bool IsZamboni = false,
+    /// <summary>R16-M02: Lead Dancing Zombie (Definition.Dancer) — its mRenderOrder is body13,
+    /// so +1/+2 puff effects map to DancerArm14 / slot15 rather than ordinary 11/12.</summary>
+    bool IsDancer = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all

@@ -425,10 +425,12 @@ public sealed partial class LevelRuntime
             if (combat is IActorHost fxHost)
             {
                 fxHost.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim,
-                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, RowBandZ.At(snapshot.Row, RowBandZ.ZombieLimbSlot + 1), 0, 0,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0,
+                    RowBandZ.At(snapshot.Row, (snapshot.IsDancer ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + 2), 0, 0,
                     snapshot.X - 73f, snapshot.Y - 56f, 0, "Puff|anim_puff|12|0"));
                 fxHost.ReportActorEvent(new ActorEvent(ActorEventType.Particle,
-                    snapshot.Handle, new ActorId(snapshot.ActorId), 0, RowBandZ.At(snapshot.Row, RowBandZ.ZombieLimbSlot), 0, 0,
+                    snapshot.Handle, new ActorId(snapshot.ActorId), 0,
+                    RowBandZ.At(snapshot.Row, (snapshot.IsDancer ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + 1), 0, 0,
                     snapshot.X + 110f, snapshot.Y, 0, "mower_cloud"));
             }
             // Source 8607-8613 non-pool rows: DropHead(0), DropArm(0), DropHelm(0), DropShield(0)

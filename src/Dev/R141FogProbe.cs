@@ -501,9 +501,12 @@ public partial class R141FogProbe : Node2D
             Check("real LevelScene booted r141-fog-probe synthetic v3 level from external override: Intro, StageHasFog left=5, countdown=200 offset=665",
                 rt.Phase == LevelPhase.Intro && rt.StageHasFog && rt.FogLeftColumn == 5 && rt.FogBlownCountDown == 200 && Near(rt.FogOffset, 665f) && scene.Name == "LevelScene",
                 $"phase={rt.Phase} terrain={rt.Layout.Terrain} fog={rt.StageHasFog} left={rt.FogLeftColumn} cd={rt.FogBlownCountDown} off={Fm(rt.FogOffset)}");
-            Check("FogLayer exists: LevelDrawLayer, ZIndex=64=Fog=CursorPreview, below Hud(65), later sibling than PlantPreviewLayer (same z, tree order on top)",
-                fogLayer != null && fogLayer.Name == "FogLayer" && fogLayer.ZIndex == LevelLayerZ.Fog && LevelLayerZ.Fog == LevelLayerZ.CursorPreview &&
-                fogLayer.ZIndex == plantPreview.ZIndex && fogLayer.GetIndex() > plantPreview.GetIndex() && fogLayer.ZIndex < hudLayer.ZIndex && LevelLayerZ.TopUi == hudLayer.ZIndex,
+            Check("R16 FogLayer strict seam: board590 < TOP591 < CursorPreview592 < Fog593 < Hud594; Fog is strictly above PlantPreviewLayer (no tie)",
+                fogLayer != null && fogLayer.Name == "FogLayer" && fogLayer.ZIndex == LevelLayerZ.Fog &&
+                LevelLayerZ.TopParticle > LevelLayerZ.HighestBoardZ && LevelLayerZ.TopParticle < LevelLayerZ.CursorPreview &&
+                LevelLayerZ.CursorPreview == LevelLayerZ.TopParticle + 1 && LevelLayerZ.Fog == LevelLayerZ.CursorPreview + 1 &&
+                plantPreview.ZIndex == LevelLayerZ.CursorPreview && fogLayer.ZIndex > plantPreview.ZIndex &&
+                fogLayer.ZIndex < hudLayer.ZIndex && LevelLayerZ.TopUi == hudLayer.ZIndex,
                 $"z={fogLayer?.ZIndex} previewZ={plantPreview.ZIndex} previewIdx={plantPreview.GetIndex()} fogIdx={fogLayer?.GetIndex()} hudZ={hudLayer.ZIndex}");
             await Frames(2);
             Check("FogLayer follows EntityRoot content-root position (not viewport pixels); at Intro camera 0 both are 0",

@@ -42,24 +42,20 @@ public static class LevelLayerZ
 
     /// <summary>Effective z of the highest possible board item (row 5, +85). 590.</summary>
     public const int HighestBoardZ = EntityRoot + TopRow * RowStride + HighestRowOffset;
-    /// <summary>RENDER_LAYER_TOP - 1 (cursor preview ghost / grid preview): above the board, below UI.</summary>
-    public const int CursorPreview = HighestBoardZ + 1;
-    /// <summary>
-    /// r141 RENDER_LAYER_FOG (500000): above RENDER_LAYER_TOP 400000 (which includes the cursor
-    /// preview at RENDER_LAYER_TOP-1 = CursorPreview) and below RENDER_LAYER_COIN_BANK 600000 /
-    /// RENDER_LAYER_UI_TOP 700000 (TopUi/Hud = 65). Godot has no integer between 64 and 65, so
-    /// the fog layer reuses CursorPreview's z and is added as a LATER sibling: equal z is drawn
-    /// by tree order, so FogLayer paints over PlantPreviewLayer and under HudLayer.
-    /// </summary>
-    public const int Fog = CursorPreview;
-    /// <summary>RENDER_LAYER_UI_TOP: first index above the entire board band (and the preview band).</summary>
-    public const int TopUi = CursorPreview + 1;
-    /// <summary>R15-V01: compressed destination for source RENDER_LAYER_TOP (400000) / TOP+1
-    /// board-top particle layers. It is above every row item (HighestBoardZ=590) and below
-    /// TopUi/Hud (592); Fog shares the same effective integer and draws by tree order.
-    /// Root-level layers use TopParticle directly; children of EntityRoot/EntityLayer use
-    /// TopParticleLocal (= TopParticle - EntityRoot = 586). Actor top particles use ZAsRelative=false.</summary>
-    public const int TopParticle = CursorPreview;
+    /// <summary>R16-V02 strict seam, matching source TOP400000 &lt; FOG500000 &lt; UI_TOP:
+    /// HighestBoardZ590 &lt; TopParticle591 &lt; CursorPreview592 &lt; Fog/Storm593 &lt; TopUi/Hud594.
+    /// TopParticle is now a distinct integer below CursorPreview and Fog, so TOP particles no
+    /// longer tie Fog/Storm and paint over it when EntityRoot is a later sibling.</summary>
+    public const int TopParticle = HighestBoardZ + 1;
+    /// <summary>Cursor preview ghost / grid preview: above TOP particles, below Fog/Storm/UI.</summary>
+    public const int CursorPreview = TopParticle + 1;
+    /// <summary>RENDER_LAYER_FOG / storm: strictly above TOP particles and cursor preview,
+    /// strictly below UI top. FogLayer is before StormLayer in tree order within this own band.</summary>
+    public const int Fog = CursorPreview + 1;
+    /// <summary>RENDER_LAYER_UI_TOP: first index above the entire board, TOP, preview and fog bands.</summary>
+    public const int TopUi = Fog + 1;
+    /// <summary>Children of EntityRoot/EntityLayer use this local z to reach effective TopParticle591;
+    /// Actor top particles use ZAsRelative=false at the root-level TopParticle value.</summary>
     public const int TopParticleLocal = TopParticle - EntityRoot;
 
     // ---- root-level layers; each = TopUi + (former absolute z - 50) ----

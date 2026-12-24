@@ -402,8 +402,9 @@ public partial class R134ProjectileRowLayerProbe : Node2D
             Check("T: Source/Visuals are shared by reference with the controller (forwarded to row children), so old probe Source swaps affect every row",
                 layers.Count == 6 && layers.All(l => ReferenceEquals(l.Source, controller.Source) && ReferenceEquals(l.Visuals, controller.Visuals) && controller.Source != null && controller.Visuals != null),
                 "sourceRef=" + (layers.Count > 0 && ReferenceEquals(layers[0].Source, controller.Source)) + " visualsRef=" + (layers.Count > 0 && ReferenceEquals(layers[0].Visuals, controller.Visuals)));
-            Check("T: board/UI seam after RowBandZ stride100: HighestBoardZ=590 CursorPreview=591 Hud=592 EntityRoot=5; row5 layer eff555 < 590 < 591 < 592",
-                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.Hud == 592 && LevelLayerZ.TopUi == 592 && LevelLayerZ.EntityRoot == 5 &&
+            Check("T: R16 strict seam after RowBandZ: board590 < Top591 < Cursor592 < Fog593 < Hud/TopUi594; row5 layer eff555 below all",
+                LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == 592 &&
+                LevelLayerZ.Fog == 593 && LevelLayerZ.Hud == 594 && LevelLayerZ.TopUi == 594 && LevelLayerZ.EntityRoot == 5 &&
                 layers.Count == 6 && EffectiveZ(layers[5]) == 5 + RowBandZ.Projectile(5) && EffectiveZ(layers[5]) < LevelLayerZ.HighestBoardZ && EffectiveZ(layers[5]) < LevelLayerZ.CursorPreview && EffectiveZ(layers[5]) < LevelLayerZ.Hud,
                 "effRows=[" + string.Join(",", layers.Select(EffectiveZ)) + "]");
             var hitLayers = scene.FindChildren("ProjectileParticlesRow_*", "", true, false).OfType<CanvasItem>().OrderBy(l => l.Name.ToString(), StringComparer.Ordinal).ToList();
