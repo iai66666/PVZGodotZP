@@ -54,6 +54,8 @@ public abstract partial class ActorSprite : Node2D
     private float _headSpeed = 1f;
     private Vector2 _basePosition;
     private float _drawHeightOffsetY;
+    // R50: dynamic PlantFlowerPotHeightOffset delta applied after Configure (FlowerPot covered/uncovered).
+    private float _dynamicDrawHeightOffsetY;
     // r118: live PlantDrawHeightOffset doFloating sine component (non-flying plants on pool squares).
     // Added to the draw translation AND the DrawShadow offset parameter, never to State.Y.
     private float _floatingOffsetY;
@@ -131,6 +133,7 @@ public abstract partial class ActorSprite : Node2D
         // others (15,-8) = Zombie::UpdateReanim's body-overlay origin). The reanim
         // OffsetX/Y remain the extra art offset inside that overlay (e.g. P_05 +12,+12).
         _drawHeightOffsetY = drawHeightOffsetY;
+        _dynamicDrawHeightOffsetY = 0f;
         _floatingOffsetY = 0f;
         RuntimeZombieScale = float.IsFinite(runtimeZombieScale) && runtimeZombieScale > 0f ? runtimeZombieScale : 1f;
         var totalScaleX = visual.ScaleX * RuntimeZombieScale;
@@ -359,7 +362,8 @@ public abstract partial class ActorSprite : Node2D
         var sourceScale = new Vector2(spec.ScaleX * _shadowStageFactor, spec.ScaleY * _shadowStageFactor);
         var textureSize = new Vector2(_shadow.Texture.GetWidth(), _shadow.Texture.GetHeight());
         var topLeft = ActorShadow.CenterScaledTopLeft(
-            new Vector2(spec.OffsetX + _shadowOffsetDelta.X, spec.OffsetY + _shadowOffsetDelta.Y + _floatingOffsetY),
+            new Vector2(spec.OffsetX + _shadowOffsetDelta.X,
+                spec.OffsetY + _shadowOffsetDelta.Y + _floatingOffsetY + _dynamicDrawHeightOffsetY),
             textureSize, sourceScale);
         _shadow.Position = new Vector2((topLeft.X - Position.X) / parentScaleX,
             (topLeft.Y - Position.Y) / parentScaleY);
@@ -1263,6 +1267,25 @@ public abstract partial class ActorSprite : Node2D
         ApplyDrawPosition();
         // r87: the grave clip is a world-Y line, so moving the sprite (altitude) also moves the
         // uniform even when ClipBottomLocal itself stays unchanged.
+        Body?.RefreshClipWorldAnchor();
+    }
+
+    /// <summary>R50: update the total draw height offset after ActorSprite.Configure (Plant Actor
+    /// dynamic FlowerPot presence). The body moves by the delta from the last offset; the shadow
+    /// parameter receives the same cumulative delta on top of its data offset (which already
+    /// contains the original configure-time height offset). Used by FlowerPot coverage changes.</summary>
+    public void SetDynamicDrawHeightOffsetY(float drawHeightOffsetY)
+    {
+        if (!float.IsFinite(drawHeightOffsetY)) drawHeightOffsetY = 0f;
+        var delta = drawHeightOffsetY - _drawHeightOffsetY;
+        if (MathF.Abs(delta) < 0.0001f) return;
+        _drawHeightOffsetY = drawHeightOffsetY;
+        _dynamicDrawHeightOffsetY += delta;
+        _basePosition.Y += delta;
+        ApplyDrawPosition();
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        UpdateShadowTransform(parentScaleX, parentScaleY);
         Body?.RefreshClipWorldAnchor();
     }
 

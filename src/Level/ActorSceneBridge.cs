@@ -524,6 +524,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                     (finished ??= new List<long>()).Add(handle);
             }
         }
+        // R50: a Bungee-held plant may tick BEFORE its carrier (older handle); its visual sync
+        // would use the previous tick's carrier altitude. Source draws after all board updates,
+        // so re-sync held plants once after the whole actor pass to remove the one-tick/8px lag.
+        foreach (var actor in _actors.Values)
+        {
+            if (GodotObject.IsInstanceValid(actor) && actor.State.IsPlant && actor.State.OnBungeeState != 0)
+                actor.SyncVisualFrame();
+        }
         if (_pendingSummons.Count > 0)
         {
             foreach (var summoned in _pendingSummons)

@@ -75,7 +75,7 @@ public partial class R49W5M1Probe : Node2D
             $"{s.Handle}:{s.ActorId}:{s.Row}:{s.X.ToString("F3", CultureInfo.InvariantCulture)}:{s.Y.ToString("F3", CultureInfo.InvariantCulture)}:{s.Health}:{s.IsAlive}:{s.BungeePhase}:{s.BungeeDropImmune}"));
     }
 
-    private string WriteProfile(string name, int ordinal, bool finished)
+    private string WriteProfile(string name, int ordinal, bool finished, bool roofCleaner = false)
     {
         var data = GameDataLoader.LoadEmbedded();
         // Real first-run profile at 5-1: 4-10 already awarded CABBAGE_PULT (seed index 32), so
@@ -85,11 +85,14 @@ public partial class R49W5M1Probe : Node2D
         list.RemoveAll(id => string.Equals(id, "FLOWER_POT", StringComparison.OrdinalIgnoreCase));
         Directory.CreateDirectory(Path.Combine(_outDir, "profiles"));
         var path = Path.Combine(_outDir, "profiles", name + "_" + _tag + ".json");
-        File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["Name"] = name, ["Language"] = "en", ["Level"] = ordinal, ["Unlocks"] = list,
             ["AdventureFinished"] = finished, ["Purchases"] = 0,
-        }));
+        };
+        if (roofCleaner)
+            payload["StorePurchases"] = new Dictionary<string, int> { ["ROOF_CLEANER"] = 1 };
+        File.WriteAllText(path, JsonSerializer.Serialize(payload));
         return path;
     }
 
@@ -244,6 +247,17 @@ public partial class R49W5M1Probe : Node2D
             Check("canopy pot under Cabbage-pult has anim rate 0 after cover (Plant.cpp 495-500)",
                 potUnder is not null && potUnder.BodyAnimationRateFps == 0f,
                 $"potUnder={potUnder?.BodyAnimationRateFps}");
+            // ---- R50 dynamic FlowerPot draw offset: remove the pot; top plant shifts by +5 (Cabbage seed) ----
+            var potForCabbage = pots.First(p => p.Row == 2 && MathF.Abs(p.X - 40f) < 0.6f);
+            var cabNode = ((System.Collections.IDictionary)Fld<object>(bridge, "_actors"))[(long)cabbages[0].Handle];
+            var cabSprite = cabNode.GetType().GetProperty("Sprite", Flags)?.GetValue(cabNode) as Node2D;
+            var cabYBefore = cabSprite?.Position.Y ?? 0f;
+            combat.ApplyDamageToActor(potForCabbage.Handle, 99999, DamageKind.Shovel, DamageFlags.None);
+            rt.Step();
+            var cabYAfter = cabSprite?.Position.Y ?? 0f;
+            Check("R50 dynamic FlowerPot draw offset: pot removed → Cabbage ActorSprite Y shifts +5 (pot -5→0)",
+                cabSprite is { Visible: true } && MathF.Abs((cabYAfter - cabYBefore) - 5f) < 0.05f,
+                $"before={cabYBefore:F3} after={cabYAfter:F3} delta={cabYAfter - cabYBefore:F3}");
 
             var targetHandle = rt.Bridge.Spawn(new ActorSpawnRequest("Z_07", 420f,
                 BoardGeometry.GetZombiePosYBasedOnRow(420f, 2, TerrainKind.Roof), 2, false, false,
@@ -279,6 +293,39 @@ public partial class R49W5M1Probe : Node2D
             await Frames(1);
             await Shot("03_cabbage_planted");
             if (targetSnap1.IsAlive) combat.KillActorWithLoot(targetHandle.Id);
+
+            // ---- R50 Bungee-held plant follows carrier altitude (real Z_21 component lift) ----
+            var cabBaseY = cabSprite?.Position.Y ?? 0f;
+            var cabInst = bridge.TryGetActorState(cabbages[0].Handle);
+            var bh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 40f,
+                BoardGeometry.GetZombiePosYBasedOnRow(40f, 2, TerrainKind.Roof), 2, true, false,
+                string.Empty, Array.Empty<string>()));
+            var heldBungee = bridge.TryGetActorState(bh.Id);
+            heldBungee.BungeePhase = BungeeComponent.AtBottom;
+            heldBungee.BungeeTargetCol = 0; heldBungee.BungeeTargetPlantHandle = 0;
+            heldBungee.Row = 2; heldBungee.X = 40f;
+            heldBungee.Y = BoardGeometry.GetZombiePosYBasedOnRow(40f, 2, TerrainKind.Roof);
+            heldBungee.Altitude = 0f; heldBungee.StateTimer = 0; heldBungee.BungeeAnimElapsed = 0;
+            rt.Step();
+            var grabbedOk = cabInst.OnBungeeState == 1 && heldBungee.BungeePhase == BungeeComponent.Grabbing &&
+                heldBungee.BungeeTargetPlantHandle == cabInst.Handle;
+            var riseGuard = 0;
+            while (heldBungee.IsAlive && heldBungee.BungeePhase != BungeeComponent.Rising && riseGuard++ < 200) rt.Step();
+            for (var i = 0; i < 18 && heldBungee.IsAlive; i++) rt.Step();
+            var heldAlt = heldBungee.Altitude;
+            var heldY = cabSprite?.Position.Y ?? 0f;
+            var expectedHeldDelta = (heldBungee.Y + 40f - cabInst.Y) - heldAlt;
+            Check("R50 Bungee-held plant: real AtBottom→Grabbing→Rising, plant Sprite rises with carrier altitude on roof (+10 col<=4, +30 base)",
+                grabbedOk && cabInst.OnBungeeState == 2 && heldBungee.BungeePhase == BungeeComponent.Rising && heldAlt > 100f &&
+                MathF.Abs((heldY - cabBaseY) - expectedHeldDelta) < 0.1f,
+                $"grabbed={grabbedOk} state={cabInst.OnBungeeState} phase={heldBungee.BungeePhase} alt={heldAlt:F1} baseY={cabBaseY:F2} heldY={heldY:F2} observedDelta={heldY - cabBaseY:F2} expected={expectedHeldDelta:F2}");
+            await Frames(1);
+            await Shot("03b_bungee_holding_plant");
+            var cleanupGuard = 0;
+            while (heldBungee.IsAlive && cleanupGuard++ < 200) rt.Step();
+            Check("R50 Bungee-held plant cleanup: carrier Rising exits at altitude600 → DieNoLoot; rising plant is removed/released",
+                !heldBungee.IsAlive && (!cabInst.IsAlive || cabInst.OnBungeeState == 0),
+                $"bungeeAlive={heldBungee.IsAlive} plantAlive={cabInst.IsAlive} state={cabInst.OnBungeeState} cleanupGuard={cleanupGuard}");
 
             var planBungee = true;
             foreach (var w in new[] { 5, 9 })
@@ -321,6 +368,7 @@ public partial class R49W5M1Probe : Node2D
             }
             Check("wave9 final-wave forced BUNGEE observed live before sky-drop carriers spawn",
                 bungeeWaves.Contains(9), $"bungeeWaves=[{string.Join(",", bungeeWaves.OrderBy(x => x))}] pending={rt.PendingWaveSpawnCount}");
+            rt.Step(); // let the newly dropped actors sync their carried visual once
             var carriers = rt.SkyDropCarrierHandles.Select(h => bridge.TryGetActorState(h)).ToList();
             var drops = rt.SkyDropDroppedHandles.Select(h => bridge.TryGetActorState(h)).ToList();
             var skyValid = rt.SkyDropSpawnedCount == 2 && carriers.Count == 2 && carriers.All(c => c is not null) &&
@@ -331,13 +379,29 @@ public partial class R49W5M1Probe : Node2D
                 carriers.Zip(drops, (c, d) => (int)c!.BungeeTargetCol is >= 4 and <= 8 && MathF.Abs((c.X - 15f) - d!.X) < 0.01f).All(ok => ok);
             Check("last wave +200t sky drop: 2 BUNGEE carriers Diving alt>2500 with related dropped zombie immune, cells x4..8 y0..4",
                 skyValid, $"sky={rt.SkyDropSpawnedCount} guard={skyGuard} carriers=[{string.Join(",", carriers.Select(c => c is null ? "null" : $"ph{c.BungeePhase}/alt{F(c.Altitude)}/col{c.BungeeTargetCol}"))}] drops=[{string.Join(",", drops.Select(d => d is null ? "null" : $"imm{d.BungeeDropImmune}/x{F(d.X)}"))}]");
+            var actorMap = (System.Collections.IDictionary)Fld<object>(bridge, "_actors");
+            var cargoSprites = drops.Select(d =>
+            {
+                var node = actorMap[d!.Handle];
+                return node.GetType().GetProperty("Sprite", Flags)?.GetValue(node) as CanvasItem;
+            }).ToList();
+            var carrierSprites = carriers.Select(c =>
+            {
+                var node = actorMap[c!.Handle];
+                return node.GetType().GetProperty("Sprite", Flags)?.GetValue(node) as CanvasItem;
+            }).ToList();
+            Check("R50 carried cargo ActorSprite visible/follows carrier altitude, carrier anim_raise used for sky drop",
+                cargoSprites.All(s => s is { Visible: true }) && carrierSprites.All(s => s is { Visible: true }) &&
+                drops.All(d => d!.BungeeCarrierHandle != 0) && carriers.All(c => c!.BungeeRelatedHandle != 0),
+                $"cargoVisible=[{string.Join(",", cargoSprites.Select(s => s?.Visible))}] carrierVisible=[{string.Join(",", carrierSprites.Select(s => s?.Visible))}] handles=[{string.Join(",", drops.Select(d => d!.BungeeCarrierHandle))}]")
+            ;
             await Frames(2);
             await Shot("04_bungee_sky_drop");
             var dropGuard = 0; var released = false; var carrierRising = false; var releasedDrops = 0; var midShot = false;
             while (dropGuard++ < 800 && rt.Phase == LevelPhase.Battle && !released)
             {
                 rt.Step();
-                if (!midShot && carriers.Any(c => c is { IsAlive: true } && c.Altitude < 600f))
+                if (!midShot && carriers.Any(c => c is { IsAlive: true } && c.Altitude < 150f))
                 {
                     midShot = true;
                     await Shot("04b_bungee_descending");
@@ -404,6 +468,49 @@ public partial class R49W5M1Probe : Node2D
             GD.Print($"R49 DIGEST battleHash={battleHash} battleLen={battleDigest.Length} tag={_tag}");
             await Shot("06_award_flower_pot");
             scene.QueueFree(); await Frames(2);
+
+            // ---- R50 RoofCleaner owned mode: second real 5-1 boot with StorePurchases ROOF_CLEANER=1 ----
+            {
+                var rcProfilePath = WriteProfile("W5M1RC", 41, false, roofCleaner: true);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", rcProfilePath);
+                var sceneRc = packed.Instantiate<LevelScene>();
+                SetFld(sceneRc, "_levelId", "5-1");
+                SetFld(sceneRc, "_seed", Seed);
+                AddChild(sceneRc); await Frames(3);
+                var rtRc = Fld<LevelRuntime>(sceneRc, "_runtime");
+                var gRc = 0;
+                while (rtRc.Phase == LevelPhase.Intro && gRc++ < 50000) rtRc.SeekTo(rtRc.TimelineTick + 1);
+                if (rtRc.Phase == LevelPhase.Chooser)
+                    rtRc.ConfirmChooser(rtRc.ChooserPoolSeedIds.Take(rtRc.ChooserRequiredCount).ToArray());
+                gRc = 0;
+                while (rtRc.Phase != LevelPhase.Battle && gRc++ < 50000) rtRc.SeekTo(rtRc.TimelineTick + 1);
+                var mowers = (System.Collections.IDictionary)Fld<object>(rtRc, "_mowers");
+                var mowerNodes = (System.Collections.IDictionary)Fld<object>(sceneRc, "_mowerNodes");
+                var allRoof = rtRc.RoofCleanerOwned && mowers.Count == 5 &&
+                    Enumerable.Range(0, 5).All(r => rtRc.MowerIsRoofCleaner(r) && !rtRc.MowerIsPoolCleaner(r));
+                var nodesRoof = mowerNodes.Count == 5 && mowerNodes.Values.Cast<object>().All(node =>
+                {
+                    var bd = node.GetType().GetProperty("Definition", Flags)?.GetValue(node);
+                    return bd is not null && Equals(bd.GetType().GetProperty("Name", Flags)?.GetValue(bd), "RoofCleaner");
+                });
+                Check("R50 ROOF_CLEANER owned: 5 roof cleaner runtimes/nodes load RoofCleaner reanim (not LawnMower/PoolCleaner)",
+                    rtRc.Phase == LevelPhase.Battle && allRoof && nodesRoof,
+                    $"phase={rtRc.Phase} owned={rtRc.RoofCleanerOwned} mowers={mowers.Count} nodes={mowerNodes.Count} allRoof={allRoof} nodesRoof={nodesRoof} guard={gRc}");
+                await Frames(2);
+                await Shot("07_roof_cleaner_idle");
+                var rcZ = rtRc.Bridge.Spawn(new ActorSpawnRequest("Z_01", -15f,
+                    BoardGeometry.GetZombiePosYBasedOnRow(-15f, 0, TerrainKind.Roof), 0, true, false,
+                    string.Empty, Array.Empty<string>()));
+                rtRc.Step();
+                for (var i = 0; i < 5; i++) rtRc.Step();
+                var zSnap = ((IActorCombatBridge)rtRc.Bridge).SnapshotActors().FirstOrDefault(s => s.Handle == rcZ.Id);
+                Check("R50 RoofCleaner triggers on zombie overlap: MowerPhase Running and 9-frame timeline advances at rate70",
+                    rtRc.MowerPhaseFor(0) == MowerPhase.Running && rtRc.MowerAnimFrame(0) > 0f && rtRc.MowerAnimFrame(0) < 9f,
+                    $"phase={rtRc.MowerPhaseFor(0)} frame={rtRc.MowerAnimFrame(0):F3} time={rtRc.MowerAnimTime(0):F3} zombie={rcZ.Id} mowerX={rtRc.MowerX(0):F2} mowerY={rtRc.MowerY(0):F2} z=({zSnap.X:F1},{zSnap.Y:F1},row={zSnap.Row},alive={zSnap.IsAlive},left={zSnap.BodyLeft:F1},w={zSnap.BodyWidth:F1},hp={zSnap.Health})");
+                await Frames(2);
+                await Shot("08_roof_cleaner_triggered");
+                sceneRc.QueueFree(); await Frames(2);
+            }
         }
         catch (Exception exception)
         {

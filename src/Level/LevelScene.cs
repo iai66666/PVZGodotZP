@@ -1366,7 +1366,14 @@ public partial class LevelScene : Control
             // r118: the runtime (LawnMowerInitialize gate: water row AND purchased PoolCleaner)
             // decides the mower type. An unpurchased water row is an ordinary LawnMower.
             var isPoolCleaner = _runtime.MowerIsPoolCleaner(row);
-            var definition = isPoolCleaner ? _assets.Reanim("PoolCleaner") : lawnDefinition;
+            var isRoofCleaner = _runtime.MowerIsRoofCleaner(row);
+            var definition = isRoofCleaner ? _assets.Reanim("RoofCleaner")
+                : isPoolCleaner ? _assets.Reanim("PoolCleaner") : lawnDefinition;
+            if (isRoofCleaner && definition == null)
+            {
+                _assets.Warnings.Add($"RoofCleaner reanim missing; row {row} roof mower visual disabled");
+                continue;
+            }
             if (isPoolCleaner && definition == null)
             {
                 _assets.Warnings.Add($"PoolCleaner reanim missing; row {row} pool mower visual disabled");
@@ -1374,7 +1381,7 @@ public partial class LevelScene : Control
             }
             if (definition == null)
                 continue;
-            var mowerScale = isPoolCleaner ? 0.8f : LevelSceneMath.MowerIdleScale;
+            var mowerScale = isPoolCleaner ? 0.8f : isRoofCleaner ? 0.85f : LevelSceneMath.MowerIdleScale;
             var player = new ReanimPlayer
             {
                 Name = $"Mower{row}",
@@ -1388,12 +1395,24 @@ public partial class LevelScene : Control
             _mowerLayer.AddChild(player);
             try
             {
-                player.Configure(definition, isPoolCleaner ? "anim_land" : "anim_normal", loop: true, speed: 1f);
+                if (isRoofCleaner)
+                {
+                    // R50 RoofCleaner reanim has no anim_* clips: play its full 9-frame timeline
+                    // (LawnMower.cpp 48-81: REANIM_ROOF_CLEANER, AddReanimation(0,18), scale .85).
+                    player.ConfigureFrameRange(definition, "RoofCleaner", 0, definition.TimelineFrames - 1,
+                        loop: true, speed: 1f);
+                }
+                else
+                {
+                    player.Configure(definition, isPoolCleaner ? "anim_land" : "anim_normal", loop: true, speed: 1f);
+                }
                 player.Pause();
                 player.SeekNormalized(0f);
                 _mowerNodes[row] = player;
                 if (isPoolCleaner)
                     GD.Print($"LEVEL pool cleaner node row={row} reanim=PoolCleaner anim=anim_land scale=0.8");
+                if (isRoofCleaner)
+                    GD.Print($"LEVEL roof cleaner node row={row} reanim=RoofCleaner frames={definition.TimelineFrames} scale=0.85");
             }
             catch (Exception exception)
             {
@@ -3014,6 +3033,17 @@ public partial class LevelScene : Control
                     ? 80f + 1.25f * _runtime.MowerAltitude(row)
                     : null;
             }
+            else if (_runtime.MowerIsRoofCleaner(row))
+            {
+                // R50 LawnMower::Draw 323-354 LAWNMOWER_ROOF: graphics origin (mPosX+6,
+                // mPosY - mAltitude), idle mTransY -= 40, TRIGGERED mTransX -=10 / mTransY -=4;
+                // AddReanimation(0,18) => idle (mPosX+6, mPosY-22), triggered (mPosX-4,mPosY+14).
+                player.ClipBottomLocal = null;
+                var triggered = _runtime.MowerPhaseFor(row) == MowerPhase.Running;
+                var roofX = _runtime.MowerX(row) + (triggered ? -4f : 6f);
+                var roofY = _runtime.MowerY(row) + (triggered ? 14f : -22f);
+                player.Position = new Vector2(roofX - camera, roofY);
+            }
             else
             {
                 player.ClipBottomLocal = null;
@@ -4483,14 +4513,33 @@ public partial class LevelScene : Control
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
             var poolCleaner = _runtime.MowerIsPoolCleaner(row);
+            var roofCleaner = _runtime.MowerIsRoofCleaner(row);
             // original Draw skips the shadow while the pool cleaner is in the water.
             if (poolCleaner && _runtime.MowerPoolHeight(row) != PoolMowerHeight.Land)
                 continue;
-            // r116 LawnMower::Draw LAWNMOWER_POOL shadow anchor: mPosX-7-17, mPosY-altitude+47-8.
-            var rect = poolCleaner
-                ? new Rect2(_runtime.MowerX(row) - 24f - StageCameraX,
-                    mowerY - _runtime.MowerAltitude(row) + 39f, MowerShadowWidth, MowerShadowHeight)
-                : MowerShadowRect(_runtime.MowerX(row), mowerY, StageCameraX);
+            Rect2 rect;
+            if (poolCleaner)
+            {
+                rect = new Rect2(_runtime.MowerX(row) - 24f - StageCameraX,
+                    mowerY - _runtime.MowerAltitude(row) + 39f, MowerShadowWidth, MowerShadowHeight);
+            }
+            else if (roofCleaner)
+            {
+                // R50 LawnMower::Draw 302-311 LAWNMOWER_ROOF shadow param: mPosX-16,
+                // mPosY-altitude+11 (idle) or +47 (TRIGGERED), scaleX=1, scaleY=1.2.
+                // PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre fixed.
+                var triggered = _runtime.MowerPhaseFor(row) == MowerPhase.Running;
+                var paramX = _runtime.MowerX(row) - 16f;
+                var paramY = _runtime.MowerY(row) + (triggered ? 47f : 11f);
+                var (left, top) = ShadowGeometry.CenterScaledTopLeft(paramX, paramY,
+                    MowerShadowWidth, MowerShadowHeight, 1f, 1.2f);
+                rect = new Rect2(left - StageCameraX, top, MowerShadowWidth, MowerShadowHeight * 1.2f);
+            }
+            else
+            {
+                // r116 LawnMower::Draw LAWNMOWER_POOL shadow anchor: mPosX-7-17, mPosY-altitude+47-8.
+                rect = MowerShadowRect(_runtime.MowerX(row), mowerY, StageCameraX);
+            }
             // Source FUN_00458a80@0x458a80 calls the cel-scaled draw helper with
             // (mPosX-7, mPosY-yOffset+47); that helper treats the pair as the cel's
             // TOP-LEFT, not its centre (PvzpDrawImageCelScaledF). Centring it here

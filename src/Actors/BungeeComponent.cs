@@ -231,8 +231,9 @@ public sealed class BungeeComponent : IActorComponent
         // 1294-1298: diving scream below 1500 (final boss exception not in 5-1).
         if (actor.BungeePhase == Diving && actor.Altitude < _screamAltitude)
         {
-            // Original FOLEY_BUNGEE_SCREAM (bungee_scream.ogg) is absent from the startup slice;
-            // keep the phase transition but do not play a wrong substitute sound.
+            // 1296 PlayFoley(FOLEY_BUNGEE_SCREAM): shared board RNG pitch/candidate draw. The
+            // three source samples are installed in startup_slice/sounds (R50).
+            context.Cue("bungee_scream");
             actor.BungeePhase = DivingScreaming;
         }
         if (actor.Altitude > _landingThreshold) return;
@@ -268,6 +269,7 @@ public sealed class BungeeComponent : IActorComponent
         if (BungeeTargetExcluded(top)) return;
         actor.BungeeTargetPlantHandle = top.Handle;
         top.OnBungeeState = GettingGrabbed;
+        top.BungeeCarrierHandle = actor.Handle;
     }
 
     private static void LiftTarget(ActorInstance actor, ActorContext context)
@@ -293,11 +295,13 @@ public sealed class BungeeComponent : IActorComponent
         if (actor.BungeePhase == Grabbing && plant is { IsPlant: true, IsAlive: true })
         {
             if (plant.OnBungeeState == GettingGrabbed) plant.OnBungeeState = NotOnBungee;
+            plant.BungeeCarrierHandle = 0;
             plant = null; // BungeeDropPlant nulls mTargetPlantID for the GRABBING branch
         }
         if (plant is { IsPlant: true, IsAlive: true } && plant.OnBungeeState == RisingWithBungee)
         {
             plant.OnBungeeState = NotOnBungee;
+            plant.BungeeCarrierHandle = 0;
             ActorSimulation.ApplyDamage(plant, 1_000_000, DamageKind.Chomp, host);
         }
         var dropped = actor.BungeeRelatedHandle != 0 ? host.FindActor(actor.BungeeRelatedHandle) : null;
@@ -316,6 +320,7 @@ public sealed class BungeeComponent : IActorComponent
         carrier.X = BoardGeometry.GridToPixelX(gridX);
         carrier.Y = host.GetZombieRowY(carrier.X, gridY);
         carrier.BungeeRelatedHandle = dropped.Handle;
+        dropped.BungeeCarrierHandle = carrier.Handle;
         carrier.BungeePhase = Diving;
         carrier.BungeeAnimElapsed = 0;
         dropped.X = carrier.X - 15f;

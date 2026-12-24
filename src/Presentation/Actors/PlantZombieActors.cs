@@ -64,9 +64,7 @@ public sealed partial class PlantActor : Actor
     private static readonly Color HighlightAdditiveColor = new(1f, 1f, 1f, 196f / 255f);
     private bool _highlighted;
     // r54 generic graveConsume sink: Plant::Animate 2780-2783 adds curve(400..0 -> 0..30, linear)
-    // to the body offsetY while EATING. Stored relative to the configured Sprite.Position.
-    private Vector2 _plantBaseSpritePosition;
-    private bool _plantBaseSpritePositionCaptured;
+    // to the body offsetY while EATING; applied through ActorSprite.SetDrawOffset (R50).
     private float _plantBodyOffsetY;
     // r58: Plant::Animate top-of-tick mShakeOffsetX/Y body draw offset (Plant::Draw GOTY
     // 4025-4026, added after DrawShadow), copied from State.PlantShakeOffsetX/Y.
@@ -99,8 +97,6 @@ public sealed partial class PlantActor : Actor
         _stateAnimationActive = false;
         _stateAnimationState = -1;
         ResetMagnetVisualState();
-        _plantBaseSpritePosition = Sprite?.Position ?? Vector2.Zero;
-        _plantBaseSpritePositionCaptured = Sprite is not null;
         _plantBodyOffsetY = float.NaN;
         _plantShakeOffset = new Vector2(float.NaN, float.NaN);
         RegisterHealthStageAliases();
@@ -174,6 +170,7 @@ public sealed partial class PlantActor : Actor
         if (Sprite is null)
             return;
         ApplyPlantBodyOffset();
+        ApplyBungeePlantFollow();
         ApplyPlantShakeOffset();
         ApplySquashShadowOffset();
 
@@ -539,11 +536,10 @@ public sealed partial class PlantActor : Actor
     {
         if (Sprite is null)
             return;
-        if (!_plantBaseSpritePositionCaptured)
-        {
-            _plantBaseSpritePosition = Sprite.Position;
-            _plantBaseSpritePositionCaptured = true;
-        }
+        // R50 dynamic PlantDrawHeightOffset: FlowerPot present/absent changes the top plant's
+        // PlantFlowerPotHeightOffset(seed,1) after Configure (Plant.cpp 3436-3486/3576-3580).
+        // Identity for non-roof/non-pot plants; ActorSprite moves both body and shadow parameter.
+        Sprite.SetDynamicDrawHeightOffsetY(PlantDrawHeightOffsetFor(State, Host));
         var sink = 0f;
         if (State.Definition.FindComponent("graveConsume") is { } grave &&
             State.State == GraveConsumeComponent.StateEating)
@@ -555,8 +551,40 @@ public sealed partial class PlantActor : Actor
         if (float.IsNaN(_plantBodyOffsetY) || Math.Abs(sink - _plantBodyOffsetY) > 0.0001f)
         {
             _plantBodyOffsetY = sink;
-            Sprite.Position = _plantBaseSpritePosition + new Vector2(0f, sink);
+            Sprite.SetDrawOffset(0f, sink);
         }
+    }
+
+    /// <summary>R50 Bungee-grabbed/rising plant: Board::Draw skips mOnBungeeState != NOT_ON_BUNGEE
+    /// (Board.cpp 6153); Zombie::DrawBungeeReanim draws the plant at carrier graphics with
+    /// mTransY += 30 - mAltitude (+10 roof col<=4, -34 Spikeweed while RISING). Follow the
+    /// carrier height here; it restores at the original cell on release/death.</summary>
+    private void ApplyBungeePlantFollow()
+    {
+        if (Sprite is null)
+            return;
+        if (State.OnBungeeState == 0 || State.BungeeCarrierHandle == 0)
+        {
+            Sprite.SetAltitude(0f);
+            return;
+        }
+        // Board::Draw skips such plants; source draws their shadow inside the carrier graphics
+        // at the lifted Y. ActorSprite's sibling shadow is world-fixed at the old ground cell,
+        // so suppress that stale ground shadow while the plant is being carried/rising.
+        Sprite.SetShadowVisible(false);
+        var carrier = Host.FindActor(State.BungeeCarrierHandle);
+        if (carrier is null || !carrier.IsAlive)
+        {
+            Sprite.SetAltitude(0f);
+            return;
+        }
+        var extra = 30f;
+        if (carrier.BungeePhase == BungeeComponent.Rising && State.Definition.HasComponent("spikeweed"))
+            extra -= 34f;
+        if (BoardGeometry.PixelToGridX((int)MathF.Floor(State.X)) <= 4 && Host.Terrain == TerrainKind.Roof)
+            extra += 10f;
+        Sprite.SetAltitude(carrier.Altitude);
+        Sprite.SetDrawOffset(carrier.X - State.X, carrier.Y + extra - State.Y);
     }
 
     /// <summary>
@@ -1544,6 +1572,8 @@ public sealed partial class ZombieActor : Actor
     // Newspaper phase presentation state (driven by NewspaperComponent.State, never by an actor id).
     private bool _paperMad;
     private bool _paperMadHeadApplied;
+    // R50: cargo drawn following its Bungee carrier instead of hidden at its ground cell.
+    private bool _bungeeCargoFollowApplied;
     private bool _vaulting;
     // W4 4-1 Z_16: Magnet disarm hide box/handle prefixes once (Plant.cpp 1951-1952).
     private bool _jackBoxHidden;
@@ -1861,12 +1891,29 @@ public sealed partial class ZombieActor : Actor
     {
         if (Sprite is null)
             return;
-        // W5 Z_21 HEIGHT_GETTING_BUNGEE_DROPPED: source Zombie::Draw 6299-6300 hides the own body
-        // while it is drawn by the carrier's DrawBungeeReanim; restore on release.
+        // W5 Z_21 HEIGHT_GETTING_BUNGEE_DROPPED (R50): own Draw returns, but the carrier's
+        // DrawBungeeReanim draws the cargo from the same reanim with mTransY -= carrier.mAltitude.
+        // Reuse the dropped actor's configured ActorSprite (keeps cone/etc hidden tracks), set
+        // idle loop rate0 per Zombie.cpp 1166, and follow carrier altitude/X-Y relation.
         if (State.BungeeDropImmune)
         {
-            Sprite.Visible = false;
+            var carrier = State.BungeeCarrierHandle != 0 ? Host.FindActor(State.BungeeCarrierHandle) : null;
+            if (carrier is null || !carrier.IsAlive)
+            {
+                Sprite.Visible = false;
+                return;
+            }
+            Sprite.Visible = true;
+            Sprite.SetAltitude(carrier.Altitude);
+            Sprite.SetDrawOffset(0f, carrier.Y - State.Y);
+            _bungeeCargoFollowApplied = true;
+            Sprite.SeekSnorkelBodyFrame("anim_idle", 0f, 0f, true, false);
             return;
+        }
+        if (_bungeeCargoFollowApplied)
+        {
+            _bungeeCargoFollowApplied = false;
+            Sprite.SetDrawOffset(0f, 0f);
         }
         if (!Sprite.Visible && State.IsAlive && !State.ImmediateBodyRemoval)
             Sprite.Visible = true;
@@ -2603,8 +2650,17 @@ public sealed partial class ZombieActor : Actor
         {
             case BungeeComponent.Diving:
             case BungeeComponent.DivingScreaming:
-                clip = "anim_drop"; rate = 24f; loop = true;
-                normalized = (elapsed * rate / 100f / 9f) % 1f;
+                if (State.BungeeRelatedHandle != 0)
+                {
+                    // BungeeDropZombie 1159: PlayZombieReanim(anim_raise, ONCE_AND_HOLD, 36).
+                    clip = "anim_raise"; rate = 36f; loop = false;
+                    normalized = Mathf.Min(1f, elapsed * rate / (100f * 13f));
+                }
+                else
+                {
+                    clip = "anim_drop"; rate = 24f; loop = true;
+                    normalized = (elapsed * rate / 100f / 9f) % 1f;
+                }
                 break;
             case BungeeComponent.AtBottom:
                 clip = "anim_idle"; rate = 24f; loop = true;

@@ -61,9 +61,10 @@ public partial class R116World3R120Probe
             b29l.MissingZombieTypeIndices.SequenceEqual(new[] { z["CONEHEAD_ZOMBIE"], z["BUCKETHEAD_ZOMBIE"], z["SNORKEL_ZOMBIE"], z["ZOMBONI"], z["ZOMBIE_BOBSLED_TEAM"], z["DOLPHIN_RIDER_ZOMBIE"] }) &&
             b29l.PointsAfterMissing == 26 && b29l.SpendBudget == 26 && budgets.All(b => b.IntroZombieTypeIndex == -1) && budgets.All(b => b.IsFlag == (b.Index == 9 || b.Index == 19 || b.Index == 29)),
             "forced=" + b29l.ForcedZombieTypeIndices.Count + " missing=" + b29l.MissingZombieTypeIndices.Count + " spend=" + b29l.SpendBudget);
-        Check("routes: 30 implemented (3-1..3-10); 4-1..5-9 still legacy schemaVersion 2 pending; 5-10 v3 capability=false pending",
-            LevelSceneRoute.IsImplemented("3-10", data) && LevelSceneRoute.GetUnsupportedReason(def, data) == null && data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)) == 30 &&
-            Enumerable.Range(31, 19).All(i => data.GetLevel(i).Definition.SchemaVersion == 2 && !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data) &&
+        Check("routes (R50 sync): 41 implemented (1-1..5-1); 5-2..5-9 still legacy schemaVersion 2 pending; 5-10 v3 capability=false pending",
+            LevelSceneRoute.IsImplemented("3-10", data) && LevelSceneRoute.GetUnsupportedReason(def, data) == null && data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)) == 41 &&
+            Enumerable.Range(31, 11).All(i => LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)) &&
+            Enumerable.Range(42, 8).All(i => data.GetLevel(i).Definition.SchemaVersion == 2 && !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data) &&
                 (LevelSceneRoute.GetUnsupportedReason(data.GetLevel(i).Definition, data) ?? "").Contains("schemaVersion 2") && LevelSceneRoute.IsPendingMigration(data.GetLevel(i).Definition, data)) &&
             data.GetLevel(50).Definition.SchemaVersion == 3 && data.GetLevel(50).Definition.Capabilities?.LevelScene == false && !LevelSceneRoute.IsImplemented(data.GetLevel(50).Definition, data) &&
             (LevelSceneRoute.GetUnsupportedReason(data.GetLevel(50).Definition, data) ?? "").Contains("capabilities.levelScene"),

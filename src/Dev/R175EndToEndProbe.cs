@@ -29,8 +29,8 @@ namespace PVZGodotZP.Dev;
 ///    last zombie's actual seed packet must fall/land, real mouse click must collect it, the
 ///    600-tick white fade must reach Phase.Won, the AwardScreen must be CABBAGE_PULT and the
 ///    profile must persist Level41 + Unlock CABBAGE_PULT. A real Continue click must request
-///    5-1; the root-level observer verifies the actual new LevelScene honestly shows the
-///    NotMigrated / rebuild screen because 5-1 is still pending (no fake runtime).
+///    5-1; R50 updated: the root-level observer verifies the actual new LevelScene is a real
+///    routed 5-1 runtime (Intro/roof), not the retired NotMigrated/rebuild screen.
 /// Usage: R175EndToEndProbe.tscn -- --out=DIR --tag=name --wide=0
 /// </summary>
 public partial class R175EndToEndProbe : Node2D
@@ -511,9 +511,9 @@ public partial class R175EndToEndProbe : Node2D
             Fld<bool>(scene, "_awardNextLevelRequested") && Fld<string>(scene, "_awardNextLevelId") == "5-1" && Fld<int>(scene, "_awardSavedLevel") == 41 &&
             !Fld<bool>(scene, "_selfTest") && !scene.IsAwardStoreOpen && transition != null && transition.IsTransitioning && transition.PendingLevelId == "5-1",
             $"requested={Fld<bool>(scene, "_awardNextLevelRequested")} next='{Fld<string>(scene, "_awardNextLevelId")}' saved={Fld<int>(scene, "_awardSavedLevel")} selftest={Fld<bool>(scene, "_selfTest")} transitioning={transition?.IsTransitioning} pending='{transition?.PendingLevelId}'");
-        Check("5-1 is honestly pending migration (not silently fake-routed): LevelSceneRoute IsPendingMigration true, unsupported reason nonempty; never claim 5-1 playable",
-            LevelSceneRoute.IsPendingMigration("5-1", data) && !LevelSceneRoute.IsImplemented("5-1", data) && !string.IsNullOrWhiteSpace(unsupported),
-            $"implemented={LevelSceneRoute.IsImplemented("5-1", data)} reason='{unsupported}'");
+        Check("R50: next 5-1 is now implemented/routed (v3 capability.levelScene=true); not pending/rebuild",
+            LevelSceneRoute.IsImplemented("5-1", data) && !LevelSceneRoute.IsPendingMigration("5-1", data) && unsupported is null,
+            $"implemented={LevelSceneRoute.IsImplemented("5-1", data)} reason='{unsupported ?? "<null>"}'");
 
         var observer = new R175NotMigratedObserver { Name = "R175NotMigratedObserver" };
         GetTree().Root.AddChild(observer);
@@ -524,7 +524,7 @@ public partial class R175EndToEndProbe : Node2D
     }
 }
 
-/// <summary>Survives the real Continue ChangeSceneToFile and verifies the honest 5-1 pending-migration screen.</summary>
+/// <summary>Survives the real Continue ChangeSceneToFile and verifies the real routed 5-1 Intro/roof runtime (R50).</summary>
 public partial class R175NotMigratedObserver : Node
 {
     private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
@@ -551,7 +551,7 @@ public partial class R175NotMigratedObserver : Node
         if (_waited > 30.0)
         {
             _started = true;
-            R175EndToEndProbe.Check("real StartupTransition delivered the next LevelScene (5-1 pending screen) within 30s", false,
+            R175EndToEndProbe.Check("real StartupTransition delivered the next 5-1 LevelScene within 30s", false,
                 $"current={tree.CurrentScene?.Name} frames={_waitedFrames} waited={_waited:F1}");
             R175EndToEndProbe.SummaryAndQuit();
         }
@@ -574,20 +574,23 @@ public partial class R175NotMigratedObserver : Node
             R175EndToEndProbe.Check("real Continue → ChangeSceneToFile loaded actual new LevelScene for next 5-1 (current scene is LevelScene)",
                 scene.GetTree().CurrentScene == scene && levelId == "5-1",
                 $"current={GetTree().CurrentScene?.Name}/{GetTree().CurrentScene?.GetType().Name} id={levelId} waitedFrames={_waitedFrames}");
-            R175EndToEndProbe.Check("next 5-1 is blocked honestly on rebuild screen: _notMigrated true, NotMigratedLayer node exists, no runtime fabricated, route reason nonempty",
-                notMigrated && layer != null && rt == null && !LevelSceneRoute.IsImplemented("5-1", data) && !string.IsNullOrWhiteSpace(reason),
-                $"id={levelId} notMigrated={notMigrated} layer={(layer != null)} runtime={(rt == null ? "null" : rt.GetType().Name)} implemented={LevelSceneRoute.IsImplemented("5-1", data)} reason='{reason}'");
+            var nextRuntime = rt as LevelRuntime;
+            R175EndToEndProbe.Check("R50: next 5-1 boots a real LevelRuntime (roof 5-1, Phase Intro/Chooser/Battle, not _notMigrated), no rebuild layer",
+                !notMigrated && layer == null && nextRuntime != null && LevelSceneRoute.IsImplemented("5-1", data) && reason is null &&
+                nextRuntime.Plan.Id == "5-1" && nextRuntime.Plan.Terrain == TerrainKind.Roof &&
+                nextRuntime.Phase is LevelPhase.Intro or LevelPhase.Chooser or LevelPhase.Battle,
+                $"id={levelId} notMigrated={notMigrated} layer={(layer != null)} runtime={(rt == null ? "null" : rt.GetType().Name)} implemented={LevelSceneRoute.IsImplemented("5-1", data)} reason='{reason ?? "<null>"}' phase={(nextRuntime != null ? nextRuntime.Phase.ToString() : "null")} terrain={(nextRuntime != null ? nextRuntime.Plan.Terrain.ToString() : "null")}");
             await Frames(2);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             var img = GetViewport().GetTexture()?.GetImage();
             if (img != null)
             {
-                var path = Path.Combine(R175EndToEndProbePath(), R175Tag() + "_win_04_next_51_not_migrated.png");
+                var path = Path.Combine(R175EndToEndProbePath(), R175Tag() + "_win_04_next_51_real_intro.png");
                 var e = img.SavePng(path);
-                R175EndToEndProbe.Check("capture real 5-1 rebuild-in-progress screen", e == Error.Ok && File.Exists(path), path);
+                R175EndToEndProbe.Check("capture real 5-1 Intro/roof LevelScene after Continue", e == Error.Ok && File.Exists(path), path);
             }
-            else R175EndToEndProbe.Check("capture real 5-1 rebuild-in-progress screen", false, "null viewport image");
+            else R175EndToEndProbe.Check("capture real 5-1 Intro/roof LevelScene after Continue", false, "null viewport image");
         }
         catch (Exception ex)
         {

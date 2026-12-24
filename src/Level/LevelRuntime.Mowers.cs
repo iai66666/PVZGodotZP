@@ -26,6 +26,7 @@ public sealed partial class LevelRuntime
     public float MowerLastSpeed(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Speed : 0f;
     // r116 PoolCleaner accessors (presentation + probes).
     public bool MowerIsPoolCleaner(int row) => _mowers.TryGetValue(row, out var mower) && mower.IsPoolCleaner;
+    public bool MowerIsRoofCleaner(int row) => _mowers.TryGetValue(row, out var mower) && mower.IsRoofCleaner;
     public float MowerAltitude(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Altitude : 0f;
     public PoolMowerHeight MowerPoolHeight(int row) => _mowers.TryGetValue(row, out var mower) ? mower.PoolHeight : PoolMowerHeight.Land;
     public string MowerAnimation(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Animation : "anim_normal";
@@ -80,10 +81,13 @@ public sealed partial class LevelRuntime
             }
             return;
         }
-        mower.AnimTime += MowerAnimRateFps * 0.01f / MowerAnimFrameCount;
+        // R50 RoofCleaner: source RoofCleaner reanim has no named clips; timeline 9 frames and
+        // StartMower mAnimRate=70. Reanimation::Update uses frameCount=9; GetFrameTime span=8.
+        var frameCount = mower.IsRoofCleaner ? 9 : MowerAnimFrameCount;
+        mower.AnimTime += MowerAnimRateFps * 0.01f / frameCount;
         while (mower.AnimTime >= 1f)
             mower.AnimTime -= 1f;
-        mower.AnimFrame = mower.AnimTime * (MowerAnimFrameCount - 1);
+        mower.AnimFrame = mower.AnimTime * (frameCount - 1);
     }
 
     private void InitializeMowers()
@@ -107,6 +111,7 @@ public sealed partial class LevelRuntime
             // row gets an ordinary LAWNMOWER_LAWN; LawnMower::Update 260-268 makes that land
             // mower splash and Die() when it reaches mPosX > 50, so it cannot clear the pool.
             var poolCleaner = waterRow && PoolCleanerOwned;
+            var roofCleaner = Plan.Terrain == TerrainKind.Roof && RoofCleanerOwned;
             _mowers[row] = new MowerRuntime
             {
                 Row = row,
@@ -114,6 +119,7 @@ public sealed partial class LevelRuntime
                 X = MowerIntroFrom,
                 Y = BoardGeometry.GetPosYBasedOnRow(MowerIntroFrom + 40f, row, Plan.Terrain) + MowerYOffset,
                 IsPoolCleaner = poolCleaner,
+                IsRoofCleaner = roofCleaner,
                 Animation = poolCleaner ? "anim_land" : "anim_normal",
             };
         }
@@ -295,6 +301,8 @@ public sealed partial class LevelRuntime
             AdvanceMowerAnimation(mower);
             if (mower.IsPoolCleaner)
                 UpdatePoolMower(mower);
+            // RoofCleaner has no pool height/altitude machine; it rolls on the roof with normal
+            // MowZombie (LawnMower.cpp 343-354 only changes draw translation, not movement).
             // r118 LawnMower::Update (LawnMower.cpp:260-268): an ordinary LAWNMOWER_LAWN on a
             // pool row splashes at mPosX > 50 (planting_pool at mPosX+50, mPosY+67), plays
             // SOUND_ZOMBIE_ENTERING_WATER and Die()s - it cannot keep clearing that row.

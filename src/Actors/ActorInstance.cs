@@ -112,6 +112,8 @@ public sealed partial class ActorInstance
     public int BungeeTargetCol { get; set; } = -1;
     public long BungeeTargetPlantHandle { get; set; }
     public long BungeeRelatedHandle { get; set; }
+    /// <summary>R50 visual relation: for a carried cargo or a Bungee-grabbed plant, the carrier handle.</summary>
+    public long BungeeCarrierHandle { get; set; }
     public int BungeeAnimElapsed { get; set; }
     public bool BungeeDropImmune { get; set; }
     public int OnBungeeState { get; set; }
@@ -575,6 +577,7 @@ public sealed partial class ActorInstance
         BungeeTargetCol = -1;
         BungeeTargetPlantHandle = 0;
         BungeeRelatedHandle = 0;
+        BungeeCarrierHandle = 0;
         BungeeAnimElapsed = 0;
         BungeeDropImmune = false;
         OnBungeeState = 0;

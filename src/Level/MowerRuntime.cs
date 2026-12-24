@@ -27,6 +27,8 @@ public sealed class MowerRuntime
     public float Speed;
     // r116 PoolCleaner (water-row mower): original LawnMower mMowerType LAWNMOWER_POOL state.
     public bool IsPoolCleaner;
+    /// <summary>R50 W5: StageHasRoof LawnMower type LAWNMOWER_ROOF (reanim RoofCleaner).</summary>
+    public bool IsRoofCleaner;
     public PoolMowerHeight PoolHeight = PoolMowerHeight.Land;
     public float Altitude;
     /// <summary>Reanimation clip: anim_normal for LawnMower; anim_land/anim_water/anim_suck/anim_landsuck for PoolCleaner.</summary>

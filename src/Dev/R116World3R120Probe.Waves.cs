@@ -256,11 +256,11 @@ public partial class R116World3R120Probe
             SetFld(scene, "_selfTest", false);
             scene.QueueFree(); await Frames(3);
             var data = GameDataLoader.LoadEmbedded();
-            var allLegacy = Enumerable.Range(31, 19).All(i => data.GetLevel(i).Definition.SchemaVersion == 2 && !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data) &&
+            var allLegacy = Enumerable.Range(42, 8).All(i => data.GetLevel(i).Definition.SchemaVersion == 2 && !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data) &&
                 (LevelSceneRoute.GetUnsupportedReason(data.GetLevel(i).Definition, data) ?? "").Contains("schemaVersion 2"));
-            Check("after 3-10 completion: 4-1..5-9 are still legacy pending schemaVersion 2 and 5-10 still capability=false (nothing unlocked by completion; 4-1 NOT routed)",
-                allLegacy && data.GetLevel(31).Id == "4-1" && !LevelSceneRoute.IsImplemented("4-1", data) && data.GetLevel(31).Definition.SchemaVersion == 2 &&
-                (LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data) ?? "").Contains("schemaVersion 2") &&
+            Check("after 3-10 completion (R50 sync): 4-1..5-1 implemented/routed; 5-2..5-9 legacy pending schemaVersion 2; 5-10 capability=false",
+                allLegacy && Enumerable.Range(31, 11).All(i => LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)) &&
+                data.GetLevel(31).Id == "4-1" && data.GetLevel(41).Id == "5-1" &&
                 data.GetLevel(50).Definition.SchemaVersion == 3 && data.GetLevel(50).Definition.Capabilities?.LevelScene == false && !LevelSceneRoute.IsImplemented("5-10", data),
                 "4-1reason=" + (LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data) ?? "null"));
             var (pendingScene, _) = await BootAsync("4-1");

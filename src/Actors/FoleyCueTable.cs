@@ -83,6 +83,9 @@ public static class FoleyCueTable
     public const int SnowPeaSparkles = 27;
     // W4 P_32: PvzpFoley.cpp 75 FOLEY_MAGNETSHROOM pitch 2.0, one candidate magnetshroom.ogg.
     public const int MagnetShroom = 42;
+    // W5 Z_21 BungeeLanding: local/PvZ-Portable FoleyType 44 FOLEY_BUNGEE_SCREAM,
+    // pitchRange 2.0, three candidates bungee_scream/bungee_scream2/bungee_scream3 (flags 0).
+    public const int BungeeScream = 44;
     public const int ZombieFalling = 28;
     public const int Puff = 29;
     public const int Fume = 30;
@@ -281,6 +284,9 @@ public static class FoleyCueTable
         ["pogo_zombie"] = new(PogoZombie, new[] { "pogo_zombie.ogg" }, 4f),
         // W4 P_32 MAGNET_SHROOM: MagnetShroomAttactItem PlayFoley(FOLEY_MAGNETSHROOM) (id 42, pitch 2.0).
         ["magnetshroom"] = new(MagnetShroom, new[] { "magnetshroom.ogg" }, 2f),
+        // W5 Z_21 Zombie::BungeeLanding 1296 PlayFoley(FOLEY_BUNGEE_SCREAM): pitchRange 2.0,
+        // three candidates bungee_scream.ogg / bungee_scream2.ogg / bungee_scream3.ogg.
+        ["bungee_scream"] = new(BungeeScream, new[] { "bungee_scream.ogg", "bungee_scream2.ogg", "bungee_scream3.ogg" }, 2f),
     };
 
     public static IReadOnlyDictionary<string, FoleyCueSpec> All => ByCue;

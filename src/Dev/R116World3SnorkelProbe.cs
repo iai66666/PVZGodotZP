@@ -195,11 +195,12 @@ public partial class R116World3SnorkelProbe : Node2D
                 cat.Get("P_20").Status == ActorImplementationStatus.Implemented && cat.Get("P_23").Status == ActorImplementationStatus.Implemented &&
                 !c33.SeedBank.Chooser.Pool.Contains("TORCHWOOD"));
             var r116RoutedCount = data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data));
-            Check("static: routed 40 (1-1..4-10), 3-1..3-10 all yes, 5-1..5-10 pending",
-                r116RoutedCount == 40 &&
+            Check("static (R50 sync): routed 41 (1-1..5-1), 3-1..3-10 all yes, 5-2..5-10 pending",
+                r116RoutedCount == 41 &&
                 LevelSceneRoute.IsImplemented("3-1", data) && LevelSceneRoute.IsImplemented("3-2", data) && LevelSceneRoute.IsImplemented("3-3", data) &&
                 Enumerable.Range(24, 7).All(i => LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)) &&
-                Enumerable.Range(41, 10).All(i => !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)),
+                LevelSceneRoute.IsImplemented("5-1", data) &&
+                Enumerable.Range(42, 9).All(i => !LevelSceneRoute.IsImplemented(data.GetLevel(i).Definition, data)),
                 $"routed={r116RoutedCount} total={data.Levels.Count} 3-4={LevelSceneRoute.IsImplemented(data.GetLevel(24).Definition, data)} 5-1={LevelSceneRoute.IsImplemented(data.GetLevel(41).Definition, data)} reason5-1={LevelSceneRoute.GetUnsupportedReason(data.GetLevel(41).Definition, data) ?? "null"}");
 
             // ============================================== A: 3-3 chooser + THREEPEATER
