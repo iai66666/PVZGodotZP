@@ -3,6 +3,7 @@ using System.Linq;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
+using PVZGodotZP.Simulation;
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
@@ -12,7 +13,7 @@ namespace PVZGodotZP.Core.Tests;
 public sealed class World5M2CoreTests
 {
     [Fact]
-    public void Level52_V3_Data_IsRoof20Waves_NoIntro_FourPotColumns_AndOnlyNewRoute()
+    public void Level52_V3_Data_IsRoof20Waves_FullRoofIntro_NoDave_FourPotColumns_AndOnlyNewRoute()
     {
         var data = GameDataLoader.LoadEmbedded();
         var level = data.GetLevel(42); var d = level.Definition;
@@ -21,8 +22,16 @@ public sealed class World5M2CoreTests
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(d, data)); Assert.True(LevelSceneRoute.IsImplemented("5-2", data));
         Assert.Equal("roof", d.Terrain.Kind); Assert.Equal(5, d.Terrain.Rows); Assert.Equal(new[] { 0, 1, 2, 3, 4 }, d.Terrain.PlayableRows.ToArray());
         Assert.Equal(50, d.StartingSun); Assert.True(d.CoinDropEnabled);
-        Assert.Null(d.Intro); Assert.True(d.Dave is null || d.Dave.Variants.Count == 0); Assert.NotNull(d.Lawn); Assert.Equal(550, d.Lawn.MowerEntryTicks); Assert.NotNull(d.ReadySetPlant); Assert.True(d.ReadySetPlant.Enabled); Assert.Equal(1830, d.ReadySetPlant.DurationTicks);
-        Assert.Equal(1800, d.FirstCountdownReplay); Assert.Equal("grazetheroof", d.Music.Track); Assert.Equal(3.999637188208617d, d.Music.LoopOffsetSeconds, 9);
+        // R94 DATA-F1: ordinary adventure5-2 still has the full roof intro; only2-5 has no street preview.
+        Assert.NotNull(d.Intro); Assert.Equal(8380, d.Intro.DurationTicks);
+        Assert.Equal(5, d.Intro.Camera.Keyframes.Count); Assert.Equal(0, d.Intro.Camera.Keyframes[0].Tick); Assert.Equal(-220f, d.Intro.Camera.Keyframes[0].X); Assert.Equal(6000, d.Intro.Camera.Keyframes[^1].Tick); Assert.Equal(0f, d.Intro.Camera.Keyframes[^1].X);
+        Assert.Equal("PLAYERS_ROOF", d.Intro.HouseLabel!.TextKey); Assert.Equal(2900, d.Intro.HouseLabel.FadeOutTick);
+        var street = d.Intro.StreetZombies!; Assert.Equal("Z_01", street.Type); Assert.Equal(new[] { "Z_01", "Z_02", "Z_05", "Z_03", "Z_21" }, street.Types.ToArray());
+        Assert.Equal(5, street.GridColumns); Assert.Equal(5, street.GridRows); Assert.Equal(830f, street.OriginX); Assert.Equal(70f, street.OriginY); Assert.Equal(56f, street.StepX); Assert.Equal(90f, street.StepY); Assert.Equal(15f, street.JitterX); Assert.Equal(15f, street.JitterY); Assert.Equal(10, street.Capacity); Assert.True(street.RemoveWhenIntroEnds); Assert.False(street.AiEnabled);
+        Assert.Equal("chooseyourseeds", d.Intro.Music.Track); Assert.True(d.Intro.Music.FromStart); Assert.Equal("hugewave.ogg", d.Intro.HugeWaveSound); Assert.Equal("siren.ogg", d.Intro.SirenSound);
+        Assert.Null(d.Dave); // 5-2 has no Dave branch/variant; intro is still present (4-2 is the no-Dave template).
+        Assert.NotNull(d.Lawn); Assert.Equal(550, d.Lawn.MowerEntryTicks); Assert.NotNull(d.ReadySetPlant); Assert.True(d.ReadySetPlant.Enabled); Assert.Equal(1830, d.ReadySetPlant.DurationTicks);
+        Assert.Equal(1800, d.FirstCountdownReplay); Assert.True(d.FinishedAdventureReplaySchedule); Assert.False(data.GetLevel(41).Definition.FinishedAdventureReplaySchedule); Assert.Equal("grazetheroof", d.Music.Track); Assert.Equal(3.999637188208617d, d.Music.LoopOffsetSeconds, 9);
         Assert.Equal("background5.jpg", d.Presentation.Background); Assert.Equal(-220f, d.Presentation.BackgroundOffsetX); Assert.Equal(6, d.Presentation.SeedBankSlots);
         Assert.Equal("background5.jpg", d.Background.Texture); Assert.Equal(-220f, d.Background.OffsetX); Assert.Equal(0f, d.Background.OffsetY); Assert.Equal(0f, d.Background.CameraX);
         Assert.Equal("5-3", d.NextLevel); Assert.Equal("KERNEL_PULT", Assert.Single(d.Reward.Seeds));
@@ -96,6 +105,73 @@ public sealed class World5M2CoreTests
         Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(data.GetLevel(41).Definition, new[] { "SUNFLOWER", "PEASHOOTER" })); // 5-1 pool has no FLOWER_POT seed / HasSeedType false
         Assert.Equal("SEED_CHOOSER_ROOF_WARNING", SeedChooserAdvisor.StartWarningTextKey(SeedChooserStartWarning.Roof));
         Assert.Equal("SEED_CHOOSER_SUN_WARNING", SeedChooserAdvisor.StartWarningTextKey(SeedChooserStartWarning.Sun));
+
+        // R94 DATA-F3: NightSun/NightPuff/NightLily special wording is ONLY first-time mLevel==11 (2-1) /21 (3-1).
+        var night21 = data.GetLevel(11).Definition; var night22 = data.GetLevel(12).Definition;
+        Assert.True(SeedChooserAdvisor.StageIsNight(night21)); Assert.True(SeedChooserAdvisor.StageIsNight(night22));
+        Assert.Equal(SeedChooserStartWarning.PuffShroom, SeedChooserAdvisor.CheckStartButton(night21, new[] { "SUNFLOWER" }, firstTimeAdventure: true));
+        Assert.Equal(SeedChooserStartWarning.NightSun, SeedChooserAdvisor.CheckStartButton(night21, new[] { "PUFF_SHROOM" }, firstTimeAdventure: true));
+        Assert.Equal(SeedChooserStartWarning.Sun, SeedChooserAdvisor.CheckStartButton(night21, new[] { "PUFF_SHROOM" }, firstTimeAdventure: false));
+        Assert.Equal(SeedChooserStartWarning.Sun, SeedChooserAdvisor.CheckStartButton(night22, new[] { "PEASHOOTER" }, firstTimeAdventure: true));
+        var pool31 = data.GetLevel(21).Definition; var pool32 = data.GetLevel(22).Definition;
+        Assert.Equal(SeedChooserStartWarning.Lily, SeedChooserAdvisor.CheckStartButton(pool31, new[] { "SUNFLOWER" }, firstTimeAdventure: true));
+        Assert.Equal(SeedChooserStartWarning.Pool, SeedChooserAdvisor.CheckStartButton(pool31, new[] { "SUNFLOWER" }, firstTimeAdventure: false));
+        Assert.Equal(SeedChooserStartWarning.Pool, SeedChooserAdvisor.CheckStartButton(pool32, new[] { "SUNFLOWER" }, firstTimeAdventure: true));
+        Assert.Equal("SEED_CHOOSER_NIGHT_SUN_WARNING", SeedChooserAdvisor.StartWarningTextKey(SeedChooserStartWarning.NightSun));
+        Assert.Equal("SEED_CHOOSER_LILY_WARNING", SeedChooserAdvisor.StartWarningTextKey(SeedChooserStartWarning.Lily));
+
+        // R94 DATA-F4: all eight CheckSeedUpgrade pairs, source order, only when chosen upgrade lacks its base.
+        var pairs = new (string To, string From)[] { ("GATLING_PEA", "REPEATER"), ("WINTER_MELON", "MELON_PULT"), ("TWIN_SUNFLOWER", "SUNFLOWER"), ("SPIKEROCK", "SPIKEWEED"), ("COB_CANNON", "KERNEL_PULT"), ("GOLD_MAGNET", "MAGNET_SHROOM"), ("GLOOM_SHROOM", "FUME_SHROOM"), ("CATTAIL", "LILY_PAD") };
+        foreach (var pair in pairs)
+        {
+            var upDecision = SeedChooserAdvisor.EvaluateStartButton(d, new[] { "SUN_SHROOM", "FLOWER_POT", pair.To });
+            Assert.Equal(SeedChooserStartWarning.Upgrade, upDecision.Warning); Assert.Equal("SEED_CHOOSER_UPGRADE_WARNING", upDecision.MessageKey); Assert.Equal(pair.To, upDecision.UpgradeTo); Assert.Equal(pair.From, upDecision.UpgradeFrom);
+            Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, new[] { "SUN_SHROOM", "FLOWER_POT", pair.To, pair.From }));
+        }
+        Assert.Equal(("GATLING_PEA", "REPEATER"), SeedChooserAdvisor.FirstMissingUpgradeBase(new[] { "GATLING_PEA", "WINTER_MELON" }));
+        Assert.Equal(("WINTER_MELON", "MELON_PULT"), SeedChooserAdvisor.FirstMissingUpgradeBase(new[] { "GATLING_PEA", "REPEATER", "WINTER_MELON" }));
+
+        // FlyersAreComming scans the actual wave table; allowed-zombie presence alone is not enough.
+        var roofOk = new[] { "SUNFLOWER", "FLOWER_POT" };
+        Assert.Equal(SeedChooserStartWarning.Flyer, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, new[] { "ZOMBIE", "ZOMBIE", "BALLOON_ZOMBIE" }));
+        Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, new[] { "ZOMBIE", "CONEHEAD_ZOMBIE" }));
+        foreach (var protector in new[] { "CATTAIL", "CACTUS", "BLOVER" })
+        {
+            var protectedPicks = roofOk.Append(protector);
+            if (protector == "CATTAIL") protectedPicks = protectedPicks.Append("LILY_PAD"); // Cattail upgrade pair also checked
+            Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, protectedPicks, true, new[] { "BALLOON_ZOMBIE" }));
+        }
+        Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, new[] { "BALLOON_ZOMBIE" }, plantedSeedIds: new[] { "CACTUS" }));
+        Assert.Equal("SEED_CHOOSER_FLYER_WARNING", SeedChooserAdvisor.StartWarningTextKey(SeedChooserStartWarning.Flyer));
+        Assert.Equal(SeedChooserStartWarning.SeeingStars, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, gameMode: "seeing_stars"));
+        Assert.Equal(SeedChooserStartWarning.ArtWallnut, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, gameMode: "art_challenge_wallnut"));
+        Assert.Equal(SeedChooserStartWarning.ArtSunflower, SeedChooserAdvisor.CheckStartButton(d, roofOk, true, gameMode: "art_challenge_sunflower"));
+        Assert.Equal(SeedChooserStartWarning.None, SeedChooserAdvisor.CheckStartButton(d, new[] { "FLOWER_POT" }, true, gameMode: "last_stand"));
+    }
+
+    [Fact]
+    public void Level52_FinishedAdventureReplay_Is30Waves_SourceFormula_FlagsAndNoIntroducedZombie()
+    {
+        var data = GameDataLoader.LoadEmbedded(); var d = data.GetLevel(42).Definition;
+        var firstPlan = LevelInterpreter.Interpret(d, data); var first = firstPlan.Waves;
+        Assert.Equal(20, first.WaveCount); Assert.True(first.Points!.IntroducedZombieTypeIndex < 0);
+        Assert.Equal(4, first.Points.Budgets[10 - 1].BasePoints); // wave index9 first-time: 9/3+1=4
+        var replay = WaveReplayRules.BuildFinishedAdventureSchedule(first, data);
+        Assert.Equal(30, replay.WaveCount); Assert.Equal(30, replay.Points!.Budgets.Count);
+        Assert.Equal(Enumerable.Range(0, 30).Where(i => i is 9 or 19 or 29), replay.Points.FlagWaveIndices);
+        Assert.Equal(Enumerable.Range(0, 30).Where(i => i is 9 or 19 or 29), replay.Flags.Select((flag, i) => (flag, i)).Where(t => t.flag).Select(t => t.i));
+        Assert.All(replay.Points.Budgets, b => { Assert.Equal(b.Index * 2 / 5 + 1, b.BasePoints); Assert.Equal(-1, b.IntroZombieTypeIndex); Assert.Equal(1.0, b.PointMultiplier); });
+        Assert.Equal(5, replay.Points.Budgets[10].BasePoints); // reviewer oracle: wave10 aWave*2/5+1 => 5
+        Assert.Equal(8, replay.Points.Budgets[19].PlainNormals); // min(8, cap8)
+        Assert.Equal(8, replay.Points.Budgets[29].PlainNormals);
+        Assert.Equal(8, replay.Points.Budgets[29].ForcedZombieTypeIndices.Count(z => z == 0));
+        Assert.Equal(9, replay.Points.Budgets[29].ForcedZombieTypeIndices.Count);
+        Assert.All(replay.Points.Budgets[29].ForcedZombieTypeIndices, t => Assert.Contains(t, new[] { 0, 1 }));
+        Assert.Equal(1800, replay.FirstCountdownTicks); Assert.Equal(1800, replay.FirstCountdownReplayTicks);
+        // 5-1 boundary preserved: its introduced BUNGEE plan is not routed through the plain generator.
+        var plan51 = LevelInterpreter.Interpret(data.GetLevel(41).Definition, data);
+        Assert.True(plan51.Waves.Points!.IntroducedZombieTypeIndex >= 0);
+        Assert.Throws<InvalidOperationException>(() => WaveReplayRules.BuildFinishedAdventureSchedule(plan51.Waves, data));
     }
 
     [Fact]
@@ -127,6 +203,10 @@ public sealed class World5M2CoreTests
             Assert.All(picks, id => Assert.Equal(1, weights[id])); Assert.DoesNotContain("TORCHWOOD", picks);
             Assert.Equal(picks, SeedChooserAdvisor.CrazyDavePickSeeds(d, data, seed));
         }
+        // R94 MECH-03: MTRand::SRand(0)->4357. boardSeed4294967153 => LevelRandSeed0; 4214 =>4357 control.
+        Assert.Equal(0u, GravePlacementRules.LevelRandSeed(4294967153u, 42, 0, 1));
+        Assert.Equal(new[] { "PEASHOOTER", "THREEPEATER", "SQUASH" }, SeedChooserAdvisor.CrazyDavePickSeeds(d, data, 4294967153u, 0, 1));
+        Assert.Equal(SeedChooserAdvisor.CrazyDavePickSeeds(d, data, 4294967153u, 0, 1), SeedChooserAdvisor.CrazyDavePickSeeds(d, data, 4214u, 0, 1));
         var many = Enumerable.Range(0, 200).SelectMany(s => SeedChooserAdvisor.CrazyDavePickSeeds(d, data, (uint)s)).ToList();
         Assert.DoesNotContain("TORCHWOOD", many); // roof picks never include Torchwood across 200 seeds
         var dayMany = Enumerable.Range(0, 200).SelectMany(s => SeedChooserAdvisor.CrazyDavePickSeeds(day, dayData, (uint)s)).ToList();

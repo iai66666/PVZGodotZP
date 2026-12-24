@@ -82,14 +82,14 @@ public partial class R93W5M2Probe : Node2D
         return img;
     }
 
-    private string WriteProfile(string name, int level, bool finished)
+    private string WriteProfile(string name, int level, bool finished, string language = "en")
     {
         var data = GameDataLoader.LoadEmbedded();
         var list = data.Plants.Where(p => finished || p.SeedIndex <= 33).Select(p => p.Id).Distinct().ToList();
         if (!list.Contains("SHOVEL")) list.Add("SHOVEL");
         Directory.CreateDirectory(Path.Combine(_outDir, "profiles"));
         var path = Path.Combine(_outDir, "profiles", name + "_" + _tag + ".json");
-        var payload = new Dictionary<string, object?> { ["Name"] = name, ["Language"] = "en", ["Level"] = level, ["Unlocks"] = list, ["AdventureFinished"] = finished, ["Purchases"] = 0 };
+        var payload = new Dictionary<string, object?> { ["Name"] = name, ["Language"] = language, ["Level"] = level, ["Unlocks"] = list, ["AdventureFinished"] = finished, ["Purchases"] = 0 };
         File.WriteAllText(path, JsonSerializer.Serialize(payload));
         return path;
     }
@@ -102,7 +102,14 @@ public partial class R93W5M2Probe : Node2D
     private async Task AdvanceChooser(LevelScene s, int ticks = 32)
     {
         Call(s, "AdvanceChooserForTest", ticks);
+        ((CanvasItem)Priv(s, "_hudLayer")!).QueueRedraw();
         await Frames(1);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    }
+    private async Task AdvanceIntroToChooser(LevelScene s, LevelRuntime rt)
+    {
+        var guard = 0; while (rt.Phase == LevelPhase.Intro && guard++ < 100000) rt.SeekTo(rt.TimelineTick + 1);
+        Call(s, "EnsureChooserState"); Call(s, "SettleChooserForTest"); await Frames(2);
     }
     private async Task PickSeedUi(LevelScene s, string seedId)
     {
@@ -162,40 +169,44 @@ public partial class R93W5M2Probe : Node2D
             Check("5-2 data v3 roof5 playable0..4 chooser10 required6 pool34 ends FLOWER_POT cap levelScene",
                 d52.SchemaVersion == 3 && d52.Capabilities?.LevelScene == true && d52.Index == 42 && d52.Terrain.Kind == "roof" && d52.Terrain.Rows == 5 && d52.Terrain.PlayableRows.SequenceEqual(new[] { 0, 1, 2, 3, 4 }) && d52.SeedBank.Mode == "chooser" && d52.SeedBank.Capacity == 10 && d52.SeedBank.Chooser is { Required: 6 } ch && ch.Pool.Count == 34 && ch.Pool.Take(33).SequenceEqual(d51.SeedBank.Chooser!.Pool) && ch.Pool[^1] == "FLOWER_POT",
                 $"schema={d52.SchemaVersion} cap={d52.Capabilities?.LevelScene} index={d52.Index} terrain={d52.Terrain.Kind}/{d52.Terrain.Rows} playable=[{string.Join(",", d52.Terrain.PlayableRows)}] pool={d52.SeedBank.Chooser?.Pool.Count}");
-            Check("5-2 allowed5, 20 waves flags9/19 no intro/no forced intro, reward KERNEL_PULT next5-3", d52.AllowedZombies.SequenceEqual(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "POLE_VAULTING_ZOMBIE", "BUCKETHEAD_ZOMBIE", "BUNGEE_ZOMBIE" }) && d52.Waves.Count == 20 && d52.Waves.Points.FlagWaves.SequenceEqual(new[] { 9, 19 }) && d52.Waves.Points.Budgets.Count == 20 && d52.Waves.Points.Budgets.All(b => string.IsNullOrEmpty(b.IntroZombie)) && d52.Reward.Seeds.SequenceEqual(new[] { "KERNEL_PULT" }) && d52.NextLevel == "5-3",
+            Check("5-2 allowed5, 20 waves flags9/19 no forced intro zombie, reward KERNEL_PULT next5-3", d52.AllowedZombies.SequenceEqual(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "POLE_VAULTING_ZOMBIE", "BUCKETHEAD_ZOMBIE", "BUNGEE_ZOMBIE" }) && d52.Waves.Count == 20 && d52.Waves.Points.FlagWaves.SequenceEqual(new[] { 9, 19 }) && d52.Waves.Points.Budgets.Count == 20 && d52.Waves.Points.Budgets.All(b => string.IsNullOrEmpty(b.IntroZombie)) && d52.Reward.Seeds.SequenceEqual(new[] { "KERNEL_PULT" }) && d52.NextLevel == "5-3",
                 $"allowed=[{string.Join(",", d52.AllowedZombies)}] waves={d52.Waves.Count} flags=[{string.Join(",", d52.Waves.Points.FlagWaves)}] budgets={d52.Waves.Points.Budgets.Count} intros={d52.Waves.Points.Budgets.Count(b => !string.IsNullOrEmpty(b.IntroZombie))} reward=[{string.Join(",", d52.Reward.Seeds)}] next={d52.NextLevel}");
-            Check("5-2 no intro/Dave, roof music grazettheroof bg5 -220 slots6; reward music loop; 4-column pots=20", d52.Intro is null && (d52.Dave is null || d52.Dave.Variants.Count == 0) && d52.Music.Track == "grazetheroof" && Math.Abs((double)d52.Music.LoopOffsetSeconds - 3.999637188208617) < 0.00001 && d52.Background.Texture == "background5.jpg" && d52.Presentation.Background == "background5.jpg" && d52.Presentation.SeedBankSlots == 6 && d52.Presentation.BackgroundOffsetX == -220 && d52.Lawn?.MowerEntryTicks == 550 && d52.ReadySetPlant is { Enabled: true, DurationTicks: 1830 } && d52.FirstCountdownReplay == 1800 && FlowerPotRules.PreplacedRoofCells(42).Length == 20,
-                $"intro={d52.Intro is not null} dave={d52.Dave?.Variants.Count} music={d52.Music.Track}/{d52.Music.LoopOffsetSeconds} bg={d52.Background.Texture}/{d52.Background.OffsetX} slots={d52.Presentation.SeedBankSlots} wavesPots={FlowerPotRules.PreplacedRoofCells(42).Length}");
+            var intro52 = d52.Intro; var street52 = intro52?.StreetZombies;
+            Check("R94 DATA-F1 5-2 full roof intro:8380/5kf/house PLAYERS_ROOF/street5types/capacity10/chooseyourseeds/no Dave; roof music bg5 slots6", intro52 is { DurationTicks: 8380 } && intro52.Camera.Keyframes.Count == 5 && intro52.Camera.Keyframes[^1].Tick == 6000 && intro52.HouseLabel?.TextKey == "PLAYERS_ROOF" && street52 is not null && street52.Types.SequenceEqual(new[] { "Z_01", "Z_02", "Z_05", "Z_03", "Z_21" }) && street52.Capacity == 10 && intro52.Music?.Track == "chooseyourseeds" && d52.Dave is null && d52.Music.Track == "grazetheroof" && Math.Abs((double)d52.Music.LoopOffsetSeconds - 3.999637188208617) < 0.00001 && d52.Background.Texture == "background5.jpg" && d52.Presentation.Background == "background5.jpg" && d52.Presentation.SeedBankSlots == 6 && d52.Presentation.BackgroundOffsetX == -220 && d52.Lawn?.MowerEntryTicks == 550 && d52.ReadySetPlant is { Enabled: true, DurationTicks: 1830 } && d52.FirstCountdownReplay == 1800 && FlowerPotRules.PreplacedRoofCells(42).Length == 20,
+                $"intro={(intro52 is not null)} dur={intro52?.DurationTicks} keys={intro52?.Camera.Keyframes.Count} house={intro52?.HouseLabel?.TextKey} types=[{string.Join(",", street52?.Types ?? new List<string>())}] capacity={street52?.Capacity} previewMusic={intro52?.Music?.Track} dave={d52.Dave?.Variants.Count} music={d52.Music.Track}/{d52.Music.LoopOffsetSeconds} bg={d52.Background.Texture}/{d52.Background.OffsetX} slots={d52.Presentation.SeedBankSlots} wavesPots={FlowerPotRules.PreplacedRoofCells(42).Length}");
             var impl5 = data.Levels.Where(l => l.Definition.Area == 5 && LevelSceneRoute.IsImplemented(l.Definition, data)).Select(l => l.Id).ToList();
             Check("only 5-1+5-2 routed among5x; 5-3..5-9 pending v2; 5-10 cap false; 5-1 pool33 no pot/next5-2 unchanged", impl5.SequenceEqual(new[] { "5-1", "5-2" }) && !LevelSceneRoute.IsImplemented("5-3", data) && !LevelSceneRoute.IsImplemented("5-10", data) && d51.SchemaVersion == 3 && d51.SeedBank.Chooser!.Pool.Count == 33 && !d51.SeedBank.Chooser.Pool.Contains("FLOWER_POT") && d51.NextLevel == "5-2" && d51.Intro is not null && d51.Music.Track == "grazetheroof" && LevelSceneRoute.IsImplemented("4-10", data), $"impl5=[{string.Join(",", impl5)}] impl53={LevelSceneRoute.IsImplemented("5-3", data)} impl510={LevelSceneRoute.IsImplemented("5-10", data)}");
             Check("advisor roof flags source: no pot except FLOWER_POT; Torchwood recommended but roof auto-weight0", SeedChooserAdvisor.NotRecommendedForLevel(d52, "FLOWER_POT") == SeedRecommendationFlags.None && SeedChooserAdvisor.NotRecommendedForLevel(d52, "PUFF_SHROOM") == SeedRecommendationFlags.Nocturnal && SeedChooserAdvisor.NotRecommendedForLevel(d52, "PLANTERN") == SeedRecommendationFlags.NeedsFog && SeedChooserAdvisor.NotRecommendedForLevel(d52, "SPIKEWEED") == SeedRecommendationFlags.OnRoof && SeedChooserAdvisor.NotRecommendedForLevel(d52, "LILY_PAD") == SeedRecommendationFlags.NeedsPool && SeedChooserAdvisor.CrazyDaveSeedWeights(d52, data)["TORCHWOOD"] == 0);
             Check("P_34 FLOWER_POT implemented; P_35 KERNEL_PULT remains dataOnly (M3)", catalog.Get("P_34").Status == ActorImplementationStatus.Implemented && catalog.Get("P_35").Status == ActorImplementationStatus.DataOnly);
 
-            // ---------- fresh 5-2: no intro => directly chooser; real warning/repick/FLOWER_POT buy/plant ----------
+            // ---------- fresh 5-2: full roof intro → chooser; real warning/repick/FLOWER_POT buy/plant ----------
             var freshProfile = WriteProfile("W5M2Fresh", 42, false); OS.SetEnvironment("PVZ_PROFILE_PATH", freshProfile); var before = UserProfileStore.LoadOrCreate();
             Check("fresh pre-5-2 profile Level42 unlocks34 incl FLOWER_POT not finished", before.Level == 42 && !before.AdventureFinished && before.Unlocks.Contains("FLOWER_POT", StringComparer.OrdinalIgnoreCase));
             var packed = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn") ?? throw new Exception("LevelScene missing");
             var scene = packed.Instantiate<LevelScene>(); SetFldReal(scene, "_levelId", "5-2"); SetFldReal(scene, "_seed", Seed); AddChild(scene); await Frames(4);
             var rt = Fld<LevelRuntime>(scene, "_runtime");
-            Call(scene, "EnsureChooserState"); Call(scene, "SettleChooserForTest"); await Frames(2);
-            Check("fresh 5-2 NO intro: boot phase Chooser directly (not Intro), Timeline0, no street preview, chooser enabled pool34 req6", rt.Phase == LevelPhase.Chooser && rt.IntroEndTick == 0 && rt.Definition.Intro is null && rt.StreetSlots.Count == 0 && rt.ChooserEnabled && rt.ChooserPoolSeedIds.Count == 34 && rt.ChooserRequiredCount == 6 && rt.BattleTick == 0 && rt.RoofFlowerPotsPlaced == 0, $"phase={rt.Phase} introEnd={rt.IntroEndTick} street={rt.StreetSlots.Count} pool={rt.ChooserPoolSeedIds.Count} req={rt.ChooserRequiredCount} battleTick={rt.BattleTick} pots={rt.RoofFlowerPotsPlaced}");
-            Check("real chooser UI Interactive with34 cards incl FLOWER_POT (index33), state InChooser", ChooserPhase(scene) == "Interactive" && ChooserSeeds(scene).Count == 34 && SeedState(SeedById(scene, "FLOWER_POT")) == "InChooser" && Fld<int>(SeedById(scene, "FLOWER_POT"), "SeedIndex") == 33, $"phase={ChooserPhase(scene)} seeds={ChooserSeeds(scene).Count} potState={SeedState(SeedById(scene, "FLOWER_POT"))}");
+            Check("R94 DATA-F1 fresh5-2 real boot: Phase Intro (not Chooser), IntroEnd6000 no Dave, roof streetSlots+preview actors+houseLabel, pool34/req6, battle0/pots0",
+                rt.Phase == LevelPhase.Intro && rt.IntroEndTick == 6000 && rt.DaveShiftTicks == 0 && rt.Definition.Intro is not null && rt.StreetSlots.Count > 0 && rt.PreviewHandles.Count > 0 && !string.IsNullOrWhiteSpace(rt.HouseLabel) && rt.ChooserEnabled && rt.ChooserPoolSeedIds.Count == 34 && rt.ChooserRequiredCount == 6 && rt.BattleTick == 0 && rt.RoofFlowerPotsPlaced == 0,
+                $"phase={rt.Phase} introEnd={rt.IntroEndTick} daveShift={rt.DaveShiftTicks} streetSlots={rt.StreetSlots.Count} previewHandles={rt.PreviewHandles.Count} house='{rt.HouseLabel}' pool={rt.ChooserPoolSeedIds.Count} req={rt.ChooserRequiredCount} battleTick={rt.BattleTick} pots={rt.RoofFlowerPotsPlaced}");
+            await Shot("00_intro_roof_street_preview");
+            await AdvanceIntroToChooser(scene, rt);
+            Check("R94 full 5-2 intro naturally reaches Interactive Chooser pool34 (house label/preview were live before chooser)", rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive" && ChooserSeeds(scene).Count == 34 && SeedState(SeedById(scene, "FLOWER_POT")) == "InChooser" && Fld<int>(SeedById(scene, "FLOWER_POT"), "SeedIndex") == 33, $"phase={rt.Phase} introEnd={rt.IntroEndTick} ui={ChooserPhase(scene)} seeds={ChooserSeeds(scene).Count} potState={SeedState(SeedById(scene, "FLOWER_POT"))}");
             await Shot("01_chooser34_flowerpot");
-            await HoverSeed(scene, "PUFF_SHROOM"); var puffWarn = Fld<string>(scene, "_chooserLastTooltipWarningKey"); var puffRect = Fld<Rect2>(scene, "_chooserLastTooltipRect");
-            Check("real hover PUFF_SHROOM on roof => NOCTURNAL_WARNING red-warning tooltip (warning-aware rect >0)", puffWarn == "NOCTURNAL_WARNING" && puffRect.Size.X > 0 && puffRect.Size.Y > 0, $"warning={puffWarn} rect={puffRect.Size}");
+            await HoverSeed(scene, "PUFF_SHROOM"); var puffWarn = Fld<string>(scene, "_chooserLastTooltipWarningKey"); var puffRect = Fld<Rect2>(scene, "_chooserLastTooltipRect"); var puffText = Fld<string>(scene, "_chooserLastTooltipWarningText");
+            Check("R94 VIS-01/MECH-01 EN hover PUFF => real 'Nocturnal - sleeps during day', no raw key; warning tooltip height50 (TINYBOLD warning ascent9+2)", puffWarn == "NOCTURNAL_WARNING" && puffText == "Nocturnal - sleeps during day" && MathF.Abs(puffRect.Size.Y - 50f) < 0.01f, $"warning={puffWarn} text='{puffText}' rect={puffRect.Size}");
             await Shot("02_tooltip_puff_nocturnal_warning");
-            await HoverSeed(scene, "SPIKEWEED"); var spWarn = Fld<string>(scene, "_chooserLastTooltipWarningKey");
-            Check("real hover SPIKEWEED on roof => NOT_RECOMMENDED_FOR_LEVEL (generic warning)", spWarn == "NOT_RECOMMENDED_FOR_LEVEL", $"warning={spWarn}");
+            await HoverSeed(scene, "SPIKEWEED"); var spWarn = Fld<string>(scene, "_chooserLastTooltipWarningKey"); var spText = Fld<string>(scene, "_chooserLastTooltipWarningText");
+            Check("R94 VIS-01 EN hover SPIKEWEED => 'Not recommended for level' (not raw key)", spWarn == "NOT_RECOMMENDED_FOR_LEVEL" && spText == "Not recommended for level", $"warning={spWarn} text='{spText}'");
             await HoverSeed(scene, "FLOWER_POT"); var potWarn = Fld<string>(scene, "_chooserLastTooltipWarningKey"); var potRect = Fld<Rect2>(scene, "_chooserLastTooltipRect");
-            Check("real hover FLOWER_POT on roof => recommended (empty warning), tooltip visible", potWarn.Length == 0 && potRect.Size.X > 0 && potRect.Size.Y > 0, $"warning={potWarn} rect={potRect.Size}");
+            Check("real hover FLOWER_POT on roof => recommended (empty warning), tooltip remains39px", potWarn.Length == 0 && potRect.Size.X > 0 && MathF.Abs(potRect.Size.Y - 39f) < 0.01f, $"warning={potWarn} rect={potRect.Size}");
             await Shot("03_tooltip_flowerpot_recommended");
 
             // Pick6 real cards using the actual chooser handler, deliberately no FLOWER_POT.
             foreach (var id in new[] { "SUNFLOWER", "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "SNOW_PEA", "CHERRY_BOMB" }) await PickSeedUi(scene, id);
             var noPotSel = Selection(scene).ToList();
             Check("real pointer picks6 non-pot cards -> bank6/6 ready, selection has sun/no FlowerPot", BankCount(scene) == 6 && noPotSel.Count == 6 && noPotSel.Contains("SUNFLOWER") && !noPotSel.Contains("FLOWER_POT"), $"bank={BankCount(scene)} selected=[{string.Join(",", noPotSel)}]");
-            await ClickStart(scene); var roofWarn = Fld<string>(scene, "_chooserWarningKey");
-            Check("real Start without FLOWER_POT => source modal SEED_CHOOSER_ROOF_WARNING; phase stays Chooser", roofWarn == "SEED_CHOOSER_ROOF_WARNING" && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive", $"warningKey={roofWarn} phase={rt.Phase} ui={ChooserPhase(scene)}");
+            await ClickStart(scene); var roofWarn = Fld<string>(scene, "_chooserWarningKey"); var roofMsg = Fld<string>(scene, "_chooserWarningMessageText"); var locEn = Fld<LevelLocalization>(scene, "_loc");
+            Check("R94 VIS-01 EN Start without FLOWER_POT => official 'Are you sure want to play this level without flower pots?' / Warning / YES / Re-pick; no raw key/fallback; phase stays Chooser", roofWarn == "SEED_CHOOSER_ROOF_WARNING" && roofMsg == "Are you sure want to play this level without flower pots?" && locEn.Text("DIALOG_WARNING", string.Empty) == "Warning" && locEn.Text("DIALOG_BUTTON_YES", string.Empty) == "YES" && locEn.Text("REPICK_BUTTON", string.Empty) == "Re-pick" && rt.Phase == LevelPhase.Chooser && ChooserPhase(scene) == "Interactive", $"warningKey={roofWarn} text='{roofMsg}' title='{locEn.Text("DIALOG_WARNING", string.Empty)}' yes='{locEn.Text("DIALOG_BUTTON_YES", string.Empty)}' repick='{locEn.Text("REPICK_BUTTON", string.Empty)}' phase={rt.Phase} ui={ChooserPhase(scene)}");
             await Shot("04_start_roof_warning_modal");
             var noCenter = ((Rect2)Call(scene, "ChooserWarningNoRect")!).GetCenter();
             Call(scene, "HandleChooserPointerDown", noCenter); await Frames(1);
@@ -234,10 +245,12 @@ public partial class R93W5M2Probe : Node2D
             await Frames(2); await Shot("07_bought_pot_with_cabbage");
             scene.QueueFree(); await Frames(3);
 
-            // ---------- finished-adventure replay: Dave auto-picks3 from real level RNG, locked ----------
+            // ---------- finished-adventure replay: full intro → chooser; Dave auto-picks3 locked; flash; replay30; upgrade warning ----------
             var replayProfile = WriteProfile("W5M2Replay", 42, true); OS.SetEnvironment("PVZ_PROFILE_PATH", replayProfile);
-            var scene2 = packed.Instantiate<LevelScene>(); SetFldReal(scene2, "_levelId", "5-2"); SetFldReal(scene2, "_seed", Seed); AddChild(scene2); await Frames(5);
-            var rt2 = Fld<LevelRuntime>(scene2, "_runtime"); Call(scene2, "EnsureChooserState"); Call(scene2, "SettleChooserForTest"); await Frames(2);
+            var scene2 = packed.Instantiate<LevelScene>(); SetFldReal(scene2, "_levelId", "5-2"); SetFldReal(scene2, "_seed", Seed); AddChild(scene2); await Frames(4);
+            var rt2 = Fld<LevelRuntime>(scene2, "_runtime");
+            Check("R94 replay5-2 boot also Phase Intro (no Dave, street/house live), not direct chooser", rt2.Phase == LevelPhase.Intro && rt2.IntroEndTick == 6000 && rt2.DaveShiftTicks == 0 && rt2.StreetSlots.Count > 0 && !string.IsNullOrWhiteSpace(rt2.HouseLabel), $"phase={rt2.Phase} introEnd={rt2.IntroEndTick} street={rt2.StreetSlots.Count} house='{rt2.HouseLabel}'");
+            await AdvanceIntroToChooser(scene2, rt2);
             var picked = ChooserSeeds(scene2).Cast<object>().Where(x => Fld<bool>(x, "CrazyDavePicked")).ToList(); var pickedIds = picked.Select(x => Fld<string>(x, "SeedId")).ToList();
             var pickedBySlot = picked.OrderBy(x => Fld<int>(x, "SeedIndexInBank")).Select(x => Fld<string>(x, "SeedId")).ToList();
             var expectedPicks = SeedChooserAdvisor.CrazyDavePickSeeds(d52, data, rt2.Seed, availableSeedIds: rt2.ChooserPoolSeedIds);
@@ -245,13 +258,54 @@ public partial class R93W5M2Probe : Node2D
             var replayWeights = SeedChooserAdvisor.CrazyDaveSeedWeights(d52, data, rt2.ChooserPoolSeedIds);
             Check("Roof replay auto-pick TORCHWOOD weight0 and never selected; picks exclude not-recommended/upgrades", !pickedIds.Contains("TORCHWOOD") && replayWeights["TORCHWOOD"] == 0 && pickedIds.All(id => SeedChooserAdvisor.NotRecommendedToPick(d52, id, Array.Empty<string>()) == SeedRecommendationFlags.None && !SeedChooserAdvisor.IsUpgradeSeed(id)), $"picked=[{string.Join(",", pickedIds)}] pool={rt2.ChooserPoolSeedIds.Count} torchwoodWeight={replayWeights["TORCHWOOD"]}");
             await Shot("08_replay_dave_autopicks");
-            var daveSeed = picked[0]; var dsx = Fld<int>(daveSeed, "X"); var dsy = Fld<int>(daveSeed, "Y");
-            Call(scene2, "HandleChooserPointerDown", new Vector2(dsx + 25f, dsy + 35f)); await AdvanceChooser(scene2);
-            Check("Dave-picked card locked: real click on its bank packet keeps it InBank at same slot, bank/selection stay3", BankCount(scene2) == 3 && SeedState(daveSeed) == "InBank" && Selection(scene2).SequenceEqual(expectedPicks), $"bank={BankCount(scene2)} state={SeedState(daveSeed)} selected=[{string.Join(",", Selection(scene2))}]");
-            SetFldReal(scene2, "_chooserPointer", new Vector2(dsx + 25f, dsy + 35f)); ((CanvasItem)Priv(scene2, "_hudLayer")!).QueueRedraw(); await Frames(2); var daveHover = Fld<string>(scene2, "_chooserLastTooltipWarningKey");
-            Check("hover Dave-picked bank card => exact CRAZY_DAVE_WANTS warning (priority over rec flags)", daveHover == "CRAZY_DAVE_WANTS", $"warning={daveHover}");
-            await Shot("09_replay_dave_locked_tooltip");
-            scene2.QueueFree(); await Frames(2);
+            var daveSeed = picked[0]; var dsx = Fld<int>(daveSeed, "X"); var dsy = Fld<int>(daveSeed, "Y"); var daveCenter = new Vector2(dsx + 25f, dsy + 35f);
+            SetFldReal(scene2, "_chooserPointer", daveCenter); ((CanvasItem)Priv(scene2, "_hudLayer")!).QueueRedraw(); await Frames(2);
+            var daveHoverBefore = Fld<string>(scene2, "_chooserLastTooltipWarningKey"); var daveTextBefore = Fld<string>(scene2, "_chooserLastTooltipWarningText"); var daveColorBefore = Fld<Color>(scene2, "_chooserLastTooltipWarningColor");
+            Check("R94 VIS-01 hover Dave-picked bank card => real EN 'Crazy Dave chose this' red warning (priority over rec flags)", daveHoverBefore == "CRAZY_DAVE_WANTS" && daveTextBefore == "Crazy Dave chose this" && daveColorBefore.R > 0.99f && daveColorBefore.G < 0.01f, $"warning={daveHoverBefore} text='{daveTextBefore}' color={daveColorBefore}");
+            Call(scene2, "HandleChooserPointerDown", daveCenter); await Frames(1);
+            var flash70 = Fld<int>(scene2, "_chooserTooltipWarningFlashCounter"); var flashColor70 = Fld<Color>(scene2, "_chooserLastTooltipWarningColor");
+            Check("R94 MECH-02 Dave-locked real click: keeps InBank/bank3, buzzer, FlashWarning counter=70, color red at70%20=10", BankCount(scene2) == 3 && SeedState(daveSeed) == "InBank" && Selection(scene2).SequenceEqual(expectedPicks) && flash70 == 70 && flashColor70.R > 0.99f && flashColor70.G < 0.01f, $"bank={BankCount(scene2)} state={SeedState(daveSeed)} counter={flash70} color={flashColor70}");
+            await Shot("09_replay_dave_locked_flash70_red");
+            await AdvanceChooser(scene2, 1); var flash69 = Fld<int>(scene2, "_chooserTooltipWarningFlashCounter"); var col69 = Fld<Color>(scene2, "_chooserLastTooltipWarningColor");
+            await AdvanceChooser(scene2, 9); var flash60 = Fld<int>(scene2, "_chooserTooltipWarningFlashCounter"); var col60 = Fld<Color>(scene2, "_chooserLastTooltipWarningColor");
+            await AdvanceChooser(scene2, 10); var flash50 = Fld<int>(scene2, "_chooserTooltipWarningFlashCounter"); var col50 = Fld<Color>(scene2, "_chooserLastTooltipWarningColor");
+            await AdvanceChooser(scene2, 10); var flash40 = Fld<int>(scene2, "_chooserTooltipWarningFlashCounter"); var col40 = Fld<Color>(scene2, "_chooserLastTooltipWarningColor");
+            await Shot("09b_replay_dave_flash40_black");
+            await AdvanceChooser(scene2, 40); var flash0 = Fld<int>(scene2, "_chooserTooltipWarningFlashCounter"); var col0 = Fld<Color>(scene2, "_chooserLastTooltipWarningColor");
+            Check("R94 MECH-02 FlashWarning timeline: 70→69 black(counter%20<10), 69→60 black, 50 red, 40 black, →0 red again", flash69 == 69 && col69.R < 0.01f && col69.G < 0.01f && flash60 == 60 && col60.R < 0.01f && flash50 == 50 && col50.R > 0.99f && col50.G < 0.01f && flash40 == 40 && col40.R < 0.01f && col40.G < 0.01f && flash0 == 0 && col0.R > 0.99f && col0.G < 0.01f, $"69={flash69}/{col69} 60={flash60}/{col60} 50={flash50}/{col50} 40={flash40}/{col40} 0={flash0}/{col0}");
+            await Shot("09c_replay_dave_flash0_red");
+
+            // R94 DATA-F4: real replay pool49 picks WINTER_MELON without MELON_PULT (sun+pot present).
+            foreach (var extra in new[] { "SUNFLOWER", "FLOWER_POT", "WINTER_MELON" }) await PickSeedUi(scene2, extra);
+            Check("R94 DATA-F4 replay pool49 add3 real pointer picks => bank6 incl WINTER_MELON/FLOWER_POT/SUNFLOWER no MELON_PULT", BankCount(scene2) == 6 && Selection(scene2).Contains("WINTER_MELON") && Selection(scene2).Contains("FLOWER_POT") && Selection(scene2).Contains("SUNFLOWER") && !Selection(scene2).Contains("MELON_PULT"), $"bank={BankCount(scene2)} selected=[{string.Join(",", Selection(scene2))}]");
+            await ClickStart(scene2); var upWarn = Fld<string>(scene2, "_chooserWarningKey"); var upMsg = Fld<string>(scene2, "_chooserWarningMessageText");
+            Check("R94 DATA-F4 real Start => SEED_CHOOSER_UPGRADE_WARNING for WINTER_MELON without MELON_PULT; official template localized/substituted (no raw key/placeholder); phase stays Chooser", upWarn == "SEED_CHOOSER_UPGRADE_WARNING" && upMsg.Length > 40 && upMsg.StartsWith("Are you sure you want to use the ", StringComparison.Ordinal) && upMsg.Contains(" without the ", StringComparison.Ordinal) && !upMsg.Contains('{') && rt2.Phase == LevelPhase.Chooser && ChooserPhase(scene2) == "Interactive", $"warningKey={upWarn} text='{upMsg}' phase={rt2.Phase} ui={ChooserPhase(scene2)}");
+            await Shot("10_upgrade_warning_modal");
+            var yesCenter = ((Rect2)Call(scene2, "ChooserWarningYesRect")!).GetCenter(); Call(scene2, "HandleChooserPointerDown", yesCenter); await Frames(1);
+            Check("R94 upgrade modal YES accepts warning → chooser confirms/leaves Chooser; warning/message cleared", Fld<string>(scene2, "_chooserWarningKey").Length == 0 && Fld<string>(scene2, "_chooserWarningMessageText").Length == 0 && rt2.Phase is LevelPhase.LawnLay or LevelPhase.ReadySetPlant && rt2.ChooserSelected.Contains("WINTER_MELON"), $"key='{Fld<string>(scene2, "_chooserWarningKey")}' phase={rt2.Phase} selected=[{string.Join(",", rt2.ChooserSelected)}]");
+            await AdvanceChooser(scene2, 120);
+            var replayGuard = 0; while (rt2.Phase != LevelPhase.Battle && replayGuard++ < 100000) rt2.SeekTo(rt2.TimelineTick + 1); await Frames(3);
+            var replaySchedule = rt2.WaveSchedule; var replayPoints = replaySchedule.Points!; var replayFlags = replaySchedule.Flags.Select((flag, i) => (flag, i)).Where(t => t.flag).Select(t => t.i).ToArray();
+            var replayBaseOk = replayPoints.Budgets.Count == 30 && replayPoints.Budgets.All(b => b.BasePoints == b.Index * 2 / 5 + 1 && b.IntroZombieTypeIndex < 0);
+            Check("R94 DATA-F2 finished5-2 full replay reaches Battle with30 waves/30 budgets/30 plan; flags[9,19,29]; points=aWave*2/5+1 (wave10=5); no introduced zombie; first-time control20", rt2.Phase == LevelPhase.Battle && rt2.WaveCount == 30 && rt2.WaveZombiePlan.Count == 30 && replaySchedule.WaveCount == 30 && replayBaseOk && replayFlags.SequenceEqual(new[] { 9, 19, 29 }) && replayPoints.Budgets[10].BasePoints == 5 && replayPoints.Budgets[29].IsFlag && d52.Waves.Count == 20 && d52.Waves.Points.Budgets[9].BasePoints == 4, $"phase={rt2.Phase} actualWaves={rt2.WaveCount} planWaves={rt2.WaveZombiePlan.Count} budgets={replayPoints.Budgets.Count} flags=[{string.Join(",", replayFlags)}] base10={replayPoints.Budgets[10].BasePoints} base29={replayPoints.Budgets[29].BasePoints} firstTimeWaves={d52.Waves.Count} guard={replayGuard} music={rt2.Audio.LastMusicTrack}");
+            await Shot("11_replay_battle_30waves");
+            scene2.QueueFree(); await Frames(3);
+
+            // ---------- R94 VIS-01 Chinese path: real CN strings from full LawnStrings table ----------
+            var cnProfile = WriteProfile("W5M2CN", 42, false, "zh-Hans"); OS.SetEnvironment("PVZ_PROFILE_PATH", cnProfile);
+            var scene3 = packed.Instantiate<LevelScene>(); SetFldReal(scene3, "_levelId", "5-2"); SetFldReal(scene3, "_seed", Seed); AddChild(scene3); await Frames(4);
+            var rt3 = Fld<LevelRuntime>(scene3, "_runtime"); var locCn = Fld<LevelLocalization>(scene3, "_loc");
+            Check("R94 VIS-01 CN profile boots Intro and real LevelLocalization.IsChinese=true", rt3.Phase == LevelPhase.Intro && locCn.IsChinese, $"phase={rt3.Phase} chinese={locCn.IsChinese}");
+            await AdvanceIntroToChooser(scene3, rt3);
+            await HoverSeed(scene3, "PUFF_SHROOM"); var cnPuff = Fld<string>(scene3, "_chooserLastTooltipWarningText"); var cnExpectedPuff = locCn.Text("NOCTURNAL_WARNING", string.Empty); var cnPuffRect = Fld<Rect2>(scene3, "_chooserLastTooltipRect");
+            Check("R94 VIS-01 CN hover PUFF => real localized CN warning (not key; contains 白天); warning-aware tooltip drawn", cnPuff.Length > 0 && cnPuff != "NOCTURNAL_WARNING" && string.Equals(cnPuff, cnExpectedPuff, StringComparison.Ordinal) && cnPuff.Contains("白天") && cnPuffRect.Size.Y > 0, $"text='{cnPuff}' expected='{cnExpectedPuff}' rect={cnPuffRect.Size}");
+            foreach (var id in new[] { "SUNFLOWER", "PEASHOOTER", "WALL_NUT", "CABBAGE_PULT", "SNOW_PEA", "CHERRY_BOMB" }) await PickSeedUi(scene3, id);
+            await ClickStart(scene3); var cnRoofMsg = Fld<string>(scene3, "_chooserWarningMessageText"); var cnRoofExpected = locCn.Text("SEED_CHOOSER_ROOF_WARNING", string.Empty);
+            Check("R94 VIS-01 CN roof modal uses official CN message/DIALOG_WARNING/YES/Re-pick from real table (no raw key/fallback), stays Chooser", Fld<string>(scene3, "_chooserWarningKey") == "SEED_CHOOSER_ROOF_WARNING" && cnRoofMsg.Length > 0 && cnRoofMsg == cnRoofExpected && !cnRoofMsg.Contains("SEED_CHOOSER_") && locCn.Text("DIALOG_WARNING", string.Empty).Length > 0 && locCn.Text("DIALOG_BUTTON_YES", string.Empty).Length > 0 && locCn.Text("REPICK_BUTTON", string.Empty) == "重选" && rt3.Phase == LevelPhase.Chooser, $"text='{cnRoofMsg}' expected='{cnRoofExpected}' title='{locCn.Text("DIALOG_WARNING", string.Empty)}' yes='{locCn.Text("DIALOG_BUTTON_YES", string.Empty)}' repick='{locCn.Text("REPICK_BUTTON", string.Empty)}' phase={rt3.Phase}");
+            await Shot("12_cn_roof_warning_modal");
+            var cnNoCenter = ((Rect2)Call(scene3, "ChooserWarningNoRect")!).GetCenter(); Call(scene3, "HandleChooserPointerDown", cnNoCenter); await Frames(1);
+            Check("R94 CN Re-pick dismisses warning, returns Interactive Chooser with same6, not confirmed", Fld<string>(scene3, "_chooserWarningKey").Length == 0 && ChooserPhase(scene3) == "Interactive" && rt3.Phase == LevelPhase.Chooser && Selection(scene3).Count == 6 && rt3.ChooserSelected.Count == 0, $"key='{Fld<string>(scene3, "_chooserWarningKey")}' ui={ChooserPhase(scene3)} selected={Selection(scene3).Count}");
+            scene3.QueueFree(); await Frames(2);
         }
         catch (Exception e) { Check("probe run completed without exception", false, e.ToString()); }
         finally { GD.Print($"R93M2 SUMMARY tag={_tag} wide={(_wide ? 1 : 0)} pass={_passed} fail={_failed} out={_outDir}"); Engine.TimeScale = 1.0; _tree.Quit(); }

@@ -244,7 +244,9 @@ public static class SeedChooserLayout
         bool hasWarning = false)
     {
         var height = hasTitle ? titleAscent + 8f : 6f;
-        if (hasWarning) height += bodyAscent + TooltipLineSpacing;
+        // R94 MECH-01 ToolTipWidget::CalculateSize 142-145: the warning reservation uses
+        // FONT_TINYBOLD->GetAscent()+2 (the title ascent), not the PICO129 body/warning draw ascent.
+        if (hasWarning) height += titleAscent + TooltipLineSpacing;
         height += lineCount * bodyAscent + lineCount * TooltipLineSpacing - TooltipLineSpacing;
         return height;
     }

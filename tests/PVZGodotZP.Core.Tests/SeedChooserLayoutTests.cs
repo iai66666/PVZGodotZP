@@ -225,6 +225,9 @@ public class SeedChooserLayoutTests
         Assert.Equal(4f, SeedChooserLayout.TooltipBoxHeight(9f, 10f, false, 0)); // 6 - 2 like original
         // The old BrianneTod16 title ascent 19 would give 49 px for Split Pea, not 39.
         Assert.NotEqual(39f, SeedChooserLayout.TooltipBoxHeight(19f, 10f, true, 2));
+        // R94 MECH-01: warning reserves FONT_TINYBOLD ascent (titleAscent9)+2, while draw pen advances PICO10.
+        // EN PUFF_SHROOM: titleAsc9, bodyAsc10, 2 label lines, hasWarning =>17+11+22=50 (not51).
+        Assert.Equal(50f, SeedChooserLayout.TooltipBoxHeight(9f, 10f, true, 2, true));
     }
 
     [Fact]

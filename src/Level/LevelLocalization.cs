@@ -108,6 +108,16 @@ public sealed class LevelLocalization
         "FOUND_TACO", "TACO", "TACO_DESCRIPTION",
         // r92: preview-zombie tooltip label (Board::UpdateToolTip SetLabel("[CLICK_TO_VIEW]")).
         "CLICK_TO_VIEW",
+        // R94 W5 M2: official English chooser advice/warnings/dialog strings live in the full
+        // LawnStrings_almanac_en.json table (SeedChooserScreen.cpp 556-565, 610-696, 882-909).
+        "CRAZY_DAVE_WANTS", "NOCTURNAL_WARNING", "NOT_RECOMMENDED_FOR_LEVEL",
+        "SEED_CHOOSER_SEEING_STARS_WARNING", "SEED_CHOOSER_PUFFSHROOM_WARNING",
+        "SEED_CHOOSER_SUN_WARNING", "SEED_CHOOSER_NIGHT_SUN_WARNING", "SEED_CHOOSER_LILY_WARNING",
+        "SEED_CHOOSER_POOL_WARNING", "SEED_CHOOSER_ROOF_WARNING",
+        "SEED_CHOOSER_ART_WALLNUT_WARNING", "SEED_CHOOSER_ART_2_WARNING",
+        "SEED_CHOOSER_FLYER_WARNING", "SEED_CHOOSER_UPGRADE_WARNING",
+        "DIALOG_WARNING", "DIALOG_BUTTON_YES", "DIALOG_BUTTON_NO", "REPICK_BUTTON",
+        "NOT_ALLOWED_ON_THIS_LEVEL", "FULL_VERSION_ONLY",
     };
     private readonly StartupLocalization? _startup;
     private readonly StartupAssets? _startupBundle;

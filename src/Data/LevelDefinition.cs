@@ -168,6 +168,11 @@ public sealed class LevelDefinition
     /// 例如 1-2 首通 5000 / 重玩 1800。</summary>
     public int FirstCountdownReplay { get; set; }
 
+    /// <summary>R94 W5 M2: opt this v3 level into the generic finished-adventure replay schedule
+    /// (Board.cpp611-615 +10 waves, aWave*2/5+1 points, flags every10). Set only on 5-2 so old
+    /// golden replay fixtures outside the W5 M2 scope keep their existing first-time schedules.</summary>
+    public bool FinishedAdventureReplaySchedule { get; set; }
+
     /// <summary>下一关 id；空表示没有下一关。加载时校验引用存在。</summary>
     public string NextLevel { get; set; } = string.Empty;
 

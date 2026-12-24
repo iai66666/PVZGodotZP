@@ -184,6 +184,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 waveSchedule = WaveReplayRules.BuildFinishedAdventureStormySchedule(Plan.Waves, Data, sawYeti);
                 YetiReplaySuppressed = sawYeti;
             }
+            // R94 Board.cpp611-615/671-674: any finished-adventure adventure replay has
+            // 30 waves, aWave*2/5+1 points and flags 9/19/29. The 4-5/4-10 branches above
+            // retain their special pre-composition needs; this generic branch covers 5-2
+            // (introduced=-1) without touching the introduced-BUNGEE 5-1 boundary.
+            else if (chooserProfile?.AdventureFinished == true && Definition.FinishedAdventureReplaySchedule &&
+                     !Plan.IsMinigame && string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase) &&
+                     Plan.Waves.Mode == WaveMode.Points && Plan.Waves.Points is { IntroducedZombieTypeIndex: < 0 })
+                waveSchedule = WaveReplayRules.BuildFinishedAdventureSchedule(Plan.Waves, Data);
             _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(waveSchedule, Data, _rng);
         }
         _waveSchedule = waveSchedule;
@@ -384,8 +392,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool ChooserEnabled => _chooserDecision is { ShowChooser: true };
     /// <summary>W5 M2: finished-adventure adventure replay. Source SeedChooserScreen ctor runs
     /// CrazyDavePickSeeds only for IsAdventureMode() &amp;&amp; !IsFirstTimeAdventureMode().</summary>
-    public bool ChooserAdventureReplay => _chooserProfileSnapshot is { AdventureFinished: true } &&
-        string.Equals(Definition.Type, "adventure", StringComparison.OrdinalIgnoreCase);
+    public bool ChooserAdventureReplay => _chooserProfileSnapshot is { AdventureFinished: true } && !Plan.IsMinigame &&
+        string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase);
+    /// <summary>R94: source IsFirstTimeAdventureMode() for chooser warning branches (first-time
+    /// mLevel11/mLevel21 specially named warnings only; finished replay/other modes use generic).</summary>
+    public bool ChooserIsFirstTimeAdventure => _chooserProfileSnapshot is not { AdventureFinished: true } && !Plan.IsMinigame &&
+        string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase);
     /// <summary>本次运行时的选卡判定（策略/池/目标张数/自动卡）；null 仅出现在旧的无存档回退路径。</summary>
     public SeedChooserDecision? ChooserDecision => _chooserDecision;
     public IReadOnlyList<string> ChooserPoolSeedIds => _chooserDecision?.Pool ?? Array.Empty<string>();
