@@ -1572,6 +1572,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
 
     public bool TryConsumeGraveStoneAt(float worldX, int row) =>
         _host is LevelRuntime runtime && runtime.TryConsumeGraveAt(worldX, row);
+    public bool HasLadderAt(int column, int row) =>
+        _host is LevelRuntime ladderHost && ladderHost.HasLadderAt(column, row);
+    public bool AddLadderAt(int column, int row) =>
+        _host is LevelRuntime ladderHost && ladderHost.AddLadderAt(column, row);
 
     public bool TryGetActorIdForZombie(int typeIndex, out string actorId)
     {
@@ -1834,6 +1838,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             found = true;
         }
         return found;
+    }
+
+    /// <summary>W5 M3: Projectile::DoImpact butter branch calls Zombie::ApplyButter after TakeDamage.</summary>
+    public bool ApplyButterToActor(int handle)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return false;
+        if (!ActorSimulation.ApplyButter(actor.State))
+            return false;
+        actor.SyncVisualFrame();
+        return true;
     }
 
     public bool ApplyChillToActor(int handle, int ticks, float speedFactor)

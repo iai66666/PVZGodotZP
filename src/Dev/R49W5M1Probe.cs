@@ -325,8 +325,8 @@ public partial class R49W5M1Probe : Node2D
                 def.ReadySetPlant is { Enabled: true, DurationTicks: 1830 },
                 $"label={intro?.HouseLabel?.TextKey} types=[{string.Join(",", (intro?.StreetZombies?.Types ?? new List<string>()))}] dur={intro?.DurationTicks} lawn={def.Lawn?.MowerEntryTicks} ready={def.ReadySetPlant?.DurationTicks}");
             var impl5 = data.Levels.Where(l => l.Definition.Area == 5 && LevelSceneRoute.IsImplemented(l.Definition, data)).Select(l => l.Definition.Id).ToList();
-            Check("R93 W5 M2 boundary: exactly 5-1+5-2 implemented among 5-x; 5-3..5-9 legacy pending, 5-10 cap false",
-                impl5.SequenceEqual(new[] { "5-1", "5-2" }) && !LevelSceneRoute.IsImplemented("5-3", data) &&
+            Check("R93/M3 boundary: exactly 5-1+5-2+5-3 implemented among 5-x; 5-4..5-9 legacy pending, 5-10 cap false",
+                impl5.SequenceEqual(new[] { "5-1", "5-2", "5-3" }) && LevelSceneRoute.IsImplemented("5-3", data) &&
                 !LevelSceneRoute.IsImplemented("5-10", data) &&
                 data.Levels.First(l => l.Definition.Id == "5-10").Definition.Capabilities?.LevelScene == false,
                 $"impl5=[{string.Join(",", impl5)}] impl52={LevelSceneRoute.IsImplemented("5-2", data)} impl510={LevelSceneRoute.IsImplemented("5-10", data)}");
@@ -1467,9 +1467,9 @@ public partial class R49W5M1Probe : Node2D
                 string.Equals(awardSeed, "FLOWER_POT", StringComparison.OrdinalIgnoreCase) &&
                 !string.IsNullOrWhiteSpace(plantName) && title.Contains("NEW PLANT", StringComparison.OrdinalIgnoreCase),
                 $"ticks={rt.AwardScreenTicks} visible={screenLayer?.Visible} seed={awardSeed} title='{title}' name='{plantName}'");
-            Check("R93 W5 M2 boundary after5-1 win: next5-2 is routed and ready (FLOWER_POT now unlocked); 5-3..5-9 still v2 pending, 5-10 cap false",
+            Check("R93/M3 boundary after5-1 win: next5-2 routed and5-3 now v3 routed; 5-4..5-9 legacy pending, 5-10 cap false",
                 LevelSceneRoute.IsImplemented("5-2", data) && LevelSceneRoute.GetUnsupportedReason(data.Levels.First(l => l.Definition.Id == "5-2").Definition, data) is null &&
-                !LevelSceneRoute.IsImplemented("5-3", data) && !LevelSceneRoute.IsImplemented("5-10", data),
+                LevelSceneRoute.IsImplemented("5-3", data) && !LevelSceneRoute.IsImplemented("5-4", data) && !LevelSceneRoute.IsImplemented("5-10", data),
                 $"impl52={LevelSceneRoute.IsImplemented("5-2", data)} impl53={LevelSceneRoute.IsImplemented("5-3", data)} impl510={LevelSceneRoute.IsImplemented("5-10", data)}");
             GD.Print($"R49 VALUES tag={_tag} wide={(_wide ? 1 : 0)} pass={_passed} fail={_failed} potCount={pots.Count} cabbageHitHealth={targetSnap1.Health} shield={targetSnap1.ShieldHealth} bungeeWaves=[{string.Join(",", bungeeWaves.OrderBy(x => x))}] sky={rt.SkyDropSpawnedCount} releasedDrops={releasedDrops} awardSeed={awardSeed} savedLevel={saved.Level} hasFlowerPot={saved.Unlocks.Contains("FLOWER_POT", StringComparer.OrdinalIgnoreCase)}");
             GD.Print($"R49 DIGEST battleHash={battleHash} battleLen={battleDigest.Length} tag={_tag}");

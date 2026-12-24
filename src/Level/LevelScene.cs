@@ -187,6 +187,9 @@ public partial class LevelScene : Control
     // row gravestone layer (row*10-1) and row plants (row*10). DrawCrater uses crater.png or,
     // while counter<9000, crater_fading.png; night boards select cel column 1 (GOTY 241-313).
     private readonly List<LevelDrawLayer> _craterLayers = new();
+    // W5 M3 Board::DrawGridItems GRIDITEM_LADDER: per-row layer, source renderOrder
+    // MakeRenderOrder(PLANT,row,800) compressed above all same-row actors and below projectile.
+    private readonly List<LevelDrawLayer> _ladderLayers = new();
     // r107: draw the crater art on whole native texels (Nearest) so the source's transparent
     // border colours cannot be bilinearly sampled into a light fringe at scaled window sizes.
     // The sprite is slightly inset and lifted from the raw cel centre per user visual feedback.
@@ -726,6 +729,19 @@ public partial class LevelScene : Control
             };
             _entityLayer.AddChild(craterLayer);
             _craterLayers.Add(craterLayer);
+        }
+        for (var row = 0; row < BoardGeometry.MaxRows; row++)
+        {
+            var ladderRow = row;
+            var ladderLayer = new LevelDrawLayer
+            {
+                Name = $"LadderLayer_{row}", MouseFilter = MouseFilterEnum.Ignore,
+                ZIndex = RowBandZ.At(row, RowBandZ.HighestActorSlot + 1),
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                DrawAction = canvas => DrawLadders(canvas, ladderRow),
+            };
+            _entityLayer.AddChild(ladderLayer);
+            _ladderLayers.Add(ladderLayer);
         }
         BuildIceLayers();
         // SetupDrawZombieWon (day/night): g->ClipRect(-123 - mX, -mY, BOARD_WIDTH, BOARDS_HEIGHT)
@@ -2898,6 +2914,8 @@ public partial class LevelScene : Control
             graveLayer.QueueRedraw();
         foreach (var craterLayer in _craterLayers)
             craterLayer.QueueRedraw();
+        foreach (var ladderLayer in _ladderLayers)
+            ladderLayer.QueueRedraw();
         foreach (var iceLayer in _iceLayers)
             iceLayer.QueueRedraw();
         SyncFwooshNodes();
@@ -4452,6 +4470,22 @@ public partial class LevelScene : Control
                 color = new Color(1f, 1f, 1f, Mathf.Clamp(crater.Counter / 25f, 0f, 1f));
             canvas.DrawTextureRectRegion(texture, new Rect2(x, y, drawWidth, drawHeight),
                 new Rect2(celCol * celWidth, 0f, celWidth, celHeight), color);
+        }
+    }
+
+    /// <summary>W5 M3 GridItem::DrawLadder 403-410: ladder5 image at GridToPixelX+25,
+    /// GridToPixelY-4, uniform scale0.8. Layer sits at PLANT layer offset800 (above actors).</summary>
+    private void DrawLadders(CanvasItem canvas, int row)
+    {
+        if (_runtime is null) return;
+        var texture = _assets.Texture("reanim/textures/reanim/Zombie_ladder_5.png");
+        if (texture is null) return;
+        foreach (var ladder in _runtime.Ladders)
+        {
+            if (!ladder.IsAlive || ladder.Row != row) continue;
+            var x = BoardGeometry.GridToPixelX(ladder.Column) + 25f;
+            var y = BoardGeometry.GridToPixelY(ladder.Column, ladder.Row, _plan.Terrain) - 4f;
+            canvas.DrawTextureRect(texture, new Rect2(x, y, texture.GetWidth() * 0.8f, texture.GetHeight() * 0.8f), false, Colors.White);
         }
     }
 

@@ -279,6 +279,10 @@ public sealed class ActorDefinition
     /// component list, never an actor/legacy/level id.</summary>
     public PumpkinDefinition? Pumpkin { get; set; }
     /// <summary>W4 Z_19 POGO_ZOMBIE contract (Zombie.cpp 602-611/1402-1428/1430-1525).</summary>
+    public LadderDefinition? Ladder { get; set; }
+    /// <summary>W5 M3 Zombie::CanTargetPlant 6392-6396 ladder-only foods: WALL_NUT/TALL_NUT/
+    /// PUMPKINSHELL. Data marker keeps the rule actor-id free.</summary>
+    public bool LadderTarget { get; set; }
     public PogoDefinition? Pogo { get; set; }
     /// <summary>W4 Z_20 ZOMBIE_YETI contract (Zombie.cpp 284-289/4061-4072/1191-1198/5108). Null for every other actor.</summary>
     public YetiDefinition? Yeti { get; set; }
@@ -1568,6 +1572,10 @@ public sealed class ShootDefinition
     /// <summary>r60 Plant::Fire muzzle particle (e.g. PARTICLE_PUFFSHROOM_MUZZLE at origin+(18,13) for
     /// Puff-shroom; Scaredy uses origin+(27,13)). Empty = no fire particle. Key in particles.json.</summary>
     public string FireParticle { get; set; } = string.Empty;
+    /// <summary>W5 M3 KERNEL_PULT: WEAPON_SECONDARY (butter) uses its own fixed origin
+    /// (Plant.cpp 4600-4605 mX+12,mY-56), distinct from the primary kernel (mX+19,mY-37).</summary>
+    public float? SecondaryOriginX { get; set; }
+    public float? SecondaryOriginY { get; set; }
     public float FireParticleOffsetX { get; set; }
     public float FireParticleOffsetY { get; set; }
     /// <summary>Absolute event ZIndex for the fire particle (original RENDER_LAYER_LAWN_MOWER row1, above projectiles).</summary>
@@ -1823,6 +1831,24 @@ public sealed class WalkDefinition
     }
 
     public float AnimRateFps(float speed) => AnimRateFps(speed, Animation);
+}
+
+/// <summary>W5 M3 LADDER_ZOMBIE / GridItem_LADDER movement contract. Defaults are the source
+/// Zombie.cpp 291-302/4074-4109/4404-4433 values (anim_ladderwalk/anim_laddereat,
+/// anim_placeladder 12 frames @24fps, climb altitude +0.8/tick to90, slow-speed x-0.5).</summary>
+public sealed class LadderDefinition
+{
+    public string CarryWalkAnimation { get; set; } = "anim_ladderwalk";
+    public string CarryEatAnimation { get; set; } = "anim_laddereat";
+    public string PlaceAnimation { get; set; } = "anim_placeladder";
+    public int PlaceFrameCount { get; set; } = 12;
+    public float PlaceRateFps { get; set; } = 24f;
+    public int PlaceTicks => Math.Max(1, (int)MathF.Ceiling(PlaceFrameCount * 100f / MathF.Max(1f, PlaceRateFps)));
+    public float ClimbStep { get; set; } = 0.8f;
+    public float ClimbExitAltitude { get; set; } = 90f;
+    public float ClimbSlowSpeedThreshold { get; set; } = 0.5f;
+    public float ClimbSlowStepX { get; set; } = 0.5f;
+    public string Evidence { get; set; } = string.Empty;
 }
 
 public sealed class WalkPlantedRange

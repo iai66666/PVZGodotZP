@@ -268,6 +268,21 @@ public abstract partial class Actor : Node2D
 
         ApplyPoolFloatingOffset();
         ApplyVisualState();
+        // W5 M3 Plant.cpp 798-809/3288-3302: STATE_KERNELPULT_BUTTER shows Cornpult_butter
+        // and hides Cornpult_kernal during the shooting clip; Fire resets to kernel tracks.
+        if (State.IsPlant && State.Definition.LegacyId == "KERNEL_PULT" && Sprite?.Body is { } kernelBody)
+        {
+            if (State.KernelButterPending)
+            {
+                kernelBody.HiddenTracks.Add("Cornpult_kernal");
+                kernelBody.HiddenTracks.Remove("Cornpult_butter");
+            }
+            else
+            {
+                kernelBody.HiddenTracks.Remove("Cornpult_kernal");
+                kernelBody.HiddenTracks.Add("Cornpult_butter");
+            }
+        }
         ApplyArmorAppearance();
         // r113: reassert the composed whole-sprite alpha after every visual sync (also after a
         // death-alpha write inside ApplyVisualState, which composes with this factor).

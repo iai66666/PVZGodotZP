@@ -156,7 +156,7 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(dolphin, budgets[19].ForcedZombieTypeIndices[^1]);
         Assert.Equal(new[] { cone }, budgets[19].MissingZombieTypeIndices.ToArray());
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
-        Assert.Equal(42, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // R93: 5-2 second roof route
+        Assert.Equal(43, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M3: 5-3 third roof route
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
@@ -201,7 +201,7 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(0.4f, fire.ImpactReanimScaleY);
         Assert.True(fire.ClearColdOnHit);
         Assert.Equal(DamageRangeFlags.Ground, fire.RangeFlags);
-        Assert.Equal(9, cat.ProjectileDefinitions.Count); // W5 M1: + CABBAGE (r150: STAR + BACK_PEA, r144: + SPIKE)
+        Assert.Equal(11, cat.ProjectileDefinitions.Count); // W5 M3: + KERNEL + BUTTER (M1 9)
         // r116 3-9: P_24 TALL_NUT is implemented now (reanim/award-card metadata kept).
         var tall = cat.Get("P_24");
         Assert.Equal(ActorImplementationStatus.Implemented, tall.Status);

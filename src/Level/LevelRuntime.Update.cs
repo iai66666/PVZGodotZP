@@ -501,6 +501,9 @@ public sealed partial class LevelRuntime
                         // GetDamageFlags(411-414) sets DAMAGE_BYPASSES_SHIELD for MOTION_LOBBED.
                         combat.ApplyDamageToActor(lobZombie.Handle, lob.Damage, DamageKind.Normal,
                             lob.DamageFlagsOnHit(lobZombie.FireResistant));
+                        // W5 M3 Projectile.cpp 897-906: BUTTER impact -> ApplyButter (400 ticks,
+                        // immobilize) after damage; splat at lastX-20,lastY+63 below.
+                        if (lob.ProjectileId == "BUTTER") combat.ApplyButterToActor(lobZombie.Handle);
                         // Projectile::DoImpact 892-896: CabbageSplat from the previous position
                         // (lastX-38,lastY+23); zombie branch attaches it with the generic
                         // AddAttachedParticle offset (52, clamp20..100) and no LOBBED x-shift.

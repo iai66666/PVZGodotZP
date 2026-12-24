@@ -56,6 +56,8 @@ public static class ComponentParameterRules
             ["shooter"] = Specs(
                 I("burstCount"), I("launchRate"), I("launchResetJitter"), B("holdShotAfterRelease"),
                 N("attackOffsetX"), N("attackWidth"), I("damageRangeFlags"),
+                // W5 M3 P_35 KERNEL_PULT: Rand(4)==0 butter weapon selection at launch.
+                S("secondaryProjectile"), I("butterRollModulus"),
                 // r116 3-3 P19 THREEPEATER multi-row fire (LaunchThreepeater/Fire).
                 B("multiRow"), I("rowSpan"), N("offRowVelocityY"), N("offRowVelocityDecay"),
                 N("offRowShadowOffsetY"),
@@ -96,6 +98,8 @@ public static class ComponentParameterRules
             ["walker"] = Specs(
                 N("speedMin"), N("speedMax"), I("eatIntervalTicks"), I("eatDamage"),
                 N("chilledEatIntervalFactor"), N("chilledEatAnimationRateFactor"), I("spawnSpeedRolls")),
+            // W5 M3 Z_22 LADDER_ZOMBIE: parameters live in top-level actor.ladder block.
+            ["ladder"] = Specs(),
             ["vault"] = Specs(I("durationTicks"), I("landOffsetX")),
             ["rowAreaAttack"] = Specs(
                 I("burstCount"), I("launchRate"), I("launchResetJitter"), N("attackOffsetX"),

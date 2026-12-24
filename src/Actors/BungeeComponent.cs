@@ -239,7 +239,7 @@ public sealed class BungeeComponent : IActorComponent
         // R52 Zombie.cpp 1341-1343 UpdateZombieBungee: IsDeadOrDying() || IsImmobilizied()
         // returns before phase work; 4347-4350 also guards the mPhaseCounter decrement. IceTrap
         // counter itself is still decremented by the shared ActorSimulation Step top.
-        if (actor.IceTrapTicks > 0)
+        if (actor.Immobilized)
             return;
         if (actor.StateTimer > 0)
             actor.StateTimer--; // 4347-4350 mPhaseCounter-- before UpdateZombieBungee

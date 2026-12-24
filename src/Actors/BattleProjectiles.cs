@@ -44,6 +44,10 @@ public enum ProjectileFamily
     /// <summary>W5 P_33 PROJECTILE_CABBAGE: IMAGE_REANIM_CABBAGEPULT_CABBAGE cel, rotated about its centre;
     /// 40x40 collision rect, bypass-shield lobbed damage (Projectile.cpp 42, 411-414, 1013-1015).</summary>
     Cabbage = 5,
+    /// <summary>W5 M3 P_35 PROJECTILE_KERNEL: Cornpult_kernal.png, lobbed 20 damage, no splat.</summary>
+    Kernel = 6,
+    /// <summary>W5 M3 P_35 PROJECTILE_BUTTER: Cornpult_butter.png, lobbed 40 damage, ApplyButter400 + ButterSplat.</summary>
+    Butter = 7,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
@@ -675,7 +679,12 @@ public sealed class LobbedProjectile : BattleProjectile
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Lobbed;
     public override bool HasGroundShadow => true;
     public override int CollisionLeftExtend => 0;
-    public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Cabbage;
+    public override ProjectileSplatKind SplatKind => Definition.Family switch
+    {
+        ProjectileFamily.Kernel => ProjectileSplatKind.None,
+        ProjectileFamily.Butter => ProjectileSplatKind.Butter,
+        _ => ProjectileSplatKind.Cabbage,
+    };
     public override float DrawRotationRadians => Rotation;
     /// <summary>Projectile::DoImpact 844-845: splat origin uses the previous (last) position.</summary>
     public float LastX { get; private set; }

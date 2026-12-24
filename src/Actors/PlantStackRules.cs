@@ -298,6 +298,16 @@ public static class PlantStackRules
     public static bool CanTargetPlant(ActorInstance zombie, ActorInstance plant,
         ZombiePlantAttackType attackType, IReadOnlyList<ActorInstance> plants, IActorHost host)
     {
+        // W5 M3 Zombie.cpp 6389-6406: ladder carriers/placers treat ONLY WALL_NUT/TALL_NUT/
+        // PUMPKINSHELL as ladder targets (when the cell has no live ladder yet); CHEW skips
+        // those targets and LADDER accepts only them.
+        if (zombie.LadderCarrying || zombie.LadderPlacing)
+        {
+            var placeLadder = plant.Definition.LadderTarget && !host.HasLadderAt(CellColumn(plant), plant.Row);
+            if ((attackType == ZombiePlantAttackType.Chew && placeLadder) ||
+                (attackType == ZombiePlantAttackType.Ladder && !placeLadder))
+                return false;
+        }
         // 6355: NotOnGround() || SEED_TANGLEKELP always false.
         if (IsNotOnGround(plant) || plant.Definition.HasComponent("tangleKelp")) return false;
         // 6358-6359: mInPool false and the plant's square is a pool square.

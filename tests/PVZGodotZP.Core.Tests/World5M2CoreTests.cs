@@ -68,30 +68,33 @@ public sealed class World5M2CoreTests
         Assert.Equal(20, placed.Select(c => c.X * 10 + c.Y).Distinct().Count()); Assert.All(placed, c => Assert.InRange(c.X, 0, 3)); Assert.All(placed, c => Assert.InRange(c.Y, 0, 4));
         Assert.Equal(25, FlowerPotRules.PreplacedRoofCells(41).Length); Assert.Equal(20, FlowerPotRules.PreplacedRoofCells(42).Length); Assert.Equal(15, FlowerPotRules.PreplacedRoofCells(43).Length);
 
-        // only 5-2 opened in W5 M2: 42 routed total; 5-1/4-10 intact; 5-3..5-9 legacy v2; 5-10 v3 metadata-only.
-        Assert.Equal(42, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        // W5 M3: 5-3 opened; 43 routed total; 5-1/5-2 intact; 5-4..5-9 legacy v2; 5-10 v3 metadata-only.
+        Assert.Equal(43, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         Assert.Equal("FLOWER_POT", Assert.Single(data.GetLevel(41).Definition.Reward.Seeds)); Assert.Equal("grazetheroof", data.GetLevel(41).Definition.Music.Track);
-        Assert.True(LevelSceneRoute.IsImplemented("4-10", data)); Assert.True(LevelSceneRoute.IsImplemented("5-1", data));
-        foreach (var idx in new[] { 43, 44, 45, 46, 47, 48, 49 }) { var p = data.GetLevel(idx).Definition; Assert.Equal(2, p.SchemaVersion); Assert.False(LevelSceneRoute.IsImplemented(p, data)); Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(p, data)); }
+        Assert.True(LevelSceneRoute.IsImplemented("4-10", data)); Assert.True(LevelSceneRoute.IsImplemented("5-1", data)); Assert.True(LevelSceneRoute.IsImplemented("5-3", data));
+        foreach (var idx in new[] { 44, 45, 46, 47, 48, 49 }) { var p = data.GetLevel(idx).Definition; Assert.Equal(2, p.SchemaVersion); Assert.False(LevelSceneRoute.IsImplemented(p, data)); Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(p, data)); }
         var final = data.GetLevel(50).Definition; Assert.Equal(3, final.SchemaVersion); Assert.False(final.Capabilities?.LevelScene == true); Assert.False(LevelSceneRoute.IsImplemented(final, data));
     }
 
     [Fact]
-    public void P35_KernelPult_RewardArtIsSourceBacked_ButGameplayRemainsDeferred()
+    public void P35_KernelPult_RewardArtAndM3GameplayImplemented()
     {
         var data = GameDataLoader.LoadEmbedded(); var catalog = ActorCatalog.LoadEmbedded(); var p35 = catalog.Get("P_35");
-        Assert.Equal("KERNEL_PULT", p35.LegacyId); Assert.Equal(ActorImplementationStatus.DataOnly, p35.Status);
+        Assert.Equal("KERNEL_PULT", p35.LegacyId); Assert.Equal(ActorImplementationStatus.Implemented, p35.Status);
         Assert.NotNull(p35.Reanim); Assert.Equal("Cornpult", p35.Reanim!.Body); Assert.Equal("anim_idle", p35.Reanim.BodyIdle);
         Assert.Equal("anim_shooting", p35.Reanim.Shoot); Assert.Contains("Cornpult_butter", p35.Reanim.HiddenTracks);
         Assert.NotNull(p35.BodyRate); Assert.NotNull(p35.Blink); Assert.Equal("anim_face", p35.Blink!.AttachTrack);
         Assert.NotNull(p35.Shadow); Assert.Equal(0f, p35.Shadow!.OffsetX); Assert.Equal(47f, p35.Shadow.OffsetY);
-        // Reward/preview art only: no shooter/butter gameplay component was added for M3, and played-plant count is unchanged.
-        Assert.Equal(new[] { "health" }, p35.Components.Select(c => c.Type).ToArray()); Assert.False(p35.HasComponent("shooter"));
-        Assert.Equal(34, catalog.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
+        // W5 M3: P_35 is playable with the source 30-counter shoot and Rand(4) secondary butter.
+        Assert.Equal(new[] { "health", "shooter" }, p35.Components.Select(c => c.Type).ToArray()); Assert.True(p35.HasComponent("shooter"));
+        Assert.Equal(30, p35.Shoot!.Counter); Assert.Equal(24, p35.Shoot.StartFrame); Assert.Equal(57, p35.Shoot.EndFrame);
+        Assert.Equal("BUTTER", p35.FindComponent("shooter")!.GetString("secondaryProjectile", "")); Assert.Equal(4, p35.FindComponent("shooter")!.GetInt("butterRollModulus", 0));
+        Assert.Equal(35, catalog.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
         var d = data.GetLevel(42).Definition; Assert.Equal("KERNEL_PULT", Assert.Single(d.Reward.Seeds));
         Assert.DoesNotContain("KERNEL_PULT", d.SeedBank.Chooser!.Pool); Assert.Equal(34, d.SeedBank.Chooser.Pool.Count);
-        var next = data.GetLevel(43).Definition; Assert.Equal(2, next.SchemaVersion); Assert.False(LevelSceneRoute.IsImplemented(next, data));
-        Assert.Equal(42, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        var next = data.GetLevel(43).Definition; Assert.Equal(3, next.SchemaVersion); Assert.True(LevelSceneRoute.IsImplemented(next, data));
+        Assert.Equal("KERNEL_PULT", next.SeedBank.Chooser!.Pool[^1]); Assert.Equal(35, next.SeedBank.Chooser.Pool.Count); Assert.Equal("COFFEE_BEAN", Assert.Single(next.Reward.Seeds));
+        Assert.Equal(43, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]

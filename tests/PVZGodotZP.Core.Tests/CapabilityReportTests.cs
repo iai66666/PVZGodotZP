@@ -74,10 +74,10 @@ public class CapabilityReportTests
         }
 
         // Known baseline at r99 (already pinned by LevelRoutingTests): the report must not hide it.
-        // r141: 4-1..4-10 all routed; W5 M1 5-1 + W5 M2 5-2 routed; 5-3..5-9 pending, 5-10 metadata-only.
-        Assert.Equal(42, expectedRouted.Length);
+        // r141: 4-1..4-10 all routed; W5 M1 5-1 + M2 5-2 + W5 M3 5-3 routed; 5-4..5-9 pending, 5-10 metadata-only.
+        Assert.Equal(43, expectedRouted.Length);
         Assert.Equal("1-1", expectedRouted[0]);
-        Assert.Equal("5-2", expectedRouted[^1]);
+        Assert.Equal("5-3", expectedRouted[^1]);
         Assert.Contains("3-1", expectedRouted);
         Assert.Contains("3-2", expectedRouted);
         Assert.Contains("3-3", expectedRouted);
@@ -100,7 +100,8 @@ public class CapabilityReportTests
         Assert.Contains("4-10", expectedRouted);
         Assert.Contains("5-1", expectedRouted);
         Assert.Contains("5-2", expectedRouted);
-        Assert.DoesNotContain("5-3", expectedRouted);
+        Assert.Contains("5-3", expectedRouted);
+        Assert.DoesNotContain("5-4", expectedRouted);
         Assert.DoesNotContain("5-10", expectedRouted);
 
         var final = rows.Single(row => row.GetProperty("id").GetString() == "5-10");
@@ -125,8 +126,8 @@ public class CapabilityReportTests
             Path.Combine(FindRepoRoot(), CapabilityReportBuilder.SnapshotRelativePath)));
         var committed = document.RootElement.GetProperty("actors");
 
-        AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 34, expectedTotal: 49); // r155: + P_32 MAGNET_SHROOM (r153: + P_31 PUMPKIN; r150: + P_29 SPLIT_PEA, P_30 STARFRUIT)
-        AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 20, expectedTotal: 33); // r160: + Z_20 YETI (r155: + Z_19 POGO; r150: + Z_18 DIGGER)
+        AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 35, expectedTotal: 49); // W5 M3: + P_35 KERNEL_PULT
+        AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 21, expectedTotal: 33); // W5 M3: + Z_22 LADDER_ZOMBIE
     }
 
     [Fact]

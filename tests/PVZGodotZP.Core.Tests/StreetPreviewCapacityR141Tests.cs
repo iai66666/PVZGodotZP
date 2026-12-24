@@ -41,8 +41,8 @@ public class StreetPreviewCapacityR141Tests
         var routed = data.Levels.Select(level => level.Definition)
             .Where(definition => LevelSceneRoute.IsImplemented(definition, data))
             .OrderBy(definition => definition.Index).ToArray();
-        Assert.Equal(42, routed.Length); // R94: 5-1..5-2 roof onward; both have full intro street previews
-        Assert.Equal(Enumerable.Range(1, 42), routed.Select(definition => definition.Index));
+        Assert.Equal(43, routed.Length); // W5 M3: 5-1..5-3 roof onward, all with full intro street previews
+        Assert.Equal(Enumerable.Range(1, 43), routed.Select(definition => definition.Index));
 
         var streetLevels = 0;
         foreach (var definition in routed)
@@ -58,7 +58,7 @@ public class StreetPreviewCapacityR141Tests
             Assert.True(street.Capacity == expected,
                 $"{definition.Id} streetZombies.capacity={street.Capacity} but source rule expects {expected}");
         }
-        Assert.Equal(41, streetLevels); // R94: 42 routed minus only2-5 = 41 street previews (5-2 intro restored)
+        Assert.Equal(42, streetLevels); // W5 M3: 43 routed minus only2-5 = 42 street previews
 
         // R4-D2: 1-10 and 3-10 were the only missing MiniBoss capacity rows. Positive controls:
         // 2-10/4-10 keep 18, 3-5 keeps LittleTrouble 15, ordinary 3-1/4-1 keep the default 10.

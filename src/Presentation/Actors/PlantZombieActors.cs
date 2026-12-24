@@ -2169,8 +2169,10 @@ public sealed partial class ZombieActor : Actor
         // the crashing bobsled's anim_walk) switch to manual hold so _Process cannot advance
         // them. Tint, ice overlay, spotlight, waterline clip and altitude above keep updating
         // from the frozen state exactly as Zombie::DrawReanim / Draw still run every tick.
-        if (State.IceTrapTicks > 0)
+        if (State.IceTrapTicks > 0 || State.ButteredCounter > 0)
         {
+            // W5 M3 Zombie::IsImmobilizied includes mButteredCounter>0; actions/clip
+            // selection stop and the pose holds while buttered (UpdateAnimSpeed rate0).
             HoldBodyForIceTrap();
             return;
         }
@@ -2267,6 +2269,19 @@ public sealed partial class ZombieActor : Actor
         // survive the meal: StopEating's StartWalkAnim(20) must keep its 20-tick blend.
         if (State.Phase != ActorPhase.Walking)
             State.WalkHardCutPending = false;
+
+        // W5 M3 Zombie.cpp 4074-4109 PHASE_LADDER_PLACING: PlayZombieReanim(
+        // anim_placeladder, PLAY_ONCE_AND_HOLD, blend10,24fps), 12f=50t from the
+        // per-tick countdown. After AddALadder the flag clears and normal walking resumes.
+        if (State.LadderPlacing && State.Definition.Ladder is { } ladderVisual)
+        {
+            Sprite.EndWalkSeek();
+            var placeElapsed = Math.Max(0, ladderVisual.PlaceTicks - State.LadderPlacementTicks);
+            if (!Sprite.SeekTimedClipFrame(ladderVisual.PlaceAnimation, placeElapsed,
+                    ladderVisual.PlaceRateFps, 10))
+                Sprite.PlayBody(ladderVisual.PlaceAnimation, false, 1f, true);
+            return;
+        }
 
         switch (State.Phase)
         {

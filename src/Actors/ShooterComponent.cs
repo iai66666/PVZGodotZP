@@ -8,7 +8,10 @@ namespace PVZGodotZP.Actors;
 public sealed class ShooterComponent : IActorComponent
 {
     private readonly ProjectileDefinition _projectile;
+    private ProjectileDefinition? _secondaryProjectile;
     private readonly ShootDefinition? _shoot;
+    private readonly ShootDefinition? _secondaryShoot;
+    private readonly int _butterRollModulus;
     private readonly int _burstCount;
     // Local 1.0.0.1051: Plant::PlantInitialize 0x45DCB9..0x45DCE7 copies mLaunchRate from
     // the plant definition table at 0x69F2B0 (entry size 36, field +0x1C); entry 0
@@ -57,6 +60,27 @@ public sealed class ShooterComponent : IActorComponent
     {
         _projectile = catalog.GetProjectile(actor.Projectile);
         _shoot = actor.Shoot;
+        // W5 M3 KERNEL_PULT: FindTargetAndFire rolls Rand(4)==0 into butter state; the shot
+        // keeps its selected projectile/secondary origin until UpdateShooting fires at counter1.
+        _butterRollModulus = Math.Max(0, definition.GetInt("butterRollModulus", 0));
+        var secondaryId = definition.GetString("secondaryProjectile", string.Empty);
+        if (_butterRollModulus > 0 && !string.IsNullOrWhiteSpace(secondaryId) &&
+            catalog.TryGetProjectile(secondaryId, out var secondary))
+        {
+            _secondaryProjectile = secondary;
+            if (_shoot is { SecondaryOriginX: { } sx, SecondaryOriginY: { } sy })
+            {
+                _secondaryShoot = new ShootDefinition
+                {
+                    Layer = _shoot.Layer, Animation = _shoot.Animation, StartFrame = _shoot.StartFrame,
+                    EndFrame = _shoot.EndFrame, FrameCount = _shoot.FrameCount, Rate = _shoot.Rate,
+                    Counter = _shoot.Counter, OriginX = sx, OriginY = sy,
+                    FireParticle = _shoot.FireParticle, FireParticleOffsetX = _shoot.FireParticleOffsetX,
+                    FireParticleOffsetY = _shoot.FireParticleOffsetY, FireParticleZIndex = _shoot.FireParticleZIndex,
+                    FireParticleRowZSlot = _shoot.FireParticleRowZSlot,
+                };
+            }
+        }
         _burstCount = Math.Max(1, definition.GetInt("burstCount", 1));
         _launchRate = Math.Max(1, definition.GetInt("launchRate", actor.AttackInterval));
         _launchResetJitter = Math.Max(1, definition.GetInt("launchResetJitter", 15));
@@ -103,6 +127,8 @@ public sealed class ShooterComponent : IActorComponent
         // handled by UpdateProductionPlant 0x45F9A0; it is not the shooter path.)
         actor.AttackCooldown = _shoot is null ? 0 : context.Rng.NextBelow(_launchRate + 1);
         actor.ProjectileDefinition = _projectile;
+        actor.KernelButterPending = false;
+        actor.ActiveShoot = null;
         actor.ShotActive = false;
         actor.ShotTick = 0;
         actor.ShotFrame = 0f;
@@ -251,6 +277,15 @@ public sealed class ShooterComponent : IActorComponent
         // 100 Hz tick; Actor.SyncVisualFrame releases it at its own frame before seeking
         // this new generation. Clearing ShotReleasePending here lost the Repeater's
         // second pea (or, when gated on ShotActive, lost the following primary launch).
+        // W5 M3 Plant.cpp 798-809: roll Rand(4)==0 when the body shoot animation starts
+        // (FindTargetAndFire). Butter state shows the butter tracks and selects WEAPON_SECONDARY
+        // at FireTick; the shoot still uses the same 30-counter body animation.
+        if (_secondaryProjectile is not null && _butterRollModulus > 0)
+        {
+            actor.KernelButterPending = context.Rng.NextBelow(_butterRollModulus) == 0;
+            actor.ProjectileDefinition = actor.KernelButterPending ? _secondaryProjectile : _projectile;
+            actor.ActiveShoot = actor.KernelButterPending ? _secondaryShoot : null;
+        }
         actor.ShotGeneration++;
         actor.ShotActive = true;
         actor.ShotTick = 0;
@@ -416,8 +451,10 @@ public sealed class ShooterComponent : IActorComponent
     /// <summary>W5 P_33 Plant::Fire 4564-4568, 4658-4723 for MOTION_LOBBED. Called at the fire
     /// tick (UpdateShooting mShootingCounter==1 → FindTargetZombie(mRow, weapon) → Fire) so
     /// the lead/range use the live target at the release tick, not the earlier launch tick.</summary>
-    internal void ReleaseLobbedShot(ActorInstance actor, IActorHost host, float x, float y)
+    internal void ReleaseLobbedShot(ActorInstance actor, IActorHost host, float x, float y,
+        ProjectileDefinition? activeProjectile = null)
     {
+        var firedProjectile = activeProjectile ?? _projectile;
         // R87: the shared Plant::Fire pot tail is applied once in ActorSimulation.ReleaseShot
         // (fixed mPlantCol via CellColumn(actor)); never subtract again for lobbed shots.
         float rangeX, rangeY;
@@ -466,11 +503,19 @@ public sealed class ShooterComponent : IActorComponent
             rangeX = 700f - x;
             rangeY = 0f;
         }
-        if (rangeX < _projectile.LobbedMinRangeX)
-            rangeX = _projectile.LobbedMinRangeX;
-        var div = MathF.Max(1f, _projectile.LobbedRangeDivisorTicks);
-        host.SpawnLobbedProjectileRequest(actor, _projectile, x, y, actor.Row, rangeX / div, 0f,
-            rangeY / div + _projectile.LobbedVelocityZBase, _projectile.LobbedAccelerationZ, _rangeFlags);
+        if (rangeX < firedProjectile.LobbedMinRangeX)
+            rangeX = firedProjectile.LobbedMinRangeX;
+        var div = MathF.Max(1f, firedProjectile.LobbedRangeDivisorTicks);
+        host.SpawnLobbedProjectileRequest(actor, firedProjectile, x, y, actor.Row, rangeX / div, 0f,
+            rangeY / div + firedProjectile.LobbedVelocityZBase, firedProjectile.LobbedAccelerationZ, _rangeFlags);
+        // UpdateShooting 3288-3302: butter state is reset to NOTREADY at FireTick after firing
+        // WEAPON_SECONDARY; kernel tracks return. The next StartShot rolls Rand(4) again.
+        if (_secondaryProjectile is not null)
+        {
+            actor.KernelButterPending = false;
+            actor.ProjectileDefinition = _projectile;
+            actor.ActiveShoot = null;
+        }
     }
 
     /// <summary>Zombie::ZombieNotWalking 3961-4028 for the lead formula's common 5-1 states

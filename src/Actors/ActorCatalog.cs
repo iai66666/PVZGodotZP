@@ -71,6 +71,7 @@ public sealed class ActorCatalog
         "magnetShroom",
         "flowerpot",
         "bungee",
+        "ladder",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

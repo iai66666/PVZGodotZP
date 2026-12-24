@@ -55,6 +55,7 @@ public static class ActorComponentFactory
             "magnetshroom" => new MagnetShroomComponent(definition, actor),
             "flowerpot" => new FlowerPotComponent(),
             "bungee" => new BungeeComponent(definition),
+            "ladder" => new LadderComponent(definition, actor),
             _ => null,
         };
     }

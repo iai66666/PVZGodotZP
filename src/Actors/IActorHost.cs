@@ -67,6 +67,10 @@ public interface IActorHost
 
     /// <summary>Consume the live gravestone at PixelToGridX(worldX),row. True only when one was cleared.</summary>
     bool TryConsumeGraveStoneAt(float worldX, int row) => false;
+    /// <summary>W5 M3 GridItem_LADDER store: live ladder at cell (Board::GetLadderAt).</summary>
+    bool HasLadderAt(int column, int row) => false;
+    /// <summary>Board::AddALadder for Z22 placing completion. False when no host grid store.</summary>
+    bool AddLadderAt(int column, int row) => false;
 
     /// <summary>Rows on the current board (5 for every night lawn). Used by row-bound actor relations.</summary>
     int RowCount => 5;

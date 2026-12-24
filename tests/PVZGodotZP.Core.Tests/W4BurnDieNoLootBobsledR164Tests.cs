@@ -961,7 +961,8 @@ public class W4BurnDieNoLootBobsledR164Tests
         var seed = 0x24A03u;
         var hostMower = new TestHost(seed);
         var zMower = Spawn(hostMower, "Z_22", -17f, 2, 963);
-        Assert.Null(zMower.Definition.Walk);
+        Assert.NotNull(zMower.Definition.Walk); Assert.Equal("anim_walk", zMower.Definition.Walk!.Animation);
+        Assert.Equal(ActorImplementationStatus.Implemented, zMower.Definition.Status); // W5 M3 R105: real Ladder walker
         // R13-D01 independent oracle: clone the RNG and replay the source order directly:
         // PickRandomSpeed NextFloatRange(0.37-0.23), then StartWalkAnim Rand(2) NextBelow(2).
         // Never call the port's WalkerComponent.StartWalkAnim to produce the expected value.

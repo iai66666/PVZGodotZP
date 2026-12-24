@@ -288,6 +288,8 @@ public interface IActorCombatBridge
     bool TryGetProjectileDefinition(string projectileId, out ProjectileDefinition definition) { definition = null!; return false; }
     /// <summary>r116 3-8: Zombie::RemoveColdEffects 8654-8666 on one actor handle (clears frozen trap + chill).</summary>
     bool RemoveColdEffectsFromActor(int handle) => false;
+    /// <summary>W5 M3: Zombie::ApplyButter 8524-8532 on one actor handle. Returns true when applied.</summary>
+    bool ApplyButterToActor(int handle) => false;
     IReadOnlyList<ActorSnapshot> SnapshotActors();
     bool ApplyDamageToActor(int handle, int damage, DamageKind kind);
     /// <summary>

@@ -18,6 +18,9 @@ public enum ProjectileSplatKind
     Star,
     /// <summary>W5 CabbageSplat: same Pea textures, source offsets lastX-38/lastY+23.</summary>
     Cabbage,
+    /// <summary>W5 M3 ButterSplat: one Star_particles bits emitter (6..10 bits,30t), source
+    /// DoImpact offsets lastX-20/lastY+63.</summary>
+    Butter,
 }
 
 /// <summary>One decoded float-track node. Original dist 0 = constant low, 1 = random low..high.</summary>
@@ -267,10 +270,39 @@ public static class ProjectileParticleCatalog
         BitsRadiusMax = 10f,
     };
 
+    // W5 M3 ButterSplat.xml.compiled (EN): single StarSplatBits emitter, IMAGE_STAR_PARTICLES
+    // (Star_particles.png 33x11, 3 cels), 6..10 bits, 30 ticks, radius0..20, launch speed150,
+    // scale .8..1.2, alpha holds1 through.8 then fades to0, friction 0..0.1 after40%,
+    // acceleration y10, spin default0. Source DoImpact offsets lastX-20,lastY+63.
+    private static readonly ProjectileParticleProfile Butter = new()
+    {
+        Id = "BUTTER",
+        SplatOffsetX = -20f,
+        SplatOffsetY = 63f,
+        BitsTexture = "Star_particles.png",
+        BitsCelWidth = 11,
+        BitsCelHeight = 11,
+        BitsFrames = 3,
+        BitsDuration = 30,
+        BitsCountMin = 6f,
+        BitsCountMax = 10f,
+        BitsLaunchSpeed = new(new ParticleTrackNode(0f, 150f, 150f, false)),
+        BitsScale = new(new ParticleTrackNode(0f, 0.8f, 1.2f, true)),
+        BitsAlpha = new(new ParticleTrackNode(0f, 1f, 1f, false),
+            new ParticleTrackNode(0.8f, 1f, 1f, false), new ParticleTrackNode(1f, 0f, 0f, false)),
+        BitsFrictionX = new(new ParticleTrackNode(0.4f, 0f, 0f, false), new ParticleTrackNode(1f, 0.1f, 0.1f, false)),
+        BitsFrictionY = new(new ParticleTrackNode(0.4f, 0f, 0f, false), new ParticleTrackNode(1f, 0.1f, 0.1f, false)),
+        BitsAccelerationX = ParticleTrack.Empty,
+        BitsAccelerationY = new(new ParticleTrackNode(0f, 10f, 10f, false)),
+        BitsSpinSpeed = ParticleTrack.Empty,
+        BitsRadiusMax = 20f,
+    };
+
     public static ProjectileParticleProfile? Get(ProjectileSplatKind kind) => kind switch
     {
         ProjectileSplatKind.Pea => Pea,
         ProjectileSplatKind.Cabbage => Cabbage,
+        ProjectileSplatKind.Butter => Butter,
         ProjectileSplatKind.SnowPea => SnowPea,
         ProjectileSplatKind.Puff => Puff,
         ProjectileSplatKind.Star => Star,
@@ -296,6 +328,10 @@ public static class ProjectileParticleCatalog
             return ProjectileSplatKind.Puff;
         if (definition.Family == ProjectileFamily.Star || definition.Motion == ProjectileMotionKind.Star)
             return ProjectileSplatKind.Star;
+        if (definition.Family == ProjectileFamily.Butter)
+            return ProjectileSplatKind.Butter;
+        if (definition.Family == ProjectileFamily.Kernel)
+            return ProjectileSplatKind.None;
         if (definition.ChillTicks > 0)
             return ProjectileSplatKind.SnowPea;
         return ProjectileSplatKind.Pea;

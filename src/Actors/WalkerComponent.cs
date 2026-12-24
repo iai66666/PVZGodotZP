@@ -77,7 +77,13 @@ public sealed class WalkerComponent : IActorComponent
         // the original .23..37 range.
         var spawnWalk = actor.WalkOverride ?? _walk;
         actor.GaitDriven = spawnWalk is not null;
-        if (spawnWalk is not null && !actor.IsPreview)
+        var ladderCarryWalk = actor.Definition.Ladder is { } ladderSpec &&
+            string.Equals(actor.WalkOverride?.Animation, ladderSpec.CarryWalkAnimation, StringComparison.Ordinal);
+        if (spawnWalk is not null)
+            actor.WalkAnimation = spawnWalk.Animation;
+        // Source StartWalkAnim: PHASE_LADDER_CARRYING selects anim_ladderwalk after
+        // PickRandomSpeed and does NOT burn Rand(2). All other zombie spawns keep the roll.
+        if (spawnWalk is not null && !actor.IsPreview && !ladderCarryWalk)
         {
             RollWalkAnimation(actor, context.Host, spawnWalk);
         }
@@ -146,13 +152,13 @@ public sealed class WalkerComponent : IActorComponent
     /// CheckForPool tests the post-move square and may start the next transition.</summary>
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.ComponentOwnsWalk || actor.IceTrapTicks > 0)
+        if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.ComponentOwnsWalk || actor.Immobilized)
             return;
         if (actor.BungeeDropImmune)
             return; // HEIGHT_GETTING_BUNGEE_DROPPED: WalkBlocked, no walking/eat/pool transition
         AdvancePoolHeight(actor, context);
         TickActions(actor, context);
-        if (actor.IsAlive && !actor.ComponentOwnsWalk && actor.IceTrapTicks <= 0)
+        if (actor.IsAlive && !actor.ComponentOwnsWalk && !actor.Immobilized)
             CheckForPool(actor, context);
     }
 
@@ -168,7 +174,7 @@ public sealed class WalkerComponent : IActorComponent
         // r54 Ice-shroom: Zombie::IsImmobilizied() (mIceTrapCounter>0) skips UpdateActions, so a
         // frozen zombie does not move, vault, roll timers or chew. ActorSimulation.Step already
         // decremented IceTrapTicks before components run (thaw tick acts again like the source).
-        if (actor.IceTrapTicks > 0)
+        if (actor.Immobilized)
             return;
         if (actor.Phase == ActorPhase.Vaulting)
         {
@@ -274,6 +280,11 @@ public sealed class WalkerComponent : IActorComponent
                 actor.EatAnimLastTime = -1f;
                 return;
             }
+
+            // W5 M3 Zombie::EatPlant 7044-7055: any live ladder in the food's cell stops
+            // non-Digger zombies from eating. Normal height + unused column starts climbing.
+            if (LadderClimbRules.TryStopForLadder(actor, food, context.Host))
+                return;
 
             // A headless zombie keeps playing the eating loop until the bleed roll in
             // ActorSimulation.Step finishes it. It cannot chew: no damage, chew sound or
@@ -404,6 +415,18 @@ public sealed class WalkerComponent : IActorComponent
         if (canAcquirePlant && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped &&
             context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Vault, out var vaultPlant))
         {
+            // W5 M3 UpdateZombiePolevaulter 1712-1727: a ladder in the vault target's cell
+            // replaces the vault. Only a plant still ahead (cell pixelX+40 > mPosX) at normal
+            // height and not yet used column starts climbing; either way return without jumping.
+            if (context.Host.HasLadderAt(PlantStackRules.CellColumn(vaultPlant.X), vaultPlant.Row))
+            {
+                var ladderCol = PlantStackRules.CellColumn(vaultPlant.X);
+                var ladderPlantX = BoardGeometry.GridToPixelX(ladderCol) + 40f;
+                if (ladderPlantX > actor.X && !actor.Falling && actor.Altitude <= 0.001f &&
+                    actor.LadderUseCol != ladderCol)
+                    LadderClimbRules.BeginClimb(actor, ladderCol);
+                return;
+            }
             // Original UpdateZombiePolevaulter requires mHasHead && HEIGHT_ZOMBIE_NORMAL.
             // r60: local EN UpdateZombiePolevaulter 0x525dc0 is reached from UpdateActions
             // every 100 Hz tick (not only on a walk frame event): 0x525dd1 phase==0xb,

@@ -312,10 +312,17 @@ public static partial class ActorSimulation
                     actor.Y + IceTrapRules.ReleaseParticleOffsetY, 0, IceTrapRules.ReleaseParticle));
             }
         }
+        // W5 M3 Zombie.cpp 4634-4640: buttered countdown decrements before actions; while
+        // positive IsImmobilizied() skips UpdateActions/UpdateZombiePosition (Walker/Bungee).
+        if (actor.IsZombie && actor.ButteredCounter > 0)
+            actor.ButteredCounter--;
         if (actor.ChilledTicks > 0)
             actor.ChilledTicks--;
 
         var context = new ActorContext(actor, host);
+        // W5 M3 Zombie::UpdateActions -> UpdateClimbingLadder (4404-4433), before phase work.
+        if (actor.IsZombie && actor.IsAlive && actor.LadderClimbActive)
+            LadderClimbRules.StepClimb(actor, host);
         // Source order: mPhaseCounter/UpdateZombieDancer/Newspaper/Backup run before the
         // walking update in the same 100 Hz tick. Pre-tick components own those transitions
         // so the shared walker reads this tick's WalkBlocked / Speed / WalkOverride.
@@ -347,7 +354,7 @@ public static partial class ActorSimulation
         // Altitude 30 and height FALLING: -1 per awake tick until 0 (IceTrapTicks skips
         // UpdateActions in UpdatePlaying 4649). While Falling, CheckIfPreyCaught 6861 blocks
         // target acquisition (WalkerComponent gates on !Falling); movement still runs.
-        if (actor.IsZombie && actor.IsAlive && actor.Falling && actor.IceTrapTicks <= 0)
+        if (actor.IsZombie && actor.IsAlive && actor.Falling && !actor.Immobilized)
             StepFalling(actor);
         if (!plantAbilitiesSkipped)
         {
@@ -376,7 +383,7 @@ public static partial class ActorSimulation
         // logical mPosY (State.Y) toward Zombie::GetPosYBasedOnRow(mRow) by at most 1 px/tick.
         // Flat rows keep a constant Y; the roof is a real slope and must not snap or be ignored.
         // Frozen / falling / grave-rising heights skip UpdateZombiePosition in the original.
-        if (actor.IsZombie && actor.IsAlive && actor.IceTrapTicks <= 0 && !actor.Falling && !actor.GraveRising &&
+        if (actor.IsZombie && actor.IsAlive && !actor.Immobilized && !actor.Falling && !actor.GraveRising &&
             !actor.BungeeDropImmune)
             StepZombieRowPosition(actor, host);
 
@@ -1127,6 +1134,19 @@ public static partial class ActorSimulation
         // original "chilled but never frozen" Ice-shroom state for a popping Jack is preserved.
         IceTrapRules.CanBeChilled(actor) && !actor.DamageImmune && actor.ApplyChill(ticks, speedFactor);
 
+    /// <summary>W5 M3 Zombie::ApplyButter 8524-8532: sets mButteredCounter=400 unless the
+    /// zombie cannot be frozen (dead/no head; zamboni/boss/tanglekelp/bobsled-with-sled/
+    /// flying are excluded by the source). While positive IsImmobilizied skips actions.</summary>
+    public static bool ApplyButter(ActorInstance actor)
+    {
+        if (actor is null || !actor.IsZombie || !actor.IsAlive || actor.HeadDropped ||
+            actor.Flying || actor.IsBobsledTeamWithSled || actor.IsTangleKelpTarget ||
+            actor.IsBossZombie || actor.IsCatapultZombie || actor.Definition.HasComponent("bungee"))
+            return false;
+        actor.ButteredCounter = 400;
+        return true;
+    }
+
     /// <summary>GOTY Zombie::CheckForBoardEdge 4546: IsWalkingBackwards() &amp;&amp; mPosX &gt; 850 → DieNoLoot.</summary>
     public const float MindControlledBoardExitX = 850f;
 
@@ -1546,7 +1566,7 @@ public static partial class ActorSimulation
                 host.PlayCue(cue);
             // W5 P_33: Plant::UpdateShooting at counter==1 calls FindTargetZombie(mRow) and
             // Plant::Fire(aZombie) for the pult family; the arc is computed at this fire tick.
-            lobbed.ReleaseLobbedShot(actor, host, x, y);
+            lobbed.ReleaseLobbedShot(actor, host, x, y, projectile);
             lobbedShot = true;
         }
         else if (actor.PendingShotRangeFlags is { } pendingRangeFlags)

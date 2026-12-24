@@ -409,6 +409,20 @@ public sealed partial class ActorInstance
     /// <summary>True after the Godot Actor/Sprite is bound; visual release owns the shot event.</summary>
     public bool VisualBound { get; set; }
     public ProjectileDefinition? ProjectileDefinition { get; set; }
+    /// <summary>W5 M3 KERNEL_PULT: STATE_KERNELPULT_BUTTER is showing butter tracks for the
+    /// current shot after the launch-time Rand(4)==0 roll; resets to NOTREADY on Fire.</summary>
+    public bool KernelButterPending { get; set; }
+    /// <summary>W5 M3 Zombie::mButteredCounter: ApplyButter sets400; decremented at Step start;
+    /// while positive IsImmobilizied skips zombie actions/position.</summary>
+    public int ButteredCounter { get; set; }
+    public bool Immobilized => IceTrapTicks > 0 || ButteredCounter > 0;
+    /// <summary>W5 M3 ladder carrying/placing phase and climb ownership (fields mirror source
+    /// mZombiePhase PHASE_LADDER_CARRYING/PLACING, mUseLadderCol and HEIGHT_UP_LADDER).</summary>
+    public bool LadderCarrying { get; set; }
+    public bool LadderPlacing { get; set; }
+    public int LadderPlacementTicks { get; set; }
+    public bool LadderClimbActive { get; set; }
+    public int LadderUseCol { get; set; } = -1;
 
     /// <summary>Original mShootingCounter cycle: starts on launch, fires at FireTick.</summary>
     public bool ShotActive { get; set; }
@@ -674,6 +688,13 @@ public sealed partial class ActorInstance
         MuzzleLocalY = definition.Muzzle?.FallbackY ?? -5f;
         VisualBound = false;
         ProjectileDefinition = null;
+        KernelButterPending = false;
+        ButteredCounter = 0;
+        LadderCarrying = false;
+        LadderPlacing = false;
+        LadderPlacementTicks = 0;
+        LadderClimbActive = false;
+        LadderUseCol = -1;
         ShotActive = false;
         ShotTick = 0;
         ShotFrame = 0f;

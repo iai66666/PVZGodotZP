@@ -108,6 +108,7 @@ public sealed partial class LevelRuntime
         // seeds stay later in UpdateBattle. The list is empty for levels without a placed rake.
         UpdateScaryPotterRakes();
         Bridge.Tick(Tick);
+        CleanupLaddersWithoutPlants();
         AdvanceMowers();
 
         var cutsceneFogTick = false;
