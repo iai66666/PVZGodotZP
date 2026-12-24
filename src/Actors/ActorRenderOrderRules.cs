@@ -71,7 +71,7 @@ public static class ActorRenderOrderRules
             // node is appended after the actor, so z=Grave+2 (-1) draws above ARMS and below plant0.
             return actor.BungeeProjectileLayer
                 ? RowBandZ.At(actor.Row, RowBandZ.ProjectileSlot + 3 + offset)
-                : RowBandZ.At(actor.Row, RowBandZ.GraveOffset + 2);
+                : RowBandZ.BungeeInitialEffect(actor.Row);
         }
         return RowBandZ.At(actor.Row, (actor.Definition.Dancer is not null ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
     }
@@ -88,14 +88,17 @@ public static class ActorRenderOrderRules
     /// RowBandZ.Projectile(row)=50, cargo/plant=51, ARMS overlay=52. Target is a separate
     /// source render item at PROJECTILE+1 above the entire composite; in the port it sits at
     /// ProjectileSlot+3 (53) so it is strictly above arms(52).</summary>
-    public static int BungeeTargetZIndex(int row) => RowBandZ.At(row, RowBandZ.ProjectileSlot + 3);
+    // R58 VIS4-01: source target is a separate PROJECTILE render item above attached particles
+    // drawn inside the Bungee body. Projectile composite: root50,cargo51,ARMS52,hit/thaw fx53,
+    // therefore paper target is the next slot 54 (strictly above ice release / hit fx).
+    public static int BungeeTargetZIndex(int row) => RowBandZ.At(row, RowBandZ.ProjectileSlot + 4);
 
     /// <summary>Battle actor root ZIndex relative to EntityRoot (add LevelLayerZ.EntityRoot=5 for the absolute CanvasItem ZIndex).</summary>
     public static int BattleZIndex(ActorInstance actor) =>
         UsesRaisedRenderOrder(actor)
             ? RowBandZ.Particle(actor.Row)
             : actor.IsBungeeZombie
-                ? (actor.BungeeProjectileLayer ? RowBandZ.Projectile(actor.Row) : RowBandZ.Grave(actor.Row))
+                ? (actor.BungeeProjectileLayer ? RowBandZ.Projectile(actor.Row) : RowBandZ.BungeeInitial(actor.Row))
                 : IsHighOffsetZombie(actor)
                     ? RowBandZ.DancerBody(actor.Row)
                     : RowBandZ.At(actor.Row, actor.IsZombie ? RowBandZ.ZombieBodySlot : RowBandZ.PlantSlot);

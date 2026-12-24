@@ -1585,6 +1585,8 @@ public sealed partial class ZombieActor : Actor
     private BungeeCordNode? _bungeeCordNode;
     private Sprite2D? _bungeeTargetNode;
     private ReanimPlayer? _bungeeArmsPlayer;
+    // R58: phase whose clip was last applied (to call StartBlend exactly on phase entry, not per render frame).
+    private int _lastBungeeVisualPhase = -1;
     private static readonly string[] BungeeArmsTracks =
     {
         "Zombie_bungi_rightarm_lower2", "Zombie_bungi_rightarm_hand2",
@@ -2792,7 +2794,22 @@ public sealed partial class ZombieActor : Actor
             default:
                 return false;
         }
+        // R58 REVIEW4-MECH-02: source PlayZombieReanim blend args. Zombie.cpp 1336
+        // BungeeLanding: anim_idle LOOP@24 blendCounter=5; Zombie.cpp 1236 BungeeStealTarget:
+        // anim_grab ONCE_AND_HOLD@24 blendCounter=20. Reanimation::StartBlend snapshots the old
+        // pose BEFORE the clip switch; StartBlend must run only on an actual clip change.
+        // SeekSnorkelBodyFrame already calls StepBlendTick once per new 100 Hz cursor sample
+        // (normalizedTime unchanged across render frames → no extra decrement).
+        var bungeeBody = Sprite.Body;
+        if (bungeeBody is null) return false;
+        // Enter the state (not merely compare clip names): a fresh Z_21 body may already hold
+        // anim_idle before the first AtBottom sync; source BungeeLanding still calls StartBlend(5).
+        var enteredIdle = State.BungeePhase == BungeeComponent.AtBottom && _lastBungeeVisualPhase != BungeeComponent.AtBottom;
+        var enteredGrab = State.BungeePhase == BungeeComponent.Grabbing && _lastBungeeVisualPhase != BungeeComponent.Grabbing;
+        if (enteredIdle) bungeeBody.StartBlend(5);
+        else if (enteredGrab) bungeeBody.StartBlend(20);
         if (!Sprite.SeekSnorkelBodyFrame(clip, normalized, rate, loop, false)) return false;
+        _lastBungeeVisualPhase = State.BungeePhase;
         SyncBungeeAux(clip, normalized, rate, loop);
         return true;
     }

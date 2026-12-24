@@ -23,9 +23,16 @@ public static class RowBandZ
     public const int Stride = 100;
 
     // Pre-plant ground items of this row (source GROUND / crater / gravestone layers).
-    public const int IceOffset = -10;
-    public const int CraterOffset = -6;
-    public const int GraveOffset = -3;
+    public const int IceOffset = -14;
+    public const int CraterOffset = -12;
+    public const int GraveOffset = -10;
+    // R58: room between gravestone and plant for source shadow < Bungee initial body/cargo/ARMS <
+    // initial hit/thaw effect < plant. Ordinary shadows stay above Grave and below all actors.
+    public const int GroundShadowOffset = -9;
+    public const int BungeeShadowOffset = -8;
+    public const int BungeeInitialOffset = -7;
+    public const int BungeeInitialHitOffset = -4;
+    public const int BungeeInitialEffectOffset = -3;
 
     public const int PlantSlot = 0;
     /// <summary>R15-V02: source WalkIntoHouse sets mRenderOrder=MakeRenderOrder(ZOMBIE,2,0):
@@ -37,9 +44,12 @@ public static class RowBandZ
     public const int DancerBodySlot = 13;
     public const int DancerArmSlot = 14;
     public const int HighestActorSlot = DancerArmSlot;
-    /// <summary>R56: dedicated Bungee shadow row layer strictly below the initial Bungee body (GraveSlot=-3).</summary>
-    public const int BungeeShadowOffset = GraveOffset - 1;
+    /// <summary>R56/R58 row layers: ordinary ground shadows above grave and below the Bungee initial block; Bungee's own shadow one slot lower.</summary>
+    public static int GroundShadow(int row) => At(row, GroundShadowOffset);
     public static int BungeeShadow(int row) => At(row, BungeeShadowOffset);
+    public static int BungeeInitial(int row) => At(row, BungeeInitialOffset);
+    public static int BungeeInitialHit(int row) => At(row, BungeeInitialHitOffset);
+    public static int BungeeInitialEffect(int row) => At(row, BungeeInitialEffectOffset);
 
     public const int ProjectileSlot = 50;
     public const int MowerSlot = 60;

@@ -125,7 +125,9 @@ public partial class GroundShadowLayer : Node2D
                 Name = $"GroundShadowRow_{row}",
                 Row = row,
                 Owner = this,
-                ZIndex = RowBandZ.Plant(row),
+                // R58: source ground shadows are below every body, including initial Bungee
+                // (old W4 contract still holds: GroundShadow(row) > Grave(row) and < actors/plants).
+                ZIndex = RowBandZ.GroundShadow(row),
             };
             RowLayerParent.AddChild(layer);
             layers[row] = layer;

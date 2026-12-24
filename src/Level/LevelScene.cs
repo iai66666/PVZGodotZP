@@ -821,7 +821,8 @@ public partial class LevelScene : Control
             var initialHit = new ProjectileParticleLayer
             {
                 Name = "BungeeInitialHitParticlesRow_" + hitRow,
-                ZIndex = RowBandZ.Plant(hitRow),
+                // R58: strictly above initial ARMS (root+2) and ordinary shadows; strictly below plant.
+                ZIndex = RowBandZ.BungeeInitialHit(hitRow),
                 RowFilter = hitRow,
                 SpriteFilter = sprite => IsBungeeInitialAttachedParticleHandle(sprite.AnchorHandle),
                 TextureResolver = _assets.Texture,

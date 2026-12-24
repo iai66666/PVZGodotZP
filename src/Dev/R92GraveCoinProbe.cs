@@ -402,9 +402,9 @@ public partial class R92GraveCoinProbe : Node
             {
                 var rl = gsl.RowLayers[row];
                 var gl = lv.FindChild($"GraveLayer_{row}", true, false) as CanvasItem;
-                orderOk &= rl.GetParent() == entityLayer && rl.ZIndex == RowBandZ.Plant(row) && gl is not null && gl.ZIndex == RowBandZ.Grave(row);
+                orderOk &= rl.GetParent() == entityLayer && rl.ZIndex == RowBandZ.GroundShadow(row) && gl is not null && gl.ZIndex == RowBandZ.Grave(row);
             }
-            Check("shadow row proxy z=RowBandZ.Plant(row) sits above GraveLayer row (RowBandZ.Grave(row)=row*100-3) and ties plant row z (RowBandZ.Plant(row))", orderOk);
+            Check("R58 shadow row proxy z=RowBandZ.GroundShadow(row) sits above GraveLayer row (row*100-10) and below Bungee initial/plant (row*100-7/row*100)", orderOk);
             // spawn a real Z_01 in row 0 near a grave so the shadow overlaps its tombstone
             var before = new HashSet<int>(combat.SnapshotActors().Select(s => s.Handle));
             var spawned = rt.SpawnZombieAtForTest("Z_01", 335f, 0);
@@ -434,17 +434,17 @@ public partial class R92GraveCoinProbe : Node
             if (withShadow is not null && noShadow is not null)
             {
                 var covered = CountDiff(withShadow, noShadow, 350, 128, 460, 172);
-                Log($"SHADOW A/B row0 z=0 (above GraveLayer -3): diffPixels={covered}");
+                Log($"SHADOW A/B row0 z={RowBandZ.GroundShadow(0)} (above GraveLayer {RowBandZ.Grave(0)}): diffPixels={covered}");
                 // A/B: temporarily push the same row layer below the grave (z=RowBandZ.Grave(0)-1=-4) => tombstone masks it.
                 if (shadowRow is not null) shadowRow.ZIndex = RowBandZ.Grave(0) - 1;
                 await Frames(2);
                 var belowGrave = await Capture($"{_tag}_shadow_over_grave_zbelow.png");
-                if (shadowRow is not null) shadowRow.ZIndex = 0;
+                if (shadowRow is not null) shadowRow.ZIndex = RowBandZ.GroundShadow(0);
                 if (belowGrave is not null)
                 {
                     var masked = CountDiff(belowGrave, noShadow, 350, 128, 460, 172);
-                    Log($"SHADOW A/B z=-4 (below GraveLayer): diffPixels={masked} delta={covered - masked}");
-                    Check("row0 shadow is composited over the tombstone (plant z=0 shows more shadow pixels than below-grave z=-4)", covered > masked + 50, $"above={covered} below={masked}");
+                    Log($"SHADOW A/B z={RowBandZ.Grave(0) - 1} (below GraveLayer): diffPixels={masked} delta={covered - masked}");
+                    Check("row0 shadow is composited over the tombstone (GroundShadow above grave shows more shadow pixels than below-grave z=Grave-1)", covered > masked + 50, $"above={covered} below={masked}");
                 }
             }
         }

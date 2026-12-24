@@ -437,8 +437,9 @@ public partial class R49W5M1Probe : Node2D
             var bungeeShadowLayer2 = groundShadowLayer.BungeeRowLayers[2];
             var normalShadowLayer2 = groundShadowLayer.RowLayers[2];
             var atBottomShadowLayerZ = bungeeShadowLayer2.ZIndex;
-            var atBottomLayerBelow = heldZInitial == RowBandZ.Grave(2) && heldZInitial < RowBandZ.Plant(2) &&
-                normalShadowLayer2.ZIndex == RowBandZ.Plant(2) &&
+            var atBottomLayerBelow = heldZInitial == RowBandZ.BungeeInitial(2) && heldZInitial < RowBandZ.Plant(2) &&
+                normalShadowLayer2.ZIndex == RowBandZ.GroundShadow(2) &&
+                normalShadowLayer2.ZIndex > RowBandZ.Grave(2) && normalShadowLayer2.ZIndex < heldZInitial &&
                 atBottomShadowLayerZ == RowBandZ.BungeeShadow(2) && atBottomShadowLayerZ < heldZInitial;
             await Frames(2);
             var atBottomShadowItems = Fld<List<GroundShadowItem>>(bridge, "_groundShadowItems");
@@ -448,7 +449,7 @@ public partial class R49W5M1Probe : Node2D
             Check("R56 Bungee AtBottom alt=0 scale=1.5: actual BungeeShadowRow_2 z < initial root Grave z < plant; normal row shadow layer stays Plant(row); dedicated Bungee shadow only",
                 atBottomLayerBelow && atBottomBungeeShadow.ScaleX == 1.5f && atBottomBungeeShadow.ScaleY == 1.5f &&
                 atBottomShadowItems.Where(i => i.BungeeShadow).All(i => i.Row == 2),
-                $"initZ={heldZInitial} bungeeShadowLayerZ={atBottomShadowLayerZ} normalRowLayerZ={normalShadowLayer2.ZIndex} plantZ={RowBandZ.Plant(2)} itemScale={atBottomBungeeShadow.ScaleX}");
+                $"initZ={heldZInitial} bungeeShadowLayerZ={atBottomShadowLayerZ} normalRowLayerZ={normalShadowLayer2.ZIndex} graveZ={RowBandZ.Grave(2)} plantZ={RowBandZ.Plant(2)} itemScale={atBottomBungeeShadow.ScaleX}");
             bungeeShadowLayer2.Visible = true;
             await Shot("03a_atbottom_bungee_shadow_on");
             bungeeShadowLayer2.Visible = false;
@@ -458,7 +459,7 @@ public partial class R49W5M1Probe : Node2D
             var heldTarget = PrivField(heldNode, "_bungeeTargetNode") as CanvasItem;
             var heldZGrabbing = (int)Prop(heldNode, "ZIndex")!;
             var heldTargetAbs = heldZGrabbing + (heldTarget?.ZIndex ?? 0);
-            var heldLayerOk = heldZInitial == RowBandZ.Grave(2) && heldZInitial < RowBandZ.Plant(2) &&
+            var heldLayerOk = heldZInitial == RowBandZ.BungeeInitial(2) && heldZInitial < RowBandZ.Plant(2) &&
                 heldZGrabbing == RowBandZ.Projectile(2) &&
                 heldTargetAbs == ActorRenderOrderRules.BungeeTargetZIndex(2) && heldTargetAbs > heldZGrabbing + 2;
             var grabbedOk = cabInst.OnBungeeState == 1 && !PlantStackRules.IsNotOnGround(cabInst) &&
@@ -502,16 +503,51 @@ public partial class R49W5M1Probe : Node2D
             var emptyTargetNode = PrivField(emptyNode, "_bungeeTargetNode") as CanvasItem;
             var emptyTargetAbs = emptyZ + (emptyTargetNode?.ZIndex ?? 0);
             var emptyLayerOk = emptyB.BungeePhase == BungeeComponent.Grabbing && emptyB.BungeeTargetPlantHandle == 0 &&
-                !emptyB.BungeeProjectileLayer && emptyZ == RowBandZ.Grave(2) && emptyZ < RowBandZ.Plant(2) &&
+                !emptyB.BungeeProjectileLayer && emptyZ == RowBandZ.BungeeInitial(2) && emptyZ < RowBandZ.Plant(2) &&
                 groundShadowLayer.BungeeRowLayers[2].ZIndex < emptyZ &&
                 emptyTargetNode is { Visible: true } && emptyTargetAbs == ActorRenderOrderRules.BungeeTargetZIndex(2) &&
                 !combat.SnapshotActors().Any(s => s.IsPlant && s.IsAlive && s.Row == 2 && MathF.Abs(s.X - 440f) < 0.6f);
             Check("R56 StealTarget on empty col5 row2: Grabbing with no plant/target must stay initial Grave layer below plant/shadow-above fix; paper target still above, flag false",
                 emptyLayerOk,
-                $"phase={emptyB.BungeePhase} top={emptyB.BungeeTargetPlantHandle} flag={emptyB.BungeeProjectileLayer} z={emptyZ} grave={RowBandZ.Grave(2)} plant={RowBandZ.Plant(2)} shadowZ={groundShadowLayer.BungeeRowLayers[2].ZIndex} targetVis={emptyTargetNode?.Visible} targetAbs={emptyTargetAbs}");
+                $"phase={emptyB.BungeePhase} top={emptyB.BungeeTargetPlantHandle} flag={emptyB.BungeeProjectileLayer} z={emptyZ} init={RowBandZ.BungeeInitial(2)} plant={RowBandZ.Plant(2)} shadowZ={groundShadowLayer.BungeeRowLayers[2].ZIndex} targetVis={emptyTargetNode?.Visible} targetAbs={emptyTargetAbs}");
             await Frames(1);
             await Shot("03d_bungee_empty_target_stays_grave");
             ActorSimulation.DieNoLoot(emptyB, bridge);
+            rt.Step();
+
+            // ---- R58 REVIEW4-MECH-02: Bungee reanim StartBlend on state switches (idle5, grab20) ----
+            var blh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 440f,
+                BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, true, false,
+                string.Empty, Array.Empty<string>()));
+            var blendB = bridge.TryGetActorState(blh.Id);
+            var blendNode = actorMap[(long)blendB.Handle];
+            blendB.BungeePhase = BungeeComponent.AtBottom; blendB.BungeeTargetCol = 8; blendB.BungeeTargetPlantHandle = 0;
+            blendB.Row = 2; blendB.X = 440f; blendB.Y = BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof);
+            blendB.Altitude = 0f; blendB.StateTimer = 10000; blendB.BungeeAnimElapsed = 0;
+            rt.Step();
+            var blendSprite = Prop(blendNode, "Sprite");
+            var blendBody = Prop(blendSprite!, "Body") ?? PrivField(blendSprite!, "Body");
+            string BlendClip() => (Prop(blendBody!, "CurrentAnimation") is { } ca ? Prop(ca, "Name")?.ToString() : null) ?? "";
+            int BlendCounter() => Convert.ToInt32(Prop(blendBody!, "MaxBlendCounter") ?? -1);
+            var idleSwitchClip = BlendClip();
+            var idleSwitchCounter = BlendCounter();
+            var idleBlendActive = (bool)(Prop(blendBody!, "HasActiveBlend") ?? false);
+            rt.Step();
+            var idleTick1Counter = BlendCounter();
+            rt.Step();
+            var idleTick2Counter = BlendCounter();
+            blendB.StateTimer = 0;
+            rt.Step();
+            var grabSwitchClip = BlendClip();
+            var grabSwitchCounter = BlendCounter();
+            var grabBlendActive = (bool)(Prop(blendBody!, "HasActiveBlend") ?? false);
+            rt.Step();
+            var grabTick1Counter = BlendCounter();
+            Check("R58 Bungee reanim blends: AtBottom clip anim_idle StartBlend5, MaxBlendCounter 5→4→3 across 100Hz ticks; empty-target Grabbing clip anim_grab StartBlend20 (20→19 next tick); not restarted on render frames",
+                idleSwitchClip == "anim_idle" && idleSwitchCounter == 5 && idleBlendActive && idleTick1Counter == 4 && idleTick2Counter == 3 &&
+                grabSwitchClip == "anim_grab" && grabSwitchCounter == 20 && grabBlendActive && grabTick1Counter == 19,
+                $"idleClip={idleSwitchClip} idleSwitch={idleSwitchCounter} idleNext=[{idleTick1Counter},{idleTick2Counter}] active={idleBlendActive}; grabClip={grabSwitchClip} grabSwitch={grabSwitchCounter} grabNext={grabTick1Counter} active={grabBlendActive}; flag={blendB.BungeeProjectileLayer}");
+            ActorSimulation.DieNoLoot(blendB, bridge);
             rt.Step();
 
             // ---- R52 MECH-01/02: grabbed empty pot denies planting; frozen Bungee state stops; Rising pot NotOnGround; thaw resumes ----
@@ -645,10 +681,85 @@ public partial class R49W5M1Probe : Node2D
                 .Where(n => n.Name.ToString().StartsWith("ParticleEffect_ice_trap_release", StringComparison.Ordinal)).ToList();
             var iceFxNode = iceFxNodes.LastOrDefault() as CanvasItem;
             var expectedIceZ = ActorRenderOrderRules.ZombieEffectZ(particleBungee, 0);
-            Check("R56 Bungee Grabbing ice thaw event: ICE_TRAP_RELEASE particle emitted above Grabbing root (ZombieEffectZ=253 > root250)",
-                iceFxNode is not null && iceFxNode.ZIndex == expectedIceZ && expectedIceZ > particleRootZ && particleBungee.IceTrapTicks == 0,
-                $"iceFx={iceFxNode is not null} iceZ={iceFxNode?.ZIndex} expected={expectedIceZ} rootZ={particleRootZ} iceTicks={particleBungee.IceTrapTicks} count={iceFxNodes.Count}");
+            Check("R56/R58 Bungee Grabbing ice thaw event: ICE_TRAP_RELEASE particle z=253 > root250/ARMS252 but strictly < targetAbs254 (target now drawn after attached particle)",
+                iceFxNode is not null && iceFxNode.ZIndex == expectedIceZ && expectedIceZ > particleRootZ &&
+                expectedIceZ < ActorRenderOrderRules.BungeeTargetZIndex(2) && particleBungee.IceTrapTicks == 0,
+                $"iceFx={iceFxNode is not null} iceZ={iceFxNode?.ZIndex} expected={expectedIceZ} rootZ={particleRootZ} targetAbs={ActorRenderOrderRules.BungeeTargetZIndex(2)} iceTicks={particleBungee.IceTrapTicks} count={iceFxNodes.Count}");
             ActorSimulation.DieNoLoot(particleBungee, bridge);
+            rt.Step();
+
+            // ---- R58 REVIEW4-MECH-01/O1 + VIS4-01: initial-layer Bungee hit/thaw vs ordinary Z_01 shadow and paper target ----
+            var ih = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 440f,
+                BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, true, false,
+                string.Empty, Array.Empty<string>()));
+            var initB = bridge.TryGetActorState(ih.Id);
+            var initNode = actorMap[(long)initB.Handle];
+            initB.BungeePhase = BungeeComponent.AtBottom; initB.BungeeTargetCol = 5; initB.BungeeTargetPlantHandle = 0;
+            initB.Row = 2; initB.X = 440f; initB.Y = BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof);
+            initB.Altitude = 0f; initB.StateTimer = 0; initB.BungeeAnimElapsed = 0; initB.IceTrapTicks = 10000;
+            rt.Step(); // frozen AtBottom, empty target remains initial layer
+            var initRootZ = (int)Prop(initNode, "ZIndex")!;
+            var initSprite = Prop(initNode, "Sprite") as Node2D;
+            var initArms = PrivField(initNode, "_bungeeArmsPlayer") as Node2D;
+            var initArmsAbs = initRootZ + (int)Prop(initSprite, "ZIndex")! + (initArms?.ZIndex ?? 0);
+            var z01h = rt.Bridge.Spawn(new ActorSpawnRequest("Z_01", 445f,
+                BoardGeometry.GetZombiePosYBasedOnRow(445f, 2, TerrainKind.Roof), 2, false, false,
+                string.Empty, Array.Empty<string>()));
+            var z01 = bridge.TryGetActorState(z01h.Id);
+            await Frames(2);
+            var initShadowItems = Fld<List<GroundShadowItem>>(bridge, "_groundShadowItems");
+            var z01Shadow = initShadowItems.FirstOrDefault(i => i.Kind == GroundShadowKind.Zombie && !i.BungeeShadow &&
+                i.Row == 2 && MathF.Abs(i.X - (z01.X + 23f)) < 0.1f && MathF.Abs(i.Y - (z01.Y + 92f)) < 0.1f);
+            var z01ShadowRect = new Rect2(z01Shadow.X, z01Shadow.Y, 86f, 36f);
+            var bungeeBodyRect = new Rect2(initB.X - 20f, initB.Y + 22f, 110f, 94f);
+            var initShadowBelowOk = initRootZ == RowBandZ.BungeeInitial(2) && initRootZ < RowBandZ.Plant(2) &&
+                initArmsAbs == RowBandZ.BungeeInitial(2) + 2 &&
+                normalShadowLayer2.ZIndex == RowBandZ.GroundShadow(2) && normalShadowLayer2.ZIndex > RowBandZ.Grave(2) &&
+                normalShadowLayer2.ZIndex < initRootZ && bungeeShadowLayer2.ZIndex < initRootZ &&
+                z01ShadowRect.Intersects(bungeeBodyRect);
+            Check("R58 initial Bungee AtBottom (frozen, alt0): normal GroundShadowRow_2 = GroundShadow(191) > Grave(190) and < BungeeInitial root193 / cargo194 / ARMS195; ordinary Z_01 shadow rect overlaps Bungee body yet is below it",
+                initShadowBelowOk,
+                $"initRootZ={initRootZ} initArmsAbs={initArmsAbs} normalShadowZ={normalShadowLayer2.ZIndex} graveZ={RowBandZ.Grave(2)} bungeeShadowZ={bungeeShadowLayer2.ZIndex} plantZ={RowBandZ.Plant(2)} z01Shadow=({F(z01Shadow.X)},{F(z01Shadow.Y)})+86x36 body=({F(bungeeBodyRect.Position.X)},{F(bungeeBodyRect.Position.Y)})+110x94 intersects={z01ShadowRect.Intersects(bungeeBodyRect)}");
+            await Shot("03f_bungee_initial_z01_shadow_on");
+            normalShadowLayer2.Visible = false;
+            await Frames(2);
+            await Shot("03f_bungee_initial_z01_shadow_off");
+            normalShadowLayer2.Visible = true;
+            await Frames(2);
+            var initialHitLayers = Fld<ProjectileParticleLayer[]>(scene, "_bungeeInitialHitParticleRowLayers");
+            var initHitLayer = initialHitLayers[2];
+            var initFxBefore = rt.ProjectileParticles.SpawnedEffects;
+            var initHitGuard = 0;
+            while (initB.IsAlive && initB.Health >= 450 && initHitGuard++ < 1200) rt.Step();
+            var initAnchored = rt.ProjectileParticles.RenderItems.Where(s => s.AnchorHandle == initB.Handle).ToList();
+            var initHitOk = initB.Health < 450 && rt.ProjectileParticles.SpawnedEffects > initFxBefore &&
+                initHitLayer.ZIndex == RowBandZ.BungeeInitialHit(2) && initHitLayer.ZIndex > initArmsAbs &&
+                initHitLayer.ZIndex < RowBandZ.Plant(2) && initHitLayer.ZIndex > normalShadowLayer2.ZIndex &&
+                initAnchored.Count > 0 && initAnchored.All(s => initHitLayer.SpriteFilter!(s) && !normalHitLayer.SpriteFilter!(s) && !bungeeHitLayer.SpriteFilter!(s));
+            Check("R58 initial-layer Bungee hit by real Cabbage: BungeeInitialHitParticlesRow_2 z=196 > shadows191/192, root193, ARMS195; < plant200; normal/Bungee-projectile hit filters reject; anchored sprites routed initial layer",
+                initHitOk,
+                $"initPhase={initB.BungeePhase} flag={initB.BungeeProjectileLayer} root={initRootZ} arms={initArmsAbs} hp={initB.Health} fxBefore={initFxBefore} fxNow={rt.ProjectileParticles.SpawnedEffects} anchored={initAnchored.Count} initHitZ={initHitLayer.ZIndex} normalShadowZ={normalShadowLayer2.ZIndex} bungeeShadowZ={bungeeShadowLayer2.ZIndex} plant={RowBandZ.Plant(2)} guard={initHitGuard}");
+            var iceNodesBeforeThaw = parentNode.GetChildren().OfType<Node>().Select(n => n.GetInstanceId()).ToHashSet();
+            var initIceBefore = initB.IceTrapTicks;
+            initB.IceTrapTicks = 1;
+            rt.Step();
+            var initNewChildren = parentNode.GetChildren().OfType<Node>()
+                .Where(n => !iceNodesBeforeThaw.Contains(n.GetInstanceId())).ToList();
+            // Duplicate sibling name makes Godot auto-rename the newly added particle node to
+            // @Node2D@N (the old Grabbing thaw node is still alive at z253); select the new child.
+            var initIceNodes = initNewChildren.OfType<CanvasItem>().ToList();
+            var initIceFx = initIceNodes.LastOrDefault();
+            var initExpectedIceZ = ActorRenderOrderRules.ZombieEffectZ(initB, 0);
+            Check("R58 initial-layer thaw ICE_TRAP_RELEASE: event z=197 > BungeeInitialHit196 > ARMS195 > shadows191/192 > root193, but < plant200 and < targetAbs254",
+                initIceFx is not null && initExpectedIceZ == RowBandZ.BungeeInitialEffect(2) && initIceFx.ZIndex == initExpectedIceZ &&
+                initIceFx.ZIndex > initHitLayer.ZIndex && initIceFx.ZIndex > initArmsAbs && initIceFx.ZIndex < RowBandZ.Plant(2) &&
+                initIceFx.ZIndex < ActorRenderOrderRules.BungeeTargetZIndex(2),
+                $"initIce={initIceFx is not null} iceZ={initIceFx?.ZIndex} expected={initExpectedIceZ} iceBefore={initIceBefore} iceNow={initB.IceTrapTicks} phase={initB.BungeePhase} flag={initB.BungeeProjectileLayer} hitLayerZ={initHitLayer.ZIndex} rootZ={initRootZ} armsZ={initArmsAbs} normalShadowZ={normalShadowLayer2.ZIndex} plantZ={RowBandZ.Plant(2)} targetAbs={ActorRenderOrderRules.BungeeTargetZIndex(2)} newChildren=[{string.Join(",", initNewChildren.Select(n => n.Name.ToString() + ":z" + ((n as CanvasItem)?.ZIndex ?? -999))) }]");
+            await Frames(1);
+            await Shot("03g_bungee_initial_hit_thaw_above_shadow");
+            ActorSimulation.DieNoLoot(initB, bridge);
+            var z01State = bridge.TryGetActorState(z01h.Id);
+            if (z01State is { IsAlive: true }) ActorSimulation.DieNoLoot(z01State, bridge);
             rt.Step();
             foreach (var handleA in new[] { shooterA.Handle, baitB.Handle })
             {
@@ -748,7 +859,7 @@ public partial class R49W5M1Probe : Node2D
                     arms is not null && arms.ZIndex == 2 && arms.GetParent() == cs &&
                     tgt is not null && Prop(tgt, "Texture") is Texture2D && !tgt.Visible &&
                     hiddenCount >= 4 &&
-                    carrierZ == RowBandZ.Grave(carrierRow) && carrierZ < RowBandZ.Plant(carrierRow) &&
+                    carrierZ == RowBandZ.BungeeInitial(carrierRow) && carrierZ < RowBandZ.Plant(carrierRow) &&
                     cargoZ == carrierZ + 1 && armsAbs == carrierZ + 2 && armsAbs < RowBandZ.Plant(carrierRow) &&
                     targetAbs == ActorRenderOrderRules.BungeeTargetZIndex(carrierRow) && targetAbs > armsAbs;
                 bungeeAuxDetail += $"c{bi}:cord={cord?.Visible}/tex{Prop(cord, "CordTexture") is Texture2D} armsZ={arms?.ZIndex}/parent{arms?.GetParent() == cs} armsAbs={armsAbs} hidden={hiddenCount} target={tgt?.Visible} targetAbs={targetAbs} carrierZ={carrierZ} cargoZ={cargoZ} plantZ={RowBandZ.Plant(carrierRow)}; ";
