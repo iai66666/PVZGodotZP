@@ -83,6 +83,10 @@ public class World3SquashR116Tests
         Assert.Equal("splat", c.GetString("waterLandCue", ""));
         Assert.Equal("zombiesplash", c.GetString("waterSplashCue", ""));
         Assert.Equal("dust_squash", c.GetString("landParticle", ""));
+        Assert.Equal(40, c.GetInt("landParticleOffsetX", -1));
+        Assert.Equal(80, c.GetInt("landParticleOffsetY", -1));
+        Assert.Equal(69, c.GetInt("roofLandParticleOffsetY", -1));
+        Assert.Equal(4, c.GetInt("landParticleZOffset", -1));
         Assert.Equal("pool_splash", c.GetString("waterLandParticle", ""));
         Assert.True(ParticleCatalog.TryGet("dust_squash", out _));
         Assert.True(ParticleCatalog.TryGet("pool_splash", out _));
@@ -309,6 +313,47 @@ public class World3SquashR116Tests
         Assert.Equal(SquashComponent.StateDoneFalling, plant.State);
         Assert.Equal(1, host.SquashDamageRequests.Count);
         Assert.Equal(1, host.Cues.Count(c => c == "thump"));
+    }
+
+    [Fact]
+    public void R86_RoofSquashLandingDust_UsesRoofOffset69_AndNonRoofStill80()
+    {
+        static ActorEvent LandParticleFrom(TerrainKind terrain, string particleName)
+        {
+            var host = new NullActorHost(0x8610u + (uint)terrain) { Terrain = terrain };
+            var plant = SpawnPlant(host, column: 4, row: 0);
+            var zombie = SpawnZombie(host, "Z_01", 420, 0);
+            zombie.Speed = 0f;
+            var guard = 0;
+            while (plant.State != SquashComponent.StateDoneFalling && guard++ < 300) Step(host, plant);
+            Assert.Equal(SquashComponent.StateDoneFalling, plant.State);
+            var particle = host.Events.Last(e => e.Type == ActorEventType.Particle);
+            Assert.Equal(particleName, particle.Text);
+            return particle;
+        }
+        // Source Plant.cpp 1569-1570: aOffsetY = StageHasRoof() ? 69 : 80 at the land tick.
+        var roofPlantHost = new NullActorHost(0x8611u) { Terrain = TerrainKind.Roof };
+        var roofPlant = SpawnPlant(roofPlantHost, column: 4, row: 0);
+        var roofZombie = SpawnZombie(roofPlantHost, "Z_01", 420, 0); roofZombie.Speed = 0f;
+        var roofGuard = 0; while (roofPlant.State != SquashComponent.StateDoneFalling && roofGuard++ < 300) Step(roofPlantHost, roofPlant);
+        Assert.Equal(SquashComponent.StateDoneFalling, roofPlant.State);
+        var roofDust = roofPlantHost.Events.Last(e => e.Type == ActorEventType.Particle);
+        Assert.Equal("dust_squash", roofDust.Text);
+        Assert.Equal(roofPlant.X + 40f, roofDust.X);
+        Assert.Equal(roofPlant.Y + 69f, roofDust.Y);
+        Assert.NotEqual(roofPlant.Y + 80f, roofDust.Y);
+        Assert.Equal(RowBandZ.Dust(roofPlant.Row), roofDust.A);
+
+        var dayPlantHost = new NullActorHost(0x8612u) { Terrain = TerrainKind.Day };
+        var dayPlant = SpawnPlant(dayPlantHost, column: 4, row: 0);
+        var dayZombie = SpawnZombie(dayPlantHost, "Z_01", 420, 0); dayZombie.Speed = 0f;
+        var dayGuard = 0; while (dayPlant.State != SquashComponent.StateDoneFalling && dayGuard++ < 300) Step(dayPlantHost, dayPlant);
+        Assert.Equal(SquashComponent.StateDoneFalling, dayPlant.State);
+        var dayDust = dayPlantHost.Events.Last(e => e.Type == ActorEventType.Particle);
+        Assert.Equal("dust_squash", dayDust.Text);
+        Assert.Equal(dayPlant.X + 40f, dayDust.X);
+        Assert.Equal(dayPlant.Y + 80f, dayDust.Y);
+        Assert.NotEqual(dayPlant.Y + 69f, dayDust.Y);
     }
 
     [Fact]

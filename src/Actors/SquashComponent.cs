@@ -69,6 +69,9 @@ public sealed class SquashComponent : IActorComponent
     private readonly string _landParticle;
     private readonly int _landParticleOffsetX;
     private readonly int _landParticleOffsetY;
+    // R86 REVIEW22-MECH-01 / Plant.cpp 1569-1570: StageHasRoof() ? 69 : 80 for the dust_squash
+    // origin offsetY. Data-driven; terrain selected via Host.Terrain, never level id.
+    private readonly int _roofLandParticleOffsetY;
     private readonly int _landParticleZOffset;
     private readonly string _waterLandParticle;
     private readonly int _waterLandParticleOffsetX;
@@ -116,6 +119,7 @@ public sealed class SquashComponent : IActorComponent
         _landParticle = definition.GetString("landParticle", "dust_squash");
         _landParticleOffsetX = definition.GetInt("landParticleOffsetX", 40);
         _landParticleOffsetY = definition.GetInt("landParticleOffsetY", 80);
+        _roofLandParticleOffsetY = definition.GetInt("roofLandParticleOffsetY", 69);
         _landParticleZOffset = definition.GetInt("landParticleZOffset", 4);
         _waterLandParticle = definition.GetString("waterLandParticle", "pool_splash");
         _waterLandParticleOffsetX = definition.GetInt("waterLandParticleOffsetX", -11);
@@ -303,8 +307,13 @@ public sealed class SquashComponent : IActorComponent
         if (_landCue.Length > 0)
             context.Cue(_landCue);
         if (_landParticle.Length > 0)
+        {
+            // R86 REVIEW22-MECH-01 / source Plant.cpp 1569-1570: roof dust mY+69, otherwise mY+80.
+            // Terrain comes from the live host (no level-id branch); X and Z remain source values.
+            var landOffsetY = context.Host.Terrain == TerrainKind.Roof ? _roofLandParticleOffsetY : _landParticleOffsetY;
             context.ReportParticle(_landParticle, actor.X + _landParticleOffsetX,
-                actor.Y + _landParticleOffsetY, RowBandZ.Dust(actor.Row));
+                actor.Y + landOffsetY, RowBandZ.Dust(actor.Row));
+        }
     }
 
     /// <summary>

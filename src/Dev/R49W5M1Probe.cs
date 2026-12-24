@@ -2029,7 +2029,8 @@ public partial class R49W5M1Probe : Node2D
                 var r84SquashNode = r84Squash is null ? null : r84ActorMap85[(long)r84Squash.Handle];
                 var r85AirCross = false; var r85LandHold = false; var r85CrossStep = -1; var r85LandStep = -1;
                 var r85CrossX = float.NaN; var r85CrossDraw = float.NaN; var r85CrossDynamic = float.NaN; var r85CrossHelper = float.NaN; var r85CrossShadowY = float.NaN;
-                var r85LandX = float.NaN; var r85LandDraw = float.NaN; var r85LandDynamic = float.NaN; var r85LandHelper = float.NaN; var r85LandShadowY = float.NaN;
+                var r85LandX = float.NaN; var r85LandY = float.NaN; var r85LandDraw = float.NaN; var r85LandDynamic = float.NaN; var r85LandHelper = float.NaN; var r85LandShadowY = float.NaN;
+                var r86DustFound = false; var r86DustCount = 0; var r86DustCenterX = float.NaN; var r86DustCenterY = float.NaN; var r86DustZ = int.MinValue;
                 var r85NodeType = r84SquashNode?.GetType().FullName ?? "null"; var r85SpriteType = "unset"; var r85FieldNames = "";
                 var r84PreHash = bridge85.Rng.StateHash(); var r84HashBeforeDeath = r84PreHash;
                 var r84DeathStep = -1; var r84Pot4RateAtDeath = -1f; var r84DecoyAtDeath = -999f; var r84HashAtDeath = 0UL; var r84DeathX = float.NaN; var r84DeathColumn = -1; var r84PlantColumn = -1;
@@ -2058,8 +2059,16 @@ public partial class R49W5M1Probe : Node2D
                             }
                             if (!r85LandHold && r84Squash.State == SquashComponent.StateDoneFalling)
                             {
-                                r85LandHold = true; r85LandStep = gStep; r85LandX = r84Squash.X; r85LandDraw = r85Draw;
+                                r85LandHold = true; r85LandStep = gStep; r85LandX = r84Squash.X; r85LandY = r84Squash.Y; r85LandDraw = r85Draw;
                                 r85LandDynamic = r85Dynamic; r85LandHelper = r85Helper; r85LandShadowY = r85ShadowY;
+                                // R86 REVIEW22-MECH-01: capture the real dust_squash node spawned by this land tick.
+                                var r86DustNodes = scene85.FindChildren("ParticleEffect_dust_squash*", "", true, false).OfType<ParticleEffectNode>().ToList();
+                                if (r86DustNodes.Count == 0) { await Frames(1); r86DustNodes = scene85.FindChildren("ParticleEffect_dust_squash*", "", true, false).OfType<ParticleEffectNode>().ToList(); }
+                                r86DustCount = r86DustNodes.Count;
+                                if (r86DustNodes.Count > 0 && r86DustNodes[0].State is { } r86DustState)
+                                {
+                                    r86DustFound = true; r86DustCenterX = r86DustState.CenterX; r86DustCenterY = r86DustState.CenterY; r86DustZ = r86DustNodes[0].ZIndex;
+                                }
                             }
                         }
                     }
@@ -2071,6 +2080,13 @@ public partial class R49W5M1Probe : Node2D
                         break;
                     }
                 }
+                var r86DustOk = r85LandHold && r86DustFound && r86DustCount == 1 &&
+                    MathF.Abs(r86DustCenterX - (r85LandX + 40f)) < 0.01f && MathF.Abs(r86DustCenterY - (r85LandY + 69f)) < 0.01f &&
+                    MathF.Abs(r86DustCenterY - (r85LandY + 80f)) > 10f && r86DustZ == RowBandZ.Dust(2);
+                GD.Print($"R49 R86 ROOF DUST tag={_tag} wide={(_wide ? 1 : 0)} landStep={r85LandStep} actorX={r85LandX:R} actorY={r85LandY:R} dustFound={r86DustFound} dustCount={r86DustCount} center=({r86DustCenterX:R},{r86DustCenterY:R}) expected=({r85LandX + 40f:R},{r85LandY + 69f:R}) oldWrongY={r85LandY + 80f:R} dustZ={r86DustZ}");
+                Check("R86 REVIEW22-MECH-01 real roof Squash land tick dust_squash center == (mX+40, mY+69) (host.Terrain==Roof), NOT ground-80/mY+80: particle node State.Center uses roof data offset69 (11px higher), X/Z preserved",
+                    r86DustOk,
+                    $"landStep={r85LandStep} actor=({r85LandX:R},{r85LandY:R}) dustCount={r86DustCount} center=({r86DustCenterX:R},{r86DustCenterY:R}) expected=({r85LandX + 40f:R},{r85LandY + 69f:R}) ground80=({r85LandX + 40f:R},{r85LandY + 80f:R}) z={r86DustZ} expectedZ={RowBandZ.Dust(2)}");
                 var r85DrawOk = r85AirCross && r85LandHold &&
                     MathF.Abs(r85CrossHelper - (-5f)) < 0.01f && MathF.Abs(r85LandHelper - (-5f)) < 0.01f &&
                     MathF.Abs(r85CrossDraw - (-5f)) < 0.01f && MathF.Abs(r85CrossDynamic) < 0.001f &&

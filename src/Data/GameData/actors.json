@@ -2221,6 +2221,7 @@
             "landParticle": "dust_squash",
             "landParticleOffsetX": 40,
             "landParticleOffsetY": 80,
+            "roofLandParticleOffsetY": 69,
             "landParticleZOffset": 4,
             "waterLandParticle": "pool_splash",
             "waterLandParticleOffsetX": -11,

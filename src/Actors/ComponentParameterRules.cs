@@ -112,7 +112,7 @@ public static class ComponentParameterRules
                 I("leadTicks"), N("lookRateFps"), N("jumpUpRateFps"), N("jumpDownRateFps"),
                 S("lookLeftAnimation"), S("lookRightAnimation"), S("jumpUpAnimation"), S("jumpDownAnimation"),
                 S("lookCue"), S("landCue"), S("waterLandCue"), S("waterSplashCue"),
-                S("landParticle"), I("landParticleOffsetX"), I("landParticleOffsetY"), I("landParticleZOffset"),
+                S("landParticle"), I("landParticleOffsetX"), I("landParticleOffsetY"), I("roofLandParticleOffsetY"), I("landParticleZOffset"),
                 S("waterLandParticle"), I("waterLandParticleOffsetX"), I("waterLandParticleOffsetY"),
                 I("waterLandParticleZOffset"), I("shakeX"), I("shakeY"), I("shakeTicks"), N("vaultTargetShift")),
             ["snorkel"] = Specs(
