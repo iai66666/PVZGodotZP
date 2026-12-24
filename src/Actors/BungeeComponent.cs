@@ -54,6 +54,21 @@ public sealed class BungeeComponent : IActorComponent
     private static float AnimRate(ActorInstance a, float warmRate) => a.ChilledTicks > 0 ? warmRate * 0.5f : warmRate;
     private static float AdvanceAnim(ActorInstance a, float progress, float warmRate, int frames) =>
         (float)((double)progress + (double)SecondsPerUpdate * AnimRate(a, warmRate) / frames);
+    // R66 REVIEW8-MECH-01 / Reanimator.cpp 433-447: REANIM_LOOP and LOOP_FULL_LAST_FRAME
+    // advance as float then `while (mAnimTime >= 1.0f) { mLoopCount++; mAnimTime -= 1.0f; }`.
+    // Keep the source add→compare→float-subtract path per update (not floor at presentation).
+    private static float AdvanceLoopAnim(ActorInstance a, float progress, float warmRate, int frames)
+    {
+        var p = AdvanceAnim(a, progress, warmRate, frames);
+        while (p >= 1.0f) p -= 1.0f;
+        return p;
+    }
+    // ONCE_AND_HOLD never wraps: Reanimator.cpp 459-463 clamps mAnimTime to 1.0f when >=1.
+    private static float AdvanceOnceAnim(ActorInstance a, float progress, float warmRate, int frames)
+    {
+        var p = AdvanceAnim(a, progress, warmRate, frames);
+        return p >= 1.0f ? 1.0f : p;
+    }
 
     public BungeeComponent(ComponentDefinition definition)
     {
@@ -212,7 +227,7 @@ public sealed class BungeeComponent : IActorComponent
             return;
         if (actor.StateTimer > 0) actor.StateTimer--;
         actor.BungeeAnimElapsed++;
-        actor.BungeeAnimProgress = AdvanceAnim(actor, actor.BungeeAnimProgress, DropRate, DropFrames);
+        actor.BungeeAnimProgress = AdvanceLoopAnim(actor, actor.BungeeAnimProgress, DropRate, DropFrames);
         actor.Altitude = CutsceneAltitudeFor(actor.StateTimer);
         if (actor.StateTimer <= 0) actor.StateTimer = 200;
     }
@@ -238,19 +253,19 @@ public sealed class BungeeComponent : IActorComponent
             case Diving:
             case DivingScreaming:
                 actor.BungeeAnimProgress = actor.BungeeRelatedHandle != 0
-                    ? AdvanceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames)
-                    : AdvanceAnim(actor, actor.BungeeAnimProgress, DropRate, DropFrames);
+                    ? AdvanceOnceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames)
+                    : AdvanceLoopAnim(actor, actor.BungeeAnimProgress, DropRate, DropFrames);
                 StepDiving(actor, context);
                 if (actor.BungeePhase == AtBottom)
                 {
                     // PlayZombieReanim(idle,blend5): reset mAnimTime=0, then mAnimTime=0.5, then
                     // this tick's UpdateReanim advances once at the current chilled rate.
-                    actor.BungeeAnimProgress = AdvanceAnim(actor, 0.5f, IdleRate, IdleFrames);
+                    actor.BungeeAnimProgress = AdvanceLoopAnim(actor, 0.5f, IdleRate, IdleFrames);
                 }
                 else if (actor.BungeePhase == Rising)
                 {
                     // Cargo release continues through BungeeDropZombie/Landing's anim_raise.
-                    actor.BungeeAnimProgress = AdvanceAnim(actor, 0f, RaiseRate, RaiseFrames);
+                    actor.BungeeAnimProgress = AdvanceOnceAnim(actor, 0f, RaiseRate, RaiseFrames);
                 }
                 break;
             case AtBottom:
@@ -259,9 +274,9 @@ public sealed class BungeeComponent : IActorComponent
                     StealTarget(actor, context);
                     actor.BungeePhase = Grabbing;
                     actor.BungeeAnimElapsed = 0; // setter also clears progress
-                    actor.BungeeAnimProgress = AdvanceAnim(actor, 0f, GrabRate, GrabFrames); // same-tick UpdateReanim entry advance
+                    actor.BungeeAnimProgress = AdvanceOnceAnim(actor, 0f, GrabRate, GrabFrames); // same-tick UpdateReanim entry advance
                 }
-                else actor.BungeeAnimProgress = AdvanceAnim(actor, actor.BungeeAnimProgress, IdleRate, IdleFrames);
+                else actor.BungeeAnimProgress = AdvanceLoopAnim(actor, actor.BungeeAnimProgress, IdleRate, IdleFrames);
                 break;
             case Grabbing:
                 // Source Zombie.cpp 1365-1372: exit when aBodyReanim->mLoopCount > 0. The
@@ -273,23 +288,23 @@ public sealed class BungeeComponent : IActorComponent
                     LiftTarget(actor, context);
                     actor.BungeePhase = Rising;
                     actor.BungeeAnimElapsed = 0; // setter clears progress
-                    actor.BungeeAnimProgress = AdvanceAnim(actor, 0f, RaiseRate, RaiseFrames); // anim_raise starts this tick
+                    actor.BungeeAnimProgress = AdvanceOnceAnim(actor, 0f, RaiseRate, RaiseFrames); // anim_raise starts this tick
                 }
-                else actor.BungeeAnimProgress = AdvanceAnim(actor, actor.BungeeAnimProgress, GrabRate, GrabFrames);
+                else actor.BungeeAnimProgress = AdvanceOnceAnim(actor, actor.BungeeAnimProgress, GrabRate, GrabFrames);
                 break;
             case Rising:
-                actor.BungeeAnimProgress = AdvanceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames);
+                actor.BungeeAnimProgress = AdvanceOnceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames);
                 actor.Altitude += _risingStep;
                 if (actor.Altitude >= _risingExitAltitude)
                     ActorSimulation.DieNoLoot(actor, context.Host);
                 break;
             case HitOuchy:
-                actor.BungeeAnimProgress = AdvanceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames);
+                actor.BungeeAnimProgress = AdvanceOnceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames);
                 if (actor.StateTimer <= 0)
                     ActorSimulation.DieWithLoot(actor, context.Host);
                 break;
             case Cutscene:
-                actor.BungeeAnimProgress = AdvanceAnim(actor, actor.BungeeAnimProgress, DropRate, DropFrames);
+                actor.BungeeAnimProgress = AdvanceLoopAnim(actor, actor.BungeeAnimProgress, DropRate, DropFrames);
                 actor.Altitude = 40f; // previews are AI-disabled; no on-board actor enters CUTSCENE
                 if (actor.StateTimer <= 0) actor.StateTimer = _cutsceneTicks;
                 break;

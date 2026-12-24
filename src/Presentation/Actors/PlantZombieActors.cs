@@ -2762,8 +2762,7 @@ public sealed partial class ZombieActor : Actor
         // 24/36fps halved while ChilledTicks>0; it already includes the entry/current 100Hz
         // update, so presentation must not multiply raw BungeeAnimElapsed by a full-rate formula.
         var bungeeChillScale = State.ChilledTicks > 0 ? 0.5f : 1f;
-        var bungeeAnimTime = (float)State.BungeeAnimProgress;
-        var bungeeLoopNorm = bungeeAnimTime - MathF.Floor(bungeeAnimTime);
+        var bungeeAnimTime = (float)State.BungeeAnimProgress; // LOOP already wrap-subtracted in BungeeComponent; ONCE clamped 1f
         switch (State.BungeePhase)
         {
             case BungeeComponent.Diving:
@@ -2777,12 +2776,12 @@ public sealed partial class ZombieActor : Actor
                 else
                 {
                     clip = "anim_drop"; rate = 24f * bungeeChillScale; loop = true;
-                    normalized = bungeeLoopNorm;
+                    normalized = bungeeAnimTime;
                 }
                 break;
             case BungeeComponent.AtBottom:
                 clip = "anim_idle"; rate = 24f * bungeeChillScale; loop = true;
-                normalized = bungeeLoopNorm;
+                normalized = bungeeAnimTime;
                 break;
             case BungeeComponent.Grabbing:
                 clip = "anim_grab"; rate = 24f * bungeeChillScale; loop = false;
@@ -2796,7 +2795,7 @@ public sealed partial class ZombieActor : Actor
                 clip = "anim_raise"; rate = 36f * bungeeChillScale; loop = false; normalized = 1f; break;
             case BungeeComponent.Cutscene:
                 clip = "anim_drop"; rate = 24f * bungeeChillScale; loop = true;
-                normalized = bungeeLoopNorm;
+                normalized = bungeeAnimTime;
                 break;
             default:
                 return false;

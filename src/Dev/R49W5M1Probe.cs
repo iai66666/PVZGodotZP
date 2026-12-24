@@ -742,6 +742,59 @@ public partial class R49W5M1Probe : Node2D
                 mixedOk,
                 $"mix=[{string.Join(";", mixedObserved)}]");
 
+            // ---- R66 REVIEW8-MECH-01: REANIM_LOOP float32 add→while subtract1; warm/ chilled-from-landing full299tick oracle ----
+            float LoopModelStep(float p, float rate, int frames)
+            {
+                p = (float)((double)p + (double)0.01f * rate / frames);
+                while (p >= 1.0f) p -= 1.0f;
+                return p;
+            }
+            var loopWarmOk = true; var loopChilledOk = true; var loopWarmFramesOk = true; var loopChilledFramesOk = true;
+            var warm124Report = ""; var chilled248Report = ""; var loopWarmFinal = ""; var loopChilledFinal = "";
+            for (var loopCase = 0; loopCase < 2; loopCase++)
+            {
+                var lchilled = loopCase == 1;
+                var lh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 440f,
+                    BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, true, false,
+                    string.Empty, Array.Empty<string>()));
+                var lb = bridge.TryGetActorState(lh.Id);
+                var ln = actorMap[(long)lb.Handle];
+                lb.BungeePhase = BungeeComponent.Diving; lb.BungeeTargetCol = 8; lb.BungeeTargetPlantHandle = 0;
+                lb.BungeeRelatedHandle = 0; lb.Row = 2; lb.X = 440f;
+                lb.Y = BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof);
+                lb.Altitude = 8f; lb.StateTimer = 0; lb.BungeeAnimElapsed = 0; lb.ChilledTicks = 0; lb.IceTrapTicks = 0;
+                rt.Step(); // natural landing T0: progress = float wrap(.5f + idle step), blend5 already consumed same tick
+                var ls = Prop(ln, "Sprite"); var lbody = Prop(ls!, "Body") ?? PrivField(ls!, "Body");
+                var lanim = Prop(lbody!, "CurrentAnimation");
+                var lframes = Convert.ToSingle(Prop(lanim!, "FrameCount") ?? 1f);
+                var lstart = Convert.ToInt32(Prop(lanim!, "StartFrame") ?? 0);
+                var lsrc = LoopModelStep(0.5f, 24f, 20);
+                var lok = lb.BungeePhase == BungeeComponent.AtBottom && lb.BungeeAnimProgress == lsrc;
+                if (lchilled) lok &= ActorSimulation.ApplyChill(lb, 1000, 0.4f);
+                var lframesOk = true;
+                for (var li = 1; li <= 299; li++)
+                {
+                    rt.Step();
+                    lsrc = LoopModelStep(lsrc, lchilled ? 12f : 24f, 20);
+                    if (lb.BungeeAnimProgress != lsrc) lok = false;
+                    var lcursor = Convert.ToSingle(Prop(lbody!, "Cursor") ?? -1f);
+                    var lglobalFrame = Convert.ToInt32(Prop(lbody!, "CurrentGlobalFrame") ?? -1);
+                    var lexpectedFrame = lstart + Math.Min((int)MathF.Floor(lsrc * (lframes - 1f)), (int)lframes - 1);
+                    if (lglobalFrame != lexpectedFrame) lframesOk = false;
+                    if (!lchilled && li == 124)
+                        warm124Report = $"t124:p={lb.BungeeAnimProgress:R}/src={lsrc:R} norm={lcursor / (lframes - 1f):R} cursor={lcursor:R} frame={lglobalFrame} expectedFrame={lexpectedFrame} clip={Prop(lanim!, "Name")}";
+                    if (lchilled && li == 248)
+                        chilled248Report = $"t248:p={lb.BungeeAnimProgress:R}/src={lsrc:R} norm={lcursor / (lframes - 1f):R} cursor={lcursor:R} frame={lglobalFrame} expectedFrame={lexpectedFrame} clip={Prop(lanim!, "Name")}";
+                }
+                if (lchilled) { loopChilledOk = lok; loopChilledFramesOk = lframesOk; loopChilledFinal = $"p={lb.BungeeAnimProgress:R}/src={lsrc:R} chilled={lb.ChilledTicks} phase={lb.BungeePhase}"; }
+                else { loopWarmOk = lok; loopWarmFramesOk = lframesOk; loopWarmFinal = $"p={lb.BungeeAnimProgress:R}/src={lsrc:R} timer={lb.StateTimer} phase={lb.BungeePhase}"; }
+                ActorSimulation.DieNoLoot(lb, bridge);
+                rt.Step();
+            }
+            Check("R66 REANIM_LOOP: real Z21 warm AtBottom 299 ticks & chilled-from-landing 299 ticks: every-tick BungeeAnimProgress == float32 add→while subtract1 source model and CurrentGlobalFrame matches model; warm t124 progress≈1.788e-6/frame0 (not 1.999998/frame18), chilled t248 progress≈.9999976/frame18 (not 2.000005/frame0)",
+                loopWarmOk && loopChilledOk && loopWarmFramesOk && loopChilledFramesOk,
+                $"warm[{loopWarmFinal}] {warm124Report}; chilled[{loopChilledFinal}] {chilled248Report}");
+
             ActorSimulation.DieNoLoot(blendB, bridge);
             rt.Step();
 

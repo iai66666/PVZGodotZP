@@ -253,6 +253,84 @@ public class FreezeIceR118Tests
         }
     }
 
+    private static float R66LoopSourceStep(float p, float rate, int frames)
+    {
+        p = (float)((double)p + (double)0.01f * rate / frames);
+        while (p >= 1.0f) p -= 1.0f;
+        return p;
+    }
+
+    [Fact]
+    public void R66_BungeeLoopWrap_Warm124_ChilledFromLanding248_Full299Oracle_AndDropLoop()
+    {
+        (ActorInstance Actor, Host Host) LandingAtBottom()
+        {
+            var host = new Host();
+            var b = Spawn(host, "Z_21", 6600, 440f, 2);
+            b.BungeePhase = BungeeComponent.Diving; b.BungeeTargetCol = 8; b.BungeeTargetPlantHandle = 0;
+            b.BungeeRelatedHandle = 0; b.Row = 2; b.X = 440f; b.Altitude = 8f; b.StateTimer = 0;
+            b.BungeeAnimElapsed = 0; b.ChilledTicks = 0; b.IceTrapTicks = 0;
+            host.Tick++; ActorSimulation.Step(b, host);
+            Assert.Equal(BungeeComponent.AtBottom, b.BungeePhase);
+            return (b, host);
+        }
+        var entryIdle = R66LoopSourceStep(0.5f, 24f, 20);
+        Assert.True(entryIdle > 0.5119f && entryIdle < 0.5121f);
+        // A. warm AtBottom: after T0, 299 further 100Hz updates; tick124 is the boundary that naive floor got wrong.
+        {
+            var (b, host) = LandingAtBottom();
+            Assert.Equal(entryIdle, b.BungeeAnimProgress);
+            var src = entryIdle;
+            for (var i = 1; i <= 299; i++)
+            {
+                host.Tick++; ActorSimulation.Step(b, host);
+                src = R66LoopSourceStep(src, 24f, 20);
+                Assert.Equal(src, b.BungeeAnimProgress);
+                if (i == 124) Assert.InRange(b.BungeeAnimProgress, 0f, 0.00001f);
+            }
+            Assert.Equal(1, b.StateTimer); Assert.Equal(BungeeComponent.AtBottom, b.BungeePhase);
+        }
+        // B. chilled from landing: T0 is warm .512; ApplyChill then 299 chilled updates; t248 source just below1 (frame18), not wrapped small.
+        {
+            var (b, host) = LandingAtBottom();
+            Assert.True(ActorSimulation.ApplyChill(b, 1000, 0.4f));
+            Assert.Equal(entryIdle, b.BungeeAnimProgress);
+            var src = entryIdle;
+            for (var i = 1; i <= 299; i++)
+            {
+                host.Tick++; ActorSimulation.Step(b, host);
+                src = R66LoopSourceStep(src, 12f, 20);
+                Assert.Equal(src, b.BungeeAnimProgress);
+                if (i == 248) Assert.InRange(b.BungeeAnimProgress, 0.9999f, 1.0f);
+            }
+            Assert.Equal(1, b.StateTimer); Assert.True(b.ChilledTicks > 0); Assert.Equal(BungeeComponent.AtBottom, b.BungeePhase);
+        }
+        // C. Diving no-cargo anim_drop is also REANIM_LOOP: float add→while subtract1 each tick (150 updates, still diving).
+        {
+            var host = new Host(); var b = Spawn(host, "Z_21", 6601, 440f, 2);
+            b.BungeePhase = BungeeComponent.Diving; b.BungeeRelatedHandle = 0; b.Altitude = 3000f; b.StateTimer = 0;
+            b.BungeeAnimElapsed = 0; b.ChilledTicks = 0; b.IceTrapTicks = 0;
+            var src = 0f;
+            for (var i = 0; i < 150; i++)
+            {
+                host.Tick++; ActorSimulation.Step(b, host);
+                src = R66LoopSourceStep(src, 24f, 9);
+                Assert.Equal(src, b.BungeeAnimProgress);
+            }
+            Assert.True(b.BungeePhase is BungeeComponent.Diving or BungeeComponent.DivingScreaming);
+        }
+        // D. ONCE_AND_HOLD Grabbing/Rising do not wrap; the source clamp keeps mAnimTime at 1.0f after loopCount.
+        {
+            var host = new Host(); var b = Spawn(host, "Z_21", 6602, 440f, 2);
+            b.BungeePhase = BungeeComponent.Grabbing; b.BungeeTargetPlantHandle = 0; b.BungeeAnimProgress = 0.99f; b.StateTimer = 1000;
+            host.Tick++; ActorSimulation.Step(b, host);
+            Assert.Equal(1.0f, b.BungeeAnimProgress);
+            Assert.Equal(BungeeComponent.Grabbing, b.BungeePhase);
+            host.Tick++; ActorSimulation.Step(b, host);
+            Assert.Equal(BungeeComponent.Rising, b.BungeePhase);
+        }
+    }
+
     [Fact]
     public void IceBlast_InPoolZombies_Get300Ticks_OrdinaryUsesPosition_AndBoardCounterIs300()
     {
