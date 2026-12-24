@@ -2758,7 +2758,12 @@ public sealed partial class ZombieActor : Actor
         var def = State.Definition.FindComponent("bungee");
         if (def is null) return false;
         string clip; float rate; bool loop; float normalized;
-        var elapsed = State.BungeeAnimElapsed;
+        // R62: State.BungeeAnimProgress is source mAnimTime accumulated by BungeeComponent at
+        // 24/36fps halved while ChilledTicks>0; it already includes the entry/current 100Hz
+        // update, so presentation must not multiply raw BungeeAnimElapsed by a full-rate formula.
+        var bungeeChillScale = State.ChilledTicks > 0 ? 0.5f : 1f;
+        var bungeeAnimTime = (float)State.BungeeAnimProgress;
+        var bungeeLoopNorm = bungeeAnimTime - MathF.Floor(bungeeAnimTime);
         switch (State.BungeePhase)
         {
             case BungeeComponent.Diving:
@@ -2766,33 +2771,32 @@ public sealed partial class ZombieActor : Actor
                 if (State.BungeeRelatedHandle != 0)
                 {
                     // BungeeDropZombie 1159: PlayZombieReanim(anim_raise, ONCE_AND_HOLD, 36).
-                    clip = "anim_raise"; rate = 36f; loop = false;
-                    normalized = Mathf.Min(1f, elapsed * rate / (100f * 13f));
+                    clip = "anim_raise"; rate = 36f * bungeeChillScale; loop = false;
+                    normalized = Mathf.Clamp(bungeeAnimTime, 0f, 1f);
                 }
                 else
                 {
-                    clip = "anim_drop"; rate = 24f; loop = true;
-                    normalized = (elapsed * rate / 100f / 9f) % 1f;
+                    clip = "anim_drop"; rate = 24f * bungeeChillScale; loop = true;
+                    normalized = bungeeLoopNorm;
                 }
                 break;
             case BungeeComponent.AtBottom:
-                clip = "anim_idle"; rate = 24f; loop = true;
-                // R60: source same-tick UpdateReanim advances mAnimTime .5 -> .512 on entry.
-                normalized = (0.5f + (elapsed + 1) * rate / 100f / 20f) % 1f;
+                clip = "anim_idle"; rate = 24f * bungeeChillScale; loop = true;
+                normalized = bungeeLoopNorm;
                 break;
             case BungeeComponent.Grabbing:
-                clip = "anim_grab"; rate = 24f; loop = false;
-                normalized = Mathf.Min(1f, (elapsed + 1) * rate / (100f * 15f));
+                clip = "anim_grab"; rate = 24f * bungeeChillScale; loop = false;
+                normalized = Mathf.Clamp(bungeeAnimTime, 0f, 1f);
                 break;
             case BungeeComponent.Rising:
-                clip = "anim_raise"; rate = 36f; loop = false;
-                normalized = Mathf.Min(1f, elapsed * rate / (100f * 13f));
+                clip = "anim_raise"; rate = 36f * bungeeChillScale; loop = false;
+                normalized = Mathf.Clamp(bungeeAnimTime, 0f, 1f);
                 break;
             case BungeeComponent.HitOuchy:
-                clip = "anim_raise"; rate = 36f; loop = false; normalized = 1f; break;
+                clip = "anim_raise"; rate = 36f * bungeeChillScale; loop = false; normalized = 1f; break;
             case BungeeComponent.Cutscene:
-                clip = "anim_drop"; rate = 24f; loop = true;
-                normalized = (elapsed * rate / 100f / 9f) % 1f;
+                clip = "anim_drop"; rate = 24f * bungeeChillScale; loop = true;
+                normalized = bungeeLoopNorm;
                 break;
             default:
                 return false;

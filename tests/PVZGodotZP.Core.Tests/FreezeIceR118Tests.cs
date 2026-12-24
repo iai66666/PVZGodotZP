@@ -165,6 +165,23 @@ public class FreezeIceR118Tests
     }
 
     [Fact]
+    public void R62_Bungee_CanBeFrozen_OnlyAtBottom_CanBeChilledAllGameplayPhases()
+    {
+        var host = new Host();
+        var bungee = Spawn(host, "Z_21", 4242, 440f, 2);
+        Assert.True(bungee.IsBungeeZombie);
+        // Source Zombie.cpp 8065-8086: CanBeChilled has no Bungee phase veto; only AtBottom freezes.
+        bungee.BungeePhase = BungeeComponent.Diving;
+        Assert.True(IceTrapRules.CanBeChilled(bungee)); Assert.False(IceTrapRules.CanBeFrozen(bungee));
+        bungee.BungeePhase = BungeeComponent.AtBottom;
+        Assert.True(IceTrapRules.CanBeChilled(bungee)); Assert.True(IceTrapRules.CanBeFrozen(bungee));
+        bungee.BungeePhase = BungeeComponent.Grabbing;
+        Assert.True(IceTrapRules.CanBeChilled(bungee)); Assert.False(IceTrapRules.CanBeFrozen(bungee));
+        bungee.BungeePhase = BungeeComponent.Rising;
+        Assert.False(IceTrapRules.CanBeFrozen(bungee));
+    }
+
+    [Fact]
     public void IceBlast_InPoolZombies_Get300Ticks_OrdinaryUsesPosition_AndBoardCounterIs300()
     {
         var host = new Host();

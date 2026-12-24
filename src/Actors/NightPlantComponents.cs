@@ -267,7 +267,10 @@ public static class IceTrapRules
         // frozen. Once PogoBreak returns to NORMAL the zombie is freezable again.
         !(zombie.Definition.Pogo is not null && PogoComponent.IsBouncingState(zombie.State)) &&
         zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
-            or ActorPhase.DolphinInJump or ActorPhase.SledCrashing);
+            or ActorPhase.DolphinInJump or ActorPhase.SledCrashing) &&
+        // R62 / Zombie.cpp 8065-8086 CanBeFrozen last line: Bungee only while AT_BOTTOM.
+        // Diving/Grabbing remain CanBeChilled (slow only) but Ice-shroom must not set IceTrap.
+        (!zombie.IsBungeeZombie || zombie.BungeePhase == BungeeComponent.AtBottom);
 }
 
 /// <summary>

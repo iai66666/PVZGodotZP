@@ -31,6 +31,19 @@ public sealed class BungeeComponent : IActorComponent
     private readonly int _atBottomTicks;
     private readonly int _grabTicks;
     private readonly int _cutsceneTicks;
+    // R62: Reanimator frame counts/rates for the four Bungee clips. One source 100Hz update
+    // advances mAnimTime by .01*rate/frameCount; Zombie::ApplyAnimRate halves rate while
+    // ChilledTicks>0 (24->12 idle/drop/grab, 36->18 raise). _grabTicks=63 remains only the
+    // warm reference from the source loop duration; Grabbing exits on mAnimTime>=1 (mLoopCount).
+    private const int DropFrames = 9;
+    private const int RaiseFrames = 13;
+    private const int IdleFrames = 20;
+    private const int GrabFrames = 15;
+    private static double AnimWeight(ActorInstance actor) => actor.ChilledTicks > 0 ? 0.5 : 1.0;
+    private static double DropStep(ActorInstance a) => AnimWeight(a) * 24.0 * 0.01 / DropFrames;
+    private static double RaiseStep(ActorInstance a) => AnimWeight(a) * 36.0 * 0.01 / RaiseFrames;
+    private static double IdleStep(ActorInstance a) => AnimWeight(a) * 24.0 * 0.01 / IdleFrames;
+    private static double GrabStep(ActorInstance a) => AnimWeight(a) * 24.0 * 0.01 / GrabFrames;
 
     public BungeeComponent(ComponentDefinition definition)
     {
@@ -189,6 +202,7 @@ public sealed class BungeeComponent : IActorComponent
             return;
         if (actor.StateTimer > 0) actor.StateTimer--;
         actor.BungeeAnimElapsed++;
+        actor.BungeeAnimProgress += DropStep(actor);
         actor.Altitude = CutsceneAltitudeFor(actor.StateTimer);
         if (actor.StateTimer <= 0) actor.StateTimer = 200;
     }
@@ -204,39 +218,66 @@ public sealed class BungeeComponent : IActorComponent
             return;
         if (actor.StateTimer > 0)
             actor.StateTimer--; // 4347-4350 mPhaseCounter-- before UpdateZombieBungee
+        // R62: mPhaseCounter (StateTimer) is NOT chilled; mAnimTime is. Each non-frozen tick
+        // completes the preceding source UpdateReanim advance and applies the current update
+        // at the chilled-adjusted rate. BungeeAnimElapsed stays the raw tick counter used by
+        // existing presentation/regression probes; BungeeAnimProgress is the real anim clock.
         actor.BungeeAnimElapsed++;
         switch (actor.BungeePhase)
         {
             case Diving:
             case DivingScreaming:
+                actor.BungeeAnimProgress += actor.BungeeRelatedHandle != 0 ? RaiseStep(actor) : DropStep(actor);
                 StepDiving(actor, context);
+                if (actor.BungeePhase == AtBottom)
+                {
+                    // PlayZombieReanim(idle,blend5): reset mAnimTime=0, then mAnimTime=0.5, then
+                    // this tick's UpdateReanim advances once at the current chilled rate.
+                    actor.BungeeAnimProgress = 0.5 + IdleStep(actor);
+                }
+                else if (actor.BungeePhase == Rising)
+                {
+                    // Cargo release continues through BungeeDropZombie/Landing's anim_raise.
+                    actor.BungeeAnimProgress = RaiseStep(actor);
+                }
                 break;
             case AtBottom:
                 if (actor.StateTimer <= 0)
                 {
                     StealTarget(actor, context);
                     actor.BungeePhase = Grabbing;
-                    actor.BungeeAnimElapsed = 0;
+                    actor.BungeeAnimElapsed = 0; // setter also clears progress
+                    actor.BungeeAnimProgress = GrabStep(actor); // same-tick UpdateReanim entry advance
                 }
+                else actor.BungeeAnimProgress += IdleStep(actor);
                 break;
             case Grabbing:
-                if (actor.BungeeAnimElapsed >= _grabTicks) // anim_grab loop complete
+                // Source Zombie.cpp 1365-1372: exit when aBodyReanim->mLoopCount > 0. The
+                // UpdateZombieBungee check runs BEFORE this tick's UpdateReanim, so it sees the
+                // mAnimTime accumulated through previous ticks. Normal: 63*.016=1.008 -> T63;
+                // chilled: 125*.008=1.0 -> T125. No fixed _grabTicks exit for chilled zombies.
+                if (actor.BungeeAnimProgress >= 1.0 - 1e-9)
                 {
                     LiftTarget(actor, context);
                     actor.BungeePhase = Rising;
-                    actor.BungeeAnimElapsed = 0;
+                    actor.BungeeAnimElapsed = 0; // setter clears progress
+                    actor.BungeeAnimProgress = RaiseStep(actor); // anim_raise starts this tick
                 }
+                else actor.BungeeAnimProgress += GrabStep(actor);
                 break;
             case Rising:
+                actor.BungeeAnimProgress += RaiseStep(actor);
                 actor.Altitude += _risingStep;
                 if (actor.Altitude >= _risingExitAltitude)
                     ActorSimulation.DieNoLoot(actor, context.Host);
                 break;
             case HitOuchy:
+                actor.BungeeAnimProgress += RaiseStep(actor);
                 if (actor.StateTimer <= 0)
                     ActorSimulation.DieWithLoot(actor, context.Host);
                 break;
             case Cutscene:
+                actor.BungeeAnimProgress += DropStep(actor);
                 actor.Altitude = 40f; // previews are AI-disabled; no on-board actor enters CUTSCENE
                 if (actor.StateTimer <= 0) actor.StateTimer = _cutsceneTicks;
                 break;

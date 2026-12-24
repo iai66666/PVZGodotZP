@@ -635,6 +635,85 @@ public partial class R49W5M1Probe : Node2D
             ActorSimulation.DieNoLoot(blendB, bridge);
             rt.Step();
 
+            // ---- R62 REVIEW6-MECH-01/VIS6-01: real chilled Bungee rate/cursor + Grabbing loop duration; CanBeFrozen only AtBottom ----
+            var coldH = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 440f,
+                BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, true, false,
+                string.Empty, Array.Empty<string>()));
+            var coldB = bridge.TryGetActorState(coldH.Id);
+            var coldNode = actorMap[(long)coldB.Handle];
+            var coldDivingCanChill = IceTrapRules.CanBeChilled(coldB);
+            var coldDivingCanFreeze = IceTrapRules.CanBeFrozen(coldB);
+            coldB.BungeePhase = BungeeComponent.Diving; coldB.BungeeTargetCol = 8; coldB.BungeeTargetPlantHandle = 0;
+            coldB.BungeeRelatedHandle = 0; coldB.Row = 2; coldB.X = 440f;
+            coldB.Y = BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof);
+            coldB.Altitude = 8f; coldB.StateTimer = 0; coldB.BungeeAnimElapsed = 0;
+            rt.Step(); // natural Diving altitude8 -> AtBottom landing tick T0
+            var coldSprite = Prop(coldNode, "Sprite");
+            var coldBody = Prop(coldSprite!, "Body") ?? PrivField(coldSprite!, "Body");
+            float ColdRawCursor() => Convert.ToSingle(Prop(coldBody!, "Cursor") ?? -1f);
+            float ColdNorm()
+            {
+                var anim = Prop(coldBody!, "CurrentAnimation");
+                var frames = Convert.ToSingle(Prop(anim!, "FrameCount") ?? 1f);
+                return ColdRawCursor() / MathF.Max(1f, frames - 1f);
+            }
+            float ColdSpeed() => Convert.ToSingle(Prop(coldBody!, "Speed") ?? -1f);
+            int ColdCounter() => Convert.ToInt32(Prop(coldBody!, "MaxBlendCounter") ?? -1);
+            var coldLandingNorm = ColdNorm(); var coldLandingCounter = ColdCounter();
+            var coldAtBottomCanChill = IceTrapRules.CanBeChilled(coldB);
+            var coldAtBottomCanFreeze = IceTrapRules.CanBeFrozen(coldB);
+            var coldApply = ActorSimulation.ApplyChill(coldB, 1000, 0.4f);
+            var coldNorms = new List<float>(); var coldCounters = new List<int>();
+            var coldPrev = coldLandingNorm; var coldStepOk = true;
+            for (var ci = 0; ci < 8; ci++)
+            {
+                rt.Step();
+                var cn = ColdNorm(); coldNorms.Add(cn); coldCounters.Add(ColdCounter());
+                if (MathF.Abs((cn - coldPrev) - 0.006f) > 0.0008f) coldStepOk = false;
+                coldPrev = cn;
+            }
+            var coldAfter8Norm = coldNorms[^1]; var coldAfter8Speed = ColdSpeed();
+            Check("R62 real chilled Bungee AtBottom: ApplyChill(1000,.4) returns true; each 100Hz tick advances anim mAnimTime +0.006 (rate24→12), norms .512→.518→…→.560; Body.Speed 1.0; blend 4→3,2,1,0; timer300 still ticks to292",
+                coldApply && MathF.Abs(coldLandingNorm - 0.512f) < 0.002f && coldLandingCounter == 4 && coldStepOk &&
+                coldNorms.Count == 8 && MathF.Abs(coldNorms[0] - 0.518f) < 0.002f && MathF.Abs(coldAfter8Norm - 0.560f) < 0.002f &&
+                coldCounters.SequenceEqual(new[] { 3, 2, 1, 0, 0, 0, 0, 0 }) && MathF.Abs(coldAfter8Speed - 1.0f) < 0.01f &&
+                coldB.ChilledTicks == 992 && coldB.BungeeAnimElapsed == 8 && coldB.StateTimer == 292 && coldB.BungeePhase == BungeeComponent.AtBottom && coldB.IceTrapTicks == 0 &&
+                coldDivingCanChill && coldAtBottomCanChill && !coldDivingCanFreeze && coldAtBottomCanFreeze,
+                $"apply={coldApply} T0norm={coldLandingNorm:F3} T0counter={coldLandingCounter} norms=[{string.Join(",", coldNorms.Select(x => x.ToString("F3")))}] deltaOk={coldStepOk} counters=[{string.Join(",", coldCounters)}] speed={coldAfter8Speed:F2} chilled={coldB.ChilledTicks} elapsed={coldB.BungeeAnimElapsed} timer={coldB.StateTimer} phase={coldB.BungeePhase} ice={coldB.IceTrapTicks} CanChillD/A/B={coldDivingCanChill}/{coldAtBottomCanChill}; CanFreezeD/A/B={coldDivingCanFreeze}/{coldAtBottomCanFreeze}");
+            coldB.StateTimer = 0;
+            rt.Step(); // AtBottom->Grabbing entry tick
+            var coldGrabEntryNorm = ColdNorm(); var coldGrabEntryCounter = ColdCounter();
+            var coldGrabCanChill = IceTrapRules.CanBeChilled(coldB); var coldGrabCanFreeze = IceTrapRules.CanBeFrozen(coldB);
+            var coldGrabEntryElapsed = coldB.BungeeAnimElapsed; var coldGrabEntryChilled = coldB.ChilledTicks;
+            var coldGrabNorms = new List<float> { coldGrabEntryNorm }; var coldGrabCounters = new List<int> { coldGrabEntryCounter };
+            var coldStepsFromEntry = 0;
+            for (var ci = 0; ci < 4; ci++)
+            {
+                rt.Step(); coldStepsFromEntry++;
+                coldGrabNorms.Add(ColdNorm()); coldGrabCounters.Add(ColdCounter());
+            }
+            var coldGrabGuard = 0;
+            while (coldB.IsAlive && coldB.BungeePhase == BungeeComponent.Grabbing && coldGrabGuard++ < 300)
+            {
+                rt.Step(); coldStepsFromEntry++;
+            }
+            var coldPhaseAfterGrab = coldB.BungeePhase; var coldRaiseNorm = ColdNorm(); var coldRaiseSpeed = ColdSpeed();
+            var coldGrabChilledTicks = coldB.ChilledTicks;
+            var coldGrabOk = MathF.Abs(coldGrabEntryNorm - 0.008f) < 0.002f && coldGrabEntryCounter == 19 &&
+                coldGrabNorms.Count >= 5 && MathF.Abs(coldGrabNorms[1] - 0.016f) < 0.002f && MathF.Abs(coldGrabNorms[2] - 0.024f) < 0.002f &&
+                MathF.Abs(coldGrabNorms[3] - 0.032f) < 0.002f && MathF.Abs(coldGrabNorms[4] - 0.040f) < 0.002f &&
+                coldGrabEntryChilled > 0 && coldGrabChilledTicks > 0 && coldGrabCanChill && !coldGrabCanFreeze &&
+                coldB.IceTrapTicks == 0 && coldStepsFromEntry == 125 && coldPhaseAfterGrab == BungeeComponent.Rising &&
+                MathF.Abs(coldRaiseNorm - (0.5f * 36f * 0.01f / 13f)) < 0.002f && MathF.Abs(coldRaiseSpeed - 1.5f) < 0.02f;
+            Check("R62 chilled Bungee Grabbing: entry norm .008 + each tick .008 (.016,.024,.032,.040), entry blend19; Grabbing exits by anim mAnimTime/loop at T0+125 ticks (warm63), ChilledTicks still>0; Grabbing CanBeFrozen=false while CanBeChilled=true/IceTrap=0; Rising raise rate36→18 (norm .0138, Speed1.5)",
+                coldGrabOk,
+                $"entryNorm={coldGrabEntryNorm:F3} entryCounter={coldGrabEntryCounter} grabNorms=[{string.Join(",", coldGrabNorms.Select(x => x.ToString("F3")))}] counters=[{string.Join(",", coldGrabCounters)}] stepsFromEntry={coldStepsFromEntry} phaseAfter={coldPhaseAfterGrab} chilled={coldGrabChilledTicks} CanChill={coldGrabCanChill} CanFreeze={coldGrabCanFreeze} ice={coldB.IceTrapTicks} raiseNorm={coldRaiseNorm:F4} raiseSpeed={coldRaiseSpeed:F2}");
+            ActorSimulation.DieNoLoot(coldB, bridge);
+            rt.Step();
+
+            ActorSimulation.DieNoLoot(blendB, bridge);
+            rt.Step();
+
             // ---- R52 MECH-01/02: grabbed empty pot denies planting; frozen Bungee state stops; Rising pot NotOnGround; thaw resumes ----
             var freezePotSnap = pots.First(p => p.Row == 4 && MathF.Abs(p.X - 360f) < 0.6f);
             var fh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 360f,
