@@ -1620,15 +1620,24 @@ public partial class LevelScene
         if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive)
             return null;
         Actor? hit = null;
+        float bestActorY = 0f;
         var camera = StageCameraX;
-        // Later children draw on top; keep the last overlapping preview zombie.
+        // R100 R10-DATA-01: source ZombieHitTest (Board.cpp:3043-3064) picks the hit zombie
+        // with the greatest mY (strict >; ties preserve the earlier preview spawn order), not
+        // the last drawn child. Per-type rect: BUNGEE uses -20,22,110x94 + live altitude.
         foreach (var actor in ActivePreviewActors())
         {
             if (actor == null || !GodotObject.IsInstanceValid(actor) || !actor.State.IsZombie || !actor.State.IsAlive)
                 continue;
-            var (x, y, width, height) = SeedChooserLayout.PreviewZombieScreenRect(actor.State.X, actor.State.Y, camera);
-            if (pointer.X >= x && pointer.X < x + width && pointer.Y >= y && pointer.Y < y + height)
+            var state = actor.State;
+            var isBungee = state.Definition.LegacyIndex == SeedChooserLayout.PreviewZombieBungeeLegacyIndex;
+            var (x, y, width, height) = SeedChooserLayout.PreviewZombieScreenRect(state.X, state.Y, camera, isBungee, state.Altitude);
+            if (pointer.X >= x && pointer.X < x + width && pointer.Y >= y && pointer.Y < y + height &&
+                SeedChooserLayout.PreviewZombieHitIsBetter(state.Y, bestActorY, hit != null))
+            {
                 hit = actor;
+                bestActorY = state.Y;
+            }
         }
         return hit;
     }
@@ -1733,8 +1742,13 @@ public partial class LevelScene
         var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths);
         var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont), bodyAscent, true,
             lines?.Count ?? 0);
-        var (zx, zy, zw, zh) = SeedChooserLayout.PreviewZombieScreenRect(actor.State.X, actor.State.Y, StageCameraX);
-        // Board::UpdateToolTip: Center=true at zombie rect middle.x + 5, top = rect.bottom - 10;
+        // R100 R10-DATA-02: Board.cpp:3270-3276 + ToolTipWidget::Draw. Anchor x from the real
+        // per-type rect centre+5; normal top=rect.bottom-10, BUNGEE overrides top to zombie.mY
+        // (actorY, NOT rect top155 for the seed). Tooltip box WIDTH remains CalculateSize(100).
+        var state = actor.State;
+        var isBungee = state.Definition.LegacyIndex == SeedChooserLayout.PreviewZombieBungeeLegacyIndex;
+        var (anchorCenterX, anchorTopY) = SeedChooserLayout.PreviewZombieTooltipAnchor(
+            state.X, state.Y, StageCameraX, isBungee, state.Altitude);
         // mMinLeft=465 keeps the box out of the seed panel; mMaxBottom = 600 when neither the
         // Almanac nor Store button is drawn, 570 while the buttons own the bottom band, and 503
         // above the Imitater button band when that button is shown.
@@ -1742,11 +1756,11 @@ public partial class LevelScene
         var minLeft = ChooserAnchorX(SeedChooserLayout.PreviewZombieTooltipMaxLeft);
         // r107: the street-preview strip continues to the right edge of the visible span.
         var maxRight = Math.Max(minLeft, ReferenceWidth + WsOffsetX - width);
-        var x = Mathf.Clamp(zx + zw * 0.5f + 5f - width * 0.5f, minLeft, maxRight);
+        var x = Mathf.Clamp(anchorCenterX - width * 0.5f, minLeft, maxRight);
         var maxBottom = _chooserAlmanacUnlocked ? 570f : (float)ReferenceHeight;
         if (_chooserHasImitater && x < ChooserAnchorX(524f))
             maxBottom = 503f;
-        var y = Mathf.Clamp(zy + zh - 10f, 0f, Math.Max(0f, maxBottom - height));
+        var y = Mathf.Clamp(anchorTopY, 0f, Math.Max(0f, maxBottom - height));
         DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont);
     }
 

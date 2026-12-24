@@ -299,6 +299,43 @@ public class SeedChooserLayoutTests
     }
 
     [Fact]
+    public void R100_PreviewZombie_BungeeRectAltitude_MaxYPrecedence_AndTooltipAnchor()
+    {
+        // R10-DATA-01: source Zombie.cpp:204 default rect(36,0,42x115); BUNGEE :338 rect(-20,22,110x94),
+        // GetDrawPos mBodyY=-altitude (Zombie.cpp:6148-6158, cutscene curve 0..40 at :1389-1396).
+        Assert.Equal(20, SeedChooserLayout.PreviewZombieBungeeLegacyIndex);
+        Assert.Equal((550f, 72f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, isBungee: true, altitude: 0f));
+        Assert.Equal((550f, 32f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, isBungee: true, altitude: 40f));
+        Assert.Equal((930f, 72f, 110f, 94f), SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 0f, isBungee: true));
+        // Common clickable band for every Bungee altitude: local560,95 (world940,95) is inside the
+        // real Bungee rect but outside the old uniform rect (606..648,50..165).
+        var b0 = SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, true, 0f);
+        var b40 = SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f, true, 40f);
+        Assert.True(560f >= b0.X && 560f < b0.X + b0.Width && 95f >= b0.Y && 95f < b0.Y + b0.Height);
+        Assert.True(560f >= b40.X && 560f < b40.X + b40.Width && 95f >= b40.Y && 95f < b40.Y + b40.Height);
+        var legacy = SeedChooserLayout.PreviewZombieScreenRect(950f, 50f, 380f);
+        Assert.False(560f >= legacy.X && 560f < legacy.X + legacy.Width && 95f >= legacy.Y && 95f < legacy.Y + legacy.Height);
+        // Non-Bungee zombies subtract altitude from the top too and keep the source 42x115 rect.
+        Assert.Equal((666f, 353f, 42f, 115f), SeedChooserLayout.PreviewZombieScreenRect(1010f, 378f, 380f, false, 25f));
+        // Board.cpp:3043-3064 max mY, strict >. Buckethead y62 beats Bungee y50 in either order;
+        // equal y keeps the earlier preview spawn. This is independent of child/draw order.
+        Assert.True(SeedChooserLayout.PreviewZombieHitIsBetter(62f, 50f, true));
+        Assert.False(SeedChooserLayout.PreviewZombieHitIsBetter(50f, 62f, true));
+        Assert.False(SeedChooserLayout.PreviewZombieHitIsBetter(50f, 50f, true));
+        Assert.True(SeedChooserLayout.PreviewZombieHitIsBetter(50f, 0f, false));
+        // R10-DATA-02 Board.cpp:3270-3276 + ToolTipWidget::Draw: center.x=rect.x+width/2+5,
+        // BUNGEE top=zombie.mY(50), not rect.bottom-10(156); 100px box => left560@800 / 693@1280.
+        var a800 = SeedChooserLayout.PreviewZombieTooltipAnchor(950f, 50f, 380f, true, 0f);
+        Assert.Equal((610f, 50f), a800);
+        Assert.Equal(560f, a800.CenterX - 100f * 0.5f);
+        Assert.Equal((743f, 50f), SeedChooserLayout.PreviewZombieTooltipAnchor(950f, 50f, 247f, true, 40f));
+        Assert.Equal(693f, SeedChooserLayout.PreviewZombieTooltipAnchor(950f, 50f, 247f, true, 40f).CenterX - 100f * 0.5f);
+        // Ordinary preview tooltip keeps middle.x+5 / bottom-10 with altitude-applied rect.
+        Assert.Equal((692f, 483f), SeedChooserLayout.PreviewZombieTooltipAnchor(1010f, 378f, 380f));
+        Assert.Equal((692f, 458f), SeedChooserLayout.PreviewZombieTooltipAnchor(1010f, 378f, 380f, false, 25f));
+    }
+
+    [Fact]
     public void Chooser_Preview_Camera_Comes_From_Second_Last_Keyframe_And_Pans_After_Confirm()
     {
         var track = new LevelSceneMath.CameraTrack(new[]

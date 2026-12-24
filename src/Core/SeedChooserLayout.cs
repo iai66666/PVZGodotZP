@@ -81,15 +81,20 @@ public static class SeedChooserLayout
     // => 9+8+2*10+4-2=39 px, matching reference en_18_seed_chooser.png.
 
     // Board::UpdateToolTip SCENE_LEVEL_INTRO preview-zombie tooltip uses
-    // Zombie::GetZombieRect (mPosX + 36, mPosY, 42 x 115). SpawnPreviewActors passes the
-    // raw PlaceAZombie slot.X/slot.Y as Actor.State.X/Y, Actor.Bind Position=(State.X,State.Y)
-    // and the Z_01..03 reanim offset is (0,0), so State == mPos: hit rect is +36,+0.
-    // Confirmed against runtime Actor.Bind/Sprite offset0 and the real-screenshot pixel overlay
-    // in work/chooser-r41/hitbox_overlay_right.png; do not add the zombie overlay +15,-8 here.
+    // Zombie::GetZombieRect(): default (mPosX+36, mPosY, 42x115), with GetDrawPos mBodyY=-mAltitude
+    // (Zombie.cpp:204/8305-8322). BUNGEE overrides mZombieRect = Rect(-20,22,110,94)
+    // (Zombie.cpp:338) and in the intro PHASE_BUNGEE_CUTSCENE animates altitude 40..0
+    // (Zombie.cpp:1389-1396), so its rect is x=actorX-20, y=actorY-altitude+22, 110x94.
+    // SpawnPreviewActors passes raw slot.X/Y as Actor.State.X/Y; State==mPos here (no overlay +15,-8).
     public const float PreviewZombieHitOffsetX = 36f;
     public const float PreviewZombieHitOffsetY = 0f;
     public const float PreviewZombieHitWidth = 42f;
     public const float PreviewZombieHitHeight = 115f;
+    public const int PreviewZombieBungeeLegacyIndex = 20;
+    public const float PreviewZombieBungeeHitOffsetX = -20f;
+    public const float PreviewZombieBungeeHitOffsetY = 22f;
+    public const float PreviewZombieBungeeHitWidth = 110f;
+    public const float PreviewZombieBungeeHitHeight = 94f;
     public const float PreviewZombieTooltipMaxLeft = PanelWidth;
 
     // Widget-local rects (ctor 0x483380). The chooser widget is offset by CurrentOffsetY.
@@ -367,10 +372,34 @@ public static class SeedChooserLayout
     private static bool IsTooltipOpeningPunctuation(char ch) =>
         "（《「『【〔〈".IndexOf(ch) >= 0 || ch is '(' or '[' or '{';
 
-    /// <summary>Screen-space hit rect of a preview zombie (world actor origin + camera).</summary>
-    public static (float X, float Y, float Width, float Height) PreviewZombieScreenRect(float actorX, float actorY, float cameraX) =>
-        (actorX + PreviewZombieHitOffsetX - cameraX, actorY + PreviewZombieHitOffsetY,
-            PreviewZombieHitWidth, PreviewZombieHitHeight);
+    /// <summary>Screen-space hit rect of a preview zombie: Zombie::GetZombieRect default
+    /// (mPos+36, mPosY-altitude, 42x115) or the BUNGEE override (-20,+22-altitude,110x94).</summary>
+    public static (float X, float Y, float Width, float Height) PreviewZombieScreenRect(
+        float actorX, float actorY, float cameraX, bool isBungee = false, float altitude = 0f)
+    {
+        var offsetX = isBungee ? PreviewZombieBungeeHitOffsetX : PreviewZombieHitOffsetX;
+        var offsetY = isBungee ? PreviewZombieBungeeHitOffsetY : PreviewZombieHitOffsetY;
+        var width = isBungee ? PreviewZombieBungeeHitWidth : PreviewZombieHitWidth;
+        var height = isBungee ? PreviewZombieBungeeHitHeight : PreviewZombieHitHeight;
+        return (actorX + offsetX - cameraX, actorY - altitude + offsetY, width, height);
+    }
+
+    /// <summary>Board::UpdateToolTip 3270-3276 anchor: centre.x = rect.x+rect.width/2+5;
+    /// y = rect.bottom-10, EXCEPT BUNGEE overrides y to zombie.mY (== actorY, not rect top).
+    /// ToolTipWidget::Draw then centres horizontally (left=center.x-width/2) and uses y directly.
+    /// Returned CenterX/TopY are pre-clamp screen coordinates.</summary>
+    public static (float CenterX, float TopY) PreviewZombieTooltipAnchor(
+        float actorX, float actorY, float cameraX, bool isBungee = false, float altitude = 0f)
+    {
+        var rect = PreviewZombieScreenRect(actorX, actorY, cameraX, isBungee, altitude);
+        return (rect.X + rect.Width * 0.5f + 5f,
+            isBungee ? actorY : rect.Y + rect.Height - 10f);
+    }
+
+    /// <summary>Board.cpp:3043-3064 ZombieHitTest: among all hit zombies choose the greatest
+    /// mY (strictly greater replaces; ties preserve the earlier/spawn-order candidate).</summary>
+    public static bool PreviewZombieHitIsBetter(float candidateActorY, float bestActorY, bool hasBest) =>
+        !hasBest || candidateActorY > bestActorY;
 
     /// <summary>PvzpCurveS(PvzpCurveS(t)): CURVE_EASE_IN_OUT used by seed flight and chooser slide.</summary>
     public static float EaseInOut(float t)

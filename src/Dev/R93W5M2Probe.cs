@@ -14,6 +14,7 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 
@@ -33,6 +34,7 @@ public partial class R93W5M2Probe : Node2D
     private string _outDir = "work/w5-m2/r93-probe";
     private string _tag = "r93m2";
     private bool _wide;
+    private Vector2 _r100Mouse;
 
     private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
     private static T Fld<T>(object? o, string name)
@@ -166,6 +168,29 @@ public partial class R93W5M2Probe : Node2D
         Check(label + " real SHOP→Back (no purchase) preserves W5 first-time fallback invariant: same pool/poolFirstRun, ChooserAdventureReplay=false, firstTime=true, autoPicked0/bank0/cards same, Interactive/Chooser",
             !scene.IsChooserStoreOpen && ChooserPhase(scene) == "Interactive" && rt.Phase == LevelPhase.Chooser && rt.ChooserPoolSeedIds.Count == expectedPool && poolAfter.SequenceEqual(poolBefore) && !rt.ChooserAdventureReplay && rt.ChooserIsFirstTimeAdventure && pickedAfter == 0 && BankCount(scene) == 0 && Selection(scene).Count == 0 && ChooserSeeds(scene).Count == expectedPool && maxIndexAfter <= expectedPool - 1,
             $"open={scene.IsChooserStoreOpen} ui={ChooserPhase(scene)} phase={rt.Phase} pool={poolBefore.Length}→{poolAfter.Length} same={poolAfter.SequenceEqual(poolBefore)} replay={rt.ChooserAdventureReplay} firstTime={rt.ChooserIsFirstTimeAdventure} autoPicked={pickedAfter} bank={BankCount(scene)} cards={ChooserSeeds(scene).Count} maxSeedIndex={maxIndexAfter}");
+    }
+
+    /// <summary>R100: real viewport pointer at logical level coordinates (adds wide content offset).</summary>
+    private async Task R100Hover(Vector2 localPoint)
+    {
+        var offset = WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size);
+        var point = localPoint + offset; var delta = point - _r100Mouse; _r100Mouse = point;
+        GetViewport().PushInput(new InputEventMouseMotion { Position = point, GlobalPosition = point, Relative = delta }, true);
+        await Frames(4);
+    }
+    private async Task R100Click(Vector2 localPoint)
+    {
+        var offset = WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size);
+        var point = localPoint + offset; var delta = point - _r100Mouse; _r100Mouse = point;
+        GetViewport().PushInput(new InputEventMouseMotion { Position = point, GlobalPosition = point, Relative = delta }, true); await Frames(1);
+        GetViewport().PushInput(new InputEventMouseButton { Position = point, GlobalPosition = point, ButtonIndex = MouseButton.Left, Pressed = true }, true); await Frames(1);
+        GetViewport().PushInput(new InputEventMouseButton { Position = point, GlobalPosition = point, ButtonIndex = MouseButton.Left, Pressed = false }, true); await Frames(3);
+    }
+    private async Task R100CloseAlmanac(LevelScene scene)
+    {
+        var overlay = scene.ActiveInLevelAlmanac; if (overlay != null) overlay.Close();
+        for (var i = 0; i < 60 && scene.IsInLevelAlmanacOpen; i++) await Frames(1);
+        await Frames(3);
     }
 
     /// <summary>R96: real engine key dispatch (not direct _UnhandledKeyInput invocation).</summary>
@@ -441,6 +466,60 @@ public partial class R93W5M2Probe : Node2D
             Check("R99 AwardScreen at220t: layer visible; KERNEL_PULT title/name/desc real EN; intentional actorCardArt override leaves live pose=null; RuntimeSeedPacket resolves real Actor cached art: Cornpult/anim_idle/HasPlant/Native+Half+HighRes/part>0/kernal symbol visible/no butter/opaque bounds; Cornpult definition21 textures/0 missing", rtA.Phase == LevelPhase.Won && rtA.AwardScreenTicks >= 180 && screenLayerA?.Visible == true && seedA == "KERNEL_PULT" && titleA == "YOU GOT A NEW PLANT!" && nameA == "Kernel-pult" && descA.Length == 41 && descA != "KERNEL_PULT_TOOLTIP" && poseA == null && cardOverrideA && artResolvedA && kernelArtA != null && kernelArtA.HasPlant && kernelArtA.BodyDefinition == "Cornpult" && kernelArtA.BodyAnimation == "anim_idle" && kernelArtA.PartCount > 0 && kernelArtA.NativeFrame != null && kernelArtA.HalfFrame != null && kernelArtA.HighResolutionFrame != null && kernelArtA.HasContentBounds && artSymbolsA.Contains("IMAGE_REANIM_CORNPULT_KERNAL") && !artSymbolsA.Contains("IMAGE_REANIM_CORNPULT_BUTTER") && cornDefA?.Name == "Cornpult" && cornDefA.MissingImageSymbols.Count == 0 && cornDefA.Textures.Count == 21, $"phase={rtA.Phase} ticks={rtA.AwardScreenTicks} layer={screenLayerA?.Visible} seed={seedA} title='{titleA}' name='{nameA}' descLen={descA.Length} pose={(poseA is null ? "null" : "configured")} override={cardOverrideA} resolved={artResolvedA} body={kernelArtA?.BodyDefinition} anim={kernelArtA?.BodyAnimation} hasPlant={kernelArtA?.HasPlant} parts={kernelArtA?.PartCount} frames={(kernelArtA?.NativeFrame != null)}/{(kernelArtA?.HalfFrame != null)}/{(kernelArtA?.HighResolutionFrame != null)} bounds={(kernelArtA is null ? "-" : $"{kernelArtA.ContentLeft},{kernelArtA.ContentTop},{kernelArtA.ContentRight},{kernelArtA.ContentBottom}")} symbols=[{string.Join(",", artSymbolsA)}] cornDef={cornDefA?.Name} textures={cornDefA?.Textures.Count} missing={cornDefA?.MissingImageSymbols.Count}");
             await Shot("16_award_screen_kernel_pult_real_art");
             sceneA.QueueFree(); await Frames(3);
+
+            // ---------- R100 R10-DATA-01/02: seed20261277 Bungee per-type rect+altitude, max-mY overlap, source tooltip anchor ----------
+            var previewProfile = WriteProfile("W5M2PreviewHits", 42, false); OS.SetEnvironment("PVZ_PROFILE_PATH", previewProfile);
+            var sceneP = packed.Instantiate<LevelScene>(); SetFldReal(sceneP, "_levelId", "5-2"); SetFldReal(sceneP, "_seed", 20261277u); AddChild(sceneP); await Frames(4);
+            var rtP = Fld<LevelRuntime>(sceneP, "_runtime"); await AdvanceIntroToChooser(sceneP, rtP);
+            var camP = (float)typeof(LevelScene).GetProperty("StageCameraX", Flags)!.GetValue(sceneP)!;
+            var previewListP = ((IEnumerable<Actor>)Call(sceneP, "ActivePreviewActors")!).ToList();
+            var bungeeP = previewListP.Single(a => a.State.Definition.LegacyId == "BUNGEE_ZOMBIE");
+            var bucketP = previewListP.Single(a => a.State.Definition.LegacyId == "BUCKETHEAD_ZOMBIE");
+            Check("R100 seed20261277 preview layout: real window reaches Interactive chooser at4250 with 11 previews incl Buckethead@(940,62) & Bungee@(950,50), Bungee altitude0..40, camera380(800)/247(1280)", rtP.Phase == LevelPhase.Chooser && ChooserPhase(sceneP) == "Interactive" && rtP.TimelineTick == 4250 && previewListP.Count == 11 && bucketP.State.X == 940f && bucketP.State.Y == 62f && bungeeP.State.X == 950f && bungeeP.State.Y == 50f && bungeeP.State.Altitude >= 0f && bungeeP.State.Altitude <= 40f && MathF.Abs(camP - (_wide ? 247f : 380f)) < 0.01f, $"tick={rtP.TimelineTick} ui={ChooserPhase(sceneP)} count={previewListP.Count} bucket={bucketP.State.X},{bucketP.State.Y} bungee={bungeeP.State.X},{bungeeP.State.Y} alt={bungeeP.State.Altitude} cam={camP} types=[{string.Join(",", previewListP.Select(a => a.State.Definition.LegacyId + "@" + a.State.X + "," + a.State.Y))}]");
+            var bAltP = bungeeP.State.Altitude; var bRectP = (X: bungeeP.State.X - 20f - camP, Y: bungeeP.State.Y - bAltP + 22f, W: 110f, H: 94f);
+            Check("R100 R10-DATA-01 real Bungee live rect matches Zombie.cpp:338 (-20,22,110x94) minus altitude: x=actorX-20, y=actorY-altitude+22 (not generic42x115)", MathF.Abs(bRectP.X - (930f - camP)) < 0.01f && MathF.Abs(bRectP.Y - (bungeeP.State.Y - bAltP + 22f)) < 0.01f && bRectP.W == 110f && bRectP.H == 94f, $"alt={bAltP} localRect=({bRectP.X:F2},{bRectP.Y:F2},{bRectP.W},{bRectP.H})");
+            var overlapWorldP = new Vector2(997f, 99f); var overlapLocalP = overlapWorldP - new Vector2(camP, 0f);
+            var overlapHitP = Call(sceneP, "ChooserPreviewZombieAt", overlapLocalP) as Actor;
+            Check("R100 R10-DATA-01 direct hit at overlap world(997,99): source ZombieHitTest max mY picks BUCKETHEAD(type4,mY62) over BUNGEE(type20,mY50), not last child/draw order", overlapHitP == bucketP && bucketP.State.Definition.LegacyIndex == 4 && bungeeP.State.Definition.LegacyIndex == 20 && bucketP.State.Y > bungeeP.State.Y, $"hit={overlapHitP?.State.Definition.LegacyId} bucketType={bucketP.State.Definition.LegacyIndex} bungeeType={bungeeP.State.Definition.LegacyIndex}");
+            await R100Hover(overlapLocalP);
+            var overlapTipP = Fld<Rect2>(sceneP, "_chooserLastTooltipRect"); var bucketTipExpectedP = new Rect2(1002f - camP - 64f, 167f, 128f, 27f);
+            Check("R100 ordinary zombie tooltip regression at overlap (now Buckethead): source generic anchor rect middle.x+5 / bottom-10, measured Buckethead title makes128x27 => left558(800)/691(1280), top167, not Bungee top50", MathF.Abs(overlapTipP.Position.X - bucketTipExpectedP.Position.X) < 0.01f && MathF.Abs(overlapTipP.Position.Y - bucketTipExpectedP.Position.Y) < 0.01f && MathF.Abs(overlapTipP.Size.X - 128f) < 0.01f && MathF.Abs(overlapTipP.Size.Y - 27f) < 0.01f, $"rect={overlapTipP} expected={bucketTipExpectedP}");
+            await Shot("17_r100_overlap_bucket_tooltip");
+            await R100Click(overlapLocalP);
+            var almanacOverlapP = sceneP.ActiveInLevelAlmanac;
+            Check("R100 R10-DATA-01 real pointer click at overlap opens BUCKETHEAD Almanac type4 (NOT Bungee type20); in-level almanac open/tree paused", sceneP.IsInLevelAlmanacOpen && almanacOverlapP != null && almanacOverlapP.SelectedZombieType == 4 && almanacOverlapP.SelectedZombieType == bucketP.State.Definition.LegacyIndex && GetTree().Paused, $"open={sceneP.IsInLevelAlmanacOpen} selected={almanacOverlapP?.SelectedZombieType} paused={GetTree().Paused}");
+            await Shot("18_r100_overlap_click_buckethead");
+            await R100CloseAlmanac(sceneP);
+            // Source Bungee rect covers world(940,95), which the old generic rect missed entirely.
+            var leftLocalP = new Vector2(940f - camP, 95f); var leftHitP = Call(sceneP, "ChooserPreviewZombieAt", leftLocalP) as Actor;
+            Check("R100 R10-DATA-01 source Bungee-only left region world(940,95) is now hit (old generic rect missed it)", leftHitP == bungeeP, $"hit={leftHitP?.State.Definition.LegacyId} local={leftLocalP}");
+            await R100Hover(leftLocalP);
+            var leftTipP = Fld<Rect2>(sceneP, "_chooserLastTooltipRect"); var bungeeTipExpectedP = new Rect2((_wide ? 693f : 560f), 50f, 100f, 27f);
+            Check("R100 R10-DATA-02 Bungee hover in left source area: real tooltip nonempty at source special anchor top=zombie.mY50, x from Bungee rect center990-width/2 => 560@800 /693@1280, 100x27", leftTipP.Position.X >= 0f && MathF.Abs(leftTipP.Position.X - bungeeTipExpectedP.Position.X) < 0.01f && MathF.Abs(leftTipP.Position.Y - bungeeTipExpectedP.Position.Y) < 0.01f && MathF.Abs(leftTipP.Size.X - 100f) < 0.01f && MathF.Abs(leftTipP.Size.Y - 27f) < 0.01f, $"rect={leftTipP} expected={bungeeTipExpectedP}");
+            await Shot("19_r100_source_bungee_left_tooltip");
+            await R100Click(leftLocalP);
+            var almanacLeftP = sceneP.ActiveInLevelAlmanac;
+            Check("R100 R10-DATA-01 real pointer click in former missing-left region opens BUNGEE Almanac type20", sceneP.IsInLevelAlmanacOpen && almanacLeftP != null && almanacLeftP.SelectedZombieType == 20 && almanacLeftP.SelectedZombieType == bungeeP.State.Definition.LegacyIndex, $"open={sceneP.IsInLevelAlmanacOpen} selected={almanacLeftP?.SelectedZombieType} expected={bungeeP.State.Definition.LegacyIndex}");
+            await Shot("20_r100_left_click_bungee_almanac");
+            await R100CloseAlmanac(sceneP);
+            // Bungee-only control point world(1025,100): verify special anchor once more + click smoke.
+            var uniqueLocalP = new Vector2(1025f - camP, 100f); var uniqueHitP = Call(sceneP, "ChooserPreviewZombieAt", uniqueLocalP) as Actor;
+            Check("R100 Bungee-only control world(1025,100) hit is BUNGEE only (not Buckethead rect)", uniqueHitP == bungeeP, $"hit={uniqueHitP?.State.Definition.LegacyId}");
+            await R100Hover(uniqueLocalP);
+            var uniqueTipP = Fld<Rect2>(sceneP, "_chooserLastTooltipRect");
+            Check("R100 R10-DATA-02 Bungee control tooltip exact source anchor (560/693,50,100,27), not old y155/x582(715)", MathF.Abs(uniqueTipP.Position.X - bungeeTipExpectedP.Position.X) < 0.01f && MathF.Abs(uniqueTipP.Position.Y - bungeeTipExpectedP.Position.Y) < 0.01f && MathF.Abs(uniqueTipP.Size.X - 100f) < 0.01f && MathF.Abs(uniqueTipP.Size.Y - 27f) < 0.01f, $"rect={uniqueTipP} expected={bungeeTipExpectedP}");
+            await Shot("21_r100_bungee_tooltip_source_anchor");
+            await R100Click(uniqueLocalP);
+            Check("R100 Bungee-only control click still opens BUNGEE Almanac type20", sceneP.IsInLevelAlmanacOpen && sceneP.ActiveInLevelAlmanac?.SelectedZombieType == 20, $"open={sceneP.IsInLevelAlmanacOpen} selected={sceneP.ActiveInLevelAlmanac?.SelectedZombieType}");
+            await R100CloseAlmanac(sceneP);
+            // Ordinary preview zombie tooltip regression away from Bungee: Buckethead lower body (997,170).
+            var normalWorldP = new Vector2(bucketP.State.X + 57f, bucketP.State.Y + 108f); var normalLocalP = normalWorldP - new Vector2(camP, 0f);
+            var normalHitP = Call(sceneP, "ChooserPreviewZombieAt", normalLocalP) as Actor;
+            await R100Hover(normalLocalP);
+            var normalTipP = Fld<Rect2>(sceneP, "_chooserLastTooltipRect");
+            Check("R100 ordinary Buckethead tooltip regression outside Bungee at world(997,170): hit Buckethead, 128x27 rect anchored center+5/bottom-10 => left558(800)/691(1280),top167", normalHitP == bucketP && MathF.Abs(normalTipP.Position.X - bucketTipExpectedP.Position.X) < 0.01f && MathF.Abs(normalTipP.Position.Y - bucketTipExpectedP.Position.Y) < 0.01f && MathF.Abs(normalTipP.Size.X - 128f) < 0.01f && MathF.Abs(normalTipP.Size.Y - 27f) < 0.01f, $"hit={normalHitP?.State.Definition.LegacyId} rect={normalTipP} expected={bucketTipExpectedP}");
+            await Shot("22_r100_ordinary_bucket_tooltip");
+            sceneP.QueueFree(); await Frames(3);
         }
         catch (Exception e) { Check("probe run completed without exception", false, e.ToString()); }
         finally { GD.Print($"R93M2 SUMMARY tag={_tag} wide={(_wide ? 1 : 0)} pass={_passed} fail={_failed} out={_outDir}"); Engine.TimeScale = 1.0; _tree.Quit(); }
