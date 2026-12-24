@@ -149,7 +149,7 @@ public sealed class RowAreaAttackComponent : IActorComponent
         // attached FumeCloud at (mX+85, mY+31) on the PARTICLE row0 render order. The
         // counter starts at 50 (shoot.Counter), so it hits 15 on the 35th update.
         if (_cloudParticle.Length > 0 && _cloudTick > 0 && actor.ShotTick == _cloudTick)
-            context.ReportParticle(_cloudParticle, actor.X + _cloudOffsetX, actor.Y + _cloudOffsetY, _cloudZIndex);
+            context.ReportParticle(_cloudParticle, actor.X + _cloudOffsetX, actor.Y + _cloudOffsetY, RowBandZ.Particle(actor.Row));
         // mShootingCounter decrements to 1 on elapsed tick Counter-1 -> Fire().
         if (_firedShotGeneration != actor.ShotGeneration && actor.ShotTick >= shoot.FireTick)
         {

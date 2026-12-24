@@ -308,7 +308,7 @@ public partial class R107CraterHouseProbe : Node
         if (actor == null) return;
         Check("16:9 t=0 actor is visible at its pre-cutscene y/row (no handoff jump); 4:3 original hidden window preserved",
             wide ? actor.Visible && Math.Abs(actor.State.Y - 240f) < 0.01f && actor.State.Row == 2
-                 : !actor.Visible && actor.State.Y == 250f && actor.State.Row == 2 && actor.ZIndex == 21,
+                 : !actor.Visible && actor.State.Y == 250f && actor.State.Row == 2 && actor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot),
             $"wide={wide} visible={actor.Visible} state=({actor.State.Row},{actor.State.Y:F1}) actorZ={actor.ZIndex} position={actor.Position}");
         await Capture("house_01_t0000.png");
         var targets = new[] { 100, 500, 1000, 1490, 1500, 1510, 2000, 2500, 3000, 3500, 5100, 5600, 6000, 8000, 10990 };

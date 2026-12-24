@@ -85,7 +85,7 @@ public class PlantMechanismsR39Tests
         Assert.Equal("potato_mine", c.GetString("detonationParticle", ""));
         Assert.Equal(20f, c.GetFloat("detonationParticleOffsetX", 0f), 3);
         Assert.Equal(0f, c.GetFloat("detonationParticleOffsetY", 0f), 3);
-        Assert.Equal(45, c.GetInt("detonationParticleZIndex", -1));
+        Assert.Equal(400000, c.GetInt("detonationParticleZIndex", -1));
         Assert.Equal("potato_mine_rise", c.GetString("riseParticle", ""));
         Assert.Equal(40f, c.GetFloat("riseParticleOffsetX", 0f), 3);
         Assert.Equal(40f, c.GetFloat("riseParticleOffsetY", 0f), 3);

@@ -366,7 +366,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             }
             else
             {
-                actor.ZIndex = 5 + Math.Max(0, request.Row) * 10;
+                actor.ZIndex = ActorRenderOrderRules.BattleZIndex(actor.State);
                 // r113: only a live (not staged) right-edge wave zombie starts fading here, and
                 // only on the real 16:9 stage. Its spawn tick is elapsed 0 -> alpha 0.
                 if (request.WaveEntranceFade && !request.Staged && actor.State.IsZombie && WidescreenStageActive)

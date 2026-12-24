@@ -184,6 +184,27 @@ public partial class StartupIntroOverlay : Control
         QueueRedraw();
     }
 
+    /// <summary>R15-D01: Intro10 diorama actors use the expanded RowBandZ band. Keep the overlay
+    /// board background (_Draw at Z0) behind them, but lift its existing foreground children
+    /// (logoDarken/logo/sodRoll/flash/fade) so the preserved relative order sits above every
+    /// board row. Only Intro10Scene calls this after Initialize/AddChild.</summary>
+    public void RaiseForegroundAbove(int minimumZ)
+    {
+        var foreground = new List<CanvasItem>();
+        var currentMin = int.MaxValue;
+        foreach (var child in GetChildren())
+        {
+            if (child is CanvasItem ci && ci.ZIndex >= 90)
+            {
+                foreground.Add(ci);
+                currentMin = Math.Min(currentMin, ci.ZIndex);
+            }
+        }
+        if (foreground.Count == 0 || minimumZ <= currentMin) return;
+        var delta = minimumZ - currentMin;
+        foreach (var ci in foreground) ci.ZIndex += delta;
+    }
+
     public override void _ExitTree()
     {
         // Music and one-shot SFX belong to the AudioDirector autoload: never stop them

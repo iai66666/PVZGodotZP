@@ -419,9 +419,11 @@ public partial class R134ProjectileRowLayerProbe : Node2D
                 mowerLayer.GetParent() == scene && entityRoot.GetParent() == scene && entityRoot.GetIndex() < mowerLayer.GetIndex() && mowers.Count == 6 && layers.Count == 6 &&
                 mowers.All(kv => kv.Value.ZIndex == RowBandZ.Mower(kv.Key) && kv.Value.GetParent() == mowerLayer && EffectiveZ(kv.Value) == 5 + RowBandZ.Mower(kv.Key) && EffectiveZ(kv.Value) > EffectiveZ(layers[kv.Key])),
                 "entityRootIdx=" + entityRoot.GetIndex() + " mowerLayerIdx=" + mowerLayer.GetIndex() + " mowerEff=[" + string.Join(",", mowers.OrderBy(k => k.Key).Select(k => EffectiveZ(k.Value))) + "]");
-            Check("T: foreign layers untouched: ProjectileTrail z45 global (residual, not row-split), PlantingParticles z45 RowFilter null, PoolPlanting z45, projectile shadow controller z-3, HUD65, preview64",
-                Fld<CanvasItem>(scene, "_projectileTrailLayer").ZIndex == 45 && Fld<CanvasItem>(scene, "_projectileTrailLayer").GetParent() == entityRoot &&
-                Fld<ProjectileParticleLayer>(scene, "_plantingParticleLayer").ZIndex == 45 && RowFilterOf(Fld<ProjectileParticleLayer>(scene, "_plantingParticleLayer")) == null,
+            Check("T: R15 TOP layers ProjectileTrail/PlantingParticles use TopParticleLocal586 under EntityRoot (effective591), above HighestBoardZ590 and below HUD592; projectile shadow controller z-3",
+                Fld<CanvasItem>(scene, "_projectileTrailLayer").ZIndex == LevelLayerZ.TopParticleLocal && Fld<CanvasItem>(scene, "_projectileTrailLayer").GetParent() == entityRoot &&
+                EffectiveZ(Fld<CanvasItem>(scene, "_projectileTrailLayer")) == LevelLayerZ.TopParticle &&
+                Fld<ProjectileParticleLayer>(scene, "_plantingParticleLayer").ZIndex == LevelLayerZ.TopParticleLocal && RowFilterOf(Fld<ProjectileParticleLayer>(scene, "_plantingParticleLayer")) == null &&
+                EffectiveZ(Fld<CanvasItem>(scene, "_plantingParticleLayer")) == LevelLayerZ.TopParticle,
                 "trail=" + Fld<CanvasItem>(scene, "_projectileTrailLayer").ZIndex + " planting=" + Fld<ProjectileParticleLayer>(scene, "_plantingParticleLayer").ZIndex);
             var legacyStandalone = new LevelProjectileLayer { ZIndex = 44 };
             Check("T: standalone new LevelProjectileLayer (legacy path used by Intro10Scene / r60 probes) stays RowLayered=false with no row children and RowFilter=null",

@@ -247,10 +247,10 @@ public sealed class DiggerComponent : IActorComponent
         context.Cue(_spec.WakeupCue);
         StopSound(actor, context.Host);
         context.ReportParticle(_spec.RiseParticle, actor.X + _spec.RaiseParticleOffsetX,
-            actor.Y + _spec.RaiseParticleOffsetY, RowBandZ.Particle(actor.Row));
+            actor.Y + _spec.RaiseParticleOffsetY, ActorRenderOrderRules.ZombieEffectZ(actor));
         // AddReanimation(mPosX+13, mPosY+97, mRenderOrder+1, REANIM_DIGGER_DIRT) rate 24.
         context.Host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId,
-            0, RowBandZ.Particle(actor.Row), 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
+            0, ActorRenderOrderRules.ZombieEffectZ(actor), 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
             0, ReanimSpec(_spec.DirtReanim, string.Empty, _spec.DirtReanimRateFps, false)));
         SyncReachFlags(actor);
     }
@@ -309,9 +309,9 @@ public sealed class DiggerComponent : IActorComponent
         actor.StateTimer = _spec.RisingTicks;
         context.Cue(_spec.DirtRiseCue);
         context.ReportParticle(_spec.RiseParticle, actor.X + _spec.RaiseParticleOffsetX,
-            actor.Y + _spec.RaiseParticleOffsetY, RowBandZ.Particle(actor.Row));
+            actor.Y + _spec.RaiseParticleOffsetY, ActorRenderOrderRules.ZombieEffectZ(actor));
         context.Host.ReportActorEvent(new ActorEvent(ActorEventType.OneShotReanim, actor.Handle, actor.ActorId,
-            0, RowBandZ.Particle(actor.Row), 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
+            0, ActorRenderOrderRules.ZombieEffectZ(actor), 0, 0, actor.X + _spec.DirtReanimOffsetX, actor.Y + _spec.DirtReanimOffsetY,
             0, ReanimSpec(_spec.DirtReanim, string.Empty, _spec.DirtReanimRateFps, false)));
         SyncReachFlags(actor);
     }

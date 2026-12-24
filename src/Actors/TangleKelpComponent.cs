@@ -223,10 +223,10 @@ public sealed class TangleKelpComponent : IActorComponent
         }
         // r118 residual-b B-01: Zombie::PoolSplash(false) 6914 REANIM_SPLASH, OverrideScale(.8,.8).
         context.Splash(target.X + _splashOffsetX + dx, target.Y + _splashOffsetY + dy,
-            RowBandZ.Particle(target.Row), _splashScaleX, _splashScaleY);
+            ActorRenderOrderRules.ZombieEffectZ(target), _splashScaleX, _splashScaleY);
         if (_plantingParticle.Length > 0)
             context.ReportParticle(_plantingParticle, target.X + _plantingOffsetX + dx,
-                target.Y + _plantingOffsetY + dy, RowBandZ.Particle(target.Row));
+                target.Y + _plantingOffsetY + dy, ActorRenderOrderRules.ZombieEffectZ(target));
         if (_splashCue.Length > 0)
             context.Cue(_splashCue);
     }

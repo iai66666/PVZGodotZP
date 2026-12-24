@@ -188,7 +188,7 @@ public sealed class PogoComponent : IActorComponent
                     context.Cue(tall.BonkCue);
                 if (tall.BlockParticle.Length > 0)
                     context.ReportParticle(tall.BlockParticle, target.X + tall.BlockParticleOffsetX,
-                        target.Y + tall.BlockParticleOffsetY, RowBandZ.Dust(actor.Row));
+                        target.Y + tall.BlockParticleOffsetY, ActorRenderOrderRules.ZombieEffectZ(actor));
                 actor.ShieldType = 0;
                 actor.ShieldHealth = 0;
                 PogoBreak(actor, context, false);
@@ -256,7 +256,7 @@ public sealed class PogoComponent : IActorComponent
                 x = point.X;
                 y = point.Y;
             }
-            context.ReportParticle(_spec.BreakParticle, x, y + _spec.StickParticleOffsetY, RowBandZ.Particle(actor.Row));
+            context.ReportParticle(_spec.BreakParticle, x, y + _spec.StickParticleOffsetY, ActorRenderOrderRules.ZombieEffectZ(actor));
         }
         actor.HasObject = false;
         actor.State = _spec.NormalState;

@@ -731,7 +731,7 @@ public partial class LevelScene : Control
         _entityLayer.AddChild(_houseEntryClip);
         _houseDoorTopLayer = new LevelDrawLayer
         {
-            Name = "HouseDoorTopLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 29,
+            Name = "HouseDoorTopLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = RowBandZ.Grave(3) + 2,
             DrawAction = DrawHouseDoorTop, Visible = false,
         };
         _entityRoot.AddChild(_houseDoorTopLayer);
@@ -797,7 +797,7 @@ public partial class LevelScene : Control
         _plantingParticleLayer = new ProjectileParticleLayer
         {
             Name = "PlantingParticles",
-            ZIndex = 45,
+            ZIndex = LevelLayerZ.TopParticleLocal,
             TextureResolver = _assets.Texture,
             Source = () => _runtime.PlantingParticles.RenderItems,
         };
@@ -806,7 +806,7 @@ public partial class LevelScene : Control
         _poolPlantingParticleLayer = new ParticleStateLayer
         {
             Name = "PoolPlantingParticles",
-            ZIndex = 45,
+            ZIndex = LevelLayerZ.TopParticleLocal,
             TextureResolver = _assets.Texture,
             Source = () => _runtime.PoolPlantingParticles,
         };
@@ -816,7 +816,7 @@ public partial class LevelScene : Control
         _projectileTrailLayer = new ParticleStateLayer
         {
             Name = "ProjectileTrailParticles",
-            ZIndex = 45,
+            ZIndex = LevelLayerZ.TopParticleLocal,
             TextureResolver = _assets.Texture,
             Source = () => _runtime.ProjectileTrails,
         };
@@ -855,14 +855,14 @@ public partial class LevelScene : Control
 
         // Source render order: REANIM_SODROLL 400000, PARTICLE_SOD_ROLL 400001.
         // Godot only needs the relative order; particles are +1 and draw on top.
-        _sodRollLayer = new Node2D { Name = "SodRollLayer", ZIndex = 30 };
+        _sodRollLayer = new Node2D { Name = "SodRollLayer", ZIndex = LevelLayerZ.TopParticle };
         _sodRollLayer.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_sodRollLayer);
 
         _sodParticles = new LevelSodParticleNode
         {
             Name = "SodParticles",
-            ZIndex = 31, // source 400001
+            ZIndex = LevelLayerZ.TopParticle, // source 400001; same top band, added after SodRollLayer
             Origin = new Vector2(35f, 348f),
             ProcessMode = ProcessModeEnum.Pausable,
         };
@@ -1688,14 +1688,16 @@ public partial class LevelScene : Control
         state.Y = 250f;      // PZP mPosY=290; our actor origin is 40px above the feet
         // Reparented under the clip Control at board x=-123: actor-local x = world x + 123.
         var localPosition = new Vector2(x - HouseEntryClipLeftX, 250f);
+        var houseEntryZ = RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot);
         if (!actor.Visible)
         {
             actor.Position = localPosition;
+            actor.ZIndex = houseEntryZ; // same source ZOMBIE,row2,0 slot while hidden and visible
             return;
         }
         actor.SyncVisualFrame();
         actor.Position = localPosition;
-        actor.ZIndex = 2 * 10 + 1;
+        actor.ZIndex = houseEntryZ;
     }
 
     /// <summary>

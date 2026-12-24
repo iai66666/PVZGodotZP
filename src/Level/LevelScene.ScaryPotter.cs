@@ -102,7 +102,7 @@ public sealed partial class LevelScene
             _entityLayer.AddChild(highlight);
             _scaryPotterHighlightLayers[row] = highlight;
         }
-        _scaryPotterMalletLayer = new Node2D { Name = "ScaryPotterMalletLayer", ZIndex = 55 };
+        _scaryPotterMalletLayer = new Node2D { Name = "ScaryPotterMalletLayer", ZIndex = LevelLayerZ.TopParticleLocal };
         _entityLayer.AddChild(_scaryPotterMalletLayer);
         var plan = _plan.ScaryPotter!;
         var definition = _assets.Reanim(plan.HammerReanim);

@@ -54,6 +54,13 @@ public static class ActorRenderOrderRules
     /// Arms still use actor+1 (Dancer slot14).</summary>
     public static int DropHeadLimbZOffset(ActorInstance actor) => actor.Definition.Dancer is not null ? -1 : 1;
 
+    /// <summary>R15-M03: source mRenderOrder of the live zombie (ordinary body slot10, Lead Dancer
+    /// body slot13) plus a small effect offset. PoolSplash/mind-control/tire/explosion/dirt/block
+    /// +1 = ordinary ZombieLimb11 / DancerArm14, never Particle70. AttachedParticle uses +0
+    /// (inside Zombie::Draw after the body).</summary>
+    public static int ZombieEffectZ(ActorInstance actor, int offset = 1) =>
+        RowBandZ.At(actor.Row, (actor.Definition.Dancer is not null ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
+
     /// <summary>Plant.cpp:1521-1523: true exactly on the tick mState enters STATE_SQUASH_RISING and stays true through FALLING / DONE_FALLING (until Die).</summary>
     public static bool UsesRaisedRenderOrder(ActorInstance actor) =>
         actor.IsPlant && actor.Definition.FindComponent("squash") is not null &&

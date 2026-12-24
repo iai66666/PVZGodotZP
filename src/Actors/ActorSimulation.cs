@@ -286,7 +286,7 @@ public static partial class ActorSimulation
                     actor.ActorId, 0, 0, 0, 0, actor.X + IceTrapRules.ReleaseParticleOffsetX,
                     actor.Y + IceTrapRules.ReleaseParticleOffsetY));
                 host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle,
-                    actor.ActorId, 0, RowBandZ.Particle(actor.Row), 0, 0,
+                    actor.ActorId, 0, ActorRenderOrderRules.ZombieEffectZ(actor, 0), 0, 0,
                     actor.X + IceTrapRules.ReleaseParticleOffsetX,
                     actor.Y + IceTrapRules.ReleaseParticleOffsetY, 0, IceTrapRules.ReleaseParticle));
             }
@@ -621,7 +621,7 @@ public static partial class ActorSimulation
             if (explosionParticle.Length > 0)
             {
                 host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
-                    RowBandZ.Particle(actor.Row), 0, 0,
+                    ActorRenderOrderRules.ZombieEffectZ(actor), 0, 0,
                     actor.X + zamboniProfile.GetFloat("explosionOffsetX", 80f),
                     actor.Y + zamboniProfile.GetFloat("explosionOffsetY", 60f), 0, explosionParticle));
             }
@@ -1128,7 +1128,7 @@ public static partial class ActorSimulation
             var py = charm?.ParticleOffsetY ?? 40f;
             var pz = charm?.ParticleZOffset ?? 1;
             host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, zombie.Handle, zombie.ActorId, 0,
-                pz >= 3 ? RowBandZ.Dust(zombie.Row) : RowBandZ.Particle(zombie.Row), 0, 0, zombie.X + px, zombie.Y + py, 0, particle));
+                ActorRenderOrderRules.ZombieEffectZ(zombie), 0, 0, zombie.X + px, zombie.Y + py, 0, particle));
         }
         return true;
     }

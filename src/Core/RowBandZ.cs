@@ -28,6 +28,9 @@ public static class RowBandZ
     public const int GraveOffset = -3;
 
     public const int PlantSlot = 0;
+    /// <summary>R15-V02: source WalkIntoHouse sets mRenderOrder=MakeRenderOrder(ZOMBIE,2,0):
+    /// above the forced row2 plant, below every ordinary row2 zombie (offset4 body slot10).</summary>
+    public const int HouseEntryZombieSlot = 5;
     public const int ZombieBodySlot = 10;
     public const int ZombieLimbSlot = 11;
     public const int DancerHeadSlot = 12;

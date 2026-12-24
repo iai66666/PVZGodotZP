@@ -435,9 +435,10 @@ public partial class R131HitFxLayerProbe : Node2D
             var projLayer = Fld<CanvasItem>(scene, "_projectileLayer");
             var hud = Fld<CanvasItem>(scene, "_hudLayer");
             var preview = Fld<CanvasItem>(scene, "_plantPreviewLayer");
-            Check("T: foreign layers untouched: PARTICLE_PLANTING PlantingParticles z=45 RowFilter=null under EntityRoot, ProjectileTrail z=45, ProjectileLayer controller z=44/eff49 (r134: non-drawing controller, row children draw), HUD z65, preview z64",
-                planting.ZIndex == 45 && planting.GetParent() == entityRoot && FilterOf(planting) == null && planting.Source != null &&
-                trail.ZIndex == 45 && projLayer.ZIndex == 44 && EffectiveZ(projLayer) == 49 && hud.ZIndex == LevelLayerZ.Hud && preview.ZIndex == LevelLayerZ.CursorPreview,
+            Check("T: R15 TOP planting/trail layers are TopParticleLocal586 under EntityRoot (effective591), RowFilter=null; controller Z44 kept; HUD592/preview591",
+                planting.ZIndex == LevelLayerZ.TopParticleLocal && planting.GetParent() == entityRoot && FilterOf(planting) == null && planting.Source != null &&
+                trail.ZIndex == LevelLayerZ.TopParticleLocal && EffectiveZ(planting) == LevelLayerZ.TopParticle && EffectiveZ(trail) == LevelLayerZ.TopParticle &&
+                projLayer.ZIndex == 44 && EffectiveZ(projLayer) == 49 && hud.ZIndex == LevelLayerZ.Hud && preview.ZIndex == LevelLayerZ.CursorPreview,
                 "planting=z" + planting.ZIndex + "/filter=" + (FilterOf(planting)?.ToString() ?? "null") + " trail=" + trail.ZIndex + " proj=" + projLayer.ZIndex +
                 " hud=" + hud.ZIndex + " preview=" + preview.ZIndex);
 

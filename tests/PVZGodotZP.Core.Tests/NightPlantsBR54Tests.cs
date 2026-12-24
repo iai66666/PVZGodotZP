@@ -183,7 +183,7 @@ public class NightPlantsBR54Tests
         Assert.Equal(400, ice.GetInt("freezeMinTicks", 0)); Assert.Equal(600, ice.GetInt("freezeMaxTicks", 0));
         Assert.Equal(300, ice.GetInt("coldFreezeMinTicks", 0)); Assert.Equal(400, ice.GetInt("coldFreezeMaxTicks", 0));
         Assert.Equal(20, ice.GetInt("damage", 0)); Assert.Equal(1, ice.GetInt("damageFlagsRaw", 0));
-        Assert.Equal("ice_trap", ice.GetString("blastParticle", "")); Assert.Equal(45, ice.GetInt("blastParticleZIndex", 0));
+        Assert.Equal("ice_trap", ice.GetString("blastParticle", "")); Assert.Equal(400000, ice.GetInt("blastParticleZIndex", 0));
         Assert.NotNull(p15.Shadow);
 
         Assert.Equal("DoomShroom", p16.Reanim!.Body);
@@ -195,7 +195,7 @@ public class NightPlantsBR54Tests
         Assert.Equal(250f, doom.GetFloat("radiusPixels", 0)); Assert.Equal(3, doom.GetInt("rowSpan", 0));
         Assert.Equal(1800, doom.GetInt("damage", 0)); Assert.True(doom.GetBool("burn", false));
         Assert.Equal("reverse_explosion", doom.GetString("fuseCue", "")); Assert.Equal("doomshroom", doom.GetString("detonationCue", ""));
-        Assert.Equal("doom", doom.GetString("detonationParticle", "")); Assert.Equal(45, doom.GetInt("detonationParticleZIndex", 0));
+        Assert.Equal("doom", doom.GetString("detonationParticle", "")); Assert.Equal(400000, doom.GetInt("detonationParticleZIndex", 0));
         Assert.Equal(18000, doom.GetInt("craterTicks", 0));
         Assert.NotNull(p16.Shadow);
 
@@ -337,7 +337,7 @@ public class NightPlantsBR54Tests
         var mc = Assert.Single(host.Events, e => e.Type == ActorEventType.MindControlled);
         Assert.Equal(zombie.Handle, mc.ActorHandle);
         var particle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "mind_control");
-        Assert.Equal(zombie.X + 60f, particle.X); Assert.Equal(zombie.Y + 40f, particle.Y); Assert.Equal(RowBandZ.Particle(zombie.Row), particle.A);
+        Assert.Equal(zombie.X + 60f, particle.X); Assert.Equal(zombie.Y + 40f, particle.Y); Assert.Equal(ActorRenderOrderRules.ZombieEffectZ(zombie), particle.A);
 
         // StopEating -> StartWalkAnim rerolls speed with the ordinary PickRandomSpeed range.
         var xAtCharm = zombie.X;
@@ -443,7 +443,7 @@ public class NightPlantsBR54Tests
         Assert.InRange(preFrozen.IceTrapTicks, 300, 399); // both prior chilled and prior frozen count as "cold"
         Assert.Contains("frozen", host.Cues);
         var particle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "ice_trap");
-        Assert.Equal(160f, particle.X); Assert.Equal(280f, particle.Y); Assert.Equal(45, particle.A);
+        Assert.Equal(160f, particle.X); Assert.Equal(280f, particle.Y); Assert.Equal(400000, particle.A);
         Assert.Empty(host.ExplosionSpecs);
     }
 
@@ -482,7 +482,7 @@ public class NightPlantsBR54Tests
         var released = Assert.Single(host.Events, e => e.Type == ActorEventType.IceTrapReleased);
         Assert.Equal(zombie.Handle, released.ActorHandle);
         var releaseParticle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "ice_trap_release");
-        Assert.Equal(xBeforeThawStep + 75f, releaseParticle.X); Assert.Equal(zombie.Y + 106f, releaseParticle.Y); Assert.Equal(RowBandZ.Particle(zombie.Row), releaseParticle.A);
+        Assert.Equal(xBeforeThawStep + 75f, releaseParticle.X); Assert.Equal(zombie.Y + 106f, releaseParticle.Y); Assert.Equal(ActorRenderOrderRules.ZombieEffectZ(zombie, 0), releaseParticle.A);
         Assert.True(zombie.ChilledTicks > 0); // freeze range (300..599) < 2000 chill, so chill remains at thaw
         Assert.True(zombie.ChilledTicks <= 2000);
         Assert.True(zombie.IsAlive);
@@ -548,7 +548,7 @@ public class NightPlantsBR54Tests
         Assert.Equal(320f, spec.CenterX); Assert.Equal(280f, spec.CenterY); Assert.Equal(DamageFlags.Burn, spec.Flags);
         Assert.Contains("doomshroom", host.Cues);
         var particle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "doom");
-        Assert.Equal(320f, particle.X); Assert.Equal(280f, particle.Y); Assert.Equal(45, particle.A);
+        Assert.Equal(320f, particle.X); Assert.Equal(280f, particle.Y); Assert.Equal(400000, particle.A);
         var craterReq = Assert.Single(host.Craters);
         Assert.Equal(280f, craterReq.WorldX); Assert.Equal(2, craterReq.Row); Assert.Equal(18000, craterReq.DurationTicks);
         Assert.Single(host.KillPlantsRequests);

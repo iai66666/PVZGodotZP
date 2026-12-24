@@ -98,7 +98,7 @@ public sealed partial class ZombieActor
             var node = new ParticleEffectNode
             {
                 Name = "ParticleEffect_zamboni_smoke_damage2",
-                ZIndex = RowBandZ.Dust(State.Row),
+                ZIndex = ActorRenderOrderRules.ZombieEffectZ(State, 0),
             };
             node.Configure(state, Assets, Host, Host.Tick);
             var parent = GetParent();

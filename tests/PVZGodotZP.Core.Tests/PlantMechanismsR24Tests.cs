@@ -50,7 +50,7 @@ public class PlantMechanismsR24Tests
         Assert.Equal("reverse_explosion", fuse.GetString("fuseCue", ""));
         Assert.Equal(new[] { "cherrybomb", "juicy" }, fuse.GetStringList("detonationCues"));
         Assert.Equal("powie", fuse.GetString("detonationParticle", ""));
-        Assert.Equal(45, fuse.GetInt("detonationParticleZIndex", -1));
+        Assert.Equal(400000, fuse.GetInt("detonationParticleZIndex", -1));
         Assert.Equal(12, fuse.GetInt("shakeTicks", -1));
         Assert.Equal(3, fuse.GetInt("shakeX", -1));
         Assert.Equal(-4, fuse.GetInt("shakeY", 0));
@@ -101,7 +101,7 @@ public class PlantMechanismsR24Tests
         Assert.Equal("wallnut_eat_small", chew.Particle);
         Assert.Equal(37f, chew.EmitterOffsetX);
         Assert.Equal(40f, chew.EmitterOffsetY);
-        Assert.Equal(44, chew.ParticleZIndex);
+        Assert.Equal(305000, chew.ParticleZIndex);
     }
 
     [Fact]

@@ -83,7 +83,7 @@ public class PuffFumeR60Tests
         Assert.Equal(230f, shooter.GetFloat("attackWidth", 0f)); // GetPlantAttackRect 5182
         Assert.Equal(9, shooter.GetInt("damageRangeFlags", 0)); // damages grounds|dogs
         Assert.Equal("puff_shroom_muzzle", puffPlant.Shoot!.FireParticle);
-        Assert.Equal((18f, 13f, 45), (puffPlant.Shoot.FireParticleOffsetX, puffPlant.Shoot.FireParticleOffsetY, puffPlant.Shoot.FireParticleZIndex));
+        Assert.Equal((18f, 13f, 400000), (puffPlant.Shoot.FireParticleOffsetX, puffPlant.Shoot.FireParticleOffsetY, puffPlant.Shoot.FireParticleZIndex));
         Assert.Equal((40f, 40f), (puffPlant.Shoot.OriginX!.Value, puffPlant.Shoot.OriginY!.Value));
 
         var scaredy = Plant("P_14");
@@ -101,7 +101,7 @@ public class PuffFumeR60Tests
         Assert.Equal(35, area.GetInt("cloudTick", 0)); // mShootingCounter 50 -> 15 after 35 updates
         Assert.Equal(85f, area.GetFloat("cloudOffsetX", 0f));
         Assert.Equal(31f, area.GetFloat("cloudOffsetY", 0f));
-        Assert.Equal(45, area.GetInt("cloudParticleZIndex", 0));
+        Assert.Equal(307000, area.GetInt("cloudParticleZIndex", 0));
     }
 
     [Fact]
@@ -260,7 +260,7 @@ public class PuffFumeR60Tests
         Assert.Equal(new[] { "shoot", "puff" }, host.Cues);
         // Muzzle particle at origin+(18,13) on fire tick, zIndex 45 (LAWN_MOWER row1 slot).
         var muzzle = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "puff_shroom_muzzle");
-        Assert.Equal((45, px + 40f + 18f, py + 40f + 13f), (muzzle.A, muzzle.X, muzzle.Y));
+        Assert.Equal((400000, px + 40f + 18f, py + 40f + 13f), (muzzle.A, muzzle.X, muzzle.Y));
         Assert.Contains(host.Events, e => e.Type == ActorEventType.ShotFrameReached && e.A == 28); // counter 29-1
 
         // --- Fume-shroom at x=200: zombie at x=564.01 (mX+364.01) never starts its clip.
@@ -322,7 +322,7 @@ public class PuffFumeR60Tests
         Assert.Equal(1, fume.ShotsFired);
         // UpdateShooting: mShootingCounter 50 -> 15 on the 35th update -> FumeCloud at (mX+85,mY+31).
         Assert.Equal(startTick + 35, cloudTick);
-        Assert.Equal(("fume_cloud", 45, 200f + 85f, 277f + 31f), (cloud.Text, cloud.A, cloud.X, cloud.Y));
+        Assert.Equal(("fume_cloud", RowBandZ.Particle(2), 200f + 85f, 277f + 31f), (cloud.Text, cloud.A, cloud.X, cloud.Y));
         // Fire at counter==1 = 49th update.
         Assert.Equal(startTick + 49, fireTick);
         Assert.Equal(new[] { "splat", "splat", "fume" }, host.Cues);

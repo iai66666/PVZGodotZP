@@ -29,7 +29,7 @@ public static partial class ActorSimulation
         if (tireParticle.Length > 0)
         {
             host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
-                RowBandZ.Particle(actor.Row), 0, 0,
+                ActorRenderOrderRules.ZombieEffectZ(actor), 0, 0,
                 actor.X + profile.GetFloat("spikeTireOffsetX", 29f),
                 actor.Y + profile.GetFloat("spikeTireOffsetY", 114f), 0, tireParticle));
         }
@@ -65,7 +65,7 @@ public static partial class ActorSimulation
         if (particle.Length > 0)
         {
             host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
-                RowBandZ.Particle(actor.Row), 0, 0,
+                ActorRenderOrderRules.ZombieEffectZ(actor), 0, 0,
                 actor.X + profile?.GetFloat("explosionOffsetX", 80f) ?? actor.X + 80f,
                 actor.Y + profile?.GetFloat("explosionOffsetY", 60f) ?? actor.Y + 60f, 0, particle));
         }

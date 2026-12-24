@@ -337,8 +337,8 @@ public class World3KelpR116Tests
         Assert.Single(p0);
         // r118 residual-b B-01: PoolSplash(false) = REANIM_SPLASH at mPos+(23,78) scale .8/.8
         // (SplashRequest) + PLANTING_POOL particle at mPos+(60,120), row*10+1.
-        Assert.Equal((343f, z.Y + 78f, RowBandZ.Particle(z.Row), 0.8f, 0.8f), host.SplashRequests[0]);
-        Assert.Equal(("planting_pool", 380f, z.Y + 120f, RowBandZ.Particle(z.Row)), (p0[0].Text, p0[0].X, p0[0].Y, p0[0].A));
+        Assert.Equal((343f, z.Y + 78f, ActorRenderOrderRules.ZombieEffectZ(z), 0.8f, 0.8f), host.SplashRequests[0]);
+        Assert.Equal(("planting_pool", 380f, z.Y + 120f, ActorRenderOrderRules.ZombieEffectZ(z)), (p0[0].Text, p0[0].X, p0[0].Y, p0[0].A));
         var xAtGrab = z.X;
 
         // 50 further ticks after the lock tick: countdown 99..50; DragUnder at 50.
@@ -356,7 +356,7 @@ public class World3KelpR116Tests
         Assert.Equal(2, host.Cues.Count(c => c == "plant_water"));
         Assert.Equal(2, host.SplashRequests.Count);
         Assert.Equal(2, Particles(host).Count);
-        Assert.Equal((343f, z.Y + 78f, RowBandZ.Particle(z.Row), 0.8f, 0.8f), host.SplashRequests[1]);
+        Assert.Equal((343f, z.Y + 78f, ActorRenderOrderRules.ZombieEffectZ(z), 0.8f, 0.8f), host.SplashRequests[1]);
 
         // 30 further ticks: countdown 49..20. At 20 the plant-anchored splash, planting pool particle
         // and FOLEY_ZOMBIE_ENTERING_WATER fire (zombie_entering_water).

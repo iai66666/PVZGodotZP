@@ -131,6 +131,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
 
         if (_selfTest)
         {
+            // R15-D01 selftest must inspect the real StartupIntroOverlay foreground children
+            // (their z participates in the cutscene ordering check), not null placeholders.
+            StartCutsceneOverlay();
             RunSelfTest();
             return;
         }
@@ -165,7 +168,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
         _projectileLayer = new LevelProjectileLayer
         {
             Name = "ProjectileLayer",
-            ZIndex = 44,
+            // R15-D01/M04(e): above all diorama actors through row5 (body510/Dancer514); below
+            // the cutscene foreground lifted above the expanded board band.
+            ZIndex = RowBandZ.Projectile(5),
             Source = () => _projectiles,
             Texture = _peaTexture,
         };
@@ -215,6 +220,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
         // Informational only: the 13890 ms TimeIntro_End tick below owns the hand-off.
         _cutsceneOverlay.Completed = () => GD.Print("INTRO10 overlay visual layer completed (handoff owned by TimeIntro_End=13890)");
         AddChild(_cutsceneOverlay);
+        // Foreground children keep their relative order but move above every expanded RowBandZ row;
+        // the overlay's own _Draw board background remains at Z0 behind the diorama actors.
+        _cutsceneOverlay.RaiseForegroundAbove(LevelLayerZ.HighestBoardZ + 1);
         GD.Print($"INTRO10 cutscene overlay owner=Intro10Scene player={playerName} timeline=retail-exact " +
                  $"presents={_data.Intro.PresentsStartMs}-{_data.Intro.PresentsFadeOutEndMs} logo={_data.Intro.LogoStartMs}-{_data.Intro.LogoEndMs} " +
                  $"boardVisibleMs={_data.Intro.BoardVisibleMs} panStartMs={_data.Intro.PanStartMs} panEndMs={_data.Intro.PanEndMs} " +
@@ -700,12 +708,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
             _data.Intro.FadeOutEndMs == 11890 && _data.Intro.EndMs == 13890 && _data.NextLevel == "1-1",
             $"load={_data.Intro.BoardLoadMs} visible={_data.Intro.BoardVisibleMs} pan={_data.Intro.PanStartMs}-{_data.Intro.PanEndMs} fade={_data.Intro.FadeOutStartMs}-{_data.Intro.FadeOutEndMs} end={_data.Intro.EndMs}");
         Check("bridge renders actors", _bridge.RendersVisuals && _bridge.Name == "actor-runtime", _bridge.Name);
-        var projectileEffectiveZ = _entityRoot.ZIndex + _projectileLayer.ZIndex;
-        var maxShooterActorZ = _entityRoot.ZIndex + 5 + _data.Plants.Max(p => p.GridY) * 10;
-        Check("projectile layer is a diorama child in the 1-1 z-band below the cutscene logo overlay",
-            _projectileLayer.GetParent() == _entityRoot && _projectileLayer.ZIndex == 44 && _projectileLayer.ZAsRelative &&
-            projectileEffectiveZ > maxShooterActorZ && projectileEffectiveZ < 90 && projectileEffectiveZ < 100,
-            $"projectileEffZ={projectileEffectiveZ} maxShooterActorEffZ={maxShooterActorZ} overlayLogoDarkenZ=90 overlayLogoZ=100");
         var shadowEffectiveZ = _entityRoot.ZIndex + _projectileShadowLayer.ZIndex;
         Check("pea shadow layer uses the ground band below actors and above the overlay board",
             _projectileShadowLayer.GetParent() == _entityRoot && _projectileShadowLayer.ZIndex == -3 &&
@@ -720,6 +722,20 @@ public partial class Intro10Scene : Control, IActorSceneHost
         Check("board is empty before time==10ms", !_boardLoaded && _bridge.ActiveCount == 0 && !_entityRoot.Visible && _cutsceneTimeMs == 0);
 
         StepCutsceneTick(); // cutscene time 10: LoadIntroBoard + 100 pre-Updates + the outer UpdateGameObjects.
+        var projectileEffectiveZ = _entityRoot.ZIndex + _projectileLayer.ZIndex;
+        // R15-D01: read the real synced actor z after LoadIntroBoard instead of the retired maxGridY*10 formula.
+        var dioramaActors = _entityLayer.GetChildren().OfType<Actor>().ToList();
+        var maxShooterActorZ = dioramaActors.Where(a => a.State.IsPlant).Select(a => _entityRoot.ZIndex + a.ZIndex).DefaultIfEmpty(0).Max();
+        var maxDioramaActorZ = dioramaActors.Select(a => _entityRoot.ZIndex + a.ZIndex).DefaultIfEmpty(0).Max();
+        var foregroundItems = _cutsceneOverlay.GetChildren().OfType<CanvasItem>()
+            .Where(c => c.ZIndex >= LevelLayerZ.HighestBoardZ + 1).ToList();
+        var overlayForegroundMinZ = foregroundItems.Count > 0 ? foregroundItems.Min(c => c.ZIndex) : int.MaxValue;
+        Check("projectile layer is a diorama child above measured shooter actors and below lifted cutscene foreground",
+            _projectileLayer.GetParent() == _entityRoot && _projectileLayer.ZIndex == RowBandZ.Projectile(5) && _projectileLayer.ZAsRelative &&
+            dioramaActors.Count == 12 && dioramaActors.Any(a => a.State.IsPlant) &&
+            projectileEffectiveZ > maxShooterActorZ && projectileEffectiveZ < overlayForegroundMinZ &&
+            maxDioramaActorZ < overlayForegroundMinZ && foregroundItems.Count >= 4,
+            $"projectileEffZ={projectileEffectiveZ} maxShooterActorEffZ={maxShooterActorZ} maxActorEffZ={maxDioramaActorZ} overlayForegroundMinZ={overlayForegroundMinZ} foregroundCount={foregroundItems.Count}");
         Check("LoadIntroBoard runs at time==10ms", _boardLoaded && _cutsceneTimeMs == 10 && _cutsceneTicks == 1,
             $"timeMs={_cutsceneTimeMs} tick={_cutsceneTicks}");
         Check("fixed prelude spawned 12 on-board actors", _bridge.ActiveCount == 12 && _preludeHandles.Count == 12 &&

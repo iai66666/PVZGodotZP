@@ -990,7 +990,7 @@ public sealed partial class PlantActor : Actor
             case ActorEventType.ChewParticle:
                 // WalkerComponent emits the eater's mouth position resolved from our ChewFeedback data.
                 if (State.Definition.ChewFeedback is { Particle.Length: > 0 } chew)
-                    SpawnParticleEffect(chew.Particle, evt.X, evt.Y, chew.ParticleZIndex);
+                    SpawnParticleEffect(chew.Particle, evt.X, evt.Y, RowBandZ.Projectile(State.Row));
                 break;
         }
     }
@@ -1010,7 +1010,7 @@ public sealed partial class PlantActor : Actor
         var ordinal = _feedbackOrdinal++;
         var seed = unchecked((uint)State.Handle * 2654435761u ^ (uint)(Host.Tick + 1) * 2246822519u ^ (uint)ordinal * 3266489917u);
         var state = new ParticleEffectState(definition, worldX, worldY, seed);
-        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = Actor.ParticleCanvasZ(zIndex) };
+        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = Actor.ParticleCanvasZ(zIndex), ZAsRelative = !Actor.IsTopCanvasParticleZ(zIndex) };
         node.Configure(state, Assets, Host, Host.Tick);
         var parent = GetParent();
         if (parent is not null && IsInsideTree())

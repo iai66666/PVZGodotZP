@@ -1576,12 +1576,12 @@ public partial class LevelScene
             _runtime.HouseEntryStartX <= -100f && _runtime.HouseEntryStartX > -101f &&
             _houseEntryActor == houseActor && houseActor.GetParent() == _houseEntryClip &&
             _runtime.BoardShiftX == 0f && _runtime.HouseEntryTicks == 0 && _houseDoorTopLayer.Visible);
-        Check("WalkIntoHouse forces row2/y250/z21, clips x<-123 and hides before ShowZombieWalking",
+        Check("WalkIntoHouse forces row2/y250/HouseEntryZombieSlot (above row2 plant, below ordinary row2 zombie), clips x<-123 and hides before ShowZombieWalking",
             houseActor != null && houseActor.State.Row == 2 && houseActor.State.Y == 250f &&
-            houseActor.ZIndex == RowBandZ.ZombieBody(2) && !houseActor.Visible && _houseEntryClip.ClipContents &&
+            houseActor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot) && !houseActor.Visible && _houseEntryClip.ClipContents &&
             _houseEntryClip.Position == new Vector2(-123f, 0f) &&
             _houseEntryClip.Size == new Vector2(800f, 600f) &&
-            _houseDoorTopLayer.GetParent() == _entityRoot && _houseDoorTopLayer.ZIndex == 29);
+            _houseDoorTopLayer.GetParent() == _entityRoot && _houseDoorTopLayer.ZIndex == RowBandZ.Grave(3) + 2);
         while (_runtime.HouseEntryTicks < 1500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
         UpdateHouseEntryZombie();
@@ -1625,7 +1625,7 @@ public partial class LevelScene
             // so X is allowed to stay at startX here; later ticks (2500ms check) must walk left.
             houseActor.State.X <= _houseEntryWalkStartX + 0.0001f &&
             Math.Abs(houseActor.Position.X + _houseEntryClip.Position.X - houseActor.State.X) < 0.001f &&
-            houseActor.ZIndex == 21);
+            houseActor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot));
         while (_runtime.HouseEntryTicks < 2500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
         ApplyBoardShift(_runtime.BoardShiftX);
@@ -1643,7 +1643,7 @@ public partial class LevelScene
             houseActor.State.WalkFrame == expectedMid.Frame &&
             Math.Abs(houseActor.State.WalkFrameCursor - expectedMid.Cursor) < 0.001f &&
             expectedMid.X < _houseEntryWalkStartX - 1f && houseActor.State.Row == 2 && houseActor.State.Y == 250f &&
-            houseActor.ZIndex == 21 && houseActor.Position.Y == 250f &&
+            houseActor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot) && houseActor.Position.Y == 250f &&
             Math.Abs(houseActor.Position.X + _houseEntryClip.Position.X - houseActor.State.X) < 0.001f);
         var shadowSource = _houseShadowLayer?.Source;
         var shadowFiltered = shadowSource != null && _houseShadowOriginalSource != null && houseActor != null &&
@@ -2189,7 +2189,7 @@ public partial class LevelScene
                 MathF.Abs(s.X - 241f) < 6f && MathF.Abs(s.Y - 354f) < 6f));
         Check("G planting: particle draw layer installed (RENDER_LAYER_TOP analogue, dirtsmall texture)",
             _plantingParticleLayer != null && _plantingParticleLayer.GetParent() == _entityRoot &&
-            _plantingParticleLayer.ZIndex == 45 && _plantingParticleLayer.Source != null &&
+            _plantingParticleLayer.ZIndex == LevelLayerZ.TopParticleLocal && _plantingParticleLayer.Source != null &&
             _plantingParticleLayer.TextureResolver?.Invoke("dirtsmall.png") != null);
 
         _runtime.Step(); // effect age 1

@@ -202,9 +202,9 @@ public class ResidualBR122Tests
         Assert.Equal(TangleKelpComponent.StateGrabbing, kelp.State);
         Assert.Contains(host.SplashRequests, s =>
             Math.Abs(s.X - (sn.X - 14f)) < 0.01f && Math.Abs(s.Y - (sn.Y + 86f)) < 0.01f &&
-            s.ZIndex == RowBandZ.Particle(sn.Row) && MathF.Abs(s.ScaleX - 0.8f) < 1e-4f && MathF.Abs(s.ScaleY - 0.8f) < 1e-4f);
+            s.ZIndex == ActorRenderOrderRules.ZombieEffectZ(sn) && MathF.Abs(s.ScaleX - 0.8f) < 1e-4f && MathF.Abs(s.ScaleY - 0.8f) < 1e-4f);
         Assert.Contains(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "planting_pool" &&
-            Math.Abs(e.X - (sn.X + 23f)) < 0.01f && Math.Abs(e.Y - (sn.Y + 128f)) < 0.01f && e.A == RowBandZ.Particle(sn.Row));
+            Math.Abs(e.X - (sn.X + 23f)) < 0.01f && Math.Abs(e.Y - (sn.Y + 128f)) < 0.01f && e.A == ActorRenderOrderRules.ZombieEffectZ(sn));
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "pool_splash");
     }
 
@@ -218,9 +218,9 @@ public class ResidualBR122Tests
         Step(host, kelp);
         Assert.Equal(TangleKelpComponent.StateGrabbing, kelp.State);
         Assert.Contains(host.SplashRequests, s =>
-            Math.Abs(s.X - (z.X + 23f)) < 0.01f && Math.Abs(s.Y - (z.Y + 78f)) < 0.01f && s.ZIndex == RowBandZ.Particle(z.Row));
+            Math.Abs(s.X - (z.X + 23f)) < 0.01f && Math.Abs(s.Y - (z.Y + 78f)) < 0.01f && s.ZIndex == ActorRenderOrderRules.ZombieEffectZ(z));
         Assert.Contains(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "planting_pool" &&
-            Math.Abs(e.X - (z.X + 60f)) < 0.01f && Math.Abs(e.Y - (z.Y + 120f)) < 0.01f && e.A == RowBandZ.Particle(z.Row));
+            Math.Abs(e.X - (z.X + 60f)) < 0.01f && Math.Abs(e.Y - (z.Y + 120f)) < 0.01f && e.A == ActorRenderOrderRules.ZombieEffectZ(z));
     }
 
     // ------------------------------------------------------------------ B-09 residual: grabbed Dolphin movement

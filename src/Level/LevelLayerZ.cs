@@ -54,6 +54,13 @@ public static class LevelLayerZ
     public const int Fog = CursorPreview;
     /// <summary>RENDER_LAYER_UI_TOP: first index above the entire board band (and the preview band).</summary>
     public const int TopUi = CursorPreview + 1;
+    /// <summary>R15-V01: compressed destination for source RENDER_LAYER_TOP (400000) / TOP+1
+    /// board-top particle layers. It is above every row item (HighestBoardZ=590) and below
+    /// TopUi/Hud (592); Fog shares the same effective integer and draws by tree order.
+    /// Root-level layers use TopParticle directly; children of EntityRoot/EntityLayer use
+    /// TopParticleLocal (= TopParticle - EntityRoot = 586). Actor top particles use ZAsRelative=false.</summary>
+    public const int TopParticle = CursorPreview;
+    public const int TopParticleLocal = TopParticle - EntityRoot;
 
     // ---- root-level layers; each = TopUi + (former absolute z - 50) ----
     public const int Hud = TopUi;                    // was 50

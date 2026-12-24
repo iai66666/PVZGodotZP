@@ -4,6 +4,7 @@ using System.Threading;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
@@ -768,7 +769,7 @@ public abstract partial class Actor : Node2D
             System.Globalization.CultureInfo.InvariantCulture, out var rate);
         if (rate <= 0f) rate = 12f;
         var loop = parts[3] == "1";
-        var node = new OneShotReanimEffect { Name = $"OneShotReanim_{reanim}_{_particleOrdinal++}", ZIndex = ParticleCanvasZ(zIndex) };
+        var node = new OneShotReanimEffect { Name = $"OneShotReanim_{reanim}_{_particleOrdinal++}", ZIndex = ParticleCanvasZ(zIndex), ZAsRelative = !IsTopCanvasParticleZ(zIndex) };
         if (!node.Configure(Assets, reanim, animation, rate, loop)) { node.QueueFree(); return null; }
         var parent = GetParent();
         if (parent is not null && IsInsideTree()) { parent.AddChild(node); node.Position = new Vector2(worldX, worldY); }
@@ -797,7 +798,7 @@ public abstract partial class Actor : Node2D
         var ordinal = _particleOrdinal++;
         var seed = unchecked((uint)State.Handle * 2654435761u ^ (uint)(Host.Tick + 1) * 2246822519u ^ (uint)ordinal * 3266489917u);
         var state = new ParticleEffectState(definition, worldX, worldY, seed);
-        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = ParticleCanvasZ(zIndex) };
+        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = ParticleCanvasZ(zIndex), ZAsRelative = !IsTopCanvasParticleZ(zIndex) };
         node.Configure(state, Assets, Host, Host.Tick);
         var parent = GetParent();
         if (parent is not null && IsInsideTree())
@@ -814,14 +815,19 @@ public abstract partial class Actor : Node2D
     }
 
     /// <summary>
-    /// W4 4-1: source particle requests carry absolute source render order (ZOrder.Top=400000
-    /// PARTICLE_JACKEXPLODE, ZOrder.Fog+1=500001 PARTICLE_LANTERN_SHINE) but Godot CanvasItem.ZIndex
-    /// is limited to [-4096,4096]. The port's LevelLayerZ already compresses RENDER_LAYER_TOP /
-    /// FOG into the CursorPreview band (64, below TopUi 65): use that band for any source z at or
-    /// above ZOrder.UiBottom. Small relative particle slots (45, row*10+...) are unchanged.
+    /// R15-V01/M04: source absolute TOP/FOG particle z (ZOrder.UiBottom=100000 or above;
+    /// TOP=400000 Jack explode, FOG+1=500001 Plantern shine) maps to the current root-level
+    /// TopParticle band (LevelLayerZ.CursorPreview/Fog=591, above HighestBoardZ590 and below
+    /// TopUi592). Top nodes use ZAsRelative=false so they are truly viewport/root-level and do
+    /// not inherit the actor/EntityRoot +5 or a higher parent z. Legacy stride-10 TOP/FOG
+    /// sentinels 44/45 also map to the same band. Row-relative particle z (ZombieEffectZ etc.)
+    /// stays a relative local ZIndex.
     /// </summary>
+    public static bool IsTopCanvasParticleZ(int zIndex) =>
+        zIndex >= ZOrder.UiBottom || zIndex is 44 or 45;
+
     public static int ParticleCanvasZ(int zIndex) =>
-        zIndex >= ZOrder.UiBottom ? 64 : Math.Clamp(zIndex, -4096, 4096);
+        IsTopCanvasParticleZ(zIndex) ? LevelLayerZ.TopParticle : Math.Clamp(zIndex, -4096, 4096);
 
     /// <summary>
     /// The single spawn path for battle and preview. The scene bridge only supplies

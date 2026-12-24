@@ -415,7 +415,7 @@
               "juicy"
             ],
             "detonationParticle": "powie",
-            "detonationParticleZIndex": 45,
+            "detonationParticleZIndex": 400000,
             "shakeTicks": 12,
             "shakeX": 3,
             "shakeY": -4
@@ -522,7 +522,7 @@
         "particle": "wallnut_eat_small",
         "emitterOffsetX": 37,
         "emitterOffsetY": 40,
-        "particleZIndex": 44,
+        "particleZIndex": 305000,
         "evidence": "Zombie::AnimateChewSound (PvZ-Portable Zombie.cpp:4863-4866): target Wallnut/Tallnut/PumpkinShell -> FOLEY_CHOMP_SOFT (chompsoft.ogg, pitchRange 4). AnimateChewEffect (:4901-4934): target Wallnut/Tallnut -> AddPvzpParticle(mPosX+37, mPosY+40+mBodyY, makeRenderOrder(RENDER_LAYER_PROJECTILE,row,0), PARTICLE_WALLNUT_EAT_SMALL). Actor coordinates: actor.X=mPosX, actor.Y=mPosY (reanim origin, rowTop-40), bodyY=0 for the plain zombie -> emitter = eater actor origin + (37, 40). Timed events at eat reanim normalized .14/.68 (WalkerComponent)."
       },
       "blink": {
@@ -657,7 +657,7 @@
             "detonationParticle": "potato_mine",
             "detonationParticleOffsetX": 20,
             "detonationParticleOffsetY": 0,
-            "detonationParticleZIndex": 45,
+            "detonationParticleZIndex": 400000,
             "damageFlagsRaw": 18,
             "shakeTicks": 12,
             "shakeX": 3,
@@ -1081,7 +1081,7 @@
         "fireParticle": "puff_shroom_muzzle",
         "fireParticleOffsetX": 18.0,
         "fireParticleOffsetY": 13.0,
-        "fireParticleZIndex": 45
+        "fireParticleZIndex": 400000
       },
       "shadow": {
         "texture": "plantshadow.png",
@@ -1403,7 +1403,7 @@
             "cloudTick": 35,
             "cloudOffsetX": 85.0,
             "cloudOffsetY": 31.0,
-            "cloudParticleZIndex": 45
+            "cloudParticleZIndex": 307000
           }
         }
       ],
@@ -1686,7 +1686,7 @@
         "fireParticle": "puff_shroom_muzzle",
         "fireParticleOffsetX": 27.0,
         "fireParticleOffsetY": 13.0,
-        "fireParticleZIndex": 45,
+        "fireParticleZIndex": 400000,
         "evidence": "GOTY Plant.cpp FindTargetAndFire 794: SCAREDY_SHROOM mShootingCounter=25, anim_shooting PLAY_ONCE_AND_HOLD@35fps; Fire origin 4630-4634 mX+29,mY+21, PROJECTILE_PUFF + FOLEY_PUFF. holdShotAfterRelease keeps mShootingCounter>0 until the 15-frame clip completes."
       },
       "shadow": {
@@ -1891,7 +1891,7 @@
             "blastParticle": "ice_trap",
             "blastParticleOffsetX": 40.0,
             "blastParticleOffsetY": 40.0,
-            "blastParticleZIndex": 45,
+            "blastParticleZIndex": 400000,
             "flashKind": "ice"
           }
         }
@@ -2011,7 +2011,7 @@
             "fuseCue": "reverse_explosion",
             "detonationCue": "doomshroom",
             "detonationParticle": "doom",
-            "detonationParticleZIndex": 45,
+            "detonationParticleZIndex": 400000,
             "craterTicks": 18000,
             "shakeTicks": 12,
             "shakeX": 3,
@@ -2542,7 +2542,7 @@
               "juicy"
             ],
             "detonationParticle": "",
-            "detonationParticleZIndex": 45,
+            "detonationParticleZIndex": 400000,
             "shakeTicks": 12,
             "shakeX": 3,
             "shakeY": -4,
@@ -2922,7 +2922,7 @@
         "particle": "wallnut_eat_small",
         "emitterOffsetX": 37,
         "emitterOffsetY": 40,
-        "particleZIndex": 44,
+        "particleZIndex": 305000,
         "evidence": "r116 3-9 P_24 TALLNUT: PvZ-Portable Zombie.cpp AnimateChewSound 4863-4866 (WALLNUT || TALLNUT || PUMPKINSHELL -> FOLEY_CHOMP_SOFT) and AnimateChewEffect 4904-4931 (WALLNUT || TALLNUT -> PARTICLE_WALLNUT_EAT_SMALL at mPosX+37, mPosY+40+bodyY, RENDER_LAYER_PROJECTILE row z44). Same generic feedback contract as P_04 WALL_NUT."
       }
     },

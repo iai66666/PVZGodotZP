@@ -1256,6 +1256,59 @@ public partial class R164BurnReview5Probe : Node2D
                 hitxEff < projxEff && projxEff < mowerxEff && mowerxEff < sqEff,
                 $"effective ordinaryBody={ordxBodyEff} ordinaryHead={ordHeadEff} d1Body={d1xBodyEff} backupBody={bkxBodyEff} (rel {bkxRelZ}) dancer2Body={d2xBodyEff} dancerHead={d2HeadEff} dancerArm={d2ArmEff} plantOld={oldPxEff} plantNew={newPxEff} projectile={projxEff} mower={mowerxEff} hit={hitxEff} squash={sqEff} squashRaised={sqRaised} squashState={p18xN.State} guard={guardx} d2Ticks={d2xNode.State.MowerSquashTicks} layers={(projxN == null ? "noProj" : projxN.Name.ToString())}/{(hitxN == null ? "noHit" : hitxN.Name.ToString())}/{(mowerxN == null ? "noMower" : mowerxN.Name.ToString())}");
 
+            // ---------- Scene M: R15 TOP particles above all rows + house-entry/door expanded z ----------
+            if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
+            var (sm, rtm) = await OpenBattle("r164_burn_m_" + _tag); scene = sm; await Frames(2);
+            var hostm = (IActorHost)rtm.Bridge;
+            var rowYm = (float)BoardGeometry.GridToPixelY(0, mowerRow, rtm.Plan.Terrain);
+            var topNames = new[] { "PlantingParticles", "PoolPlantingParticles", "ProjectileTrailParticles" };
+            var topZs = topNames.Select(n => EffectiveCanvasZ(sm.FindChild(n, true, false))).ToArray();
+            Check("R15-V01/M04 TOP particle layers are root-relative above every row (effective TopParticle591) and below HUD592",
+                topZs.All(z => z == LevelLayerZ.TopParticle) && LevelLayerZ.TopParticle > LevelLayerZ.HighestBoardZ &&
+                LevelLayerZ.TopParticle < LevelLayerZ.TopUi && topZs.All(z => z > LevelLayerZ.HighestBoardZ),
+                "names=" + string.Join(",", topNames) + " eff=[" + string.Join(",", topZs) + "] top=" + LevelLayerZ.TopParticle + " highestBoard=" + LevelLayerZ.HighestBoardZ);
+            Check("R15-V01 Actor.ParticleCanvasZ maps source TOP/FOG and legacy sentinels to current TopParticle (591), not old64",
+                Actor.ParticleCanvasZ(400000) == LevelLayerZ.TopParticle && Actor.ParticleCanvasZ(500001) == LevelLayerZ.TopParticle &&
+                Actor.ParticleCanvasZ(45) == LevelLayerZ.TopParticle && Actor.IsTopCanvasParticleZ(400000) && Actor.IsTopCanvasParticleZ(500001),
+                $"PCZ(400000)={Actor.ParticleCanvasZ(400000)} PCZ(500001)={Actor.ParticleCanvasZ(500001)} PCZ(45)={Actor.ParticleCanvasZ(45)}");
+            var ctrlMH = rtm.Bridge.Spawn(new ActorSpawnRequest("P_01", 100f, rowYm, mowerRow, true, false, string.Empty, Array.Empty<string>()));
+            await Frames(2); var ctrlMN = NodeFor(rtm, ctrlMH.Id); var ctrlMEff = EffectiveCanvasZ(ctrlMN);
+            var cherryMH = rtm.Bridge.Spawn(new ActorSpawnRequest("P_03", 420f, rowYm, mowerRow, true, false, string.Empty, Array.Empty<string>()));
+            await Frames(2);
+            var pguard = 0;
+            while (pguard++ < 150 && !sm.FindChildren("ParticleEffect_powie_*", "", true, false).OfType<ParticleEffectNode>().Any(n => GodotObject.IsInstanceValid(n) && n.Visible)) rtm.Step();
+            await Frames(2);
+            var powieM = sm.FindChildren("ParticleEffect_powie_*", "", true, false).OfType<ParticleEffectNode>().FirstOrDefault(n => GodotObject.IsInstanceValid(n) && n.Visible);
+            var powieMEff = EffectiveCanvasZ(powieM);
+            Check("R15-V01 dynamic real P_03 CherryBomb Powie is root-level TOP above row2 plant205 (guard<150)",
+                pguard < 150 && ctrlMN != null && powieM != null && ctrlMEff == LevelLayerZ.EntityRoot + RowBandZ.Plant(mowerRow) &&
+                powieMEff == LevelLayerZ.TopParticle && !powieM.ZAsRelative && powieMEff > ctrlMEff && powieMEff > LevelLayerZ.HighestBoardZ && powieMEff < LevelLayerZ.TopUi,
+                $"guard={pguard} powieEff={powieMEff} powieRel={powieM?.ZIndex} ctrlEff={ctrlMEff} asRelative={powieM?.ZAsRelative} top={LevelLayerZ.TopParticle}");
+            var houseSpawnedM = rtm.SpawnHouseEntryZombieForTest(-99f, mowerRow);
+            var updateHouseM = typeof(LevelScene).GetMethod("UpdateHouseEntryZombie", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var hguard = 0;
+            while (hguard++ < 3000 && (!rtm.HouseEntryActive || rtm.HouseEntryTicks <= 1600))
+            {
+                rtm.Step();
+                updateHouseM.Invoke(sm, null);
+            }
+            await Frames(2); updateHouseM.Invoke(sm, null);
+            var houseActorM = rtm.HouseEntryHandle != 0 ? NodeFor(rtm, rtm.HouseEntryHandle) : null;
+            var doorM = sm.FindChild("HouseDoorTopLayer", true, false) as CanvasItem;
+            var ctrlMEnd = NodeFor(rtm, ctrlMH.Id);
+            Check("R15-V02/M04 house-entry winner uses RowBandZ HouseEntryZombieSlot205 (effective210) > row2 plant205; visible path no old21 override",
+                houseSpawnedM && houseActorM != null && houseActorM.Visible && houseActorM.State.Row == 2 &&
+                houseActorM.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot) &&
+                EffectiveCanvasZ(houseActorM) == LevelLayerZ.EntityRoot + RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot) &&
+                ctrlMEnd != null && EffectiveCanvasZ(houseActorM) > EffectiveCanvasZ(ctrlMEnd) && EffectiveCanvasZ(houseActorM) < LevelLayerZ.EntityRoot + RowBandZ.ZombieBody(2),
+                $"spawned={houseSpawnedM} ticks={rtm.HouseEntryTicks} active={rtm.HouseEntryActive} actorRel={houseActorM?.ZIndex} actorEff={EffectiveCanvasZ(houseActorM)} row2PlantEff={EffectiveCanvasZ(ctrlMEnd)} ordinaryBodyEff={LevelLayerZ.EntityRoot + RowBandZ.ZombieBody(2)}");
+            Check("R15-V02/M04 HouseDoorTopLayer sits above row2 highest and row3 grave, below row3 plant (rel299/eff304), not old29",
+                doorM != null && doorM.ZIndex == RowBandZ.Grave(3) + 2 && EffectiveCanvasZ(doorM) == LevelLayerZ.EntityRoot + RowBandZ.Grave(3) + 2 &&
+                EffectiveCanvasZ(doorM) > LevelLayerZ.EntityRoot + RowBandZ.HighestEffect(2) &&
+                EffectiveCanvasZ(doorM) > LevelLayerZ.EntityRoot + RowBandZ.Grave(3) &&
+                EffectiveCanvasZ(doorM) < LevelLayerZ.EntityRoot + RowBandZ.Plant(3),
+                $"doorRel={doorM?.ZIndex} doorEff={EffectiveCanvasZ(doorM)} row2HighestEff={LevelLayerZ.EntityRoot + RowBandZ.HighestEffect(2)} row3GraveEff={LevelLayerZ.EntityRoot + RowBandZ.Grave(3)} row3PlantEff={LevelLayerZ.EntityRoot + RowBandZ.Plant(3)}");
+
             GD.Print($"R164 BURN DONE wide={_wide} tag={_tag} out={_outDir}");
             if (scene != null) { scene.QueueFree(); await Frames(3); scene = null; }
         }
