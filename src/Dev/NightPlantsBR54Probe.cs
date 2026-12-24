@@ -476,12 +476,12 @@ public partial class NightPlantsBR54Probe : Node
             var iceRowY = (float)BoardGeometry.GridToPixelY(1, 1, runtime.Layout.Terrain);
             var iceFxX = iceRowX + 40f; var iceFxY = iceRowY + 40f;
             var iceExplosionEvents = runtime.ActorEvents.Count(e => e.Kind == "explosion");
-            Check("frozen cue + ice_trap particle at plant root (120,180 rowY) +(40,40) = (160,220), ZIndex 45 top layer; no explosion request",
+            Check("frozen cue + ice_trap particle at plant root (120,180 rowY) +(40,40) = (160,220), ZIndex LevelLayerZ.TopParticle=591 (ZAsRelative=false); no explosion request",
                 runtime.Audio.CueLog.Contains("frozen") && iceTrapNode is not null && iceFx is not null &&
                 Near(iceSnap.X, iceRowX) && Near(iceSnap.Y, iceRowY) && Near(iceRowY, 180f) &&
                 Near(iceFx.CenterX, iceSnap.X + 40f) && Near(iceFx.CenterY, iceSnap.Y + 40f) &&
                 Near(iceFx.CenterX, iceFxX) && Near(iceFx.CenterY, iceFxY) &&
-                iceTrapNode!.ZIndex == 45 && iceTrapNode.GetParent() == entityLayer && iceTrapNode.Position == Vector2.Zero &&
+                iceTrapNode!.ZIndex == LevelLayerZ.TopParticle && !iceTrapNode.ZAsRelative && iceTrapNode.GetParent() == entityLayer && iceTrapNode.Position == Vector2.Zero &&
                 iceExplosionEvents == 0,
                 $"cues={runtime.Audio.CueLog.Count(c => c == "frozen")} particle={iceFx?.Name} centre=({iceFx?.CenterX},{iceFx?.CenterY}) expected=({iceFxX},{iceFxY}) z={iceTrapNode?.ZIndex} parentOk={iceTrapNode?.GetParent() == entityLayer} nodePos=({iceTrapNode?.Position}) plantPos=({iceSnap.X},{iceSnap.Y}) explosionEvents={iceExplosionEvents}");
             await CaptureAsync("06_ice_frozen.png", runtime);

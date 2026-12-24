@@ -303,8 +303,8 @@ public partial class PlantsR24Probe : Node2D
             effects.Count == effectsBefore.Count + 1 && powie is not null && powie.GetParent() == this);
         if (powie?.State is { } powieState)
         {
-            Check("Powie node ZIndex=45 (RENDER_LAYER_TOP mapping, under EntityRoot z=5 => 50 = planting particles)",
-                powie.ZIndex == 45);
+            Check("Powie node ZIndex=LevelLayerZ.TopParticle=591 (RENDER_LAYER_TOP source 400000 -> Actor.ParticleCanvasZ top band, ZAsRelative=false)",
+                powie.ZIndex == LevelLayerZ.TopParticle && !powie.ZAsRelative);
             Check($"Powie system centre = ({powieState.CenterX},{powieState.CenterY})",
                 powieState.CenterX == 280f && powieState.CenterY == 340f);
             Check($"Powie constructor ran first Update for all 3 emitters (spawned={powieState.TotalSpawned} >= 3 live={powieState.LiveParticleCount})",
@@ -494,9 +494,9 @@ public partial class PlantsR24Probe : Node2D
             0, 0, 0, 333f, 444f));
         var effects3 = ChildrenOfType<ParticleEffectNode>();
         var small = effects3.LastOrDefault(e => e.State?.Name == "wallnut_eat_small");
-        Check("ChewParticle event on the Wall-nut spawns wallnut_eat_small at the event position, ZIndex=44",
+        Check("ChewParticle event on the Wall-nut spawns wallnut_eat_small at the event position, ZIndex=RowBandZ.Projectile(1)=150",
             effects3.Count == chewBefore + 1 && small is not null && small.State!.CenterX == 333f &&
-            small.State.CenterY == 444f && small.ZIndex == 44 && small.GetParent() == this);
+            small.State.CenterY == 444f && small.ZIndex == RowBandZ.Projectile(walnut.State.Row) && small.GetParent() == this);
         if (small?.State is { } smallState)
         {
             small.SyncToHostTick(host.Tick + 10);
@@ -825,8 +825,8 @@ public partial class PlantsR24Probe : Node2D
         var chewNodes = layer.GetChildren().OfType<ParticleEffectNode>().Where(n => n.State?.Name == "wallnut_eat_small").ToList();
         Check($"bridge: chewing a Wall-nut emits chomp_soft (count={sceneHost.Cues.Count(c => c == "chomp_soft") - cuesBefore}) and no plain chomp",
             sceneHost.Cues.Count(c => c == "chomp_soft") - cuesBefore >= 2 && !sceneHost.Cues.Contains("chomp"));
-        Check("bridge: chewing a Wall-nut spawns wallnut_eat_small ParticleEffectNodes under the entity layer at ZIndex 44",
-            chewNodes.Count >= 2 && chewNodes.All(n => n.GetParent() == layer && n.ZIndex == 44 && n.State!.Updates > 0));
+        Check("bridge: chewing a Wall-nut spawns wallnut_eat_small ParticleEffectNodes under the entity layer at ZIndex RowBandZ.Projectile(1)=150",
+            chewNodes.Count >= 2 && chewNodes.All(n => n.GetParent() == layer && n.ZIndex == RowBandZ.Projectile(nutRow) && n.State!.Updates > 0));
         var walnutSnap = bridge.SnapshotActors().FirstOrDefault(s => s.Handle == walnut.Id);
         Check($"bridge: Wall-nut is being eaten via the real bridge (health={walnutSnap.Health} < 4000, alive)",
             walnutSnap.IsAlive && walnutSnap.Health < 4000 && walnutSnap.Health > 0);

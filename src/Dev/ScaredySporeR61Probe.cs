@@ -309,7 +309,7 @@ public partial class ScaredySporeR61Probe : Node
                     var muzzleNodes = ParticleNodes("puff_shroom_muzzle");
                     muzzleOk = muzzleNodes.Count == 1 && muzzleNodes[0].State is { } ms &&
                                Near(ms.CenterX, px + 56f) && Near(ms.CenterY, py + 34f) &&
-                               muzzleNodes[0].ZIndex == 45 && ms.LiveParticleCount >= 6 && ms.LiveParticleCount <= 8 &&
+                               muzzleNodes[0].ZIndex == LevelLayerZ.TopParticle && !muzzleNodes[0].ZAsRelative && ms.LiveParticleCount >= 6 && ms.LiveParticleCount <= 8 &&
                                muzzleNodes[0].IsInsideTree();
                     muzzleDetail = muzzleNodes.Count == 0
                         ? "no muzzle node"

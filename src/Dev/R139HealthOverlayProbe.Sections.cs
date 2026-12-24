@@ -327,7 +327,7 @@ public partial class R139HealthOverlayProbe
             { bandsOk = false; bandsBad += $"[row{r} hit={hitEff} proj={projEff} mower={mowerEff} grave={graveEff} pHP={pEff} zHP={zEff}]"; }
         }
         Check("B existing layer bands after RowBandZ stride100 hold for all rows: hit eff=5+HitParticle45, projectile eff=5+Projectile50, mower eff=5+Mower60, grave-rise eff=5+Particle70; health layers sit ABOVE them (plant 5+PlantHealth80, zombie 5+ZombieHealth82)", bandsOk, bandsBad.Length == 0 ? "6/6 row bands intact" : bandsBad);
-        Check("B board/UI seam after stride100: HighestBoardZ 590, CursorPreview 591, HUD 592, pause derived; row5 health eff 585/587 below all of them", LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.TopUi == 592 && EffectiveZ(previewLayer) == 591 && EffectiveZ(hud) == 592 && EffectiveZ(pauseLayer) == LevelLayerZ.Pause && HealthOverlayRules.PlantHealthEffectiveZ(5) == 585 && HealthOverlayRules.ZombieHealthEffectiveZ(5) == 587, $"preview={EffectiveZ(previewLayer)} hud={EffectiveZ(hud)} pause={EffectiveZ(pauseLayer)}");
+        Check("B board/UI seam after R16 strict split: HighestBoardZ 590, TopParticle 591, CursorPreview 592, Fog 593, HUD/TopUi 594, pause derived; row5 health eff 585/587 below all of them", LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == 592 && LevelLayerZ.Fog == 593 && LevelLayerZ.TopUi == 594 && EffectiveZ(previewLayer) == 592 && EffectiveZ(hud) == 594 && EffectiveZ(pauseLayer) == LevelLayerZ.Pause && HealthOverlayRules.PlantHealthEffectiveZ(5) == 585 && HealthOverlayRules.ZombieHealthEffectiveZ(5) == 587, $"preview={EffectiveZ(previewLayer)} hud={EffectiveZ(hud)} pause={EffectiveZ(pauseLayer)}");
 
         var all = AllActorNodes(scene).ToList();
         var labelsOk = true; var labelsBad = ""; var centresOk = true; var centresBad = ""; var fontOk = true; var fontBad = "";
@@ -397,7 +397,7 @@ public partial class R139HealthOverlayProbe
             var b3 = await CoverTestAsync($"r141_below_next_row_projectile_{r}_to_{r + 1}", projCtl.RowLayers[r + 1], target, $"row{r}HP<nextProjectile");
             CheckBelow($"C PIXELS row{r}->{r + 1}: row{r} health text is BELOW the next-row real PEA layer ProjectileLayerRow_{r + 1} (eff {EffectiveZ(projCtl.RowLayers[r + 1])})", b3);
         }
-        Check("C row5 has no next row: row5 health layers 585/587 remain below CursorPreview 591/HUD 592 (structural checks above) and below none of absent row6; row0..4 next-row pixels all checked", !HealthOverlayRules.HasNextRow(5));
+        Check("C row5 has no next row: row5 health layers 585/587 remain below CursorPreview 592/HUD 594 (structural checks above) and below none of absent row6; row0..4 next-row pixels all checked", !HealthOverlayRules.HasNextRow(5));
         _pixelScene = null;
         scene.QueueFree();
         await Frames(4);
@@ -672,7 +672,7 @@ public partial class R139HealthOverlayProbe
         var grave = Fld<ParticleStateLayer[]>(scene, "_graveRiseParticleLayers")[4];
         var projRow = Fld<LevelProjectileLayer>(scene, "_projectileLayer").RowLayers[4];
         Check("D same-row grave-rise layer / raised squash band eff475, projectile row layer eff455: both below plantHP eff485/zombieHP eff487; dust75 (eff480) also below plantHP", EffectiveZ(grave) == 5 + RowBandZ.Particle(4) && EffectiveZ(projRow) == 5 + RowBandZ.Projectile(4) && EffectiveZ(label) == HealthOverlayRules.PlantHealthEffectiveZ(4) && EffectiveZ(label) > EffectiveZ(grave) && EffectiveZ(label) > EffectiveZ(projRow) && EffectiveZ(label) > 5 + RowBandZ.Dust(4), $"grave={EffectiveZ(grave)} proj={EffectiveZ(projRow)} plantHP={EffectiveZ(label)}");
-        Check("D row4 health layers remain below next row (row5) plant/zombie/projectile (eff505/515/555) and HUD592", EffectiveZ(label) < 5 + RowBandZ.Plant(5) && EffectiveZ(zLabel) < 5 + RowBandZ.Plant(5) && EffectiveZ(zLabel) < LevelLayerZ.HighestBoardZ && EffectiveZ(zLabel) < EffectiveZ(Fld<LevelDrawLayer>(scene, "_hudLayer")), $"plantHP={EffectiveZ(label)} zombieHP={EffectiveZ(zLabel)}");
+        Check("D row4 health layers remain below next row (row5) plant/zombie/projectile (eff505/515/555) and HUD594", EffectiveZ(label) < 5 + RowBandZ.Plant(5) && EffectiveZ(zLabel) < 5 + RowBandZ.Plant(5) && EffectiveZ(zLabel) < LevelLayerZ.HighestBoardZ && EffectiveZ(zLabel) < EffectiveZ(Fld<LevelDrawLayer>(scene, "_hudLayer")), $"plantHP={EffectiveZ(label)} zombieHP={EffectiveZ(zLabel)}");
         await CaptureAsync("squash_rising_t0");
         guard = 0;
         while (sq.State == SquashComponent.StateRising && sq.StateTimer > 20 && guard++ < 100)

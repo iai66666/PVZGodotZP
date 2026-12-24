@@ -200,7 +200,7 @@ public partial class R107CraterHouseProbe : Node
         Log("CRATER layer=" + DescribeCraterLayers(b.Lv));
         var layers = ((IEnumerable)(Raw(b.Lv, "_craterLayers") ?? throw new Exception("crater layers missing"))).Cast<LevelDrawLayer>().ToList();
         var nearest = layers.All(l => l.TextureFilter == CanvasItem.TextureFilterEnum.Nearest && l.GetParent() == Field<Node2D>(b.Lv, "_entityLayer"));
-        var rowOrder = layers.Select((l, i) => l.ZIndex == i * 10 - 2).All(x => x);
+        var rowOrder = layers.Select((l, i) => l.ZIndex == RowBandZ.Crater(i)).All(x => x);
         Check("all 6 crater row layers stay on EntityLayer in original order with Nearest (no pale filtering)", layers.Count == 6 && nearest && rowOrder,
             string.Join(";", layers.Select(l => $"{l.Name}@{l.ZIndex}/{l.TextureFilter}")));
         var scale = (float)(typeof(LevelScene).GetField("CraterVisualScale", F)?.GetRawConstantValue() ?? -1f);
@@ -242,7 +242,7 @@ public partial class R107CraterHouseProbe : Node
         var graveLayers = (IEnumerable)(Raw(lv, "_graveLayers") ?? throw new Exception("grave layers missing"));
         var graveLayer = graveLayers.Cast<LevelDrawLayer>().First(l => l.Name.ToString() == $"GraveLayer_{grave.Row}");
         var entityRoot = Field<Node2D>(lv, "_entityRoot")!;
-        var plantEff = entityRoot.ZIndex + grave.Row * 10;
+        var plantEff = entityRoot.ZIndex + RowBandZ.Plant(grave.Row);
         var graveEff = EffectiveZ(graveLayer);
         var mouse = new Vector2(BoardGeometry.GridToPixelX(grave.Column) + 40f,
             BoardGeometry.GridToPixelY(grave.Column, grave.Row, rt.Plan.Terrain) + 50f);
@@ -278,8 +278,8 @@ public partial class R107CraterHouseProbe : Node
         for (var r = 0; r < BoardGeometry.MaxRows; r++)
         {
             var z = (int)(lv.GetType().GetMethod("PlantPreviewZForRow", F)?.Invoke(null, new object?[] { r }) ?? -1);
-            zRows.Add($"{r}:{z}>{entityRoot.ZIndex + r * 10}");
-            if (z <= entityRoot.ZIndex + r * 10) allRowsAbove = false;
+            zRows.Add($"{r}:{z}>{entityRoot.ZIndex + RowBandZ.Plant(r)}");
+            if (z <= entityRoot.ZIndex + RowBandZ.Plant(r)) allRowsAbove = false;
         }
         Check("all six board rows: preview z is at least the row plant effective z", allRowsAbove,
             string.Join(" ", zRows) + $" hudZ={(Raw(lv, "_hudLayer") as CanvasItem)?.ZIndex} tooltipZ={(Raw(lv, "_tooltipLayer") as CanvasItem)?.ZIndex}");
@@ -307,7 +307,7 @@ public partial class R107CraterHouseProbe : Node
             $"handle={rt.HouseEntryHandle} startX={rt.HouseEntryStartX:F2} tick={rt.HouseEntryTicks} actorZ={actor?.ZIndex} actorY={actor?.State.Y} parent={actor?.GetParent()?.Name}");
         if (actor == null) return;
         Check("16:9 t=0 actor is visible at its pre-cutscene y/row (no handoff jump); 4:3 original hidden window preserved",
-            wide ? actor.Visible && Math.Abs(actor.State.Y - 240f) < 0.01f && actor.State.Row == 2
+            wide ? actor.Visible && Math.Abs(actor.State.Y - 250f) < 0.01f && actor.State.Row == 2
                  : !actor.Visible && actor.State.Y == 250f && actor.State.Row == 2 && actor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot),
             $"wide={wide} visible={actor.Visible} state=({actor.State.Row},{actor.State.Y:F1}) actorZ={actor.ZIndex} position={actor.Position}");
         await Capture("house_01_t0000.png");

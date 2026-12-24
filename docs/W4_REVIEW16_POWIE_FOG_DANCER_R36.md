@@ -54,3 +54,34 @@
 - R107CraterHouseProbe crater row still old i*10-2 formula; R120ProgressZProbe still pins old seam/boardMax values; R139HealthOverlayProbe seam numeric expectation may be stale. Not touched this round beyond prior house helper update.
 - R134/R141 probe numeric expectations were updated statically but not rerun; R131 4:3 rerun only (16:9 not rerun this slot).
 - R164 now 88 checks/two windows; the Scene N 1-5 conveyor fixture relies on runtime AddCard/SelectBattleCard/TryPlantSelected and runtime BowlingNuts state (nut id1, hit guard17).
+
+## Round37 — old probe expectations synced to R16 seam/z after Round36 (fix pass, worktree only, no commit)
+
+- Scope: only old `src/Dev` probe expectations/thresholds updated; no production/test change, no assertion deleted or relaxed. Worktree base = 2e68e5a (Round36).
+- **PlantsR24Probe**: Powie z 45 → `LevelLayerZ.TopParticle=591` + `!ZAsRelative` (source RENDER_LAYER_TOP 400000 through Actor.ParticleCanvasZ); Wall-nut chew particle (ChewParticle event + bridge path, both row1) z 44 → `RowBandZ.Projectile(row)=150` (source RENDER_LAYER_PROJECTILE row). 169 checks / 0 fail both windows.
+- **PuffFumeR60Probe**: PuffShroom muzzle 45 → `TopParticle 591` + `!ZAsRelative`; FumeCloud (P_11 row4) 45 → `RowBandZ.Particle(fumeState.Row)=470` (source RENDER_LAYER_PARTICLE row). 4:3 **48 pass / 1 fail**; remaining FAIL is the pre-existing non-z trail FadeOut check recorded by R16-D02 (`Projectile::Die PUFF … crossfades=1 active=0`). 16:9 **41 / 8** = same non-z + 7 known 1280 capture/pixel failures because this probe's screenshot oracle isn't wide-aware (R16-D02 already recorded 10 fail there before z sync).
+- **NightPlantsBR54Probe**: Ice-shroom `ice_trap` blast 45 → `TopParticle 591` + `!ZAsRelative`. z FAIL gone. Remaining 4 failures both windows are exactly the pre-existing non-z R16-D02 set: chill 1999 (not 2000), frozen-exact-X/trap/chilled 1899, P_16 hits=2 (want3), Doom row0 ash=False. 4:3 42 checks/4 fail; 16:9 same 4 fail.
+- **ScaredySporeR61Probe**: PuffShroom muzzle (Scaredy) 45 → `TopParticle 591` + `!ZAsRelative`. 4:3 **34/0**; 16:9 **28/6** = 6 known fixed-pixel/capture 1280 failures (probe not wide-aware; recorded R16-D02).
+- **R107CraterHouseProbe**: crater row `i*10-2` → `RowBandZ.Crater(i)` (-6,94,194,294,394,494); preview comparisons `entityRoot.ZIndex + RowBandZ.Plant(r)`; 16:9 house-entry t=0 `State.Y` 240→250 (same as 4:3; wide visible-path leaves z as its pre-cutscene normal body 210 by design; the original probe did not assert z in wide and that stays unchanged). Ran `--case=all` **34/0 both windows** (crater+preview+house).
+- **R120ProgressZProbe**: seam literals → `HighestBoardZ 590, TopParticle 591, CursorPreview 592, Fog 593, TopUi/Hud 594`; TopUi chain updated to TopParticle→Cursor→Fog→TopUi +1 each; `BoardMaxObserved` now legitimately includes TOP-particle/sod layers at 591 so board-scope checks compare `<= TopParticle` (was HighestBoardZ), band-top stress expects `TopParticle 591`; 50/0 both windows (requires Extra `--expect-locale=en --expect-wide=<wide> --expect-hd=false`).
+- **R139HealthOverlayProbe.Sections**: seam → 590/591/592/593/594 with EffectiveZ(preview)=592, EffectiveZ(hud)=594; row5 health 585/587 still below; 160/0 both windows.
+- **R134ProjectileRowLayerProbe**: Round36 static seam update rerun → 101/0 both windows. **R141FogProbe**: rerun → 67/0 both windows. **R131HitFxLayerProbe**: 16:9 rerun → 103/0 (4:3 103/0).
+
+### Round37 run matrix (en, seed 20261213, real window)
+
+| Probe | 800x600 | 1280x720 -Wide |
+| --- | ---: | ---: |
+| PlantsR24Probe | 169 / 0 | 169 / 0 |
+| PuffFumeR60Probe | 48 / 1 (non-z) | 41 / 8 (non-z + known wide pixel) |
+| NightPlantsBR54Probe | 42 checks / 4 fail (non-z) | 42 checks / 4 fail (non-z) |
+| ScaredySporeR61Probe | 34 / 0 | 28 / 6 (known wide pixel) |
+| R107CraterHouseProbe (case=all) | 34 / 0 | 34 / 0 |
+| R120ProgressZProbe | 50 / 0 | 50 / 0 |
+| R139HealthOverlayProbe | 160 / 0 | 160 / 0 |
+| R134ProjectileRowLayerProbe | 101 / 0 | 101 / 0 |
+| R141FogProbe | 67 / 0 | 67 / 0 |
+| R131HitFxLayerProbe | 103 / 0 | 103 / 0 |
+
+- Non-z residuals are unchanged from R16-D02 (pre-existing before Round36; not altered by this z sync): PuffFume trail FadeOut active=0; NightPlants chill/frozen/P16/Doom-row0 quartet; PuffFume/Scaredy 1280 pixel oracles are fixed-4:3-only. No new product bug found in this pass.
+- Baseline Round37: build 0 err; Core 1878/0/0; CoordinateGate PASS190; LevelIdGate PASS171; capability current; validate-data exit0 crossIssues=0; selftest 239/0; golden 30/0.
+- Logs/evidence: `D:/all/项目/DSH工作区/runs/r37_*` and `r37b_r107all_*`; scripts `work/r14vis/r37/run-list-4x3.ps1`, `run-list-169.ps1`; baseline `work/r14vis/r37/{build-final,core,coordinate,levelid,capability}.log`, `work/r14vis/r14vis-{validate-data,selftest,save-golden}.log`. No commit.

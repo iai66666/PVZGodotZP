@@ -317,13 +317,14 @@ public partial class R120ProgressZProbe : Node2D
         Check(context + ": LevelLayerZ is derived from the highest board band (EntityRoot + (MaxRows-1)*RowStride + HighestRowOffset)",
             LevelLayerZ.RowStride == RowBandZ.Stride && LevelLayerZ.EntityRoot == 5 && BoardGeometry.MaxRows == 6 &&
             LevelLayerZ.HighestBoardZ == LevelLayerZ.EntityRoot + (BoardGeometry.MaxRows - 1) * LevelLayerZ.RowStride + LevelLayerZ.HighestRowOffset &&
-            LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.CursorPreview == 591 && LevelLayerZ.TopUi == 592,
+            LevelLayerZ.HighestBoardZ == 590 && LevelLayerZ.TopParticle == 591 && LevelLayerZ.CursorPreview == 592 && LevelLayerZ.Fog == 593 && LevelLayerZ.TopUi == 594,
             "rowStride=" + LevelLayerZ.RowStride + " root=" + LevelLayerZ.EntityRoot + " topRow=" + LevelLayerZ.TopRow +
             " offset=" + LevelLayerZ.HighestRowOffset + " boardTop=" + LevelLayerZ.HighestBoardZ +
             " preview=" + LevelLayerZ.CursorPreview + " topUi=" + LevelLayerZ.TopUi);
-        Check(context + ": TopUi = highest board z + 1 after the one CursorPreview band",
-            LevelLayerZ.TopUi == LevelLayerZ.HighestBoardZ + 2 && LevelLayerZ.TopUi == LevelLayerZ.CursorPreview + 1 && LevelLayerZ.TopUi > LevelLayerZ.HighestBoardZ,
-            "boardTop=" + LevelLayerZ.HighestBoardZ + " preview=" + LevelLayerZ.CursorPreview + " topUi=" + LevelLayerZ.TopUi);
+        Check(context + ": strict seam HighestBoard < TopParticle < CursorPreview < Fog/Storm < TopUi (R16-V02)",
+            LevelLayerZ.TopParticle == LevelLayerZ.HighestBoardZ + 1 && LevelLayerZ.CursorPreview == LevelLayerZ.TopParticle + 1 &&
+            LevelLayerZ.Fog == LevelLayerZ.CursorPreview + 1 && LevelLayerZ.TopUi == LevelLayerZ.Fog + 1 && LevelLayerZ.TopUi > LevelLayerZ.HighestBoardZ,
+            "boardTop=" + LevelLayerZ.HighestBoardZ + " topParticle=" + LevelLayerZ.TopParticle + " preview=" + LevelLayerZ.CursorPreview + " fog=" + LevelLayerZ.Fog + " topUi=" + LevelLayerZ.TopUi);
 
         if (hud == null || wave == null || tooltip == null || overlay == null || entityRoot == null || punctuation == null || entityLayer == null || mowerLayer == null || plantPreview == null)
         {
@@ -389,8 +390,8 @@ public partial class R120ProgressZProbe : Node2D
             " pauseText=" + EffZ(Layer(scene, "_pauseTextLayer")!));
 
         var boardMax = BoardMaxObserved(scene);
-        Check(context + ": every observed board-scope node is inside the derived HighestBoardZ band",
-            boardMax.Z <= LevelLayerZ.HighestBoardZ, "boardMax=" + boardMax.Z + " node=" + boardMax.Name + " highestBoardZ=" + LevelLayerZ.HighestBoardZ);
+        Check(context + ": every observed board-scope/TOP-particle node is inside the derived HighestBoardZ..TopParticle band (590..591)",
+            boardMax.Z <= LevelLayerZ.TopParticle, "boardMax=" + boardMax.Z + " node=" + boardMax.Name + " highestBoardZ=" + LevelLayerZ.HighestBoardZ + " topParticle=" + LevelLayerZ.TopParticle);
         Check(context + ": HudLayer is above EVERY observed board-scope node (actors, mowers, particles, previews)",
             EffZ(hud) > boardMax.Z, "hudEff=" + EffZ(hud) + " boardMax=" + boardMax.Z + " node=" + boardMax.Name);
         Check(context + ": EntityRoot/MowerLayer/PlantPreviewLayer root z stayed at the unchanged band bases",
@@ -408,7 +409,7 @@ public partial class R120ProgressZProbe : Node2D
                 if (EffZ(mn) != 5 + RowBandZ.Mower(mowerRow) || mn.ZIndex != RowBandZ.Mower(mowerRow) || mn.GetParent() != mowerLayer || EffZ(mn) >= EffZ(hud)) mowerOk = false;
             }
         }
-        Check(context + ": mower band uses RowBandZ.Mower(row) (MowerLayer 5 + row*100+60; row-5 mower 565 < HUD 592)",
+        Check(context + ": mower band uses RowBandZ.Mower(row) (MowerLayer 5 + row*100+60; row-5 mower 565 < HUD 594)",
             mowerOk && mowerDetail.Count == Runtime(scene).Layout.Rows,
             "mowerEff=[" + string.Join(",", mowerDetail) + "] mowerLayer=" + mowerLayer.ZIndex + " hudEff=" + EffZ(hud));
 
@@ -529,8 +530,8 @@ public partial class R120ProgressZProbe : Node2D
                 EffZ(Layer(scene, "_hudLayer")!) > zombieMax, "hudEff=" + EffZ(Layer(scene, "_hudLayer")!) + " zombieMaxEff=" + zombieMax + " node=" + zombieMaxNode);
 
             var boardAfterSpawn = BoardMaxObserved(scene);
-            Check(_levelId + ": after spawning row-5 zombies the observed board maximum stays <= HighestBoardZ and below HUD",
-                boardAfterSpawn.Z <= LevelLayerZ.HighestBoardZ && boardAfterSpawn.Z < EffZ(Layer(scene, "_hudLayer")!),
+            Check(_levelId + ": after spawning row-5 zombies the observed board maximum stays <= TopParticle (591) and below HUD",
+                boardAfterSpawn.Z <= LevelLayerZ.TopParticle && boardAfterSpawn.Z < EffZ(Layer(scene, "_hudLayer")!),
                 "boardMax=" + boardAfterSpawn.Z + " node=" + boardAfterSpawn.Name + " hudEff=" + EffZ(Layer(scene, "_hudLayer")!));
 
             // ---- real-window pixel audit (Engine.TimeScale=0; capture set with no rt.Step in between)
@@ -589,8 +590,8 @@ public partial class R120ProgressZProbe : Node2D
             if (rt.SplashEffects.Count > 0)
             {
                 var topBand = BoardMaxObserved(scene);
-                Check("band-top stress: a row-5 +85 node (effective 590 = HighestBoardZ) is still below the HUD band",
-                    topBand.Z == LevelLayerZ.HighestBoardZ && EffZ(Layer(scene, "_hudLayer")!) > topBand.Z,
+                Check("band-top stress: row-5 +85 (eff 590) plus TOP-particle layers (591 = TopParticle) are still below the HUD band (594)",
+                    topBand.Z == LevelLayerZ.TopParticle && EffZ(Layer(scene, "_hudLayer")!) > topBand.Z,
                     "boardMax=" + topBand.Z + " node=" + topBand.Name + " hudEff=" + EffZ(Layer(scene, "_hudLayer")!));
             }
             else Check("band-top stress: RequestSplash materialised a row-5 +85 node", false, "SplashEffects.Count=0");

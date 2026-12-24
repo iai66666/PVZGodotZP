@@ -328,9 +328,9 @@ public partial class PuffFumeR60Probe : Node
             Near(_runtime.ProjectileTrails[0].CenterX, puffProj.X + 13f) && Near(_runtime.ProjectileTrails[0].CenterY, puffProj.Y + 13f),
             _runtime.ProjectileTrails.Count == 0 ? "no trail" : $"name={_runtime.ProjectileTrails[0].Name} center=({Shot(_runtime.ProjectileTrails[0].CenterX)},{Shot(_runtime.ProjectileTrails[0].CenterY)})");
         var muzzleNodes = ParticleNodes("puff_shroom_muzzle");
-        Check("real muzzle ParticleEffectNode at (mX+58,mY+53) z=45 spawns 6..8 puff2 particles",
+        Check("real muzzle ParticleEffectNode at (mX+58,mY+53) z=LevelLayerZ.TopParticle=591 spawns 6..8 puff2 particles",
             muzzleNodes.Count == 1 && muzzleNodes[0].State is { } ms && Near(ms.CenterX, px + 58f) && Near(ms.CenterY, py + 53f) &&
-            muzzleNodes[0].ZIndex == 45 && ms.Name == "puff_shroom_muzzle" && ms.LiveParticleCount >= 6 && ms.LiveParticleCount <= 8 &&
+            muzzleNodes[0].ZIndex == LevelLayerZ.TopParticle && !muzzleNodes[0].ZAsRelative && ms.Name == "puff_shroom_muzzle" && ms.LiveParticleCount >= 6 && ms.LiveParticleCount <= 8 &&
             muzzleNodes[0].IsInsideTree(),
             muzzleNodes.Count == 0 ? "no muzzle node" : $"center=({Shot(muzzleNodes[0].State!.CenterX)},{Shot(muzzleNodes[0].State!.CenterY)}) z={muzzleNodes[0].ZIndex} live={muzzleNodes[0].State!.LiveParticleCount} total={muzzleNodes[0].State!.TotalSpawned}");
         var puffFireCues = _runtime.Audio.CueLog.Skip(puffCueBase).Where(c => c == "shoot" || c == "puff").ToList();
@@ -491,9 +491,9 @@ public partial class PuffFumeR60Probe : Node
         Check("FUME inclusive boundary zX=mX+364 starts shot: anim_shooting plays",
             fumeStartTick > 0 && animAtStart == "anim_shooting" && fumeState.ShotsFired == 1,
             $"startTick={fumeStartTick} anim={animAtStart} shots={fumeState.ShotsFired} fireTick={fumeFireTick}");
-        Check("FumeCloud spawned exactly at ShotTick 35 (start+35) from (mX+85,mY+31), z=45, anim_shooting active",
+        Check("FumeCloud spawned exactly at ShotTick 35 (start+35) from (mX+85,mY+31), z=RowBandZ.Particle(4)=470, anim_shooting active",
             cloudNode is not null && cloudTick == fumeStartTick + 35 && cloudState is not null &&
-            Near(cloudState.CenterX, fx + 85f) && Near(cloudState.CenterY, fy + 31f) && cloudZ == 45 &&
+            Near(cloudState.CenterX, fx + 85f) && Near(cloudState.CenterY, fy + 31f) && cloudZ == RowBandZ.Particle(fumeState.Row) &&
             animAtCloud == "anim_shooting",
             cloudState is null ? "no cloud" : $"tick={cloudTick} want={fumeStartTick + 35} center=({Shot(cloudState.CenterX)},{Shot(cloudState.CenterY)}) want=({Shot(fx + 85f)},{Shot(fy + 31f)}) z={cloudZ} anim={animAtCloud}");
         Check("Fume Fire at ShotTick 49: in-range zombie 270->250, boundary zombie untouched (270), Shot hits=1",
