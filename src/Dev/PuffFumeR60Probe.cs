@@ -12,6 +12,7 @@ using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
+using PVZGodotZP.UI;
 
 namespace PVZGodotZP.Dev;
 
@@ -145,10 +146,22 @@ public partial class PuffFumeR60Probe : Node
         if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
         var path = Path.Combine(AbsolutePath(_outDir), fileName);
         var error = image.SavePng(path);
-        Check("window capture " + fileName, error == Error.Ok && image.GetWidth() == 800 && image.GetHeight() == 600,
-            $"label={label} err={error} size={image.GetWidth()}x{image.GetHeight()}");
+        // Wide-aware: 800x600 window -> 800x600 shot; 1280x720 -Wide -> 1280x720 shot (visible 1066x600, scaled).
+        var expectedWindow = DisplayServer.WindowGetSize();
+        Check("window capture " + fileName, error == Error.Ok && image.GetWidth() == expectedWindow.X && image.GetHeight() == expectedWindow.Y,
+            $"label={label} err={error} size={image.GetWidth()}x{image.GetHeight()} window={expectedWindow.X}x{expectedWindow.Y}");
         GD.Print($"PUFFFUME R60 SHOT {fileName} label={label}");
         return image;
+    }
+
+    /// <summary>Content coords (LevelScene/board space) -> captured screenshot pixels; adds WidescreenLayout.ContentOffset and the viewport scale.</summary>
+    private Rect2 ShotRect(Rect2 contentRect, Image shot)
+    {
+        var visible = GetViewport().GetVisibleRect().Size;
+        var offset = WidescreenLayout.ContentOffset(visible);
+        var scale = shot.GetWidth() / visible.X;
+        return new Rect2((contentRect.Position.X + offset.X) * scale, (contentRect.Position.Y + offset.Y) * scale,
+            contentRect.Size.X * scale, contentRect.Size.Y * scale);
     }
 
     private readonly record struct DiffStats(int Count, double R, double G, double B);
@@ -359,7 +372,7 @@ public partial class PuffFumeR60Probe : Node
                 var shot30 = await CaptureAsync("02_puff_spore_flight_age30.png", "PuffSpore puff1 age30 scale 1.0 full size");
                 if (shot30 is not null && puffBaseline is not null)
                 {
-                    diffAt30 = RegionDiff(puffBaseline, shot30, new Rect2(frame30.X, frame30.Y, frame30.Width, frame30.Height));
+                    diffAt30 = RegionDiff(puffBaseline, shot30, ShotRect(new Rect2(frame30.X, frame30.Y, frame30.Width, frame30.Height), shot30));
                     Check("window pixels: purple puff1 drawn inside age30 rect (baseline-vs-shot diff)",
                         diffAt30.Count >= 100 && diffAt30.B > diffAt30.G && diffAt30.R > diffAt30.G,
                         $"rect=({Shot(frame30.X)},{Shot(frame30.Y)},{Shot(frame30.Width)},{Shot(frame30.Height)}) changed={diffAt30.Count} meanRGB=({diffAt30.R:0.1},{diffAt30.G:0.1},{diffAt30.B:0.1})");
@@ -508,7 +521,7 @@ public partial class PuffFumeR60Probe : Node
         var fumeShotNode = await CaptureAsync("05_fume_fire_hit.png", "Fume shooting animation frame + cloud + damaged zombie");
         if (fumeShotNode is not null && CanCapture && cloudState is not null)
         {
-            var cloudRect = new Rect2(fx + 96f, fy + 1f, 260f, 100f);
+            var cloudRect = ShotRect(new Rect2(fx + 96f, fy + 1f, 260f, 100f), fumeShotNode);
             var cloudDiff = RegionDiff(fumeBaseline!, fumeShotNode, cloudRect);
             Check("window pixels: FumeCloud particles drawn to the right of the Fume (baseline-vs-shot diff)",
                 cloudDiff.Count >= 3, $"cloudRect={cloudRect} changed={cloudDiff.Count} meanRGB=({cloudDiff.R:0.1},{cloudDiff.G:0.1},{cloudDiff.B:0.1})");

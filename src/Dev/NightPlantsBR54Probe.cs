@@ -456,8 +456,10 @@ public partial class NightPlantsBR54Probe : Node
                 iceConeS.Health == 270 && iceConeS.HelmetHealth == 350 &&
                 iceBucketS.Health == 270 && iceBucketS.HelmetHealth == 1080,
                 $"z1={iceZ1S.Health} door={iceDoorS.Health}/{iceDoorS.ShieldHealth} cone={iceConeS.Health}/{iceConeS.HelmetHealth} bucket={iceBucketS.Health}/{iceBucketS.HelmetHealth}");
-            Check("chill 2000 all; first freeze 400..599 (Z_01,Z_07); cold ranges 300..399 (pre-chilled cone + pre-frozen bucket)",
-                iceZ1S.ChilledTicks == 2000 && iceDoorS.ChilledTicks == 2000 && iceConeS.ChilledTicks == 2000 && iceBucketS.ChilledTicks == 2000 &&
+            // Board::UpdateGameObjects (Board.cpp:4981-4995) runs every Plant::Update before every Zombie::Update, and
+            // Zombie::UpdatePlaying decrements mChilledCounter in the same tick -> ApplyChill(2000) is observed as 1999 after the detonation Step.
+            Check("chill applied 2000, observed 1999 after same-tick plant->zombie decrement; first freeze 400..599 (Z_01,Z_07); cold ranges 300..399 (pre-chilled cone + pre-frozen bucket)",
+                iceZ1S.ChilledTicks == 1999 && iceDoorS.ChilledTicks == 1999 && iceConeS.ChilledTicks == 1999 && iceBucketS.ChilledTicks == 1999 &&
                 iceZ1S.IceTrapTicks is >= 400 and <= 599 && iceDoorS.IceTrapTicks is >= 400 and <= 599 &&
                 iceConeS.IceTrapTicks is >= 300 and <= 399 && iceBucketS.IceTrapTicks is >= 300 and <= 399,
                 $"chill=[{iceZ1S.ChilledTicks},{iceDoorS.ChilledTicks},{iceConeS.ChilledTicks},{iceBucketS.ChilledTicks}] trap=[{iceZ1S.IceTrapTicks},{iceDoorS.IceTrapTicks},{iceConeS.IceTrapTicks},{iceBucketS.IceTrapTicks}]");
@@ -499,8 +501,8 @@ public partial class NightPlantsBR54Probe : Node
                 $"overlay={z1Actor?.IceOverlayVisible} back={backNode is not null} front={frontNode is not null} pos=({backNode?.Position.X},{backNode?.Position.Y}) z=({backNode?.ZIndex},{frontNode?.ZIndex}) tint={z1Actor?.Sprite?.Body?.Tint}");
             var frozenX = iceZ1S.X; var trapAtFreeze = iceZ1S.IceTrapTicks;
             for (var i = 0; i < 100; i++) runtime.Step();
-            Check("frozen zombie stays at exact X for 100 ticks while ice counter/chill decrement",
-                iceZ1S.X == frozenX && iceZ1S.IceTrapTicks == trapAtFreeze - 100 && iceZ1S.ChilledTicks == 1900,
+            Check("frozen zombie stays at exact X for 100 ticks while ice counter/chill decrement (1999-100=1899)",
+                iceZ1S.X == frozenX && iceZ1S.IceTrapTicks == trapAtFreeze - 100 && iceZ1S.ChilledTicks == 1899,
                 $"x={iceZ1S.X:F3} expected={frozenX:F3} trap={iceZ1S.IceTrapTicks} chilled={iceZ1S.ChilledTicks}");
             var coneActor = (ZombieActor?)ActorNodeFor(bridge, iceCone);
             var coneFrozenX = iceConeS.X;
@@ -561,16 +563,18 @@ public partial class NightPlantsBR54Probe : Node
                 $"timer={doomState.StateTimer} alive={doomState.IsAlive} cue={runtime.Audio.CueLog.Contains("doomshroom")}");
             runtime.Step(); // 100th tick
             var doomGone = bridge.TryGetActorState(doomHandle) is null;
-            Check("P_16 detonates at step 100: removed, doomshroom cue, doom particle, explosion event hits=3 radius250 rows±3",
+            // Source Board::KillAllZombiesInRadius circle-vs-body: row0 zombie at (200,50) has body bottom 165, centre y=420 -> nearest dy=255 > radius 250 (rows±3 alone is not enough).
+            Check("P_16 detonates at step 100: removed, doomshroom cue, doom particle, explosion event hits=2 radius250 rows±3 (row0 body bottom 165 -> 255px > radius)",
                 doomGone && doomState.RemoveRequested && runtime.Audio.CueLog.Contains("doomshroom") && HasParticle(entityLayer!, "doom") &&
-                LastExplosionText(runtime).Contains("r=250") && LastExplosionText(runtime).Contains("rows=±3") && LastExplosionText(runtime).Contains("hits=3"),
+                LastExplosionText(runtime).Contains("r=250") && LastExplosionText(runtime).Contains("rows=±3") && LastExplosionText(runtime).Contains("hits=2"),
                 $"gone={doomGone} cue={runtime.Audio.CueLog.Contains("doomshroom")} particle={HasParticle(entityLayer!, "doom")} event=[{LastExplosionText(runtime)}]");
-            Check("Doom burn: inside-row3, inside-row0 and row2 Screen Door charred (body0, shields/helmets untouched); outside row3/row4 alive full HP",
-                in3S.AshDeathStarted && !in3S.IsAlive && in3S.Health == 0 && in0S.AshDeathStarted && !in0S.IsAlive &&
+            Check("Doom burn: inside-row3 and row2 Screen Door charred (body0, shields untouched); row0 (255px > radius), outside row3/row4 alive full HP",
+                in3S.AshDeathStarted && !in3S.IsAlive && in3S.Health == 0 &&
                 inDoorS.AshDeathStarted && inDoorS.ShieldHealth == 1100 && inDoorS.Health == 0 &&
+                in0S.IsAlive && in0S.Health == 270 && !in0S.AshDeathStarted &&
                 out3S.IsAlive && out3S.Health == 270 && !out3S.AshDeathStarted &&
                 out4S.IsAlive && out4S.Health == 270 && !out4S.AshDeathStarted && out4S.HelmetHealth == 370,
-                $"in3 ash={in3S.AshDeathStarted}/{in3S.Health} in0 ash={in0S.AshDeathStarted}/{in0S.Health} door ash={inDoorS.AshDeathStarted} shield={inDoorS.ShieldHealth} out3={out3S.IsAlive}/{out3S.Health} out4={out4S.IsAlive}/{out4S.Health}");
+                $"in3 ash={in3S.AshDeathStarted}/{in3S.Health} in0 alive/ash={in0S.IsAlive}/{in0S.AshDeathStarted}/{in0S.Health} door ash={inDoorS.AshDeathStarted} shield={inDoorS.ShieldHealth} out3={out3S.IsAlive}/{out3S.Health} out4={out4S.IsAlive}/{out4S.Health}");
             Check("Doom excludes mind-controlled zombie inside the radius (alive HP270, still charmed)",
                 charmedInS.IsAlive && charmedInS.Health == 270 && !charmedInS.AshDeathStarted && charmedInS.MindControlled,
                 $"alive={charmedInS.IsAlive} hp={charmedInS.Health} ash={charmedInS.AshDeathStarted} mc={charmedInS.MindControlled}");

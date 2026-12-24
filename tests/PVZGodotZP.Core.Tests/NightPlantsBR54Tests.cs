@@ -515,6 +515,46 @@ public class NightPlantsBR54Tests
         Assert.DoesNotContain("frozen", dayHost.Cues);
     }
 
+    [Fact]
+    public void IceShroom_SourceOrderPlantThenZombie_ChillIs1999AfterDetonation_And1899After100MoreFrozenTicks()
+    {
+        var host = new NightHost();
+        var zombie = Spawn(host, "Z_01", 311, 500f, 240f, 2);
+        var ice = Spawn(host, "P_15", 310, 120f, 240f, 2);
+        // Source Board::UpdateGameObjects updates plants before zombies. HitIceTrap sets
+        // ChilledTicks=2000/IceTrap=RandRangeInt(400,600); the same tick's UpdatePlaying
+        // unconditionally decrements both counters (Zombie.cpp 4617-4633, 7526-7544).
+        for (var t = 0; t < 100; t++)
+        {
+            host.Tick++;
+            ActorSimulation.Step(ice, host);
+            ActorSimulation.Step(zombie, host);
+        }
+        Assert.False(ice.IsAlive);
+        Assert.InRange(zombie.IceTrapTicks, 400, 599);
+        Assert.Equal(1999, zombie.ChilledTicks); // not 2000
+        var frozenX = zombie.X; var frozenTicks = zombie.IceTrapTicks;
+        for (var t = 0; t < 100; t++) { host.Tick++; ActorSimulation.Step(zombie, host); }
+        Assert.Equal(frozenX, zombie.X);          // stays exact X (combined failure was only chilled count)
+        Assert.Equal(frozenTicks - 100, zombie.IceTrapTicks);
+        Assert.Equal(1899, zombie.ChilledTicks); // not 1900
+    }
+
+    [Fact]
+    public void Doom_Radius250_Row0AtY50MissesBy5px_ProductionRow2AndRow3OnlyAreInside()
+    {
+        // Source Board::KillAllZombiesInRadius circle-vs-GetZombieRect. Doom at grid(2,3)
+        // has center (240,420); a row0 Z_01 at X200 has mPosY=50 and body rect y50..165.
+        // Nearest y=165 -> dy255 > radius250: geometric miss (not a burn-filter bug).
+        Assert.Equal(50f, BoardGeometry.GetZombiePosYBasedOnRow(200f, 0, TerrainKind.Day));
+        var spec = new AreaDamageSpec(240f, 420f, 250f, 3, 3, 1800, DamageKind.Explosion,
+            DamageFlags.Burn, DamageRangeFlags.All);
+        Assert.False(AreaDamageFilter.Hits(spec, 200f, 50f, 0));
+        Assert.True(AreaDamageFilter.Hits(spec, 130f, 250f, 2)); // row2 ScreenDoor rect inside
+        Assert.True(AreaDamageFilter.Hits(spec, 120f, 350f, 3)); // row3 ordinary inside
+        Assert.False(AreaDamageFilter.Hits(spec, 640f, 350f, 3)); // outside horizontal radius
+    }
+
     // ------------------------------------------------------------------ Doom-shroom
     [Fact]
     public void DoomShroom_After100Ticks_BurnRadius250Rows3_KillsSameCell_AddsCrater18000()

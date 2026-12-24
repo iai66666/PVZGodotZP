@@ -85,3 +85,10 @@
 - Non-z residuals are unchanged from R16-D02 (pre-existing before Round36; not altered by this z sync): PuffFume trail FadeOut active=0; NightPlants chill/frozen/P16/Doom-row0 quartet; PuffFume/Scaredy 1280 pixel oracles are fixed-4:3-only. No new product bug found in this pass.
 - Baseline Round37: build 0 err; Core 1878/0/0; CoordinateGate PASS190; LevelIdGate PASS171; capability current; validate-data exit0 crossIssues=0; selftest 239/0; golden 30/0.
 - Logs/evidence: `D:/all/项目/DSH工作区/runs/r37_*` and `r37b_r107all_*`; scripts `work/r14vis/r37/run-list-4x3.ps1`, `run-list-169.ps1`; baseline `work/r14vis/r37/{build-final,core,coordinate,levelid,capability}.log`, `work/r14vis/r14vis-{validate-data,selftest,save-golden}.log`. No commit.
+
+
+## Round38 follow-up — wide-aware old-probe capture/ROI (probe agent; no production change)
+
+- ScaredySporeR61/PuffFumeR60: capture expectation 800x600 → DisplayServer.WindowGetSize(); content→shot mapping via WidescreenLayout.ContentOffset + shot.Width/visible.X applied to Puff age30, Scaredy age30/age75, FumeCloud ROI. Final Scaredy 34/0 x2, PuffFume 49/0 x2 (original active>=1 FadeOut restored after concurrent ParticleEffects hold-ticks fix).
+- NightPlantsBR54: source-correct expectations 1999/1899 chilled, hits2, in0 alive270 (Doom circle miss by 5px; see W4_ROUND38_NONZ_TRIAGE_FADEOUT_R38.md). 42/0 x2.
+- Baseline Core 1881/0 (+3 concurrent facts); gates 190/171; selftest 239/0; validate crossIssues0; golden 30/0.

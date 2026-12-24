@@ -13,6 +13,7 @@ using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
+using PVZGodotZP.UI;
 
 namespace PVZGodotZP.Dev;
 
@@ -138,10 +139,22 @@ public partial class ScaredySporeR61Probe : Node
         if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
         var path = Path.Combine(AbsolutePath(_outDir), fileName);
         var error = image.SavePng(path);
-        Check("window capture " + fileName, error == Error.Ok && image.GetWidth() == 800 && image.GetHeight() == 600,
-            $"label={label} err={error} size={image.GetWidth()}x{image.GetHeight()}");
+        // Wide-aware: 800x600 window -> 800x600 shot; 1280x720 -Wide -> 1280x720 shot (visible is 1066x600, scaled).
+        var expectedWindow = DisplayServer.WindowGetSize();
+        Check("window capture " + fileName, error == Error.Ok && image.GetWidth() == expectedWindow.X && image.GetHeight() == expectedWindow.Y,
+            $"label={label} err={error} size={image.GetWidth()}x{image.GetHeight()} window={expectedWindow.X}x{expectedWindow.Y}");
         GD.Print($"SCAREDYR61 SHOT {fileName} label={label}");
         return image;
+    }
+
+    /// <summary>Content coords (LevelScene/board space) -> captured screenshot pixels; adds WidescreenLayout.ContentOffset and the viewport scale.</summary>
+    private Rect2 ShotRect(Rect2 contentRect, Image shot)
+    {
+        var visible = GetViewport().GetVisibleRect().Size;
+        var offset = WidescreenLayout.ContentOffset(visible);
+        var scale = shot.GetWidth() / visible.X;
+        return new Rect2((contentRect.Position.X + offset.X) * scale, (contentRect.Position.Y + offset.Y) * scale,
+            contentRect.Size.X * scale, contentRect.Size.Y * scale);
     }
 
     private readonly record struct DiffStats(int Count, double R, double G, double B);
@@ -332,7 +345,7 @@ public partial class ScaredySporeR61Probe : Node
                         var img30 = await CaptureAsync("01_scaredy_spore_flight_age30.png", "Scaredy straight spore puff1 age30 scale~1");
                         if (img30 is not null && baseline is not null)
                         {
-                            diff30 = RegionDiff(baseline, img30, new Rect2(frame30.X, frame30.Y, frame30.Width, frame30.Height));
+                            diff30 = RegionDiff(baseline, img30, ShotRect(new Rect2(frame30.X, frame30.Y, frame30.Width, frame30.Height), img30));
                             Check("window pixels: purple puff1 drawn inside Scaredy straight spore age30 rect (baseline-vs-shot diff)",
                                 diff30.Count >= 100 && diff30.B > diff30.G && diff30.R > diff30.G,
                                 $"rect=({Shot(frame30.X)},{Shot(frame30.Y)},{Shot(frame30.Width)},{Shot(frame30.Height)}) changed={diff30.Count} " +
@@ -351,7 +364,7 @@ public partial class ScaredySporeR61Probe : Node
                         var img75 = await CaptureAsync("02_scaredy_spore_still_alive_age75.png", "Scaredy straight spore alive at age75 (Puff would already be gone)");
                         if (img75 is not null && baseline is not null)
                         {
-                            diff75 = RegionDiff(baseline, img75, new Rect2(frame75.X, frame75.Y, frame75.Width, frame75.Height));
+                            diff75 = RegionDiff(baseline, img75, ShotRect(new Rect2(frame75.X, frame75.Y, frame75.Width, frame75.Height), img75));
                             Check("window pixels: Scaredy spore still visible at age75 (not Puff's age-75 death)",
                                 diff75.Count >= 100 && diff75.B > diff75.G && diff75.R > diff75.G,
                                 $"rect=({Shot(frame75.X)},{Shot(frame75.Y)},{Shot(frame75.Width)},{Shot(frame75.Height)}) changed={diff75.Count} " +

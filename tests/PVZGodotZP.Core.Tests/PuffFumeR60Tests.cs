@@ -494,6 +494,32 @@ public class PuffFumeR60Tests
     }
 
     [Fact]
+    public void PuffTrail_FadeOutTargetEmitter_StaysActive50Ticks_EvenWithZeroLiveParticles()
+    {
+        Assert.True(ParticleCatalog.TryGet("puff_shroom_trail", out var def));
+        ParticleEffectState? empty = null;
+        for (uint seed = 1; seed < 2000 && empty is null; seed++)
+        {
+            var candidate = new ParticleEffectState(def, 253f, 330f, seed);
+            for (var i = 0; i < 200 && !candidate.Finished && empty is null; i++)
+            {
+                if (candidate.LiveParticleCount == 0) empty = candidate;
+                else candidate.Step();
+            }
+        }
+        Assert.NotNull(empty);
+        if (empty is null) return;
+        Assert.False(empty.Finished);
+        Assert.Equal(0, empty.LiveParticleCount);
+        Assert.True(empty.TriggerCrossFade("FadeOut"));
+        var steps = 0;
+        while (!empty.Finished && steps < 200) { empty.Step(); steps++; }
+        Assert.True(empty.Finished);
+        Assert.InRange(steps, 49, 51); // source allocates FadeOut target emitter with systemDuration=50
+        Assert.Equal(0, empty.LiveParticleCount);
+    }
+
+    [Fact]
     public void MuzzleRuntime_SpawnsMinActiveSixToEight_AndFinishesAfter20Ticks()
     {
         Assert.True(ParticleCatalog.TryGet("puff_shroom_muzzle", out var def));

@@ -331,6 +331,12 @@ public sealed class ParticleEffectState
     private readonly List<EmitterState> _emitters = new();
     private readonly Mt19937 _rng;
     private ParticleEmitterDefinition? _fadeEmitter;
+    // R38: source CrossFade() allocates a FadeOut target emitter per source emitter even when the
+    // source emitter currently has no live particles; its systemDuration is the crossfade
+    // duration (50 for PuffShroomTrail), so the particle system/attachment stays active for
+    // those ticks before dying. Port single-fade-emitter state keeps the same lifetime even
+    // when there are zero particles to blend.
+    private int _crossFadeHoldTicks;
     private int _nextParticleUid;
 
     public ParticleEffectState(ParticleSystemDefinition definition, float x, float y, uint seed)
@@ -482,7 +488,9 @@ public sealed class ParticleEffectState
                 anyAlive = true;
         }
         Updates++;
-        if (!anyAlive)
+        if (_crossFadeHoldTicks > 0)
+            _crossFadeHoldTicks--;
+        if (!anyAlive && _crossFadeHoldTicks <= 0)
             Finished = true;
     }
 
@@ -938,16 +946,18 @@ public sealed class ParticleEffectState
         if (fadeDef is null)
             return false;
         var any = false;
+        var holdTicks = 0;
         foreach (var emitter in _emitters)
         {
             if (emitter.Dead)
                 continue;
             emitter.StopSpawning = true;
+            var duration = Math.Max(1, (int)fadeDef.CrossFadeDuration.Evaluate(emitter.TimeValue, Unit()));
+            holdTicks = Math.Max(holdTicks, duration);
             foreach (var particle in emitter.Particles)
             {
                 if (particle.CrossFadeTotal > 0)
                     continue;
-                var duration = Math.Max(1, (int)fadeDef.CrossFadeDuration.Evaluate(emitter.TimeValue, Unit()));
                 particle.CrossFadeTotal = duration;
                 particle.CrossFadeAge = 0;
                 particle.CrossFadeAlphaInterp = Unit();
@@ -958,6 +968,7 @@ public sealed class ParticleEffectState
         }
         if (any)
             _fadeEmitter = fadeDef;
+        _crossFadeHoldTicks = Math.Max(_crossFadeHoldTicks, holdTicks);
         return true;
     }
 }
