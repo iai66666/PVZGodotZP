@@ -35,6 +35,8 @@ public class ShadowR41Tests
         "PUMPKIN" => (-3f, 46f),
         // W5 M1: DrawShadow 3886-3890 FLOWER_POT raw (-4,46); height +26 → 72.
         "FLOWER_POT" => (-4f, 46f),
+        // W5 M2 R99: DrawShadow KERNELPULT branch sets (0,47); height offset 0.
+        "KERNEL_PULT" => (0f, 47f),
         _ => (-3f, 51f),
     };
 
@@ -96,7 +98,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(28, shadowed.Count); // W5 M1: + P_33 CABBAGE_PULT (-3,51) + P_34 FLOWER_POT (-4,46); r155 26: + P_32
+        Assert.Equal(29, shadowed.Count); // W5 M1: + P_33 CABBAGE_PULT (-3,51) + P_34 FLOWER_POT (-4,46); R99: + P_35 KERNEL_PULT reward art (0,47); r155 26: + P_32
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -205,6 +207,15 @@ public class ShadowR41Tests
                 Assert.Equal(1f, shadow.ScaleX);
                 Assert.Equal(1f, shadow.ScaleY);
                 Assert.Equal(26f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId == "KERNEL_PULT")
+            {
+                // W5 M2 R99 art metadata: DrawShadow KERNELPULT branch raw (0,47), scale 1; height 0.
+                Assert.Equal(0f, shadow.OffsetX);
+                Assert.Equal(47f, shadow.OffsetY);
+                Assert.Equal(1f, shadow.ScaleX);
+                Assert.Equal(1f, shadow.ScaleY);
+                Assert.Equal(0f, plant.PlantDrawHeightOffset);
             }
             else
             {

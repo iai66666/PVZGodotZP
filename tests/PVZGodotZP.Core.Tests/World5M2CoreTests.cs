@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
@@ -73,6 +74,24 @@ public sealed class World5M2CoreTests
         Assert.True(LevelSceneRoute.IsImplemented("4-10", data)); Assert.True(LevelSceneRoute.IsImplemented("5-1", data));
         foreach (var idx in new[] { 43, 44, 45, 46, 47, 48, 49 }) { var p = data.GetLevel(idx).Definition; Assert.Equal(2, p.SchemaVersion); Assert.False(LevelSceneRoute.IsImplemented(p, data)); Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(p, data)); }
         var final = data.GetLevel(50).Definition; Assert.Equal(3, final.SchemaVersion); Assert.False(final.Capabilities?.LevelScene == true); Assert.False(LevelSceneRoute.IsImplemented(final, data));
+    }
+
+    [Fact]
+    public void P35_KernelPult_RewardArtIsSourceBacked_ButGameplayRemainsDeferred()
+    {
+        var data = GameDataLoader.LoadEmbedded(); var catalog = ActorCatalog.LoadEmbedded(); var p35 = catalog.Get("P_35");
+        Assert.Equal("KERNEL_PULT", p35.LegacyId); Assert.Equal(ActorImplementationStatus.DataOnly, p35.Status);
+        Assert.NotNull(p35.Reanim); Assert.Equal("Cornpult", p35.Reanim!.Body); Assert.Equal("anim_idle", p35.Reanim.BodyIdle);
+        Assert.Equal("anim_shooting", p35.Reanim.Shoot); Assert.Contains("Cornpult_butter", p35.Reanim.HiddenTracks);
+        Assert.NotNull(p35.BodyRate); Assert.NotNull(p35.Blink); Assert.Equal("anim_face", p35.Blink!.AttachTrack);
+        Assert.NotNull(p35.Shadow); Assert.Equal(0f, p35.Shadow!.OffsetX); Assert.Equal(47f, p35.Shadow.OffsetY);
+        // Reward/preview art only: no shooter/butter gameplay component was added for M3, and played-plant count is unchanged.
+        Assert.Equal(new[] { "health" }, p35.Components.Select(c => c.Type).ToArray()); Assert.False(p35.HasComponent("shooter"));
+        Assert.Equal(34, catalog.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
+        var d = data.GetLevel(42).Definition; Assert.Equal("KERNEL_PULT", Assert.Single(d.Reward.Seeds));
+        Assert.DoesNotContain("KERNEL_PULT", d.SeedBank.Chooser!.Pool); Assert.Equal(34, d.SeedBank.Chooser.Pool.Count);
+        var next = data.GetLevel(43).Definition; Assert.Equal(2, next.SchemaVersion); Assert.False(LevelSceneRoute.IsImplemented(next, data));
+        Assert.Equal(42, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]

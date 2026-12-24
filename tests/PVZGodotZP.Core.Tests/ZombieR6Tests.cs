@@ -236,6 +236,15 @@ public class ZombieR6Tests
                 Assert.Equal(1f, plant.Shadow.ScaleY, 3);
                 continue;
             }
+            if (plant.LegacyId == "KERNEL_PULT")
+            {
+                // W5 M2 R99: Plant::DrawShadow KERNELPULT branch sets (0,47); height offset 0.
+                Assert.Equal(0f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(47f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleX, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleY, 3);
+                continue;
+            }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
             Assert.Equal(51f, plant.Shadow.OffsetY, 3);
         }

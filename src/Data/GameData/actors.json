@@ -4112,7 +4112,23 @@
       "projectile": "KERNEL",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Cornpult",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": ["Cornpult_butter"],
+        "visibleTracks": [],
+        "evidence": "R99 R7-DATA-01 source mapping: Reanimator.cpp:126 REANIM_KERNELPULT -> reanim/Cornpult.reanim; startup_slice/reanim/json/Cornpult.json exported through existing export_reanim.py from EN main.pak compiled/reanim/Cornpult.reanim.compiled (json sha256 b902aa7f63a44be99722ea80bc784c2730900e790d6b946240694f557fa14e8c). animations anim_blink 0..4, anim_idle 5..23 (19f), anim_shooting 24..57 (34f), anim_full_idle 58..76, anim_face 5..76; 21 images, unresolved=0. Plant.cpp:453-455 PlantInitialize hides render group prefix Cornpult_butter at idle (kernal shown); Plant.cpp:786-812 uses anim_shooting/counter30 in M3 gameplay (NOT implemented here)."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
@@ -4120,8 +4136,41 @@
           "type": "health"
         }
       ],
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "R99 art metadata: Plant.cpp 162-168 every body-reanim plant rolls RandRangeFloat(10,15); Kernel-pult is not in the pea-family override switch (220-238)."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 5
+          }
+        ],
+        "hideTrackPrefix": "anim_eye",
+        "evidence": "R99 art metadata: Cornpult.json animations anim_blink 0..4=5f; Plant.cpp:184 mBlinkCountdown=400+Rand(400); generic AttachBlinkAnim anim_face; Plant.cpp:3044 hides anim_eye while blinking (no such track in Cornpult, same default as P_33)."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 0,
+        "offsetY": 47,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "layer": "actor",
+        "evidence": "R99 art metadata: Plant.cpp DrawShadow SEED_KERNELPULT branch sets aShadowOffsetX=0, aShadowOffsetY=47; PlantDrawHeightOffsetY=0 so actor-local (0,47); default shadow texture/scale/z same as P_33."
+      },
       "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "evidence": "R99 R7-DATA-01: P_35 KERNEL_PULT reward/preview art is now source-backed (Cornpult reanim + bodyRate/blink/shadow; 5-2 reward 2x AwardScreen uses real plant pose). Status intentionally stays dataOnly: no shooter/butter gameplay components, no claim of M3 playability; 5-3 remains pending schema v2, KERNEL_PULT is not in 5-2 chooser pool34 and cannot be selected/played."
     },
     {
       "actorId": "P_36",
