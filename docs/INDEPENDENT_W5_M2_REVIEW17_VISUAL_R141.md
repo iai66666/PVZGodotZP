@@ -37,13 +37,13 @@
 
 ## 2. 画面/像素证据（本轮官方）
 
-- 官方双窗每窗24张 M2 PNG、37张 M1 PNG；本轮不逐张目检全部，只抽看与本轮输出相关的已保存图并做程序化哈希确定性。四组对 R16 fresh 对应目录逐张 SHA256 **24/24、24/24、37/37、37/37 全同**（比较脚本输出见本席终端；文件均在 `work\runs\w5r17vis_*` 与 `work\runs\w5r16vis_*`）。
-- 支持 R104 的可见证据链：800 首可见滑入 age0 offY516 属“面板自屏底下方入”，与上一轮到 `age10/24` 的截图及 R16 的像素带独立 oracle 一致；1280 同状态同图哈希稳定。宽屏 root offset=(133,0)、visible=(1066,600)，官方所有场景保持该宽屏映射。
-- 独立新角度 800 像素核对：滑入中预测面板顶 phys=87+offY，实测深色带覆盖/起始在容差2.5px内。例如 S52 n26 age23 offY0.505 pred87.505→bands含[82..86]/[88]覆盖；n27 age24 offY0.034 pred87.034→[82..87]；n28 age25 pred87→[82..87]；S51 n33 age23 offY0.505→同S52，n35 age25 offY0→87。bootstrap阶段N=3/4/5与S51 N=10/11/12因预测top603/602.966/602.495 > h−3，按既有 PixelCheck 规则记 `PIXEL_SKIP`（面板在屏下，不是FAIL）。本轮新角度共42 PNG，正式83通过含所有有像素前景的检查和jitter最终图（settled offY0 pred87→band82..87）。
+- 官方双窗每窗24张 M2 PNG、37张 M1 PNG；本轮未逐张目检全部。实际目检三张本轮 fresh 图：官方 1280 `w5r17vis_m2_1280_01_chooser34_flowerpot.png`（面板贴左、34卡及FLOWER_POT末位/价格完整，右侧屋顶街景与僵尸预览存在，未见新白边、拉伸或文字越框）；独立800 `w5r17vis_final_800_S51_n033.png`（5-1 age23近入位、左锚面板与右侧预览完整）及 `w5r17vis_final_800_S52_n029.png`（5-2 age26稳态34卡）。另做程序化哈希确定性：四组官方 PNG 对 R16 fresh 对应目录逐张 SHA256 **24/24、24/24、37/37、37/37 全同**（文件均在 `work\runs\w5r17vis_*` 与 `work\runs\w5r16vis_*`）。
+- 支持 R104 的可见证据链：800 首可见滑入 age0 offY516 属“面板自屏底下方入”，offY符合独立 double-smoothstep；宽屏 root offset=(133,0)、visible=(1066,600)，官方场景保持该宽屏映射。R16 的目检/像素带结论不作为本轮新证据，只作跨轮截图哈希对照。
+- 独立新角度800像素核对：滑入中预测面板顶 `phys=87+offY`，实测深色带与pred相交在容差2.5px内。例：S52 n26 age23 offY0.505 pred87.505，bands含[82..86]及[88..88]；n27 age24 offY0.034 pred87.034→[82..87]；n28 age25 pred87→[82..87]；S51 n33 age23 offY0.505→同S52，n35 age25 offY0→87。起始N=3/4/5与S51 N=10/11/12的面板pred603/602.966/602.495在屏下（>h−3），按既有 PixelCheck 规则记 `PIXEL_SKIP`，不是FAIL；一旦pred入屏后新角度全部像素检查PASS。42 PNG含继承场景图；新增jitter最终图为settled offY0 pred87→band82..87。
 
 ## 3. 新方法 A：逐 tick 的 fresh-scene 单帧边界密集扫描（新 seed 20261317）
 
-此前 R15/R16 的做法是少数 delta 采样（如0.10/0.15/0.30）与自然 TimeScale20；本轮换成**每个采样新建 LevelScene+全新profile，只调用一次 `_Process(N×0.01)`**，在两端边界前后逐点验证，避开重复使用同一场景的残留状态。scratch项目复制于本轮 R16 探针之后，类/文件改名为 `W5Review17VisualProbe`，并校验关键源与主仓哈希相等（§5）。
+此前 R15/R16 的做法是少数 delta 采样（如0.10/0.15/0.30）与自然 TimeScale20；本轮换成**每个采样新建 LevelScene+全新profile，只调用一次 `_Process(N×0.01)`**，在两端边界前后逐点验证，避开重复使用同一场景的残留状态。scratch项目是本轮从 R16 仓外探针目录复制的独立副本，类/文件改名为 `W5Review17VisualProbe`，并校验关键源与主仓哈希相等（§5）。
 
 ### 3.1 5-2 无 DaveShift（20 点：N=2,3,4,5,6,10,19,24,25,26,27,28,29,30,31,35,40,50,74,100）
 
@@ -55,7 +55,7 @@
 ### 3.2 5-1 DaveShift2500（16 点：N=9,10,11,12,17,29,33,34,35,36,37,40,45,60,74,100）
 
 fresh5-1 profile（pool33），`SeekTo6400` 后 `Effective3900`、`DaveShift2500`、`SimClock0`、UI None；同法每次只调用 `_Process(N×.01)`：
-- N=9：无 UI；N=10首次 `SlidingIn age0`；N=10..34与N=33..34等全部 `Intro+SlidingIn age=N−10`，`Effective=3900+10N=4000+10age`，`Timeline=6400+10N=6500+10age`，曲线/按钮Y与oracle一致。R104原先被跳过的正是这里的Effective窗口，现逐点未复现。
+- N=9：无 UI；N=10首次 `SlidingIn age0`；N=10,11,12,17,29,33,34 全部 `Intro+SlidingIn age=N−10`，`Effective=3900+10N=4000+10age`，`Timeline=6400+10N=6500+10age`，曲线/按钮Y与oracle一致。R104原先被跳过的正是这里的Effective窗口，本轮逐点验证通过。
 - N=35首次 `PhaseChooser/Interactive age25=clock35−10`，entryClock35、Tick=基线+35、TL6750/Effective4250；N=36,37,40,45,60,74,100全部 `age=N−10=25+(N−35)`，runtime Tick/TL/Battle冻结。
 - 全16点：`preview elapsed=基线elapsed+N`，pool33、daveShift2500、battle0，0 bad。日志 `R17V S51_SWEEP` 16行 + `[R17V PASS S51-1 :6993]`。
 
@@ -67,8 +67,8 @@ fresh5-1 profile（pool33），`SeekTo6400` 后 `Effective3900`、`DaveShift2500
 
 ## 5. 复现、源码身份与边界
 
-- 官方 runner 为本轮自建 locale-neutral 副本 `work\w5-m2-review17-visual-r141\runner-nolocale-r141vis.ps1`（SHA256 `6D0B2386AEC4C3863F716A6CC43700F30E03B8CF657A4B275458D7E2BF9DBBFF`）；与原 `work\r142-chooser-rerun.ps1` 仅少 `--locale/--lang` 两条CLI override（Compare-Object确认；避免已知R93内部profile=CN段被覆盖的非产品OBS）。
-- 本席新角度 runner：`work\w5-m2-review17-visual-r141\run-scratch17vis.ps1`（SHA256 `B56439C6F8EF9E657BAFBA3E52B7A4CCF860BF406E8B7D95413BAAEE7CBB4B7E`），scratch=`work\w5-m2-review17-visual-r141\scratchproj`；探针 `src\Dev\W5Review17VisualProbe.cs`（72,850 B，SHA256 `886F4A346F9E6A8E6E7EFE1778410CADD44E89AD9B2718C6BBC7AAE61FE34CD9`）/`.tscn`（SHA256 `6D4A107AEA8AEDD702C728DA44680D3C455870874D6572F72A3514BB30290686`）。scratch关键生产源与主仓HEAD SHA256相等：`LevelScene.SeedChooser.cs 4AC69E21…0638A2`、`LevelRuntime.cs 25B9F4BA…9B1C7C`、`LevelRuntime.Advance.cs EA593931…BBEFAE`、`ActorSimulation.cs 7220C221…E7F476`、`SeedChooserLayout.cs 914DB5E9…A344747`、`5-1.json 3E1D9977…C048D8`、`5-2.json 171DC3D9…C116D8`。scratch只增本席探针文件；未改主仓production/test。
+- 官方 runner 为本轮使用的 locale-neutral 副本 `work\w5-m2-review17-visual-r141\runner-nolocale-r141vis.ps1`（从 R15 同名 runner 复制；SHA256 `6D0B2386AEC4C3863F716A6CC43700F30E03B8CF657A4B275458D7E2BF9DBBFF`）；与原 `work\r142-chooser-rerun.ps1` 仅少 `--locale/--lang` 两条CLI override（Compare-Object确认；避免已知R93内部profile=CN段被覆盖的非产品OBS）。
+- 本席新角度 runner：`work\w5-m2-review17-visual-r141\run-scratch17vis.ps1`（SHA256 `B56439C6F8EF9E657BAFBA3E52B7A4CCF860BF406E8B7D95413BAAEE7CBB4B7E`），scratch=`work\w5-m2-review17-visual-r141\scratchproj`；探针 `src\Dev\W5Review17VisualProbe.cs`（72,850 B，SHA256 `886F4A346F9E6A8E6E7EFE1778410CADD44E89AD9B2718C6BBC7AAE61FE34CD9`）/`.tscn`（SHA256 `6D4A107AEA8AEDD702C728DA44680D3C455870874D6572F72A3514BB30290686`）。scratch关键生产源与主仓HEAD SHA256相等：`LevelScene.SeedChooser.cs 4AC69E21…0638A2`、`LevelRuntime.cs 25B9F4BA…9B1C7C`、`LevelRuntime.Advance.cs EA593931…BBEFAE`、`ActorSimulation.cs 7220C221…E7F476`、`SeedChooserLayout.cs 914DB5E9…A344747`、`5-1.json 3E1D9977…C048D8`、`5-2.json 171DC3D9…C116D8`。scratch为仓外副本，其中保留R16旧探针并新增W5Review17探针；未改主仓production/test。
 - 复现命令（官方，均为本轮实际执行）：
 
 ```powershell
@@ -79,7 +79,7 @@ pwsh -NoProfile -File D:\all\项目\DSH工作区\work\w5-m2-review17-visual-r141
 pwsh -NoProfile -File D:\all\项目\DSH工作区\work\w5-m2-review17-visual-r141\run-scratch17vis.ps1 -Tag w5r17vis_final_800 -Resolution 800x600 -TimeoutSec 300 -NoBuild
 ```
 
-- **边界**：① 新角度独立探针最终仅800×600；1280×720-Wide 本轮的PASS来自重新实跑的官方 `R93W5M2Probe`/`R49W5M1Probe`（各136/0、144/0），不声称本席新的S52/S51/J52/J51 场景在1280实跑；按lead收尾令未再扩跑。② 未重扫4-1之前/W4旧全量；未自然打穿20/10波；未重跑Core/golden/selftest/validate/gates/capability，不冒称。③ 未跑CN/HD/全屏；未重开W5 finished replay（deferred）；未把W16/15的旧日志作为本轮fresh证据。④ 初始工作树clean；交付前仅见并行席新增未跟踪 `docs\INDEPENDENT_W5_M2_REVIEW17_MECH_R141.md`（非本席改动），本席只新增本文件；未commit。
+- **边界**：① 新角度独立探针最终仅800×600；1280×720-Wide 本轮的PASS来自重新实跑的官方 `R93W5M2Probe`/`R49W5M1Probe`（各136/0、144/0），不声称本席新的S52/S51/J52/J51 场景在1280实跑；按lead收尾令未再扩跑。② 未重扫4-1之前/W4旧全量；未自然打穿20/10波；未重跑Core/golden/selftest/validate/gates/capability，不冒称。③ 未跑CN/HD/全屏；未重开W5 finished replay（deferred）；未把REVIEW15/16的旧日志当本轮fresh证据，只对它们做PNG跨轮哈希对照。④ 初始工作树clean；交付前仅见并行席新增未跟踪 `docs\INDEPENDENT_W5_M2_REVIEW17_MECH_R141.md`（非本席改动），本席只新增本文件；未commit。
 
 ## 6. 最终判定
 

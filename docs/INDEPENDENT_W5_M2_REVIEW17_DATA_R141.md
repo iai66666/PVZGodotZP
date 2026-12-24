@@ -11,7 +11,7 @@
 
 - **fresh 官方双窗全部 exit0**：`R93W5M2Probe` 800×600 与 1280×720-Wide 各 **136 pass / 0 fail**（各24 PNG）；`R49W5M1Probe` 5-1 边界双窗各 **144 pass / 0 fail**、`R49 VALUES` 各 **91 / 0**（各37 PNG；`potCount=25`, `bungeeWaves=[5,9]`, `awardSeed=FLOWER_POT`, `savedLevel=42`, `hasFlowerPot=True`）。四跑均 `exit=0 timedOut=False`，无 FAIL 行。
 - **本轮真正跑完了第16轮因外层预算截断而未取得结果的独立新角度**（仓外 scratch，真窗，seed=20261316）：**最终 800×600 与 1280×720-Wide 各 32 pass / 0 fail**。新角度是：① 5-1 首通先让 Dave 对话停留 90 帧（SimClock 大幅领先 Timeline），再用真实 Intro click handler 逐句清完 1201..1204，验 EffectiveCutsceneTick 播种 / 对齐 / 点击门 / 真选卡到 10波25盆Battle；② 亚 1 倍速自然 `Engine.TimeScale` 从 tick0 起（5-2 0.25×、5-1 0.5×，实产出大量 0-tick 帧与 1-tick 帧）；③ chooser 中途快照→真实 profile resume 槽→新 LevelScene 的 Continue Game?→真实 Continue→重新滑入→补选 3 卡→Battle（5-2 20波20盆、5-1 10波25盆）。
-- **透明记录（不是产品 FAIL）**：该 scratch 首次 800 跑得 **26 pass / 6 fail**；6 条唯一 FAIL 全部是 R16 未跑过的探针断言/夹具自误（旧假设 Timeline=0、把归档在 Intro 而实际上源码/门不接受的直接 `SetPaused` 当应成功、5-1 仍硬写 Timeline4250、TimeScale=0 时等 InBank、把 5-1 快照 Tick 硬写 675）。逐条核清后**只改仓外 scratch 探针**并整跑重跑两窗，32/0×2；所有产品断言对应的实际状态在首跑日志中已经是正确值。详见 §3.2。**未把这 6 条计作产品 FAIL，也不把未修正前的 800 日志当 PASS 证据。**
+- **透明记录（不是产品 FAIL）**：该 scratch 首次 800 跑得 **26 pass / 6 fail**；6 条唯一 FAIL 全部是 R16 未跑过的探针断言/夹具自误（旧假设 Timeline=0、把项目/源码在 Intro 不接受的直接 `SetPaused`（DaveCanPause=false）当应成功、5-1 仍硬写 Timeline4250、TimeScale=0 时等 InBank、把 5-1 快照 Tick 硬写 675）。逐条核清后**只改仓外 scratch 探针**并整跑重跑两窗，32/0×2；所有产品断言对应的实际状态在首跑日志中已经是正确值。详见 §3.2。**未把这 6 条计作产品 FAIL，也不把未修正前的 800 日志当 PASS 证据。**
 - 改动边界：主仓只新增本报告；未改 production/test/data，未 commit。全部构建/运行产物在仓外 work/runs/appdata 与 git-ignored build 目录。
 
 ## 1. 已读 / 范围 / 只读边界
@@ -33,7 +33,7 @@
 - 四份日志的唯一尾行均为 `META exit=0 timedOut=False ...`；`R93M2 FAIL` / `R49 FAIL` 行数 0。
 - 宽屏证据：`m2_800` 与 `m1_800` 的 `run.log:27` 为 `WIDESCREEN attach ... position=(0,0) size=(800,600) visible=(800,600)`；`m2_1280` 与 `m1_1280` 的 `:27` 为 `position=(133,0) size=(800,600) visible=(1066,600)`。
 - 两窗 R49 VALUES 同值：`pass=91 fail=0 potCount=25 cabbageHitHealth=230 shield=1100 bungeeWaves=[5,9] sky=2 releasedDrops=1 awardSeed=FLOWER_POT savedLevel=42 hasFlowerPot=True`。
-- 这两个官方探针的断言集本轮未改、未弱化；R104 的 EffectiveCutsceneTick 播种、entry 后 overshoot、pointer Phase 门检查均在各自 136 项内且日志为 PASS（见 `m2_800` `:3108-3159` 一带及 wide 同段）。本席未把这些官方断言逐项抄作独立 oracle。
+- 这两个官方探针的断言集本轮未改、未弱化；R104 的 EffectiveCutsceneTick 播种、entry 后 overshoot、pointer Phase 门检查均在各自 136 项内且日志为 PASS（见 `m2_800` `:2860-2861,2940-2941,3156-3159` 及 wide 同段）。本席未把这些官方断言逐项抄作独立 oracle。
 
 ## 3. 独立新角度实窗（仓外 scratch；此前第16轮未取得结果）
 
@@ -53,12 +53,12 @@ scratch = `work\w5-m2-review16-data-r141\scratchproj`（R16 复制自 HEAD；本
 
 首跑 `runs\w5r17data_s16_800\run.log`（1683行，SHA256 `2ED6AF2A5FC265BA8F12B65B9B5C251646ACD746F635F71C4794CEE4B591E557`）`R16D SUMMARY ... pass=26 fail=6 completed=True`。日志各 FAIL 同时写 stdout+stderr，所以 grep 会有 12 行，唯一 FAIL=6（:174,179,572,573,724,1113）。逐条：
 
-1. **`clock runs while Dave dialogue freezes Timeline` 期望 `Timeline==0`（首跑 :174）**：实际 `clock=275→423`、`Timeline=2750→2750`、同 Dave msg1201。Dave 在 timeline2750 才进入对话；冻结不变量是相对对话开始值不变，不是必为0。原断言错误；改为 `waitLast.Timeline==waitFirst.Timeline && >0`（同时仍要求 clock 增≥40、daveIdx不变）。产品实测值本就对。
-2. **直接 `SetPaused(true,false)` during SlidingIn 期望成功（首跑 :179）**：返回 `paused=false`，因为 `src\Level\LevelScene.cs:5705-5707` 只在 Intro 且 `runtime.DaveCanPause` 时允许暂停，此刻 Dave 已清完（DavePhase Off，DaveCanPause=false）；用户 ESC 分支同源门 `LevelScene.cs:4168`，而源码 `CutScene::KeyDown`（`CutScene.cpp:1686-1693`）在 Intro 只处理 Dave 推进/作弊取消、不调用暂停，`Board::KeyDown:7712-7717` 又把 Intro 的键全部交给 CutScene。故该阶段直接调用私有 `SetPaused` 不是可达 ESC 路径。**改为断言“该请求被拒（paused=false）”，报告不把它算作 pause-freeze 已测**；同时未发现实际 ESC 暂停回归。
+1. **`clock runs while Dave dialogue freezes Timeline` 期望 `Timeline==0`（首跑 :174）**：实际 `clock=275→423`、`Timeline=2750→2750`、同 Dave msg1201。首个等待样本（clock275）时 Timeline 已在 2750 并随后保持不变；冻结不变量是相对进入对话后的值不变，不是必为0。原断言错误；改为 `waitLast.Timeline==waitFirst.Timeline && >0`（同时仍要求 clock 增≥40、daveIdx不变）。产品实测值本就对。
+2. **直接 `SetPaused(true,false)` during SlidingIn 期望成功（首跑 :179）**：调用后 `_paused` 仍为 false（`worked=False`），因为 `src\Level\LevelScene.cs:5705-5707` 只在 Intro 且 `runtime.DaveCanPause` 时允许暂停，此刻 Dave 已清完（DavePhase Off，DaveCanPause=false）；用户 ESC 分支同源门 `LevelScene.cs:4168`，而源码 `CutScene::KeyDown`（`CutScene.cpp:1686-1693`）在 Intro 只处理 Dave 推进/作弊取消、不调用暂停，`Board::KeyDown:7712-7717` 又把 Intro 的键全部交给 CutScene。故该阶段直接调用私有 `SetPaused` 不是可达 ESC 路径。**改为断言“该请求被拒（paused=false）”，报告不把它算作 pause-freeze 已测**；同时未发现实际 ESC 暂停回归。
 3. **5-1 慢速测试把 Timeline 硬写 4250（首跑 :572）**：R104 已裁定 5-1 首通带 DaveShift2500，PhaseChooser 对应 **Timeline6750 / Effective4250**。实测 `tl6750 eff4250 clock678 entry678 age25`，公式 `age=25+max(0,Clock−Entry)=25` 对；是断言忘了 5-1 的 shift。改为 `expectedTimeline=is52?4250:6750`。
 4. **同一慢速段 `BattleTick0 in chooser` 断言里硬写 Timeline==4250（首跑 :573）**：`previewBad=0`，唯一失败是 5-1真实 timeline6750；随 #3 改为 expectedTimeline。产品无异常。
-5. **快照夹具把 `Engine.TimeScale=0` 留在选卡循环（首跑 :724、:1113 的 `p1=False`）**：真实 pointer 已被接受、selection 已变3张、`snapChooser` 已正确有序三张，但 `PickIds` 要等飞行结束 `State==InBank`，TimeScale0 下永远到不了（首跑日志紧邻输出 flight ticks 130..155、selection 13? 实际 `snapChooser=[...三张正确...]`）。把进入 Interactive 后的 TimeScale 恢复1.0 再选，修正后 `p1=True`、`InBank:16`（两窗）。
-6. **5-1 快照 TargetTick 硬写675（首跑 :1113）**：自然首通5-1在 Dave 对话上的等待也计入 runtime.Tick（此处777）；快照正确保存当时 live `rt.Tick` 与 TL6750，恢复目标理应等于 live tick，而不是 Timeline/10 的675。5-2仍是425。断言改为 `snap.TargetTick==rt.Tick`（即取快照前的live Tick），并保留 PhaseChooser/BattleTick0/TL6750/有序三张要求；修正后两窗过。
+5. **快照夹具把 `Engine.TimeScale=0` 留在选卡循环（首跑 :724、:1113 的 `p1=False`）**：真实 pointer 已被接受（日志 `LEVEL chooser pick ... bank=1..3/6`、selection 3张，`snapChooser` 已正确有序三张），但 `PickIds` 还要等飞行结束 `State==InBank`；首跑保留了 `TimeScale=0`，飞行的 chooser tick 不推进（日志显示 `flight ticks=130..155`），所以等到 `InBank` 的循环超时得到 `p1=False`。这是夹具把 TimeScale 留在0所致；把进入 Interactive 后的 TimeScale 恢复1.0 再选，修正后 `p1=True`、`InBank:16`（两窗）。
+6. **5-1 快照 TargetTick 硬写675（首跑 :1113）**：自然首通5-1在 Dave 对话上的等待也计入 runtime.Tick（首跑实际790，夹具修正后777，均非675）；快照正确保存当时 live `rt.Tick` 与 TL6750，恢复目标理应等于 live tick，而不是 Timeline/10 的675。5-2仍是425。断言改为 `snap.TargetTick==rt.Tick`（即取快照前的live Tick），并保留 PhaseChooser/BattleTick0/TL6750/有序三张要求；修正后两窗过。
 
 **结论**：首跑 6 条均属于探针旧假设/夹具，不是产品值错误；修正只改仓外 `W5Review16DataProbe.cs`（原件已备份），未改 production/test/data；修正后同一产品代码两窗各32/0完成。对第2条是**把不可达的期望改为有源码依据的拒绝断言**（覆盖弱于原设想），不冒称测过 SlidingIn 暂停冻结；其余是等价或更严的 oracle/夹具修正。
 
