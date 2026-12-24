@@ -37,6 +37,9 @@ public static class RowBandZ
     public const int DancerBodySlot = 13;
     public const int DancerArmSlot = 14;
     public const int HighestActorSlot = DancerArmSlot;
+    /// <summary>R56: dedicated Bungee shadow row layer strictly below the initial Bungee body (GraveSlot=-3).</summary>
+    public const int BungeeShadowOffset = GraveOffset - 1;
+    public static int BungeeShadow(int row) => At(row, BungeeShadowOffset);
 
     public const int ProjectileSlot = 50;
     public const int MowerSlot = 60;

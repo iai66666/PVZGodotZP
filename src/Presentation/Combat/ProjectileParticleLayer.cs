@@ -30,6 +30,8 @@ public sealed partial class ProjectileParticleLayer : Node2D
 
     /// <summary>r131: when set, only sprites whose Row equals this value are drawn. null = legacy all-rows layer.</summary>
     public int? RowFilter { get; set; }
+    /// <summary>R56: optional sprite predicate (Bungee-attached hit particles are routed to their own dynamic layer, not normal row layers).</summary>
+    public Func<ProjectileParticleSprite, bool>? SpriteFilter { get; set; }
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private bool _warnedMissingResolver;
@@ -51,7 +53,8 @@ public sealed partial class ProjectileParticleLayer : Node2D
     {
         for (var i = 0; i < items.Count; i++)
         {
-            if (RowFilter is not { } row || ProjectileParticleLayerRules.Draws(row, items[i].Row))
+            if ((RowFilter is not { } row || ProjectileParticleLayerRules.Draws(row, items[i].Row)) &&
+                (SpriteFilter is null || SpriteFilter(items[i])))
                 return true;
         }
         return false;
@@ -65,6 +68,8 @@ public sealed partial class ProjectileParticleLayer : Node2D
         foreach (var particle in Source())
         {
             if (RowFilter is { } row && !ProjectileParticleLayerRules.Draws(row, particle.Row))
+                continue;
+            if (SpriteFilter is not null && !SpriteFilter(particle))
                 continue;
             var texture = Resolve(particle.Texture);
             if (texture is null)

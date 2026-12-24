@@ -58,8 +58,23 @@ public static class ActorRenderOrderRules
     /// body slot13) plus a small effect offset. PoolSplash/mind-control/tire/explosion/dirt/block
     /// +1 = ordinary ZombieLimb11 / DancerArm14, never Particle70. AttachedParticle uses +0
     /// (inside Zombie::Draw after the body).</summary>
-    public static int ZombieEffectZ(ActorInstance actor, int offset = 1) =>
-        RowBandZ.At(actor.Row, (actor.Definition.Dancer is not null ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
+    public static int ZombieEffectZ(ActorInstance actor, int offset = 1)
+    {
+        // R56 source Zombie::Draw 6332-6345: attached particle is drawn AFTER the zombie body
+        // (for Bungee after DrawBungeeReanim including ARMS). Grabbing Bungee root is at
+        // ProjectileSlot=50 with cargo51/ARMS52, so its attached effects use 53+offset, above
+        // the whole Bungee composite and still inside the same row band.
+        if (actor.IsBungeeZombie)
+        {
+            // Each state follows its own composite: Grabbing/projectile-layer root50 + cargo51 +
+            // ARMS52 → 53+offset. Initial Grave layer is body -3 / cargo -2 / ARMS -1: the event
+            // node is appended after the actor, so z=Grave+2 (-1) draws above ARMS and below plant0.
+            return actor.BungeeProjectileLayer
+                ? RowBandZ.At(actor.Row, RowBandZ.ProjectileSlot + 3 + offset)
+                : RowBandZ.At(actor.Row, RowBandZ.GraveOffset + 2);
+        }
+        return RowBandZ.At(actor.Row, (actor.Definition.Dancer is not null ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
+    }
 
     /// <summary>Plant.cpp:1521-1523: true exactly on the tick mState enters STATE_SQUASH_RISING and stays true through FALLING / DONE_FALLING (until Die).</summary>
     public static bool UsesRaisedRenderOrder(ActorInstance actor) =>

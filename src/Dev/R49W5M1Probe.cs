@@ -424,18 +424,41 @@ public partial class R49W5M1Probe : Node2D
                 string.Empty, Array.Empty<string>()));
             var heldBungee = bridge.TryGetActorState(bh.Id);
             var heldNode = actorMap[(long)heldBungee.Handle];
-            var heldInitialRow = heldBungee.Row; // PickTarget row used for the spawn SyncVisualFrame
             heldBungee.BungeePhase = BungeeComponent.AtBottom;
             heldBungee.BungeeTargetCol = 0; heldBungee.BungeeTargetPlantHandle = 0;
             heldBungee.Row = 2; heldBungee.X = 40f;
             heldBungee.Y = BoardGeometry.GetZombiePosYBasedOnRow(40f, 2, TerrainKind.Roof);
             heldBungee.Altitude = 0f; heldBungee.StateTimer = 0; heldBungee.BungeeAnimElapsed = 0;
+            heldNode.GetType().GetMethod("SyncVisualFrame", Flags)!.Invoke(heldNode, null);
             var heldZInitial = (int)Prop(heldNode, "ZIndex")!;
+            // R56 REVIEW3-MECH-01: actual CanvasItem ground-shadow layers. Normal row layer stays
+            // at Plant(row); Bungee gets its own lower proxy below the initial Bungee body.
+            var groundShadowLayer = (GroundShadowLayer)PrivField(bridge, "_groundShadows")!;
+            var bungeeShadowLayer2 = groundShadowLayer.BungeeRowLayers[2];
+            var normalShadowLayer2 = groundShadowLayer.RowLayers[2];
+            var atBottomShadowLayerZ = bungeeShadowLayer2.ZIndex;
+            var atBottomLayerBelow = heldZInitial == RowBandZ.Grave(2) && heldZInitial < RowBandZ.Plant(2) &&
+                normalShadowLayer2.ZIndex == RowBandZ.Plant(2) &&
+                atBottomShadowLayerZ == RowBandZ.BungeeShadow(2) && atBottomShadowLayerZ < heldZInitial;
+            await Frames(2);
+            var atBottomShadowItems = Fld<List<GroundShadowItem>>(bridge, "_groundShadowItems");
+            var atBottomBungeeShadow = atBottomShadowItems.FirstOrDefault(i => i.Kind == GroundShadowKind.Zombie &&
+                i.BungeeShadow && i.Row == 2 && MathF.Abs(i.X - (heldBungee.X - 7f)) < 0.1f &&
+                MathF.Abs(i.Y - (heldBungee.Y + 92f)) < 0.1f);
+            Check("R56 Bungee AtBottom alt=0 scale=1.5: actual BungeeShadowRow_2 z < initial root Grave z < plant; normal row shadow layer stays Plant(row); dedicated Bungee shadow only",
+                atBottomLayerBelow && atBottomBungeeShadow.ScaleX == 1.5f && atBottomBungeeShadow.ScaleY == 1.5f &&
+                atBottomShadowItems.Where(i => i.BungeeShadow).All(i => i.Row == 2),
+                $"initZ={heldZInitial} bungeeShadowLayerZ={atBottomShadowLayerZ} normalRowLayerZ={normalShadowLayer2.ZIndex} plantZ={RowBandZ.Plant(2)} itemScale={atBottomBungeeShadow.ScaleX}");
+            bungeeShadowLayer2.Visible = true;
+            await Shot("03a_atbottom_bungee_shadow_on");
+            bungeeShadowLayer2.Visible = false;
+            await Shot("03a_atbottom_bungee_shadow_off");
+            bungeeShadowLayer2.Visible = true;
             rt.Step();
             var heldTarget = PrivField(heldNode, "_bungeeTargetNode") as CanvasItem;
             var heldZGrabbing = (int)Prop(heldNode, "ZIndex")!;
             var heldTargetAbs = heldZGrabbing + (heldTarget?.ZIndex ?? 0);
-            var heldLayerOk = heldZInitial == RowBandZ.Grave(heldInitialRow) && heldZInitial < RowBandZ.Plant(heldInitialRow) &&
+            var heldLayerOk = heldZInitial == RowBandZ.Grave(2) && heldZInitial < RowBandZ.Plant(2) &&
                 heldZGrabbing == RowBandZ.Projectile(2) &&
                 heldTargetAbs == ActorRenderOrderRules.BungeeTargetZIndex(2) && heldTargetAbs > heldZGrabbing + 2;
             var grabbedOk = cabInst.OnBungeeState == 1 && !PlantStackRules.IsNotOnGround(cabInst) &&
@@ -456,7 +479,7 @@ public partial class R49W5M1Probe : Node2D
                 grabbedOk && cabInst.OnBungeeState == 2 && PlantStackRules.IsNotOnGround(cabInst) && heldBungee.BungeePhase == BungeeComponent.Rising && heldAlt > 100f &&
                 MathF.Abs((heldY - cabBaseY) - expectedHeldDelta) < 0.1f && (gotShadowDelta - expectedShadowDelta).Length() < 0.1f && shadowFollowed && heldZOk &&
                 !ReferenceEquals(cabSprite, null) && cabSprite!.Visible,
-                $"grabbed={grabbedOk} layerOk={heldLayerOk} initialRow={heldInitialRow} initZ={heldZInitial} grabZ={heldZGrabbing} targetAbs={heldTargetAbs} targetRule={ActorRenderOrderRules.BungeeTargetZIndex(2)} state={cabInst.OnBungeeState} notGround={PlantStackRules.IsNotOnGround(cabInst)} phase={heldBungee.BungeePhase} alt={heldAlt:F1} baseY={cabBaseY:F2} heldY={heldY:F2} observedDelta={heldY - cabBaseY:F2} expected={expectedHeldDelta:F2} shadow={gotShadowDelta} expectedShadow={expectedShadowDelta} shadowDeltaObs={cabShadowWorldY - cabShadowBaseWorldY:F3} shadowFollowed={shadowFollowed} shadowNode={(cabShadowNode is not null)} zOK={heldZOk}");
+                $"grabbed={grabbedOk} layerOk={heldLayerOk} initZ={heldZInitial} grabZ={heldZGrabbing} targetAbs={heldTargetAbs} targetRule={ActorRenderOrderRules.BungeeTargetZIndex(2)} state={cabInst.OnBungeeState} notGround={PlantStackRules.IsNotOnGround(cabInst)} phase={heldBungee.BungeePhase} alt={heldAlt:F1} baseY={cabBaseY:F2} heldY={heldY:F2} observedDelta={heldY - cabBaseY:F2} expected={expectedHeldDelta:F2} shadow={gotShadowDelta} expectedShadow={expectedShadowDelta} shadowDeltaObs={cabShadowWorldY - cabShadowBaseWorldY:F3} shadowFollowed={shadowFollowed} shadowNode={(cabShadowNode is not null)} zOK={heldZOk}");
             await Frames(1);
             await Shot("03b_bungee_holding_plant");
             var cleanupGuard = 0;
@@ -464,6 +487,32 @@ public partial class R49W5M1Probe : Node2D
             Check("R50 Bungee-held plant cleanup: carrier Rising exits at altitude600 → DieNoLoot; rising plant is removed/released",
                 !heldBungee.IsAlive && (!cabInst.IsAlive || cabInst.OnBungeeState == 0),
                 $"bungeeAlive={heldBungee.IsAlive} plantAlive={cabInst.IsAlive} state={cabInst.OnBungeeState} cleanupGuard={cleanupGuard}");
+
+            // ---- R56 REVIEW3-MECH-02: empty target must NOT switch Bungee to PROJECTILE layer ----
+            var eh = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 440f,
+                BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof), 2, true, false,
+                string.Empty, Array.Empty<string>()));
+            var emptyB = bridge.TryGetActorState(eh.Id);
+            var emptyNode = actorMap[(long)emptyB.Handle];
+            emptyB.BungeePhase = BungeeComponent.AtBottom; emptyB.BungeeTargetCol = 5; emptyB.BungeeTargetPlantHandle = 0;
+            emptyB.Row = 2; emptyB.X = 440f; emptyB.Y = BoardGeometry.GetZombiePosYBasedOnRow(440f, 2, TerrainKind.Roof);
+            emptyB.Altitude = 0f; emptyB.StateTimer = 0; emptyB.BungeeAnimElapsed = 0;
+            rt.Step();
+            var emptyZ = (int)Prop(emptyNode, "ZIndex")!;
+            var emptyTargetNode = PrivField(emptyNode, "_bungeeTargetNode") as CanvasItem;
+            var emptyTargetAbs = emptyZ + (emptyTargetNode?.ZIndex ?? 0);
+            var emptyLayerOk = emptyB.BungeePhase == BungeeComponent.Grabbing && emptyB.BungeeTargetPlantHandle == 0 &&
+                !emptyB.BungeeProjectileLayer && emptyZ == RowBandZ.Grave(2) && emptyZ < RowBandZ.Plant(2) &&
+                groundShadowLayer.BungeeRowLayers[2].ZIndex < emptyZ &&
+                emptyTargetNode is { Visible: true } && emptyTargetAbs == ActorRenderOrderRules.BungeeTargetZIndex(2) &&
+                !combat.SnapshotActors().Any(s => s.IsPlant && s.IsAlive && s.Row == 2 && MathF.Abs(s.X - 440f) < 0.6f);
+            Check("R56 StealTarget on empty col5 row2: Grabbing with no plant/target must stay initial Grave layer below plant/shadow-above fix; paper target still above, flag false",
+                emptyLayerOk,
+                $"phase={emptyB.BungeePhase} top={emptyB.BungeeTargetPlantHandle} flag={emptyB.BungeeProjectileLayer} z={emptyZ} grave={RowBandZ.Grave(2)} plant={RowBandZ.Plant(2)} shadowZ={groundShadowLayer.BungeeRowLayers[2].ZIndex} targetVis={emptyTargetNode?.Visible} targetAbs={emptyTargetAbs}");
+            await Frames(1);
+            await Shot("03d_bungee_empty_target_stays_grave");
+            ActorSimulation.DieNoLoot(emptyB, bridge);
+            rt.Step();
 
             // ---- R52 MECH-01/02: grabbed empty pot denies planting; frozen Bungee state stops; Rising pot NotOnGround; thaw resumes ----
             var freezePotSnap = pots.First(p => p.Row == 4 && MathF.Abs(p.X - 360f) < 0.6f);
@@ -546,6 +595,67 @@ public partial class R49W5M1Probe : Node2D
             Check("R52 Bungee burn RISING: held plant stays attached through burned-300; DieWithLoot→BungeeDie cleanup kills/releases plant, no dangling OnBungeeState",
                 planted2 && burnRStart && burnRisingKeep && !burnR.IsAlive && !cab2.IsAlive && cab2.OnBungeeState == 0,
                 $"plant2={planted2} start={burnRStart} applied={burnRisingApplied} keepDuringBurn={burnRisingKeep} burnAlive={burnR.IsAlive} plantAlive={cab2.IsAlive} plantState={cab2.OnBungeeState} guard={burnRGuard}");
+
+            // ---- R56 REVIEW3-MECH-01/02: real Grabbing Bungee hit particle layer + ice release; valid target keeps PROJECTILE layer ----
+            for (var zi = 0; zi < 2; zi++)
+            {
+                rt.BattleCards[slot].CooldownTicks = 0; SetFld(rt, "_battleSun", 500);
+                var pcol = 2 + zi;
+                var okPlant = rt.TryPlant(slot, pcol, 2);
+                if (!okPlant) { planted2 = false; }
+            }
+            foreach (var zi in combat.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).Select(s => s.Handle).ToList())
+                ActorSimulation.DieNoLoot(bridge.TryGetActorState(zi)!, bridge);
+            rt.Step();
+            var shooterA = combat.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 2 && MathF.Abs(s.X - 200f) < 0.6f);
+            var baitB = combat.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 2 && MathF.Abs(s.X - 280f) < 0.6f);
+            var phv = rt.Bridge.Spawn(new ActorSpawnRequest("Z_21", 280f,
+                BoardGeometry.GetZombiePosYBasedOnRow(280f, 2, TerrainKind.Roof), 2, true, false,
+                string.Empty, Array.Empty<string>()));
+            var particleBungee = bridge.TryGetActorState(phv.Id);
+            var particleNode = actorMap[(long)particleBungee.Handle];
+            particleBungee.BungeePhase = BungeeComponent.AtBottom; particleBungee.BungeeTargetCol = 3; particleBungee.BungeeTargetPlantHandle = 0;
+            particleBungee.Row = 2; particleBungee.X = 280f; particleBungee.Y = BoardGeometry.GetZombiePosYBasedOnRow(280f, 2, TerrainKind.Roof);
+            particleBungee.Altitude = 0f; particleBungee.StateTimer = 0; particleBungee.BungeeAnimElapsed = 0;
+            rt.Step();
+            particleBungee.IceTrapTicks = 10000; // freeze the valid GRABBING Bungee while the Cabbage hits it (test harness)
+            var particleRootZ = (int)Prop(particleNode, "ZIndex")!;
+            var bungeeHitLayers = Fld<ProjectileParticleLayer[]>(scene, "_bungeeHitParticleRowLayers");
+            var normalHitLayers = Fld<ProjectileParticleLayer[]>(scene, "_hitParticleRowLayers");
+            var bungeeHitLayer = bungeeHitLayers[2];
+            var normalHitLayer = normalHitLayers[2];
+            var fxBefore = rt.ProjectileParticles.SpawnedEffects;
+            var hitFxGuard = 0;
+            while (particleBungee.IsAlive && particleBungee.Health >= 450 && hitFxGuard++ < 900) rt.Step();
+            var anchoredFx = rt.ProjectileParticles.RenderItems.Where(s => s.AnchorHandle == particleBungee.Handle).ToList();
+            var hitLayerOk = particleBungee.Health < 450 && rt.ProjectileParticles.SpawnedEffects > fxBefore &&
+                particleRootZ == RowBandZ.Projectile(2) && particleRootZ == 250 &&
+                bungeeHitLayer.ZIndex == RowBandZ.At(2, RowBandZ.ProjectileSlot + 3) && bungeeHitLayer.ZIndex > particleRootZ &&
+                normalHitLayer.ZIndex == RowBandZ.HitParticle(2) && normalHitLayer.ZIndex < particleRootZ &&
+                anchoredFx.Count > 0 && anchoredFx.All(s => bungeeHitLayer.SpriteFilter!(s) && !normalHitLayer.SpriteFilter!(s));
+            Check("R56 natural Cabbage hit on real GRABBING Bungee: attached hit particles routed to BungeeHitParticlesRow_2 z=253 > rootZ=250 (normal row layer still245), root layer stays PROJECTILE from valid target",
+                hitLayerOk,
+                $"shooterA={(shooterA.IsAlive)} baitB={(baitB.IsAlive)} grabState={baitB.OnBungeeState} phase={particleBungee.BungeePhase} flag={particleBungee.BungeeProjectileLayer} rootZ={particleRootZ} hp={particleBungee.Health} fxBefore={fxBefore} fxNow={rt.ProjectileParticles.SpawnedEffects} anchored={anchoredFx.Count} bungeeLayerZ={bungeeHitLayer.ZIndex} normalLayerZ={normalHitLayer.ZIndex} guard={hitFxGuard}");
+            await Frames(1);
+            await Shot("03e_bungee_grabbing_hit_fx");
+            particleBungee.IceTrapTicks = 1;
+            rt.Step();
+            var parentNode = ((Node)particleNode).GetParent();
+            var iceFxNodes = parentNode.GetChildren().OfType<Node>()
+                .Where(n => n.Name.ToString().StartsWith("ParticleEffect_ice_trap_release", StringComparison.Ordinal)).ToList();
+            var iceFxNode = iceFxNodes.LastOrDefault() as CanvasItem;
+            var expectedIceZ = ActorRenderOrderRules.ZombieEffectZ(particleBungee, 0);
+            Check("R56 Bungee Grabbing ice thaw event: ICE_TRAP_RELEASE particle emitted above Grabbing root (ZombieEffectZ=253 > root250)",
+                iceFxNode is not null && iceFxNode.ZIndex == expectedIceZ && expectedIceZ > particleRootZ && particleBungee.IceTrapTicks == 0,
+                $"iceFx={iceFxNode is not null} iceZ={iceFxNode?.ZIndex} expected={expectedIceZ} rootZ={particleRootZ} iceTicks={particleBungee.IceTrapTicks} count={iceFxNodes.Count}");
+            ActorSimulation.DieNoLoot(particleBungee, bridge);
+            rt.Step();
+            foreach (var handleA in new[] { shooterA.Handle, baitB.Handle })
+            {
+                var stA = bridge.TryGetActorState(handleA);
+                if (stA is { IsAlive: true }) ActorSimulation.ApplyDamage(stA, 99999, DamageKind.Shovel, bridge);
+            }
+            rt.Step();
 
             var planBungee = true;
             foreach (var w in new[] { 5, 9 })

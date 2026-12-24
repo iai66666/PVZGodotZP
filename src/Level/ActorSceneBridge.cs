@@ -303,7 +303,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 isBungeeShadow ? shadowScale : shadow.ScaleX * state.ZombieScale,
                 isBungeeShadow ? shadowScale : shadow.ScaleY * state.ZombieScale,
                 GroundShadowKind.Zombie, 0, state.Row,
-                actor.WaveSpawnFadeAlpha));
+                actor.WaveSpawnFadeAlpha, isBungeeShadow));
         }
 
         if (_host is LevelRuntime runtime)

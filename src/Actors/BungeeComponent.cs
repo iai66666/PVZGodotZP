@@ -290,15 +290,16 @@ public sealed class BungeeComponent : IActorComponent
 
     private static void StealTarget(ActorInstance actor, ActorContext context)
     {
-        // R54 source Zombie.cpp 1247: BungeeStealTarget starts by setting the carrier render
-        // order to RENDER_LAYER_PROJECTILE (row band projectile slot). This happens even if
-        // no plant is found; later phases keep that layer until death.
-        actor.BungeeProjectileLayer = true;
-        // 1234-1250: GetTopPlantAt(BUNGEE_ORDER) and flag GETTING_GRABBED_BY_BUNGEE.
+        // 1234-1250: GetTopPlantAt(BUNGEE_ORDER); only a valid, not-NotOnGround plant whose
+        // type is not COBCANNON/GRAVEBUSTER (BungeeTargetExcluded) reaches the inner branch
+        // that writes mTargetPlantID and mRenderOrder=RENDER_LAYER_PROJECTILE (1247).
+        // Empty target cells / held plants / excluded types leave the carrier at the initial
+        // GRAVE_STONE+7 layer (Zombie.cpp 336-337,898).
         var top = PlantStackRules.GetTopPlantAt(context.Host.PlantInstances, actor.BungeeTargetCol,
             actor.Row, PlantPriority.BungeeOrder);
         if (top is null || PlantStackRules.IsNotOnGround(top)) return;
         if (BungeeTargetExcluded(top)) return;
+        actor.BungeeProjectileLayer = true;
         actor.BungeeTargetPlantHandle = top.Handle;
         top.OnBungeeState = GettingGrabbed;
         top.BungeeCarrierHandle = actor.Handle;

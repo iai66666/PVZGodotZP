@@ -314,7 +314,9 @@ public readonly record struct ProjectileParticleSprite(
     float Scale,
     float Rotation,
     float Alpha,
-    int Row);
+    int Row,
+    /// <summary>R56: attached zombie handle (0 = world particle). Used to route Bungee-attached hit effects to the Bungee composite's dynamic layer.</summary>
+    long AnchorHandle = 0);
 
 /// <summary>Original 100 Hz impact particle simulation (pure C#, deterministic seed).</summary>
 public sealed class ProjectileParticleSystem
@@ -572,7 +574,7 @@ public sealed class ProjectileParticleSystem
                 {
                     _render.Add(new ProjectileParticleSprite(profile.SplatTexture,
                         splat.Cel * profile.SplatCelWidth, 0, profile.SplatCelWidth, profile.SplatCelHeight,
-                        splat.X, splat.Y, scale, splat.Spin, alpha, effect.Row));
+                        splat.X, splat.Y, scale, splat.Spin, alpha, effect.Row, effect.AnchorHandle));
                 }
             }
 
@@ -585,7 +587,7 @@ public sealed class ProjectileParticleSystem
                     continue;
                 _render.Add(new ProjectileParticleSprite(profile.BitsTexture,
                     bit.Cel * profile.BitsCelWidth, 0, profile.BitsCelWidth, profile.BitsCelHeight,
-                    bit.X, bit.Y, scale, bit.Spin, alpha, effect.Row));
+                    bit.X, bit.Y, scale, bit.Spin, alpha, effect.Row, effect.AnchorHandle));
             }
         }
     }

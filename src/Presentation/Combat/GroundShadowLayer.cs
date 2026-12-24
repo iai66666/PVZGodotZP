@@ -19,7 +19,11 @@ public readonly record struct GroundShadowItem(
     int Row = -1,
     // r113: per-item alpha (1 = unchanged). The zombie wave entrance fade feeds its whole-actor
     // alpha here so the detached ground shadow fades with the body instead of popping in first.
-    float Alpha = 1f);
+    float Alpha = 1f,
+    /// <summary>R56: Bungee initial body root is Grave(row) below the normal row shadow layer;
+    /// its shadow is routed to a dedicated Bungee row layer strictly below that body. Other
+    /// zombie shadows keep the normal row layer above gravestones and below actors.</summary>
+    bool BungeeShadow = false);
 
 public enum GroundShadowKind
 {
@@ -86,6 +90,10 @@ public partial class GroundShadowLayer : Node2D
     public bool RowOrdered { get; set; }
     public Node2D? RowLayerParent { get; set; }
     private GroundShadowRowLayer[]? _rowLayers;
+    private GroundShadowRowLayer[]? _bungeeRowLayers;
+    /// <summary>R56: dedicated Bungee shadow row proxies (z=Grave(row)-1), below the Bungee body and not used by ordinary zombie shadows.</summary>
+    public IReadOnlyList<GroundShadowRowLayer> BungeeRowLayers =>
+        _bungeeRowLayers is null ? Array.Empty<GroundShadowRowLayer>() : _bungeeRowLayers;
     /// <summary>r108: ActorState.Row of the off-board SeedChooser street preview zombies
     /// (LevelRuntime SpawnPreviewActors passes row -2). Their shadow items used to be filtered
     /// out by every board-row proxy (item.Row != row), so the previews drew no shadow at all.
@@ -123,6 +131,20 @@ public partial class GroundShadowLayer : Node2D
             layers[row] = layer;
         }
         _rowLayers = layers;
+        _bungeeRowLayers = new GroundShadowRowLayer[layers.Length];
+        for (var row = 0; row < _bungeeRowLayers.Length; row++)
+        {
+            var low = new GroundShadowRowLayer
+            {
+                Name = $"BungeeShadowRow_{row}",
+                Row = row,
+                Owner = this,
+                BungeeOnly = true,
+                ZIndex = RowBandZ.BungeeShadow(row),
+            };
+            RowLayerParent.AddChild(low);
+            _bungeeRowLayers[row] = low;
+        }
         // r108: preview/street shadows. Preview actors use ZIndex = 5 + clamp(y/20, 0, 40) under
         // EntityLayer, so ZIndex 4 keeps every preview shadow below every preview actor (the same
         // original ground-layer-below-body relationship as in-level shadows).
@@ -143,6 +165,10 @@ public partial class GroundShadowLayer : Node2D
         foreach (var layer in _rowLayers)
             if (layer is not null && GodotObject.IsInstanceValid(layer))
                 layer.QueueFree();
+        if (_bungeeRowLayers is not null)
+            foreach (var layer in _bungeeRowLayers)
+                if (layer is not null && GodotObject.IsInstanceValid(layer)) layer.QueueFree();
+        _bungeeRowLayers = null;
         if (PreviewLayer is not null && GodotObject.IsInstanceValid(PreviewLayer))
             PreviewLayer.QueueFree();
         PreviewLayer = null;
@@ -159,6 +185,9 @@ public partial class GroundShadowLayer : Node2D
             foreach (var layer in _rowLayers)
                 if (layer is not null && GodotObject.IsInstanceValid(layer))
                     layer.QueueRedraw();
+            if (_bungeeRowLayers is not null)
+                foreach (var layer in _bungeeRowLayers)
+                    if (layer is not null && GodotObject.IsInstanceValid(layer)) layer.QueueRedraw();
             if (PreviewLayer is not null && GodotObject.IsInstanceValid(PreviewLayer))
                 PreviewLayer.QueueRedraw();
             return;
@@ -174,9 +203,9 @@ public partial class GroundShadowLayer : Node2D
     }
 
     /// <summary>Called by GroundShadowRowLayer._Draw for one board row.</summary>
-    public void DrawRow(CanvasItem canvas, int row) => DrawSource(canvas, row);
+    public void DrawRow(CanvasItem canvas, int row, bool bungeeOnly = false) => DrawSource(canvas, row, bungeeOnly);
 
-    private void DrawSource(CanvasItem canvas, int row)
+    private void DrawSource(CanvasItem canvas, int row, bool bungeeOnly = false)
     {
         if (Source is null)
             return;
@@ -192,8 +221,16 @@ public partial class GroundShadowLayer : Node2D
         {
             // r108: row = board row (>=0) -> only that row; PreviewRow -> only off-board preview
             // items; the legacy non-row-ordered -1 call keeps drawing every item.
-            if (row >= 0) { if (item.Row != row) continue; }
-            else if (row == PreviewRow) { if (item.Row != PreviewRow) continue; }
+            if (bungeeOnly)
+            {
+                if (item.Kind != GroundShadowKind.Zombie || !item.BungeeShadow || item.Row != row) continue;
+            }
+            else
+            {
+                if (item.BungeeShadow) continue; // Bungee own layer only (below its initial body)
+                if (row >= 0) { if (item.Row != row) continue; }
+                else if (row == PreviewRow) { if (item.Row != PreviewRow) continue; }
+            }
             switch (item.Kind)
             {
                 case GroundShadowKind.Zombie:
@@ -251,9 +288,11 @@ public partial class GroundShadowRowLayer : Node2D
 {
     public GroundShadowLayer? Owner { get; set; }
     public int Row { get; set; } = -1;
+    /// <summary>R56: dedicated proxy that only draws BungeeShadow items below the initial Bungee layer.</summary>
+    public bool BungeeOnly { get; set; }
 
     public override void _Draw()
     {
-        Owner?.DrawRow(this, Row);
+        Owner?.DrawRow(this, Row, BungeeOnly);
     }
 }

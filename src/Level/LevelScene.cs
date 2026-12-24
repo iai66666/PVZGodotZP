@@ -228,6 +228,10 @@ public partial class LevelScene : Control
     private ProjectileParticleLayer? _plantingParticleLayer;
     // r131: hit-particle draw layers ProjectileParticlesRow_0..5, one per row (row*10+2, RowFilter=row).
     private ProjectileParticleLayer[] _hitParticleRowLayers = Array.Empty<ProjectileParticleLayer>();
+    // R56: Bungee-attached hit particles (source AddAttachedParticle -> drawn after zombie body).
+    // Dedicated row layers at Bungee effect z (above ProjectileSlot+ARMS); normal row layers skip them.
+    private ProjectileParticleLayer[] _bungeeHitParticleRowLayers = Array.Empty<ProjectileParticleLayer>();
+    private ProjectileParticleLayer[] _bungeeInitialHitParticleRowLayers = Array.Empty<ProjectileParticleLayer>();
     private ParticleStateLayer? _poolPlantingParticleLayer;
     private ParticleStateLayer? _poolSparklyLayer;
     private PoolWaterEffect? _poolWaterEffect;
@@ -790,6 +794,42 @@ public partial class LevelScene : Control
         // and armor-drop/limb particles (appended to EntityLayer after this) stay on top by tree order.
         _hitParticleRowLayers = ProjectileParticleLayerInstaller.InstallRowLayers(
             _entityLayer, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
+        // R56 source Projectile::DoImpact 931 -> Zombie::AddAttachedParticle -> Zombie::Draw
+        // 6332-6345 draws the splat AFTER the body. Bungee Grabbing root is ProjectileSlot(50),
+        // cargo/plant51, ARMS52: its attached hit sprites need z=53, not the old HitParticle45.
+        for (var hitRow = 0; hitRow < _hitParticleRowLayers.Length; hitRow++)
+            _hitParticleRowLayers[hitRow].SpriteFilter = sprite => !IsBungeeAttachedParticleHandle(sprite.AnchorHandle);
+        _bungeeHitParticleRowLayers = new ProjectileParticleLayer[BoardGeometry.MaxRows];
+        _bungeeInitialHitParticleRowLayers = new ProjectileParticleLayer[BoardGeometry.MaxRows];
+        for (var hitRow = 0; hitRow < _bungeeHitParticleRowLayers.Length; hitRow++)
+        {
+            // Grabbing/Projectile-layer Bungee root=50, cargo=51, ARMS=52 → attached hit fx 53.
+            var bungeeHit = new ProjectileParticleLayer
+            {
+                Name = "BungeeHitParticlesRow_" + hitRow,
+                ZIndex = RowBandZ.At(hitRow, RowBandZ.ProjectileSlot + 3),
+                RowFilter = hitRow,
+                SpriteFilter = sprite => IsBungeeProjectileAttachedParticleHandle(sprite.AnchorHandle),
+                TextureResolver = _assets.Texture,
+                Source = () => _runtime.ProjectileParticles.RenderItems,
+            };
+            _entityLayer.AddChild(bungeeHit);
+            _bungeeHitParticleRowLayers[hitRow] = bungeeHit;
+            // Initial Bungee (AtBottom/Diving) body root=Grave−3, cargo−2, ARMS−1: attached hit
+            // particles must be above ARMS but still below the plant slot. A dedicated pre-actor
+            // layer at PlantSlot (0) satisfies both by z and same-z tree order (plants later).
+            var initialHit = new ProjectileParticleLayer
+            {
+                Name = "BungeeInitialHitParticlesRow_" + hitRow,
+                ZIndex = RowBandZ.Plant(hitRow),
+                RowFilter = hitRow,
+                SpriteFilter = sprite => IsBungeeInitialAttachedParticleHandle(sprite.AnchorHandle),
+                TextureResolver = _assets.Texture,
+                Source = () => _runtime.ProjectileParticles.RenderItems,
+            };
+            _entityLayer.AddChild(initialHit);
+            _bungeeInitialHitParticleRowLayers[hitRow] = initialHit;
+        }
         // PARTICLE_PLANTING is RENDER_LAYER_TOP (400000): above actors/mower/projectiles
         // and below HUD/seed bank. Under EntityRoot(z5) a ZIndex of 45 gives effective 50,
         // 15 below the r120 TopUi HUD band (LevelLayerZ.Hud = 65); tie-broken after the
@@ -2987,6 +3027,22 @@ public partial class LevelScene : Control
             // (Challenge.cpp 1890-1903); AdvancePaused runs only that 100 Hz state machine.
             _runtime.AdvancePaused(delta);
     }
+
+    /// <summary>R56: true when this hit-particle anchor is a live Bungee actor; its attached splat is routed to BungeeHitParticlesRow_{row} above the Bungee composite.</summary>
+    private ActorInstance? ParticleAnchorState(long handle)
+    {
+        if (handle == 0 || _runtime?.Bridge is not ActorSceneBridge bridge) return null;
+        return bridge.TryGetActorState((int)handle);
+    }
+
+    private bool IsBungeeAttachedParticleHandle(long handle) =>
+        ParticleAnchorState(handle) is { IsBungeeZombie: true };
+
+    private bool IsBungeeProjectileAttachedParticleHandle(long handle) =>
+        ParticleAnchorState(handle) is { IsBungeeZombie: true, BungeeProjectileLayer: true };
+
+    private bool IsBungeeInitialAttachedParticleHandle(long handle) =>
+        ParticleAnchorState(handle) is { IsBungeeZombie: true, BungeeProjectileLayer: false };
 
     private void UpdateDecorNodes()
     {
