@@ -93,6 +93,7 @@ public sealed partial class LevelRuntime
             // r109: record the same-wave stagger this run actually used (0 for a legacy replay).
             WaveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0 : _waveSpawnStaggerTicks,
             BattleUpdateOnTransitionTick = _battleUpdateOnTransitionTick,
+            PlantsFirstTickOrder = _plantsFirstTickOrder,
         };
         // r50: stamp the capture moment immediately before measuring real player progress.
         captured.FoleyCapturedUnixMsec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -184,6 +185,14 @@ public sealed partial class LevelRuntime
             error = "resume action tick out of range";
             return false;
         }
+
+        // R73 review12 / F08-style additive snapshot mode: absent/false = old snapshot, replay
+        // with legacy dictionary insertion tick order; true = source plants→zombies order. Apply
+        // only after validation/fresh-runtime guards so a rejected replay cannot mutate the live
+        // bridge; remember it for later captures of this resumed session.
+        _plantsFirstTickOrder = snapshot.PlantsFirstTickOrder;
+        if (Bridge is ActorSceneBridge orderBridge)
+            orderBridge.PreserveLegacyInsertionTickOrder = !_plantsFirstTickOrder;
 
         var buckets = new Dictionary<int, Queue<LevelResumeAction>>();
         foreach (var action in snapshot.Actions)

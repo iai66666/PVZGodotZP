@@ -167,4 +167,11 @@ public sealed class LevelMidlevelSnapshot
     /// behaviorHash) and old fixtures keep replaying with their original tick semantics.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool BattleUpdateOnTransitionTick { get; set; }
+    /// <summary>R73 review12 W5-R12-DATA-01 / W4-F08-style additive snapshot compatibility:
+    /// true = this capture was produced by the live source Board.cpp plants→zombies tick order.
+    /// Missing/false in every older payload = legacy dictionary insertion order; old snapshots
+    /// replay exactly as recorded (no plants-first reordering, no extra RNG/state divergence).
+    /// Omitted from JSON when false so legacy recaptures stay byte-identical (golden hashes).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PlantsFirstTickOrder { get; set; }
 }

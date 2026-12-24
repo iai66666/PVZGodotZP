@@ -69,7 +69,7 @@
 - 运行：`godot --headless --path <scratchproj> --fixed-fps 60 --mute -- --golden-saves` → **exit=1**；`runs` 对应输出 `work\w5-review12-mech-r141\golden-off.stdout.log:1683` **`GOLDEN SAVE SUMMARY pass=28 fail=87`**。
 - 27/30 个 case 至少有一项 FAIL。仅 3 个全绿：`1-1-battle-oldest-r14`、`1-1-card-actions-r14`、`2-5-whack-base-r69`（全为无 plant×zombie 同 tick 的简单场景）。
 - 失败字段统计：`StateDigest=25, EventDigest=25, BehaviorHash=25, PlantDigest=10, replay=2`（共 87 行 FAIL；以 manifest 的 30 case id 计 27 个 distinct id）。
-- 例子：`golden-off.stdout.log:164` `GOLDEN SAVE FAIL id=1-1-reward-landed-r85 field=replay expected=ok actual=ReplayMidlevelSnapshot failed: resume action failed at tick 4440: 'sun' rejected at tick 4440 (a=0,b=0,c=0,x=444.000,y=325.000)`；`:164` 同类的 `1-1-reward-close-r85` 在 tick5282 的 `'sun'` 拒绝；`:371` `2-1-dave-battle-r69 field=StateDigest`；`:1106` `1-2-battle-r99-head field=PlantDigest`。
+- 例子：`golden-off.stdout.log:164` `GOLDEN SAVE FAIL id=1-1-reward-landed-r85 field=replay expected=ok actual=ReplayMidlevelSnapshot failed: resume action failed at tick 4440: 'sun' rejected at tick 4440 (a=0,b=0,c=0,x=444.000,y=325.000)`；`:245` `1-1-reward-close-r85` 在 tick5282 的 `'sun'` 拒绝；`:371` `2-1-dave-battle-r69 field=StateDigest`；`:1106` `1-2-battle-r99-head field=PlantDigest`。
 - 对照：HEAD 原样（flag=true）同一 golden 命令 exit0，**pass=30 fail=0**（`work\w5rev12mech-save-golden.out:32`）。
 
 ### 3.3 判定与建议

@@ -1430,6 +1430,100 @@ public partial class R49W5M1Probe : Node2D
                     $"rootLocal={row0BungeeNode.ZIndex} rootEff={row0BungeeEff} stageEff={stageRcEff} plantEff={LevelLayerZ.EntityRoot + RowBandZ.Plant(0)} spriteVisible={row0BungeeSprite?.Visible} diffPixels={row0BungeePixelDiff}");
                 sceneRc.QueueFree(); await Frames(2);
             }
+
+            // ---- R73 REVIEW12-MECH-01: live snapshot tick-order compatibility (new=true source plants-first; old/false=legacy insertion) ----
+            {
+                var r73ProfilePath = WriteProfile("W5M1R73", 41, false);
+                OS.SetEnvironment("PVZ_PROFILE_PATH", r73ProfilePath);
+                var scene73 = packed.Instantiate<LevelScene>();
+                SetFld(scene73, "_levelId", "5-1"); SetFld(scene73, "_seed", Seed);
+                AddChild(scene73); await Frames(3);
+                var rt73 = Fld<LevelRuntime>(scene73, "_runtime");
+                var bridge73 = (ActorSceneBridge)rt73.Bridge;
+                var g73 = 0;
+                while (rt73.Phase == LevelPhase.Intro && g73++ < 50000) rt73.SeekTo(rt73.TimelineTick + 1);
+                var freshDefault = rt73.Phase == LevelPhase.Chooser && rt73.PlantsFirstTickOrder && !bridge73.PreserveLegacyInsertionTickOrder;
+                var capChooser = rt73.TryCaptureMidlevelSnapshot(out var chooserSnap73, out var capChooserErr);
+                var chooserJson73 = LevelRuntime.SerializeMidlevelSnapshot(chooserSnap73);
+                var chooserNewOk = capChooser && chooserSnap73.PlantsFirstTickOrder && chooserJson73.Contains("\"PlantsFirstTickOrder\":true", StringComparison.Ordinal);
+                var r73Chosen = new[] { "CABBAGE_PULT", "SPIKEWEED", "CHOMPER", "POTATO_MINE", "BLOVER", "PEASHOOTER" }.Where(id => rt73.ChooserPoolSeedIds.Contains(id)).ToArray();
+                rt73.ConfirmChooser(r73Chosen);
+                g73 = 0; while (rt73.Phase != LevelPhase.Battle && g73++ < 50000) rt73.SeekTo(rt73.TimelineTick + 1);
+                var capBattle = rt73.TryCaptureMidlevelSnapshot(out var battleSnap73, out var capBattleErr);
+                var battleJson73 = LevelRuntime.SerializeMidlevelSnapshot(battleSnap73);
+                var battleNewOk = capBattle && battleSnap73.PlantsFirstTickOrder && battleJson73.Contains("\"PlantsFirstTickOrder\":true", StringComparison.Ordinal) &&
+                    rt73.PlantsFirstTickOrder && !bridge73.PreserveLegacyInsertionTickOrder;
+                var parsedChooser73 = LevelMidlevelCodec.TryParse(chooserJson73, out var oldChooser73, out var oldParseErr);
+                // ReplayMidlevelSnapshot requires a freshly constructed runtime: boot new fresh scenes for replay.
+                var replayNewOk = false; var replayNewErr = "";
+                var recaptureNew = false; var recaptureErr = ""; LevelMidlevelSnapshot? battleSnapNew2 = null; var recaptureJsonNew = "";
+                var modeNewAfter = false; var freshNewBefore = false;
+                var newResumeSourceOrderOk = false; var newOrderDetail = "";
+                {
+                    var scene73New = packed.Instantiate<LevelScene>();
+                    SetFld(scene73New, "_levelId", "5-1"); SetFld(scene73New, "_seed", Seed);
+                    AddChild(scene73New); await Frames(3);
+                    var rt73New = Fld<LevelRuntime>(scene73New, "_runtime");
+                    var bridge73New = (ActorSceneBridge)rt73New.Bridge;
+                    freshNewBefore = rt73New.Tick == 0 && rt73New.PlantsFirstTickOrder && !bridge73New.PreserveLegacyInsertionTickOrder;
+                    replayNewOk = rt73New.ReplayMidlevelSnapshot(battleSnap73, out replayNewErr);
+                    modeNewAfter = rt73New.PlantsFirstTickOrder && !bridge73New.PreserveLegacyInsertionTickOrder;
+                    recaptureNew = rt73New.TryCaptureMidlevelSnapshot(out battleSnapNew2, out recaptureErr);
+                    recaptureJsonNew = recaptureNew ? LevelRuntime.SerializeMidlevelSnapshot(battleSnapNew2!) : "";
+                    var newRecaptureOk = recaptureNew && battleSnapNew2!.PlantsFirstTickOrder && recaptureJsonNew.Contains("\"PlantsFirstTickOrder\":true", StringComparison.Ordinal);
+                    Check("R73 new live capture writes PlantsFirstTickOrder=true (fresh runtime default plants-first, omitted only if false); fresh-runtime ReplayMidlevelSnapshot of new snapshot succeeds and keeps source plants-first; recapture remains true",
+                        freshDefault && chooserNewOk && battleNewOk && freshNewBefore && replayNewOk && modeNewAfter && newRecaptureOk,
+                        $"freshDefault={freshDefault} capChooser={capChooser} chooserBool={chooserSnap73?.PlantsFirstTickOrder} chooserHasTrue={(chooserJson73?.Contains("PlantsFirstTickOrder") ?? false)} err={capChooserErr}; phase={rt73.Phase} g={g73} capBattle={capBattle} battleBool={battleSnap73?.PlantsFirstTickOrder} battleHasTrue={battleJson73.Contains("\"PlantsFirstTickOrder\":true")} capErr={capBattleErr}; freshNewBefore={freshNewBefore} replayNew={replayNewOk} err={replayNewErr} runtimeBool={rt73New.PlantsFirstTickOrder} bridgeLegacy={bridge73New.PreserveLegacyInsertionTickOrder} recapture={recaptureNew} recaptureBool={battleSnapNew2?.PlantsFirstTickOrder} recaptureHasTrue={recaptureJsonNew.Contains("PlantsFirstTickOrder")} recErr={recaptureErr}");
+                    // After replaying the NEW snapshot the resumed live bridge must actually tick source plants-first.
+                    var r73OldB = rt73New.Bridge.Spawn(new ActorSpawnRequest("Z_21", 200f,
+                        BoardGeometry.GetZombiePosYBasedOnRow(200f, 0, TerrainKind.Roof), 0, true, false, string.Empty, Array.Empty<string>()));
+                    var r73Ob = bridge73New.TryGetActorState(r73OldB.Id);
+                    r73Ob.BungeePhase = BungeeComponent.AtBottom; r73Ob.BungeeTargetCol = 2; r73Ob.BungeeTargetPlantHandle = 0;
+                    r73Ob.Row = 0; r73Ob.X = 200f; r73Ob.Y = BoardGeometry.GetZombiePosYBasedOnRow(200f, 0, TerrainKind.Roof);
+                    r73Ob.Altitude = 0f; r73Ob.StateTimer = 0; r73Ob.BungeeAnimElapsed = 0;
+                    var r73CabSlot = -1; for (var csi = 0; csi < rt73New.BattleCards.Count; csi++) if (rt73New.BattleCards[csi].SeedId == "CABBAGE_PULT") r73CabSlot = csi;
+                    if (r73CabSlot >= 0) { rt73New.BattleCards[r73CabSlot].CooldownTicks = 0; SetFld(rt73New, "_battleSun", 500); }
+                    var r73CabPlanted = r73CabSlot >= 0 && rt73New.TryPlant(r73CabSlot, 2, 0);
+                    var r73CabSnap = ((IActorCombatBridge)rt73New.Bridge).SnapshotActors().FirstOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_33" && s.Row == 0 && MathF.Abs(s.X - 200f) < 0.6f);
+                    var r73Cab = r73CabSnap.Handle == 0 ? null : bridge73New.TryGetActorState(r73CabSnap.Handle);
+                    if (r73Cab is not null) r73Cab.AttackCooldown = 10;
+                    rt73New.Step();
+                    newResumeSourceOrderOk = r73CabPlanted && r73Cab is not null && r73Ob.Handle < r73Cab.Handle && r73Cab.OnBungeeState == 1 && r73Cab.AttackCooldown == 9 &&
+                        r73Ob.BungeePhase == BungeeComponent.Grabbing && r73Ob.BungeeTargetPlantHandle == r73Cab.Handle;
+                    newOrderDetail = $"planted={r73CabPlanted} bH={r73Ob.Handle} cabH={r73Cab?.Handle} cooldown={r73Cab?.AttackCooldown} onBungee={r73Cab?.OnBungeeState} bPhase={r73Ob.BungeePhase} bTarget={r73Ob.BungeeTargetPlantHandle} bridgeLegacy={bridge73New.PreserveLegacyInsertionTickOrder}";
+                    if (!replayNewOk) { ActorSimulation.DieNoLoot(r73Ob, bridge73New); if (r73Cab is { IsAlive: true }) ActorSimulation.ApplyDamage(r73Cab, 999999, DamageKind.Shovel, bridge73New); }
+                    scene73New.QueueFree(); await Frames(2);
+                }
+                Check("R73 after replaying new snapshot=true, resumed live bridge ticks plants before zombies: older Bungee(handle<spawned later Cabbage) AtBottom targetCol2 row0, real card Cabbage cooldown10→9 then grabbed (source order active)",
+                    replayNewOk && newResumeSourceOrderOk,
+                    newOrderDetail);
+
+                // Old/missing field snapshot: replay a Chooser snapshot with PlantsFirstTickOrder=false on a fresh runtime.
+                if (oldChooser73 is not null) oldChooser73.PlantsFirstTickOrder = false;
+                var oldPayload73 = oldChooser73 is null ? "" : LevelMidlevelCodec.Serialize(oldChooser73);
+                var oldOmitted = parsedChooser73 && oldChooser73 is not null && !oldPayload73.Contains("PlantsFirstTickOrder", StringComparison.Ordinal);
+                var replayOldOk = false; var replayOldErr = "";
+                var recaptureOld = false; var recaptureOldErr = ""; LevelMidlevelSnapshot? oldSnapAgain73 = null; var oldAgainJson = "";
+                var legacyModeAfter = false;
+                {
+                    var scene73Old = packed.Instantiate<LevelScene>();
+                    SetFld(scene73Old, "_levelId", "5-1"); SetFld(scene73Old, "_seed", Seed);
+                    AddChild(scene73Old); await Frames(3);
+                    var rt73Old = Fld<LevelRuntime>(scene73Old, "_runtime");
+                    var bridge73Old = (ActorSceneBridge)rt73Old.Bridge;
+                    if (oldChooser73 is not null) replayOldOk = rt73Old.ReplayMidlevelSnapshot(oldChooser73, out replayOldErr);
+                    legacyModeAfter = replayOldOk && rt73Old.Phase == LevelPhase.Chooser && !rt73Old.PlantsFirstTickOrder && bridge73Old.PreserveLegacyInsertionTickOrder;
+                    recaptureOld = rt73Old.TryCaptureMidlevelSnapshot(out oldSnapAgain73, out recaptureOldErr);
+                    oldAgainJson = recaptureOld ? LevelRuntime.SerializeMidlevelSnapshot(oldSnapAgain73!) : "";
+                    var oldMemoryOk = recaptureOld && !oldSnapAgain73!.PlantsFirstTickOrder && !oldAgainJson.Contains("PlantsFirstTickOrder", StringComparison.Ordinal);
+                    Check("R73 legacy snapshot (missing/false PlantsFirstTickOrder) is still accepted: fresh-runtime live ReplayMidlevelSnapshot succeeds in legacy insertion order (bridge.PreserveLegacy=true), remembers false so recapture omits field/keeps old byte semantics; serializer false omits and true round-trips (Core also tests all old fixtures)",
+                        oldOmitted && replayOldOk && legacyModeAfter && oldMemoryOk,
+                        $"parsedOld={parsedChooser73} err={oldParseErr} oldOmitted={oldOmitted} replayOld={replayOldOk} err={replayOldErr} phase={rt73Old.Phase} runtimeBool={rt73Old.PlantsFirstTickOrder} bridgeLegacy={bridge73Old.PreserveLegacyInsertionTickOrder} recapture={recaptureOld} recaptureBool={oldSnapAgain73?.PlantsFirstTickOrder} oldAgainHasField={oldAgainJson.Contains("PlantsFirstTickOrder")} recErr={recaptureOldErr}");
+                    await Frames(2); await Shot("09_r73_legacy_chooser_snapshot_replayed");
+                    scene73Old.QueueFree(); await Frames(2);
+                }
+                scene73.QueueFree(); await Frames(2);
+            }
         }
         catch (Exception exception)
         {

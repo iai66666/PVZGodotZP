@@ -115,6 +115,42 @@ public class LevelMidlevelCodecR100Tests
     }
 
     [Fact]
+    public void R73_PlantsFirstTickOrder_AdditiveOptional_OldPayloadsDefaultLegacy_NewCaptureTrueRoundTrips()
+    {
+        var legacy = new LevelMidlevelSnapshot { LevelId = "1-1", TargetTick = 100 };
+        Assert.False(legacy.PlantsFirstTickOrder);
+        var legacyJson = LevelMidlevelCodec.Serialize(legacy);
+        Assert.DoesNotContain("PlantsFirstTickOrder", legacyJson);
+        Assert.True(LevelMidlevelCodec.TryParse(legacyJson, out var parsedLegacy, out var legacyErr), legacyErr);
+        Assert.False(parsedLegacy.PlantsFirstTickOrder);
+        Assert.Equal(legacyJson, LevelMidlevelCodec.Serialize(parsedLegacy));
+
+        var current = new LevelMidlevelSnapshot { LevelId = "1-1", TargetTick = 100, PlantsFirstTickOrder = true };
+        var currentJson = LevelMidlevelCodec.Serialize(current);
+        Assert.Contains("\"PlantsFirstTickOrder\":true", currentJson);
+        Assert.True(LevelMidlevelCodec.TryParse(currentJson, out var parsedCurrent, out var currentErr), currentErr);
+        Assert.True(parsedCurrent.PlantsFirstTickOrder);
+        Assert.Equal(currentJson, LevelMidlevelCodec.Serialize(parsedCurrent));
+        Assert.True(LevelMidlevelCodec.Validate(parsedCurrent, out var validateErr), validateErr);
+
+        // Every frozen golden payload predates R73: missing field -> false legacy insertion order,
+        // and re-serialization still omits it (old behavior hashes/bytes remain untouched).
+        var saves = Path.Combine(FindRepoRoot(), "tests", "fixtures", "saves");
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(saves, "golden-manifest.json")));
+        var count = 0;
+        foreach (var c in manifest.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var fixture = c.GetProperty("fixture").GetString()!.Replace('/', Path.DirectorySeparatorChar);
+            var payload = File.ReadAllText(Path.Combine(saves, fixture));
+            Assert.True(LevelMidlevelCodec.TryParse(payload, out var old, out var err), err);
+            Assert.False(old.PlantsFirstTickOrder);
+            Assert.DoesNotContain("PlantsFirstTickOrder", LevelMidlevelCodec.Serialize(old));
+            count++;
+        }
+        Assert.True(count >= 30);
+    }
+
+    [Fact]
     public void Validate_RejectionsKeepTheirExactHistoricalMessages()
     {
         static LevelMidlevelSnapshot Minimal() => new() { LevelId = "1-1", TargetTick = 100 };

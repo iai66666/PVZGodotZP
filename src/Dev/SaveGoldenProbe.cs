@@ -353,8 +353,7 @@ public partial class SaveGoldenProbe : Node
         var plan = LevelInterpreter.Interpret(level, data);
         var layer = new Node2D { Name = "GoldenSave_" + snap.LevelId.Replace('-', '_') + "_" + snap.Seed };
         AddChild(layer);
-        // R71: preserve the frozen r99 golden digests (recorded before source plant-first tick order).
-        var bridge = new ActorSceneBridge(assets) { PreserveLegacyInsertionTickOrder = true };
+        var bridge = new ActorSceneBridge(assets);
         var audio = new LevelAudioBridge(this);
         try
         {

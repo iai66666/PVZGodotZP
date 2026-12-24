@@ -441,6 +441,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     // pre-F-08 transition-tick convention; the restored session keeps that convention so its
     // BattleTick/global Tick relationship stays the one the snapshot was captured with.
     private bool _battleUpdateOnTransitionTick = true;
+    // R73 snapshot compatibility: fresh/live runtimes tick plants before zombies (source board
+    // order) and capture PlantsFirstTickOrder=true. Old snapshots omit it → false = legacy
+    // insertion order. ReplayMidlevelSnapshot remembers the snapshot's mode so a re-capture of
+    // that resumed session serializes the same convention (and old recaptures stay byte-identical).
+    private bool _plantsFirstTickOrder = true;
+    public bool PlantsFirstTickOrder => _plantsFirstTickOrder;
     private readonly record struct PendingWaveSpawn(int Handle, int WaveIndex, int ReleaseTick, int OrderInWave);
     // r40: Board::PickRowForNewZombie (FUN_0040dc50) smooth 6-row array + mWaveRowGotLawnMowered.
     // Shared by every level; rebuilt in InitializeBattle (Board::Init: last=second=0, mowerWave=-100).
