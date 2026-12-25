@@ -19,6 +19,7 @@ R129 四项全部经「源行 → 项目代码 → fresh 官方双窗真窗日�
 
 - 5-3 数据/route/Butter/Ladder/preview、5-2、5-1 的 fresh 六窗全绿（见 §1）。**本轮未发现新 FAIL。**
 - 一条**范围外**旧线索（NEWSPAPER 的 `DropShield(1U)` flags=1 语义）只在 §5.2 记录，**不计本轮 FAIL、不影响 PASS**（5-1..5-3 allowed 不含 NEWSPAPER/DOOR）。
+- **同轮其他席交叉引用**：写毕本报告后见到同轮 VISUAL 席报告 `INDEPENDENT_W5_M3_REVIEW28_VISUAL_R141.md` 的 **W5-M3-R28-VIS-01**（中，G2：持 LADDER 盾致死同 tick 的死亡 blend 来源姿态仍是旧 `anim_ladderwalk` 快照，而非源 `DetachShield→StartWalkAnim(0)→PlayDeathAnim` 的 `anim_walk` frame0）。该缺陷属**表现层动画 blend 快照**，不改变本席实测的 RNG 四抽/Speed/WalkAnimation/DeathRate/Altitude/Cue/removal 状态值，也不在本席数据/交互/预览判定内；本席结论（本席新 FAIL=0）与此不矛盾，**本轮总判定以 lead 聚合并行三席为准**。
 
 ## 1. 本轮 fresh 主仓官方实跑（本席自跑）
 
