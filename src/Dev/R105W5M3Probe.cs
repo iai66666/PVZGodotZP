@@ -364,13 +364,23 @@ public partial class R105W5M3Probe : Node2D
             var z22SpawnSpeed = z22.Speed;
             var placeCueBase = rtL.Audio.CueLog.Count;
             var wallStartHealth = State(brL, wallSnap.Handle)!.Health; var carrying0 = z22.LadderCarrying; var sawPlacing = false; var placingTicks = 0; var placedAt = -1; var sawClimb = false; var maxAltitude = 0f; var sawFallingAfterLadder = false; var climbStartX = 0f; var climbEndX = 0f; var sawLadderDraw = false;
-            for (var t = 0; t < 900 && placedAt < 0; t++) { Call(rtL, "Step"); if (z22.LadderPlacing) { sawPlacing = true; placingTicks++; } if (rtL.HasLadderAt(2, 0)) { placedAt = t; break; } }
+            var z22PlacingNode = ((IDictionary)Priv(brL, "_actors")!)[(long)z22Snap.Handle] as Actor;
+            var placeT0Cursor = -1f; var placeT0Blend = -1; var placeT0Remaining = -1; var placeT0XDelta = 999f; var placeT0Clip = string.Empty; var placeT1Cursor = -1f; var placeT1Blend = -1; var placeLastCursor = -1f; var placeLastBlend = -1; var placeLastRemaining = -1;
+            for (var t = 0; t < 900 && placedAt < 0; t++) {
+                var placeXBeforeStep = z22.X; var placeWasPlacing = z22.LadderPlacing; Call(rtL, "Step");
+                if (z22.LadderPlacing) {
+                    if (!sawPlacing) { sawPlacing = true; placingTicks++; z22PlacingNode?.SyncVisualFrame(); var pb = z22PlacingNode?.Sprite?.Body; placeT0Cursor = pb?.Cursor ?? -1f; placeT0Blend = pb?.MaxBlendCounter ?? -1; placeT0Clip = pb?.CurrentAnimation?.Name ?? string.Empty; placeT0Remaining = z22.LadderPlacementTicks; placeT0XDelta = z22.X - placeXBeforeStep; }
+                    else { placingTicks++; if (placingTicks == 2) { z22PlacingNode?.SyncVisualFrame(); var pb1 = z22PlacingNode?.Sprite?.Body; placeT1Cursor = pb1?.Cursor ?? -1f; placeT1Blend = pb1?.MaxBlendCounter ?? -1; } if (placingTicks == 50) { z22PlacingNode?.SyncVisualFrame(); var pbl = z22PlacingNode?.Sprite?.Body; placeLastCursor = pbl?.Cursor ?? -1f; placeLastBlend = pbl?.MaxBlendCounter ?? -1; placeLastRemaining = z22.LadderPlacementTicks; } }
+                }
+                if (rtL.HasLadderAt(2, 0)) { placedAt = t; break; }
+            }
             var ladderAfterPlace = rtL.GetLadderAt(2, 0); var wallAfterPlace = State(brL, wallSnap.Handle)!;
             var z22PostDetachSpeed = z22.Speed;
             Check("R107 Ladder carrying PickRandomSpeed .79..81 on-board spawn; after placing DetachShield StartWalkAnim(0) ordinary .23..37", z22SpawnSpeed >= 0.79f && z22SpawnSpeed <= 0.81f && z22PostDetachSpeed >= 0.23f && z22PostDetachSpeed <= 0.37f, $"spawnSpeed={z22SpawnSpeed} afterDetachSpeed={z22PostDetachSpeed} placedAt={placedAt}");
             var placeCues = rtL.Audio.CueLog.Skip(placeCueBase).ToList();
             Check("R106 SOUND_LADDER_ZOMBIE PlaySample on ladder placement completion: exactly one direct sample cue ladder_zombie.ogg on the AddALadder tick", placeCues.Count(c => c == "ladder_zombie") == 1, $"newCues=[{string.Join(",", placeCues)}]");
             Check("Z_22 walks carrying ladderwalk without eating WALL_NUT, enters PLACING (anim_placeladder 50t), then AddALadder at cell(2,0); shield detached (health400/type0), LadderUseCol=2 and climbs", carrying0 && sawPlacing && placingTicks == 50 && placedAt >= 0 && ladderAfterPlace is not null && z22.ShieldHealth == 0 && z22.ShieldType == 0 && z22.LadderUseCol == 2 && z22.LadderClimbActive && wallAfterPlace.Health == wallStartHealth, $"carrying0={carrying0} sawPlacing={sawPlacing} placingTicks={placingTicks} placedAt={placedAt} ladder={(ladderAfterPlace != null)} shieldHealth={z22.ShieldHealth} shieldType={z22.ShieldType} useCol={z22.LadderUseCol} climb={z22.LadderClimbActive} wallHP={wallAfterPlace.Health}/{wallStartHealth}");
+            Check("R114 Z22 PLACING transition tick UpdateReanim: T0 anim_placeladder cursor≈.22 blend10→9 remaining50 & X delta0; T1 cursor≈.44 blend8; last placing tick cursor11.0(末帧) blend0 remaining1; 50 placing states/AddALadder tick unchanged", placeT0Clip == "anim_placeladder" && MathF.Abs(placeT0Cursor - 0.22f) < 0.01f && placeT0Blend == 9 && placeT0Remaining == 50 && placeT0XDelta == 0f && MathF.Abs(placeT1Cursor - 0.44f) < 0.01f && placeT1Blend == 8 && MathF.Abs(placeLastCursor - 11.0f) < 0.01f && placeLastBlend == 0 && placeLastRemaining == 1 && placingTicks == 50 && placedAt >= 0, $"T0 clip={placeT0Clip} cursor={placeT0Cursor} blend={placeT0Blend} remaining={placeT0Remaining} dX={placeT0XDelta}; T1 cursor={placeT1Cursor} blend={placeT1Blend}; last cursor={placeLastCursor} blend={placeLastBlend} remaining={placeLastRemaining}; placingTicks={placingTicks} placedAt={placedAt}");
             await Frames(1); await Shot("04_53_ladder_on_wallnut");
             for (var t = 0; t < 400; t++) { Call(rtL, "Step"); if (z22.LadderClimbActive) { sawClimb = true; maxAltitude = MathF.Max(maxAltitude, z22.Altitude); climbStartX = z22.X; } else if (sawClimb && z22.Falling) { sawFallingAfterLadder = true; climbEndX = z22.X; } if (sawFallingAfterLadder && !z22.Falling) break; }
             Check("Z_22 climbs its placed ladder: HEIGHT_UP_LADDER altitude +0.8/tick to >=90, slow-speed X-0.5/tick, then Falling to ground; ladder remains; WALL_NUT never eaten", sawClimb && maxAltitude >= 89.5f && maxAltitude <= 90.6f && sawFallingAfterLadder && MathF.Abs(z22.Altitude) < 0.001f && climbEndX < climbStartX && rtL.HasLadderAt(2, 0) && State(brL, wallSnap.Handle)!.Health == wallStartHealth, $"sawClimb={sawClimb} maxAlt={maxAltitude} falling={sawFallingAfterLadder} finalAlt={z22.Altitude} startX={climbStartX} endX={climbEndX} wallHP={State(brL, wallSnap.Handle)!.Health}");
@@ -585,6 +595,25 @@ public partial class R105W5M3Probe : Node2D
 
             foreach (var oldZ in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) cL.ApplyDamageToActor(oldZ.Handle, 1_000_000, DamageKind.Normal);
             for (var t = 0; t < 4; t++) Call(rtL, "Step");
+
+            // ---------- R114 pre-beat fake Attacking + HeadDropped: recover source Walking gait, hardcut fake pose blend, bleed only ----------
+            foreach (var oldZ in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) cL.ApplyDamageToActor(oldZ.Handle, 1_000_000, DamageKind.Normal);
+            for (var t = 0; t < 4; t++) Call(rtL, "Step");
+            var hdPlantSnap = cL.SnapshotActors().LastOrDefault(s => s.IsPlant && s.IsAlive && s.Row == 2 && s.ActorId == "P_31");
+            Check("R114 pre-beat HeadDropped setup: live row2 PUMPKIN (no ladder) + fresh Z_01", hdPlantSnap.ActorId == "P_31" && !rtL.HasLadderAt(2, 2) && rtL.SpawnZombieAtForTest("Z_01", 330f, 2)); await Frames(1);
+            var hdSnap = cL.SnapshotActors().Last(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_01" && s.Row == 2); var hdZ = State(brL, hdSnap.Handle)!; hdZ.GroanCounter = 1_000_000; var hdNode = actorDictL[(long)hdSnap.Handle] as Actor;
+            for (var t = 0; t < 1600 && !(hdZ.Phase == ActorPhase.Attacking && !hdZ.EatingActive); t++) Call(rtL, "Step");
+            // Ensure the drop occurs inside the review's non-eat-beat window (age%4!=0); if the
+            // fake pose entry itself happened on a beat, wait one non-beat tick in Attacking.
+            if (hdZ.Phase == ActorPhase.Attacking && !hdZ.EatingActive && hdZ.AgeTicks % 4 == 0) Call(rtL, "Step");
+            hdNode?.SyncVisualFrame(); var hdPreAge = hdZ.AgeTicks; var hdLocal0 = hdZ.WalkLocalFrame; var hdX0 = hdZ.X; var hdSpeed0 = hdZ.Speed; var hdAnim0 = hdZ.WalkAnimation; var hdHp0 = State(brL, hdPlantSnap.Handle)!.Health; var hdPreClip = hdNode?.Sprite?.Body?.CurrentAnimation?.Name;
+            cL.ApplyDamageToActor(hdSnap.Handle, 200, DamageKind.Normal);
+            var hdAfterDamage = hdZ.HeadDropped && hdZ.Phase == ActorPhase.Attacking && !hdZ.EatingActive;
+            var hdRngBefore = brL.Rng.Clone(); Call(rtL, "Step"); var hdDraws0 = 0; var hdClone = hdRngBefore; while (hdDraws0 < 8 && hdClone.StateHash() != brL.Rng.StateHash()) { hdClone.NextUInt32(); hdDraws0++; }
+            hdNode?.SyncVisualFrame(); var hdBody = hdNode?.Sprite?.Body; var hdLocal1 = hdZ.WalkLocalFrame; var hdX1 = hdZ.X; var hdClip1 = hdBody?.CurrentAnimation?.Name; var hdB1 = hdBody?.HasActiveBlend;
+            var hdBad = !hdZ.IsAlive || !hdZ.HeadDropped || hdZ.Phase != ActorPhase.Walking || hdZ.EatingActive || hdZ.LadderClimbActive; var hdDraws = new List<int> { hdDraws0 }; var hdPrevX = hdX1; var hdPrevLocal = hdLocal1;
+            for (var t = 0; t < 10; t++) { var rb = brL.Rng.Clone(); Call(rtL, "Step"); var dd = 0; var cc = rb; while (dd < 8 && cc.StateHash() != brL.Rng.StateHash()) { cc.NextUInt32(); dd++; } hdDraws.Add(dd); if (!hdZ.IsAlive || !hdZ.HeadDropped || hdZ.Phase != ActorPhase.Walking || hdZ.EatingActive || !(hdZ.X < hdPrevX) || State(brL, hdPlantSnap.Handle)!.Health != hdHp0) hdBad = true; hdPrevX = hdZ.X; hdPrevLocal = hdZ.WalkLocalFrame; }
+            Check("R114 HeadDropped in pre-beat fake Attacking (non-eat-beat) recovers source Walking next tick: gait clock/X continue every tick, actual clip=original anim_walk, fake pose blended cleared (HasActiveBlend=false), wallHP unchanged, only 1 bleed draw each tick", hdAfterDamage && hdZ.HeadDropped && !hdBad && hdPreAge > 0 && hdPreAge % 4 != 0 && hdLocal1 != hdLocal0 && hdX1 < hdX0 && hdClip1 == hdAnim0 && hdB1 == false && hdSpeed0 == hdZ.Speed && hdZ.WalkAnimation == hdAnim0 && State(brL, hdPlantSnap.Handle)!.Health == hdHp0 && hdDraws.All(d => d == 1), $"preAge={hdPreAge} mod4={(hdPreAge % 4)} afterDamagePose={hdAfterDamage} phaseAfter1={hdZ.Phase} headDropped={hdZ.HeadDropped} eatingActive={hdZ.EatingActive} local0={hdLocal0}->{hdLocal1} x0={hdX0}->{hdX1} xFinal={hdZ.X} speed={hdSpeed0}->{hdZ.Speed} anim={hdAnim0} clipPre={hdPreClip} clipAfter={hdClip1} activeBlendAfter={hdB1} draws=[{string.Join(",", hdDraws)}] wallHP={State(brL, hdPlantSnap.Handle)!.Health}/{hdHp0} health={hdZ.Health}");
 
             await Frames(2); await Shot("05_53_after_ladder_scenarios");
             sceneL.QueueFree(); await Frames(3);

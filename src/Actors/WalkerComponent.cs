@@ -308,12 +308,35 @@ public sealed class WalkerComponent : IActorComponent
                 AdvanceEatReanim(actor);
                 return;
             }
-            // R112 source CheckIfPreyCaught 6862 !mHasHead returns BEFORE the eat beat gate,
-            // rival query and plant/ladder/StopEating. A pre-beat headless Attacking zombie
-            // therefore never sets EatingActive through the rival branch and only runs bleed.
+            // R112/R114 source CheckIfPreyCaught 6862 !mHasHead returns BEFORE the eat beat
+            // gate, rival query and plant/ladder/StopEating.
             if (actor.HeadDropped)
             {
-                AdvanceEatReanim(actor);
+                if (actor.EatingActive)
+                {
+                    // Truly mIsEating: keep the existing eat-pose early return; only bleed.
+                    AdvanceEatReanim(actor);
+                    return;
+                }
+                // R114 MECH-01: head dropped in the pre-beat FAKE Attacking window. Source
+                // never entered eating (mIsEating=false) and would have kept walking all
+                // along; do not freeze in Attacking. Restore Walking this tick, continue
+                // the preserved _ground gait (clock+X), hard-cut the fake anim_eat pose back
+                // to original walk and clear only that fake pose blend (one-shot flag).
+                actor.WalkHardCutPending = true;
+                actor.ClearWalkBlendPending = true;
+                actor.EatingActive = false;
+                actor.EatAnimTime = 0f;
+                actor.EatAnimLastTime = -1f;
+                actor.Phase = ActorPhase.Walking;
+                var resumeHeadlessWalk = ActiveWalk(actor);
+                if (resumeHeadlessWalk is not null)
+                {
+                    var headlessRate = ScaleAwareRate(actor, resumeHeadlessWalk) * (actor.ChilledTicks > 0 ? 0.5f : 1f);
+                    actor.WalkRateFps = headlessRate;
+                    actor.GaitDriven = true;
+                    AdvanceGait(actor, resumeHeadlessWalk, headlessRate);
+                }
                 return;
             }
             // r54: Zombie::UpdateEating calls FindZombieTarget first for both normal and

@@ -178,7 +178,8 @@ public class W5M3R112Tests
             host.Advance(); ActorSimulation.Step(z, host);
             Assert.True(z.IsAlive);
             Assert.False(z.EatingActive);
-            Assert.Equal(ActorPhase.Attacking, z.Phase);
+            // R114: pre-beat fake Attacking + HeadDropped recovers to source Walking (not frozen Attacking).
+            Assert.Equal(ActorPhase.Walking, z.Phase);
             Assert.Equal(speed0, z.Speed);
             Assert.Equal(anim0, z.WalkAnimation);
             Assert.Equal(1, DrawsSince(rngBefore, host.Rng));
@@ -206,7 +207,7 @@ public class W5M3R112Tests
             var rngBefore = host2.Rng.Clone();
             host2.Advance(); ActorSimulation.Step(z2, host2);
             Assert.Equal(1, DrawsSince(rngBefore, host2.Rng)); // only bleed; no StopEating 2 extra draws
-            Assert.Equal(ActorPhase.Attacking, z2.Phase);
+            Assert.Equal(ActorPhase.Walking, z2.Phase); // R114 pre-beat headless recovered walking
             Assert.False(z2.EatingActive);
             Assert.Equal(sp2, z2.Speed);
             Assert.Equal(an2, z2.WalkAnimation);

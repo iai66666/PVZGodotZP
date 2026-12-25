@@ -1372,6 +1372,8 @@ public abstract partial class ActorSprite : Node2D
         Body.SeekFramePosition(localFrame);
         if (!switched && Math.Abs(localFrame - _lastTimedClipFrame) > 0.0001f)
             Body.StepBlendTick();
+        else if (switched && blendTicks > 0 && localFrame > 0.0001f)
+            Body.StepBlendTick(); // R114: same-tick UpdateReanim already advanced the new timed clip (PLACING blend10→9)
         _lastTimedClipFrame = localFrame;
         _lastTimedClip = animation;
         return true;
