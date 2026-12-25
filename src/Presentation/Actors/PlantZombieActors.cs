@@ -1591,12 +1591,14 @@ public sealed partial class ZombieActor : Actor
     private int _lastBungeeVisualPhase = -1;
     // R60: host 100Hz tick whose Zombie::UpdateReanim end update was already consumed for Bungee.
     private int _lastBungeeBlendHostTick = int.MinValue;
-    // R117: PLACING body blend host-tick guard. Source Reanimation::Update decrements each
-    // track's mBlendCounter every 100Hz update even at rate0 (IceTrap/butter frozen); frozen
-    // SyncVisualFrame may run many render frames per host tick, so decrement exactly once per
-    // new Host.Tick until blend0. Normal placing seek records the host tick too, so the
-    // ApplyButterToActor immediate Sync at the transition tick does not double-decrement.
-    private int _lastPlacingBlendHostTick = int.MinValue;
+    // R117/R118: body blend host-tick guard for ALL frozen actors (walk StopEating blend20,
+    // climb BeginClimb blend20, PLACING blend10, or any other active body blend). Source
+    // Reanimation::Update decrements each track's mBlendCounter every 100Hz update even at
+    // rate0 (IceTrap/butter frozen); frozen SyncVisualFrame may run many render frames per host
+    // tick, so decrement exactly once per new Host.Tick until blend0. Normal placing/walk/climb
+    // seek paths stamp the host tick after their own decrement, so the ApplyButterToActor
+    // immediate Sync on the same tick does not double-decrement.
+    private int _lastBodyBlendHostTick = int.MinValue;
     private static readonly string[] BungeeArmsTracks =
     {
         "Zombie_bungi_rightarm_lower2", "Zombie_bungi_rightarm_hand2",
@@ -2180,16 +2182,16 @@ public sealed partial class ZombieActor : Actor
             // W5 M3 Zombie::IsImmobilizied includes mButteredCounter>0; actions/clip
             // selection stop and the pose holds while buttered (UpdateAnimSpeed rate0).
             HoldBodyForIceTrap();
-            // R117 R12-MECH-01: source UpdateReanim still runs while Immobilized with anim rate0:
+            // R117/R118: source UpdateReanim still runs while Immobilized with anim rate0:
             // mAnimTime does not advance, but Reanimation::Update 505-509 unconditionally
-            // decrements every active track blendCounter each 100Hz host tick (T0 blend9 →
-            // k1=8 … k9=0). HoldBody freezes AutoAdvance; drive that blend clock here once per
-            // new Host.Tick (never per render sync) only for PLACING whose blend started there.
-            // Thaw resumes the normal seek without catch-up: source blend is already 0 by then.
-            if (State.LadderPlacing && Sprite?.Body is { } frozenBody &&
-                Host.Tick != _lastPlacingBlendHostTick)
+            // decrements every active track blendCounter each 100Hz host tick, regardless
+            // of clip/phase. This covers PLACING blend9→…→0, ordinary StopEating walking
+            // blend19→…→0, and BeginClimb blend19→…→0 (plus any other active body blend).
+            // HoldBody freezes AutoAdvance; drive that blend clock here once per new Host.Tick
+            // (never per Sync/render frame). Thaw resumes normal seek without catch-up.
+            if (Sprite?.Body is { } frozenBody && Host.Tick != _lastBodyBlendHostTick)
             {
-                _lastPlacingBlendHostTick = Host.Tick;
+                _lastBodyBlendHostTick = Host.Tick;
                 if (frozenBody.HasActiveBlend) frozenBody.StepBlendTick();
             }
             return;
@@ -2301,7 +2303,7 @@ public sealed partial class ZombieActor : Actor
             // advances even after HeadDropped while the placement completion state is frozen.
             if (!Sprite.SeekTimedClipAtTime(ladderVisual.PlaceAnimation, State.LadderPlacingAnimTime, 10))
                 Sprite.PlayBody(ladderVisual.PlaceAnimation, false, 1f, true);
-            _lastPlacingBlendHostTick = Host.Tick; // R117: freeze at this same host tick must not decrement again
+            _lastBodyBlendHostTick = Host.Tick; // R117: freeze at this same host tick must not decrement again
             return;
         }
 
@@ -2426,6 +2428,7 @@ public sealed partial class ZombieActor : Actor
                         : State.WalkAnimation;
                     Sprite.SeekWalkFrame(visualWalk, State.WalkLocalFrame, walkBlend, State.ClearWalkBlendPending);
                     State.ClearWalkBlendPending = false; // one-shot for the fake pre-beat pose return only
+                    _lastBodyBlendHostTick = Host.Tick; // R118: normal walk/climb seek already consumed this tick's blend decrement; a same-tick ApplyButter Sync must not double-decrement
                     break;
                 }
                 Sprite.EndWalkSeek();
