@@ -95,6 +95,10 @@ public sealed class RuntimeSeedPacketRenderer
     // that still covers the destination width; 1x therefore draws a native 50x70 mip (no
     // bilinear aliasing of 100x140 edges), while fractional/minified dynamic scales stay smooth.
     private Texture2D[]? _largerPacketMips;
+    // R144: original packet background cels are semantic: cel2 green normal, cel1 purple
+    // upgrade/premium, cel0 grayscale Imitater. Derive HD 100x140 variants from the 2x
+    // SeedPacket_Larger artwork (not a low-res fallback) and cache their own alpha-safe mips.
+    private readonly Dictionary<int, Texture2D[]> _backgroundVariantMips = new();
 
     public RuntimeSeedPacketRenderer(LevelAssets assets, GameData data, CardCatalog? cards = null)
     {
@@ -125,6 +129,7 @@ public sealed class RuntimeSeedPacketRenderer
     /// "larger", "seeds" fallback, or "solid".</summary>
     public string LastBackgroundSource { get; private set; } = string.Empty;
     public int LastBackgroundTextureWidth { get; private set; }
+    public int LastBackgroundVariantCel { get; private set; }
 
     /// <summary>
     /// Nominal sun price of a card: plants.json plants use the live GameData.PlantDef.Cost
@@ -427,9 +432,10 @@ public sealed class RuntimeSeedPacketRenderer
         // cooldown darkening, price, clipping and card identity are unchanged below.
         var seeds = _assets.Texture(SeedsTextureName);
         var backgroundCel = Math.Clamp(identity.PacketBackgroundCel, 0, SeedPacketLayout.SeedsCelCount - 1);
-        Texture2D? larger = PacketBackgroundForScale(scale);
+        Texture2D? larger = PacketBackgroundForScale(scale, backgroundCel);
         LastBackgroundSource = larger != null ? "larger-mip" : seeds != null ? "seeds" : "solid";
         LastBackgroundTextureWidth = larger?.GetWidth() ?? 0;
+        LastBackgroundVariantCel = larger != null ? backgroundCel : -1;
         if (larger != null)
         {
             DrawTextureFullClipped(canvas, larger, new Rect2(x, y, w, h), tint, clipRect);
@@ -586,21 +592,108 @@ public sealed class RuntimeSeedPacketRenderer
             scale, Colors.Black);
     }
 
-    /// <summary>R142: choose a pre-downsampled level of SeedPacket_Larger for the packet's
-    /// destination width. Returns the source texture for upscales; null only when the larger
-    /// asset is missing (legacy seeds.png fallback).</summary>
-    private Texture2D? PacketBackgroundForScale(float scale)
+    /// <summary>R142/R144: choose a pre-downsampled HD level of the packet background.
+    /// Cel2 uses SeedPacket_Larger directly; cel1 (upgrade purple) and cel0 (Imitater gray)
+    /// use HD variants derived from that 2x source using the original low-res cel1/cel0 as
+    /// colour reference. Unknown special cels return null => original seeds.png cel fallback.</summary>
+    private Texture2D? PacketBackgroundForScale(float scale, int backgroundCel)
     {
         var source = _assets.Texture(LargerTextureName);
         if (source == null) return null;
-        EnsureLargerPacketMips(source);
-        var mips = _largerPacketMips;
+        Texture2D[]? mips;
+        if (backgroundCel == SeedPacketLayout.NormalDayPacketCel)
+        {
+            EnsureLargerPacketMips(source);
+            mips = _largerPacketMips;
+        }
+        else if (backgroundCel is 0 or 1)
+        {
+            if (!_backgroundVariantMips.TryGetValue(backgroundCel, out mips))
+            {
+                mips = BuildColoredPacketBackgroundMips(source, backgroundCel);
+                if (mips != null) _backgroundVariantMips[backgroundCel] = mips;
+            }
+        }
+        else
+        {
+            return null;
+        }
         if (mips == null || mips.Length == 0) return source;
         var targetWidth = SeedPacketLayout.Width * Math.Max(0.001f, scale);
         foreach (var mip in mips)
             if (mip.GetWidth() + 0.001f >= targetWidth)
                 return mip;
         return mips[^1];
+    }
+
+    /// <summary>R144 HD semantic packet colours. The original seeds.png cels 0/1/2 are the
+    /// pale-gray Imitater, purple Plant-IsUpgrade card, and normal green card. Reuse the 2x
+    /// SeedPacket_Larger art as the detail source and the original cel1/cel0 coarse colours as
+    /// palette reference: per-channel ratio for purple preserves the yellow sun and shading;
+    /// luminance-ratio grayscale for Imitater preserves high-res edges. Alpha remains from HD.
+    /// A 100x140 variant + alpha-weighted mip chain is cached; failure falls back to seeds.png.</summary>
+    private Texture2D[]? BuildColoredPacketBackgroundMips(Texture2D source, int cel)
+    {
+        try
+        {
+            var hd = source.GetImage();
+            var seeds = _assets.Texture(SeedsTextureName)?.GetImage();
+            if (hd == null || hd.IsEmpty() || seeds == null || seeds.IsEmpty()) return null;
+            if (hd.IsCompressed()) hd.Decompress();
+            if (hd.GetFormat() != Image.Format.Rgba8) hd.Convert(Image.Format.Rgba8);
+            if (seeds.IsCompressed()) seeds.Decompress();
+            if (seeds.GetFormat() != Image.Format.Rgba8) seeds.Convert(Image.Format.Rgba8);
+            var sw = seeds.GetWidth(); var hw = hd.GetWidth(); var hh = hd.GetHeight();
+            if (sw < 150 || hw != 100 || hh != 140) return null;
+            var hb = hd.GetData(); var sb = seeds.GetData(); var dst = new byte[hb.Length];
+            for (var y = 0; y < hh; y++)
+            for (var x = 0; x < hw; x++)
+            {
+                var i = (y * hw + x) * 4;
+                var a = hb[i + 3];
+                if (a == 0) continue;
+                var lx = Math.Min(49, x * 50 / hw); var ly = Math.Min(69, y * 70 / hh); var row = ly * sw;
+                var bi = (row + 100 + lx) * 4; // original green normal cel2 colour reference
+                var ti = (row + cel * 50 + lx) * 4; // target semantic cel
+                var br = (double)sb[bi]; var bg = (double)sb[bi + 1]; var bb = (double)sb[bi + 2];
+                var tr = (double)sb[ti]; var tg = (double)sb[ti + 1]; var tb = (double)sb[ti + 2];
+                var ta = sb[ti + 3];
+                if (ta == 0) { dst[i] = hb[i]; dst[i + 1] = hb[i + 1]; dst[i + 2] = hb[i + 2]; dst[i + 3] = a; continue; }
+                if (cel == 0)
+                {
+                    var baseLuma = 0.299 * br + 0.587 * bg + 0.114 * bb;
+                    var targetGray = 0.299 * tr + 0.587 * tg + 0.114 * tb;
+                    var ratio = targetGray / Math.Max(1.0, baseLuma);
+                    var luma = (0.299 * hb[i] + 0.587 * hb[i + 1] + 0.114 * hb[i + 2]) * ratio;
+                    var v = (byte)Math.Clamp((int)Math.Floor(luma + 0.5), 0, 255);
+                    dst[i] = v; dst[i + 1] = v; dst[i + 2] = v;
+                }
+                else
+                {
+                    dst[i] = (byte)Math.Clamp((int)Math.Floor(hb[i] * ((tr + 1.0) / (br + 1.0)) + 0.5), 0, 255);
+                    dst[i + 1] = (byte)Math.Clamp((int)Math.Floor(hb[i + 1] * ((tg + 1.0) / (bg + 1.0)) + 0.5), 0, 255);
+                    dst[i + 2] = (byte)Math.Clamp((int)Math.Floor(hb[i + 2] * ((tb + 1.0) / (bb + 1.0)) + 0.5), 0, 255);
+                }
+                dst[i + 3] = a;
+            }
+            var variant = Image.CreateFromData(hw, hh, false, Image.Format.Rgba8, dst);
+            var levels = new List<Texture2D> { ImageTexture.CreateFromImage(variant) };
+            var current = variant;
+            while (current.GetWidth() > 4 && current.GetHeight() > 4)
+            {
+                var next = DownsamplePacketBackgroundHalf(current);
+                levels.Add(ImageTexture.CreateFromImage(next));
+                current = next;
+            }
+            levels.Sort((a, b) => a.GetWidth().CompareTo(b.GetWidth()));
+            return levels.ToArray();
+        }
+        catch (Exception exception)
+        {
+            WarnOnce("colored-bg:" + cel + ":" + exception.Message,
+                $"SEEDPACKET R144 colored background cel={cel} failed: {exception.Message}; using seeds.png cel");
+            return null;
+        }
     }
 
     private void EnsureLargerPacketMips(Texture2D source)

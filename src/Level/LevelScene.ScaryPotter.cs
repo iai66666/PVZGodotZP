@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Combat;
@@ -316,10 +317,16 @@ public sealed partial class LevelScene
             var y = BoardGeometry.GridToPixelY(pot.Column, pot.Row, _plan.Terrain) - 15f;
             if (shadow != null)
             {
-                const float sw = 86f * 1.3f;
-                const float sh = 36f * 1.3f;
+                // R144 GridItem::DrawScaryPot: the shadow parameter is (aXPos-5,aYPos+72)
+                // fed to PvzpDrawImageCelCenterScaledF at 1.3. Unlike a scale==1 early path,
+                // this fixes the UNSCALED 86x36 centre at param+cel/2: top-left = param +
+                // cel/2*(1-scale). The old code subtracted scaled half-size (sw/sh*0.5),
+                // sliding the shadow 43px left (and 3px up). Keep all other shadows untouched.
+                const float scale = 1.3f;
+                var (left, top) = ShadowGeometry.CenterScaledTopLeft(x - 5f, y + 72f,
+                    86f, 36f, scale, scale);
                 canvas.DrawTextureRect(shadow,
-                    new Rect2(x - 5f - sw * 0.5f, y + 72f - sh * 0.5f, sw, sh), false);
+                    new Rect2(left, top, 86f * scale, 36f * scale), false);
             }
             if (potTexture == null) continue;
             var column = Math.Clamp((int)pot.State, 0, 2);

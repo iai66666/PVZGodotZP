@@ -110,8 +110,11 @@ public partial class LevelScene
                     // continue the same cel/tint at +160, +240 ... until the visible content
                     // right edge is covered (RightColumnCopyCount: 2 for both fog atlases at
                     // 1280x720; the same rule scales with the actual visible span).
+                    // R144 user-directed wide-only overdraw: always add ONE extra copy beyond
+                    // the boundary-derived count. Camera/fogOffset/Blover return should never
+                    // depend on a sub-pixel edge; 4:3 stays exactly the original one copy.
                     var copies = extendForWide
-                        ? FogRules.RightColumnCopyCount(cel.X, celWidth, visibleRightLocal)
+                        ? FogRules.RightColumnCopyCount(cel.X, celWidth, visibleRightLocal) + 1
                         : 1;
                     for (var copyIndex = 1; copyIndex <= copies; copyIndex++)
                     {

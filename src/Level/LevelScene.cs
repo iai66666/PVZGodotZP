@@ -4771,15 +4771,13 @@ public partial class LevelScene : Control
             Rect2 rect;
             if (poolCleaner)
             {
-                // R143 LawnMower::Draw 295-315 LAWNMOWER_POOL: aShadowX=mPosX-7-17,
-                // aShadowY=mPosY-mAltitude+47-8; source helper keeps the unscaled cel centre.
-                // Use the LIVE mower mPosY (not the static row surrogate) and the live
-                // altitude; the terrain is flat so sourceX/Y stay top-left at scale1.
-                var paramX = _runtime.MowerX(row) - 24f;
-                var paramY = _runtime.MowerY(row) - _runtime.MowerAltitude(row) + 39f;
-                var (left, top) = ShadowGeometry.CenterScaledTopLeft(paramX, paramY,
-                    MowerShadowWidth, MowerShadowHeight, 1f, 1f);
-                rect = new Rect2(left - StageCameraX, top, MowerShadowWidth, MowerShadowHeight);
+                // R144 LawnMower::Draw 295-315 LAWNMOWER_POOL: aShadowX=mPosX-7-17=-24,
+                // aShadowY=mPosY-mAltitude+47-8=+39. PvzpDrawImageCelCenterScaledF takes the
+                // scale==1 special path DrawImageF(posX,posY) => pos is TOP-LEFT, not a center.
+                // Only non-unit scale uses the unscaled cel centre. Use live mower Y and altitude.
+                rect = new Rect2(_runtime.MowerX(row) - 24f - StageCameraX,
+                    _runtime.MowerY(row) - _runtime.MowerAltitude(row) + 39f,
+                    MowerShadowWidth, MowerShadowHeight);
             }
             else if (roofCleaner)
             {

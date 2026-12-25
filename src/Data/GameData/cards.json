@@ -276,7 +276,10 @@
       "scaleY": 0.9,
       "offsetX": 7.0,
       "offsetY": 4.0,
-      "evidence": "GOTY SeedPacket.cpp:426-430 SEED_SPLITPEA: aScale=0.45 (default 0.5 -> relative 0.9), aOffsetX=12, aOffsetY=12 then +1 y -> anchor (12,13) vs default (5,9) -> delta (7,4)."
+      "extraAnimations": [
+        "anim_splitpea_idle"
+      ],
+      "evidence": "GOTY SeedPacket.cpp:426-430 SEED_SPLITPEA: aScale=0.45 (default 0.5 -> relative 0.9), aOffsetX=12, aOffsetY=12 then +1 y -> anchor (12,13) vs default (5,9) -> delta (7,4). R144 card-face completeness: the Actor cache already composites the attached anim_head_idle front head from actor.Attachment; the missing rear head/backward-pea layer is the third original ReanimatorCache clip anim_splitpea_idle (almanac.json extraAnims lists both). Add only that extra layer here (store explicit Reanim cards already use both almanac extras)."
     },
     {
       "id": "STARFRUIT",

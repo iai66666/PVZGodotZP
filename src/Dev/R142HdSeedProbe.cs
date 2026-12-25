@@ -19,12 +19,12 @@ namespace PVZGodotZP.Dev;
 public partial class R142HdSeedProbe : Node2D
 {
     private const BindingFlags BF=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
-    private string _outDir="work/r142-hdseed";private int _width=800,_height=600,_passed,_failed;
+    private string _outDir="work/r142-hdseed";private int _width=800,_height=600,_passed,_failed; private bool _purple;
     private void Check(string n,bool ok,string d=""){if(ok)_passed++;else _failed++;GD.Print((ok?"R142S PASS ":"R142S FAIL ")+n+(d.Length>0?" | "+d:""));}
     private async Task Frames(int n){for(var i=0;i<n;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);}
     private static T Fld<T>(object o,string n)=>((T?)o.GetType().GetField(n,BF)?.GetValue(o))??throw new Exception("field "+n);
     private async Task<Image> Capture(string name){await Frames(1);await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);var img=GetViewport().GetTexture()?.GetImage()??throw new Exception("no viewport");var p=Path.Combine(_outDir,$"{_width}x{_height}_{name}.png");var er=img.SavePng(p);GD.Print($"R142S SHOT {p} {img.GetWidth()}x{img.GetHeight()} err={er}");return img;}
-    public override void _Ready(){foreach(var a in OS.GetCmdlineUserArgs()){if(a.StartsWith("--out="))_outDir=a[6..];else if(a.StartsWith("--width="))_width=int.Parse(a[8..]);else if(a.StartsWith("--height="))_height=int.Parse(a[9..]);}_outDir=Path.GetFullPath(_outDir);_=RunAsync();}
+    public override void _Ready(){foreach(var a in OS.GetCmdlineUserArgs()){if(a.StartsWith("--out="))_outDir=a[6..];else if(a.StartsWith("--width="))_width=int.Parse(a[8..]);else if(a.StartsWith("--height="))_height=int.Parse(a[9..]);else if(a=="--purple=1")_purple=true;}_outDir=Path.GetFullPath(_outDir);_=RunAsync();}
     private async Task RunAsync()
     {
         try
@@ -42,7 +42,7 @@ public partial class R142HdSeedProbe : Node2D
             typeof(LevelScene).GetMethod("AdvanceChooserForTest",BF)!.Invoke(scene,new object[]{200});await Frames(3);await Capture("chooser");
             var renderer=Fld<RuntimeSeedPacketRenderer>(scene,"_packetRenderer");
             Check("chooser packets use SeedPacket_Larger crisp1x mip (last draw)",renderer.LastBackgroundSource=="larger-mip"&&renderer.LastBackgroundTextureWidth==50,$"source={renderer.LastBackgroundSource} texW={renderer.LastBackgroundTextureWidth}");
-            var picks=rt.ChooserPoolSeedIds.Take(rt.ChooserRequiredCount).ToList();var confirm=typeof(LevelScene).GetMethod("ConfirmChooser",BF,null,new[]{typeof(IReadOnlyList<string>)},null)!;confirm.Invoke(scene,new object[]{picks});typeof(LevelScene).GetMethod("AdvanceChooserForTest",BF)!.Invoke(scene,new object[]{200});
+            var picks=rt.ChooserPoolSeedIds.Take(rt.ChooserRequiredCount).ToList();if(_purple){var want=new[]{"GATLING_PEA","TWIN_SUNFLOWER","WINTER_MELON","COB_CANNON","IMITATER","SPLIT_PEA"};var chosen=want.Where(w=>rt.ChooserPoolSeedIds.Contains(w)).Take(rt.ChooserRequiredCount).ToList();foreach(var w in rt.ChooserPoolSeedIds)if(chosen.Count<rt.ChooserRequiredCount&&!chosen.Contains(w))chosen.Add(w);picks=chosen;}var confirm=typeof(LevelScene).GetMethod("ConfirmChooser",BF,null,new[]{typeof(IReadOnlyList<string>)},null)!;confirm.Invoke(scene,new object[]{picks});typeof(LevelScene).GetMethod("AdvanceChooserForTest",BF)!.Invoke(scene,new object[]{200});
             var g=0;while(rt.Phase!=LevelPhase.Battle&&g++<20000)rt.Step();await Frames(3);
             Check("2-1 reaches Battle after real chooser confirm",rt.Phase==LevelPhase.Battle,$"phase={rt.Phase} guard={g} picks={string.Join(",",picks)}");
             await Capture("battle_seedbank");

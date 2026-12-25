@@ -593,7 +593,7 @@ public partial class R141FogProbe : Node2D
             var copiesDrawn = (int)typeof(LevelScene).GetField("_lastFogRightCopyCount", F)!.GetValue(scene)!;
             var coveredRightX = (float)typeof(LevelScene).GetField("_lastFogCoveredRightX", F)!.GetValue(scene)!;
             var hwBase = 8 * 80 + rt.FogOffset - 15f;
-            var hwWantedCopies = _wide ? 2 : 1;
+            var hwWantedCopies = _wide ? 3 : 1; // R144: wide adds one extra copy (2 boundary + 1)
             var hwWantedCovered = FogRules.RightColumnCoveredRight(hwBase, FogRules.HardwareCelWidth, hwWantedCopies);
             Check("r141 F1 wide fog right edge: 16:9 copies=2 covered>=visibleRightLocal (actual 933; single copy only 915.0166 leaves a gap); 4:3 copies=1 covered=915 (original formula unchanged)",
                 copiesDrawn == hwWantedCopies && Near(coveredRightX, hwWantedCovered, 0.01f) &&
@@ -651,7 +651,7 @@ public partial class R141FogProbe : Node2D
             var swCopies = (int)typeof(LevelScene).GetField("_lastFogRightCopyCount", F)!.GetValue(scene)!;
             var swCovered = (float)typeof(LevelScene).GetField("_lastFogCoveredRightX", F)!.GetValue(scene)!;
             var swBase = 8 * 80 + rt.FogOffset - 15f + 10f;
-            var swWantedCopies = _wide ? 2 : 1;
+            var swWantedCopies = _wide ? 3 : 1; // R144: wide adds one extra copy
             var swWantedCovered = FogRules.RightColumnCoveredRight(swBase, FogRules.SoftwareCelWidth, swWantedCopies);
             Check("r141 F1 software fog (189w, +10) right-edge coverage: 16:9 copies=2 covered=984; 4:3 copies=1 covered=904; both cover visibleRightLocal",
                 swCopies == swWantedCopies && Near(swCovered, swWantedCovered, 0.03f) && swCovered >= visibleRightLocal - 0.01f,
