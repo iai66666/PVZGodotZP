@@ -2819,7 +2819,14 @@
     "offsetY": 92.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveShieldTrackPrefixes": [
+    "Zombie_ladder_1"
+   ],
+   "liveOverShieldTrackPrefixes": [
+    "Zombie_outerarm_hand",
+    "Zombie_outerarm_lower"
+   ]
   },
   {
    "typeIndex": 22,

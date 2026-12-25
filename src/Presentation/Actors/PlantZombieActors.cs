@@ -2200,6 +2200,16 @@ public sealed partial class ZombieActor : Actor
         // clip seek, not StartWalkAnim (no speed/RNG reroll) and Phase stays Attacking/EatingActive.
         if (State.EatRestartPending && State.Phase == ActorPhase.Attacking)
             ConsumePendingEatRestart();
+        // R125 source DetachShield non-eating branch: StartWalkAnim(0) plays the newly
+        // selected ordinary walk clip at frame0 immediately even while Immobilized; only the
+        // animation rate is zero. The simulation has already set State.WalkAnimation/WalkFrame0
+        // and WalkHardCutPending (no extra StartWalkAnim/RNG here). Consume it BEFORE the frozen
+        // early return so walking/IceTrap, interrupted PLACING and pre-beat Attacking (!EatingActive)
+        // all switch from old anim_ladderwalk/placeladder/laddereat to State.WalkAnimation at
+        // cursor0, AutoAdvance=false. R120 eating restart above is unchanged.
+        if (State.WalkHardCutPending && State.Definition.Ladder is not null && State.ShieldHealth <= 0 &&
+            State.Phase == ActorPhase.Walking && !State.LadderPlacing && !State.EatingActive)
+            ConsumePendingDetachWalkRestart();
         if (State.IceTrapTicks > 0 || State.ButteredCounter > 0)
         {
             // W5 M3 Zombie::IsImmobilizied includes mButteredCounter>0; actions/clip
@@ -2570,6 +2580,20 @@ public sealed partial class ZombieActor : Actor
         var fps = Sprite?.BodyDefinition?.Fps ?? 12f;
         var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
         Sprite?.SeekEatFrame(0f, eatSpeed, null, forceRestart: true);
+    }
+
+    /// <summary>R125: consume only the walk-clip switch that simulation's DetachShield
+    /// StartWalkAnim(0) already decided (WalkAnimation/WalkFrame/WalkFrameCursor=0 selected;
+    /// WalkHardCutPending marks the hard edit). Seek the first frame with blend0 and keep the
+    /// body manual/frozen: this never calls StartWalkAnim, PickRandomSpeed, Rand or Step.</summary>
+    private void ConsumePendingDetachWalkRestart()
+    {
+        State.WalkHardCutPending = false;
+        if (Sprite?.Body is null) return;
+        if (!Sprite.SeekWalkFrame(State.WalkAnimation, State.WalkLocalFrame, 0, State.ClearWalkBlendPending))
+            return;
+        State.ClearWalkBlendPending = false;
+        _vaulting = false;
     }
 
     private void HoldBodyForIceTrap()
