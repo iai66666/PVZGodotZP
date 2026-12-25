@@ -144,12 +144,26 @@ public class ZombieCriticalDeathTests
         Assert.Equal("Zombie_jackbox_outerarm_lower", catalog.Get("Z_16").DamageStates!.ArmUpperTrack);
         Assert.Equal("IMAGE_REANIM_ZOMBIE_JACKBOX_OUTERARM_LOWER2", catalog.Get("Z_16").DamageStates!.ArmUpperImage);
         Assert.Equal("particles/ZombieJackboxArm.png", catalog.Get("Z_16").DamageStates!.ArmParticle!.Image);
-        // W5 M3 R106 Z_22 LADDER: generic arm/head critical thresholds opt in; its Death timeline is still not modelled (dataOnly death nil remains asserted below).
+        // W5 M3 R106/R128 Z_22 LADDER: generic arm/head critical thresholds opt in and the
+        // ordinary source death timeline is now modelled (anim_death36, 24..30fps, unconditional
+        // Rand100 still drawn though no anim_death2/water clip exists; normal hold100/fade10).
         var ladderDamage = catalog.Get("Z_22").DamageStates;
         Assert.NotNull(ladderDamage);
         Assert.Equal("Zombie_ladder_outerarm_upper", ladderDamage!.ArmUpperTrack);
         Assert.Equal("anim_head1", ladderDamage.HeadTrack);
-        Assert.Null(catalog.Get("Z_22").Death);
+        var ladderDeath = Assert.IsType<DeathDefinition>(catalog.Get("Z_22").Death);
+        Assert.Equal("anim_death", ladderDeath.Animation);
+        Assert.Equal(36, ladderDeath.AnimationFrames);
+        Assert.Equal(string.Empty, ladderDeath.AlternativeAnimation);
+        Assert.Equal(0, ladderDeath.AlternativeAnimationFrames);
+        Assert.Equal(string.Empty, ladderDeath.WaterAnimation);
+        Assert.Equal(24f, ladderDeath.RateMin);
+        Assert.Equal(30f, ladderDeath.RateMax);
+        Assert.Equal(100, ladderDeath.HoldTicks);
+        Assert.Equal(10, ladderDeath.PoolHoldTicks);
+        Assert.Equal(10, ladderDeath.FadeAlphaTicks);
+        Assert.Equal("zombie_falling", ladderDeath.FallingSoundCue);
+        Assert.Equal(0.77f, ladderDeath.FallingSoundTime);
         Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12" or "Z_14" or "Z_15" or "Z_16" or "Z_17" or "Z_18" or "Z_19" or "Z_20" or "Z_22")), other =>
         {
             Assert.Null(other.DamageStates);

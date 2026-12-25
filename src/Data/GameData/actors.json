@@ -14049,6 +14049,23 @@
           "evidence": "W5 M3 R106: Zombie::TakeShieldDamage 7658-7667 LADDER shield image stages at <2/3 and <1/3 on track Zombie_ladder_1: IMAGE_REANIM_ZOMBIE_LADDER_1_DAMAGE1 / DAMAGE2; AttachShield assigns Zombie_ladder_1 to RENDER_GROUP_SHIELD; DropShield LADDER adds decoded PARTICLE_ZOMBIE_LADDER."
         },
         "evidence": "W5 M3 R106 LADDER shield source-backed: shield damage stages 1/2 (<2/3,<1/3) and depleted PARTICLE_ZOMBIE_LADDER; no helmet."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 36,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 24,
+        "rateMax": 30,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.77,
+        "alternativeFallingSoundTime": 0.71,
+        "superLongFallingSoundTime": 0.788,
+        "evidence": "W5 M3 R128 R26-DATA-01: Zombie::PlayDeathAnim 8981-9014 LADDER takes the ordinary else branch: aDeathAnimRate = RandRangeFloat(24.0f,30.0f); 9016-9017 unconditionally consumes Rand(100) even without anim_death2; 9034 PlayZombieReanim(\"anim_death\",REANIM_PLAY_ONCE_AND_HOLD,20,aDeathAnimRate). Zombie_ladder.json has anim_death frames 96..131 =36 and no anim_death2/anim_superlongdeath/anim_waterdeath tracks, so alternativeAnimation is empty and the primary clip plays at the rolled 24..30 fps. Ordinary land hold/fade: PLAY_ONCE_AND_HOLD -> mZombieFade=100, poolHoldTicks10, fadeAlphaTicks10, fallingSoundCue zombie_falling at default 0.77."
       }
     },
     {
