@@ -32,6 +32,27 @@ public abstract partial class ActorSprite : Node2D
     private ReanimPlayer? _shootPlayer;
     private float _lastShootFrame = float.NaN;
     private int _lastShootGeneration = -1;
+    // R119: set whenever any ActorSprite body seek actually invokes the source per-100Hz
+    // blend decrement. ZombieActor.ApplyVisualState resets this mark before its core visual
+    // update and, if set, stamps its _lastBodyBlendHostTick with Host.Tick. That single guard
+    // makes a later same-tick frozen Sync (ApplyButterToActor/ice) idempotent for every body
+    // seek path (eat, walk, climb, vault, timed clips, death, snorkel...), while switched
+    // StartBlend snapshots which do not decrement leave the mark clear for the frozen branch.
+    private bool _bodyBlendSteppedInCurrentApply;
+    public void ResetBodyBlendStepMark() => _bodyBlendSteppedInCurrentApply = false;
+    public void MarkBodyBlendStepped() => _bodyBlendSteppedInCurrentApply = true;
+    public bool ConsumeBodyBlendStepMark()
+    {
+        var stepped = _bodyBlendSteppedInCurrentApply;
+        _bodyBlendSteppedInCurrentApply = false;
+        return stepped;
+    }
+    private void StepBodyBlendTickMarked()
+    {
+        if (Body is null) return;
+        this.Body.StepBlendTick();
+        _bodyBlendSteppedInCurrentApply = true;
+    }
     private float _lastWalkSeekFrame = float.NaN;
     private float _lastEatNormalized = float.NaN;
     private float _lastDeathFrame = float.NaN;
@@ -862,9 +883,9 @@ public abstract partial class ActorSprite : Node2D
         // One blend tick per new 100 Hz walk cursor value (SyncVisualFrame can run several
         // times for the same simulation tick at 60/144 FPS).
         if (!switched && Math.Abs(localFrame - _lastWalkSeekFrame) > 0.0001f)
-            Body.StepBlendTick();
+            StepBodyBlendTickMarked();
         else if (switched && blendTicks > 0 && Math.Abs(localFrame) > 0.0001f)
-            Body.StepBlendTick(); // R112: same-tick UpdateReanim already advanced the new walk cursor (StopEating→StartWalkAnim20→BeginClimb)
+            StepBodyBlendTickMarked(); // R112: same-tick UpdateReanim already advanced the new walk cursor (StopEating→StartWalkAnim20→BeginClimb)
         _lastWalkSeekFrame = localFrame;
         return true;
     }
@@ -893,7 +914,7 @@ public abstract partial class ActorSprite : Node2D
         Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
         // First tick is the StartBlend(20) snapshot; later new 100Hz cursors consume one tick.
         if (!switched && (float.IsNaN(_lastVaultFrame) || Math.Abs(localFrame - _lastVaultFrame) > 0.0001f))
-            Body.StepBlendTick();
+            StepBodyBlendTickMarked();
         _lastVaultFrame = localFrame;
         return true;
     }
@@ -1112,7 +1133,7 @@ public abstract partial class ActorSprite : Node2D
         var wrapped = normalizedTime - MathF.Floor(normalizedTime);
         Body.SeekFramePosition(Mathf.Clamp(wrapped, 0f, 0.99999f) * Math.Max(0f, count - 1f));
         if (!switched && (float.IsNaN(_lastEatNormalized) || Math.Abs(wrapped - _lastEatNormalized) > 0.000001f))
-            Body.StepBlendTick();
+            StepBodyBlendTickMarked();
         _lastEatNormalized = wrapped;
         return true;
     }
@@ -1167,7 +1188,7 @@ public abstract partial class ActorSprite : Node2D
         // repeated SyncVisualFrame call at an unchanged DeathTicks value.
         if (!switched &&
             (float.IsNaN(_lastDeathFrame) || Math.Abs(localFrame - _lastDeathFrame) > 0.0001f))
-            Body.StepBlendTick();
+            StepBodyBlendTickMarked();
         _lastDeathFrame = localFrame;
         return true;
     }
@@ -1219,7 +1240,7 @@ public abstract partial class ActorSprite : Node2D
             // R60: Bungee blend must decrement once per 100Hz Zombie::Update even while frozen
             // (rate0 stops mAnimTime only). Its caller drives StepBlendTick by Host.Tick instead
             // and passes false here so an unfrozen cursor change is not counted twice.
-            if (stepBlendOnCursorChange) Body.StepBlendTick();
+            if (stepBlendOnCursorChange) StepBodyBlendTickMarked();
             _lastSnorkelSeekTime = normalizedTime;
         }
         return true;
@@ -1371,9 +1392,9 @@ public abstract partial class ActorSprite : Node2D
             * (Math.Max(0f, count - 1f) / count));
         Body.SeekFramePosition(localFrame);
         if (!switched && Math.Abs(localFrame - _lastTimedClipFrame) > 0.0001f)
-            Body.StepBlendTick();
+            StepBodyBlendTickMarked();
         else if (switched && blendTicks > 0 && localFrame > 0.0001f)
-            Body.StepBlendTick(); // R114: same-tick UpdateReanim already advanced the new timed clip (PLACING blend10→9)
+            StepBodyBlendTickMarked(); // R114: same-tick UpdateReanim already advanced the new timed clip (PLACING blend10→9)
         _lastTimedClipFrame = localFrame;
         _lastTimedClip = animation;
         return true;
@@ -1401,9 +1422,9 @@ public abstract partial class ActorSprite : Node2D
         var localFrame = Math.Min(count - 1f, Math.Clamp(animTime, 0f, 1f) * Math.Max(0f, count - 1f));
         Body.SeekFramePosition(localFrame);
         if (!switched && Math.Abs(localFrame - _lastTimedClipFrame) > 0.0001f)
-            Body.StepBlendTick();
+            StepBodyBlendTickMarked();
         else if (switched && blendTicks > 0 && localFrame > 0.0001f)
-            Body.StepBlendTick(); // same-tick UpdateReanim already advanced this new timed clip
+            StepBodyBlendTickMarked(); // same-tick UpdateReanim already advanced this new timed clip
         _lastTimedClipFrame = localFrame;
         _lastTimedClip = animation;
         return true;

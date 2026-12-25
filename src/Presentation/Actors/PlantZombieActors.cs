@@ -1921,6 +1921,22 @@ public sealed partial class ZombieActor : Actor
     {
         if (Sprite is null)
             return;
+        // R119: central body blend-step accounting. Any ActorSprite body seek that already
+        // consumed this host tick's one source Reanimation::Update blend decrement marks it;
+        // stamp the same guard used by the frozen branch so ApplyButterToActor's immediate
+        // same-tick Sync cannot decrement a second time. Switched StartBlend snapshots do not
+        // mark, so the frozen branch's single decrement supplies their T0 blend step (e.g.
+        // Attacking A0 20→19, PLACING 10→9). Covers every body seek path, not only eat/walk.
+        Sprite.ResetBodyBlendStepMark();
+        ApplyVisualStateCore();
+        if (Sprite.ConsumeBodyBlendStepMark())
+            _lastBodyBlendHostTick = Host.Tick;
+    }
+
+    private void ApplyVisualStateCore()
+    {
+        if (Sprite is null)
+            return;
         // W5 Z_21 HEIGHT_GETTING_BUNGEE_DROPPED (R50): own Draw returns, but the carrier's
         // DrawBungeeReanim draws the cargo from the same reanim with mTransY -= carrier.mAltitude.
         // Reuse the dropped actor's configured ActorSprite (keeps cone/etc hidden tracks), set
@@ -2192,7 +2208,7 @@ public sealed partial class ZombieActor : Actor
             if (Sprite?.Body is { } frozenBody && Host.Tick != _lastBodyBlendHostTick)
             {
                 _lastBodyBlendHostTick = Host.Tick;
-                if (frozenBody.HasActiveBlend) frozenBody.StepBlendTick();
+                if (frozenBody.HasActiveBlend) { frozenBody.StepBlendTick(); Sprite.MarkBodyBlendStepped(); }
             }
             return;
         }
@@ -2875,7 +2891,7 @@ public sealed partial class ZombieActor : Actor
         if (hostTick != _lastBungeeBlendHostTick)
         {
             _lastBungeeBlendHostTick = hostTick;
-            if (bungeeBody.HasActiveBlend) bungeeBody.StepBlendTick();
+            if (bungeeBody.HasActiveBlend) { bungeeBody.StepBlendTick(); Sprite.MarkBodyBlendStepped(); }
         }
         SyncBungeeAux(clip, normalized, rate, loop);
         return true;
