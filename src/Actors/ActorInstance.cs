@@ -242,6 +242,15 @@ public sealed partial class ActorInstance
     /// at 0 calls PlantSleepRules.SetSleeping(false). Reset on Initialize.</summary>
     public int WakeUpCounter { get; set; }
 
+    /// <summary>W5 M6 GARLIC: Zombie::mYuckyFace/mYuckyFaceCounter; first chew pause, counter70
+    /// yuck/StopEating, 170 StartWalkAnim20 + row switch, &gt;270 restore.</summary>
+    public bool YuckyFace { get; set; }
+    public int YuckyFaceCounter { get; set; }
+
+    /// <summary>W5 M6 CATAPULT: normalized anim_shoot clock and remaining basketballs (mSummonCounter).</summary>
+    public float CatapultAnimationTime { get; set; }
+    public int CatapultSummonCounter { get; set; }
+
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
@@ -691,6 +700,8 @@ public sealed partial class ActorInstance
         SquashHitCount = 0;
         Sleeping = false;
         WakeUpCounter = 0;
+        YuckyFace = false; YuckyFaceCounter = 0;
+        CatapultAnimationTime = 0f; CatapultSummonCounter = 0;
         Squished = false;
         SquishDisappearCountdown = 0;
         Variant = false;

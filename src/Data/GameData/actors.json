@@ -239,6 +239,33 @@
       ],
       "evidence": "W5 M3 P35 BUTTER: Projectile.cpp 52 dmg40; Plant.cpp 4588-4591 WEAPON_SECONDARY -> PROJECTILE_BUTTER, origin mX+12,mY-56 (4600-4605), lob arc; LOBBED bypass shield flags13; DoImpact 899-906 ApplyButter + PARTICLE_BUTTER_SPLAT at lastX-20,lastY+63.",
       "drawScale": 0.8
+    },
+    {
+      "id": "BASKETBALL",
+      "family": "basketball",
+      "damage": 75,
+      "speed": 3.33,
+      "hitRadius": 40,
+      "maxX": 800,
+      "damageRangeFlags": 13,
+      "motion": "lobbed",
+      "lobbedMinCollisionZ": -30,
+      "lobbedGroundZ": 80,
+      "lobbedRotationStart": 0,
+      "lobbedRotationSpeedMin": -0.08,
+      "lobbedRotationSpeedMax": -0.02,
+      "lobbedShadowOffsetX": 3,
+      "lobbedShadowOffsetY": 10,
+      "lobbedShadowScale": 1.6,
+      "lobbedAccelerationZ": 0.115,
+      "lobbedRangeDivisorTicks": 120,
+      "lobbedMinRangeX": 40,
+      "lobbedVelocityZBase": -7,
+      "image": "reanim/textures/reanim/Zombie_catapult_basketball.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": ["basketball"],
+      "drawScale": 1,
+      "evidence": "W5 M6 Z_23 CATAPULT: Projectile.cpp damage75 (PROJECTILE_BASKETBALL), MOTION_LOBBED bypass flags13, source Zombie.cpp 1527-1557 origin(X+113,Y-44), rangeX max(40,originX-targetX-20), vx=-rangeX/120,vy=0,vz=rangeY/120-7,accZ.115; image Zombie_catapult_basketball.png already in startup_slice reanim textures."
     }
   ],
   "plants": [
@@ -4357,16 +4384,27 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Garlic", "head": "", "bodyIdle": "anim_idle", "headIdle": "", "shoot": "", "walk": "", "eat": "", "death": "",
+        "scaleX": 1, "scaleY": 1, "offsetX": 0, "offsetY": 0, "hiddenTracks": [], "visibleTracks": [],
+        "evidence": "Garlic.json EN startup_slice: fps12 timeline19 frames, 8 tracks; anim_blink, anim_idle, anim_face; almanac cacheOrigin20,20 liveOffset0,0 drawHeight0."
+      },
+      "bodyRate": { "initialMinFps": 10, "initialMaxFps": 15, "evidence": "PlantInitialize generic RandRangeFloat(10,15) for body-reanim plant; Garlic has no fixed override." },
+      "blink": {
+        "rateFps": 15, "initialDelayMinTicks": 400, "initialDelayJitterTicks": 400, "preRollMinTicks": 400, "preRollJitterTicks": 400, "repeatDelayMinTicks": 0, "repeatDelayJitterTicks": 0, "clipRoll": 0,
+        "attachTo": "head", "attachTrack": "anim_face", "hideTrackPrefix": "anim_eye",
+        "clips": [ { "animation": "anim_blink", "weight": 1, "frames": 3 } ],
+        "evidence": "Garlic.json anim_blink exists (blink1/blink2); generic PlantInitialize400+Rand(400), default DoBlink anim_blink clips."
+      },
+      "shadow": { "texture": "plantshadow.png", "nightTexture": "plantshadow2.png", "offsetX": -3, "offsetY": 51, "scaleX": 1, "scaleY": 1, "zIndex": 0, "layer": "actor", "evidence": "Garlic uses default Plant::DrawShadow (-3,51) scale1 with drawHeightOffset0." },
       "attachment": null,
       "appearance": null,
       "components": [
-        {
-          "type": "health"
-        }
+        { "type": "health" },
+        { "type": "garlic" }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M6 GARLIC P_37 implemented: Plant.cpp cost50/recharge750/NORMAL/HP400; Garlic reanim assets present; WalkerComponent yuckyFace first chew trigger, UpdateYuckyFace counter70 StopEating/yuck,170 StartWalkAnim20 + allowed adjacent row (Rand2 if both),>270 restore; EatPlant early-return while mYuckyFace skips chew damage; anim speed yuck freeze visual debt noted."
     },
     {
       "actorId": "P_38",
@@ -14138,27 +14176,41 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
+      "walk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0,
+        "startFrame": 0,
+        "endFrame": 24,
+        "frameCount": 25,
+        "distance": 24,
+        "groundX": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+        "alternativeGroundX": [],
+        "plantedRanges": [],
+        "scale": 1,
+        "pixelsPerUnit": 1,
+        "evidence": "W5 M6 Z_23 CATAPULT_ZOMBIE: Zombie_catapult.json anim_walk 0..24 (25f) fps12; catapult movement uses mVelX/speed and animation rate6fps (Zombie.cpp UpdateZombieWalking/UpdateAnimSpeed 6685); synthetic linear groundX cursor used by shared walker state only. Walker early-returns for IsCatapultZombie; CatapultComponent moves X-=Speed and fires."
+      },
       "idle": {
         "animation": "anim_idle",
         "variantAnimation": "",
-        "variantChance": 0.75,
+        "variantChance": 0.0,
         "animationRateMin": 12,
-        "animationRateMax": 18,
+        "animationRateMax": 12,
         "variantRateMin": 12,
-        "variantRateMax": 24,
+        "variantRateMax": 12,
         "startTimeMax": 0.99,
-        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
+        "evidence": "W5 M6 Z_23 Zombie_catapult.json has only anim_idle (13f); catapult UpdateAnimSpeed uses anim_idle@12 during reload/no variants."
       },
       "reanim": {
         "body": "Zombie_catapult",
         "head": "",
         "bodyIdle": "anim_idle",
-        "headIdle": "anim_head_idle",
-        "shoot": "anim_shooting",
+        "headIdle": "",
+        "shoot": "anim_shoot",
         "walk": "anim_walk",
-        "eat": "anim_eat",
-        "death": "anim_death",
+        "eat": "",
+        "death": "",
         "scaleX": 1,
         "scaleY": 1,
         "offsetX": 0,
@@ -14178,6 +14230,14 @@
           "Zombie_mustache"
         ],
         "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+      },
+      "melee": {
+        "bodyLeft": 0,
+        "bodyWidth": 153,
+        "bodyTop": -13,
+        "width": 153,
+        "attackLeft": -20,
+        "attackWidth": 1
       },
       "components": [
         {
@@ -14200,10 +14260,23 @@
             "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "catapult",
+          "params": {
+            "summonCounter": 20,
+            "launchPhaseCounter": 300,
+            "fireTime": 0.545,
+            "shootRateFps": 24,
+            "shootFrames": 32,
+            "fireOriginX": 113,
+            "fireOriginY": -44,
+            "projectile": "BASKETBALL"
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); visual map from startup_slice manifest; data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M6 Z_23 CATAPULT_ZOMBIE implemented: Zombie.cpp type106 start46 firstWave10 value5 weight1500 body850 summonCounter20 walk/idle rect(0,-13,153,140); UpdateZombieCatapult1579-1645 normal,X<=650,target,summon>0->LAUNCHING67 phaseCounter300 anim_shoot PLAY_ONCE_AND_HOLD24fps; timed0.545->ZombieCatapultFire1527-1557 origin(X+113,Y-44) BASKETBALL75 LOBBED; loop->summon-- hide basketball tracks4..1;0 normal walk else RELOADING68 idle; reload counter0 retarget else normal. FindCatapultTarget1559-1577 same row X>=pX+100,!NotOnGround,!IsSpiky,mincol GetTopPlantAt(CATAPULT_ORDER)."
     },
     {
       "actorId": "Z_24",

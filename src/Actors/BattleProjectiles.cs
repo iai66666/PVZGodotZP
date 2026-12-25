@@ -48,6 +48,8 @@ public enum ProjectileFamily
     Kernel = 6,
     /// <summary>W5 M3 P_35 PROJECTILE_BUTTER: Cornpult_butter.png, lobbed 40 damage, ApplyButter400 + ButterSplat.</summary>
     Butter = 7,
+    /// <summary>W5 M6 Z_23 PROJECTILE_BASKETBALL: Zombie_catapult_basketball.png, lobbed 75 damage, no special splat.</summary>
+    Basketball = 8,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>

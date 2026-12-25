@@ -233,6 +233,12 @@ public sealed class WalkerComponent : IActorComponent
         // decremented IceTrapTicks before components run (thaw tick acts again like the source).
         if (actor.Immobilized)
             return;
+        // W5 M6: CATAPULT neither chases nor eats prey; CatapultComponent owns its movement
+        // and firing state machine (Zombie::CheckIfPreyCaught early-returns for it).
+        if (actor.IsCatapultZombie)
+            return;
+        if (actor.IsZombie && actor.YuckyFace)
+            UpdateYuckyFace(actor, context);
         if (actor.Phase == ActorPhase.Vaulting)
         {
             if (_vault?.Spec is { } vaultSpec)
@@ -411,6 +417,24 @@ public sealed class WalkerComponent : IActorComponent
             var onEatBeat = eatAge > 0 && eatAge % eatPeriod == 0;
             if (onEatBeat && LadderClimbRules.TryStopForLadder(actor, food, context.Host))
                 return;
+            // W5 M6 GARLIC: first chew starts mYuckyFace=true/counter0 in AnimateChewSound;
+            // EatPlant early-returns while mYuckyFace (7041), so no chew damage/particle in
+            // yuck and the face must run to >270 before normal target acquisition resumes.
+            if (onEatBeat && food.Definition?.HasComponent("garlic") == true)
+            {
+                actor.EatingActive = true;
+                actor.ClearWalkBlendPending = false;
+                actor.EatRestartPending = false;
+                if (!actor.YuckyFace)
+                {
+                    actor.YuckyFace = true;
+                    actor.YuckyFaceCounter = 0;
+                    context.Cue("chomp");
+                }
+                actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
+                AdvanceEatReanim(actor);
+                return;
+            }
             // EatPlant reached StartEating (after the ladder branch): mIsEating=true.
             if (onEatBeat)
             {
@@ -743,6 +767,48 @@ public sealed class WalkerComponent : IActorComponent
     /// same global 4/8-tick eat cadence; 4 body damage (bypass shield + no hit flash, flags 9)
     /// through the normal damage pipeline; chew animation timed cues advance identically to plants.
     /// </summary>
+    private static bool YuckyCanMoveToRow(ActorInstance actor, int row, IActorHost host)
+    {
+        if (row < 0 || row >= host.RowCount) return false;
+        // Zombie.cpp 4785-4809: adjacent row must exist and be same pool/non-pool category.
+        return host.IsWaterRow(row) == host.IsWaterRow(actor.Row);
+    }
+
+    /// <summary>W5 M6 Zombie::UpdateYuckyFace 4741-4828: increment each Animate tick; at70
+    /// StopEating/StartWalkAnim(20); at170 StartWalkAnim(20) then move to an allowed adjacent
+    /// row (one-sided uses it; both allowed -> Rand(2)==0 down else up); >270 restore false.</summary>
+    private void UpdateYuckyFace(ActorInstance actor, ActorContext context)
+    {
+        actor.YuckyFaceCounter++;
+        if (actor.YuckyFaceCounter == 70)
+        {
+            actor.EatingActive = false;
+            actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
+            actor.Phase = ActorPhase.Walking;
+            StartWalkAnim(actor, context.Host, 20);
+        }
+        if (actor.YuckyFaceCounter == 170)
+        {
+            actor.EatingActive = false;
+            actor.Phase = ActorPhase.Walking;
+            StartWalkAnim(actor, context.Host, 20);
+            var up = YuckyCanMoveToRow(actor, actor.Row - 1, context.Host);
+            var down = YuckyCanMoveToRow(actor, actor.Row + 1, context.Host);
+            if (down && !up) { actor.Row++; actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row); }
+            else if (!down && up) { actor.Row--; actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row); }
+            else if (down && up)
+            {
+                actor.Row += context.Rng.NextBelow(2) == 0 ? 1 : -1;
+                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row);
+            }
+        }
+        if (actor.YuckyFaceCounter > 270)
+        {
+            actor.YuckyFace = false;
+            actor.YuckyFaceCounter = 0;
+        }
+    }
+
     private void ChewZombieTarget(ActorInstance actor, ActorTarget rival, ActorContext context)
     {
         if (actor.HeadDropped)

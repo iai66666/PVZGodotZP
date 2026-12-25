@@ -62,6 +62,8 @@ public sealed class ActorCatalog
         "cactus",
         "blover",
         "coffeeBean",
+        "garlic",
+        "catapult",
         "balloon",
         "splitpea",
         "starfruit",
@@ -878,7 +880,7 @@ public sealed class ActorCatalog
         // all other zombies keep the ordinary positive attack/body-left contract.
         var bungeeMelee = actor.Kind == ActorKind.Zombie && actor.HasComponent("bungee");
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } melee &&
-            (melee.Width <= 0f || melee.BodyWidth <= 0f || melee.BodyTop < 0f ||
+            (melee.Width <= 0f || melee.BodyWidth <= 0f || !float.IsFinite(melee.BodyTop) ||
              (bungeeMelee
                  ? (melee.AttackWidth < 0f || melee.AttackLeft < -20f)
                  : (melee.AttackWidth <= 0f || melee.BodyLeft < 0f || melee.AttackLeft < -20f))))

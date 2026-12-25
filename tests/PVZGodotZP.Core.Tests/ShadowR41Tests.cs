@@ -48,7 +48,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(36, implemented.Count); // W5 M4: + P_36 COFFEE_BEAN (M3 35)
+        Assert.Equal(37, implemented.Count); // W5 M6: + P_37 GARLIC
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -100,7 +100,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(29, shadowed.Count); // W5 M1: + P_33 CABBAGE_PULT (-3,51) + P_34 FLOWER_POT (-4,46); R99: + P_35 KERNEL_PULT reward art (0,47); r155 26: + P_32
+        Assert.Equal(30, shadowed.Count); // W5 M1: + P_33 CABBAGE_PULT (-3,51) + P_34 FLOWER_POT (-4,46); R99: + P_35 KERNEL_PULT reward art (0,47); r155 26: + P_32
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;

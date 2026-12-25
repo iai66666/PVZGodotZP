@@ -54,7 +54,7 @@ public class W5M4R132Tests
         Assert.Equal("WATERING_CAN_DESCRIPTION", r.EffectiveAwardDescriptionKey); Assert.Equal("WateringCan.png", r.EffectiveAwardArt);
         Assert.Equal("WateringCan.png", r.EffectiveDropTexture); Assert.Equal("award_pickup_arrow", r.EffectiveDropPickupEffect);
         var next = Data.GetLevel(45).Definition; Assert.Equal("5-5", next.Id); Assert.Equal(3, next.SchemaVersion); Assert.True(next.Capabilities?.LevelScene == true); Assert.Equal("5-6", next.NextLevel);
-        var pending = Data.GetLevel(46).Definition; Assert.Equal("5-6", pending.Id); Assert.Equal(2, pending.SchemaVersion); Assert.NotEqual(true, pending.Capabilities?.LevelScene);
+        var pending = Data.GetLevel(47).Definition; Assert.Equal("5-7", pending.Id); Assert.Equal(2, pending.SchemaVersion); Assert.NotEqual(true, pending.Capabilities?.LevelScene);
     }
 
     [Fact]

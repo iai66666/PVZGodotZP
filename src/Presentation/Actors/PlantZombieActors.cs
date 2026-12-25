@@ -1968,6 +1968,43 @@ public sealed partial class ZombieActor : Actor
             _lastBodyBlendHostTick = Host.Tick;
     }
 
+    /// <summary>W5 M6 Z_23 CATAPULT: state67 anim_shoot PLAY_ONCE_AND_HOLD seeked by the
+    /// component's normalized 24fps clock; reloading anim_idle@12; normal walk@6. Basketball
+    /// tracks 1..4 are hidden as mSummonCounter drops through 4,3,2,1 (source 1600-1615).</summary>
+    private void ApplyCatapultVisual()
+    {
+        if (Sprite is null) return;
+        var reanim = State.Definition.Reanim;
+        if (reanim is null) { return; }
+        var fps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
+        if (State.State == CatapultComponent.StateLaunching)
+        {
+            Sprite.EndWalkSeek();
+            if (!string.IsNullOrWhiteSpace(reanim.Shoot))
+                Sprite.SeekTimedClipAtTime(reanim.Shoot, State.CatapultAnimationTime, 0);
+        }
+        else
+        {
+            var reloading = State.State == CatapultComponent.StateReloading || State.IsPreview;
+            var anim = reloading ? reanim.BodyIdle : reanim.Walk;
+            var rate = reloading ? 12f : 6f;
+            if (!string.IsNullOrWhiteSpace(anim))
+            {
+                var speed = rate / fps;
+                var current = Sprite.Body?.CurrentAnimation?.Name ?? string.Empty;
+                if (!string.Equals(current, anim, StringComparison.OrdinalIgnoreCase))
+                    Sprite.PlayBody(anim, true, speed, force: true);
+                else if (Sprite.Body is { } body && MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+            }
+        }
+        var n = State.CatapultSummonCounter;
+        if (n <= 4) Sprite.HideTrack("Zombie_catapult_basketball");
+        if (n <= 3) Sprite.HideTrack("Zombie_catapult_basketball2");
+        if (n <= 2) Sprite.HideTrack("Zombie_catapult_basketball3");
+        if (n <= 1) Sprite.HideTrack("Zombie_catapult_basketball4");
+        State.ComponentOwnsWalk = State.State is CatapultComponent.StateLaunching or CatapultComponent.StateReloading;
+    }
+
     private void ApplyVisualStateCore()
     {
         if (Sprite is null)
@@ -1997,6 +2034,11 @@ public sealed partial class ZombieActor : Actor
         {
             _bungeeCargoFollowApplied = false;
             Sprite.SetDrawOffset(0f, 0f);
+        }
+        if (State.IsCatapultZombie && State.Phase is ActorPhase.Walking && State.State is 0 or 67 or 68)
+        {
+            ApplyCatapultVisual();
+            return;
         }
         if (!Sprite.Visible && State.IsAlive && !State.ImmediateBodyRemoval)
             Sprite.Visible = true;

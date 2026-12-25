@@ -839,6 +839,7 @@ public partial class AudioDirector : Node
         ["foley_digger"] = Foley("foley_digger"),
         ["wakeup"] = Foley("wakeup"),
         ["coffee"] = Foley("coffee"), // W5 M4 P_36 FOLEY_COFFEE (source coffee.ogg extracted to startup_slice/sounds)
+        ["basketball"] = Foley("basketball"), // W5 M6 Z_23 FOLEY_BASKETBALL
         ["jackinthebox"] = Foley("jackinthebox"),
         ["jack_surprise"] = Foley("jack_surprise"),
         ["grassstep"] = Foley("grassstep"),

@@ -103,7 +103,7 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(45, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M5: 5-5 opened
+        Assert.Equal(46, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M6: 5-6 opened
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
             level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
@@ -116,7 +116,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(43, known.Count); // W5 M4: + coffeeBean
+        Assert.Equal(45, known.Count); // W5 M6: + garlic + catapult
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(43, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M4: + coffeeBean
+        Assert.Equal(45, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M6: + garlic + catapult
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -442,14 +442,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // W5 M4: P_36 COFFEE_BEAN is now implemented; P_37 GARLIC is a still-dataOnly gate subject.
-        level.Definition.SeedBank.Seeds.Add("GARLIC");
+        // W5 M4: P_36 COFFEE_BEAN is now implemented; P_38 UMBRELLA_LEAF is a still-dataOnly gate subject.
+        level.Definition.SeedBank.Seeds.Add("UMBRELLA_LEAF");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("GARLIC", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_37", StringComparison.Ordinal));
+            issue.Message.Contains("UMBRELLA_LEAF", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_38", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -458,12 +458,12 @@ public class DataCrossValidatorTests
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
         // W5 M3: Z_22 LADDER_ZOMBIE is now implemented; Z_23 CATAPULT_ZOMBIE is still dataOnly.
-        level.Definition.AllowedZombies.Add("CATAPULT_ZOMBIE");
+        level.Definition.AllowedZombies.Add("GARGANTUAR");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.zombie.dataOnly" &&
             issue.Source == "levels/1-1.json" &&
-            issue.Message.Contains("CATAPULT_ZOMBIE", StringComparison.Ordinal) &&
-            issue.Message.Contains("Z_23", StringComparison.Ordinal));
+            issue.Message.Contains("GARGANTUAR", StringComparison.Ordinal) &&
+            issue.Message.Contains("Z_24", StringComparison.Ordinal));
     }
 }

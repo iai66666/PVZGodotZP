@@ -478,6 +478,37 @@ public sealed partial class LevelRuntime
                 lob.AdvanceLobMotion();
                 if (lob.CollisionAllowedThisTick)
                 {
+                    // W5 M6 Z_23 CATAPULT Basketball is a zombie-team lobbed projectile: it
+                    // must never test/hit zombie bodies (its origin X+113 lies inside the
+                    // Catapult's own 153px source melee rect). At ground landing impact the
+                    // nearest living plant in the same row near the landing X takes 75 with
+                    // the projectile's bypass-shield lob flags; otherwise ordinary ground.
+                    if (lob.ProjectileId == "BASKETBALL")
+                    {
+                        if (lob.HitGround)
+                        {
+                            ActorSnapshot? plantHit = null;
+                            foreach (var candidate in combat.SnapshotActors())
+                            {
+                                if (!candidate.IsPlant || !candidate.IsAlive || candidate.Row != lob.Row) continue;
+                                if (MathF.Abs(candidate.X - lob.X) > 70f) continue;
+                                if (plantHit is null || MathF.Abs(candidate.X - lob.X) < MathF.Abs(plantHit.Value.X - lob.X))
+                                    plantHit = candidate;
+                            }
+                            if (plantHit is { } hp)
+                            {
+                                combat.ApplyDamageToActor(hp.Handle, lob.Damage, DamageKind.Normal,
+                                    lob.DamageFlagsOnHit(false));
+                                GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={hp.Handle} health={hp.Health}");
+                            }
+                            else
+                            {
+                                GD.Print($"LEVEL lob ground id={lob.Id} type=BASKETBALL x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
+                            }
+                            _projectiles.RemoveAt(i);
+                        }
+                        continue;
+                    }
                     ActorSnapshot? lobHit = null;
                     foreach (var candidate in combat.SnapshotActors())
                     {
