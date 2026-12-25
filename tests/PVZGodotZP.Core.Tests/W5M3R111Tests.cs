@@ -47,7 +47,7 @@ public class W5M3R111Tests
     }
 
     [Fact]
-    public void ClimbingLadder_AdvancesWalkGaitClockEveryTick_OnlyLadderMovesXAndAltitude()
+    public void ClimbingLadder_AdvancesWalkGaitClock_AndAppliesSourceGroundDisplacementOnTopOfSlowLadderStep()
     {
         var (host, _, z) = Setup(0x5A21u, ladder: true, "Z_01", "P_04");
         var guard = 0;
@@ -57,13 +57,32 @@ public class W5M3R111Tests
         var x0 = z.X;
         var alt0 = z.Altitude;
         var rate = z.WalkRateFps;
-        for (var i = 0; i < 4; i++) { host.Advance(); ActorSimulation.Step(z, host); }
+        var spec = z.Definition.Ladder ?? new LadderDefinition();
+        var expectedX = z.X;
+        var expectedGaitTotal = 0f;
+        for (var i = 0; i < 4; i++)
+        {
+            // R112 source oracle: UpdateClimbingLadder slow X-=.5 (if speed<.5) PLUS the same
+            // _ground deltaX formula as AdvanceGait for the pre-tick frame/rate; no double clock.
+            var walk = z.ActiveWalk!;
+            var ground = walk.GroundFor(z.WalkAnimation);
+            var frame = Math.Clamp(z.WalkFrame, 0, walk.FrameCount - 2);
+            var gait = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (z.WalkRateFps / 100f) * z.ZombieScale;
+            var direction = ZombieAttackRules.IsWalkingBackwards(z) ? -1f : 1f;
+            gait *= direction;
+            var slow = z.Speed < spec.ClimbSlowSpeedThreshold ? spec.ClimbSlowStepX : 0f;
+            expectedX += gait - slow;
+            expectedGaitTotal += gait;
+            host.Advance(); ActorSimulation.Step(z, host);
+            Assert.Equal(expectedX, z.X, 3);
+            Assert.Equal(gait, z.WalkDeltaX, 4); // the applied _ground gait delta, not zero
+        }
         Assert.True(z.LadderClimbActive);
         Assert.True(rate > 0f);
         Assert.NotEqual(local0, z.WalkLocalFrame); // walk reanim clock advances while climbing
-        Assert.Equal(0f, z.WalkDeltaX); // no AdvanceGait displacement on top of Ladder movement
-        Assert.Equal(alt0 + 3.2f, z.Altitude, 3); // 0.8/tick only
-        Assert.Equal(x0 - 2.0f, z.X, 3); // slow speed (<.5) Ladder X -0.5/tick only
+        Assert.True(expectedGaitTotal < -0.1f); // seed5A21 ground contribution is genuinely applied
+        Assert.Equal(alt0 + 3.2f, z.Altitude, 3); // Ladder altitude only +0.8/tick
+        Assert.True(z.X < x0 - 2.0f); // strictly more negative than the old wrong Ladder-only -0.5*4 pin
     }
 
     [Fact]

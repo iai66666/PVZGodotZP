@@ -1490,6 +1490,17 @@ public partial class ReanimPlayer : Node2D
         return true;
     }
 
+    /// <summary>R112: a blendTicks==0 PlayZombieReanim hard cut clears any active blend
+    /// snapshot (e.g. the spurious pre-beat anim_eat blend when returning to original walk).</summary>
+    public void ClearBlend()
+    {
+        _trackBlends = null;
+        _hasActiveBlend = false;
+        _blendTickAccumulator = 0f;
+        QueueRedraw();
+        SyncAdditivePass();
+    }
+
     /// <summary>
     /// One 100 Hz Reanimation::Update tick for a seek-driven player (head anim_shooting
     /// whose cursor is driven from the simulation's ShotTick rather than Advance(delta)).

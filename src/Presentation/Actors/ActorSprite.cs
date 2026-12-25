@@ -850,6 +850,8 @@ public abstract partial class ActorSprite : Node2D
         var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
         if (switched && blendTicks > 0)
             Body.StartBlend(blendTicks);
+        else if (switched)
+            Body.ClearBlend(); // R112 blend0 hard cut cancels any active blend (pre-beat anim_eat → original walk)
         if (!PlayBody(animation, true))
             return false;
         Body.AutoAdvance = false;
@@ -861,6 +863,8 @@ public abstract partial class ActorSprite : Node2D
         // times for the same simulation tick at 60/144 FPS).
         if (!switched && Math.Abs(localFrame - _lastWalkSeekFrame) > 0.0001f)
             Body.StepBlendTick();
+        else if (switched && blendTicks > 0 && Math.Abs(localFrame) > 0.0001f)
+            Body.StepBlendTick(); // R112: same-tick UpdateReanim already advanced the new walk cursor (StopEating→StartWalkAnim20→BeginClimb)
         _lastWalkSeekFrame = localFrame;
         return true;
     }

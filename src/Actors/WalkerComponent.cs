@@ -174,19 +174,36 @@ public sealed class WalkerComponent : IActorComponent
             return;
         if (actor.ComponentOwnsWalk)
         {
-            // R111 Zombie::UpdateClimbingLadder only changes altitude/X; the body reanim
-            // clock still advances every 100Hz update. StepClimb owns Ladder X/Y, so while
-            // climbing advance ONLY the gait timer/frame (WalkFrame/WalkFrameCursor/WalkRateFps)
-            // with no AdvanceGait displacement. Presentation SeekWalkFrame then sees a new
-            // WalkLocalFrame every tick and StepBlendTick continues the StopEating blend20.
+            // R112: source UpdateZombieWalking does NOT stop for HEIGHT_UP_LADDER. Each
+            // climbing tick still applies the _ground gait displacement (on top of Ladder's
+            // own slow -0.5) AND advances the walk reanim clock. AdvanceGait does both once;
+            // StepClimb already did altitude/-0.5 earlier this tick.
             if (actor.LadderClimbActive && actor.IsAlive)
-                AdvanceClimbGaitClock(actor);
+                AdvanceClimbGait(actor);
             return;
         }
         if (actor.BungeeDropImmune)
             return; // HEIGHT_GETTING_BUNGEE_DROPPED: WalkBlocked, no walking/eat/pool transition
         AdvancePoolHeight(actor, context);
+        var phaseBefore = actor.Phase;
+        var eatingBefore = actor.EatingActive;
+        var climbingBefore = actor.LadderClimbActive;
         TickActions(actor, context);
+        // R112 same-tick UpdateReanim/UpdateZombieWalking for a climb that BEGAN inside
+        // TickActions (Tick entry was not in the ComponentOwnsWalk path):
+        //  * Attacking had already eaten (EatingActive true): the source's pre-StopEating
+        //    UpdateZombieWalking was skipped while mIsEating; only the new walk clip gets
+        //    one UpdateReanim advance this tick (cursor only, no X displacement).
+        //  * Attacking pose but not eating yet: source was still walking; give this tick the
+        //    normal _ground displacement + clock once (not twice; Attacking did not walk).
+        //  * Walking direct entry already ran AdvanceGait earlier in TickActions; no extra.
+        if (actor.IsAlive && !actor.Immobilized && !climbingBefore &&
+            actor.LadderClimbActive && actor.ComponentOwnsWalk &&
+            phaseBefore == ActorPhase.Attacking)
+        {
+            if (eatingBefore) AdvanceClimbReanimFirstTick(actor);
+            else AdvanceClimbGait(actor);
+        }
         if (actor.IsAlive && !actor.ComponentOwnsWalk && !actor.Immobilized)
             CheckForPool(actor, context);
     }
@@ -280,6 +297,14 @@ public sealed class WalkerComponent : IActorComponent
                 AdvanceEatReanim(actor);
                 return;
             }
+            // R112 source CheckIfPreyCaught 6862 !mHasHead returns BEFORE the eat beat gate,
+            // rival query and plant/ladder/StopEating. A pre-beat headless Attacking zombie
+            // therefore never sets EatingActive through the rival branch and only runs bleed.
+            if (actor.HeadDropped)
+            {
+                AdvanceEatReanim(actor);
+                return;
+            }
             // r54: Zombie::UpdateEating calls FindZombieTarget first for both normal and
             // mind-controlled zombies (opposite mind-controlled state, same row, attack rect
             // overlap >=20 or >=0 while the target is eating). Charmed zombies eat other zombies.
@@ -299,10 +324,11 @@ public sealed class WalkerComponent : IActorComponent
                 // re-rolled every time a zombie resumes walking after a meal, so one
                 // zombie visibly alternates between the two source gaits.
                 var resumeWalk = ActiveWalk(actor);
+                var wasEating = actor.EatingActive;
                 // R110 Zombie::StopEating 6800-6813 first checks true mIsEating. An
                 // Attacking pose entered on a walk frame event but not yet an eat beat has
                 // EatingActive=false and must not reroll speed/Rand(2) when its target vanishes.
-                if (actor.EatingActive && resumeWalk is not null)
+                if (wasEating && resumeWalk is not null)
                 {
                     if (actor.IsZombie && actor.LadderCarrying)
                     {
@@ -321,20 +347,21 @@ public sealed class WalkerComponent : IActorComponent
                 }
                 actor.EatingActive = false;
                 actor.Phase = ActorPhase.Walking;
-                actor.WalkFrame = 0;
-                actor.WalkFrameCursor = 0f;
+                if (wasEating)
+                {
+                    actor.WalkFrame = 0;
+                    actor.WalkFrameCursor = 0f;
+                }
+                else
+                {
+                    // R112 pre-beat pose only: source never entered anim_eat and the original
+                    // walking gait simply continues. Preserve its frame/cursor and hard-cut
+                    // the pose back to walk (no spurious StartWalkAnim(20) blend).
+                    actor.WalkHardCutPending = true;
+                    actor.WalkDeltaX = 0f;
+                }
                 actor.EatAnimTime = 0f;
                 actor.EatAnimLastTime = -1f;
-                return;
-            }
-
-            // R110 source CheckIfPreyCaught 6862 !mHasHead returns BEFORE the eat beat and
-            // EatPlant's ladder branch. A headless zombie still in Attacking only advances
-            // the eat animation here and is never stopped/climbed by a ladder; the bleed
-            // roll remains the only RNG draw.
-            if (actor.HeadDropped)
-            {
-                AdvanceEatReanim(actor);
                 return;
             }
 
@@ -348,7 +375,16 @@ public sealed class WalkerComponent : IActorComponent
             if (onEatBeat && LadderClimbRules.TryStopForLadder(actor, food, context.Host))
                 return;
             // EatPlant reached StartEating (after the ladder branch): mIsEating=true.
-            if (onEatBeat) actor.EatingActive = true;
+            if (onEatBeat)
+            {
+                actor.EatingActive = true;
+                // StartEating switches to the eat clip from its frame0. Until this beat the
+                // pre-eating Attacking pose keeps the original walk frame/cursor untouched
+                // (R112 pre-beat ladder interruption restores original anim_walk untouched).
+                actor.WalkFrame = 0;
+                actor.WalkFrameCursor = 0f;
+                actor.WalkDeltaX = 0f;
+            }
 
             // Zombie::EatPlant calls StartEating before the Potato Mine state guard, so
             // the walker stays in the eat pose but deals no damage and runs no chew beat
@@ -551,9 +587,9 @@ public sealed class WalkerComponent : IActorComponent
         actor.AttackCooldown = entryEatPhase == 0 ? entryEatPeriod : entryEatPeriod - entryEatPhase;
         actor.EatAnimTime = 0f;
         actor.EatAnimLastTime = -1f;
-        actor.WalkFrame = 0;
-        actor.WalkFrameCursor = 0f;
-        actor.WalkDeltaX = 0f;
+        // R112: do NOT reset WalkFrame/WalkFrameCursor here. Before the first eat beat this
+        // is only the Attacking pose approximation; a ladder arriving in that window must
+        // resume the original walking continuity. The actual StartEating path resets them.
         // StartEating (s) -> Animate (mLastFrameTime=-1, nothing fires) -> UpdateReanim:
         // the entry tick advances the eat clip once to .009 and stores mLastFrameTime=0.
         AdvanceEatReanim(actor);
@@ -1047,16 +1083,33 @@ public sealed class WalkerComponent : IActorComponent
     private static float ScaleAwareRate(ActorInstance actor, WalkDefinition walk) =>
         walk.AnimRateFps(actor.Speed, actor.WalkAnimation) / Math.Max(0.0001f, actor.ZombieScale);
 
-    /// <summary>R111: advance the walk reanim timer/frame while LadderClimbRules owns X/Y.
-    /// The same rate/frame formula as AdvanceGait, without its _ground displacement.</summary>
-    private void AdvanceClimbGaitClock(ActorInstance actor)
+    /// <summary>R112 climbing tick: the source still runs UpdateZombieWalking for
+    /// HEIGHT_UP_LADDER, so apply the same _ground displacement and clock as AdvanceGait
+    /// (once) in addition to StepClimb's altitude/-0.5. WalkDeltaX reports that gait delta.</summary>
+    private void AdvanceClimbGait(ActorInstance actor)
+    {
+        var walk = ActiveWalk(actor);
+        if (walk is null) { actor.WalkDeltaX = 0f; return; }
+        var rateFps = ScaleAwareRate(actor, walk) * (actor.ChilledTicks > 0 ? 0.5f : 1f);
+        actor.WalkRateFps = rateFps;
+        AdvanceGait(actor, walk, rateFps);
+    }
+
+    /// <summary>R112 same-tick UpdateReanim for StopEating→StartWalkAnim(20) that starts a
+    /// climb: advance the new walk clip one update (cursor/frame) but no X displacement,
+    /// because the source's UpdateZombieWalking for this tick still saw mIsEating==true.</summary>
+    private void AdvanceClimbReanimFirstTick(ActorInstance actor)
     {
         var walk = ActiveWalk(actor);
         actor.WalkDeltaX = 0f;
         if (walk is null) return;
-        var chilled = actor.ChilledTicks > 0;
-        var rateFps = ScaleAwareRate(actor, walk) * (chilled ? 0.5f : 1f);
+        var rateFps = ScaleAwareRate(actor, walk) * (actor.ChilledTicks > 0 ? 0.5f : 1f);
         actor.WalkRateFps = rateFps;
+        AdvanceGaitClockOnly(actor, walk, rateFps);
+    }
+
+    private static void AdvanceGaitClockOnly(ActorInstance actor, WalkDefinition walk, float rateFps)
+    {
         var span = walk.FrameCount - 1f;
         var ground = walk.GroundFor(actor.WalkAnimation);
         if (rateFps <= 0f || span <= 0f || ground.Count < walk.FrameCount) return;

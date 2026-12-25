@@ -39,6 +39,7 @@ public static class LadderClimbRules
         // R110 mIsEating is the true flag (set only after an eat beat actually passes the
         // ladder gate into StartEating), never merely Phase==Attacking from a walk frame event.
         var wasEating = actor.EatingActive;
+        var hadAttackingPose = actor.Phase == ActorPhase.Attacking;
         if (wasEating)
         {
             // R109 StopEating -> StartWalkAnim(20), one speed draw + (normal only) Rand(2).
@@ -48,6 +49,13 @@ public static class LadderClimbRules
             actor.WalkFrame = 0;
             actor.WalkFrameCursor = 0f;
             actor.WalkDeltaX = 0f;
+        }
+        if (!wasEating && hadAttackingPose)
+        {
+            // R112 pre-beat ladder arrives: source was still walking and never entered the
+            // eat clip. Keep the preserved walk frame/cursor; force the pose->walk switch
+            // to hard cut (no StartWalkAnim(20) blend20 from an anim_eat source state).
+            actor.WalkHardCutPending = true;
         }
         actor.EatingActive = false;
         actor.Phase = ActorPhase.Walking;
