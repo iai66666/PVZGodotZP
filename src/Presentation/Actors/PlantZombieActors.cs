@@ -2465,6 +2465,7 @@ public sealed partial class ZombieActor : Actor
                         : State.WalkAnimation;
                     Sprite.SeekWalkFrame(visualWalk, State.WalkLocalFrame, walkBlend, State.ClearWalkBlendPending);
                     State.ClearWalkBlendPending = false; // one-shot for the fake pre-beat pose return only
+                    State.DeathWalkPreludePending = false; // R131: alive normal walk presentation already hard-cut/presented State.WalkAnimation
                     _lastBodyBlendHostTick = Host.Tick; // R118: normal walk/climb seek already consumed this tick's blend decrement; a same-tick ApplyButter Sync must not double-decrement
                     break;
                 }
@@ -2595,7 +2596,12 @@ public sealed partial class ZombieActor : Actor
     {
         State.DeathWalkPreludePending = false;
         if (Sprite?.Body is null) return;
-        Sprite.SeekWalkFrame(State.WalkAnimation, 0f, 0, true);
+        // R131 R29-MECH-02: PlayReanim(anim_walk,blend0) does NOT clear an existing real
+        // blend snapshot; StartBlend20 later folds it via GetCurrentTransform. Pass only our
+        // synthetic pre-beat fake-eat ClearWalkBlendPending flag; preserve placing9/StopEating20
+        // etc. Use State.WalkLocalFrame (0 on the same-tick detach; current walk pose if a
+        // pending non-lethal detach had already advanced State before this lethal Sync).
+        Sprite.SeekWalkFrame(State.WalkAnimation, State.WalkLocalFrame, 0, State.ClearWalkBlendPending);
         State.WalkHardCutPending = false;
         State.ClearWalkBlendPending = false;
     }
@@ -2611,6 +2617,7 @@ public sealed partial class ZombieActor : Actor
         if (!Sprite.SeekWalkFrame(State.WalkAnimation, State.WalkLocalFrame, 0, State.ClearWalkBlendPending))
             return;
         State.ClearWalkBlendPending = false;
+        State.DeathWalkPreludePending = false; // alive R125 presentation has now shown this walk0
         _vaulting = false;
     }
 

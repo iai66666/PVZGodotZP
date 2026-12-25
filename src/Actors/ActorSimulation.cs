@@ -635,10 +635,12 @@ public static partial class ActorSimulation
         if (ladderShieldWasAttached && actor.ShieldHealth <= 0 && actor.ShieldType == 0 && !wasEatingBeforeShieldDrop)
         {
             actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, host);
-            // R130: if this same hit is lethal (normal shield-break death, incl. climbing),
-            // the dying presentation must first hard-cut to the newly selected walk0 before
-            // SeekDeathFrame StartBlend20. Non-lethal R127 partial never sets the flag.
-            if (died) actor.DeathWalkPreludePending = true;
+            // R131 R29-MECH-01: flag whenever this shield-deplete StartWalkAnim(0) actually
+            // switched State to the ordinary walk, not only if THIS hit was lethal. A same-tick
+            // non-lethal shield break followed by a lethal hit (ShieldType already0 so BeginDeath's
+            // detached-shield branch is skipped) must still present the pending walk0 before death.
+            // Normal alive presentation consumes/clears this flag once Body has shown that walk.
+            actor.DeathWalkPreludePending = true;
         }
         // R10-M01/D1: ordinary 51-tick MowDown (not a PlayDeathAnim death yet). Keep the
         // damage-side DropShield(0) StopEating / visible surprise effects alive for this path.
