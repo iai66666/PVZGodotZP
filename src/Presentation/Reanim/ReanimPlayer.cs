@@ -920,6 +920,24 @@ public partial class ReanimPlayer : Node2D
     }
 
     /// <summary>
+    /// R124 source Zombie::DetachShield (Zombie.cpp 8859-8868) for LADDER:
+    /// ReanimShowPrefix("Zombie_outerarm", RENDER_GROUP_NORMAL). Remove matching tracks from
+    /// SHIELD/OVER_SHIELD render-group membership (normal = neither set), rebuild the inline
+    /// groups if active, and leave every non-matching track (e.g. hidden Zombie_ladder_1)
+    /// untouched. Returns the number of tracks whose render group changed.
+    /// </summary>
+    public int ResetShieldRenderGroupPrefixToNormal(string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(prefix)) return 0;
+        var removed = _shieldTracks.RemoveWhere(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        removed += _overShieldTracks.RemoveWhere(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        if (removed == 0) return 0;
+        // Copy before SetShieldGroupTracks clears both sets.
+        SetShieldGroupTracks(_shieldTracks.ToArray(), _overShieldTracks.ToArray());
+        return removed;
+    }
+
+    /// <summary>
     /// Colours and recoil used while drawing the shield render group only
     /// (Zombie::DrawReanim 5763-5785): shield flash = grey tint + white additive, offsetX =
     /// +3 * counter/12 linear. Passing white + black + 0 restores the ordinary shield look.

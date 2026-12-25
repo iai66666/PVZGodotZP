@@ -509,6 +509,10 @@ public abstract partial class ActorSprite : Node2D
     public void ConfigureShieldGroups(IEnumerable<string>? shieldTracks, IEnumerable<string>? overShieldTracks) =>
         Body?.SetShieldGroupTracks(shieldTracks, overShieldTracks);
 
+    /// <summary>R124: DetachShield ReanimShowPrefix(prefix, RENDER_GROUP_NORMAL), ladder shield only at call site.</summary>
+    public int ResetShieldRenderGroupPrefixToNormal(string prefix) =>
+        Body?.ResetShieldRenderGroupPrefixToNormal(prefix) ?? 0;
+
     /// <summary>
     /// Shield-only flash tint/additive plus the recoil offset in reanim-local X. The body and
     /// over-shield tracks keep the normal status colours set through SetColorOverride.

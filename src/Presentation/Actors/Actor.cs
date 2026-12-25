@@ -289,6 +289,13 @@ public abstract partial class Actor : Node2D
             }
         }
         ApplyArmorAppearance();
+        // R124 source DetachShield 8859-8868: after a LADDER shield leaves (damage depletion,
+        // AddALadder placement success, mower/death/any path clearing ShieldHealth), the
+        // Zombie_outerarm prefix returns to RENDER_GROUP_NORMAL. Do this after armor depletion
+        // visuals; only ladder-definition zombies and only while their shield is gone, so Z06/Z07
+        // over-shield groups and Z22 carrying/preview state (ShieldHealth>0) stay unchanged.
+        if (State.Definition.Ladder is not null && State.ShieldHealth <= 0)
+            Sprite?.ResetShieldRenderGroupPrefixToNormal("Zombie_outerarm");
         // r113: reassert the composed whole-sprite alpha after every visual sync (also after a
         // death-alpha write inside ApplyVisualState, which composes with this factor).
         Sprite?.SetSpawnFadeAlpha(WaveSpawnFadeAlpha);
