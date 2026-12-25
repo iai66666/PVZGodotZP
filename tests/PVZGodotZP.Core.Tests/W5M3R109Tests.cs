@@ -29,6 +29,7 @@ public class W5M3R109Tests
         _ = Spawn("Z_01", reference, 0x10901);
         Assert.Equal(reference.Rng.StateHash(), host.Rng.StateHash());
         z.Phase = ActorPhase.Attacking;
+        z.EatingActive = true; // true mIsEating: already passed an eat beat, ladder appears later
         z.EatAnimTime = 0.42f;
         z.EatAnimLastTime = 0.31f;
         z.WalkHardCutPending = true; // StopEating must explicitly request blend20

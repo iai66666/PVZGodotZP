@@ -18,23 +18,27 @@ public static class LadderClimbRules
         actor.ComponentOwnsWalk = true;
         actor.LadderUseCol = column;
         actor.Falling = false;
+        actor.EatingActive = false;
         actor.Phase = ActorPhase.Walking;
         actor.EatAnimTime = 0f;
         actor.EatAnimLastTime = -1f;
     }
 
-    /// <summary>Called from Walker's Attacking branch on the global eat beat (Walker gates
-    /// it by mZombieAge % aTicksBetweenEats). Source Zombie::EatPlant 7044-7055: a live
-    /// ladder in the food's cell makes every non-Digger zombie StopEating ->
-    /// StartWalkAnim(20): normal walker rerolls PickRandomSpeed(.23..37)+Rand(2) and picks
-    /// anim_walk/anim_walk2 with blend20; carrying walker uses its .79..81 + ladderwalk
-    /// branch with no Rand(2), also blend20. Only normal-height not-yet-used column climbs.</summary>
+    /// <summary>Source Zombie::EatPlant 7044-7055 ladder branch. Called from Walker on an
+    /// eat beat (after the !mHasHead early return) and from the walking frame event when
+    /// the target cell already has a ladder. True mIsEating (not the Attacking pose) decides
+    /// whether StopEating runs: already ate >=1 beat => StartWalkAnim(20) (normal .23..37 +
+    /// Rand2; carrying .79..81 no Rand2), blend20; first-entry walker IsEating=false =>
+    /// StopEating returns immediately, ZERO RNG and speed/walk stay unchanged. Only normal-
+    /// height not-yet-used column starts climbing. Headless never reaches this branch.</summary>
     public static bool TryStopForLadder(ActorInstance actor, ActorTarget food, IActorHost host)
     {
-        if (!actor.IsZombie || actor.Definition.Digger is not null) return false;
+        if (!actor.IsZombie || actor.Definition.Digger is not null || actor.HeadDropped) return false;
         var column = PlantStackRules.CellColumn(food.X);
         if (!host.HasLadderAt(column, food.Row)) return false;
-        var wasEating = actor.Phase == ActorPhase.Attacking;
+        // R110 mIsEating is the true flag (set only after an eat beat actually passes the
+        // ladder gate into StartEating), never merely Phase==Attacking from a walk frame event.
+        var wasEating = actor.EatingActive;
         if (wasEating)
         {
             // R109 StopEating -> StartWalkAnim(20), one speed draw + (normal only) Rand(2).
@@ -45,6 +49,7 @@ public static class LadderClimbRules
             actor.WalkFrameCursor = 0f;
             actor.WalkDeltaX = 0f;
         }
+        actor.EatingActive = false;
         actor.Phase = ActorPhase.Walking;
         actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
         if (!actor.LadderClimbActive && !actor.Falling && actor.Altitude <= 0.001f &&
@@ -186,11 +191,12 @@ public sealed class LadderComponent : IActorComponent
                 // before Walker.Tick, so when the phase was Attacking (food became ladder-suitable
                 // externally) the carrying branch still consumes its one PickRandomSpeed draw
                 // (.79..81), plays ladderwalk and never Rand(2). Then PLACING overrides clip.
-                if (actor.Phase == ActorPhase.Attacking)
+                if (actor.EatingActive)
                 {
                     actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host, blendTicks: 20);
                     actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
                 }
+                actor.EatingActive = false;
                 // StopEating (if any) -> PLACING, anim_placeladder PLAY_ONCE_AND_HOLD @24fps.
                 actor.LadderPlacing = true;
                 actor.LadderPlacementTicks = _placementTicks;

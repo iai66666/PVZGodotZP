@@ -365,9 +365,17 @@ public partial class R105W5M3Probe : Node2D
 
             // All ordinary zombies climb ladders when EatPlant reaches the ladder cell.
             Check("real Z_01 spawn row0 behind WALL_NUT for ladder climb", rtL.SpawnZombieAtForTest("Z_01", 330f, 0)); await Frames(1);
-            var z01Snap = cL.SnapshotActors().Last(s => s.IsZombie && s.ActorId == "Z_01" && s.Row == 0); var z01 = State(brL, z01Snap.Handle)!; var z01Climb = false; var z01MaxAlt = 0f; var z01WallHp = State(brL, wallSnap.Handle)!.Health;
-            for (var t = 0; t < 1000; t++) { Call(rtL, "Step"); if (z01.LadderClimbActive) { z01Climb = true; z01MaxAlt = MathF.Max(z01MaxAlt, z01.Altitude); } if (z01Climb && !z01.LadderClimbActive && z01.Falling) break; }
-            Check("ordinary Z_01 climbs placed ladder instead of eating WALL_NUT: LadderClimbActive, altitude rises toward90, UseLadderCol2, ladder/wall remain", z01Climb && z01MaxAlt >= 80f && z01.LadderUseCol == 2 && rtL.HasLadderAt(2, 0) && State(brL, wallSnap.Handle)!.Health == wallStartHealth, $"climb={z01Climb} maxAlt={z01MaxAlt} useCol={z01.LadderUseCol} falling={z01.Falling} wallHP={State(brL, wallSnap.Handle)!.Health}/{z01WallHp}");
+            var z01Snap = cL.SnapshotActors().Last(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_01" && s.Row == 0); var z01 = State(brL, z01Snap.Handle)!; var z01Climb = false; var z01MaxAlt = 0f; var z01WallHp = State(brL, wallSnap.Handle)!.Health;
+            foreach (var zv in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) { var zs = State(brL, zv.Handle); if (zs != null) zs.GroanCounter = 1_000_000; }
+            var z01SpeedBefore = z01.Speed; var z01AnimBefore = z01.WalkAnimation; var z01DrawsAtClimb = -1; var z01SawAttacking = false; var z01AteFlag = false;
+            for (var t = 0; t < 1000; t++) {
+                var r110RngBefore = brL.Rng.Clone(); Call(rtL, "Step");
+                if (z01.Phase == ActorPhase.Attacking) z01SawAttacking = true;
+                if (z01.EatingActive) z01AteFlag = true;
+                if (!z01Climb && z01.LadderClimbActive) { var dd = 0; var zz = r110RngBefore; while (dd < 8 && zz.StateHash() != brL.Rng.StateHash()) { zz.NextUInt32(); dd++; } z01DrawsAtClimb = dd; }
+                if (z01.LadderClimbActive) { z01Climb = true; z01MaxAlt = MathF.Max(z01MaxAlt, z01.Altitude); } if (z01Climb && !z01.LadderClimbActive && z01.Falling) break;
+            }
+            Check("ordinary Z_01 walks into pre-placed ladder cell without ever entering Attacking/mIsEating: StartWalkAnim(0) draws=0, speed/walk anim unchanged; climbs with altitude to90/useCol2/wall remains", z01Climb && z01MaxAlt >= 80f && z01.LadderUseCol == 2 && rtL.HasLadderAt(2, 0) && State(brL, wallSnap.Handle)!.Health == wallStartHealth && z01DrawsAtClimb == 0 && !z01SawAttacking && !z01AteFlag && z01.Speed == z01SpeedBefore && z01.WalkAnimation == z01AnimBefore, $"climb={z01Climb} maxAlt={z01MaxAlt} useCol={z01.LadderUseCol} falling={z01.Falling} wallHP={State(brL, wallSnap.Handle)!.Health}/{z01WallHp} climbStepDraws={z01DrawsAtClimb} sawAttacking={z01SawAttacking} ateFlag={z01AteFlag} speed={z01SpeedBefore}->{z01.Speed} anim={z01AnimBefore}->{z01.WalkAnimation}");
             cL.ApplyDamageToActor(z01Snap.Handle, 1_000_000, DamageKind.Normal); for (var t = 0; t < 6; t++) Call(rtL, "Step");
 
             // Pole vaulter prefers a placed ladder to its vault (Zombie.cpp 1712-1727).
@@ -472,12 +480,34 @@ public partial class R105W5M3Probe : Node2D
             var r109WallSnap = cL.SnapshotActors().LastOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_04" && s.Row == 4);
             Check("R109 interrupt setup: plant WALL_NUT row4; spawn ordinary Z_01 to eat it before any ladder exists", r109WallPlanted && r109WallSnap.ActorId == "P_04" && rtL.SpawnZombieAtForTest("Z_01", 330f, 4)); await Frames(1);
             var r109EaterSnap = cL.SnapshotActors().Last(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_01" && s.Row == 4); var r109Eater = State(brL, r109EaterSnap.Handle)!; var r109EaterNode = actorDictL[(long)r109EaterSnap.Handle] as Actor;
-            for (var t = 0; t < 700 && r109Eater.Phase != ActorPhase.Attacking; t++) Call(rtL, "Step");
+            var r109EntryT = 0; for (; r109EntryT < 1600 && r109Eater.Phase != ActorPhase.Attacking; r109EntryT++) Call(rtL, "Step");
             r109EaterNode?.SyncVisualFrame(); var r109BeforeSpeed = r109Eater.Speed; var r109EatClip = r109EaterNode?.Sprite?.Body?.CurrentAnimation?.Name; var r109NoLadderYet = !rtL.HasLadderAt(2, 4);
+            var r109EntryPhase = r109Eater.Phase; var r109EntryActive = r109Eater.EatingActive; var r109EntryEatTime = r109Eater.EatAnimTime;
             var r109PlacerSpawned = rtL.SpawnZombieAtForTest("Z_22", 330f, 4); await Frames(1);
             var r109InterruptT = 0; while (!r109Eater.LadderClimbActive && r109InterruptT++ < 900) Call(rtL, "Step");
             var r109LadderSeen = rtL.HasLadderAt(2, 4); r109EaterNode?.SyncVisualFrame(); var r109EaterBody = r109EaterNode?.Sprite?.Body;
-            Check("R109 normal Z_01 already eating WALL_NUT, ladder appears later: TryStopForLadder StopEating StartWalkAnim(20) rerolls Speed(.23..37 changed)+walk clip(anim_walk/anim_walk2), hardCut=false, real Body blend=20, LadderClimbActive/useCol2", r109NoLadderYet && r109PlacerSpawned && r109LadderSeen && r109InterruptT < 900 && r109EatClip == "anim_eat" && r109Eater.Phase == ActorPhase.Walking && r109Eater.LadderClimbActive && r109Eater.LadderUseCol == 2 && r109Eater.AgeTicks % 4 == 0 && r109Eater.Speed >= 0.23f && r109Eater.Speed <= 0.37f && r109Eater.Speed != r109BeforeSpeed && (r109Eater.WalkAnimation == "anim_walk" || r109Eater.WalkAnimation == "anim_walk2") && r109EaterNode?.Sprite?.Body?.CurrentAnimation?.Name == r109Eater.WalkAnimation && !r109Eater.WalkHardCutPending && r109EaterBody?.HasActiveBlend == true && r109EaterBody?.MaxBlendCounter == 20, $"noLadderYet={r109NoLadderYet} placerSpawned={r109PlacerSpawned} ladderSeen={r109LadderSeen} interruptTicks={r109InterruptT} triggerAge={r109Eater.AgeTicks} eatClip={r109EatClip} phase={r109Eater.Phase} climb={r109Eater.LadderClimbActive} useCol={r109Eater.LadderUseCol} speed={r109BeforeSpeed}->{r109Eater.Speed} walkAnim={r109Eater.WalkAnimation} actualClip={r109EaterBody?.CurrentAnimation?.Name} hardCut={r109Eater.WalkHardCutPending} activeBlend={r109EaterBody?.HasActiveBlend} blendCounter={r109EaterBody?.MaxBlendCounter}");
+            Check("R109 normal Z_01 already eating WALL_NUT, ladder appears later: TryStopForLadder StopEating StartWalkAnim(20) rerolls Speed(.23..37 changed)+walk clip(anim_walk/anim_walk2), hardCut=false, real Body blend=20, LadderClimbActive/useCol2", r109NoLadderYet && r109PlacerSpawned && r109LadderSeen && r109InterruptT < 900 && r109EatClip == "anim_eat" && r109Eater.Phase == ActorPhase.Walking && r109Eater.LadderClimbActive && r109Eater.LadderUseCol == 2 && r109Eater.AgeTicks % 4 == 0 && r109Eater.Speed >= 0.23f && r109Eater.Speed <= 0.37f && r109Eater.Speed != r109BeforeSpeed && (r109Eater.WalkAnimation == "anim_walk" || r109Eater.WalkAnimation == "anim_walk2") && r109EaterNode?.Sprite?.Body?.CurrentAnimation?.Name == r109Eater.WalkAnimation && !r109Eater.WalkHardCutPending && r109EaterBody?.HasActiveBlend == true && r109EaterBody?.MaxBlendCounter == 20, $"entryT={r109EntryT} entryPhase={r109EntryPhase} entryEatingActive={r109EntryActive} entryEatTime={r109EntryEatTime} noLadderYet={r109NoLadderYet} placerSpawned={r109PlacerSpawned} ladderSeen={r109LadderSeen} interruptTicks={r109InterruptT} triggerAge={r109Eater.AgeTicks} eatClip={r109EatClip} phase={r109Eater.Phase} climb={r109Eater.LadderClimbActive} useCol={r109Eater.LadderUseCol} speed={r109BeforeSpeed}->{r109Eater.Speed} walkAnim={r109Eater.WalkAnimation} actualClip={r109EaterBody?.CurrentAnimation?.Name} hardCut={r109Eater.WalkHardCutPending} activeBlend={r109EaterBody?.HasActiveBlend} blendCounter={r109EaterBody?.MaxBlendCounter}");
+            foreach (var oldZ in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) cL.ApplyDamageToActor(oldZ.Handle, 1_000_000, DamageKind.Normal);
+            for (var t = 0; t < 4; t++) Call(rtL, "Step");
+
+            // ---------- R110 HeadDropped still Attacking + ladder appears: stays Attacking, never climbs; each tick only bleed Rand(5) = 1 raw draw ----------
+            foreach (var oldZ in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) cL.ApplyDamageToActor(oldZ.Handle, 1_000_000, DamageKind.Normal);
+            for (var t = 0; t < 4; t++) Call(rtL, "Step");
+            var r110WallPlanted = PlantL("WALL_NUT", 2, 0); await Frames(1);
+            var r110WallSnap = cL.SnapshotActors().LastOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_04" && s.Row == 0);
+            Check("R110 headless setup: plant fresh WALL_NUT row0 + spawn Z_01 (no ladder yet)", r110WallPlanted && r110WallSnap.ActorId == "P_04" && rtL.SpawnZombieAtForTest("Z_01", 330f, 0)); await Frames(1);
+            var r110Snap = cL.SnapshotActors().Last(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_01" && s.Row == 0); var r110Z = State(brL, r110Snap.Handle)!; r110Z.GroanCounter = 1_000_000;
+            for (var t = 0; t < 1600 && !r110Z.EatingActive; t++) Call(rtL, "Step");
+            var r110EatingBefore = r110Z.EatingActive && r110Z.Phase == ActorPhase.Attacking && r110Z.Health == 270;
+            cL.ApplyDamageToActor(r110Snap.Handle, 200, DamageKind.Normal);
+            var r110HeadAfter = r110Z.HeadDropped && r110Z.Phase == ActorPhase.Attacking && r110Z.EatingActive && r110Z.Health == 70;
+            var r110Speed0 = r110Z.Speed; var r110Anim0 = r110Z.WalkAnimation; var r110WallHp0 = State(brL, r110WallSnap.Handle)!.Health; var r110LadderAdded = rtL.AddLadderAt(2, 0);
+            var r110Draws = new List<int>(); var r110BadState = false;
+            for (var t = 0; t < 4; t++) {
+                var rngBefore = brL.Rng.Clone(); Call(rtL, "Step"); var dd = 0; var zz = rngBefore; while (dd < 8 && zz.StateHash() != brL.Rng.StateHash()) { zz.NextUInt32(); dd++; } r110Draws.Add(dd);
+                if (!r110Z.IsAlive || !r110Z.HeadDropped || !r110Z.EatingActive || r110Z.Phase != ActorPhase.Attacking || r110Z.LadderClimbActive || r110Z.LadderUseCol != -1) r110BadState = true;
+            }
+            Check("R110 HeadDropped+Attacking Z_01 with ladder appearing: remains Attacking/EatingActive/HeadDropped, no climb/useCol, speed+anim+wallHP unchanged; 4 real Steps each consume exactly 1 bleed Rand(5) draw (no StopEating 2 extra draws)", r110EatingBefore && r110HeadAfter && r110LadderAdded && !r110BadState && r110Draws.Count == 4 && r110Draws.All(d => d == 1) && r110Z.Speed == r110Speed0 && r110Z.WalkAnimation == r110Anim0 && State(brL, r110WallSnap.Handle)!.Health == r110WallHp0, $"eatingBefore={r110EatingBefore} headAfter={r110HeadAfter} ladderAdded={r110LadderAdded} badState={r110BadState} draws=[{string.Join(",", r110Draws)}] phase={r110Z.Phase} eatingActive={r110Z.EatingActive} headDropped={r110Z.HeadDropped} climb={r110Z.LadderClimbActive} useCol={r110Z.LadderUseCol} speed={r110Speed0}->{r110Z.Speed} anim={r110Anim0}->{r110Z.WalkAnimation} wallHP={State(brL, r110WallSnap.Handle)!.Health}/{r110WallHp0} health={r110Z.Health}");
             foreach (var oldZ in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) cL.ApplyDamageToActor(oldZ.Handle, 1_000_000, DamageKind.Normal);
             for (var t = 0; t < 4; t++) Call(rtL, "Step");
 

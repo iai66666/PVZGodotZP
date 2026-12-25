@@ -274,6 +274,7 @@ public sealed class WalkerComponent : IActorComponent
             // overlap >=20 or >=0 while the target is eating). Charmed zombies eat other zombies.
             if (context.Host.TryGetZombieFoodTarget(actor, out var rival))
             {
+                actor.EatingActive = true; // EatZombie -> StartEating (mIsEating=true)
                 ChewZombieTarget(actor, rival, context);
                 return;
             }
@@ -285,7 +286,10 @@ public sealed class WalkerComponent : IActorComponent
                 // re-rolled every time a zombie resumes walking after a meal, so one
                 // zombie visibly alternates between the two source gaits.
                 var resumeWalk = ActiveWalk(actor);
-                if (resumeWalk is not null)
+                // R110 Zombie::StopEating 6800-6813 first checks true mIsEating. An
+                // Attacking pose entered on a walk frame event but not yet an eat beat has
+                // EatingActive=false and must not reroll speed/Rand(2) when its target vanishes.
+                if (actor.EatingActive && resumeWalk is not null)
                 {
                     if (actor.IsZombie && actor.LadderCarrying)
                     {
@@ -302,6 +306,7 @@ public sealed class WalkerComponent : IActorComponent
                         actor.WalkHardCutPending = false; // StopEating StartWalkAnim(20) normal blend
                     }
                 }
+                actor.EatingActive = false;
                 actor.Phase = ActorPhase.Walking;
                 actor.WalkFrame = 0;
                 actor.WalkFrameCursor = 0f;
@@ -310,23 +315,27 @@ public sealed class WalkerComponent : IActorComponent
                 return;
             }
 
-            // R109 source EatPlant 7044-7055 is reached only on the same global eat beat as
-            // the bite (mZombieAge % aTicksBetweenEats == 0), not every tick. On that beat a
-            // live ladder in the food cell stops non-Digger zombies and starts the climb.
-            var eatPeriod = EatIntervalTicks(actor);
-            var eatAge = actor.AgeTicks;
-            var onEatBeat = eatAge > 0 && eatAge % eatPeriod == 0;
-            if (onEatBeat && LadderClimbRules.TryStopForLadder(actor, food, context.Host))
-                return;
-
-            // A headless zombie keeps playing the eating loop until the bleed roll in
-            // ActorSimulation.Step finishes it. It cannot chew: no damage, chew sound or
-            // plant flash is emitted after the head is gone.
+            // R110 source CheckIfPreyCaught 6862 !mHasHead returns BEFORE the eat beat and
+            // EatPlant's ladder branch. A headless zombie still in Attacking only advances
+            // the eat animation here and is never stopped/climbed by a ladder; the bleed
+            // roll remains the only RNG draw.
             if (actor.HeadDropped)
             {
                 AdvanceEatReanim(actor);
                 return;
             }
+
+            // R109/R110 source EatPlant 7044-7055 is reached only on an eat beat
+            // (mZombieAge % aTicksBetweenEats == 0). A live ladder stops only a zombie whose
+            // true mIsEating is true (already ate >=1 beat); a first-entry walker has
+            // EatingActive=false so StopEating returns immediately with 0 RNG draws.
+            var eatPeriod = EatIntervalTicks(actor);
+            var eatAge = actor.AgeTicks;
+            var onEatBeat = eatAge > 0 && eatAge % eatPeriod == 0;
+            if (onEatBeat && LadderClimbRules.TryStopForLadder(actor, food, context.Host))
+                return;
+            // EatPlant reached StartEating (after the ladder branch): mIsEating=true.
+            if (onEatBeat) actor.EatingActive = true;
 
             // Zombie::EatPlant calls StartEating before the Potato Mine state guard, so
             // the walker stays in the eat pose but deals no damage and runs no chew beat
@@ -497,6 +506,15 @@ public sealed class WalkerComponent : IActorComponent
             actor.Phase = ActorPhase.Walking;
             return;
         }
+
+        // R110 CheckIfPreyCaught/EatPlant 7044-7057: the ladder branch runs BEFORE
+        // StartEating. A walker entering a cell that already has a ladder never becomes
+        // mIsEating and never calls StartWalkAnim(20): it starts climbing directly with
+        // zero speed/Rand(2) draws, speed and walk animation unchanged. Do not enter the
+        // Attacking pose first. (EatingActive is false here; TryStopForLadder checks it.)
+        if (!hasRivalTarget && hasPlantTarget &&
+            LadderClimbRules.TryStopForLadder(actor, plant, context.Host))
+            return;
 
         // Attack/idle animation switches on the next _ground frame event, not on an
         // arbitrary tick: the walker keeps the current step until the cursor advances.

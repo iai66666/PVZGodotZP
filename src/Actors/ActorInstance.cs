@@ -415,6 +415,12 @@ public sealed partial class ActorInstance
     /// <summary>W5 M3 Zombie::mButteredCounter: ApplyButter sets400; decremented at Step start;
     /// while positive IsImmobilizied skips zombie actions/position.</summary>
     public int ButteredCounter { get; set; }
+    /// <summary>R110 Zombie::mIsEating true-state. True only after an eat beat passes the
+    /// ladder check and StartEating; distinct from the Attacking animation pose (which this
+    /// port enters on the walk frame event one or more ticks earlier) and from the legacy
+    /// derived IsEating pose predicate used by range/damage helpers. StopEating's RNG reroll
+    /// and ladder interruption must test this flag, not the pose.</summary>
+    public bool EatingActive { get; set; }
     public bool Immobilized => IceTrapTicks > 0 || ButteredCounter > 0;
     /// <summary>W5 M3 ladder carrying/placing phase and climb ownership (fields mirror source
     /// mZombiePhase PHASE_LADDER_CARRYING/PLACING, mUseLadderCol and HEIGHT_UP_LADDER).</summary>
@@ -690,6 +696,7 @@ public sealed partial class ActorInstance
         ProjectileDefinition = null;
         KernelButterPending = false;
         ButteredCounter = 0;
+        EatingActive = false;
         LadderCarrying = false;
         LadderPlacing = false;
         LadderPlacementTicks = 0;
@@ -1229,6 +1236,7 @@ public sealed partial class ActorInstance
             return false;
         // R107 Zombie::ApplyBurn 8689: clears butter on entry (both charred and 1800-damage branches).
         if (ButteredCounter > 0) ButteredCounter = 0;
+        EatingActive = false;
         var profile = Definition.Burn ?? BurnDefinition.Default;
         if (BodyHealth >= profile.Threshold || Definition.LegacyIndex == 0x19)
             return ApplyDamage(profile.Damage, DamageKind.Explosion, profile.Flags);
@@ -1272,6 +1280,7 @@ public sealed partial class ActorInstance
         DeathTicks = 0;
         CorpseFade = -1;
         if (ButteredCounter > 0) ButteredCounter = 0; // R107 DieWithLoot/death clears butter overlay
+        EatingActive = false;
         ImmediateBodyRemoval = true;
         Phase = ActorPhase.Dead;
         RemoveRequested = true;
@@ -1453,6 +1462,7 @@ public sealed partial class ActorInstance
             return;
         // R107 Zombie::PlayDeathAnim 8918-8930 clears mButteredCounter on entering death.
         if (ButteredCounter > 0) ButteredCounter = 0;
+        EatingActive = false; // PlayDeathAnim's StopEating clears mIsEating
 
         // Zombie.cpp 8956: PlayDeathAnim first unconditionally kills attachments of type
         // REANIM_ZOMBIE_SURPRISE (AttachmentReanimTypeDie -> ReanimationDie). This must happen
@@ -1611,6 +1621,7 @@ public sealed partial class ActorInstance
         if (MowerSquashStarted || Definition.MowerSquash is not { } mower || RemoveRequested)
             return false;
         if (ButteredCounter > 0) ButteredCounter = 0; // R107 MowDown clears butter overlay/immobilization
+        EatingActive = false;
         MowerSquashStarted = true;
         MowerSquashTicks = 0;
         MowerSquashUpdates = 0;

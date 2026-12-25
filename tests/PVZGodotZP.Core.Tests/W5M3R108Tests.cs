@@ -51,6 +51,7 @@ public class W5M3R108Tests
         _ = Spawn("Z_22", reference, 0x10801);
         Assert.Equal(reference.Rng.StateHash(), host.Rng.StateHash());
         z.Phase = ActorPhase.Attacking;
+        z.EatingActive = true; // R110 true mIsEating; Phase Attacking alone is only the pose
         z.EatAnimTime = 0.42f;
         z.EatAnimLastTime = 0.31f;
         var speedBefore = z.Speed;
