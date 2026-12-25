@@ -74,7 +74,8 @@ public static class StreetPreviewInterpreter
         uint seed = 0,
         IReadOnlyList<IReadOnlyList<int>>? composedWavePlan = null,
         bool poolStage = false,
-        bool isStormyNight = false)
+        bool isStormyNight = false,
+        bool bungeeBlitz = false)
     {
         ArgumentNullException.ThrowIfNull(street);
         ArgumentNullException.ThrowIfNull(waves);
@@ -170,7 +171,20 @@ public static class StreetPreviewInterpreter
                     smallEntries.Add(entry);
             }
             var entries = largeEntries.Concat(smallEntries).ToList();
-            var previewActorIds = entries.SelectMany(entry => Enumerable.Repeat(entry.ActorId, entry.Count)).ToArray();
+            // W5 M5 CutScene.cpp 323-327: after every placed BUNGEE preview, Bungee Blitz
+            // additionally places BUNGEE at columns1 and2 on that same preview row. The
+            // plan's slot stream is expanded by two extra entries per BUNGEE preview.
+            var previewActorIdsList = new List<string>();
+            foreach (var entry in entries)
+            {
+                for (var i = 0; i < entry.Count; i++) previewActorIdsList.Add(entry.ActorId);
+                if (bungeeBlitz && StreetPreviewRules.IsBungeePreview(entry.TypeIndex))
+                {
+                    previewActorIdsList.Add(entry.ActorId);
+                    previewActorIdsList.Add(entry.ActorId);
+                }
+            }
+            var previewActorIds = previewActorIdsList.ToArray();
             return new StreetPreviewPlan
             {
                 ActorId = entries.Count > 0 ? entries[0].ActorId : string.Empty,

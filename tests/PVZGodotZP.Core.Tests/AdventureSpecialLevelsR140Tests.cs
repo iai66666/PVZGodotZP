@@ -22,7 +22,7 @@ public class AdventureSpecialLevelsR140Tests
             .Select(l => l.Definition)
             .OrderBy(d => d.Index)
             .ToList();
-        Assert.Equal(new[] { "1-5", "1-10", "2-5", "2-10", "3-5", "3-10", "4-5", "4-10" }, specials.Select(d => d.Id).ToArray());
+        Assert.Equal(new[] { "1-5", "1-10", "2-5", "2-10", "3-5", "3-10", "4-5", "4-10", "5-5" }, specials.Select(d => d.Id).ToArray());
         foreach (var def in specials)
         {
             var plan = LevelInterpreter.Interpret(def, data);

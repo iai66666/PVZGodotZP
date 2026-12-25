@@ -60,8 +60,8 @@ public class World5M0RoofAudioTests
         Assert.Equal(new[] { "5-1", "5-2", "5-3", "5-4" }, data.Levels.Where(l => string.Equals(l.Definition.Music.Track, "grazetheroof", StringComparison.OrdinalIgnoreCase)).Select(l => l.Id).ToArray());
         Assert.Equal("grazetheroof", data.GetLevel(41).Definition.Music.Track);
         Assert.Equal("grazetheroof", data.GetLevel(42).Definition.Music.Track);
-        Assert.Equal(44, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 routed
-        for (var i = 45; i <= 50; i++)
+        Assert.Equal(45, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 routed
+        for (var i = 46; i <= 50; i++)
         {
             var def = data.GetLevel(i).Definition;
             Assert.False(LevelSceneRoute.IsImplemented(def, data), def.Id);

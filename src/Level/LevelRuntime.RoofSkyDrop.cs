@@ -16,6 +16,7 @@ public sealed partial class LevelRuntime
     {
         _skyDropDroppedHandles.Clear();
         _skyDropCarrierHandles.Clear();
+        ResetBungeeBlitzState();
     }
 
     /// <summary>
@@ -30,7 +31,9 @@ public sealed partial class LevelRuntime
     {
         if (_boardIceTrapCounter > 0)
             return;
-        var spec = RoofSkyDropRules.ForLevel(Definition.Index);
+        var spec = BungeeBlitzActive
+            ? new RoofSkyDropSpec(Definition.BungeeBlitz!.FinalSkyCount, Definition.BungeeBlitz.FinalSkyPoints)
+            : RoofSkyDropRules.ForLevel(Definition.Index);
         var cells = RoofSkyDropRules.SetupBungeeDrop();
         var cellWeights = new int[cells.Length];
         for (var i = 0; i < cells.Length; i++) cellWeights[i] = cells[i].Weight;

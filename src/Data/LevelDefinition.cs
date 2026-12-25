@@ -130,6 +130,10 @@ public sealed class LevelDefinition
     /// <summary>通用传送带配置（conveyorMode 非空时使用）。</summary>
     public LevelConveyorDefinition? Conveyor { get; set; }
 
+    /// <summary>W5 M5: Bungee Blitz 特殊生成模式（原版 IsBungeeBlitzLevel 的 5-5）。
+    /// 所有非 BUNGEE/ZAMBONI 的波次僵尸经 BungeeDropZombie 空投；旗9 仅5 BUNGEE。</summary>
+    public LevelBungeeBlitzDefinition? BungeeBlitz { get; set; }
+
     /// <summary>Wall-nut Bowling 规则参数（minigameMode=wallnut_bowling 时使用；缺省也可运行）。</summary>
     public LevelWallnutBowlingDefinition? WallnutBowling { get; set; }
 
@@ -1386,6 +1390,20 @@ public sealed class LevelConveyorDefinition
 
     /// <summary>每多少 tick 所有卡的 offsetX 左移 1px（原版 CONVEYOR_SPEED=4）。</summary>
     public int SlideTicksPerPixel { get; set; } = 4;
+}
+
+public sealed class LevelBungeeBlitzDefinition
+{
+    public bool Enabled { get; set; } = true;
+    public string CarrierZombieId { get; set; } = "BUNGEE_ZOMBIE";
+    public int ForcedCarrierCount { get; set; } = 5;
+    public int DropFirstColumn { get; set; } = 4;
+    public int DropLastColumn { get; set; } = 8;
+    public int DropFirstRow { get; set; } = 0;
+    public int DropLastRow { get; set; } = 4;
+    public int FinalSkyDelayTicks { get; set; } = 200;
+    public int FinalSkyCount { get; set; } = 3;
+    public int FinalSkyPoints { get; set; } = 5;
 }
 
 public sealed class LevelConveyorSpawnIntervalsDefinition

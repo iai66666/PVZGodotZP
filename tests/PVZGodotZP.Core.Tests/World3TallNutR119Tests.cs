@@ -184,7 +184,7 @@ public class World3TallNutR119Tests
         Assert.Equal(-1, b29.IntroZombieTypeIndex);
         Assert.All(budgets, b => Assert.Equal(-1, b.IntroZombieTypeIndex));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
-        Assert.Equal(44, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 routed too
+        Assert.Equal(45, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 routed too
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));

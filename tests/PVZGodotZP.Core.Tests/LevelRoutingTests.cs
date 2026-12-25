@@ -36,7 +36,7 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(44, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data))); // W5 M4: 5-4 newly routed
+        Assert.Equal(45, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data))); // W5 M5: 5-5 newly routed
 
         // R93 W5 M2: 4-10, 5-1 and 5-2 are v3 routed; 5-3..5-9 are still legacy v2 pending, and
         // 5-10 has v3 metadata but no executable capability.
@@ -98,7 +98,7 @@ public class LevelRoutingTests
         Assert.True(seashroomLevel.Definition.Capabilities?.LevelScene == true);
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(seashroomLevel.Definition, data));
-        for (var index = 45; index <= 49; index++)
+        for (var index = 46; index <= 49; index++)
         {
             if (index == 35) continue; // v2 pending after M3 starts at 5-4 (index 44); 5-3 is now v3 routed.
             var level = data.GetLevel(index);
@@ -124,7 +124,8 @@ public class LevelRoutingTests
         Assert.True(LevelSceneRoute.IsImplemented("5-2", data)); // R93
         Assert.True(LevelSceneRoute.IsImplemented("5-3", data)); // W5 M3 opened
         Assert.True(LevelSceneRoute.IsImplemented("5-4", data)); // W5 M4 opened
-        Assert.False(LevelSceneRoute.IsImplemented("5-5", data));
+        Assert.True(LevelSceneRoute.IsImplemented("5-5", data)); // W5 M5 opened
+        Assert.False(LevelSceneRoute.IsImplemented("5-6", data));
         Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime

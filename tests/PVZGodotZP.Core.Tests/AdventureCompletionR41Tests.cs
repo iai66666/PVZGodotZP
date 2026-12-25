@@ -120,9 +120,9 @@ public class AdventureCompletionR41Tests
         }
 
         // r141: 4-1..4-9 are all routed; the natural chain stops at legacy 4-10.
-        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10", "3-1", "3-2", "3-3", "3-4", "3-5", "3-6", "3-7", "3-8", "3-9", "3-10", "4-1", "4-2", "4-3", "4-4", "4-5", "4-6", "4-7", "4-8", "4-9", "4-10" , "5-1", "5-2", "5-3", "5-4" }, visited.ToArray()); // W5 M4: 5-4 routed, stops at legacy 5-5
-        Assert.Equal(45, ordinal);
-        Assert.Equal("5-5", data.GetLevel(ordinal).Id);
+        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10", "3-1", "3-2", "3-3", "3-4", "3-5", "3-6", "3-7", "3-8", "3-9", "3-10", "4-1", "4-2", "4-3", "4-4", "4-5", "4-6", "4-7", "4-8", "4-9", "4-10" , "5-1", "5-2", "5-3", "5-4", "5-5" }, visited.ToArray()); // W5 M5: 5-5 routed, stops at legacy 5-6
+        Assert.Equal(46, ordinal);
+        Assert.Equal("5-6", data.GetLevel(ordinal).Id);
         Assert.Equal(2, data.GetLevel(ordinal).Definition.SchemaVersion);
         Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(ordinal).Definition, data));
         Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(ordinal).Definition, data));

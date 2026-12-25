@@ -38,7 +38,7 @@ public class W5M4R132Tests
     }
 
     [Fact]
-    public void Level54_V3_WateringCanReward_And5_5StillPending()
+    public void Level54_V3_WateringCanReward_And5_6StillPending()
     {
         var l = Data.GetLevel(44).Definition;
         Assert.Equal("5-4", l.Id); Assert.Equal(3, l.SchemaVersion); Assert.Equal(44, l.Index);
@@ -53,7 +53,8 @@ public class W5M4R132Tests
         Assert.Equal("FOUND_WATERING_CAN", r.EffectiveAwardTitleKey); Assert.Equal("WATERING_CAN", r.EffectiveAwardNameKey);
         Assert.Equal("WATERING_CAN_DESCRIPTION", r.EffectiveAwardDescriptionKey); Assert.Equal("WateringCan.png", r.EffectiveAwardArt);
         Assert.Equal("WateringCan.png", r.EffectiveDropTexture); Assert.Equal("award_pickup_arrow", r.EffectiveDropPickupEffect);
-        var next = Data.GetLevel(45).Definition; Assert.Equal("5-5", next.Id); Assert.Equal(2, next.SchemaVersion); Assert.NotEqual(true, next.Capabilities?.LevelScene);
+        var next = Data.GetLevel(45).Definition; Assert.Equal("5-5", next.Id); Assert.Equal(3, next.SchemaVersion); Assert.True(next.Capabilities?.LevelScene == true); Assert.Equal("5-6", next.NextLevel);
+        var pending = Data.GetLevel(46).Definition; Assert.Equal("5-6", pending.Id); Assert.Equal(2, pending.SchemaVersion); Assert.NotEqual(true, pending.Capabilities?.LevelScene);
     }
 
     [Fact]

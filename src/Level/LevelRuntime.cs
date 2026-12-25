@@ -299,7 +299,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // the shared BoardGeometry.HasPool predicate (Pool|Fog) is the only stage gate; no
             // level-id branch and no string terrain-name switch.
             var poolStage = BoardGeometry.HasPool(Plan.Terrain);
-            StreetPreview = StreetPreviewInterpreter.Interpret(street, _waveSchedule, Data, _seed, _waveZombiePlan, poolStage, IsStormyNight);
+            StreetPreview = StreetPreviewInterpreter.Interpret(street, _waveSchedule, Data, _seed, _waveZombiePlan, poolStage, IsStormyNight, BungeeBlitzActive);
             if (StreetPreview.Count > 0)
             {
                 // r45 / critic preview RNG: local CutScene::PlaceStreetZombies calls

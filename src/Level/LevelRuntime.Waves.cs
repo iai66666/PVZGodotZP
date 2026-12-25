@@ -221,6 +221,9 @@ public sealed partial class LevelRuntime
         // per WaveSpawnStaggerTicks interval (PumpPendingWaveSpawns) so the wave walks in over
         // time instead of popping in as one batch. 0 = legacy same-tick whole wave (old saves).
         var stagedBridge = _waveSpawnStaggerTicks > 0 ? Bridge as IActorStagedSpawnBridge : null;
+        if (BungeeBlitzActive)
+            SpawnBungeeBlitzWave(waveIndex, typeIndices, spawned, spawnedRows);
+        else
         foreach (var typeIndex in typeIndices)
         {
             if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
@@ -323,7 +326,8 @@ public sealed partial class LevelRuntime
         // mNumWaves-1 at spawn time; not every flag wave) schedules the extra grave pass.
         if (waveIndex == WaveCount - 1)
         {
-            _riseFromGraveCounter = GraveRiseRules.FinalWaveDelayTicks;
+            _riseFromGraveCounter = BungeeBlitzActive && Definition.BungeeBlitz!.FinalSkyDelayTicks > 0
+                ? Definition.BungeeBlitz.FinalSkyDelayTicks : GraveRiseRules.FinalWaveDelayTicks;
             GD.Print($"LEVEL grave rise scheduled wave={waveIndex + 1}/{WaveCount} tick={BattleTick} " +
                      $"delay={_riseFromGraveCounter} candidates={Plan.GraveRisingZombies.Count}");
         }
