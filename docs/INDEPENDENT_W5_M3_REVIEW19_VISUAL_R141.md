@@ -20,7 +20,7 @@
 
 ## 1. 本轮 fresh 实跑（本席自跑）
 
-入口：`work\w5-m3-review19-visual-r141\run-official.ps1` → `work\r142-chooser-rerun.ps1`（M3/M1）与 `work\r142-chooser-rerun-r13data.ps1`（M2）；`work\w5-m3-review19-visual-r141\run-scratch.ps1`。全部 Godot `--mute`；800 首跑内建主仓 Debug solution build（064 输出，0 errors）。**scratchproj 是仓外副本：`src` 1394 文件与主仓逐文件 SHA256 全等（仅多本席 `W5Review19VisualProbe.cs/.tscn`），未改主仓源码。**
+入口：`work\w5-m3-review19-visual-r141\run-official.ps1` → `work\r142-chooser-rerun.ps1`（M3/M1）与 `work\r142-chooser-rerun-r13data.ps1`（M2）；`work\w5-m3-review19-visual-r141\run-scratch.ps1`。全部 Godot `--mute`；800 首跑内建主仓 Debug solution build（0 个警告 / 0 个错误）。**scratchproj 是仓外副本：`src` 1394 文件与主仓逐文件 SHA256 全等（仅多本席 `W5Review19VisualProbe.cs/.tscn`），未改主仓源码。**
 
 | 检查 | 结果 | 证据（相对 DSH工作区）/ 大小 / SHA256 |
 | --- | --- | --- |
