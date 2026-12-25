@@ -33,6 +33,18 @@ namespace PVZGodotZP.Actors;
 /// </summary>
 public static class ActorRenderOrderRules
 {
+    // R121 user feedback, source CutScene.cpp:181-189: ordinary street previews are
+    // RENDER_LAYER_LAWN (300000) with their jittered Y bucket; Bungee preview is explicitly
+    // RENDER_LAYER_GROUND (200000), mRow=0, so its whole composite must draw BELOW all normal
+    // previews. Normal preview Actor ZIndex is 5 + clamp(Y/20,0,40); every street row has
+    // originY>=70 => ordinary previews are >=8 relative to EntityLayer. Bungee preview root is
+    // pinned to 5 (above PreviewLayer shadow Z4) with arms overlay +2 => max 7 < 8. This does
+    // NOT change State.Row/mY/hit-test/tooltip and does NOT touch non-preview battle Bungee.
+    public const int PreviewBungeeRootZIndex = 5;
+    public const int PreviewBungeeMaxRelativeOverlayZIndex = 2;
+    public static int PreviewZIndexFor(bool isBungeePreview, float stateY) =>
+        isBungeePreview ? PreviewBungeeRootZIndex : 5 + (int)Math.Clamp(stateY / 20f, 0f, 40f);
+
     /// <summary>R14-V01 round30: all compressed row slots now live in Core RowBandZ.Stride=100.
     /// These aliases remain the actor-facing names; runtime code must use RowBandZ.At / helpers.</summary>
     public const int RowStride = RowBandZ.Stride;

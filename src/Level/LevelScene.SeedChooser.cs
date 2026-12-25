@@ -79,6 +79,16 @@ public partial class LevelScene
     private string _chooserWarningMessageText = string.Empty;
     private float _chooserLastWarningMaxLineWidth;
     private int _chooserLastWarningLineCount;
+    // R121 user feedback: native LawnDialog auto-sized geometry (source CalcSize + Resize).
+    // All hit-testing (pointer down/up, keyboard accept/repick) uses these cached rects.
+    private Rect2 _chooserWarningDialogRect;
+    private Rect2 _chooserWarningYesRect;
+    private Rect2 _chooserWarningNoRect;
+    private readonly List<string> _chooserWarningLines = new();
+    private string _chooserWarningTitleFontName = string.Empty;
+    private string _chooserWarningBodyFontName = string.Empty;
+    private string _chooserWarningButtonFontName = string.Empty;
+    private string _chooserWarningFrameArt = string.Empty;
     // R95: all source-order warnings for the current Start click; YES advances the index to the next.
     private readonly List<SeedChooserStartDecision> _chooserWarningQueue = new();
     private int _chooserWarningIndex;
@@ -130,6 +140,10 @@ public partial class LevelScene
         _chooserWarningKey = string.Empty;
         _chooserWarningMessageText = string.Empty;
         _chooserLastWarningMaxLineWidth = 0f; _chooserLastWarningLineCount = 0;
+        _chooserWarningDialogRect = default; _chooserWarningYesRect = default; _chooserWarningNoRect = default;
+        _chooserWarningLines.Clear();
+        _chooserWarningTitleFontName = string.Empty; _chooserWarningBodyFontName = string.Empty;
+        _chooserWarningButtonFontName = string.Empty; _chooserWarningFrameArt = string.Empty;
         _chooserWarningQueue.Clear();
         _chooserWarningIndex = 0;
         _chooserLastPicks.Clear();
@@ -1017,9 +1031,12 @@ public partial class LevelScene
             GD.PushWarning("LEVEL chooser almanac could not open; chooser stays interactive");
     }
 
-    private Rect2 ChooserWarningDialogRect() => new Rect2(170f, 205f, 460f, 180f);
-    private Rect2 ChooserWarningYesRect() => new Rect2(225f, 338f, 150f, 34f);
-    private Rect2 ChooserWarningNoRect() => new Rect2(425f, 338f, 150f, 34f);
+    // R121: native LawnDialog::CalcSize/Resize geometry, centered on the 800x600 reference.
+    // These are refreshed in ShowChooserStartWarning/LayoutChooserWarningDialog; hit testing,
+    // keyboard accept/repick and the real-window probes all read the same native rects.
+    private Rect2 ChooserWarningDialogRect() => _chooserWarningDialogRect;
+    private Rect2 ChooserWarningYesRect() => _chooserWarningYesRect;
+    private Rect2 ChooserWarningNoRect() => _chooserWarningNoRect;
 
     /// <summary>W5 M2/R94 SeedChooserScreen::OnStartButton: full source order, localized from
     /// the real LawnStrings table; show one queued warning (R95).</summary>
@@ -1035,12 +1052,15 @@ public partial class LevelScene
         }
         _chooserPressedButton = ChooserButton.None;
         _chooserTooltipWarningFlashCounter = 0;
+        LayoutChooserWarningDialog();
         GD.Print($"LEVEL chooser WARNING_SHOW index={_chooserWarningIndex + 1}/{_chooserWarningQueue.Count} key={_chooserWarningKey} warning={decision.Warning} upgradeTo={decision.UpgradeTo} upgradeFrom={decision.UpgradeFrom} text=\"{_chooserWarningMessageText}\" selected=[{string.Join(",", _chooserSelection)}] bank={_chooserSeedsInBank}/{RequiredChooserCount()}");
     }
 
     private void ClearChooserWarningState()
     {
         _chooserWarningKey = string.Empty; _chooserWarningMessageText = string.Empty;
+        _chooserWarningDialogRect = default; _chooserWarningYesRect = default; _chooserWarningNoRect = default;
+        _chooserWarningLines.Clear(); _chooserLastWarningLineCount = 0; _chooserLastWarningMaxLineWidth = 0f;
         _chooserWarningQueue.Clear(); _chooserWarningIndex = 0; _chooserTooltipWarningFlashCounter = 0;
     }
 
@@ -1136,24 +1156,125 @@ public partial class LevelScene
         return false;
     }
 
+    /// <summary>R121 user feedback: localized fonts for native LawnDialog warning. EN uses the
+    /// source DwarvenTodcraft24 header / DwarvenTodcraft15 gold body; CN uses the other native
+    /// LawnDialog dialogs' cn36 title / cn15 body black-outline path.</summary>
+    private (MenuFont? Title, MenuFont? Body) ChooserWarningFonts()
+    {
+        if (_loc.IsChinese)
+            return (_assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall, _assets.Font("cn15") ?? _fontSmall);
+        return (_assets.Font("DwarvenTodcraft24") ?? _fontSmall, _assets.Font("DwarvenTodcraft15") ?? _fontSmall);
+    }
+
+    /// <summary>R121: source LawnDialog::CalcSize(0,0) auto-size + NewDialog centering +
+    /// LawnDialog::Resize button geometry. Insets (36,35,46,36); DIALOG_HEADER_OFFSET 45;
+    /// header height +10; wrapped body +30; Dialog ctor null button component =>
+    /// mButtonHeight24; image min width 107+120+93=320, min height 97+112+45=254; width rounds
+    /// to 93px top-middle tiles, height to 54px center tiles; centered at (800-w)/2,(600-h)/2.
+    /// Buttons are the original 46px-high stone buttons (36+46+35 tiles), YES left / NO right
+    /// with the source two-button width/gap arithmetic.</summary>
+    private void LayoutChooserWarningDialog()
+    {
+        _chooserWarningLines.Clear(); _chooserLastWarningLineCount = 0; _chooserLastWarningMaxLineWidth = 0f;
+        _chooserWarningDialogRect = default; _chooserWarningYesRect = default; _chooserWarningNoRect = default;
+        if (string.IsNullOrEmpty(_chooserWarningKey)) return;
+        var (titleFont, bodyFont) = ChooserWarningFonts();
+        var title = _loc.Text("DIALOG_WARNING", _loc.IsChinese ? "警告" : "Warning") ?? string.Empty;
+        const int insetLeft = 36, insetTop = 35, insetRight = 46, insetBottom = 36, headerOffset = 45;
+        const int tileWidth = 93, centerRowHeight = 54, minImageWidth = 107 + 120 + 93, minImageHeight = 97 + 112 + 45;
+        var width = insetLeft + insetRight;
+        if (title.Length > 0 && titleFont is not null)
+            width += (int)MathF.Ceiling(titleFont.Measure(title, 1f));
+        if (width <= minImageWidth) width = minImageWidth;
+        else
+        {
+            var extra = (width - minImageWidth) % tileWidth;
+            if (extra > 0) width += tileWidth - extra;
+        }
+        var height = insetTop + insetBottom + headerOffset;
+        var headerLineHeight = _loc.IsChinese && titleFont is not null ? Math.Max(titleFont.LineHeight, 36f) : titleFont?.LineHeight ?? 0f;
+        if (title.Length > 0 && titleFont is not null)
+            height += (int)MathF.Ceiling(headerLineHeight) + 10;
+        if (!string.IsNullOrEmpty(_chooserWarningMessageText) && bodyFont is not null)
+        {
+            width += tileWidth; // source: body adds one top-middle tile to the width
+            var bodyWidth = width - insetLeft - insetRight - 4;
+            _chooserWarningLines.AddRange(WrapChooserDialogText(bodyFont, _chooserWarningMessageText, bodyWidth));
+            var wrappedHeight = _chooserWarningLines.Count == 0 ? 0f :
+                (_chooserWarningLines.Count - 1) * bodyFont.LineHeight + MathF.Max(0f, bodyFont.LineHeight - bodyFont.Base);
+            height += (int)MathF.Ceiling(wrappedHeight) + 30;
+        }
+        height += 24; // Dialog mButtonHeight (null component image); stone button images still draw 46 high
+        if (height < minImageHeight) height = minImageHeight;
+        else
+        {
+            var extra = (height - minImageHeight) % centerRowHeight;
+            if (extra > 0) height += centerRowHeight - extra;
+        }
+        var x = (800 - width) / 2; var y = (600 - height) / 2;
+        _chooserWarningDialogRect = new Rect2(x, y, width, height);
+        // LawnDialog::Resize: button area x=insetLeft-5, y=h-insetBottom-buttonHeight+2,
+        // width=w-insetRight-insetLeft+8; two buttons share leftover width with gap10,
+        // rounded up to whole 46px middle tiles.
+        var areaX = insetLeft - 5; var areaY = height - insetBottom - 46 + 2; var areaWidth = width - insetRight - insetLeft + 8;
+        const int buttonMinWidth = 36 + 35, buttonMidWidth = 46, gap = 10;
+        var buttonExtra = (areaWidth - gap) / 2 - buttonMidWidth - buttonMinWidth + 1;
+        if (buttonExtra <= 0) buttonExtra = 0;
+        else { var rem = buttonExtra % buttonMidWidth; if (rem != 0) buttonExtra += buttonMidWidth - rem; }
+        var buttonWidth = buttonMinWidth + buttonExtra;
+        _chooserWarningYesRect = new Rect2(x + areaX, y + areaY, buttonWidth, 46);
+        _chooserWarningNoRect = new Rect2(x + areaWidth - buttonWidth + areaX, y + areaY, buttonWidth, 46);
+        _chooserLastWarningLineCount = _chooserWarningLines.Count;
+        _chooserLastWarningMaxLineWidth = _chooserWarningLines.Count == 0 ? 0f : _chooserWarningLines.Max(line => bodyFont!.Measure(line, 1f));
+        _chooserWarningTitleFontName = titleFont?.Name ?? string.Empty;
+        _chooserWarningBodyFontName = bodyFont?.Name ?? string.Empty;
+        _chooserWarningButtonFontName = _loc.IsChinese ? "cn19 black-inset/green" : "DwarvenTodcraft18GreenInset/BrightGreenInset";
+        _chooserWarningFrameArt = "dialog_topleft/dialog_topmiddle/dialog_topright/dialog_centerleft/dialog_centermiddle/dialog_centerright/dialog_bottomleft/dialog_bottommiddle/dialog_bottomright/dialog_header";
+        GD.Print($"LEVEL chooser WARNING_LAYOUT rect=({x},{y},{width}x{height}) yes=({_chooserWarningYesRect.Position.X},{_chooserWarningYesRect.Position.Y},{buttonWidth}x46) no=({_chooserWarningNoRect.Position.X},{_chooserWarningNoRect.Position.Y},{buttonWidth}x46) lines={_chooserWarningLines.Count} maxLineWidth={_chooserLastWarningMaxLineWidth:F2} fonts title={_chooserWarningTitleFontName} body={_chooserWarningBodyFontName} button={_chooserWarningButtonFontName} frame={_chooserWarningFrameArt}");
+    }
+
+    /// <summary>R121: authentic original LawnDialog.Draw — 13 dialog_* tiles + dialog_header
+    /// plaque via existing DrawNativeDialogFrame, gold 224/187/98 header/body, source black
+    /// outline on CN, and original DrawStoneButton YES (left) / Re-pick (right) with the
+    /// chooser's WarningYes/WarningNo pressed state. No hand-drawn dim/brown box remains.</summary>
     private void DrawChooserWarningDialog(CanvasItem canvas)
     {
         if (string.IsNullOrEmpty(_chooserWarningKey)) return;
-        var bodyFont = ChooserTooltipBodyFont();
-        if (bodyFont == null) return;
-        var box = ChooserWarningDialogRect();
-        canvas.DrawRect(new Rect2(-WsOffsetX, 0f, ReferenceWidth + 2f * WsOffsetX, ReferenceHeight), new Color(0f, 0f, 0f, 0.38f));
-        canvas.DrawRect(box, new Color(0.23f, 0.12f, 0.055f, 0.98f));
-        canvas.DrawRect(new Rect2(box.Position, new Vector2(box.Size.X - 1f, box.Size.Y - 1f)), new Color(1f, 0.93f, 0.7f), false, 2f);
-        var title = _loc.Text("DIALOG_WARNING", string.Empty);
-        var messageLines = WrapChooserDialogText(bodyFont, _chooserWarningMessageText, 420f);
-        DrawChooserTooltipLine(canvas, bodyFont, title, box.Position.X, box.Size.X, box.Position.Y + 28f, Colors.White);
-        var bodyAscent = ChooserTooltipAscent(bodyFont);
-        _chooserLastWarningLineCount = messageLines.Count; _chooserLastWarningMaxLineWidth = messageLines.Count == 0 ? 0f : messageLines.Max(line => bodyFont.Measure(line, 1f));
-        for (var lineIndex = 0; lineIndex < messageLines.Count; lineIndex++)
-            DrawChooserTooltipLine(canvas, bodyFont, messageLines[lineIndex], box.Position.X + 20f, box.Size.X - 40f, box.Position.Y + 60f + lineIndex * (bodyAscent + 2f), Colors.White);
-        DrawChooserWarningButton(canvas, bodyFont, ChooserWarningYesRect(), _loc.Text("DIALOG_BUTTON_YES", string.Empty));
-        DrawChooserWarningButton(canvas, bodyFont, ChooserWarningNoRect(), _loc.Text("REPICK_BUTTON", string.Empty));
+        var dialog = ChooserWarningDialogRect();
+        if (dialog.Size.X <= 0f || dialog.Size.Y <= 0f) return;
+        DrawNativeDialogFrame(canvas, dialog);
+        var (titleFont, bodyFont) = ChooserWarningFonts();
+        var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        var title = _loc.Text("DIALOG_WARNING", _loc.IsChinese ? "警告" : "Warning") ?? string.Empty;
+        var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
+        var titleBaseline = dialog.Position.Y + 107f; // 35 inset + 45 header offset + Dwarven24 ascent
+        if (titleFont is not null && title.Length > 0)
+        {
+            if (_loc.IsChinese) DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline, 1f, ink, Colors.Black, 1);
+            else DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
+        }
+        if (bodyFont is not null && _chooserWarningLines.Count > 0)
+        {
+            var headerLineHeight = _loc.IsChinese ? Math.Max(titleFont?.LineHeight ?? 0f, 36f) : titleFont?.LineHeight ?? 0f;
+            var fontY = 35f + 45f;
+            if (title.Length > 0 && titleFont is not null) fontY = 80f + (int)MathF.Ceiling(headerLineHeight) + 10f;
+            var spacing = bodyFont.LineHeight;
+            var linesHeight = (_chooserWarningLines.Count - 1) * spacing + MathF.Max(0f, spacing - bodyFont.Base);
+            var linesAreaHeight = dialog.Size.Y - 36f - 24f - fontY - 55f;
+            var areaY = fontY + (linesAreaHeight - linesHeight) * 0.5f;
+            for (var i = 0; i < _chooserWarningLines.Count; i++)
+            {
+                var baseline = dialog.Position.Y + areaY + bodyFont.Base + i * spacing;
+                if (_loc.IsChinese) DrawFontBaselineCenteredWithOutline(canvas, bodyFont, _chooserWarningLines[i], centerX, baseline, 1f, ink, Colors.Black, 1);
+                else DrawFontBaselineCentered(canvas, bodyFont, _chooserWarningLines[i], centerX, baseline, 1f, ink);
+            }
+        }
+        var yesRect = ChooserWarningYesRect(); var noRect = ChooserWarningNoRect();
+        var yesHover = yesRect.HasPoint(_chooserPointer); var noHover = noRect.HasPoint(_chooserPointer);
+        var yesLabel = (_loc.Text("DIALOG_BUTTON_YES", string.Empty) ?? string.Empty).Trim();
+        var noLabel = (_loc.Text("REPICK_BUTTON", string.Empty) ?? string.Empty).Trim();
+        DrawStoneButton(canvas, yesRect, yesLabel, yesHover && _chooserPressedButton == ChooserButton.WarningYes, yesHover);
+        DrawStoneButton(canvas, noRect, noLabel, noHover && _chooserPressedButton == ChooserButton.WarningNo, noHover);
     }
 
     /// <summary>LawnMessageBox body wrap: fit every localized sentence inside the modal. The
@@ -1186,12 +1307,6 @@ public partial class LevelScene
         return lines;
     }
 
-    private static void DrawChooserWarningButton(CanvasItem canvas, MenuFont font, Rect2 rect, string label)
-    {
-        canvas.DrawRect(rect, new Color(0.47f, 0.23f, 0.1f));
-        canvas.DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X - 1f, rect.Size.Y - 1f)), new Color(1f, 0.93f, 0.7f), false, 1f);
-        DrawChooserTooltipLine(canvas, font, label, rect.Position.X, rect.Size.X, rect.Position.Y + rect.Size.Y * 0.5f + font.Base * 0.5f, Colors.White);
-    }
 
     private void ConfirmChooser(IReadOnlyList<string> selection)
     {

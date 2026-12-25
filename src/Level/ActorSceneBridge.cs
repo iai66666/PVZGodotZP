@@ -383,7 +383,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 // ChooseIdle + ZombieActor.OnBound→ApplyIdleVariant, which plays the rolled
                 // anim_idle / anim_idle2 at its rolled rate and start position; forcing
                 // "anim_idle" again overwrote that roll and made every preview look identical.
-                actor.ZIndex = 5 + (int)Math.Clamp(request.WorldY / 20f, 0f, 40f);
+                // R121: ordinary previews keep their final-Y bucket. Preview Bungee uses the
+                // source GROUND-layer ordering (below every normal preview, root5/arms max7
+                // vs ordinary min8); battle Bungee still takes BattleZIndex below.
+                actor.ZIndex = ActorRenderOrderRules.PreviewZIndexFor(actor.State.IsBungeeZombie, actor.State.Y);
             }
             else
             {
@@ -1718,6 +1721,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         var died = ActorSimulation.ApplyDamage(actor.State, damage, kind, this, flags);
         if (died)
             GD.Print($"LEVEL actor died handle={handle} damage={damage}");
+        // R121 R16-DATA/MECH: DetachShield during LADDER eating raises EatRestartPending; source
+        // applies PlayZombieReanim immediately in this projectile-impact tick (before any butter).
+        // Sync the same tick once the pending restart exists so the no-butter shield-break path
+        // shows anim_eat frame0/blend20 immediately, not one tick late. Butter path still works:
+        // this Sync consumes pending and stamps the R119 guard; ApplyButterToActor's same-tick
+        // Sync then sees the guard and does not decrement again.
+        if (actor.State.EatRestartPending)
+            actor.SyncVisualFrame();
         return died;
     }
 
@@ -1732,7 +1743,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     {
         if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
             return 0;
-        return ActorSimulation.ApplyShieldOnlyDamage(actor.State, damage, this);
+        var dealt = ActorSimulation.ApplyShieldOnlyDamage(actor.State, damage, this);
+        if (actor.State.EatRestartPending)
+            actor.SyncVisualFrame(); // R121: same-tick DetachShield eating restart presentation
+        return dealt;
     }
 
     /// <summary>Generic immediate DieWithLoot removal for non-actor kill sources (whack hammer).</summary>

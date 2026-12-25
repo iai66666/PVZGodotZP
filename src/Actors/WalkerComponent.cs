@@ -326,6 +326,7 @@ public sealed class WalkerComponent : IActorComponent
                 actor.WalkHardCutPending = true;
                 actor.ClearWalkBlendPending = true;
                 actor.EatingActive = false;
+                actor.EatRestartPending = false; // R121: interrupted before current meal -> pending restart invalid
                 actor.EatAnimTime = 0f;
                 actor.EatAnimLastTime = -1f;
                 actor.Phase = ActorPhase.Walking;
@@ -380,6 +381,7 @@ public sealed class WalkerComponent : IActorComponent
                     }
                 }
                 actor.EatingActive = false;
+                actor.EatRestartPending = false; // R121: StopEating/target-gone clears stale pending restart (new meal must StartBlend20 at A0)
                 actor.Phase = ActorPhase.Walking;
                 if (wasEating)
                 {
@@ -414,6 +416,7 @@ public sealed class WalkerComponent : IActorComponent
             {
                 actor.EatingActive = true;
                 actor.ClearWalkBlendPending = false;
+                actor.EatRestartPending = false; // R121: a new genuine eating beat must not carry an interrupted-meal restart flag
                 // StartEating switches to the eat clip from its frame0. Until this beat the
                 // pre-eating Attacking pose keeps the original walk frame/cursor untouched
                 // (R112 pre-beat ladder interruption restores original anim_walk untouched).

@@ -1209,6 +1209,7 @@ public sealed partial class ActorInstance
             // has EatingActive=false; PlayDeathAnim's StopEating returns without RNG reroll.
             var wasEating = EatingActive;
             EatingActive = false;
+            EatRestartPending = false; // R121: death/StopEating interruption invalidates a pending anim_eat restart
             if (wasEating)
             {
                 // Zombie::PlayDeathAnim calls StopEating (0x52f440) BEFORE setting the
@@ -1276,6 +1277,7 @@ public sealed partial class ActorInstance
         // R107 Zombie::ApplyBurn 8689: clears butter on entry (both charred and 1800-damage branches).
         if (ButteredCounter > 0) ButteredCounter = 0;
         EatingActive = false;
+        EatRestartPending = false; // R121: burn interruption
         var profile = Definition.Burn ?? BurnDefinition.Default;
         if (BodyHealth >= profile.Threshold || Definition.LegacyIndex == 0x19)
             return ApplyDamage(profile.Damage, DamageKind.Explosion, profile.Flags);
@@ -1320,6 +1322,7 @@ public sealed partial class ActorInstance
         CorpseFade = -1;
         if (ButteredCounter > 0) ButteredCounter = 0; // R107 DieWithLoot/death clears butter overlay
         EatingActive = false;
+        EatRestartPending = false; // R121: removal/death interruption
         ImmediateBodyRemoval = true;
         Phase = ActorPhase.Dead;
         RemoveRequested = true;
@@ -1502,6 +1505,7 @@ public sealed partial class ActorInstance
         // R107 Zombie::PlayDeathAnim 8918-8930 clears mButteredCounter on entering death.
         if (ButteredCounter > 0) ButteredCounter = 0;
         EatingActive = false; // PlayDeathAnim's StopEating clears mIsEating
+        EatRestartPending = false; // R121: death/StopEating interruption
 
         // Zombie.cpp 8956: PlayDeathAnim first unconditionally kills attachments of type
         // REANIM_ZOMBIE_SURPRISE (AttachmentReanimTypeDie -> ReanimationDie). This must happen
@@ -1661,6 +1665,7 @@ public sealed partial class ActorInstance
             return false;
         if (ButteredCounter > 0) ButteredCounter = 0; // R107 MowDown clears butter overlay/immobilization
         EatingActive = false;
+        EatRestartPending = false; // R121: mower interruption
         MowerSquashStarted = true;
         MowerSquashTicks = 0;
         MowerSquashUpdates = 0;

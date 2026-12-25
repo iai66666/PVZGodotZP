@@ -19,6 +19,7 @@ public static class LadderClimbRules
         actor.LadderUseCol = column;
         actor.Falling = false;
         actor.EatingActive = false;
+        actor.EatRestartPending = false; // R121: climb interruption invalidates pending eat restart
         actor.Phase = ActorPhase.Walking;
         actor.EatAnimTime = 0f;
         actor.EatAnimLastTime = -1f;
@@ -59,6 +60,7 @@ public static class LadderClimbRules
             actor.ClearWalkBlendPending = true;
         }
         actor.EatingActive = false;
+        actor.EatRestartPending = false; // R121: ladder interruption invalidates pending eat restart
         actor.Phase = ActorPhase.Walking;
         actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
         if (!actor.LadderClimbActive && !actor.Falling && actor.Altitude <= 0.001f &&
@@ -233,6 +235,7 @@ public sealed class LadderComponent : IActorComponent
                     actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
                 }
                 actor.EatingActive = false;
+                actor.EatRestartPending = false; // R121: entering ladder placing interrupts the meal
                 // StopEating (if any) -> PLACING: PlayZombieReanim(anim_placeladder,
                 // PLAY_ONCE_AND_HOLD, blend10, 24fps) then UpdateAnimSpeed->ApplyAnimRate.
                 // The same tick ends with UpdateReanim #1 (chilled entry first update is .11,
