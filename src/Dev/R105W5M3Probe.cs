@@ -450,6 +450,37 @@ public partial class R105W5M3Probe : Node2D
             Check("R107 target disappears during placement: after countdown fallback LadderCarrying stays true/LadderPlacing false/ComponentOwnsWalk false; StartWalkAnim(0) rerolls PickRandomSpeed in .79..81 (new draw) and plays anim_ladderwalk, no ladder was placed", fallbackEnteredPlacing && fbT < 80 && !fallbackZ.LadderPlacing && fallbackZ.LadderCarrying && !fallbackZ.ComponentOwnsWalk && fallbackSpeedAfter >= 0.79f && fallbackSpeedAfter <= 0.81f && fallbackSpeedAfter != fallbackSpeedBefore && fallbackZ.WalkOverride?.Animation == "anim_ladderwalk" && fallbackZ.WalkAnimation == "anim_ladderwalk" && fallbackNode?.Sprite?.Body?.CurrentAnimation?.Name == "anim_ladderwalk" && !rtL.HasLadderAt(2, 1), $"enteredPlacing={fallbackEnteredPlacing} countdownTicks={fbT} placing={fallbackZ.LadderPlacing} carrying={fallbackZ.LadderCarrying} owns={fallbackZ.ComponentOwnsWalk} speed={fallbackSpeedBefore}->{fallbackSpeedAfter} override={fallbackZ.WalkOverride?.Animation} walkAnim={fallbackZ.WalkAnimation} clip={fallbackNode?.Sprite?.Body?.CurrentAnimation?.Name} hasLadder={rtL.HasLadderAt(2, 1)}");
             cL.ApplyDamageToActor(fallbackSnap.Handle, 1_000_000, DamageKind.Normal); for (var t = 0; t < 4; t++) Call(rtL, "Step");
 
+            // ---------- R109 carrying StopEating→StartWalkAnim(20): actual presentation StartBlend=20 (not hard cut) ----------
+            foreach (var oldZ in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) cL.ApplyDamageToActor(oldZ.Handle, 1_000_000, DamageKind.Normal);
+            for (var t = 0; t < 4; t++) Call(rtL, "Step");
+            var r109SunPlanted = PlantL("SUNFLOWER", 2, 1); await Frames(1);
+            var r109SunSnap = cL.SnapshotActors().LastOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_02" && s.Row == 1);
+            Check("R109 blend20 setup: plant fresh SUNFLOWER row1 (non-ladder target)", r109SunPlanted && r109SunSnap.ActorId == "P_02" && rtL.SpawnZombieAtForTest("Z_22", 330f, 1)); await Frames(1);
+            var r109CarrySnap = cL.SnapshotActors().Last(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_22" && s.Row == 1); var r109Carry = State(brL, r109CarrySnap.Handle)!; var r109CarryNode = actorDictL[(long)r109CarrySnap.Handle] as Actor;
+            for (var t = 0; t < 700 && r109Carry.Phase != ActorPhase.Attacking; t++) Call(rtL, "Step");
+            r109CarryNode?.SyncVisualFrame(); var r109EatingClip = r109CarryNode?.Sprite?.Body?.CurrentAnimation?.Name;
+            // SUNFLOWER sits on a preset POT: both are non-ladder food; kill the whole cell's
+            // live plants so TryGetPlantTarget becomes empty and StopEating truly runs.
+            foreach (var r109Food in cL.SnapshotActors().Where(s => s.IsPlant && s.IsAlive && s.Row == 1).ToList()) cL.ApplyDamageToActor(r109Food.Handle, 1_000_000, DamageKind.Normal);
+            var r109GoneT = 0; while (r109Carry.Phase != ActorPhase.Walking && r109GoneT++ < 12) Call(rtL, "Step");
+            r109CarryNode?.SyncVisualFrame(); var r109CarryBody = r109CarryNode?.Sprite?.Body;
+            Check("R109 carrying Z22 eats SUNFLOWER (anim_laddereat), target dies -> StopEating StartWalkAnim(20): hardCut=false, real presentation Body.HasActiveBlend=true/MaxBlendCounter=20, clip=anim_ladderwalk (not blend0 hard cut)", r109EatingClip == "anim_laddereat" && r109GoneT < 12 && r109Carry.Phase == ActorPhase.Walking && r109Carry.LadderCarrying && !r109Carry.WalkHardCutPending && r109Carry.WalkAnimation == "anim_ladderwalk" && r109CarryBody?.CurrentAnimation?.Name == "anim_ladderwalk" && r109CarryBody?.HasActiveBlend == true && r109CarryBody?.MaxBlendCounter == 20, $"eatingClip={r109EatingClip} goneTicks={r109GoneT} phase={r109Carry.Phase} carrying={r109Carry.LadderCarrying} hardCut={r109Carry.WalkHardCutPending} walkAnim={r109Carry.WalkAnimation} actualClip={r109CarryBody?.CurrentAnimation?.Name} activeBlend={r109CarryBody?.HasActiveBlend} blendCounter={r109CarryBody?.MaxBlendCounter}");
+            cL.ApplyDamageToActor(r109CarrySnap.Handle, 1_000_000, DamageKind.Normal); for (var t = 0; t < 4; t++) Call(rtL, "Step");
+
+            // ---------- R109 ordinary zombie already eating a WALL_NUT, then a Z22 places a ladder in that cell ----------
+            var r109WallPlanted = PlantL("WALL_NUT", 2, 4); await Frames(1);
+            var r109WallSnap = cL.SnapshotActors().LastOrDefault(s => s.IsPlant && s.IsAlive && s.ActorId == "P_04" && s.Row == 4);
+            Check("R109 interrupt setup: plant WALL_NUT row4; spawn ordinary Z_01 to eat it before any ladder exists", r109WallPlanted && r109WallSnap.ActorId == "P_04" && rtL.SpawnZombieAtForTest("Z_01", 330f, 4)); await Frames(1);
+            var r109EaterSnap = cL.SnapshotActors().Last(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_01" && s.Row == 4); var r109Eater = State(brL, r109EaterSnap.Handle)!; var r109EaterNode = actorDictL[(long)r109EaterSnap.Handle] as Actor;
+            for (var t = 0; t < 700 && r109Eater.Phase != ActorPhase.Attacking; t++) Call(rtL, "Step");
+            r109EaterNode?.SyncVisualFrame(); var r109BeforeSpeed = r109Eater.Speed; var r109EatClip = r109EaterNode?.Sprite?.Body?.CurrentAnimation?.Name; var r109NoLadderYet = !rtL.HasLadderAt(2, 4);
+            var r109PlacerSpawned = rtL.SpawnZombieAtForTest("Z_22", 330f, 4); await Frames(1);
+            var r109InterruptT = 0; while (!r109Eater.LadderClimbActive && r109InterruptT++ < 900) Call(rtL, "Step");
+            var r109LadderSeen = rtL.HasLadderAt(2, 4); r109EaterNode?.SyncVisualFrame(); var r109EaterBody = r109EaterNode?.Sprite?.Body;
+            Check("R109 normal Z_01 already eating WALL_NUT, ladder appears later: TryStopForLadder StopEating StartWalkAnim(20) rerolls Speed(.23..37 changed)+walk clip(anim_walk/anim_walk2), hardCut=false, real Body blend=20, LadderClimbActive/useCol2", r109NoLadderYet && r109PlacerSpawned && r109LadderSeen && r109InterruptT < 900 && r109EatClip == "anim_eat" && r109Eater.Phase == ActorPhase.Walking && r109Eater.LadderClimbActive && r109Eater.LadderUseCol == 2 && r109Eater.AgeTicks % 4 == 0 && r109Eater.Speed >= 0.23f && r109Eater.Speed <= 0.37f && r109Eater.Speed != r109BeforeSpeed && (r109Eater.WalkAnimation == "anim_walk" || r109Eater.WalkAnimation == "anim_walk2") && r109EaterNode?.Sprite?.Body?.CurrentAnimation?.Name == r109Eater.WalkAnimation && !r109Eater.WalkHardCutPending && r109EaterBody?.HasActiveBlend == true && r109EaterBody?.MaxBlendCounter == 20, $"noLadderYet={r109NoLadderYet} placerSpawned={r109PlacerSpawned} ladderSeen={r109LadderSeen} interruptTicks={r109InterruptT} triggerAge={r109Eater.AgeTicks} eatClip={r109EatClip} phase={r109Eater.Phase} climb={r109Eater.LadderClimbActive} useCol={r109Eater.LadderUseCol} speed={r109BeforeSpeed}->{r109Eater.Speed} walkAnim={r109Eater.WalkAnimation} actualClip={r109EaterBody?.CurrentAnimation?.Name} hardCut={r109Eater.WalkHardCutPending} activeBlend={r109EaterBody?.HasActiveBlend} blendCounter={r109EaterBody?.MaxBlendCounter}");
+            foreach (var oldZ in cL.SnapshotActors().Where(s => s.IsZombie && s.IsAlive).ToList()) cL.ApplyDamageToActor(oldZ.Handle, 1_000_000, DamageKind.Normal);
+            for (var t = 0; t < 4; t++) Call(rtL, "Step");
+
             await Frames(2); await Shot("05_53_after_ladder_scenarios");
             sceneL.QueueFree(); await Frames(3);
         }

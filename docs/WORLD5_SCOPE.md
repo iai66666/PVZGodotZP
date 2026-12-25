@@ -314,6 +314,7 @@ legacy：v3、`capabilities.levelScene=false`、`terrain roof 5`、chooser 40 �
 9. **W5 真窗/视觉/中文/HD/宽屏**：任何 W5 关都未跑过项目测试/真窗；W4 提到的 roof_pool_fog_content pending、4-10→5-1 rebuild-in-progress 的端到端未通；W5 的 1201/1301/1304 Dave 文案本地化 key 的实际字串/资源也没核。[?]
 10. **资产核对**：work/pvz_research/rebuild/r6_en/en/images 有 background5.jpg、background5_gameover_mask.png、background6boss.jpg、background6_gameover_mask.png、WateringCan.png、Sunflower_trophy.png、trophy_hi_res.png；r6_en/en/reanim/RoofCleaner.reanim.compiled 与 RoofCleaner_*.png 存在；但迁到 assets_local/generated/startup_slice 的 manifest/资产生成步骤未做，未核 HD 版对应。[?]
 11. **W5 finished-adventure replay（R96裁定，M9后债务，不在本轮）**：完整replay需源Board611-615/671-674的+10波与aWave*2/5+1、flags9/19/…；pool49全部植物插画/reanim（COFFEE_BEAN/GARLIC/UMBRELLA_LEAF/MARIGOLD/GATLING_PEA/GLOOM_SHROOM/CATTAIL/GOLD_MAGNET 8张dataOnly当前无植物图）；5-1 introduced-BUNGEE replay 20波/flags9,19/BUNGEE intro@10,19。之前不得恢复W5 auto-pick/30波入口；W4 replay不受影响。
+12. **W5-M3 磁力×Ladder defer（R109 lead裁定；timeline/SCOPE债务，未修）**：`MagnetShroom` 吸 Z22 LADDER 护盾后清 `LadderCarrying/WalkOverride/速度/走动画` 与已放梯子进 `MagnetLadders` 的 host 交互，**5-3首通不可自然达**（5-3 pool含MAGNET_SHROOM但屋顶白天睡眠，5-3奖励才解锁COFFEE_BEAN且不在本轮池）；按W5首通范围本轮M3 deferred，**不声称已修、不计入本轮 PASS**。**W5-M4/开放5-4前必修**：随 Coffee Bean + 磁力 + M3 ladder 交互一并落地并专项断言（见 `docs/W5_M3_R109.md` §4 与 review4 MECH-02）。
 
 ---
 

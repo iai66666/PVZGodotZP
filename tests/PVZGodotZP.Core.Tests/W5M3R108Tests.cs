@@ -54,6 +54,7 @@ public class W5M3R108Tests
         z.EatAnimTime = 0.42f;
         z.EatAnimLastTime = 0.31f;
         var speedBefore = z.Speed;
+        Assert.True(z.WalkHardCutPending); // running StartWalkAnim(0) at spawn is a hard cut
         z.GetComponent<WalkerComponent>()!.Tick(z, new ActorContext(z, host));
         var expectedSpeed = 0.79f + (float)reference.Rng.NextFloatRange(0.81f - 0.79f);
         Assert.Equal(expectedSpeed, z.Speed);
@@ -64,6 +65,7 @@ public class W5M3R108Tests
         Assert.Equal(0f, z.EatAnimTime);
         Assert.Equal(-1f, z.EatAnimLastTime);
         Assert.True(z.LadderCarrying);
+        Assert.False(z.WalkHardCutPending); // StopEating StartWalkAnim(20), not hard cut
     }
 
     [Fact]
@@ -82,6 +84,7 @@ public class W5M3R108Tests
         Assert.Equal(reference.Rng.StateHash(), host.Rng.StateHash());
         Assert.Equal("anim_ladderwalk", z.WalkAnimation);
         Assert.True(z.LadderCarrying);
+        Assert.False(z.WalkHardCutPending); // StopEating(20) still sets blend20 before death clip
     }
 
     [Fact]

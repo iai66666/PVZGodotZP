@@ -23,22 +23,33 @@ public static class LadderClimbRules
         actor.EatAnimLastTime = -1f;
     }
 
-    /// <summary>Called from Walker's Attacking branch right after FindPlantTarget. Source
-    /// Zombie::EatPlant 7044-7055: a live ladder in the food's cell makes every non-Digger
-    /// zombie StopEating; only normal-height not-yet-used column starts HEIGHT_UP_LADDER.</summary>
+    /// <summary>Called from Walker's Attacking branch on the global eat beat (Walker gates
+    /// it by mZombieAge % aTicksBetweenEats). Source Zombie::EatPlant 7044-7055: a live
+    /// ladder in the food's cell makes every non-Digger zombie StopEating ->
+    /// StartWalkAnim(20): normal walker rerolls PickRandomSpeed(.23..37)+Rand(2) and picks
+    /// anim_walk/anim_walk2 with blend20; carrying walker uses its .79..81 + ladderwalk
+    /// branch with no Rand(2), also blend20. Only normal-height not-yet-used column climbs.</summary>
     public static bool TryStopForLadder(ActorInstance actor, ActorTarget food, IActorHost host)
     {
         if (!actor.IsZombie || actor.Definition.Digger is not null) return false;
         var column = PlantStackRules.CellColumn(food.X);
         if (!host.HasLadderAt(column, food.Row)) return false;
-        // StopEating: clear Attacking to Walking; no extra RNG when not actually eating.
         var wasEating = actor.Phase == ActorPhase.Attacking;
+        if (wasEating)
+        {
+            // R109 StopEating -> StartWalkAnim(20), one speed draw + (normal only) Rand(2).
+            // StartWalkAnim chooses the carrying branch when installed; blend20 must not be
+            // turned into a hard cut. Not eating: no RNG reroll (existing ladder walk-by).
+            actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, host, blendTicks: 20);
+            actor.WalkFrame = 0;
+            actor.WalkFrameCursor = 0f;
+            actor.WalkDeltaX = 0f;
+        }
         actor.Phase = ActorPhase.Walking;
         actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
         if (!actor.LadderClimbActive && !actor.Falling && actor.Altitude <= 0.001f &&
             actor.LadderUseCol != column)
             BeginClimb(actor, column);
-        _ = wasEating;
         return true;
     }
 
@@ -177,7 +188,7 @@ public sealed class LadderComponent : IActorComponent
                 // (.79..81), plays ladderwalk and never Rand(2). Then PLACING overrides clip.
                 if (actor.Phase == ActorPhase.Attacking)
                 {
-                    actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host);
+                    actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host, blendTicks: 20);
                     actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
                 }
                 // StopEating (if any) -> PLACING, anim_placeladder PLAY_ONCE_AND_HOLD @24fps.

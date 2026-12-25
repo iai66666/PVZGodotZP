@@ -289,16 +289,17 @@ public sealed class WalkerComponent : IActorComponent
                 {
                     if (actor.IsZombie && actor.LadderCarrying)
                     {
-                        // R108 StopEating -> StartWalkAnim(20) on PHASE_LADDER_CARRYING:
-                        // carrying PickRandomSpeed only; do NOT roll Rand(2). StartWalkAnim
-                        // picks the installed carry override (anim_ladderwalk), blend/hardcut.
-                        StartWalkAnim(actor, context.Host);
+                        // R109 StopEating -> StartWalkAnim(20) on PHASE_LADDER_CARRYING:
+                        // carrying PickRandomSpeed only; do NOT roll Rand(2). Blend=20 from
+                        // the eating pose; carrying spawn/fallback/DetachShield keep blend0.
+                        StartWalkAnim(actor, context.Host, blendTicks: 20);
                     }
                     else
                     {
                         PickRandomSpeed(actor, context.Host);
                         RollWalkAnimation(actor, context.Host, resumeWalk);
                         actor.WalkRateFps = ScaleAwareRate(actor, resumeWalk);
+                        actor.WalkHardCutPending = false; // StopEating StartWalkAnim(20) normal blend
                     }
                 }
                 actor.Phase = ActorPhase.Walking;
@@ -309,9 +310,13 @@ public sealed class WalkerComponent : IActorComponent
                 return;
             }
 
-            // W5 M3 Zombie::EatPlant 7044-7055: any live ladder in the food's cell stops
-            // non-Digger zombies from eating. Normal height + unused column starts climbing.
-            if (LadderClimbRules.TryStopForLadder(actor, food, context.Host))
+            // R109 source EatPlant 7044-7055 is reached only on the same global eat beat as
+            // the bite (mZombieAge % aTicksBetweenEats == 0), not every tick. On that beat a
+            // live ladder in the food cell stops non-Digger zombies and starts the climb.
+            var eatPeriod = EatIntervalTicks(actor);
+            var eatAge = actor.AgeTicks;
+            var onEatBeat = eatAge > 0 && eatAge % eatPeriod == 0;
+            if (onEatBeat && LadderClimbRules.TryStopForLadder(actor, food, context.Host))
                 return;
 
             // A headless zombie keeps playing the eating loop until the bleed roll in
@@ -341,8 +346,6 @@ public sealed class WalkerComponent : IActorComponent
             // in the same order as Zombie::Update -> UpdatePlaying. A chill/thaw flip
             // therefore selects the next globally aligned age without rescaling any
             // pending wait. AttackCooldown only mirrors the remaining wait for probes.
-            var eatPeriod = EatIntervalTicks(actor);
-            var eatAge = actor.AgeTicks;
             // r54 Hypno-shroom: awake charm plants take no bite damage (Plant::Update/GOTY
             // Zombie::EatPlant 7057-7072 early-returns for HYPNOSHROOM). The plant dies and the
             // zombie is charmed at the chew timed event below instead.
@@ -352,7 +355,7 @@ public sealed class WalkerComponent : IActorComponent
             // stays selectable in CanBeEaten/FindPlantTarget and still reaches CheckEatTimedEvents
             // below (chomp, chew flash, Hypno charm); only the bite HP damage/report is skipped.
             var awakeChewImmune = food.Definition?.AwakeChewImmune == true && !food.Sleeping;
-            if (eatAge > 0 && eatAge % eatPeriod == 0 && !charmFood && !awakeChewImmune)
+            if (onEatBeat && !charmFood && !awakeChewImmune)
             {
                 // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks
                 // the plant-side feedback (mRecentlyEatenCountdown=50; gulp on death).
@@ -763,8 +766,9 @@ public sealed class WalkerComponent : IActorComponent
         PickRandomSpeed(actor, host);
         if (actor.IsZombie && actor.LadderCarrying && actor.WalkOverride is { } carryWalk)
         {
-            // R108 StopEating -> StartWalkAnim(20) carrying branch: one carrying speed draw,
-            // carry clip with no Rand(2). Death immediately replaces the visible clip.
+            // R108/R109 StopEating -> StartWalkAnim(20) carrying branch: one carrying speed draw,
+            // carry clip with no Rand(2), blend20 (not a hard cut). Death replaces the clip.
+            actor.WalkHardCutPending = false;
             actor.WalkAnimation = carryWalk.Animation;
             actor.WalkRateFps = ScaleAwareRate(actor, carryWalk);
             actor.WalkFrame = 0;
@@ -772,6 +776,7 @@ public sealed class WalkerComponent : IActorComponent
             actor.WalkDeltaX = 0f;
             return;
         }
+        actor.WalkHardCutPending = false; // StopEating StartWalkAnim(20) requests a 20t blend
         RollWalkAnimation(actor, host, walk);
         actor.WalkRateFps = ScaleAwareRate(actor, walk);
         actor.WalkFrame = 0;
@@ -862,13 +867,14 @@ public sealed class WalkerComponent : IActorComponent
     }
 
     /// <summary>Zombie::StartWalkAnim(0): PickRandomSpeed, swim branch or Rand(2)+anim_walk, plus UpdateAnimSpeed _ground rate. Public for phase components (W4 Z_17 balloon pop -> walking).</summary>
-    public void StartWalkAnim(ActorInstance actor, IActorHost host)
+    public void StartWalkAnim(ActorInstance actor, IActorHost host, int blendTicks = 0)
     {
         PickRandomSpeed(actor, host);
-        // R107 source StartWalkAnim 6754-6764: PHASE_LADDER_CARRYING selects
-        // anim_ladderwalk after PickRandomSpeed and consumes no Rand(2). Keep the carry gait
-        // installed by LadderComponent (only the plating fallback calls StartWalkAnim while
-        // still carrying; successful placement clears LadderCarrying first for anim_walk).
+        // R109 source StartWalkAnim(theBlendTime): StopEating passes 20 (blend from the
+        // eating pose), while spawn / ladder-placement fallback / DetachShield pass 0
+        // (hard cut). R107 source 6754-6764: PHASE_LADDER_CARRYING selects anim_ladderwalk
+        // after PickRandomSpeed and consumes no Rand(2); keep the installed carry gait.
+        if (blendTicks > 0) actor.WalkHardCutPending = false;
         if (actor.IsZombie && actor.LadderCarrying && actor.WalkOverride is { } carryWalk)
         {
             actor.WalkAnimation = carryWalk.Animation;
@@ -876,7 +882,7 @@ public sealed class WalkerComponent : IActorComponent
             actor.WalkFrame = 0;
             actor.WalkFrameCursor = 0f;
             actor.WalkDeltaX = 0f;
-            actor.WalkHardCutPending = true;
+            actor.WalkHardCutPending = blendTicks <= 0;
             return;
         }
         // Zombie::StartWalkAnim 6769-6771: mInPool && height != IN/OUT && TrackExists(anim_swim)
