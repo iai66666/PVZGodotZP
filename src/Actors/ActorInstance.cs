@@ -223,6 +223,11 @@ public sealed partial class ActorInstance
     /// Zombie::Animate runs before UpdateReanim, so timed events test the already
     /// completed [EatAnimLastTime, EatAnimTime) interval; -1 = clip just started.</summary>
     public float EatAnimLastTime { get; set; } = -1f;
+    /// <summary>R120: shieldDepleted during LADDER eating sets this when source DetachShield
+    /// immediately PlayZombieReanim("anim_eat", LOOP, 20, 0) restarts the normal eat clip at
+    /// frame0/blend20. Consumed by presentation BEFORE the frozen early-return so the same-tick
+    /// butter Sync still applies the clip switch; it does not StartWalkAnim/draw RNG.</summary>
+    public bool EatRestartPending { get; set; }
 
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
@@ -657,6 +662,7 @@ public sealed partial class ActorInstance
         ShieldRecoilCounter = 0;
         EatAnimTime = 0f;
         EatAnimLastTime = -1f;
+        EatRestartPending = false;
         State = 0;
         StateTimer = 0;
         SquashStartX = 0;
@@ -1067,6 +1073,7 @@ public sealed partial class ActorInstance
                     // Attacking (no StartWalkAnim/RNG) and reset the eat cursor.
                     EatAnimTime = 0f;
                     EatAnimLastTime = -1f;
+                    EatRestartPending = true; // R120 DetachShield PlayZombieReanim anim_eat LOOP blend20 at frame0 immediately
                 }
                 else Phase = ActorPhase.Walking;
             }

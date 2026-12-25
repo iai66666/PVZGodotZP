@@ -2193,6 +2193,13 @@ public sealed partial class ZombieActor : Actor
         // the crashing bobsled's anim_walk) switch to manual hold so _Process cannot advance
         // them. Tint, ice overlay, spotlight, waterline clip and altitude above keep updating
         // from the frozen state exactly as Zombie::DrawReanim / Draw still run every tick.
+        // R120 R15-DATA-01: shieldDepleted during LADDER eating must present source DetachShield
+        // immediately: PlayZombieReanim("anim_eat", LOOP, 20, 0) = normal eat clip at cursor0 /
+        // StartBlend20, even if the same tick's subsequent butter put us in the frozen branch
+        // below. Consume the pending restart BEFORE the frozen early-return/hold; this is only a
+        // clip seek, not StartWalkAnim (no speed/RNG reroll) and Phase stays Attacking/EatingActive.
+        if (State.EatRestartPending && State.Phase == ActorPhase.Attacking)
+            ConsumePendingEatRestart();
         if (State.IceTrapTicks > 0 || State.ButteredCounter > 0)
         {
             // W5 M3 Zombie::IsImmobilizied includes mButteredCounter>0; actions/clip
@@ -2548,6 +2555,21 @@ public sealed partial class ZombieActor : Actor
             _balloonPropeller.Speed = spec.PropellerRateFps / MathF.Max(0.001f, definition.Fps);
         _balloonPropeller.Visible = true;
         _balloonPropeller.OverlayTransform = body.GetAttachOverlayTransform(spec.PropellerAttachTrack, 0);
+    }
+
+    /// <summary>R120: consume the DetachShield eating restart. Carrying was already cleared
+    /// before this pending flag was set, so no anim_laddereat override applies; forceRestart
+    /// guarantees PlayReanim semantics (StartBlend20, cursor0) even if the old clip were anim_eat.
+    /// SeekEatFrame switched/forced does not StepBlendTick: this snapshot's first decrement is
+    /// supplied (together with the normal freeze clock guards) on the following 100Hz tick.</summary>
+    private void ConsumePendingEatRestart()
+    {
+        State.EatRestartPending = false;
+        var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(State.ChilledTicks > 0) ?? 1f;
+        var eatRate = State.Definition.EatAnimationRateFps * eatScale;
+        var fps = Sprite?.BodyDefinition?.Fps ?? 12f;
+        var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
+        Sprite?.SeekEatFrame(0f, eatSpeed, null, forceRestart: true);
     }
 
     private void HoldBodyForIceTrap()

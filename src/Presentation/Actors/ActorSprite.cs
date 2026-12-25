@@ -1117,14 +1117,14 @@ public abstract partial class ActorSprite : Node2D
     /// step with the simulation cursor. Cursor = normalized * (FrameCount-1), exactly
     /// Reanimation::GetFrameTime(REANIM_LOOP).
     /// </summary>
-    public bool SeekEatFrame(float normalizedTime, float speed = 1f, string? animation = null)
+    public bool SeekEatFrame(float normalizedTime, float speed = 1f, string? animation = null, bool forceRestart = false)
     {
         if (Body is null || _visual is null)
             return false;
         animation = string.IsNullOrWhiteSpace(animation) ? _visual.Eat : animation;
-        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        var switched = forceRestart || !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
         if (switched)
-            Body.StartBlend(20);
+            Body.StartBlend(20); // R120 forceRestart: DetachShield PlayZombieReanim restarts anim_eat at frame0 / blend20 even if already anim_eat
         if (!PlayBody(animation!, true, speed))
             return false;
         Body.AutoAdvance = false;
