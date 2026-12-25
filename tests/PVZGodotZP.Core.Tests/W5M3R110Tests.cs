@@ -66,6 +66,10 @@ public class W5M3R110Tests
         }
         Assert.True(z.LadderClimbActive);
         Assert.True(guard < 1000);
+        // R111 global eat beat: x=330 / seed0x5A21 first climb is the first %4==0 beat age820,
+        // NOT the frame-event target tick age818 (%4==2).
+        Assert.Equal(0, z.AgeTicks % 4);
+        Assert.Equal(820, z.AgeTicks);
         Assert.Equal(0, transitionDraws);
         Assert.False(sawAttacking);
         Assert.False(z.EatingActive);

@@ -36,6 +36,7 @@ public class W5M3R107Tests
         z.ShieldHealth = 1;
         z.LadderCarrying = true;
         z.Phase = ActorPhase.Attacking;
+        z.EatingActive = true; // R111 true mIsEating, not only the pre-beat Attacking pose
         z.EatAnimTime = 0.42f;
         z.EatAnimLastTime = 0.31f;
         var speedBefore = z.Speed;

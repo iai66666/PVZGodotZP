@@ -965,7 +965,7 @@ public sealed partial class ActorInstance
                     ComponentOwnsWalk = false;
                     WalkOverride = null;
                     WalkHardCutPending = true;
-                    if (Phase != ActorPhase.Attacking) Phase = ActorPhase.Walking;
+                    if (!EatingActive) Phase = ActorPhase.Walking;
                 }
             }
             if (HelmetHealth > 0 || HelmetType != 0)
@@ -1031,7 +1031,7 @@ public sealed partial class ActorInstance
                 ComponentOwnsWalk = false;
                 WalkOverride = null;
                 WalkHardCutPending = true;
-                if (Phase == ActorPhase.Attacking)
+                if (EatingActive)
                 {
                     // R107 DATA-01 / source DetachShield 8866-8871: eating restarts
                     // PlayZombieReanim("anim_eat",...,0) => mAnimTime=0, last=-1. Keep
@@ -1169,7 +1169,10 @@ public sealed partial class ActorInstance
                 ImmediateBodyRemoval = true;
                 return true;
             }
-            var wasEating = Phase == ActorPhase.Attacking;
+            // R111 true mIsEating (not the frame-event Attacking pose): a pre-beat zombie
+            // has EatingActive=false; PlayDeathAnim's StopEating returns without RNG reroll.
+            var wasEating = EatingActive;
+            EatingActive = false;
             if (wasEating)
             {
                 // Zombie::PlayDeathAnim calls StopEating (0x52f440) BEFORE setting the

@@ -750,6 +750,7 @@ public class W4BurnDieNoLootBobsledR164Tests
         var hostEat = new TestHost(seed);
         var zEat = Spawn(hostEat, "Z_06", -17f, 2, 912);
         zEat.Phase = ActorPhase.Attacking;
+        zEat.EatingActive = true; // R111: true mIsEating fixture for MowDown StopEating
         var hostWalk = new TestHost(seed);
         var zWalk = Spawn(hostWalk, "Z_06", -17f, 2, 912);
         zWalk.Phase = ActorPhase.Walking;
@@ -989,6 +990,7 @@ public class W4BurnDieNoLootBobsledR164Tests
         var zEat = Spawn(hostEat, "Z_22", -17f, 2, 964);
         zEat.AiEnabled = false;
         zEat.Phase = ActorPhase.Attacking;
+        zEat.EatingActive = true; // R111: true mIsEating fixture, not merely the Attacking pose
         var eatBefore = hostEat.Rng.StateHash();
         Assert.True(ActorSimulation.ApplyDamage(zEat, 1800, DamageKind.Mower, hostEat));
         Assert.True(zEat.MowerSquashStarted);

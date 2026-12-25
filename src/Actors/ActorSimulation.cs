@@ -608,7 +608,7 @@ public static partial class ActorSimulation
                            actor.ShieldType == ArmorFoley.ShieldNewspaper &&
                            !flags.HasFlag(DamageFlags.BypassShield) &&
                            !flags.HasFlag(DamageFlags.DoesntLeaveBody);
-        var wasEatingBeforeShieldDrop = actor.Phase == ActorPhase.Attacking;
+        var wasEatingBeforeShieldDrop = actor.EatingActive;
         // R12-M01 follow-up: DropShield LADDER -> DetachShield 8859-8877 calls StartWalkAnim(0)
         // when not eating (PickRandomSpeed + Rand(2)); eating only plays anim_eat with no RNG.
         // The pre-clear inside ActorInstance.ApplyDamage removes ShieldType, so capture before.
@@ -1088,7 +1088,7 @@ public static partial class ActorSimulation
         var newspaperRip = shieldTypeBefore == ArmorFoley.ShieldNewspaper &&
                            !flags.HasFlag(DamageFlags.BypassShield) &&
                            !flags.HasFlag(DamageFlags.DoesntLeaveBody);
-        var wasEatingBeforeShieldDrop = actor.Phase == ActorPhase.Attacking;
+        var wasEatingBeforeShieldDrop = actor.EatingActive;
         var absorbed = actor.ApplyShieldOnlyDamage(amount, flags);
         if (absorbed <= 0)
             return 0;

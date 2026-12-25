@@ -170,8 +170,19 @@ public sealed class WalkerComponent : IActorComponent
     /// CheckForPool tests the post-move square and may start the next transition.</summary>
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.ComponentOwnsWalk || actor.Immobilized)
+        if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.Immobilized)
             return;
+        if (actor.ComponentOwnsWalk)
+        {
+            // R111 Zombie::UpdateClimbingLadder only changes altitude/X; the body reanim
+            // clock still advances every 100Hz update. StepClimb owns Ladder X/Y, so while
+            // climbing advance ONLY the gait timer/frame (WalkFrame/WalkFrameCursor/WalkRateFps)
+            // with no AdvanceGait displacement. Presentation SeekWalkFrame then sees a new
+            // WalkLocalFrame every tick and StepBlendTick continues the StopEating blend20.
+            if (actor.LadderClimbActive && actor.IsAlive)
+                AdvanceClimbGaitClock(actor);
+            return;
+        }
         if (actor.BungeeDropImmune)
             return; // HEIGHT_GETTING_BUNGEE_DROPPED: WalkBlocked, no walking/eat/pool transition
         AdvancePoolHeight(actor, context);
@@ -274,7 +285,9 @@ public sealed class WalkerComponent : IActorComponent
             // overlap >=20 or >=0 while the target is eating). Charmed zombies eat other zombies.
             if (context.Host.TryGetZombieFoodTarget(actor, out var rival))
             {
-                actor.EatingActive = true; // EatZombie -> StartEating (mIsEating=true)
+                // Source EatZombie -> StartEating only on the global eat beat (R111 OBS cleanup).
+                if (actor.AgeTicks > 0 && actor.AgeTicks % EatIntervalTicks(actor) == 0)
+                    actor.EatingActive = true;
                 ChewZombieTarget(actor, rival, context);
                 return;
             }
@@ -507,14 +520,22 @@ public sealed class WalkerComponent : IActorComponent
             return;
         }
 
-        // R110 CheckIfPreyCaught/EatPlant 7044-7057: the ladder branch runs BEFORE
-        // StartEating. A walker entering a cell that already has a ladder never becomes
-        // mIsEating and never calls StartWalkAnim(20): it starts climbing directly with
-        // zero speed/Rand(2) draws, speed and walk animation unchanged. Do not enter the
-        // Attacking pose first. (EatingActive is false here; TryStopForLadder checks it.)
-        if (!hasRivalTarget && hasPlantTarget &&
-            LadderClimbRules.TryStopForLadder(actor, plant, context.Host))
+        // R110/R111 CheckIfPreyCaught 6866-6891/EatPlant 7044-7057: the ladder branch runs
+        // BEFORE StartEating, but only on the GLOBAL eat beat (mZombieAge>0 &&
+        // age % aTicksBetweenEats == 0; chilled uses the same EatIntervalTicks 8). A walker
+        // first entering a cell that already has a ladder must stay Walking on non-beat
+        // ticks (no frame-event Attacking pose, no early climb). On the beat EatingActive is
+        // false => StopEating returns immediately (0 RNG/speed/anim change) and BeginClimb
+        // sets HEIGHT_UP_LADDER; the next tick is the first altitude +0.8 step.
+        if (!hasRivalTarget && hasPlantTarget && actor.Definition.Digger is null &&
+            !actor.HeadDropped &&
+            context.Host.HasLadderAt(PlantStackRules.CellColumn(plant.X), plant.Row))
+        {
+            var ladderBeat = actor.AgeTicks > 0 && actor.AgeTicks % EatIntervalTicks(actor) == 0;
+            if (!ladderBeat) return; // keep Walking, wait for the global eat beat
+            LadderClimbRules.TryStopForLadder(actor, plant, context.Host);
             return;
+        }
 
         // Attack/idle animation switches on the next _ground frame event, not on an
         // arbitrary tick: the walker keeps the current step until the cursor advances.
@@ -1025,6 +1046,29 @@ public sealed class WalkerComponent : IActorComponent
     /// displacement by the same scale, so world walking speed stays unchanged (as source).</summary>
     private static float ScaleAwareRate(ActorInstance actor, WalkDefinition walk) =>
         walk.AnimRateFps(actor.Speed, actor.WalkAnimation) / Math.Max(0.0001f, actor.ZombieScale);
+
+    /// <summary>R111: advance the walk reanim timer/frame while LadderClimbRules owns X/Y.
+    /// The same rate/frame formula as AdvanceGait, without its _ground displacement.</summary>
+    private void AdvanceClimbGaitClock(ActorInstance actor)
+    {
+        var walk = ActiveWalk(actor);
+        actor.WalkDeltaX = 0f;
+        if (walk is null) return;
+        var chilled = actor.ChilledTicks > 0;
+        var rateFps = ScaleAwareRate(actor, walk) * (chilled ? 0.5f : 1f);
+        actor.WalkRateFps = rateFps;
+        var span = walk.FrameCount - 1f;
+        var ground = walk.GroundFor(actor.WalkAnimation);
+        if (rateFps <= 0f || span <= 0f || ground.Count < walk.FrameCount) return;
+        var position = actor.WalkLocalFrame + rateFps / 100f * (span / walk.FrameCount);
+        while (position >= span)
+            position -= span;
+        while (position < 0f)
+            position += span;
+        var before = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
+        actor.WalkFrame = before;
+        actor.WalkFrameCursor = position - before;
+    }
 
     private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)
     {
