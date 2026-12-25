@@ -13,6 +13,7 @@ using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 
@@ -77,6 +78,32 @@ public partial class R105W5M3Probe : Node2D
         var frame = Math.Clamp(actor.WalkFrame, 0, walk.FrameCount - 2);
         var delta = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (actor.WalkRateFps / 100f) * actor.ZombieScale;
         return delta * (ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f);
+    }
+    private static int TrackIdx(ReanimPlayer p, string name)
+    {
+        var tracks = p.Definition?.Tracks;
+        if (tracks is null) return -1;
+        for (var i = 0; i < tracks.Count; i++) if (string.Equals(tracks[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+    private static int TrackOrder(ReanimPlayer p, string name)
+    {
+        var idx = TrackIdx(p, name); var order = p.AdditiveLayerTrackOrder;
+        for (var i = 0; i < order.Count; i++) if (order[i] == idx) return i;
+        return -1;
+    }
+    private static (int Changed, int MinX, int MinY, int MaxX, int MaxY, int AlphaChanged) DiffImages(Image a, Image b)
+    {
+        if (a.GetWidth() != b.GetWidth() || a.GetHeight() != b.GetHeight()) return (-1, 0, 0, 0, 0, 0);
+        var changed = 0; var alphaChanged = 0; var minX = int.MaxValue; var minY = int.MaxValue; var maxX = -1; var maxY = -1;
+        for (var y = 0; y < a.GetHeight(); y++) for (var x = 0; x < a.GetWidth(); x++)
+        {
+            var ca = a.GetPixel(x, y); var cb = b.GetPixel(x, y);
+            if (ca.A != cb.A) alphaChanged++;
+            if (ca.R != cb.R || ca.G != cb.G || ca.B != cb.B || ca.A != cb.A)
+            { changed++; if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y; }
+        }
+        return (changed, changed == 0 ? 0 : minX, changed == 0 ? 0 : minY, maxX, maxY, alphaChanged);
     }
     private static Node? FindDescendantNamed(Node root, string part)
     {
@@ -218,6 +245,8 @@ public partial class R105W5M3Probe : Node2D
             var previewZ22Handle = rt.PreviewHandles.First(h => h.ActorId == "Z_22").Id;
             var previewZ22 = State(previewBridge, previewZ22Handle)!;
             Check("R107 off-board preview Z_22 keeps single generic PickRandomSpeed range .23..37 (no on-board carrying reroll)", previewZ22.IsPreview && previewZ22.Speed >= 0.23f && previewZ22.Speed <= 0.37f, $"previewZ22 speed={previewZ22.Speed}");
+            var r123PreviewNode = ((IDictionary)Priv(previewBridge, "_actors")!)[(long)previewZ22Handle] as Actor; r123PreviewNode?.SyncVisualFrame(); var r123PreviewBody = r123PreviewNode?.Sprite?.Body;
+            Check("R123 Z22 street preview also uses same overShieldGroupTracks: ladder=SHIELD, outerarm_hand/lower=OVER_SHIELD, ladder_outerarm_upper=BASE; all visible while carrying preview", previewZ22.IsPreview && r123PreviewBody is not null && r123PreviewBody.TrackRenderGroup("Zombie_ladder_1") == ReanimPlayer.RenderGroupShield && r123PreviewBody.TrackRenderGroup("Zombie_outerarm_hand") == ReanimPlayer.RenderGroupOverShield && r123PreviewBody.TrackRenderGroup("Zombie_outerarm_lower") == ReanimPlayer.RenderGroupOverShield && r123PreviewBody.TrackRenderGroup("Zombie_ladder_outerarm_upper") == ReanimPlayer.RenderGroupBase && r123PreviewBody.IsTrackVisibleNow("Zombie_ladder_1") && r123PreviewBody.IsTrackVisibleNow("Zombie_outerarm_hand") && r123PreviewBody.IsTrackVisibleNow("Zombie_outerarm_lower"), $"clip={r123PreviewBody?.CurrentAnimation?.Name} groups ladder={r123PreviewBody?.TrackRenderGroup("Zombie_ladder_1")} hand={r123PreviewBody?.TrackRenderGroup("Zombie_outerarm_hand")} lower={r123PreviewBody?.TrackRenderGroup("Zombie_outerarm_lower")} upper={r123PreviewBody?.TrackRenderGroup("Zombie_ladder_outerarm_upper")} visLadder={r123PreviewBody?.IsTrackVisibleNow("Zombie_ladder_1")} visHand={r123PreviewBody?.IsTrackVisibleNow("Zombie_outerarm_hand")} visLower={r123PreviewBody?.IsTrackVisibleNow("Zombie_outerarm_lower")}");
             var guardIntro = 0; while (rt.Phase == LevelPhase.Intro && guardIntro++ < 100000) rt.SeekTo(rt.TimelineTick + 1);
             Call(scene, "EnsureChooserState"); Call(scene, "SettleChooserForTest"); await Frames(2);
             Check("real5-3 first-time reaches Chooser; pool35 contains KERNEL_PULT, no COFFEE_BEAN; required6/cap10; 3-column roof preset rules", rt.Phase == LevelPhase.Chooser && rt.ChooserPoolSeedIds.Count == 35 && rt.ChooserPoolSeedIds.Contains("KERNEL_PULT") && !rt.ChooserPoolSeedIds.Contains("COFFEE_BEAN") && ChooserPhase(scene) == "Interactive", $"phase={rt.Phase} ui={ChooserPhase(scene)} pool={rt.ChooserPoolSeedIds.Count} hasKernel={rt.ChooserPoolSeedIds.Contains("KERNEL_PULT")}");
@@ -365,6 +394,29 @@ public partial class R105W5M3Probe : Node2D
             var placeCueBase = rtL.Audio.CueLog.Count;
             var wallStartHealth = State(brL, wallSnap.Handle)!.Health; var carrying0 = z22.LadderCarrying; var sawPlacing = false; var placingTicks = 0; var placedAt = -1; var sawClimb = false; var maxAltitude = 0f; var sawFallingAfterLadder = false; var climbStartX = 0f; var climbEndX = 0f; var sawLadderDraw = false;
             var z22PlacingNode = ((IDictionary)Priv(brL, "_actors")!)[(long)z22Snap.Handle] as Actor;
+            // ---------- R123 R19-VIS-01: Z22 ladder shield over-group arms (hand/lower) drawn after ladder shield ----------
+            z22PlacingNode?.SyncVisualFrame(); var r123Body = z22PlacingNode?.Sprite?.Body;
+            if (r123Body is not null)
+            {
+                var r123ShieldGroup = r123Body.TrackRenderGroup("Zombie_ladder_1"); var r123HandGroup = r123Body.TrackRenderGroup("Zombie_outerarm_hand"); var r123LowerGroup = r123Body.TrackRenderGroup("Zombie_outerarm_lower"); var r123UpperGroup = r123Body.TrackRenderGroup("Zombie_ladder_outerarm_upper");
+                var r123OldTint = r123Body.ShieldTint; var r123OldAdd = r123Body.ShieldAdditiveColor; var r123OldOff = r123Body.ShieldOffsetX;
+                // Inline track layers are only materialised while an additive flash is active. Temporarily set a white shield additive pass solely to inspect the exact drawn layer order, then restore the normal shield look before screenshots.
+                r123Body.SetShieldAppearance(r123OldTint, Colors.White, r123OldOff); await Frames(1); z22PlacingNode?.SyncVisualFrame();
+                var r123ShieldPos = TrackOrder(r123Body, "Zombie_ladder_1"); var r123HandPos = TrackOrder(r123Body, "Zombie_outerarm_hand"); var r123LowerPos = TrackOrder(r123Body, "Zombie_outerarm_lower"); var r123UpperPos = TrackOrder(r123Body, "Zombie_ladder_outerarm_upper");
+                r123Body.SetShieldAppearance(r123OldTint, r123OldAdd, r123OldOff); await Frames(1); r123Body.QueueRedraw(); z22PlacingNode?.SyncVisualFrame();
+                var r123VisShield = r123Body.IsTrackVisibleNow("Zombie_ladder_1"); var r123VisHand = r123Body.IsTrackVisibleNow("Zombie_outerarm_hand"); var r123VisLower = r123Body.IsTrackVisibleNow("Zombie_outerarm_lower"); var r123VisUpper = r123Body.IsTrackVisibleNow("Zombie_ladder_outerarm_upper");
+                Check("R123 Z22 holding ladder: armorAppearance.shield overShieldGroupTracks hand/lower only; real Body TrackRenderGroup ladder=SHIELD(1), hand/lower=OVER_SHIELD(2), ladder_outerarm_upper stays BASE(0); inline draw order base/upper -> ladder shield -> hand/lower; all visible during anim_ladderwalk", z22.LadderCarrying && z22.ShieldHealth == 500 && r123ShieldGroup == ReanimPlayer.RenderGroupShield && r123HandGroup == ReanimPlayer.RenderGroupOverShield && r123LowerGroup == ReanimPlayer.RenderGroupOverShield && r123UpperGroup == ReanimPlayer.RenderGroupBase && r123ShieldPos >= 0 && r123HandPos > r123ShieldPos && r123LowerPos > r123ShieldPos && r123UpperPos >= 0 && r123UpperPos < r123ShieldPos && r123VisShield && r123VisHand && r123VisLower && r123VisUpper && r123Body.ShieldAdditiveColor == r123OldAdd && r123Body.ShieldTint == r123OldTint && r123Body.ShieldOffsetX == r123OldOff, $"clip={r123Body.CurrentAnimation?.Name} groups ladder={r123ShieldGroup} hand={r123HandGroup} lower={r123LowerGroup} upper={r123UpperGroup}; order shield={r123ShieldPos} hand={r123HandPos} lower={r123LowerPos} upper={r123UpperPos}; visible shield={r123VisShield} hand={r123VisHand} lower={r123VisLower} upper={r123VisUpper}");
+                var r123FixedShot = await Shot("02_r123_z22_overshield_arms_fixed");
+                var r123ShieldTracks = new[] { "Zombie_ladder_1" };
+                r123Body.SetShieldGroupTracks(r123ShieldTracks, Array.Empty<string>()); await Frames(1); r123Body.QueueRedraw(); await Frames(1);
+                var r123BeforeShot = await Shot("02b_r123_z22_overshield_disabled_before");
+                r123Body.SetShieldGroupTracks(r123ShieldTracks, new[] { "Zombie_outerarm_hand", "Zombie_outerarm_lower" }); await Frames(1); r123Body.QueueRedraw(); await Frames(1);
+                var r123RestoredShot = await Shot("02c_r123_z22_overshield_restored");
+                var r123Diff = r123FixedShot is not null && r123BeforeShot is not null ? DiffImages(r123FixedShot, r123BeforeShot) : (Changed:-1, MinX:0, MinY:0, MaxX:0, MaxY:0, AlphaChanged:0);
+                var r123RestoreDiff = r123FixedShot is not null && r123RestoredShot is not null ? DiffImages(r123FixedShot, r123RestoredShot) : (Changed:-1, MinX:0, MinY:0, MaxX:0, MaxY:0, AlphaChanged:0);
+                Check("R123 Z22 over-shield pixel pin: same render frame with overShieldGroupTracks temporarily cleared differs from fixed render on hand/lower-over-ladder pixels (opaque reorder, alphaChanged=0); restoring groups restores identical fixed pixels; shield/cursor unchanged", r123Diff.Changed > 0 && r123Diff.AlphaChanged == 0 && r123RestoreDiff.Changed == 0, $"fixedVsBefore changed={r123Diff.Changed} bbox={r123Diff.MinX},{r123Diff.MinY}..{r123Diff.MaxX},{r123Diff.MaxY} alphaChanged={r123Diff.AlphaChanged}; fixedVsRestored changed={r123RestoreDiff.Changed} alphaChanged={r123RestoreDiff.AlphaChanged}; viewport={GetViewport().GetVisibleRect().Size}");
+                r123Body.SetShieldGroupTracks(r123ShieldTracks, new[] { "Zombie_outerarm_hand", "Zombie_outerarm_lower" }); r123Body.QueueRedraw(); z22PlacingNode?.SyncVisualFrame();
+            }
             var placeT0Cursor = -1f; var placeT0Blend = -1; var placeT0Remaining = -1; var placeT0XDelta = 999f; var placeT0Clip = string.Empty; var placeT1Cursor = -1f; var placeT1Blend = -1; var placeLastCursor = -1f; var placeLastBlend = -1; var placeLastRemaining = -1;
             for (var t = 0; t < 900 && placedAt < 0; t++) {
                 var placeXBeforeStep = z22.X; var placeWasPlacing = z22.LadderPlacing; Call(rtL, "Step");
@@ -435,8 +487,11 @@ public partial class R105W5M3Probe : Node2D
             var eatBeforeBreak = z22b.EatAnimTime; var eatLastBeforeBreak = z22b.EatAnimLastTime; var speedBeforeShieldBreak = z22b.Speed;
             cL.ApplyDamageToActor(z22bSnap.Handle, 500, DamageKind.Normal); z22bNode?.SyncVisualFrame();
             Check("R107 shield break while eating non-ladder target: source DetachShield resets EatAnimTime=0/EatAnimLastTime=-1, keeps Attacking and starts anim_eat at frame0; no StartWalkAnim/PickRandomSpeed RNG (speed unchanged)", eatBeforeBreak > 0f && eatLastBeforeBreak != -1f && z22b.Phase == ActorPhase.Attacking && z22b.ShieldHealth == 0 && z22b.ShieldType == 0 && !z22b.LadderCarrying && z22b.EatAnimTime == 0f && z22b.EatAnimLastTime == -1f && z22b.Speed == speedBeforeShieldBreak && z22bNode?.Sprite?.Body?.CurrentAnimation?.Name == "anim_eat", $"eatBefore={eatBeforeBreak} eatLastBefore={eatLastBeforeBreak} phase={z22b.Phase} shield={z22b.ShieldHealth}/{z22b.ShieldType} carrying={z22b.LadderCarrying} eatTimeAfter={z22b.EatAnimTime} eatLastAfter={z22b.EatAnimLastTime} speed={speedBeforeShieldBreak}->{z22b.Speed} clip={z22bNode?.Sprite?.Body?.CurrentAnimation?.Name}");
+            var r123BreakBody = z22bNode?.Sprite?.Body;
+            Check("R123 shield-depleted Z22 eating: ladder shield track hidden, outerarm hand/lower arms still visible in normal anim_eat; no over-shield ladder clip remains", r123BreakBody is not null && r123BreakBody.CurrentAnimation?.Name == "anim_eat" && !r123BreakBody.IsTrackVisibleNow("Zombie_ladder_1") && r123BreakBody.IsTrackVisibleNow("Zombie_outerarm_hand") && r123BreakBody.IsTrackVisibleNow("Zombie_outerarm_lower"), $"clip={r123BreakBody?.CurrentAnimation?.Name} visLadder={r123BreakBody?.IsTrackVisibleNow("Zombie_ladder_1")} visHand={r123BreakBody?.IsTrackVisibleNow("Zombie_outerarm_hand")} visLower={r123BreakBody?.IsTrackVisibleNow("Zombie_outerarm_lower")} carrying={z22b.LadderCarrying} shield={z22b.ShieldHealth}");
             cL.ApplyDamageToActor(z22bSnap.Handle, 1_000_000, DamageKind.Normal); for (var t = 0; t < 6; t++) Call(rtL, "Step");
-
+            var r123DeathGone = z22bNode is null || !GodotObject.IsInstanceValid(z22bNode) || z22bNode.Sprite is null || !z22bNode.Sprite.Visible || z22bNode.Sprite.Body is null || (!z22bNode.Sprite.Body.IsTrackVisibleNow("Zombie_outerarm_hand") && !z22bNode.Sprite.Body.IsTrackVisibleNow("Zombie_outerarm_lower") && !z22bNode.Sprite.Body.IsTrackVisibleNow("Zombie_ladder_1"));
+            Check("R123 Z22 death hides over-shield outerarm hand/lower too (no stale over-shield arms on corpse/removed actor)", r123DeathGone, $"nodeValid={z22bNode is not null && GodotObject.IsInstanceValid(z22bNode)} spriteVisible={z22bNode?.Sprite?.Visible} hand={z22bNode?.Sprite?.Body?.IsTrackVisibleNow("Zombie_outerarm_hand")} lower={z22bNode?.Sprite?.Body?.IsTrackVisibleNow("Zombie_outerarm_lower")}");
             // Plant death clears the GridItem ladder in its cell.
             cL.ApplyDamageToActor(wallSnap.Handle, 1_000_000, DamageKind.Normal); for (var t = 0; t < 4; t++) Call(rtL, "Step");
             Check("plant death clears placed ladder GridItem in same cell (WALL_NUT killed -> GetLadderAt2,0 null, no live ladder); other rows unaffected", !rtL.HasLadderAt(2, 0) && rtL.GetLadderAt(2, 0) is null && rtL.Ladders.All(l => !l.IsAlive || l.Row != 0), $"hasLadder={rtL.HasLadderAt(2, 0)} count={rtL.Ladders.Count}");

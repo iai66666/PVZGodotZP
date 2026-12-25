@@ -13987,6 +13987,10 @@
           "shieldGroupTracks": [
             "Zombie_ladder_1"
           ],
+          "overShieldGroupTracks": [
+            "Zombie_outerarm_hand",
+            "Zombie_outerarm_lower"
+          ],
           "stages": [
             {
               "damageIndex": 1,
