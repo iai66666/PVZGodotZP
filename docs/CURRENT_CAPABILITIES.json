@@ -10,8 +10,8 @@
   },
   "levels": {
     "total": 50,
-    "routedCount": 46,
-    "pendingCount": 4,
+    "routedCount": 47,
+    "pendingCount": 3,
     "routedIds": [
       "1-1",
       "1-2",
@@ -58,22 +58,22 @@
       "5-3",
       "5-4",
       "5-5",
-      "5-6"
+      "5-6",
+      "5-7"
     ],
     "pendingIds": [
-      "5-7",
       "5-8",
       "5-9",
       "5-10"
     ],
     "schemaVersionCounts": {
-      "2": 3,
-      "3": 47
+      "2": 2,
+      "3": 48
     },
     "levelSceneDeclarations": {
-      "true": 46,
+      "true": 47,
       "false": 1,
-      "unspecified": 3
+      "unspecified": 2
     },
     "byArea": [
       {
@@ -151,19 +151,19 @@
           "roof"
         ],
         "total": 10,
-        "routed": 6,
+        "routed": 7,
         "schemaVersionCounts": {
-          "2": 3,
-          "3": 7
+          "2": 2,
+          "3": 8
         },
         "levelSceneDeclarations": {
-          "true": 6,
+          "true": 7,
           "false": 1,
-          "unspecified": 3
+          "unspecified": 2
         },
         "unsupportedReasons": {
           "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability": 1,
-          "schemaVersion 2 is legacy; LevelScene needs v3+": 3
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 2
         }
       }
     ],
@@ -817,14 +817,14 @@
         "id": "5-7",
         "area": 5,
         "terrain": "roof",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "handler": "adventure",
         "minigameMode": "",
         "conveyorMode": "",
-        "declaresLevelScene": null,
+        "declaresLevelScene": true,
         "finishesAdventure": false,
-        "routable": false,
-        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+        "routable": true,
+        "unsupportedReason": null
       },
       {
         "index": 48,
@@ -873,8 +873,8 @@
   "actors": {
     "plants": {
       "total": 49,
-      "implemented": 37,
-      "dataOnly": 12,
+      "implemented": 38,
+      "dataOnly": 11,
       "implementedIds": [
         "P_01",
         "P_02",
@@ -912,10 +912,10 @@
         "P_34",
         "P_35",
         "P_36",
-        "P_37"
+        "P_37",
+        "P_38"
       ],
       "dataOnlyIds": [
-        "P_38",
         "P_39",
         "P_40",
         "P_41",

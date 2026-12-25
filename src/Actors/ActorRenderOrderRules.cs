@@ -113,6 +113,8 @@ public static class ActorRenderOrderRules
     public static int BattleZIndex(ActorInstance actor) =>
         UsesRaisedRenderOrder(actor)
             ? RowBandZ.Particle(actor.Row)
+            : actor.UmbrellaProjectileLayer
+                ? RowBandZ.Projectile(actor.Row)
             : actor.IsBungeeZombie
                 ? (actor.BungeeProjectileLayer ? RowBandZ.Projectile(actor.Row) : RowBandZ.BungeeInitial(actor.Row))
                 : IsHighOffsetZombie(actor)

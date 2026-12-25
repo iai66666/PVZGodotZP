@@ -51,7 +51,7 @@ public class PlantRateRngR56Tests
         // W4 4-1: P_25 SEA_SHROOM (already body-reanim) becomes implemented; P_26 PLANTERN
         // gains its body reanim + PlantInitialize rate/blink. r144: P_27 CACTUS gains its body
         // reanim -> the set grows to 27.
-        Assert.Equal(37, bodyReanimPlants.Count); // W5 M6: + P_37 GARLIC
+        Assert.Equal(38, bodyReanimPlants.Count); // W5 M7: + P_38 UMBRELLA_LEAF
         foreach (var def in bodyReanimPlants)
         {
             uint seed = 0x5700u + (uint)def.LegacyIndex;

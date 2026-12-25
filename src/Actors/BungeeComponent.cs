@@ -333,7 +333,21 @@ public sealed class BungeeComponent : IActorComponent
             actor.BungeePhase = DivingScreaming;
         }
         if (actor.Altitude > _landingThreshold) return;
-        // TODO umbrella plant reflection (5-7 scope); 5-1 has no umbrella.
+        // W5 M7 Zombie.cpp 1303-1316: within altitude<=40, FindUmbrellaPlant(targetCol,row).
+        // Any live in-range umbrella bounces the Bungee: DoSpecial (if not already
+        // triggered/reflecting), SOUND_BOING, phase RISING, hitUmbrella flag, TOP render layer.
+        var umbrella = UmbrellaComponent.FindUmbrellaPlant(context.Host.PlantInstances, actor.BungeeTargetCol, actor.Row);
+        if (umbrella is not null)
+        {
+            context.Cue("boing");
+            umbrella.GetComponent<UmbrellaComponent>()?.TryTrigger(umbrella);
+            actor.BungeePhase = Rising;
+            actor.BungeeHitUmbrella = true;
+            actor.BungeeProjectileLayer = true;
+            actor.BungeeAnimElapsed = 0;
+            actor.BungeeAnimProgress = 0f;
+            return;
+        }
         if (actor.Altitude > 0f) return;
         actor.Altitude = 0f;
         var dropped = actor.BungeeRelatedHandle != 0 ? context.Host.FindActor(actor.BungeeRelatedHandle) : null;

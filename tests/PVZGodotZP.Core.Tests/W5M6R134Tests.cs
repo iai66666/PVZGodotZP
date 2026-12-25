@@ -43,7 +43,7 @@ public class W5M6R134Tests
     {
         var data = Data; var l = data.GetLevel(46).Definition;
         Assert.Equal("5-6", l.Id); Assert.Equal(46, l.Index); Assert.Equal(3, l.SchemaVersion); Assert.True(l.Capabilities?.LevelScene == true);
-        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(47).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(47).Definition, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(48).Definition, data));
         Assert.Equal("roof", l.Terrain.Kind); Assert.Equal(15, FlowerPotRules.PreplacedRoofCells(l.Index, false, true).Length);
         Assert.Equal(20, l.Waves.Count); Assert.Equal(20, l.Waves.Points!.Budgets.Count); Assert.Equal(1800, l.Waves.FirstCountdown); Assert.Equal(1800, l.FirstCountdownReplay);
         Assert.Equal(new[] { 9, 19 }, l.Waves.Points.FlagWaves.ToArray()); Assert.Equal(1.0, l.Waves.Points.PointMultiplier);
@@ -53,7 +53,7 @@ public class W5M6R134Tests
         Assert.Null(l.Waves.Points.Budgets[9].IntroZombie); Assert.Equal("CATAPULT_ZOMBIE", l.Waves.Points.Budgets[10].IntroZombie); Assert.Equal("CATAPULT_ZOMBIE", l.Waves.Points.Budgets[19].IntroZombie);
         Assert.Contains("CATAPULT_ZOMBIE", l.Waves.Points.Budgets[10].ForcedZombies); Assert.Contains("CATAPULT_ZOMBIE", l.Waves.Points.Budgets[19].ForcedZombies);
         Assert.Equal("grazetheroof", l.Music.Track); Assert.Equal("UMBRELLA_LEAF", Assert.Single(l.Reward!.Seeds)); Assert.Equal("5-7", l.NextLevel);
-        Assert.Equal(2, data.GetLevel(47).Definition.SchemaVersion); Assert.NotEqual(true, data.GetLevel(47).Definition.Capabilities?.LevelScene);
+        Assert.Equal(3, data.GetLevel(47).Definition.SchemaVersion); Assert.Equal(2, data.GetLevel(48).Definition.SchemaVersion); Assert.NotEqual(true, data.GetLevel(48).Definition.Capabilities?.LevelScene);
     }
 
     [Fact]

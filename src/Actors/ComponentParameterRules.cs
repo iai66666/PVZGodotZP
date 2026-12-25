@@ -226,6 +226,7 @@ public static class ComponentParameterRules
             ["blover"] = Specs(),
             ["coffeeBean"] = Specs(),
             ["garlic"] = Specs(), // W5 M6 marker: WalkerComponent yuckyFace trigger/food rules
+            ["umbrella"] = Specs(I("triggeredCountdown"), I("blockRateFps"), I("blockFrames"), S("blockAnimation")),
             ["catapult"] = Specs(
                 I("summonCounter"), I("launchPhaseCounter"), N("fireTime"), N("shootRateFps"),
                 I("shootFrames"), N("fireOriginX"), N("fireOriginY"), S("projectile"),

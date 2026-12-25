@@ -497,15 +497,51 @@ public sealed partial class LevelRuntime
                             }
                             if (plantHit is { } hp)
                             {
-                                combat.ApplyDamageToActor(hp.Handle, lob.Damage, DamageKind.Normal,
-                                    lob.DamageFlagsOnHit(false));
-                                GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={hp.Handle} health={hp.Health}");
+                                // W5 M7 Projectile.cpp 599-616: a lob about to hit a plant first
+                                // checks FindUmbrellaPlant at that plant's cell (3x3).
+                                ActorInstance? hpActor = null;
+                                var plantStates = new List<ActorInstance>();
+                                if (Bridge is ActorSceneBridge ubScene)
+                                {
+                                    foreach (var ph in _plantHandles)
+                                        if (ubScene.TryGetActorState(ph.Id) is { IsPlant: true, IsAlive: true } ps)
+                                        {
+                                            plantStates.Add(ps);
+                                            if (ps.Handle == hp.Handle) hpActor = ps;
+                                        }
+                                }
+                                var umbrella = hpActor is not null
+                                    ? UmbrellaComponent.FindUmbrellaPlant(plantStates, PlantStackRules.CellColumn(hpActor), hp.Row)
+                                    : null;
+                                if (umbrella is not null)
+                                {
+                                    if (umbrella.State == UmbrellaComponent.StateReflecting)
+                                    {
+                                        // Reflecting: bounce particle + splat, projectile Dies, plant untouched.
+                                        Audio.PlayCue("splat");
+                                        GD.Print($"LEVEL umbrella reflect type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle} state={umbrella.State}");
+                                    }
+                                    else if (umbrella.State != UmbrellaComponent.StateTriggered)
+                                    {
+                                        Audio.PlayCue("boing");
+                                        umbrella.GetComponent<UmbrellaComponent>()?.TryTrigger(umbrella);
+                                        GD.Print($"LEVEL umbrella trigger type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle}");
+                                    }
+                                    _projectiles.RemoveAt(i);
+                                }
+                                else
+                                {
+                                    combat.ApplyDamageToActor(hp.Handle, lob.Damage, DamageKind.Normal,
+                                        lob.DamageFlagsOnHit(false));
+                                    GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={hp.Handle} health={hp.Health}");
+                                    _projectiles.RemoveAt(i);
+                                }
                             }
                             else
                             {
                                 GD.Print($"LEVEL lob ground id={lob.Id} type=BASKETBALL x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
+                                _projectiles.RemoveAt(i);
                             }
-                            _projectiles.RemoveAt(i);
                         }
                         continue;
                     }

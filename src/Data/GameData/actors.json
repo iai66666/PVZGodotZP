@@ -4422,16 +4422,26 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Umbrellaleaf", "head": "", "bodyIdle": "anim_idle", "headIdle": "", "shoot": "", "walk": "", "eat": "", "death": "",
+        "scaleX": 1, "scaleY": 1, "offsetX": 0, "offsetY": 0, "hiddenTracks": [], "visibleTracks": [],
+        "evidence": "Umbrellaleaf.json EN startup_slice: fps12 timeline32 tracks12; anim_idle4..18(15f), anim_blink0..3(4f), anim_face4..31(28f), anim_block19..31(13f); almanac liveOffset0,0 drawHeight0."
+      },
+      "bodyRate": { "initialMinFps": 10, "initialMaxFps": 15, "evidence": "PlantInitialize generic RandRangeFloat(10,15) for body-reanim plant; no fixed override." },
+      "blink": {
+        "rateFps": 15, "initialDelayMinTicks": 400, "initialDelayJitterTicks": 400, "preRollMinTicks": 400, "preRollJitterTicks": 400, "repeatDelayMinTicks": 0, "repeatDelayJitterTicks": 0, "clipRoll": 0,
+        "attachTo": "head", "attachTrack": "anim_face", "hideTrackPrefix": "anim_eye",
+        "clips": [ { "animation": "anim_blink", "weight": 1, "frames": 4 } ],
+        "evidence": "Umbrellaleaf.json anim_blink0..3 4f, anim_face present; generic PlantInitialize400+Rand(400), default anim_blink clip."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
-        {
-          "type": "health"
-        }
+        { "type": "health" },
+        { "type": "umbrella", "params": { "triggeredCountdown": 5, "blockRateFps": 22, "blockFrames": 13, "blockAnimation": "anim_block" } }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M7 UMBRELLA_LEAF P_38 implemented: Plant.cpp cost100/recharge750/NORMAL/HP300; DoSpecial4351-4361 STATE_UMBRELLA_TRIGGERED40 countdown5 PlayBodyReanim anim_block PLAY_ONCE_AND_HOLD blend0 rate22fps; UpdateUmbrella1647-1667 countdown0->REFLECTING41 RenderLayer_PROJECTILE, anim loopCount>0->PlayIdle NOTREADY0/normal layer; FindUmbrellaPlant Board.cpp9267-9279 first live non-NotOnGround 3x3; BungeeLanding1303-1316 altitude<=40 triggers umbrella, Rising/HitUmbrella; Projectile.cpp599-616 reflecting reflect+bounce Dies, not reflecting triggers DoSpecial."
     },
     {
       "actorId": "P_39",

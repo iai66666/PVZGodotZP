@@ -251,6 +251,11 @@ public sealed partial class ActorInstance
     public float CatapultAnimationTime { get; set; }
     public int CatapultSummonCounter { get; set; }
 
+    /// <summary>W5 M7 UMBRELLA_LEAF: anim_block normalized 22fps clock and temporary
+    /// RENDER_LAYER_PROJECTILE render order while STATE_UMBRELLA_REFLECTING(41).</summary>
+    public float UmbrellaAnimationTime { get; set; }
+    public bool UmbrellaProjectileLayer { get; set; }
+
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
@@ -702,6 +707,7 @@ public sealed partial class ActorInstance
         WakeUpCounter = 0;
         YuckyFace = false; YuckyFaceCounter = 0;
         CatapultAnimationTime = 0f; CatapultSummonCounter = 0;
+        UmbrellaAnimationTime = 0f; UmbrellaProjectileLayer = false;
         Squished = false;
         SquishDisappearCountdown = 0;
         Variant = false;

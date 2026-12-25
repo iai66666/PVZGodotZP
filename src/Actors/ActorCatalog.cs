@@ -64,6 +64,7 @@ public sealed class ActorCatalog
         "coffeeBean",
         "garlic",
         "catapult",
+        "umbrella",
         "balloon",
         "splitpea",
         "starfruit",

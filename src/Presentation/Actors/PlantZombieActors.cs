@@ -258,6 +258,9 @@ public sealed partial class PlantActor : Actor
         // r144 P_27 CACTUS: LOW idle / RISING / HIGH / LOWERING + two shot clips.
         if (State.Definition.FindComponent("cactus") is { } cactus && ApplyCactusVisual(cactus))
             return;
+        // W5 M7 P_38 UMBRELLA_LEAF: TRIGGERED/REFLECTING anim_block PLAY_ONCE_AND_HOLD @22fps.
+        if (State.Definition.FindComponent("umbrella") is not null && ApplyUmbrellaVisual())
+            return;
         // W5 M4 P_36 COFFEE_BEAN: after 100t mDoSpecialCountdown, anim_crumble once-hold @22fps
         // (StartBlend20) until its loop completes and the component Dies.
         if (State.Definition.FindComponent("coffeeBean") is not null && ApplyCoffeeBeanVisual())
@@ -492,6 +495,17 @@ public sealed partial class PlantActor : Actor
     /// deterministic death clock; this presents the one-shot clip at 22fps until removal,
     /// with StartBlend(20) taken from the current idle/twitch pose. Before DoSpecial the
     /// ordinary plant idle path is used (Coffeebean anim_idle).
+    /// <summary>W5 M7 P_38 UMBRELLA_LEAF: Plant::DoSpecial 4358 PlayBodyReanim(anim_block,
+    /// PLAY_ONCE_AND_HOLD, 0,22fps); component owns normalized clock & TRIGGERED→REFLECTING.
+    /// Umbrellaleaf.json anim_block19..31 =13f; loop completion returns to ordinary idle.</summary>
+    private bool ApplyUmbrellaVisual()
+    {
+        if (Sprite?.Body is null || State.State is not (UmbrellaComponent.StateTriggered or UmbrellaComponent.StateReflecting))
+            return false;
+        Sprite.EndWalkSeek();
+        return Sprite.SeekTimedClipAtTime("anim_block", State.UmbrellaAnimationTime, 0);
+    }
+
     private bool ApplyCoffeeBeanVisual()
     {
         if (Sprite?.Body is not { } body || Sprite.BodyDefinition is not { } bodyDefinition ||

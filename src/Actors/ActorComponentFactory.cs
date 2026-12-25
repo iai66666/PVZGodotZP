@@ -47,6 +47,7 @@ public static class ActorComponentFactory
             "blover" => new BloverComponent(definition, actor),
             "coffeebean" => new CoffeeBeanComponent(definition, actor),
             "catapult" => new CatapultComponent(definition, actor, catalog),
+            "umbrella" => new UmbrellaComponent(definition, actor),
             "balloon" => new BalloonComponent(definition, actor),
             "splitpea" => new SplitPeaComponent(definition, actor, catalog),
             "starfruit" => new StarfruitComponent(definition, actor, catalog),

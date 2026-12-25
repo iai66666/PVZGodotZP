@@ -253,9 +253,9 @@ public class World3JalapenoR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(42).Definition, data)); // R93: 5-2 opened
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(43).Definition, data)); // W5 M3: 5-3 opened
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(47).Definition, data));
-        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(47).Definition, data));
-        Assert.Equal(46, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(48).Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(48).Definition, data));
+        Assert.Equal(47, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]
@@ -280,9 +280,9 @@ public class World3JalapenoR116Tests
         // A dataOnly plant slipped into a routed chooser/card list is still rejected.
         var baseline = Data;
         // W5 M4: COFFEE_BEAN P_36 is implemented; GARLIC P_37 is still dataOnly.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("UMBRELLA_LEAF");
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("MARIGOLD");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("UMBRELLA_LEAF", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("MARIGOLD", StringComparison.Ordinal));
     }
 
     [Fact]
