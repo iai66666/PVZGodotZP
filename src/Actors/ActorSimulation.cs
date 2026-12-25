@@ -633,7 +633,13 @@ public static partial class ActorSimulation
             host.PlayCue("shield_hit");
         var died = actor.ApplyDamage(amount, kind, flags);
         if (ladderShieldWasAttached && actor.ShieldHealth <= 0 && actor.ShieldType == 0 && !wasEatingBeforeShieldDrop)
+        {
             actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, host);
+            // R130: if this same hit is lethal (normal shield-break death, incl. climbing),
+            // the dying presentation must first hard-cut to the newly selected walk0 before
+            // SeekDeathFrame StartBlend20. Non-lethal R127 partial never sets the flag.
+            if (died) actor.DeathWalkPreludePending = true;
+        }
         // R10-M01/D1: ordinary 51-tick MowDown (not a PlayDeathAnim death yet). Keep the
         // damage-side DropShield(0) StopEating / visible surprise effects alive for this path.
         var mowerSquashWillStart = died && kind == DamageKind.Mower && actor.Definition.MowerSquash is not null;

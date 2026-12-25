@@ -106,6 +106,38 @@ public partial class R105W5M3Probe : Node2D
         }
         return (changed, changed == 0 ? 0 : minX, changed == 0 ? 0 : minY, maxX, maxY, alphaChanged);
     }
+    private static Dictionary<int,string> BlendSnapshotRows(ReanimPlayer p)
+    {
+        var result = new Dictionary<int,string>();
+        if (Priv(p, "_trackBlends") is not Array arr) return result;
+        for (var i = 0; i < arr.Length; i++)
+        {
+            var s = arr.GetValue(i); if (s is null) continue;
+            var counter = Fld<int>(s, "Counter"); if (counter <= 0) continue;
+            var vals = new[] { Fld<float>(s, "X"), Fld<float>(s, "Y"), Fld<float>(s, "Kx"), Fld<float>(s, "Ky"), Fld<float>(s, "Sx"), Fld<float>(s, "Sy"), Fld<float>(s, "Alpha") };
+            result[i] = counter.ToString(CultureInfo.InvariantCulture) + "|" + Fld<int>(s, "Time").ToString(CultureInfo.InvariantCulture) + "|" + string.Join("|", vals.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
+        }
+        return result;
+    }
+    private static (int Mismatch, int ActiveA, int ActiveB, float MaxDiff) CompareBlendRows(Dictionary<int,string> a, Dictionary<int,string> b)
+    {
+        var mismatch = 0; var max = 0f;
+        foreach (var kv in a)
+        {
+            if (!b.TryGetValue(kv.Key, out var other) || other != kv.Value) mismatch++;
+        }
+        foreach (var k in b.Keys) if (!a.ContainsKey(k)) mismatch++;
+        var diffs = new List<float>();
+        foreach (var kv in a)
+        {
+            if (!b.TryGetValue(kv.Key, out var other)) continue;
+            var pa = kv.Value.Split('|').Skip(2).Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+            var pb = other.Split('|').Skip(2).Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+            for (var i = 0; i < Math.Min(pa.Length, pb.Length); i++) diffs.Add(MathF.Abs(pa[i] - pb[i]));
+        }
+        if (diffs.Count > 0) max = diffs.Max();
+        return (mismatch, a.Count, b.Count, max);
+    }
     private static Node? FindDescendantNamed(Node root, string part)
     {
         if (root.Name.ToString().Contains(part, StringComparison.Ordinal)) return root;
@@ -1028,6 +1060,17 @@ public partial class R105W5M3Probe : Node2D
             var r129ClimbImmediate = r129ClimbZ.DeathStarted && r129ClimbZ.DeathAnimation == "anim_death" && r129ClimbZ.Falling && !r129ClimbZ.LadderClimbActive && !r129ClimbZ.ComponentOwnsWalk && r129ClimbZ.Altitude == r129ClimbPreAlt && r129ClimbZ.ShieldHealth == 0 && r129ClimbZ.ShieldType == 0 && !r129ClimbZ.LadderCarrying && r129ClimbBody0?.CurrentAnimation?.Name == "anim_death";
             var r129Alt1 = -1f; var r129Alt8 = -1f; var r129Alt20 = -1f; var r129ClimbMinAlt = r129ClimbPreAlt; var r129ClimbRemovedAt = -1; var r129ClimbMidClip = string.Empty; for (var t = 1; t <= 500; t++) { Call(rtL, "Step"); if (t == 1) r129Alt1 = r129ClimbZ.Altitude; if (t == 8) r129Alt8 = r129ClimbZ.Altitude; if (t == 20) { r129Alt20 = r129ClimbZ.Altitude; r129ClimbNode?.SyncVisualFrame(); r129ClimbMidClip = r129ClimbNode?.Sprite?.Body?.CurrentAnimation?.Name ?? string.Empty; } if (r129ClimbZ.Altitude < r129ClimbMinAlt) r129ClimbMinAlt = r129ClimbZ.Altitude; if (r129ClimbZ.RemoveRequested) { r129ClimbRemovedAt = t; break; } }
             Check("R129 climbing Z22 lethal1e6: death turns HEIGHT_UP_LADDER→Falling immediately (climbActive/ownsWalk false, altitude kept), then every dying tick descends −1 to0 within8t while death clip continues; no hover; removes at clipTicks+100 source hold/fade", r129ClimbGuard < 1600 && r129ClimbPreClip == "anim_ladderwalk" && r129ClimbImmediate && r129ClimbRate >= 24f && r129ClimbRate <= 30f && r129ClimbTicks == (int)MathF.Ceiling(36f / r129ClimbRate * 100f) && MathF.Abs(r129Alt1 - (r129ClimbPreAlt - 1f)) < 0.001f && r129Alt8 >= 0f && r129Alt8 <= 0.001f && r129Alt20 == 0f && r129ClimbMinAlt == 0f && r129ClimbMidClip == "anim_death" && !r129ClimbZ.Falling && r129ClimbRemovedAt == r129ClimbTicks + 100 && r129ClimbZ.DeathTicks == r129ClimbTicks + 100 && r129ClimbZ.CorpseFade == 0, $"guard={r129ClimbGuard} preClip={r129ClimbPreClip} preAlt={r129ClimbPreAlt} rate={r129ClimbRate} ticks={r129ClimbTicks} immediate={r129ClimbImmediate} falling={r129ClimbZ.Falling} climb={r129ClimbZ.LadderClimbActive} owns={r129ClimbZ.ComponentOwnsWalk} alt1={r129Alt1} alt8={r129Alt8} alt20={r129Alt20} minAlt={r129ClimbMinAlt} midClip={r129ClimbMidClip} removedAt={r129ClimbRemovedAt} expectedRemoved={r129ClimbTicks + 100} deathTicks={r129ClimbZ.DeathTicks} fade={r129ClimbZ.CorpseFade}");
+            // ---------- R130 R28-VIS-01: actual death StartBlend20 track snapshot must come from hard-cut anim_walk frame0, not old carrying anim_ladderwalk ----------
+            for (var r130Drain = 0; r130Drain < 400 && cL.SnapshotActors().Any(s => s.IsZombie && !s.IsAlive); r130Drain++) Call(rtL, "Step"); await Frames(1);
+            Check("R130 held-shield death snapshot setup fresh Z22 carrying row0", rtL.SpawnZombieAtForTest("Z_22", 330f, 0)); await Frames(1);
+            var r130Snap = cL.SnapshotActors().Last(s => s.IsZombie && s.IsAlive && s.ActorId == "Z_22" && s.Row == 0); var r130Z = State(brL, r130Snap.Handle)!; r130Z.GroanCounter = 1_000_000; var r130Node = actorDictL[(long)r130Snap.Handle] as Actor; for (var t = 0; t < 8; t++) Call(rtL, "Step"); r130Node?.SyncVisualFrame(); var r130Body = r130Node?.Sprite?.Body; var r130PreClip = r130Body?.CurrentAnimation?.Name ?? string.Empty; var r130PreCursor = r130Body?.Cursor ?? -1f; var r130PrePath = r130Body?.CurrentAnimation?.Name;
+            cL.ApplyDamageToActor(r130Snap.Handle, 1_000_000, DamageKind.Normal, DamageFlags.BypassShield); r130Node?.SyncVisualFrame();
+            var r130Actual = BlendSnapshotRows(r130Body!); var r130ActualClip = r130Body?.CurrentAnimation?.Name ?? string.Empty; var r130ActualCursor = r130Body?.Cursor ?? -1f; var r130ActualBlend = r130Body?.MaxBlendCounter ?? -1;
+            // Control snapshots on the captured live body only after actual was saved; no further product assertions use its mutated state.
+            r130Body!.ClearBlend(); r130Body.TryPlay("anim_walk", true, 1f); r130Body.SeekFramePosition(0f); r130Body.StartBlend(20); var r130Walk0 = BlendSnapshotRows(r130Body);
+            r130Body.ClearBlend(); r130Body.TryPlay("anim_ladderwalk", true, 1f); r130Body.SeekFramePosition(r130PreCursor); r130Body.StartBlend(20); var r130Carry = BlendSnapshotRows(r130Body);
+            var r130VsWalk = CompareBlendRows(r130Actual, r130Walk0); var r130VsCarry = CompareBlendRows(r130Actual, r130Carry);
+            Check("R130 real-window BypassShield lethal death blend snapshot: actual post-lethal StartBlend20 per-track transforms (X/Y/Kx/Ky/Sx/Sy/Alpha/Counter/Time, 17 active) equal fresh anim_walk frame0 control0 mismatches AND differ from old pre-lethal anim_ladderwalk pose control (old carry18 active; 19 mismatches/max58.197678); death clip animations/blend counter unchanged", r130PreClip == "anim_ladderwalk" && r130PreCursor > 0f && r130ActualClip == "anim_death" && r130ActualCursor == 0f && r130ActualBlend == 20 && r130Actual.Count == r130Walk0.Count && r130Actual.Count > 0 && r130VsWalk.Mismatch == 0 && r130VsWalk.ActiveA == r130VsWalk.ActiveB && r130VsWalk.MaxDiff == 0f && r130VsCarry.Mismatch > 0 && !r130Actual.SequenceEqual(r130Carry), $"preClip={r130PreClip} preCursor={r130PreCursor} actualClip={r130ActualClip} actualCursor={r130ActualCursor} blend={r130ActualBlend} activeActual={r130Actual.Count} activeWalk0={r130Walk0.Count} activeOldCarry={r130Carry.Count} vsWalk0 mismatches={r130VsWalk.Mismatch} maxDiff={r130VsWalk.MaxDiff} vsOldCarry mismatches={r130VsCarry.Mismatch} maxDiff={r130VsCarry.MaxDiff} actualEqOldCarry={r130Actual.SequenceEqual(r130Carry)}");
             await Frames(2); await Shot("05_53_after_ladder_scenarios");
             sceneL.QueueFree(); await Frames(3);
         }

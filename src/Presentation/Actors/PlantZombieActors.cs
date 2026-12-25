@@ -2173,6 +2173,10 @@ public sealed partial class ZombieActor : Actor
                 // PLAY_ONCE_AND_HOLD, driven by the 100 Hz DeathTicks cursor: the same
                 // source frame at 30/60/144 render FPS. DeathRateFps sets mAnimRate and
                 // SeekDeathFrame does the 20-tick eating -> death StartBlend transition.
+                // R130 R28-VIS-01: source DropShield→DetachShield→StartWalkAnim(0) first
+                // hard-cut the BODY to ordinary anim_walk frame0; PlayDeathAnim's StartBlend20
+                // then snapshot that new walk0 pose. Do this before SeekDeathFrame's StartBlend20.
+                if (State.DeathWalkPreludePending) ConsumeDeathWalkPrelude();
                 Sprite.SeekDeathFrame(State.DeathAnimation, State.DeathAnimationFrame, State.DeathRateFps,
                     State.DeathAnimTime);
                 Sprite.SetDeathAlpha(State.CorpseAlpha);
@@ -2580,6 +2584,20 @@ public sealed partial class ZombieActor : Actor
         var fps = Sprite?.BodyDefinition?.Fps ?? 12f;
         var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
         Sprite?.SeekEatFrame(0f, eatSpeed, null, forceRestart: true);
+    }
+
+    /// <summary>R130: present source StartWalkAnim(0) hard-cut before death. Body was still
+    /// the old carry pose; SeekWalkFrame with blend0 and clearWalkBlend=true clears any old
+    /// blend snapshot and seeks ordinary walk frame0. The immediately following
+    /// SeekDeathFrame sees this anim_walk body and StartBlend20 snapshots its frame0
+    /// transforms for the death transition. State speed/walk/RNG/death timeline are untouched.</summary>
+    private void ConsumeDeathWalkPrelude()
+    {
+        State.DeathWalkPreludePending = false;
+        if (Sprite?.Body is null) return;
+        Sprite.SeekWalkFrame(State.WalkAnimation, 0f, 0, true);
+        State.WalkHardCutPending = false;
+        State.ClearWalkBlendPending = false;
     }
 
     /// <summary>R125: consume only the walk-clip switch that simulation's DetachShield

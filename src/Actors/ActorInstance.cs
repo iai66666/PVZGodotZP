@@ -229,6 +229,14 @@ public sealed partial class ActorInstance
     /// butter Sync still applies the clip switch; it does not StartWalkAnim/draw RNG.</summary>
     public bool EatRestartPending { get; set; }
 
+    /// <summary>R130 R28-VIS-01: R129's lethal attached-LADDER-shield DropShield→DetachShield→
+    /// StartWalkAnim(0) changed the state to ordinary anim_walk. Before the first dying
+    /// SeekDeathFrame (which StartBlend20 snapshots), presentation must hard-cut Body to that
+    /// anim_walk frame0 with no old carry blend, so the death blend source is the new walk0,
+    /// not the old anim_ladderwalk pose. One-shot, only set on that shield-drop-before-death
+    /// path (and normal lethal drop where StartWalkAnim(0) ran before BeginDeath).</summary>
+    public bool DeathWalkPreludePending { get; set; }
+
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
@@ -663,6 +671,7 @@ public sealed partial class ActorInstance
         EatAnimTime = 0f;
         EatAnimLastTime = -1f;
         EatRestartPending = false;
+        DeathWalkPreludePending = false;
         State = 0;
         StateTimer = 0;
         SquashStartX = 0;
@@ -1567,6 +1576,7 @@ public sealed partial class ActorInstance
             WalkHardCutPending = true;
             _ = DropShieldAtDeath(); // PlayDeathAnim's DropShield(1U): clear shield type/health
             GetComponent<WalkerComponent>()?.StartWalkAnim(this, host); // speed + Rand(2) before death rolls
+            DeathWalkPreludePending = true; // R130: present anim_walk frame0 hard-cut before death StartBlend20
         }
 
         // R129 R27-MECH-03: PlayDeathAnim 8976-8979 converts HEIGHT_UP_LADDER to
