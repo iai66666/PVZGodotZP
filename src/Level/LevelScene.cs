@@ -3894,7 +3894,10 @@ public partial class LevelScene : Control
             return false;
         if (!PersistLevelCompletion(source))
             return false;
-        var nextLevelId = ResolveNextLevelId();
+        // Persisted routing target: normal levels use NextLevel; final boss resets to 1-1
+        // even though NextLevel is intentionally empty. _awardNextLevelId is set by
+        // PersistLevelCompletion and survives the already-persisted early return above.
+        var nextLevelId = !string.IsNullOrWhiteSpace(_awardNextLevelId) ? _awardNextLevelId : ResolveNextLevelId();
         GD.Print($"LEVEL award NEXT LEVEL saved source={source} level={_awardSavedLevel} " +
                  $"next={nextLevelId} completionPersisted={_awardCompletionPersisted}");
         _awardNextLevelRequested = true;
