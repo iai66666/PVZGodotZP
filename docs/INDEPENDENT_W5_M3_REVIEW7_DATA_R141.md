@@ -1,7 +1,8 @@
 # W5-M3 第七轮独立验证 — 数据 / 交互 / 预览（R141）
 
 > 验证者：fresh `w5-m3-review7-data`（未参与 W5-M3 制作）。Timeline：`tree=tree-e9fc03cd373e4dd5`，`task=w5-m3-review7`。
-> 项目 `D:\all\项目\PVZGodotZP`；审定 HEAD=`0037cbf6bdcb3dc91471d7dad69e6f1bd0346afc`（`0037cbf`，R111 第六轮复审全修）。开工时 `git status --short` 为空；本席只读 production/test/data，未 commit；仓内只新增本文件。
+> 项目 `D:\all\项目\PVZGodotZP`；审定代码 HEAD=`0037cbf6bdcb3dc91471d7dad69e6f1bd0346afc`（`0037cbf`，R111 第六轮复审全修）。开工时 `git status --short` 为空；本席只读 production/test/data，未 commit；仓内只新增本文件。
+> 落盘时仓库 HEAD 历经两次并行 docs 提交：`39468f9`（新增并行 MECH/VISUAL 报告）→ `2f7f674b8195502d20453f0363dca6ef17a83c58`（lead 将本报告 v1 入库）；`git diff --name-status 0037cbf 2f7f674` 仅三份 review docs，无 product/test 改动，故全部实跑/代码引用仍为同一代码 0037cbf。本报告当前相对 HEAD 为未提交修订（`git status --short`：`M docs/INDEPENDENT_W5_M3_REVIEW7_DATA_R141.md`；为对上文并行 FAIL/HEAD 的校准，本席未 commit）。
 > 范围：只验 **5-3 / 5-2 / 5-1 边界 / R111 近期改动**；**首通**范围；W5 finished-adventure replay 按 `WORLD5_SCOPE.md` §8#11 明确 **deferred**；W5-M3 磁力×Z22 Ladder 按 §8#12 lead 裁定 **deferred 到 M4 前**（不计 FAIL、不声称已修）；未重扫 4-1 之前或第四大关旧全量。
 > 证据根=`D:\all\项目\DSH工作区`（下文相对路径未写全路径均相对此根）；项目文件相对项目根；原版对照根=`work\pvz_research\_src\PvZ-Portable\src`（下称「源」）。
 
@@ -13,7 +14,7 @@
 | --- | --- | --- |
 | **W5-M3-R7-DATA-01** | 中（G2 状态 / G7 RNG 流；5-3 首通可达） | **R111 的 rival 吃拍门控写在 `HeadDropped` 早退之前**：被催眠僵尸在首吃拍前断头后，下一吃拍仍把 `EatingActive=true`（2/2 新 seed）；源 `CheckIfPreyCaught` 先因 `!mHasHead` 返回（`Zombie.cpp:6862`，早于 `:6866-6874` 吃拍门、`:6876-6881` rival 查找），`EatZombie→StartEating` 永不发生，`mIsEating` 应一直为 false。结果：此状态再被致死会多 2 个 StopEating draws（实测 4；源应 2）；rival 消失时 StopEating 多掷 Speed/Rand(2)（实测 3 draws 中 2 个多余、Speed .17→.26097/.25894；源只应 1 个 headless bleed draw、Speed 保持 .17）。 |
 
-- **R111 针对第六轮 4 条产品 FAIL 的修复中，本席能独立复验的均成立**：`R6-DATA-01` 走已有梯入口按全局吃拍门控——独立 Core scratch **24/24**（0x5A21 + 10 个新 seed + 10 个新 x + 3 个 chilled seed；全部首个 `LadderClimbActive` 的 age 是「目标已在 CHEW 矩形后首个吃拍」，预爬全 Walking/不 Attacking/不吃/EatingActive=false、0 draw；`+4t` 仅 Ladder 的 alt+3.2/X−2.0、gait clock 前进、WalkDeltaX=0）。R111 的 pre-beat 盾破（5/5 新 seed，恰 2 draws、carry 取消、speed 回 .23..37、anim_walk、blend0、随后恢复吃）、pre-beat 致死（5/5 新 seed，恰 2 draws、speed/anim 不变；Walking control 2、真吃 control 4）复验成立；普通 rival 吃拍（2/2 seed，首次 EatingActive 在 `%4==0`）也成立。见 §3。
+- **R111 针对第六轮 4 条产品 FAIL 的修复中，本席能独立复验的 RNG/状态/吃拍门控部分成立**：`R6-DATA-01` 走已有梯入口按全局吃拍门控——独立 Core scratch 状态/吃拍 **24/24**（0x5A21 + 10 个新 seed + 10 个新 x + 3 个 chilled seed；全部首个 `LadderClimbActive` 的 age 是「目标已在 CHEW 矩形后首个吃拍」，预爬全 Walking/不 Attacking/不吃/EatingActive=false、0 draw、speed/anim 不变；`+4t` alt=3.2 亦成立）。R111 的 pre-beat 盾破（5/5 新 seed，恰 2 draws、carry 取消、speed 回 .23..37、anim_walk、blend0、随后恢复吃）、pre-beat 致死（5/5 新 seed，恰 2 draws、speed/anim 不变；Walking control 2、真吃 control 4）复验成立；普通 rival 吃拍（2/2 seed，首次 EatingActive 在 `%4==0`）也成立。**注意：R111 新写「爬梯只推进步态时钟、不施加 `_ground` 水平位移（WalkDeltaX=0、X 只 −0.5/t）」被并行 MECH/VISUAL 第七轮判为源不正确（M3-R7-MECH-01 / M3-R7-VIS-01，已提交 docs 39468f9）；本席只把吃拍/状态/0 draw 作为 R6-DATA-01 的通过项，不把该 X 轨迹当源正确 PASS。并行 MECH 另判 MECH-02/03，本轮文档里可见。** 见 §3。
 - **fresh 官方六跑全绿**：R105 M3 800/1280 各 **73 pass / 0 fail**；R93 M2 双窗各 **136/0**；R49 M1 双窗各 **144/0**、`VALUES` 各 **91/0**、digest 同 `9C054AD5209480E2` len1068；fresh build **0 errors/0 warnings**；Core **1978 passed / 0 failed**；独立 5-3 数据重算 **20/20**；CoordinateGate/LevelIdGate PASS、`git diff --check HEAD~1 HEAD` exit0。**但官方探针/Core 1978 均覆盖不到 R7-DATA-01 的 rival+断头+首吃拍窗口，故全绿仍漏本条。** 见 §1、§4。
 - **5-3 数据 / route / 预览 / Butter / Ladder 官方 fresh 证据未回归**（§4）；磁力×Z22 和 finished replay 继续 deferred，未做 PASS 依据。
 
@@ -103,14 +104,14 @@ GONESUM badSeeds=2/2
 
 | 套件（`dataprobe.out` 行） | 结果 | 关键实测 |
 | --- | --- | --- |
-| **R6-DATA-01** 走已有梯全局吃拍门，24 例（`:3-27`） | **24/24 PASS** | 0x5A21 x=330：`climbAge=820 mod0 firstBeatWithTargetIdx=819 climbIdx=819`，预爬 none Attacking/Eat、全 0 draw，`climbDraws=0`、speed/anim 不变、climbAlt=0、climbX=230.508；+4t alt=3.20、x=228.508（−2.0）、local 38.155→38.565、delta4=0。10 新 seed x=330 ages `564,832,524,620,720,660,556,668,752,604` 全 `%4==0`；x=331..355 十个值 ages `584,632,644,652,656,668,676,692,716,800` 全 `%4==0`；3 chilled ages `1240,1376,1536` 全 `%8==0`。每例都 `firstBeatWithTargetIdx==climbIdx`，即无更早「目标在 CHEW 矩形且吃拍」的 tick。 |
-| R111 fresh 官方 ordinary ladder（`runs\w5r7data_m3_800\run.log:489` 及 1280 同号） | PASS | `ageAtClimb=608 mod4=0 ... climbStepDraws=0 sawAttacking=False ateFlag=False speed .31975013→.31975013 anim_walk→anim_walk ... midLocal 38.3998→38.955067 midCursor同值 midAlt0→3.2 midX230.75815→228.75815 midRate14.183293`；两窗同数值。 |
-| R111 fresh 官方 mid-climb blend20（`:575`） | PASS（仅数据/状态） | `local 0→0.55205524 cursor 0.55205524 rate=14.101411 blend=20→16 activeBlend=True clip=anim_walk/anim_walk alt0→3.2 x230.111→228.111`；两窗同值。 |
+| **R6-DATA-01** 走已有梯全局吃拍门，24 例（`:3-27`） | **24/24 PASS（仅吃拍门控/状态/0 draw）** | 0x5A21 x=330：`climbAge=820 mod0 firstBeatWithTargetIdx=819 climbIdx=819`，预爬 none Attacking/Eat、全 0 draw，`climbDraws=0`、speed/anim 不变、climbAlt=0、climbX=230.508；+4t alt=3.20、x=228.508（−2.0）、local 38.155→38.565、delta4=0。10 新 seed x=330 ages `564,832,524,620,720,660,556,668,752,604` 全 `%4==0`；x=331..355 十个值 ages `584,632,644,652,656,668,676,692,716,800` 全 `%4==0`；3 chilled ages `1240,1376,1536` 全 `%8==0`。每例都 `firstBeatWithTargetIdx==climbIdx`，即无更早「目标在 CHEW 矩形且吃拍」的 tick。 **X 列（−2.0/4t、delta4=0）只是 R111 的错误 pin，已由并行 MECH-01/VIS-01 判错，本席不把它计入 PASS 依据。** |
+| R111 fresh 官方 ordinary ladder（`runs\w5r7data_m3_800\run.log:489` 及 1280 同号） | 官方 pin 通过；X-only 已被并行 MECH/VIS 判错（本席不采信为源正确） | `ageAtClimb=608 mod4=0 ... climbStepDraws=0 sawAttacking=False ateFlag=False speed .31975013→.31975013 anim_walk→anim_walk ... midLocal 38.3998→38.955067 midCursor同值 midAlt0→3.2 midX230.75815→228.75815 midRate14.183293`；两窗同数值。 |
+| R111 fresh 官方 mid-climb blend20（`:575`） | 官方观测一致；触发 tick 时序归并行 MECH-03，本席不判源正确 PASS | `local 0→0.55205524 cursor 0.55205524 rate=14.101411 blend=20→16 activeBlend=True clip=anim_walk/anim_walk alt0→3.2 x230.111→228.111`；两窗同值。 |
 | R111 pre-beat Z_22 梯盾破 500 normal，5 新 seed（`:28-33`） | **5/5 PASS** | preAge 226/224/223/220/223（含 `%4=0` 但仍 EatingActive=false 的合法「pose 已进、未吃拍」）；每例恰 `draws=2`、`died=False`、shield0/type0、`LadderCarrying=false`、Phase 回 Walking、`EatingActive=false`、`WalkHardCutPending=true`、speed .79..81→.23..37（如 .7964133→.25878388）、anim_ladderwalk→anim_walk；继续 Step 9–12t 后恢复正常吃（`resumesEat=True`）。 |
 | R111 pre-beat Z_01 致死 1000 normal，5 新 seed（`:34-39`） | **5/5 PASS** | preAge 600/588/546/661/666；每例恰 `preDraws=2`、died、speed/anim 不变；同 seed age−1 Walking control `walkDraws=2 walkSpeedSame=True`；真吃（EatingActive=true）control `eatDraws=4 eatSpeedChanged=True`（e.g. 604/604）. |
 | rival 正常吃拍基线 2 seed（`:40-44`） | **2/2 PASS** | 始终 overlap；first `Phase=Attacking` age14，first `EatingActive=true` age16（`%4==0`），此前 rival HP 270 不变，首拍后 270→258 每吃拍 −4；`damageBeforeEat=False`。 |
 
-补充：本席未做听觉/像素/PNG 模板判定（归并行 MECH/VISUAL 席）；`AdvanceClimbGaitClock` 的视觉像素结果以官方 fresh `:489,:575` 为界，本席只验证状态/数值（`WalkLocalFrame` 变化、`WalkDeltaX=0`、alt/X 只按 Ladder 规则）。
+**并行第七轮（已提交 docs 39468f9；本席落盘前出现）**：MECH 席判 M3-R7-MECH-01/02/03、VISUAL 席判 M3-R7-VIS-01（爬梯 `_ground` X 位移缺失 / 首吃拍前梯子才到的 blend 表现 / StopEating 触发 tick 未同 tick UpdateReanim）；MECH 报告 `:113` 亦已静态指出本席 R7-DATA-01 的 rival 断头洞口，但未构造 fixture、未计 FAIL（称旧互吃边界、需 Hypno charm）。本席用新 seed 动态证据将该洞列为 DATA-01。**本席接受/不推翻并行 MECH/VIS 的 FAIL；本席的 24/24 只验证 R6-DATA-01 吃拍门控/状态/0 draw，不验证/不背书 R111 新 pin 的「Ladder-only X」数值。** 补充：本席未做听觉/像素/PNG 模板判定；`AdvanceClimbGaitClock` 的视觉像素结果归 VISUAL 席。
 
 ## 4. 5-3 数据 / route / 预览 / Butter / Ladder（fresh 官方检查结果，未改断言）
 
@@ -129,4 +130,4 @@ GONESUM badSeeds=2/2
 
 ## 6. 最终判定
 
-**FAIL — W5-M3 第七轮数据 / 交互 / 预览席，审定 HEAD 0037cbf，首通范围。新 FAIL=1：W5-M3-R7-DATA-01（R111 rival 吃拍 `EatingActive=true` 位于 `HeadDropped` 早退之前；首吃拍前断头的被催眠 Z_01 到吃拍被错置 EatingActive=true，2/2 新 seed；随后致死 4 draws 源应 2，rival 消失 3 draws/速度 .17→.26 源应 1 bleed/Speed .17）。** 其余本席复验全绿：R6-DATA-01 走已有梯的全局吃拍门控 24/24（0x5A21 age820，10 新 seed + 10 x + 3 chilled）；R111 pre-beat 盾破 5/5、pre-beat 致死 5/5、rival 正常吃拍 2/2；fresh 官方六跑 M3 73/0×2、M2 136/0×2、M1 144/0×2（VALUES91/0×2、digest 同值）；Core 1978/0；数据重算 20/20；gates PASS。请修 rival 分支 HeadDropped 早退顺序并补 Core/真窗 pin 后重跑三遍独立复审。**
+**FAIL — W5-M3 第七轮数据 / 交互 / 预览席，审定代码 HEAD 0037cbf（落盘 docs HEAD 39468f9，仅并行 docs 提交），首通范围。数据席新 FAIL=1：W5-M3-R7-DATA-01（R111 rival 吃拍 `EatingActive=true` 位于 `HeadDropped` 早退之前；首吃拍前断头的被催眠 Z_01 到吃拍被错置 EatingActive=true，2/2 新 seed；随后致死 4 draws 源应 2，rival 消失 3 draws/速度 .17→.26 源应 1 bleed/Speed .17）。并行 MECH/VISUAL 第七轮另有 4 条 FAIL（MECH-01/02/03、VIS-01），见其已提交 docs；三席均为 FAIL。** 其余本席复验全绿：R6-DATA-01 走已有梯的全局吃拍门控 24/24（0x5A21 age820，10 新 seed + 10 x + 3 chilled）；R111 pre-beat 盾破 5/5、pre-beat 致死 5/5、rival 正常吃拍 2/2；fresh 官方六跑 M3 73/0×2、M2 136/0×2、M1 144/0×2（VALUES91/0×2、digest 同值）；Core 1978/0；数据重算 20/20；gates PASS。请修 rival 分支 HeadDropped 早退顺序并补 Core/真窗 pin 后重跑三遍独立复审。**
