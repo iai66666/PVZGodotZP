@@ -48,7 +48,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(35, implemented.Count); // W5 M3: + P_35 KERNEL_PULT (M1 34)
+        Assert.Equal(36, implemented.Count); // W5 M4: + P_36 COFFEE_BEAN (M3 35)
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -71,6 +71,8 @@ public class ShadowR41Tests
                 "PUMPKIN" => 15f,
                 // W5 M1 P_34 FLOWER_POT: Plant.cpp 3583-3586 +26.
                 "FLOWER_POT" => 26f,
+                // W5 M4 P_36 COFFEE_BEAN source PlantDrawHeightOffset -20 (Plant.cpp 3571-3572).
+                "COFFEE_BEAN" => -20f,
                 // r116 3-3: Threepeater uses the generic PlantDrawHeightOffset 0 (no override).
                 _ => 0f,
             };

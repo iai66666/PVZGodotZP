@@ -1,13 +1,23 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 44,
   "id": "5-4",
   "area": 5,
   "sub": 4,
   "type": "adventure",
+  "capabilities": {
+    "levelScene": true
+  },
   "terrain": {
     "kind": "roof",
-    "rows": 5
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
   "coinDropEnabled": true,
@@ -63,6 +73,7 @@
     "POGO_ZOMBIE",
     "LADDER_ZOMBIE"
   ],
+  "firstCountdownReplay": 1800,
   "waves": {
     "mode": "points",
     "count": 30,
@@ -531,15 +542,137 @@
     }
   },
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "grazetheroof",
+    "loopOffsetSeconds": 3.999637188208617
   },
   "ui": {
     "label": "Level 5-4"
   },
   "presentation": {
     "gameOverArt": "gameover_1_2.png",
-    "showShovel": true
+    "showShovel": true,
+    "background": "background5.jpg",
+    "backgroundOffsetX": -220,
+    "seedBankSlots": 6
   },
-  "nextLevel": "5-5"
+  "background": {
+    "texture": "background5.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 8380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02",
+        "Z_22"
+      ],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ],
+      "capacity": 10
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_ROOF",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 6550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "nextLevel": "5-5",
+  "reward": {
+    "kind": "watering_can",
+    "unlockIds": [
+      "WATERING_CAN"
+    ],
+    "money": 0,
+    "text": "You found a Watering Can!",
+    "dropTexture": "WateringCan.png",
+    "dropPickupEffect": "award_pickup_arrow",
+    "dropPickupOffsetX": 40,
+    "dropPickupOffsetY": -20,
+    "dropCollectCenterX": 40,
+    "dropCollectCenterY": 40,
+    "awardTitleKey": "FOUND_WATERING_CAN",
+    "awardNameKey": "WATERING_CAN",
+    "awardDescriptionKey": "WATERING_CAN_DESCRIPTION",
+    "awardArt": "WateringCan.png"
+  }
 }

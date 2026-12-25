@@ -258,6 +258,10 @@ public sealed partial class PlantActor : Actor
         // r144 P_27 CACTUS: LOW idle / RISING / HIGH / LOWERING + two shot clips.
         if (State.Definition.FindComponent("cactus") is { } cactus && ApplyCactusVisual(cactus))
             return;
+        // W5 M4 P_36 COFFEE_BEAN: after 100t mDoSpecialCountdown, anim_crumble once-hold @22fps
+        // (StartBlend20) until its loop completes and the component Dies.
+        if (State.Definition.FindComponent("coffeeBean") is not null && ApplyCoffeeBeanVisual())
+            return;
         // r147 P_28 BLOVER: in-play anim_blow (20 frames PLAY_ONCE_AND_HOLD @20fps) then anim_loop.
         if (State.Definition.FindComponent("blover") is { } blover && ApplyBloverVisual(blover))
             return;
@@ -483,6 +487,33 @@ public sealed partial class PlantActor : Actor
     }
 
     /// <summary>
+    /// W5 M4 P_36 Coffee Bean: Plant::DoSpecial 4396-4398 sets STATE_DOINGSPECIAL and
+    /// PlayBodyReanim("anim_crumble", PLAY_ONCE_AND_HOLD, 20, 22.0f). The component owns the
+    /// deterministic death clock; this presents the one-shot clip at 22fps until removal,
+    /// with StartBlend(20) taken from the current idle/twitch pose. Before DoSpecial the
+    /// ordinary plant idle path is used (Coffeebean anim_idle).
+    private bool ApplyCoffeeBeanVisual()
+    {
+        if (Sprite?.Body is not { } body || Sprite.BodyDefinition is not { } bodyDefinition ||
+            State.Definition.CoffeeBean is not { } spec)
+            return false;
+        if (State.IsPreview || !State.AiEnabled) return false;
+        if (State.State != CoffeeBeanComponent.StateDoingSpecial) return false;
+        var speed = MathF.Max(0.001f, spec.CrumbleRateFps) / MathF.Max(0.001f, bodyDefinition.Fps);
+        var current = body.CurrentAnimation?.Name ?? string.Empty;
+        if (!string.Equals(current, spec.CrumbleAnimation, StringComparison.OrdinalIgnoreCase))
+        {
+            if (spec.CrumbleBlendTicks > 0) body.StartBlend(spec.CrumbleBlendTicks);
+            if (!Sprite.PlayBody(spec.CrumbleAnimation, false, speed, force: true)) return false;
+            body.AutoAdvance = false;
+            body.SeekFramePosition(0f);
+            return true;
+        }
+        body.AutoAdvance = false;
+        if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+        return true;
+    }
+
     /// r147 P_28 BLOVER presentation (Plant.cpp 202-218, 1613-1621; Blover.json fps 12):
     ///   in-play PlantInitialize sets anim_blow 33..52 (20f) PLAY_ONCE_AND_HOLD @20fps (the
     ///   generic body-rate roll 10..15 is overwritten to 20 with no extra draw);
@@ -1161,6 +1192,10 @@ public sealed partial class PlantActor : Actor
             return;
         // r147 P_28 BLOVER: Reanimation::Update at the end of every Plant::Update advances the
         // tick-driven anim_blow / anim_loop exactly once (AutoAdvance is off for this clip).
+        if (State.Definition.HasComponent("coffeeBean") && !State.IsPreview && State.AiEnabled && State.IsAlive &&
+            State.State == CoffeeBeanComponent.StateDoingSpecial && Sprite is { Body: { } coffeeBody } &&
+            !coffeeBody.AutoAdvance && coffeeBody.IsPlaying)
+            coffeeBody.Advance(0.01f);
         if (State.Definition.HasComponent("blover") && !State.IsPreview && State.AiEnabled && State.IsAlive &&
             Sprite is { Body: { } bloverBody } && !bloverBody.AutoAdvance && bloverBody.IsPlaying)
             bloverBody.Advance(0.01f);

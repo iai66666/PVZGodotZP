@@ -264,6 +264,8 @@ public sealed class ActorDefinition
     /// 4259-4277 / 4300-4307). Null for every other actor; BloverComponent reads only this
     /// block and never branches on actor/legacy/level ids.</summary>
     public BloverDefinition? Blover { get; set; }
+    /// <summary>W5 M4 P_36 COFFEE_BEAN contract (Plant.cpp 437-439/1635-1645/2529-2540/4388-4400).</summary>
+    public CoffeeBeanDefinition? CoffeeBean { get; set; }
     /// <summary>W4 Z_17 BALLOON_ZOMBIE contract (Zombie.cpp 622-649 / 1647-1664 / 1677-1685 /
     /// 4259-4275 / 7810-7826 / 7977-8004 / 9582-9585). Null for every other actor; the
     /// BalloonComponent reads only this block and never branches on actor/legacy/level ids.</summary>
@@ -1670,6 +1672,26 @@ public sealed class CactusDefinition
 ///  - Zombie::UpdateZombiePosition 4267-4275: mBlowingAway adds +10 px per tick after walking,
 ///    and DieWithLoot when mX (previous tick's int mPosX) &gt; 850.
 /// </summary>
+public sealed class CoffeeBeanDefinition
+{
+    /// <summary>PlantInitialize 437-439: mDoSpecialCountdown=100.</summary>
+    public int CountdownTicks { get; set; } = 100;
+    /// <summary>PlayBodyReanim("anim_crumble", PLAY_ONCE_AND_HOLD, 20, 22.0f); Coffeebean.json 15f at12fps -> ceil(15/22*100)=69 ticks before loopCount>0 -> Die.</summary>
+    public int CrumbleTicks { get; set; } = 69;
+    public string IdleAnimation { get; set; } = "anim_idle";
+    public string CrumbleAnimation { get; set; } = "anim_crumble";
+    public float CrumbleRateFps { get; set; } = 22f;
+    public int CrumbleBlendTicks { get; set; } = 20;
+    /// <summary>Plant::DoSpecial 4390-4393: top normal-position plant at cell, if asleep -> mWakeUpCounter=100.</summary>
+    public int WakeUpCounter { get; set; } = 100;
+    /// <summary>FOLEY_COFFEE (4398).</summary>
+    public string SoundCue { get; set; } = "coffee";
+    /// <summary>Generic UpdateAbilities 2532-2534: FOLEY_WAKEUP at counter60.</summary>
+    public string WakeSoundCue { get; set; } = "wakeup";
+    public int WakeSoundAtCounter { get; set; } = 60;
+    public string Evidence { get; set; } = string.Empty;
+}
+
 public sealed class BloverDefinition
 {
     /// <summary>PlantInitialize 204: mDoSpecialCountdown = 50.</summary>

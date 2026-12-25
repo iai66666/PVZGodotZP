@@ -249,7 +249,11 @@ public readonly record struct ActorSnapshot(
     /// <summary>W5 R52: plant OnBungeeState (0 not on bungee, 1 getting grabbed, 2 rising with bungee).</summary>
     int OnBungeeState = 0,
     /// <summary>W5 R52: live mZombieRect top relative to Y (Pogo dynamic 17, Bungee data melee.bodyTop 22).</summary>
-    float BodyTopOffset = 0f)
+    float BodyTopOffset = 0f,
+    /// <summary>W5 M4: plant mIsAsleep (Coffee Bean needs a sleeping normal plant at the cell).</summary>
+    bool Sleeping = false,
+    /// <summary>W5 M4: plant mWakeUpCounter>0 means the target is waking and is not a valid Coffee Bean target.</summary>
+    int WakeUpCounter = 0)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all

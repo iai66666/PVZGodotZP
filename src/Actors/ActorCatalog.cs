@@ -61,6 +61,7 @@ public sealed class ActorCatalog
         "plantern",
         "cactus",
         "blover",
+        "coffeeBean",
         "balloon",
         "splitpea",
         "starfruit",
@@ -916,6 +917,23 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} blover animation names/sound cue must not be empty.");
             if (actor.AttackInterval != 0 || actor.Damage != 0 || actor.Projectile is not ("" or "NONE"))
                 errors.Add($"{actor.Id} blover has no ordinary attack (attackInterval 0, damage 0, projectile NONE).");
+        }
+        if (actor.CoffeeBean is not null && !seen.Contains("coffeebean"))
+            errors.Add($"{actor.Id} coffeeBean data requires the coffeeBean component.");
+        if (actor.HasComponent("coffeeBean") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} coffeeBean must also declare health.");
+        if (actor.CoffeeBean is { } coffee)
+        {
+            if (actor.Kind != ActorKind.Plant)
+                errors.Add($"{actor.Id} coffeeBean data is plant-only.");
+            if (coffee.CountdownTicks <= 0 || coffee.CrumbleTicks <= 0 || coffee.CrumbleRateFps <= 0f ||
+                coffee.WakeUpCounter <= 0 || coffee.CrumbleBlendTicks < 0)
+                errors.Add($"{actor.Id} coffeeBean countdown/crumble/wake parameters are invalid.");
+            if (string.IsNullOrWhiteSpace(coffee.IdleAnimation) || string.IsNullOrWhiteSpace(coffee.CrumbleAnimation) ||
+                string.IsNullOrWhiteSpace(coffee.SoundCue) || string.IsNullOrWhiteSpace(coffee.WakeSoundCue))
+                errors.Add($"{actor.Id} coffeeBean animation names/sound cues must not be empty.");
+            if (actor.AttackInterval != 0 || actor.Damage != 0 || actor.Projectile is not ("" or "NONE"))
+                errors.Add($"{actor.Id} coffeeBean has no ordinary attack (attackInterval 0, damage 0, projectile NONE).");
         }
         if (actor.Balloon is not null && !seen.Contains("balloon"))
             errors.Add($"{actor.Id} balloon data requires the balloon component.");

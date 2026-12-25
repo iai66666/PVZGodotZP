@@ -463,6 +463,24 @@ public sealed class MagnetShroomComponent : IActorComponent
             zombie.ShieldType = ArmorFoley.ShieldNone;
             zombie.SuppressShieldDropParticle();
             zombie.State = 0;
+            // W5 M4 debt R109: DropShield LADDER -> DetachShield 8869-8877 clears the
+            // carrying/placing mode and WalkOverride before ordinary StartWalkAnim(0).
+            // Clear them before the walker call so it rolls ordinary speed .23..37 + Rand(2)
+            // (not carry .79..81/no Rand2), and keeps climb altitude if already on a ladder.
+            var wasClimbing = zombie.LadderClimbActive;
+            zombie.LadderCarrying = false;
+            zombie.LadderPlacing = false;
+            zombie.LadderPlacementTicks = 0;
+            zombie.LadderPlacingAnimTicks = 0;
+            zombie.LadderPlacingAnimTime = 0f;
+            zombie.LadderPlacingLoopReached = false;
+            if (!wasClimbing)
+            {
+                zombie.LadderClimbActive = false;
+                zombie.ComponentOwnsWalk = false;
+            }
+            zombie.WalkOverride = null;
+            zombie.WalkHardCutPending = true;
             if (!zombie.IsEating)
                 StartWalkAnimForMagnet(zombie, context.Host);
             item.PosX = zombie.X + _spec.LadderPosOffsetX - _spec.LadderImageWidth * 0.5f;

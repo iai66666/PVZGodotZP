@@ -1577,6 +1577,21 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         _host is LevelRuntime runtime && runtime.TryConsumeGraveAt(worldX, row);
     public bool HasLadderAt(int column, int row) =>
         _host is LevelRuntime ladderHost && ladderHost.HasLadderAt(column, row);
+    /// <summary>W5 M4 magnet×ladder debt: expose LevelRuntime placed GridItem_LADDERs and
+    /// forward the picked-ladder GridItemDie request to that real host store.</summary>
+    public IReadOnlyList<MagnetLadderItem> MagnetLadders =>
+        _host is LevelRuntime ladderHost ? ladderHost.MagnetLadderItems() : Array.Empty<MagnetLadderItem>();
+    public bool TryFindMagnetLadder(ActorInstance plant, out IReadOnlyList<MagnetLadderItem> ladders)
+    {
+        _ = plant;
+        ladders = MagnetLadders;
+        return ladders.Count > 0;
+    }
+    public void MagnetLadderRequest(ActorInstance plant, in MagnetLadderItem ladder)
+    {
+        _ = plant;
+        if (_host is LevelRuntime ladderHost) ladderHost.MagnetLadderRequest(in ladder);
+    }
     public bool AddLadderAt(int column, int row) =>
         _host is LevelRuntime ladderHost && ladderHost.AddLadderAt(column, row);
 
@@ -1646,7 +1661,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.IsBobsledTeamWithSled, state.GraveRising, state.InPool, state.IsTangleKelpTarget,
             state.IsMowDownPuffType, state.IsBossZombie, state.IsBungeeZombie, state.IsBalloonZombie,
             state.IsCatapultZombie, state.IsZamboniZombie, state.Definition.Dancer is not null,
-            state.BungeePhase, state.BungeeDropImmune, state.OnBungeeState, state.BodyTopOffset);
+            state.BungeePhase, state.BungeeDropImmune, state.OnBungeeState, state.BodyTopOffset,
+            state.Sleeping, state.WakeUpCounter);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1698,7 +1714,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.IsCatapult != state.IsCatapultZombie || s.IsZamboni != state.IsZamboniZombie ||
             s.IsDancer != (state.Definition.Dancer is not null) ||
             s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune ||
-            s.OnBungeeState != state.OnBungeeState || !s.BodyTopOffset.Equals(state.BodyTopOffset))
+            s.OnBungeeState != state.OnBungeeState || !s.BodyTopOffset.Equals(state.BodyTopOffset) ||
+            s.Sleeping != state.Sleeping || s.WakeUpCounter != state.WakeUpCounter)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

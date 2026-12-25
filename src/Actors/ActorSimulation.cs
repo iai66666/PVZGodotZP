@@ -346,6 +346,16 @@ public static partial class ActorSimulation
         // R71 REVIEW11-MECH-02: Plant.cpp 2519-2527 DOINGSPECIAL mDisappearCountdown runs
         // BEFORE the 2542-2543 OnBungeeState gate. Even while held, Blover's pre-gate countdown
         // (and Die below zero) continues; its post-gate UpdateBlover timer stays frozen.
+        // W5 M4 Plant.cpp 2529-2540: mWakeUpCounter decrements before the asleep/held ability
+        // gate. At 60 plays FOLEY_WAKEUP, at 0 SetSleeping(false) (wake roll when applicable).
+        if (actor.IsPlant && !actor.IsPreview && actor.IsAlive && actor.WakeUpCounter > 0)
+        {
+            actor.WakeUpCounter--;
+            if (actor.WakeUpCounter == (actor.Definition.CoffeeBean?.WakeSoundAtCounter ?? 60))
+                context.Cue(actor.Definition.CoffeeBean?.WakeSoundCue ?? "wakeup");
+            if (actor.WakeUpCounter == 0)
+                PlantSleepRules.WakeUp(actor, context.Host);
+        }
         if (plantAbilitiesSkipped)
             actor.GetComponent<BloverComponent>()?.TickPreGate(actor, context);
         if (!plantAbilitiesSkipped && !butterFrozen)

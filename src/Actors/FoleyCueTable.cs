@@ -98,6 +98,8 @@ public static class FoleyCueTable
     public const int Butter = 43;
     /// <summary>W4 Z_18: local 1.0.0.1051 FoleyType 0x53 (83) FOLEY_WAKEUP, pitch 0, one candidate wakeup.ogg.</summary>
     public const int Wakeup = 83;
+    /// <summary>W5 M4: FOLEY_COFFEE row PvzpFoley.cpp:102 pitchRange0 one coffee.ogg (W5 startup slice).</summary>
+    public const int Coffee = 45;
     public const int ShieldHit = 46;
     // r118 pool/world3 rows from the local 1.0.0.1051 table 0x69fad0 (same enum order as
     // PvZ-Portable PvzpFoley.h; pitchRange/flags/candidate counts verified row-by-row):
@@ -209,6 +211,7 @@ public static class FoleyCueTable
         ["use_shovel"] = new(UseShovel, new[] { "plant2.ogg" }, 0f),                    // 0x08 FOLEY_USE_SHOVEL
         ["foley_digger"] = new(Digger, new[] { "digger_zombie.ogg" }, 0f, loop: true, oneAtATime: true, muteOnPause: true), // 0x21 FOLEY_DIGGER flags 0x07
     ["wakeup"] = new(Wakeup, new[] { "wakeup.ogg" }, 0f),
+        ["coffee"] = new(Coffee, new[] { "coffee.ogg" }, 0f), // W5 M4 FOLEY_COFFEE PvzpFoley.cpp:102 pitch0 one candidate
         // r46 / R45A-02: pole-vaulter anim_jump timed-event Foley (local 0x526086/0x5260f3).
         // Table rows 74/78: pitchRange 2.0/5.0, flags 0, one candidate each. Both call
         // PlayFoleyPitch after a caller RandFloat(pitchRange) and consume Rand(1) when accepted.

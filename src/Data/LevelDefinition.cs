@@ -746,15 +746,15 @@ public sealed class LevelRewardDefinition
     [JsonIgnore] public string EffectiveKind => string.IsNullOrWhiteSpace(Kind) ? "seed" : Kind.Trim().ToLowerInvariant();
     [JsonIgnore] public string EffectiveSeedId => !string.IsNullOrWhiteSpace(SeedId) ? SeedId.Trim() : Seeds.FirstOrDefault()?.Trim() ?? string.Empty;
     [JsonIgnore] public string EffectiveDropTexture => !string.IsNullOrWhiteSpace(DropTexture) ? DropTexture.Trim()
-        : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", "carkeys" => "CarKeys.png", "taco" => "Taco.png", _ => string.Empty };
+        : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", "carkeys" => "CarKeys.png", "taco" => "Taco.png", "watering_can" => "WateringCan.png", _ => string.Empty };
     [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind is "trophy" or "shovel" ? 0.5f : 1.0f);
     // 非 seed 绘制以贴图中心相对 coin 原点定位。原版 COIN_NOTE_SMALL 78x52 以 coin+(0,0) 为左上角、scale=1，
     // 故可见中心 = coin+(39,26)；其 AwardPickupArrow 附着原点 = coin+(mWidth/2, mHeight/2-60) = coin+(39,-34)。
     // almanac: original COIN_ALMANAC draws IMAGE_ALMANAC (80x80) at the coin origin with no offset/scale.
     // taco: Coin.cpp:183-188 mWidth=mHeight=IMAGE_TACO(80); Coin.cpp:961-964 draws IMAGE_TACO at mPos
     // with aOffsetX=aOffsetY=0 and scale 1 → visible rect = coin+(0..80), centre coin+(40,40).
-    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind switch { "shovel" => 38f, "note" => 39f, "almanac" => 0f, "carkeys" => 40f, "taco" => 40f, _ => 25f });
-    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind switch { "shovel" => 42.5f, "note" => 26f, "almanac" => 0f, "carkeys" => 40f, "taco" => 40f, _ => 35f });
+    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind switch { "shovel" => 38f, "note" => 39f, "almanac" => 0f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, _ => 25f });
+    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind switch { "shovel" => 42.5f, "note" => 26f, "almanac" => 0f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, _ => 35f });
     [JsonIgnore] public string EffectiveDropPickupEffect
     {
         get
@@ -764,17 +764,17 @@ public sealed class LevelRewardDefinition
                 var effect = DropPickupEffect.Trim().ToLowerInvariant();
                 return effect == "none" ? string.Empty : effect;
             }
-            return EffectiveKind switch { "seed" => "seed_packet", "shovel" or "note" or "almanac" or "carkeys" or "taco" => "award_pickup_arrow", _ => string.Empty };
+            return EffectiveKind switch { "seed" => "seed_packet", "shovel" or "note" or "almanac" or "carkeys" or "taco" or "watering_can" => "award_pickup_arrow", _ => string.Empty };
         }
     }
     // almanac: Coin::AddPickupParticle uses mWidth/2=40, mHeight/2-60=-20 for the 80x80 IMAGE_ALMANAC.
-    [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, "almanac" => 40f, "carkeys" => 40f, "taco" => 40f, _ => EffectiveDropOffsetX });
-    [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, "almanac" => -20f, "carkeys" => -20f, "taco" => -20f, _ => EffectiveDropOffsetY - 60f });
+    [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, "almanac" => 40f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, _ => EffectiveDropOffsetX });
+    [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, "almanac" => -20f, "carkeys" => -20f, "taco" => -20f, "watering_can" => -20f, _ => EffectiveDropOffsetY - 60f });
     // Coin::Collect: AddPvzpParticle(mPosX+mWidth/2, mPosY+mHeight/2, ..., PARTICLE_SEED_PACKET_PICKUP).
     // The collect-flight Award.xml system uses the coin's logical size: COIN_SHOVEL is 80x80 →
     // coin+(40,40). Seed packets and the other unchanged reward kinds keep coin+(25,35).
-    [JsonIgnore] public float EffectiveDropCollectCenterX => DropCollectCenterX ?? (EffectiveKind is "shovel" or "almanac" or "carkeys" or "taco" ? 40f : 25f);
-    [JsonIgnore] public float EffectiveDropCollectCenterY => DropCollectCenterY ?? (EffectiveKind is "shovel" or "almanac" or "carkeys" or "taco" ? 40f : 35f);
+    [JsonIgnore] public float EffectiveDropCollectCenterX => DropCollectCenterX ?? (EffectiveKind is "shovel" or "almanac" or "carkeys" or "taco" or "watering_can" ? 40f : 25f);
+    [JsonIgnore] public float EffectiveDropCollectCenterY => DropCollectCenterY ?? (EffectiveKind is "shovel" or "almanac" or "carkeys" or "taco" or "watering_can" ? 40f : 35f);
     [JsonIgnore] public string EffectiveFade =>
         string.Equals(Fade?.Trim(), "black", StringComparison.OrdinalIgnoreCase) ||
         (string.IsNullOrWhiteSpace(Fade) && EffectiveKind == "note") ? "black" : "white";
@@ -784,11 +784,11 @@ public sealed class LevelRewardDefinition
     /// <summary>原版非纸便条的新植物/特殊道具/奖杯 AwardScreen 都循环 Zen Garden；paper note 静音。空串可显式静音。</summary>
     [JsonIgnore] public string EffectiveAwardMusic => AwardMusic ?? (IsPaperAward ? string.Empty : "zen_garden");
     [JsonIgnore] public string EffectiveAwardTitleKey => !string.IsNullOrWhiteSpace(AwardTitleKey) ? AwardTitleKey.Trim()
-        : EffectiveKind switch { "trophy" => "GOT_TROPHY", "note" => "FOUND_NOTE", "shovel" => "GOT_SHOVEL", "almanac" => "FOUND_SUBURBAN_ALMANAC", "carkeys" => "FOUND_KEYS", "taco" => "FOUND_TACO", _ => "NEW_PLANT" };
+        : EffectiveKind switch { "trophy" => "GOT_TROPHY", "note" => "FOUND_NOTE", "shovel" => "GOT_SHOVEL", "almanac" => "FOUND_SUBURBAN_ALMANAC", "carkeys" => "FOUND_KEYS", "taco" => "FOUND_TACO", "watering_can" => "FOUND_WATERING_CAN", _ => "NEW_PLANT" };
     [JsonIgnore] public string EffectiveAwardNameKey => !string.IsNullOrWhiteSpace(AwardNameKey) ? AwardNameKey.Trim()
-        : EffectiveKind switch { "shovel" => "SHOVEL", "almanac" => "SUBURBAN_ALMANAC", "carkeys" => "KEYS", "taco" => "TACO", _ => string.Empty };
+        : EffectiveKind switch { "shovel" => "SHOVEL", "almanac" => "SUBURBAN_ALMANAC", "carkeys" => "KEYS", "taco" => "TACO", "watering_can" => "WATERING_CAN", _ => string.Empty };
     [JsonIgnore] public string EffectiveAwardDescriptionKey => !string.IsNullOrWhiteSpace(AwardDescriptionKey) ? AwardDescriptionKey.Trim()
-        : EffectiveKind switch { "shovel" => "SHOVEL_DESCRIPTION", "almanac" => "SUBURBAN_ALMANAC_DESCRIPTION", "carkeys" => "KEYS_DESCRIPTION", "taco" => "TACO_DESCRIPTION", _ => string.Empty };
+        : EffectiveKind switch { "shovel" => "SHOVEL_DESCRIPTION", "almanac" => "SUBURBAN_ALMANAC_DESCRIPTION", "carkeys" => "KEYS_DESCRIPTION", "taco" => "TACO_DESCRIPTION", "watering_can" => "WATERING_CAN_DESCRIPTION", _ => string.Empty };
     [JsonIgnore] public string EffectiveAwardArt => !string.IsNullOrWhiteSpace(AwardArt) ? AwardArt.Trim()
         : EffectiveKind == "shovel" ? "Shovel_hi_res.png" : EffectiveDropTexture;
     // AwardScreen.cpp:355-359 draws IMAGE_ALMANAC at (BOARD_WIDTH/2-width/2, 160).
@@ -1632,7 +1632,7 @@ public static class LevelVocab
     public static readonly string[] ChooserPolicies = SeedChooserPolicy.PolicyNames;
 
     /// <summary>Reward.Kind：新植物卡包 / 奖杯 / 便条 / 铁铲道具 / 郊区图鉴 / 疯狂戴夫车钥匙 / 4-4 magic taco。</summary>
-    public static readonly string[] RewardKinds = { "seed", "trophy", "note", "shovel", "almanac", "carkeys", "taco" };
+    public static readonly string[] RewardKinds = { "seed", "trophy", "note", "shovel", "almanac", "carkeys", "taco", "watering_can" };
 
     /// <summary>Reward.AwardAction：空=下一关；openAlmanac=先打开局内图鉴再下一关；openStore=先打开商店再下一关。</summary>
     public static readonly string[] RewardActions = { "openAlmanac", "openStore" };

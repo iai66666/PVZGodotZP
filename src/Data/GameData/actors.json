@@ -4279,16 +4279,67 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Coffeebean",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 0.8,
+        "scaleY": 0.8,
+        "offsetX": 12,
+        "offsetY": 10,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Coffeebean.json EN reanim already in startup_slice: fps12 timeline29 frames, anim_idle0..8 (9f), anim_twitch9..13 (5f), anim_crumble14..28 (15f), 5 tracks; almanac liveScale .8, liveReanimOffset(12,10), cacheOrigin(20,20)."
+      },
       "attachment": null,
       "appearance": null,
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "PlantInitialize 162-168 generic body-reanim rate RandRangeFloat(10,15); Coffee Bean has no fixed-rate override (mDoSpecialCountdown only)."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "repeatDelayMinTicks": 0,
+        "repeatDelayJitterTicks": 0,
+        "clipRoll": 0,
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clips": [],
+        "evidence": "PlantInitialize 184 generic 400+Rand(400) blink countdown for every body-reanim plant; Coffeebean.json has no anim_blink/anim_face track -> AttachBlinkAnim returns null after pre-roll draws (clips empty)."
+      },
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "coffeeBean"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "coffeeBean": {
+        "countdownTicks": 100,
+        "crumbleTicks": 69,
+        "idleAnimation": "anim_idle",
+        "crumbleAnimation": "anim_crumble",
+        "crumbleRateFps": 22,
+        "crumbleBlendTicks": 20,
+        "wakeUpCounter": 100,
+        "soundCue": "coffee",
+        "wakeSoundCue": "wakeup",
+        "wakeSoundAtCounter": 60,
+        "evidence": "Plant.cpp 437-439 (mDoSpecialCountdown=100); 2529-2540 mWakeUpCounter--,60 FOLEY_WAKEUP,0 SetSleeping(false); 4388-4400 top normal-position plant sleeping -> mWakeUpCounter=100, STATE_DOINGSPECIAL, anim_crumble PLAY_ONCE_AND_HOLD blend20 rate22fps, FOLEY_COFFEE; 1635-1645 UpdateCoffeeBean loopCount>0 -> Die. 15 frames at22fps =68.18 ->69 ticks."
+      },
+      "status": "implemented",
+      "evidence": "W5 M4 P_36 COFFEE_BEAN implemented: cost75/recharge750/NORMAL/HP300 (Plant.cpp:85); IsFlying roof pot exemption; must target sleeping normal plant; 100t countdown then wake target counter100 (wakes after100 more ticks, FOLEY_WAKEUP at60); anim_crumble 15f blend20@22fps FOLEY_COFFEE; loop complete then Die; Coffeebean reanim and coffee.ogg included in startup slice."
     },
     {
       "actorId": "P_37",

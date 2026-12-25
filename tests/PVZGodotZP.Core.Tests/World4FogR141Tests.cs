@@ -519,6 +519,7 @@ public class World4FogR141Tests
             var def = level.Definition;
             if (level.Id == "5-2") { Assert.Equal(3, def.SchemaVersion); Assert.True(LevelSceneRoute.IsImplemented(def, data)); continue; } // W5 M2 R93
             if (level.Id == "5-3") { Assert.Equal(3, def.SchemaVersion); Assert.True(LevelSceneRoute.IsImplemented(def, data)); continue; } // W5 M3
+            if (level.Id == "5-4") { Assert.Equal(3, def.SchemaVersion); Assert.True(LevelSceneRoute.IsImplemented(def, data)); continue; } // W5 M4
             Assert.Equal(2, def.SchemaVersion);
             Assert.True(string.IsNullOrEmpty(def.Capabilities?.ToString()) || def.Capabilities?.LevelScene != true);
             Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(def, data));

@@ -224,6 +224,7 @@ public static class ComponentParameterRules
             ["cactus"] = Specs(),
             // W4 P_28 BLOVER / Z_17 BALLOON: all behaviour data lives in the top-level blocks.
             ["blover"] = Specs(),
+            ["coffeeBean"] = Specs(),
             ["balloon"] = Specs(),
             // W4 P_29 SPLIT_PEA / P_30 STARFRUIT / Z_18 DIGGER: all behaviour data lives in the top-level blocks.
             ["splitpea"] = Specs(),

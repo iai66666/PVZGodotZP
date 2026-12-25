@@ -7282,6 +7282,7 @@ public partial class LevelScene : Control
             "FOUND_SUBURBAN_ALMANAC" => loc.IsChinese ? "你发现了张郊区图鉴！" : "You found a suburban almanac!",
             "FOUND_KEYS" => loc.IsChinese ? "你发现了疯狂戴夫的车钥匙！" : "You found Crazy Dave's car key!",
             "FOUND_TACO" => loc.IsChinese ? "你发现了一个玉米卷！" : "You found a taco!",
+            "FOUND_WATERING_CAN" => loc.IsChinese ? "你发现了个水罐！" : "You found a Watering Can!",
             _ => loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!",
         };
         return loc.Text(key, fallback);

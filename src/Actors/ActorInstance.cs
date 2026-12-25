@@ -237,6 +237,11 @@ public sealed partial class ActorInstance
     /// path (and normal lethal drop where StartWalkAnim(0) ran before BeginDeath).</summary>
     public bool DeathWalkPreludePending { get; set; }
 
+    /// <summary>W5 M4 Plant::mWakeUpCounter (Plant.cpp 2529-2540; Coffee Bean DoSpecial 4393 sets100).
+    /// Generic plant update decrements it before the asleep ability gate; at 60 plays FOLEY_WAKEUP,
+    /// at 0 calls PlantSleepRules.SetSleeping(false). Reset on Initialize.</summary>
+    public int WakeUpCounter { get; set; }
+
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
@@ -685,6 +690,7 @@ public sealed partial class ActorInstance
         SquashRemovedOnWaterLanding = false;
         SquashHitCount = 0;
         Sleeping = false;
+        WakeUpCounter = 0;
         Squished = false;
         SquishDisappearCountdown = 0;
         Variant = false;

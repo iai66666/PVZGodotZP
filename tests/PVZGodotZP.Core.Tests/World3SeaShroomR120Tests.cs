@@ -132,13 +132,13 @@ public class World3SeaShroomR120Tests
         // Routing: 3-1..3-10 (30), W4 4-1..4-10 (10), W5 M1 5-1 + M2 5-2 = 42 routed; 5-3..5-9 stay legacy pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(43, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M3: 5-3 routed
+        Assert.Equal(44, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 routed
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-3", data));
         Assert.Equal(3, data.GetLevel(33).Definition.SchemaVersion);
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(33).Definition, data));
-        for (var index = 44; index <= 49; index++) // W5 M3: 5-3 opened; pending starts 5-4
+        for (var index = 45; index <= 49; index++) // W5 M4: 5-4 opened; pending starts 5-5
         {
             if (index == 35) continue; // r141 4-5 is v3 routed scary_potter; 4-10 is now routed Stormy as well.
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data), data.GetLevel(index).Id);
@@ -236,10 +236,10 @@ public class World3SeaShroomR120Tests
         Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_25").Status);
 
         var baseline = Data;
-        // W5 M3: KERNEL_PULT P_35 is implemented; COFFEE_BEAN P_36 is the still-dataOnly gate subject.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("COFFEE_BEAN");
+        // W5 M4: COFFEE_BEAN P_36 is implemented; GARLIC P_37 is the still-dataOnly gate subject.
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("GARLIC");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("COFFEE_BEAN", StringComparison.Ordinal) && i.Message.Contains("P_36", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("GARLIC", StringComparison.Ordinal) && i.Message.Contains("P_37", StringComparison.Ordinal));
     }
 
     [Fact]

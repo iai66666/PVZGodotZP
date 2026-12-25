@@ -468,14 +468,14 @@ public sealed partial class LevelRuntime
                 UnderIsFlowerPot = underDefinition?.HasComponent("flowerPot") == true,
                 UnderIsLilyPad = underDefinition?.Placement?.IsAquaticBase == true,
                 UnderGrabbedByBungee = underPlant is { OnBungeeState: 1 },
-                NormalIsAsleep = false,
-                NormalIsWaking = false,
+                NormalIsAsleep = normalSnap is { Sleeping: true },
+                NormalIsWaking = normalSnap is { WakeUpCounter: > 0 },
                 NormalGrabbedByBungee = normalSnap is { OnBungeeState: 1 },
             };
             var roofTraits = new FlowerPotSeedTraits
             {
                 IsFlowerPot = definition.HasComponent("flowerPot"),
-                IsFlying = placement?.IsFlying == true,
+                IsFlying = placement?.IsFlying == true || definition.PlantFlying,
                 IsAquaticOnly = placement?.RequiresWater == true,
                 IsSpikeweed = definition.HasComponent("spikeweed"),
                 IsPumpkin = definition.HasComponent("pumpkin"),
@@ -536,6 +536,11 @@ public sealed partial class LevelRuntime
         var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         FindPlantsAtCell(plantX, gridY, out var underPlant, out var pumpkinPlant, out var normalPlant);
         var normalDefinition = normalPlant is { } normal ? SnapshotDefinition(normal) : null;
+        // W5 M4: Coffee Bean (Plant::IsFlying / instant-coffee) is only usable on a sleeping
+        // normal-position plant; while mWakeUpCounter>0 it is already waking and rejected.
+        if (actorDefinition.CoffeeBean is not null &&
+            normalPlant is not { Sleeping: true, WakeUpCounter: 0 })
+            return false;
         // W5 M1: the generic roof model (FlowerPotRules, M0) is selected by terrain only.
         // For every pre-W5 terrain the existing PlantPlacementRules call below is untouched.
         if (Plan.Terrain == TerrainKind.Roof)
@@ -560,7 +565,7 @@ public sealed partial class LevelRuntime
             var traits = new FlowerPotSeedTraits
             {
                 IsFlowerPot = actorDefinition.HasComponent("flowerPot"),
-                IsFlying = actorDefinition.Placement?.IsFlying == true,
+                IsFlying = actorDefinition.Placement?.IsFlying == true || actorDefinition.PlantFlying,
                 IsAquaticOnly = actorDefinition.Placement?.RequiresWater == true,
                 IsSpikeweed = actorDefinition.HasComponent("spikeweed"),
                 IsPumpkin = actorDefinition.HasComponent("pumpkin"),

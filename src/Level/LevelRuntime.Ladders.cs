@@ -76,6 +76,26 @@ public sealed partial class LevelRuntime
         return count;
     }
     public void ClearLadders() => _ladders.Clear();
+    /// <summary>W5 M4: Board mGridItems GRIDITEM_LADDER candidates for Magnet-shroom 2118-2157.
+    /// Handle is a stable cell id so the plant can consume the exact placed ladder.</summary>
+    public IReadOnlyList<MagnetLadderItem> MagnetLadderItems()
+    {
+        var items = new List<MagnetLadderItem>(_ladders.Count);
+        for (var i = 0; i < _ladders.Count; i++)
+        {
+            var ladder = _ladders[i];
+            if (!ladder.IsAlive) continue;
+            items.Add(new MagnetLadderItem((long)ladder.Row * BoardGeometry.Columns + ladder.Column, ladder.Column, ladder.Row));
+        }
+        return items;
+    }
+    /// <summary>MagnetLadderRequest -> GridItemDie: remove the picked placed ladder (and only it).</summary>
+    public bool MagnetLadderRequest(in MagnetLadderItem ladder)
+    {
+        var expected = (long)ladder.Row * BoardGeometry.Columns + ladder.Column;
+        if (ladder.Handle != expected) return false;
+        return RemoveLadderAt(ladder.Column, ladder.Row);
+    }
     /// <summary>Plant::Die 4946-4953 / mSquished 2348-2353: a ladder dies with the plant in its
     /// cell. Called after each Bridge.Tick so shovel/eat/explosion deaths all converge here.</summary>
     public void CleanupLaddersWithoutPlants()
