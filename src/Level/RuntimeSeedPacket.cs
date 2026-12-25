@@ -89,6 +89,12 @@ public sealed class RuntimeSeedPacketRenderer
     private readonly Dictionary<ulong, Image> _sourceImages = new();
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
     private ActorCatalog? _catalog;
+    // R142 HD packet look: SeedPacket_Larger (100x140, the award/picked-up packet art) is
+    // now the background source for every rendered packet at every scale. We build a small
+    // alpha-weighted box-filter mip chain from that 2x source and pick the smallest level
+    // that still covers the destination width; 1x therefore draws a native 50x70 mip (no
+    // bilinear aliasing of 100x140 edges), while fractional/minified dynamic scales stay smooth.
+    private Texture2D[]? _largerPacketMips;
 
     public RuntimeSeedPacketRenderer(LevelAssets assets, GameData data, CardCatalog? cards = null)
     {
@@ -115,6 +121,10 @@ public sealed class RuntimeSeedPacketRenderer
     /// (cached HighResolutionFrame), "image", "sheet" (fallback pre-baked packet_plants.png cel
     /// only when no cached reanim exists), or "none". Reanimated cards use "reanim" in both HD modes.</summary>
     public string LastIllustrationSource { get; private set; } = string.Empty;
+    /// <summary>R142 diagnostic: background source used by the last DrawCore: "larger-mip",
+    /// "larger", "seeds" fallback, or "solid".</summary>
+    public string LastBackgroundSource { get; private set; } = string.Empty;
+    public int LastBackgroundTextureWidth { get; private set; }
 
     /// <summary>
     /// Nominal sun price of a card: plants.json plants use the live GameData.PlantDef.Cost
@@ -410,13 +420,16 @@ public sealed class RuntimeSeedPacketRenderer
         if (alpha < 1f)
             tint = new Color(tint.R, tint.G, tint.B, tint.A * Mathf.Clamp(alpha, 0f, 1f));
 
-        // 1. original packet cel: seeds.png cel 2 at <=1x, SeedPacket_Larger above 1x.
+        // 1. R142: use the award/picked-up SeedPacket_Larger art as the background for EVERY
+        // rendered plant packet at ALL scales (store, chooser, seed bank, conveyor). Its mip
+        // chain gives the 1x draw a crisp 50x70 box-filtered copy; seeds.png stays as the
+        // graceful fallback only when the larger asset is absent. Plant art, tint/grayness,
+        // cooldown darkening, price, clipping and card identity are unchanged below.
         var seeds = _assets.Texture(SeedsTextureName);
-        // Original aPacketBackground (SeedPacket.cpp:308-316): per-card cel, not a fixed cel 2.
         var backgroundCel = Math.Clamp(identity.PacketBackgroundCel, 0, SeedPacketLayout.SeedsCelCount - 1);
-        Texture2D? larger = null;
-        if (scale > 1f)
-            larger = _assets.Texture(LargerTextureName);
+        Texture2D? larger = PacketBackgroundForScale(scale);
+        LastBackgroundSource = larger != null ? "larger-mip" : seeds != null ? "seeds" : "solid";
+        LastBackgroundTextureWidth = larger?.GetWidth() ?? 0;
         if (larger != null)
         {
             DrawTextureFullClipped(canvas, larger, new Rect2(x, y, w, h), tint, clipRect);
@@ -571,6 +584,83 @@ public sealed class RuntimeSeedPacketRenderer
         var bounds = priceFont.InkBounds(text, scale);
         priceFont.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top),
             scale, Colors.Black);
+    }
+
+    /// <summary>R142: choose a pre-downsampled level of SeedPacket_Larger for the packet's
+    /// destination width. Returns the source texture for upscales; null only when the larger
+    /// asset is missing (legacy seeds.png fallback).</summary>
+    private Texture2D? PacketBackgroundForScale(float scale)
+    {
+        var source = _assets.Texture(LargerTextureName);
+        if (source == null) return null;
+        EnsureLargerPacketMips(source);
+        var mips = _largerPacketMips;
+        if (mips == null || mips.Length == 0) return source;
+        var targetWidth = SeedPacketLayout.Width * Math.Max(0.001f, scale);
+        foreach (var mip in mips)
+            if (mip.GetWidth() + 0.001f >= targetWidth)
+                return mip;
+        return mips[^1];
+    }
+
+    private void EnsureLargerPacketMips(Texture2D source)
+    {
+        if (_largerPacketMips != null) return;
+        try
+        {
+            var image = source.GetImage();
+            if (image == null || image.IsEmpty()) { _largerPacketMips = new[] { source }; return; }
+            if (image.IsCompressed()) image.Decompress();
+            if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
+            var levels = new List<Texture2D> { source };
+            var current = image;
+            while (current.GetWidth() > 4 && current.GetHeight() > 4)
+            {
+                var next = DownsamplePacketBackgroundHalf(current);
+                levels.Add(ImageTexture.CreateFromImage(next));
+                current = next;
+            }
+            levels.Sort((a, b) => a.GetWidth().CompareTo(b.GetWidth()));
+            _largerPacketMips = levels.ToArray();
+        }
+        catch (Exception exception)
+        {
+            _largerPacketMips = new[] { source };
+            WarnOnce("larger-mips:" + exception.Message, "SEEDPACKET R142 larger mip chain failed: " + exception.Message);
+        }
+    }
+
+    /// <summary>R142 alpha-weighted 2x2 box filter (straight-alpha safe; naive RGB averaging
+    /// darkens transparent rounded corners and would make the packet edge look jagged).</summary>
+    private static Image DownsamplePacketBackgroundHalf(Image source)
+    {
+        var width = source.GetWidth();
+        var height = source.GetHeight();
+        var halfW = width / 2;
+        var halfH = height / 2;
+        var src = source.GetData();
+        var dst = new byte[halfW * halfH * 4];
+        for (var y = 0; y < halfH; y++)
+        for (var x = 0; x < halfW; x++)
+        {
+            var sumA = 0L; var sumR = 0L; var sumG = 0L; var sumB = 0L;
+            for (var dy = 0; dy < 2; dy++)
+            for (var dx = 0; dx < 2; dx++)
+            {
+                var i = ((y * 2 + dy) * width + x * 2 + dx) * 4;
+                var a = src[i + 3];
+                sumA += a; sumR += src[i] * a; sumG += src[i + 1] * a; sumB += src[i + 2] * a;
+            }
+            var o = (y * halfW + x) * 4;
+            dst[o + 3] = (byte)Math.Clamp((sumA + 2) / 4, 0, 255);
+            if (sumA > 0)
+            {
+                dst[o] = (byte)Math.Clamp((sumR + sumA / 2) / sumA, 0, 255);
+                dst[o + 1] = (byte)Math.Clamp((sumG + sumA / 2) / sumA, 0, 255);
+                dst[o + 2] = (byte)Math.Clamp((sumB + sumA / 2) / sumA, 0, 255);
+            }
+        }
+        return Image.CreateFromData(halfW, halfH, false, Image.Format.Rgba8, dst);
     }
 
     /// <summary>
