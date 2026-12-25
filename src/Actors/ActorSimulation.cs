@@ -612,7 +612,11 @@ public static partial class ActorSimulation
         // R12-M01 follow-up: DropShield LADDER -> DetachShield 8859-8877 calls StartWalkAnim(0)
         // when not eating (PickRandomSpeed + Rand(2)); eating only plays anim_eat with no RNG.
         // The pre-clear inside ActorInstance.ApplyDamage removes ShieldType, so capture before.
-        var ladderShieldDrop = actor.IsAlive && actor.Definition.Ladder is not null &&
+        // R127 R24-MECH-01: source TakeShieldDamage 7607-7632 only calls DropShield ->
+        // DetachShield -> StartWalkAnim(0) when mShieldHealth actually reaches 0. Capture the
+        // pre-hit attached LADDER eligibility here, then require the post-hit shield value/type
+        // below; a partial 20/200/499 hit must only reduce ShieldHealth (and stage image/cue).
+        var ladderShieldWasAttached = actor.IsAlive && actor.Definition.Ladder is not null &&
                                actor.ShieldType == ArmorFoley.ShieldLadder && actor.ShieldHealth > 0 &&
                                (normalMowerDrop || (amount > 0 && !flags.HasFlag(DamageFlags.BypassShield)));
         var headBeforeDamage = actor.HeadDropped;
@@ -622,7 +626,7 @@ public static partial class ActorSimulation
             !flags.HasFlag(DamageFlags.DoesntCauseFlash))
             host.PlayCue("shield_hit");
         var died = actor.ApplyDamage(amount, kind, flags);
-        if (ladderShieldDrop && !wasEatingBeforeShieldDrop)
+        if (ladderShieldWasAttached && actor.ShieldHealth <= 0 && actor.ShieldType == 0 && !wasEatingBeforeShieldDrop)
             actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, host);
         // R10-M01/D1: ordinary 51-tick MowDown (not a PlayDeathAnim death yet). Keep the
         // damage-side DropShield(0) StopEating / visible surprise effects alive for this path.
