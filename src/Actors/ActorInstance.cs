@@ -421,6 +421,10 @@ public sealed partial class ActorInstance
     /// derived IsEating pose predicate used by range/damage helpers. StopEating's RNG reroll
     /// and ladder interruption must test this flag, not the pose.</summary>
     public bool EatingActive { get; set; }
+    /// <summary>R113 OBS-R8-02 one-shot: clear an active blend only when returning from the
+    /// pre-beat fake anim_eat pose (source never entered that clip/blend). Ordinary blend0
+    /// StartWalkAnim/PlayReanim must NOT clear an existing blend.</summary>
+    public bool ClearWalkBlendPending { get; set; }
     public bool Immobilized => IceTrapTicks > 0 || ButteredCounter > 0;
     /// <summary>W5 M3 ladder carrying/placing phase and climb ownership (fields mirror source
     /// mZombiePhase PHASE_LADDER_CARRYING/PLACING, mUseLadderCol and HEIGHT_UP_LADDER).</summary>
@@ -697,6 +701,7 @@ public sealed partial class ActorInstance
         KernelButterPending = false;
         ButteredCounter = 0;
         EatingActive = false;
+        ClearWalkBlendPending = false;
         LadderCarrying = false;
         LadderPlacing = false;
         LadderPlacementTicks = 0;

@@ -840,7 +840,7 @@ public abstract partial class ActorSprite : Node2D
     }
 
     /// <summary>Drive the body walk cursor from the exact _ground animation-local frame.</summary>
-    public bool SeekWalkFrame(string animation, float localFrame, int blendTicks = 20)
+    public bool SeekWalkFrame(string animation, float localFrame, int blendTicks = 20, bool clearWalkBlend = false)
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
@@ -850,8 +850,8 @@ public abstract partial class ActorSprite : Node2D
         var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
         if (switched && blendTicks > 0)
             Body.StartBlend(blendTicks);
-        else if (switched)
-            Body.ClearBlend(); // R112 blend0 hard cut cancels any active blend (pre-beat anim_eat → original walk)
+        else if (switched && clearWalkBlend)
+            Body.ClearBlend(); // R113 OBS-R8-02: only the fake pre-beat anim_eat pose blend is cleared; ordinary blend0 PlayReanim keeps old blending as source
         if (!PlayBody(animation, true))
             return false;
         Body.AutoAdvance = false;

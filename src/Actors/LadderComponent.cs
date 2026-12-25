@@ -56,6 +56,7 @@ public static class LadderClimbRules
             // eat clip. Keep the preserved walk frame/cursor; force the pose->walk switch
             // to hard cut (no StartWalkAnim(20) blend20 from an anim_eat source state).
             actor.WalkHardCutPending = true;
+            actor.ClearWalkBlendPending = true;
         }
         actor.EatingActive = false;
         actor.Phase = ActorPhase.Walking;

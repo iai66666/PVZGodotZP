@@ -2402,7 +2402,8 @@ public sealed partial class ZombieActor : Actor
                                      !string.IsNullOrWhiteSpace(State.Definition.Reanim?.PaperWalkNoPaper)
                         ? State.Definition.Reanim!.PaperWalkNoPaper!
                         : State.WalkAnimation;
-                    Sprite.SeekWalkFrame(visualWalk, State.WalkLocalFrame, walkBlend);
+                    Sprite.SeekWalkFrame(visualWalk, State.WalkLocalFrame, walkBlend, State.ClearWalkBlendPending);
+                    State.ClearWalkBlendPending = false; // one-shot for the fake pre-beat pose return only
                     break;
                 }
                 Sprite.EndWalkSeek();

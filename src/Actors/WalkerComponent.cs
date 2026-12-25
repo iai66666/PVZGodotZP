@@ -201,8 +201,19 @@ public sealed class WalkerComponent : IActorComponent
             actor.LadderClimbActive && actor.ComponentOwnsWalk &&
             phaseBefore == ActorPhase.Attacking)
         {
-            if (eatingBefore) AdvanceClimbReanimFirstTick(actor);
+            if (eatingBefore) AdvanceStopEatingReanimFirstTick(actor);
             else AdvanceClimbGait(actor);
+        }
+        else if (actor.IsAlive && !actor.Immobilized &&
+                 phaseBefore == ActorPhase.Attacking && eatingBefore &&
+                 actor.Phase == ActorPhase.Walking && !actor.ComponentOwnsWalk)
+        {
+            // R113 MECH-01/VIS-01: ordinary/carrying StopEating -> StartWalkAnim(20) on the
+            // tick its target dies/disappears. Source Zombie::Update still runs Animate/
+            // UpdateReanim after UpdatePlaying: cursor=perTick and blend20→19 at this tick.
+            // Only the clock advances (no X): this tick's UpdateZombieWalking still saw
+            // mIsEating==true. Climb transitions are already handled above (no double).
+            AdvanceStopEatingReanimFirstTick(actor);
         }
         if (actor.IsAlive && !actor.ComponentOwnsWalk && !actor.Immobilized)
             CheckForPool(actor, context);
@@ -358,6 +369,7 @@ public sealed class WalkerComponent : IActorComponent
                     // walking gait simply continues. Preserve its frame/cursor and hard-cut
                     // the pose back to walk (no spurious StartWalkAnim(20) blend).
                     actor.WalkHardCutPending = true;
+                    actor.ClearWalkBlendPending = true;
                     actor.WalkDeltaX = 0f;
                 }
                 actor.EatAnimTime = 0f;
@@ -378,6 +390,7 @@ public sealed class WalkerComponent : IActorComponent
             if (onEatBeat)
             {
                 actor.EatingActive = true;
+                actor.ClearWalkBlendPending = false;
                 // StartEating switches to the eat clip from its frame0. Until this beat the
                 // pre-eating Attacking pose keeps the original walk frame/cursor untouched
                 // (R112 pre-beat ladder interruption restores original anim_walk untouched).
@@ -492,14 +505,17 @@ public sealed class WalkerComponent : IActorComponent
         // targets until UpdateZombieFalling sets altitude 0 / normal height. Movement continues.
         // r122 Zombie::CheckIfPreyCaught 6860 returns for IsTangleKelpTarget() before BOTH
         // FindZombieTarget and FindPlantTarget; the rival query must be gated the same way.
-        var hasRivalTarget = !actor.Falling && !actor.ChewBlocked && !actor.IsTangleKelpTarget &&
+        // R113 DATA-01: CheckIfPreyCaught !mHasHead returns before the eat-beat gate and
+        // BOTH target queries. A headless walker must keep its _ground gait and never enter
+        // Attacking; gate rival acquisition too (not only the Attacking-branch early return).
+        var hasRivalTarget = !actor.HeadDropped && !actor.Falling && !actor.ChewBlocked && !actor.IsTangleKelpTarget &&
                              context.Host.TryGetZombieFoodTarget(actor, out _);
         // r153 P_31 PUMPKIN: UpdateZombiePolevaulter runs BEFORE CheckIfPreyCaught and uses
         // FindPlantTarget(ATTACKTYPE_VAULT). The VAULT query keeps only the normal-position
         // plant (Zombie.cpp 6417-6424): the Tall-nut inside a pumpkin is still the vault
         // target (bonk at jump mAnimTime .6...7); a pumpkin-only cell has no VAULT target
         // and falls through to the CHEW query below (top = pumpkin) and eats the shell.
-        var canAcquirePlant = !actor.Falling && !actor.ChewBlocked && !hasRivalTarget &&
+        var canAcquirePlant = !actor.HeadDropped && !actor.Falling && !actor.ChewBlocked && !hasRivalTarget &&
                               !actor.MindControlled && !actor.IsTangleKelpTarget;
         if (canAcquirePlant && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped &&
             context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Vault, out var vaultPlant))
@@ -1095,10 +1111,10 @@ public sealed class WalkerComponent : IActorComponent
         AdvanceGait(actor, walk, rateFps);
     }
 
-    /// <summary>R112 same-tick UpdateReanim for StopEating→StartWalkAnim(20) that starts a
-    /// climb: advance the new walk clip one update (cursor/frame) but no X displacement,
-    /// because the source's UpdateZombieWalking for this tick still saw mIsEating==true.</summary>
-    private void AdvanceClimbReanimFirstTick(ActorInstance actor)
+    /// <summary>R112/R113 same-tick UpdateReanim for StopEating→StartWalkAnim(20) (climb or
+    /// ordinary recovery): advance the new walk clip one update (cursor/frame), no X, because
+    /// this tick's UpdateZombieWalking still saw mIsEating==true.</summary>
+    private void AdvanceStopEatingReanimFirstTick(ActorInstance actor)
     {
         var walk = ActiveWalk(actor);
         actor.WalkDeltaX = 0f;

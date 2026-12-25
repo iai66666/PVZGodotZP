@@ -254,7 +254,9 @@ public class Zombie15110Tests
         Assert.NotEqual(ActorPhase.Vaulting, z.Phase);
         Assert.False(z.Vaulted);
         Assert.False(z.VaultPoleDropped);
-        Assert.Equal(ActorPhase.Attacking, z.Phase);
+        // R113 source CheckIfPreyCaught !mHasHead gate: a headless walker never acquires
+        // targets and never enters the old Attacking pose approximation.
+        Assert.Equal(ActorPhase.Walking, z.Phase);
     }
 
     private sealed class TargetHost : IActorHost
