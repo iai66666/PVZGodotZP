@@ -83,14 +83,14 @@ public class W5M3R115Tests
                 Assert.Equal(1, DrawsSince(rngBefore, host.Rng)); // only headless bleed, no ladder placement RNG
                 Assert.True(z.LadderPlacing);
                 Assert.Equal(c.ExpectedRemaining, z.LadderPlacementTicks); // completion countdown frozen
-                Assert.Equal(System.Math.Min(50, animBefore + i + 1), z.LadderPlacingAnimTicks); // anim clock keeps advancing
+                Assert.Equal(System.Math.Min(51, animBefore + i + 1), z.LadderPlacingAnimTicks); // R116: warm float32 loop is reached at the 51st UpdateReanim (was fixed 50)
                 Assert.False(host.HasLadderAt(2, 0)); // never AddALadder
                 Assert.False(z.LadderClimbActive);
                 Assert.True(z.ComponentOwnsWalk); // still placing pose/state
                 Assert.True(z.LadderCarrying); // review10: carrying flag stays true during placing/headless fake pose
                 Assert.Equal(xHit, z.X, 4); // PLACING not Walking: no gait X
             }
-            Assert.Equal(50, z.LadderPlacingAnimTicks); // final frame hold reached
+            Assert.Equal(51, z.LadderPlacingAnimTicks); // R116 float32: warm loop reached at update51 (final hold mAnimTime=1)
             Assert.Equal(c.ExpectedRemaining, z.LadderPlacementTicks);
             Assert.True(z.LadderPlacing);
             Assert.False(host.HasLadderAt(2, 0));

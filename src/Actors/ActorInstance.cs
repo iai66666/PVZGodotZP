@@ -431,10 +431,20 @@ public sealed partial class ActorInstance
     public bool LadderCarrying { get; set; }
     public bool LadderPlacing { get; set; }
     public int LadderPlacementTicks { get; set; }
-    /// <summary>R115: completed anim_placeladder UpdateReanim ticks (1 on the PLACING transition
-    /// tick, up to PlaceTicks then held). Separate from LadderPlacementTicks so HeadDropped can
-    /// stop ladder completion (!mHasHead -> no AddALadder) while the source body reanim clock
-    /// still advances this clip every tick to the final frame hold.</summary>
+    /// <summary>R116: source Reanimation::Update float32 mAnimTime for anim_placeladder
+    /// (0..1, clamped at 1 on loop). Advanced once on the PLACING transition tick by the same-tick
+    /// UpdateReanim and on every following tick at rate PlaceRateFps * (ChilledTicks>0 ? 0.5 : 1).
+    /// This clock, not a fixed Ceiling(PlaceTicks), owns completion (mLoopCount>0).</summary>
+    public float LadderPlacingAnimTime { get; set; }
+    /// <summary>R116: source mLoopCount>0 of anim_placeladder. UpdateLadder runs before the same
+    /// tick's UpdateReanim, so completion (AddALadder/DetachShield/BeginClimb) is checked on the
+    /// tick AFTER this becomes true. HeadDropped/MindControlled still advance the anim clock but
+    /// never consume this loop flag for completion.</summary>
+    public bool LadderPlacingLoopReached { get; set; }
+    /// <summary>Number of actual anim_placeladder UpdateReanim calls since PLACING entry
+    /// (transition tick =1; stops at the loop-reaching update, warm 51 / chilled 101). Diagnostic
+    /// only; presentation uses LadderPlacingAnimTime. Separate from LadderPlacementTicks so
+    /// HeadDropped can freeze completion while the animation clock still reaches final hold.</summary>
     public int LadderPlacingAnimTicks { get; set; }
     public bool LadderClimbActive { get; set; }
     public int LadderUseCol { get; set; } = -1;
@@ -711,6 +721,8 @@ public sealed partial class ActorInstance
         LadderPlacing = false;
         LadderPlacementTicks = 0;
         LadderPlacingAnimTicks = 0;
+                LadderPlacingAnimTime = 0f;
+                LadderPlacingLoopReached = false;
         LadderClimbActive = false;
         LadderUseCol = -1;
         ShotActive = false;
@@ -973,6 +985,8 @@ public sealed partial class ActorInstance
                     LadderPlacing = false;
                     LadderPlacementTicks = 0;
                     LadderPlacingAnimTicks = 0;
+                LadderPlacingAnimTime = 0f;
+                LadderPlacingLoopReached = false;
                     LadderClimbActive = false;
                     ComponentOwnsWalk = false;
                     WalkOverride = null;
@@ -1040,6 +1054,8 @@ public sealed partial class ActorInstance
                 LadderPlacing = false;
                 LadderPlacementTicks = 0;
                 LadderPlacingAnimTicks = 0;
+                LadderPlacingAnimTime = 0f;
+                LadderPlacingLoopReached = false;
                 LadderClimbActive = false;
                 ComponentOwnsWalk = false;
                 WalkOverride = null;

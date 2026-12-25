@@ -1379,6 +1379,36 @@ public abstract partial class ActorSprite : Node2D
         return true;
     }
 
+    /// <summary>R116: seek a PLAY_ONCE_AND_HOLD timed clip from the source float32 mAnimTime
+    /// (0..1) rather than a tick count at a constant rate. Play-once frame time maps mAnimTime
+    /// over FrameCount-1 intervals, so the cursor is mAnimTime*(FrameCount-1): warm anim_placeladder
+    /// .02→.22/tick, chilled .01→.11/tick, final mAnimTime==1→last frame. This keeps the Blender
+    /// same-tick decrement rules (switched with a non-zero source-local frame = blend10→9).</summary>
+    public bool SeekTimedClipAtTime(string animation, float animTime, int blendTicks = 0)
+    {
+        if (Body is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        if (BodyDefinition?.FindAnimation(animation) is null)
+            return false;
+        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        if (switched && blendTicks > 0)
+            Body.StartBlend(blendTicks);
+        if (!PlayBody(animation, false, 1f))
+            return false;
+        Body.AutoAdvance = false;
+        _bodySeekControlled = true;
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        var localFrame = Math.Min(count - 1f, Math.Clamp(animTime, 0f, 1f) * Math.Max(0f, count - 1f));
+        Body.SeekFramePosition(localFrame);
+        if (!switched && Math.Abs(localFrame - _lastTimedClipFrame) > 0.0001f)
+            Body.StepBlendTick();
+        else if (switched && blendTicks > 0 && localFrame > 0.0001f)
+            Body.StepBlendTick(); // same-tick UpdateReanim already advanced this new timed clip
+        _lastTimedClipFrame = localFrame;
+        _lastTimedClip = animation;
+        return true;
+    }
+
     private static IEnumerable<string> EnumerateTrackNames(ReanimPlayer? player)
     {
         if (player?.Definition is { } definition)

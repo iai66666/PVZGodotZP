@@ -125,6 +125,8 @@ public sealed class LadderComponent : IActorComponent
         actor.LadderPlacing = false;
         actor.LadderPlacementTicks = 0;
         actor.LadderPlacingAnimTicks = 0;
+        actor.LadderPlacingAnimTime = 0f;
+        actor.LadderPlacingLoopReached = false;
         actor.LadderClimbActive = false;
         actor.LadderUseCol = -1;
         actor.ComponentOwnsWalk = false;
@@ -153,19 +155,22 @@ public sealed class LadderComponent : IActorComponent
             if (!actor.IsAlive || actor.Immobilized) return;
             if (actor.HeadDropped || actor.MindControlled)
             {
-                // R115 R10-DATA-01: source UpdateLadder 4076-4077 returns for !mHasHead /
+                // R115/R116 R10/R11: source UpdateLadder 4076-4077 returns for !mHasHead /
                 // mind-controlled (never AddALadder/DetachShield/BeginClimb), but the same
-                // tick's unconditional UpdateReanim still advances anim_placeladder at 24fps
-                // to its final frame and holds. Keep LadderPlacementTicks frozen (placement
-                // completion stays blocked) while the separate animation elapsed keeps going.
-                if (actor.LadderPlacingAnimTicks < _placementTicks) actor.LadderPlacingAnimTicks++;
+                // tick's unconditional UpdateReanim still advances anim_placeladder at the
+                // current source rate (24 warm / 12 chilled) to its float32 loop final hold.
+                // Keep the placement completion state frozen; only the animation clock moves.
+                AdvancePlacingAnim(actor, decrementPlacementCountdown: false);
                 return;
             }
             actor.ComponentOwnsWalk = true;
-            actor.LadderPlacementTicks--;
-            if (actor.LadderPlacementTicks > 0)
+            if (!actor.LadderPlacingLoopReached)
             {
-                if (actor.LadderPlacingAnimTicks < _placementTicks) actor.LadderPlacingAnimTicks++;
+                // R116: source UpdateLadder runs BEFORE this tick's UpdateReanim. While
+                // mLoopCount is still 0 it cannot AddALadder; advance the float32 animation
+                // clock (rate halves while ChilledTicks>0) for this tick's end-of-Update
+                // Reanimation::Update. Completion is checked on the following tick.
+                AdvancePlacingAnim(actor, decrementPlacementCountdown: true);
                 return;
             }
             if (context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Ladder, out var target))
@@ -180,6 +185,8 @@ public sealed class LadderComponent : IActorComponent
                     // mUseLadderCol + DetachShield -> StartWalkAnim(0) and climb.
                     actor.LadderPlacing = false;
                     actor.LadderPlacingAnimTicks = 0;
+                    actor.LadderPlacingAnimTime = 0f;
+                    actor.LadderPlacingLoopReached = false;
                     actor.LadderCarrying = false;
                     actor.ComponentOwnsWalk = false;
                     actor.WalkOverride = null;
@@ -198,6 +205,8 @@ public sealed class LadderComponent : IActorComponent
             // WITHOUT Rand(2); restore the carry override first.
             actor.LadderPlacing = false;
             actor.LadderPlacingAnimTicks = 0;
+            actor.LadderPlacingAnimTime = 0f;
+            actor.LadderPlacingLoopReached = false;
             actor.ComponentOwnsWalk = false;
             actor.LadderCarrying = true;
             if (_carryWalk is not null) actor.WalkOverride = _carryWalk;
@@ -224,15 +233,43 @@ public sealed class LadderComponent : IActorComponent
                     actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
                 }
                 actor.EatingActive = false;
-                // StopEating (if any) -> PLACING, anim_placeladder PLAY_ONCE_AND_HOLD @24fps.
+                // StopEating (if any) -> PLACING: PlayZombieReanim(anim_placeladder,
+                // PLAY_ONCE_AND_HOLD, blend10, 24fps) then UpdateAnimSpeed->ApplyAnimRate.
+                // The same tick ends with UpdateReanim #1 (chilled entry first update is .11,
+                // warm .22). Completion is gated by float32 mAnimTime>=1 / mLoopCount>0 on
+                // the NEXT tick, never by the legacy nominal PlaceTicks countdown below.
                 actor.LadderPlacing = true;
-                actor.LadderPlacementTicks = _placementTicks;
-                actor.LadderPlacingAnimTicks = 1; // transition tick's same-tick UpdateReanim already completed
+                actor.LadderPlacementTicks = _placementTicks; // displayed nominal countdown only (not completion)
+                actor.LadderPlacingAnimTime = 0f;
+                actor.LadderPlacingLoopReached = false;
+                actor.LadderPlacingAnimTicks = 0;
                 actor.ComponentOwnsWalk = true;
                 actor.Phase = ActorPhase.Walking;
                 actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
                 actor.WalkHardCutPending = true;
+                AdvancePlacingAnim(actor, decrementPlacementCountdown: false); // transition tick's UpdateReanim #1
             }
         }
+    }
+
+    /// <summary>R116 source anim_placeladder clock. Each UpdateReanim does the float32 add
+    /// mAnimTime += (double)0.01f * mAnimRate / mFrameCount, where ApplyAnimRate halves the
+    /// original PlaceRateFps (24→12) while ChilledTicks>0. Warm: #50=.99999958<1, #51 clamps
+    /// to 1 and mLoopCount=1; chilled: #100=.99999934<1, #101 loops. LadderPlacementTicks is
+    /// a legacy displayed countdown only and is never the completion oracle.</summary>
+    private void AdvancePlacingAnim(ActorInstance actor, bool decrementPlacementCountdown)
+    {
+        if (decrementPlacementCountdown && actor.LadderPlacementTicks > 0) actor.LadderPlacementTicks--;
+        if (actor.LadderPlacingLoopReached) return;
+        var animRate = _spec.PlaceRateFps * (actor.ChilledTicks > 0 ? 0.5f : 1f);
+        var frames = Math.Max(1, _spec.PlaceFrameCount);
+        var next = (float)((double)actor.LadderPlacingAnimTime + (double)0.01f * (double)animRate / (double)frames);
+        actor.LadderPlacingAnimTicks++;
+        if (next >= 1.0f)
+        {
+            actor.LadderPlacingLoopReached = true;
+            actor.LadderPlacingAnimTime = 1.0f; // REANIM_PLAY_ONCE_AND_HOLD clamp
+        }
+        else actor.LadderPlacingAnimTime = next;
     }
 }
