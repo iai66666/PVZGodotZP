@@ -1056,14 +1056,24 @@ public sealed partial class ActorInstance
             // eating. The wrapper starts the walk/RNG; here clear the logical carrying mode.
             if (Definition.Ladder is not null)
             {
+                // R126 R23-VIS-01: DetachShield only changes phase/arms/StartWalkAnim; it never
+                // cancels HEIGHT_UP_LADDER. A carrying Z22 may already be climbing an existing
+                // ladder while still owning its 500 shield. Preserve climb-active / walk ownership
+                // so StepClimb continues altitude to90 and starts Falling; only non-climbing
+                // ground drops clear them. WalkOverride is still cleared (ordinary StartWalkAnim
+                // selection replaces the carry gait) and the climb advances with the new walk.
+                var wasClimbingLadder = LadderClimbActive;
                 LadderCarrying = false;
                 LadderPlacing = false;
                 LadderPlacementTicks = 0;
                 LadderPlacingAnimTicks = 0;
                 LadderPlacingAnimTime = 0f;
                 LadderPlacingLoopReached = false;
-                LadderClimbActive = false;
-                ComponentOwnsWalk = false;
+                if (!wasClimbingLadder)
+                {
+                    LadderClimbActive = false;
+                    ComponentOwnsWalk = false;
+                }
                 WalkOverride = null;
                 WalkHardCutPending = true;
                 if (EatingActive)
@@ -1075,7 +1085,16 @@ public sealed partial class ActorInstance
                     EatAnimLastTime = -1f;
                     EatRestartPending = true; // R120 DetachShield PlayZombieReanim anim_eat LOOP blend20 at frame0 immediately
                 }
-                else Phase = ActorPhase.Walking;
+                else
+                {
+                    // R126 R23-MECH-01: leaving the pre-beat fake Attacking(!EatingActive)
+                    // anim_laddereat pose via DetachShield is the R112/R114 hard-cut exit:
+                    // clear its residual blend snapshot. Never set this for real EatingActive
+                    // (R120 must keep anim_eat StartBlend20 -> 19 frozen decay); ordinary walking
+                    // and placing detaches also keep their existing blend state.
+                    if (Phase == ActorPhase.Attacking) ClearWalkBlendPending = true;
+                    Phase = ActorPhase.Walking;
+                }
             }
         }
         if (helmetDepleted)
