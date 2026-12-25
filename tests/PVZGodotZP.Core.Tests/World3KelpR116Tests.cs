@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -111,7 +111,7 @@ public class World3KelpR116Tests
         Assert.Equal("body", blink.AttachTo);
         Assert.Equal("anim_face", blink.AttachTrack);
         Assert.Equal("anim_eye", blink.HideTrackPrefix);
-        Assert.Equal(49, ActorCatalog.KnownComponentTypes.Count); // W5 M8: + gargantuar + imp + marigold
+        Assert.Equal(50, ActorCatalog.KnownComponentTypes.Count); // W5 M10: + boss
         Assert.Contains("tangleKelp", ActorCatalog.KnownComponentTypes);
         Assert.Contains("zamboni", ActorCatalog.KnownComponentTypes);
         Assert.Contains("bobsled", ActorCatalog.KnownComponentTypes);
@@ -204,10 +204,10 @@ public class World3KelpR116Tests
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(42).Definition, data)); // R93: 5-2
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(43).Definition, data)); // W5 M3: 5-3
         var p510 = data.GetLevel(50).Definition;
-        Assert.Equal(3, p510.SchemaVersion); Assert.NotEqual(true, p510.Capabilities?.LevelScene);
-        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(p510, data));
-        Assert.False(LevelSceneRoute.IsImplemented(p510, data));
-        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(3, p510.SchemaVersion); Assert.True(p510.Capabilities?.LevelScene == true);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(p510, data));
+        Assert.True(LevelSceneRoute.IsImplemented(p510, data));
+        Assert.Equal(50, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     // ------------------------------------------------------------------ target rules

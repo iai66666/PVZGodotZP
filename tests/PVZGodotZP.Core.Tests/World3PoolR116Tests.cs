@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
@@ -210,9 +210,9 @@ public class World3PoolR116Tests
         // W5 M9: only metadata-only 5-10 (schema3, cap=false) remains pending.
         var level = data.GetLevel(50);
         Assert.Equal(3, level.Definition.SchemaVersion);
-        Assert.False(level.Definition.Capabilities?.LevelScene == true);
-        Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
-        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
-        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.True(level.Definition.Capabilities?.LevelScene == true);
+        Assert.True(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
+        Assert.Equal(50, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 }

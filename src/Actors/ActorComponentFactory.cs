@@ -51,6 +51,7 @@ public static class ActorComponentFactory
             "gargantuar" => new GargantuarComponent(definition, actor, catalog),
             "imp" => new ImpComponent(definition, actor),
             "marigold" => new MarigoldComponent(definition, actor, actor.AttackInterval),
+            "boss" => new BossComponent(definition, actor),
             "balloon" => new BalloonComponent(definition, actor),
             "splitpea" => new SplitPeaComponent(definition, actor, catalog),
             "starfruit" => new StarfruitComponent(definition, actor, catalog),

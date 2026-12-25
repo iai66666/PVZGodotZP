@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
@@ -75,9 +75,9 @@ public class CapabilityReportTests
 
         // Known baseline at r99 (already pinned by LevelRoutingTests): the report must not hide it.
         // r141: 4-1..4-10 all routed; W5 M1 5-1 + M2 5-2 + W5 M3 5-3 routed; 5-4..5-9 pending, 5-10 metadata-only.
-        Assert.Equal(49, expectedRouted.Length);
+        Assert.Equal(50, expectedRouted.Length);
         Assert.Equal("1-1", expectedRouted[0]);
-        Assert.Equal("5-9", expectedRouted[^1]);
+        Assert.Equal("5-10", expectedRouted[^1]);
         Assert.Contains("3-1", expectedRouted);
         Assert.Contains("3-2", expectedRouted);
         Assert.Contains("3-3", expectedRouted);
@@ -107,15 +107,15 @@ public class CapabilityReportTests
         Assert.Contains("5-7", expectedRouted);
         Assert.Contains("5-8", expectedRouted);
         Assert.Contains("5-9", expectedRouted);
-        Assert.DoesNotContain("5-10", expectedRouted);
-        Assert.DoesNotContain("5-10", expectedRouted);
+        Assert.Contains("5-10", expectedRouted);
+        Assert.Contains("5-10", expectedRouted);
 
         var final = rows.Single(row => row.GetProperty("id").GetString() == "5-10");
         Assert.Equal(3, final.GetProperty("schemaVersion").GetInt32());
-        Assert.False(final.GetProperty("declaresLevelScene").GetBoolean());
-        Assert.False(final.GetProperty("routable").GetBoolean());
+        Assert.True(final.GetProperty("declaresLevelScene").GetBoolean());
+        Assert.True(final.GetProperty("routable").GetBoolean());
         Assert.True(final.GetProperty("finishesAdventure").GetBoolean());
-        Assert.Contains("capabilities.levelScene", final.GetProperty("unsupportedReason").GetString(), StringComparison.Ordinal);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, final.GetProperty("unsupportedReason").ValueKind);
 
         var bowl = rows.Single(row => row.GetProperty("id").GetString() == "1-5");
         Assert.Equal("wallnut_bowling", bowl.GetProperty("minigameMode").GetString());
@@ -133,7 +133,7 @@ public class CapabilityReportTests
         var committed = document.RootElement.GetProperty("actors");
 
         AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 40, expectedTotal: 49); // W5 M9: + P_40 MELON_PULT
-        AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 24, expectedTotal: 33); // W5 M8: + Z_24 GARGANTUAR + Z_25 IMP
+        AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 25, expectedTotal: 33); // W5 M10: + Z_26 BOSS
     }
 
     [Fact]

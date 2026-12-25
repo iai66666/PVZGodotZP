@@ -1,0 +1,71 @@
+using System;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.UI.Menus;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>W5 M10 final Boss mode: data-driven Boss config, one Z26 spawned at battle start,
+/// normal wave spawning suppressed; conveyor 6-card belt remains; BossDefeated starts the
+/// silver-sunflower first-clear or credits-note replay award via existing LevelAward flow.</summary>
+public sealed partial class LevelRuntime
+{
+    private long _bossHandle;
+    private bool _bossDefeated;
+    private bool _bossWasFirstClear;
+    public bool IsBossLevelActive => Definition.Boss?.Enabled == true;
+    public bool BossDefeatedFlag => _bossDefeated;
+    public long BossHandle => _bossHandle;
+    public bool BossWasFirstClear => _bossWasFirstClear;
+    public LevelRewardDefinition? ActiveAwardReward => _levelAwardReward ?? Definition.Reward;
+    public bool BossIsRvPhase
+    {
+        get
+        {
+            if (!IsBossLevelActive || _bossHandle == 0 || Bridge is not ActorSceneBridge bridge) return false;
+            var boss = bridge.TryGetActorState((int)_bossHandle);
+            return boss is not null && boss.State == BossComponent.DropRv;
+        }
+    }
+    private void InitializeBossBattle()
+    {
+        if (!IsBossLevelActive) return;
+        var id = Definition.Boss!.ZombieActorId;
+        var h = SpawnZombieActor(new ActorSpawnRequest(id, 700f, GetRowYForRow(Plan, 2, 700f), 2, true, false, string.Empty, Array.Empty<string>()));
+        _bossHandle = h.Id; _bossDefeated = false; _bossWasFirstClear = false;
+        GD.Print($"LEVEL boss battle init actor={id} handle={_bossHandle} background={Definition.Boss.BackgroundId} night={Definition.Boss.Night} wavesSuppressed={Definition.Boss.SuppressNormalWaves}");
+    }
+    /// <summary>IActorHost.BossDefeated callback from BossComponent when boss HP floors at1.</summary>
+    public void OnBossDefeated(ActorInstance boss)
+    {
+        if (_bossDefeated || !IsBossLevelActive || Phase != LevelPhase.Battle) return;
+        _bossDefeated = true;
+        var profile = UserProfileStore.LoadOrCreate();
+        _bossWasFirstClear = !profile.AdventureFinished;
+        if (Bridge is ActorSceneBridge sceneBridge) sceneBridge.KillOtherZombiesForBoss(_bossHandle);
+        if (_bossWasFirstClear)
+        {
+            var diamonds = Math.Max(0, Definition.Boss!.FirstClearDiamonds);
+            for (var i = 0; i < diamonds; i++) _ = SpawnCoinForTest(CoinKind.Diamond, 370 + i * 20, 100, CoinSpawnMotion.Coin);
+        }
+        var reward = _bossWasFirstClear ? Definition.Reward : Definition.Boss!.ReplayReward;
+        GD.Print($"LEVEL boss defeated handle={_bossHandle} firstClear={_bossWasFirstClear} reward={(reward is null ? "none" : reward.EffectiveKind + ":" + reward.EffectiveAwardNameKey + ":" + reward.NoteId)} diamonds={(_bossWasFirstClear ? Definition.Boss!.FirstClearDiamonds : 0)}");
+        if (reward is null) BeginNoRewardFadeOut(); else BeginLevelAward(reward, boss.X, boss.Y);
+    }
+    internal int CountEmptyFlowerPotsForBoss()
+    {
+        if (Bridge is not IActorCombatBridge combat) return 0;
+        var actors = combat.SnapshotActors(); var empty = 0;
+        foreach (var pot in actors)
+        {
+            if (!pot.IsPlant || !pot.IsAlive || pot.ActorId != "P_34") continue;
+            var occupied = false;
+            foreach (var other in actors)
+                if (other.IsPlant && other.IsAlive && other.Handle != pot.Handle && other.Row == pot.Row && MathF.Abs(other.X - pot.X) < 30f) { occupied = true; break; }
+            if (!occupied) empty++;
+        }
+        return empty;
+    }
+}

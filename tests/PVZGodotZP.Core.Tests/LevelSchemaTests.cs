@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using Xunit;
@@ -129,7 +129,7 @@ public class LevelSchemaTests
         Assert.Equal(6, level11.Chooser!.Required);
         Assert.Equal(9, level11.Chooser.Pool.Count);
         Assert.Contains("PUFF_SHROOM", level11.Chooser.Pool);
-        Assert.Equal(40, data.GetLevel(50).Definition.SeedBank.Chooser!.Pool.Count);
+        Assert.Equal("conveyor", data.GetLevel(50).Definition.SeedBank.Mode); Assert.Equal(6, data.GetLevel(50).Definition.Conveyor!.Pool.Count);
 
         // Rewards follow the same unlock count: first level, shovel level, night transition, final.
         Assert.Equal("SUNFLOWER", data.GetLevel(1).Definition.Reward!.Seeds.Single());
@@ -139,7 +139,7 @@ public class LevelSchemaTests
         Assert.Equal(new[] { "SHOVEL" }, data.GetLevel(4).Definition.Reward!.GetUnlockIds());
         Assert.Equal("POTATO_MINE", data.GetLevel(5).Definition.Reward!.Seeds.Single());
         Assert.Equal("PUFF_SHROOM", data.GetLevel(10).Definition.Reward!.Seeds.Single());
-        Assert.Null(data.GetLevel(50).Definition.Reward);
+        Assert.NotNull(data.GetLevel(50).Definition.Reward); Assert.Equal("SILVER_SUNFLOWER_TROPHY", data.GetLevel(50).Definition.Reward!.AwardNameKey);
     }
 
     [Fact]

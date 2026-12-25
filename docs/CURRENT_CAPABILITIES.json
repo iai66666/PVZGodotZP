@@ -10,8 +10,8 @@
   },
   "levels": {
     "total": 50,
-    "routedCount": 49,
-    "pendingCount": 1,
+    "routedCount": 50,
+    "pendingCount": 0,
     "routedIds": [
       "1-1",
       "1-2",
@@ -61,17 +61,16 @@
       "5-6",
       "5-7",
       "5-8",
-      "5-9"
-    ],
-    "pendingIds": [
+      "5-9",
       "5-10"
     ],
+    "pendingIds": [],
     "schemaVersionCounts": {
       "3": 50
     },
     "levelSceneDeclarations": {
-      "true": 49,
-      "false": 1,
+      "true": 50,
+      "false": 0,
       "unspecified": 0
     },
     "byArea": [
@@ -150,18 +149,16 @@
           "roof"
         ],
         "total": 10,
-        "routed": 9,
+        "routed": 10,
         "schemaVersionCounts": {
           "3": 10
         },
         "levelSceneDeclarations": {
-          "true": 9,
-          "false": 1,
+          "true": 10,
+          "false": 0,
           "unspecified": 0
         },
-        "unsupportedReasons": {
-          "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability": 1
-        }
+        "unsupportedReasons": {}
       }
     ],
     "levels": [
@@ -859,11 +856,11 @@
         "schemaVersion": 3,
         "handler": "adventure",
         "minigameMode": "",
-        "conveyorMode": "",
-        "declaresLevelScene": false,
+        "conveyorMode": "weighted_pool",
+        "declaresLevelScene": true,
         "finishesAdventure": true,
-        "routable": false,
-        "unsupportedReason": "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability"
+        "routable": true,
+        "unsupportedReason": null
       }
     ]
   },
@@ -928,8 +925,8 @@
     },
     "zombies": {
       "total": 33,
-      "implemented": 24,
-      "dataOnly": 9,
+      "implemented": 25,
+      "dataOnly": 8,
       "implementedIds": [
         "Z_01",
         "Z_02",
@@ -954,11 +951,11 @@
         "Z_22",
         "Z_23",
         "Z_24",
-        "Z_25"
+        "Z_25",
+        "Z_26"
       ],
       "dataOnlyIds": [
         "Z_11",
-        "Z_26",
         "Z_27",
         "Z_28",
         "Z_29",

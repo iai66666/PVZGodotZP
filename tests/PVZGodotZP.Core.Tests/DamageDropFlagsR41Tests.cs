@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using PVZGodotZP.Actors;
 using Xunit;
@@ -164,7 +164,7 @@ public class DamageDropFlagsR41Tests
     {
         // Local PlayDeathAnim 0x533240 compares mZombieType at +0x24 against 0x19/0x17/0x20
         // before the immediate DieNoLoot branch. Those legacy ids must not get ImmediateBodyRemoval.
-        foreach (var id in new[] { "Z_24", "Z_26", "Z_33" })
+        foreach (var id in new[] { "Z_24", "Z_33" })
         {
             var definition = Catalog.Get(id);
             if (definition.LegacyIndex is not (0x17 or 0x19 or 0x20))

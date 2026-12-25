@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
@@ -22,7 +22,7 @@ public class W5M7R135Tests
     {
         var data = Data; var l = data.GetLevel(47).Definition;
         Assert.Equal("5-7", l.Id); Assert.Equal(47, l.Index); Assert.Equal(3, l.SchemaVersion); Assert.True(l.Capabilities?.LevelScene == true);
-        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(48).Definition, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(49).Definition, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(50).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(48).Definition, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(49).Definition, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(50).Definition, data));
         Assert.Equal("roof", l.Terrain.Kind); Assert.Equal(15, FlowerPotRules.PreplacedRoofCells(l.Index, false, true).Length);
         Assert.Equal("chooser", l.SeedBank.Mode); Assert.Equal(10, l.SeedBank.Capacity); Assert.Equal(6, l.SeedBank.Chooser!.Required);
         Assert.Equal(38, l.SeedBank.Chooser.Pool.Count); Assert.Equal("UMBRELLA_LEAF", l.SeedBank.Chooser.Pool[^1]);
@@ -31,7 +31,7 @@ public class W5M7R135Tests
         Assert.Equal(new[] { 9, 19, 29 }, l.Waves.Points.FlagWaves.ToArray());
         Assert.All(l.Waves.Points.Budgets, b => Assert.Null(b.IntroZombie)); // 5-7 no introduced/forced intro zombie
         Assert.Equal("grazetheroof", l.Music.Track); Assert.Equal("MARIGOLD", Assert.Single(l.Reward!.Seeds)); Assert.Equal("5-8", l.NextLevel);
-        Assert.Equal(3, data.GetLevel(48).Definition.SchemaVersion); Assert.Equal(3, data.GetLevel(49).Definition.SchemaVersion); Assert.NotEqual(true, data.GetLevel(50).Definition.Capabilities?.LevelScene);
+        Assert.Equal(3, data.GetLevel(48).Definition.SchemaVersion); Assert.Equal(3, data.GetLevel(49).Definition.SchemaVersion); Assert.True(data.GetLevel(50).Definition.Capabilities?.LevelScene == true);
     }
 
     [Fact]

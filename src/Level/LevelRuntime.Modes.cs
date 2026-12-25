@@ -147,6 +147,7 @@ public sealed partial class LevelRuntime
             _bowlingLineVisible = true;
         _boardMode.InitializeBattle();
         _conveyor?.InitializeBattle();
+        InitializeBossBattle();
     }
 
     private void TickModeBattle()
@@ -712,6 +713,18 @@ public sealed partial class LevelRuntime
                         }
                     }
                     weight = ConveyorWeightRules.Ramp(weight, ramp.MinCount, ramp.MaxCount, ramp.EndWeight, totalSame);
+                }
+                // W5 M10 Challenge.cpp 1640-1658 final boss modifiers: attack plants
+                // MELONPULT/KERNELPULT/CABBAGEPULT lose weight with <=2 / <=5 empty pots;
+                // FLOWER_POT weight=500 while BossPhase DROP_RV (RV landing imminent).
+                if (weight > 0 && _host.IsBossLevelActive)
+                {
+                    if (canonical is "MELON_PULT" or "KERNEL_PULT" or "CABBAGE_PULT")
+                    {
+                        var emptyPots = _host.CountEmptyFlowerPotsForBoss();
+                        if (emptyPots <= 2) weight /= 5; else if (emptyPots <= 5) weight /= 3;
+                    }
+                    if (canonical == "FLOWER_POT" && _host.BossIsRvPhase) weight = 500;
                 }
                 // Original Challenge.cpp: this protection only runs when the pool has >2 entries.
                 if (pool.Count > 2 && weight > 0)

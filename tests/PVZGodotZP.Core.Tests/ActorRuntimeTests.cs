@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -88,7 +88,7 @@ public class ActorRuntimeTests
         foreach (var zombie in catalog.Zombies)
         {
             Assert.NotNull(zombie.Appearance);
-            if (zombie.LegacyId is "GARGANTUAR" or "IMP")
+            if (zombie.LegacyId is "GARGANTUAR" or "IMP" or "BOSS")
             {
                 // W5 M8 source Gargantuar/Imp explicitly set mVariant=false (no tongue/hair variant).
                 Assert.Equal(0f, zombie.Appearance!.VariantChance, 3);

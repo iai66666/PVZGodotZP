@@ -230,6 +230,7 @@ public static class ComponentParameterRules
             ["gargantuar"] = Specs(N("smashTime"), N("throwTime"), N("smashRateFps"), N("smashFrames"), N("throwRateFps"), N("throwFrames"), S("impActorId"), N("impGravity")),
             ["imp"] = Specs(N("gravity"), N("landRateFps"), N("landFrames")),
             ["marigold"] = Specs(I("initialMinTicks"), I("initialMaxTicks"), I("intervalMinTicks"), I("intervalMaxTicks"), I("endingTicks"), I("goldChancePercent")),
+            ["boss"] = Specs(),
             ["catapult"] = Specs(
                 I("summonCounter"), I("launchPhaseCounter"), N("fireTime"), N("shootRateFps"),
                 I("shootFrames"), N("fireOriginX"), N("fireOriginY"), S("projectile"),

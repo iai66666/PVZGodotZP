@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -270,7 +270,7 @@ public class PoolStreetPreviewR129Tests
     {
         var catalog = Catalog;
         var implemented = catalog.Zombies.Where(zombie => zombie.Status == ActorImplementationStatus.Implemented).ToArray();
-        Assert.Equal(24, implemented.Length); // W5 M8: + Z_24 GARGANTUAR + Z_25 IMP
+        Assert.Equal(25, implemented.Length); // W5 M10: + Z_26 BOSS
         foreach (var zombie in implemented)
         {
             Assert.NotNull(zombie.Reanim);

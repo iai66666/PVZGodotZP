@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -156,7 +156,7 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(dolphin, budgets[19].ForcedZombieTypeIndices[^1]);
         Assert.Equal(new[] { cone }, budgets[19].MissingZombieTypeIndices.ToArray());
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
-        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 roof route
+        Assert.Equal(50, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 roof route
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));

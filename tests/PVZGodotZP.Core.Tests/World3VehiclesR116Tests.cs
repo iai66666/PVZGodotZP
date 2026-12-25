@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -119,9 +119,9 @@ public class World3VehiclesR116Tests
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(46).Definition, data)); // W5 M6: 5-6 opened
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(47).Definition, data)); // W5 M7: 5-7 opened
         var p510 = data.GetLevel(50).Definition;
-        Assert.Equal(3, p510.SchemaVersion); Assert.NotEqual(true, p510.Capabilities?.LevelScene);
-        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(p510, data));
-        Assert.Equal(49, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Equal(3, p510.SchemaVersion); Assert.True(p510.Capabilities?.LevelScene == true);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(p510, data));
+        Assert.Equal(50, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public class World3VehiclesR116Tests
         Assert.Equal(150, bobsled.GetInt("crashTicks", 0));
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
-        Assert.Equal(24, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M8: + Z_24 GARGANTUAR + Z_25 IMP
+        Assert.Equal(25, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M10: + Z_26 BOSS
         Assert.Equal(40, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M9: + P_40 MELON_PULT
     }
 

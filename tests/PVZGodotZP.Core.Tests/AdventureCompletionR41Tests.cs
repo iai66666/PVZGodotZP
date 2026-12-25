@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
@@ -43,12 +43,11 @@ public class AdventureCompletionR41Tests
         Assert.Equal("5-10", final.Id);
         Assert.Equal(3, final.SchemaVersion); // completion metadata is v3 shape; routing is a separate capability.
         Assert.True(final.Completion?.FinishesAdventure == true);
-        Assert.True(final.Capabilities is { LevelScene: false });
-        Assert.False(LevelSceneRoute.IsImplemented(final, data));
-        Assert.True(LevelSceneRoute.IsPendingMigration(final, data));
+        Assert.True(final.Capabilities is { LevelScene: true });
+        Assert.True(LevelSceneRoute.IsImplemented(final, data));
+        Assert.False(LevelSceneRoute.IsPendingMigration(final, data));
         var routeReason = LevelSceneRoute.GetUnsupportedReason(final, data);
-        Assert.NotNull(routeReason);
-        Assert.Contains("capabilities.levelScene", routeReason, StringComparison.Ordinal);
+        Assert.Null(routeReason);
     }
 
     [Fact]
@@ -114,19 +113,19 @@ public class AdventureCompletionR41Tests
         {
             var definition = data.GetLevel(ordinal).Definition;
             visited.Add(definition.Id);
-            Assert.False(string.IsNullOrWhiteSpace(definition.NextLevel));
+            if (string.IsNullOrWhiteSpace(definition.NextLevel)) break; // final boss: nextLevel empty, adventure complete
             ordinal = data.GetLevel(ordinal + 1).Index;
             Assert.Equal(data.GetLevel(ordinal - 1).Definition.NextLevel, data.GetLevel(ordinal).Id);
         }
 
         // r141: 4-1..4-9 are all routed; the natural chain stops at legacy 4-10.
-        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10", "3-1", "3-2", "3-3", "3-4", "3-5", "3-6", "3-7", "3-8", "3-9", "3-10", "4-1", "4-2", "4-3", "4-4", "4-5", "4-6", "4-7", "4-8", "4-9", "4-10" , "5-1", "5-2", "5-3", "5-4", "5-5", "5-6", "5-7", "5-8", "5-9" }, visited.ToArray()); // W5 M9: 5-9 routed, stops at pending metadata-only 5-10
+        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10", "3-1", "3-2", "3-3", "3-4", "3-5", "3-6", "3-7", "3-8", "3-9", "3-10", "4-1", "4-2", "4-3", "4-4", "4-5", "4-6", "4-7", "4-8", "4-9", "4-10" , "5-1", "5-2", "5-3", "5-4", "5-5", "5-6", "5-7", "5-8", "5-9", "5-10" }, visited.ToArray()); // W5 M10: all 50 routed; final boss has empty nextLevel
         Assert.Equal(50, ordinal);
         Assert.Equal("5-10", data.GetLevel(ordinal).Id);
         Assert.Equal(3, data.GetLevel(ordinal).Definition.SchemaVersion);
-        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(ordinal).Definition, data));
-        Assert.NotEqual(true, data.GetLevel(ordinal).Definition.Capabilities?.LevelScene);
-        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(ordinal).Definition, data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(ordinal).Definition, data));
+        Assert.True(data.GetLevel(ordinal).Definition.Capabilities?.LevelScene == true);
+        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(ordinal).Definition, data));
     }
 
     [Fact]

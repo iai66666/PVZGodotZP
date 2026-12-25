@@ -68,6 +68,7 @@ public sealed class ActorCatalog
         "gargantuar",
         "imp",
         "marigold",
+        "boss",
         "balloon",
         "splitpea",
         "starfruit",

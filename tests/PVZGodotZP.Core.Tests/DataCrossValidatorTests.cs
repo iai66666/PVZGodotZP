@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -103,7 +103,7 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(49, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M9: 5-9 opened
+        Assert.Equal(50, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M10: final boss routed
         // W5 M9: 5-9 opened with MELON_PULT implemented; only metadata-only 5-10 remains and its chooser pool has no dataOnly plant.
         Assert.DoesNotContain(baseline.Data.Levels.Where(level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)),
             level => level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
@@ -111,7 +111,7 @@ public class DataCrossValidatorTests
         // W5 M8: all allowed zombies of the remaining legacy levels are implemented; dataOnly BOSS stays in catalog.
         Assert.DoesNotContain(baseline.Data.Levels.Where(level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)),
             level => level.Definition.AllowedZombies.Any(dataOnlyZombies.Contains));
-        Assert.Contains(baseline.Actors.Zombies, z => z.LegacyId == "BOSS" && dataOnlyZombies.Contains(z.LegacyId));
+        Assert.Contains(baseline.Actors.Zombies, z => z.LegacyId == "ZOMBIE_PEA_HEAD" && dataOnlyZombies.Contains(z.LegacyId));
         Assert.Contains(baseline.Almanac.Plants, plant => dataOnlyPlants.Contains(plant.Id));
         Assert.Contains(baseline.Almanac.Zombies, zombie => dataOnlyZombies.Contains(zombie.Id));
     }
@@ -120,7 +120,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(49, known.Count); // W5 M8: + gargantuar + imp + marigold
+        Assert.Equal(50, known.Count); // W5 M10: + boss
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -151,7 +151,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(49, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M8: + gargantuar + imp + marigold
+        Assert.Equal(50, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M10: + boss
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");

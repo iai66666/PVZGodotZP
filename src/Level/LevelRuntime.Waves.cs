@@ -22,6 +22,11 @@ public sealed partial class LevelRuntime
         // is retained only because original PickZombieWaves consumed those RNG draws at InitLevel.
         if (ScaryPotterActive)
             return;
+        // W5 M10 Challenge::UpdateZombieSpawning returns true for IsFinalBossLevel
+        // (Challenge.cpp 2653-2671): normal zombie waves are suppressed; the boss is the only
+        // spawner via BossComponent and victory is handled by its BossDefeated callback.
+        if (Definition.Boss is { Enabled: true, SuppressNormalWaves: true })
+            return;
         // Generic whack_a_zombie mode: original Challenge::WhackAZombieSpawning replaces
         // Board::UpdateZombieSpawning entirely; normal point budgets are never read.
         if (WhackAZombieActive)

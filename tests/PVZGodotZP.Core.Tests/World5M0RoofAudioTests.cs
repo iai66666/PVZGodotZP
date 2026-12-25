@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
@@ -57,15 +57,15 @@ public class World5M0RoofAudioTests
         // W5 M1 R49: 5-1; W5 M2 R93: 5-2 is the second routed grazettheroof level. 5-3..5-9 keep
         // legacy mainmusic until their own milestones, and 5-10 keeps metadata-only cap=false.
         var data = GameDataLoader.LoadEmbedded();
-        Assert.Equal(new[] { "5-1", "5-2", "5-3", "5-4", "5-6", "5-7", "5-8", "5-9" }, data.Levels.Where(l => string.Equals(l.Definition.Music.Track, "grazetheroof", StringComparison.OrdinalIgnoreCase)).Select(l => l.Id).ToArray());
+        Assert.Equal(new[] { "5-1", "5-2", "5-3", "5-4", "5-6", "5-7", "5-8", "5-9", "5-10" }, data.Levels.Where(l => string.Equals(l.Definition.Music.Track, "grazetheroof", StringComparison.OrdinalIgnoreCase)).Select(l => l.Id).ToArray());
         Assert.Equal("grazetheroof", data.GetLevel(41).Definition.Music.Track);
         Assert.Equal("grazetheroof", data.GetLevel(42).Definition.Music.Track);
-        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 routed
+        Assert.Equal(50, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: 5-4 routed
         for (var i = 50; i <= 50; i++)
         {
             var def = data.GetLevel(i).Definition;
-            Assert.False(LevelSceneRoute.IsImplemented(def, data), def.Id);
-            Assert.False(def.Capabilities?.LevelScene == true, def.Id);
+            Assert.True(LevelSceneRoute.IsImplemented(def, data), def.Id);
+            Assert.True(def.Capabilities?.LevelScene == true, def.Id);
         }
     }
 }

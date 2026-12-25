@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
@@ -16,14 +16,14 @@ public class W5M9R136Tests
     {
         var data = GameDataLoader.LoadEmbedded(); var l = data.GetLevel(49).Definition;
         Assert.Equal("5-9", l.Id); Assert.Equal(49, l.Index); Assert.Equal(3, l.SchemaVersion); Assert.True(l.Capabilities?.LevelScene == true);
-        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(50).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(50).Definition, data));
         Assert.Equal("roof", l.Terrain.Kind); Assert.Equal(15, FlowerPotRules.PreplacedRoofCells(l.Index, false, true).Length); Assert.Equal(40, l.SeedBank.Chooser!.Pool.Count); Assert.Equal("MELON_PULT", l.SeedBank.Chooser.Pool[^1]);
         Assert.Equal(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "JACK_IN_THE_BOX_ZOMBIE", "BUNGEE_ZOMBIE", "LADDER_ZOMBIE", "CATAPULT_ZOMBIE", "GARGANTUAR" }, l.AllowedZombies.ToArray()); Assert.DoesNotContain("IMP", l.AllowedZombies);
         Assert.Equal(30, l.Waves.Count); Assert.Equal(30, l.Waves.Points!.Budgets.Count); Assert.Equal(1800, l.Waves.FirstCountdown); Assert.Equal(1800, l.FirstCountdownReplay); Assert.Equal(1.0, l.Waves.Points.PointMultiplier); Assert.Equal(new[] { 9, 19, 29 }, l.Waves.Points.FlagWaves.ToArray());
         Assert.All(l.Waves.Points.Budgets, b => Assert.Null(b.IntroZombie)); Assert.Equal("grazetheroof", l.Music.Track);
         var r = l.Reward!; Assert.Equal("note", r.EffectiveKind); Assert.Equal("finalNote", r.NoteId); Assert.Equal("ZombieNoteSmall.png", r.EffectiveDropTexture); Assert.Equal("Zombiefinalnote.png", r.EffectiveNoteTextTexture); Assert.Empty(r.Seeds); Assert.Equal(0, r.Money); Assert.Equal("FOUND_NOTE", r.AwardTitleKey); Assert.Equal("5-10", l.NextLevel);
         Assert.Equal(3, data.GetLevel(50).Definition.SchemaVersion); // untouched metadata-only v3, cap=false
-        Assert.NotEqual(true, data.GetLevel(50).Definition.Capabilities?.LevelScene); Assert.Null(data.GetLevel(50).Definition.Reward);
+        Assert.True(data.GetLevel(50).Definition.Capabilities?.LevelScene == true); Assert.NotNull(data.GetLevel(50).Definition.Reward);
     }
 
     [Fact]

@@ -403,6 +403,8 @@ public interface IActorHost
     void SunRequest(ActorInstance source, int value, float x, float y);
     /// <summary>W5 M8 Marigold single silver/gold coin (Board::AddCoin at mX,mY, COIN_MOTION_COIN).</summary>
     void MarigoldCoinRequest(ActorInstance source, bool gold) { }
+    /// <summary>W5 M10 final Boss defeated: host handles other zombies, first-clear/replay award.</summary>
+    void BossDefeated(ActorInstance boss) { }
     void ChompRequest(ActorInstance source, ActorTarget target);
     /// <summary>
     /// r66 Zombie::DropLoot entry: called once per zombie life at the original semantic point
@@ -728,6 +730,8 @@ public class NullActorHost : IActorHost
 
     public void MarigoldCoinRequest(ActorInstance source, bool gold) => MarigoldCoins.Add((gold, source.X, source.Y));
     public virtual long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot) => 0;
+    public bool BossWasDefeated { get; private set; }
+    public void BossDefeated(ActorInstance boss) { _ = boss; BossWasDefeated = true; }
     public void SunRequest(ActorInstance source, int value, float x, float y) =>
         Suns.Add(new SunRequest(source.Handle, value, x, y));
 

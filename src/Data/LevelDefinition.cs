@@ -167,6 +167,8 @@ public sealed class LevelDefinition
     /// UserProfile.AdventureFinished。读取方（SeedChooserPolicy / Selector）策略不变。
     /// </summary>
     public LevelCompletionDefinition? Completion { get; set; }
+    /// <summary>W5 M10 final boss challenge config (data-driven, no level-id branches).</summary>
+    public LevelBossDefinition? Boss { get; set; }
 
     /// <summary>重玩时的首波倒计时（tick）；0 表示与 <see cref="Waves"/>.FirstCountdown 相同。
     /// 例如 1-2 首通 5000 / 重玩 1800。</summary>
@@ -864,6 +866,18 @@ public sealed class LevelRewardDefinition
 /// unlock-count 规则不变，RetailSeedsAvailable 返回 49；first-time 重玩进入选卡；
 /// Selector 完成态按 AdventureFinished 解锁。
 /// </summary>
+public sealed class LevelBossDefinition
+{
+    public bool Enabled { get; set; }
+    public string ZombieActorId { get; set; } = "Z_26";
+    public string BackgroundId { get; set; } = "BACKGROUND_6_BOSS";
+    public bool Night { get; set; } = true;
+    public bool SuppressNormalWaves { get; set; } = true;
+    public int FirstClearDiamonds { get; set; } = 3;
+    /// <summary>Replay credits/final note built from data for a finished-adventure boss run.</summary>
+    public LevelRewardDefinition? ReplayReward { get; set; }
+}
+
 public sealed class LevelCompletionDefinition
 {
     /// <summary>通关本关是否完成一轮冒险（原版 FINAL_LEVEL 结算 mFinishedAdventure++ → bool 持久化）。</summary>
@@ -1024,6 +1038,10 @@ public sealed class LevelHintBandDefinition
 /// <summary>v3 背景：贴图 + 舞台偏移。舞台坐标 x=0 是战斗相机左边缘。</summary>
 public sealed class LevelBackgroundDefinition
 {
+    /// <summary>W5 M10: BACKGROUND_6_BOSS data id; ordinary roof uses empty/default.</summary>
+    public string Id { get; set; } = string.Empty;
+    /// <summary>W5 M10: background6 boss stage is night (source StageIsNight includes bg6).</summary>
+    public bool Night { get; set; }
     /// <summary>相对素材根 images/ 的文件名。</summary>
     public string Texture { get; set; } = string.Empty;
 

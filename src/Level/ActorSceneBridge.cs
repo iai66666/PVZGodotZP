@@ -914,6 +914,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public bool HasLevelAwardDropped =>
         _host is LevelRuntime runtime && (runtime.LevelAwardActive || runtime.Phase == LevelPhase.Won);
     public bool IsFinalWaveStarted => _host is LevelRuntime runtime && runtime.WaveIndex >= runtime.WaveCount;
+    public void BossDefeated(ActorInstance boss) { if (_host is LevelRuntime runtime) runtime.OnBossDefeated(boss); }
+    public void KillOtherZombiesForBoss(long bossHandle)
+    {
+        foreach (var id in _actors.Keys.ToArray())
+        {
+            if (id == bossHandle || !_actors.TryGetValue(id, out var actor) || !GodotObject.IsInstanceValid(actor)) continue;
+            var state = actor.State;
+            if (!state.IsZombie || state.IsPreview || !state.IsAlive) continue;
+            ActorSimulation.DieNoLoot(state, this);
+        }
+    }
     public void MarigoldCoinRequest(ActorInstance source, bool gold)
     {
         if (_host is not LevelRuntime runtime) return;

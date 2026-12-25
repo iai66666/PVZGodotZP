@@ -14874,17 +14874,29 @@
       "muzzle": null,
       "walk": null,
       "idle": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Zombie_boss",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "W5 M10 Z_26 BOSS reanim Zombie_boss.json startup_slice EN: fps12 tracks72 anim_enter40/anim_idle15/anim_spawn_1..5/anim_bungee_enter25/drop/leave18/anim_stomp_1..4~29-31/anim_head_enter57/idle17/attack1..5~40-43/leave45/death107/anim_RV_1 38."
+      },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
-        "forcedHiddenTracks": [
-          "Zombie_mustache"
-        ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "variantChance": 0.0,
+        "variantTracks": [],
+        "forcedHiddenTracks": [],
+        "evidence": "W5 M10 Zomboss mVariant=false; no mustache/tongue variant."
       },
       "components": [
         {
@@ -14907,10 +14919,13 @@
             "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "boss"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M10 Z_26 BOSS implemented: Zombie.cpp691-710 adventure bodyHealth40000, rect(700,80,90,430), render TOP, Phase BossEnter78 Summon500 Head5000; GetBodyDamageIndex5819-5834 thresholds <80%=>1, <50%=>2; UpdateBoss10211-10464 states78..90; BossDie10466-10494; BossComponent mainline implements enter/idle/spawn/stomp/bungees/RV/head-spit fire/ice drive-over damage and Defeated at HP<=1; audio/anim variants/debris particles simplified(debt)."
     },
     {
       "actorId": "Z_27",

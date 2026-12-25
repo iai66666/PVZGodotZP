@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Reflection;
 using PVZGodotZP.Actors;
@@ -543,8 +543,8 @@ public class World3SquashR116Tests
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(42).Definition, data)); // R93: 5-2 opened
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(43).Definition, data)); // W5 M3: 5-3 opened
         var final510 = data.GetLevel(50).Definition;
-        Assert.Equal(3, final510.SchemaVersion); Assert.NotEqual(true, final510.Capabilities?.LevelScene);
-        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(final510, data));
-        for (var index = 50; index <= 50; index++) Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
+        Assert.Equal(3, final510.SchemaVersion); Assert.True(final510.Capabilities?.LevelScene == true);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(final510, data));
+        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(50).Definition, data));
     }
 }

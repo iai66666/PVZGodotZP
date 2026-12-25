@@ -6,62 +6,89 @@
   "sub": 10,
   "type": "adventure",
   "capabilities": {
-    "levelScene": false
+    "levelScene": true
   },
   "terrain": {
     "kind": "roof",
-    "rows": 5
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
   "coinDropEnabled": true,
   "seedBank": {
-    "mode": "chooser",
-    "capacity": 10,
-    "chooser": {
-      "required": 6,
-      "pool": [
-        "PEASHOOTER",
-        "SUNFLOWER",
-        "CHERRY_BOMB",
-        "WALL_NUT",
-        "POTATO_MINE",
-        "SNOW_PEA",
-        "CHOMPER",
-        "REPEATER",
-        "PUFF_SHROOM",
-        "SUN_SHROOM",
-        "FUME_SHROOM",
-        "GRAVE_BUSTER",
-        "HYPNO_SHROOM",
-        "SCAREDY_SHROOM",
-        "ICE_SHROOM",
-        "DOOM_SHROOM",
-        "LILY_PAD",
-        "SQUASH",
-        "THREEPEATER",
-        "TANGLE_KELP",
-        "JALAPENO",
-        "SPIKEWEED",
-        "TORCHWOOD",
-        "TALL_NUT",
-        "SEA_SHROOM",
-        "PLANTERN",
-        "CACTUS",
-        "BLOVER",
-        "SPLIT_PEA",
-        "STARFRUIT",
-        "PUMPKIN",
-        "MAGNET_SHROOM",
-        "CABBAGE_PULT",
-        "FLOWER_POT",
-        "KERNEL_PULT",
-        "COFFEE_BEAN",
-        "GARLIC",
-        "UMBRELLA_LEAF",
-        "MARIGOLD",
-        "MELON_PULT"
+    "mode": "conveyor",
+    "capacity": 6
+  },
+  "conveyorMode": "weighted_pool",
+  "conveyor": {
+    "enabled": true,
+    "free": true,
+    "slotCapacity": 6,
+    "initialCards": [
+      "CABBAGE_PULT",
+      "JALAPENO",
+      "CABBAGE_PULT",
+      "ICE_SHROOM"
+    ],
+    "startCountdownTicks": 1000,
+    "speedMultiplier": 0.875,
+    "spawnIntervalTicks": {
+      "byOnBeltCount": [
+        {
+          "max": 4,
+          "ticks": 400
+        },
+        {
+          "max": 6,
+          "ticks": 425
+        }
       ]
-    }
+    },
+    "pool": [
+      {
+        "cardId": "FLOWER_POT",
+        "weight": 55,
+        "countWeightRamp": {
+          "minCount": 0,
+          "maxCount": 35,
+          "endWeight": 1
+        }
+      },
+      {
+        "cardId": "MELON_PULT",
+        "weight": 10
+      },
+      {
+        "cardId": "JALAPENO",
+        "weight": 12
+      },
+      {
+        "cardId": "CABBAGE_PULT",
+        "weight": 10
+      },
+      {
+        "cardId": "KERNEL_PULT",
+        "weight": 5
+      },
+      {
+        "cardId": "ICE_SHROOM",
+        "weight": 8
+      }
+    ],
+    "crowdWeightRule": {
+      "minCountFor5": 3,
+      "minCountFor1": 4
+    },
+    "lastCardHalfWeight": true,
+    "entryOffsetX": 515,
+    "spacingPx": 51,
+    "slideTicksPerPixel": 4
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -543,18 +570,162 @@
       ]
     }
   },
+  "firstCountdownReplay": 1800,
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "grazetheroof",
+    "loopOffsetSeconds": 3.999637188208617
   },
   "ui": {
     "label": "Level 5-10"
   },
   "presentation": {
     "gameOverArt": "gameover_1_2.png",
-    "showShovel": true
+    "showShovel": true,
+    "background": "background5.jpg",
+    "backgroundOffsetX": -220,
+    "seedBankSlots": 6
   },
+  "background": {
+    "id": "BACKGROUND_6_BOSS",
+    "texture": "background6.jpg",
+    "night": true,
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 8380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ],
+      "capacity": 1
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_ROOF",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 6550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "nextLevel": "",
   "completion": {
     "finishesAdventure": true
+  },
+  "reward": {
+    "kind": "trophy",
+    "awardTitleKey": "WIN_MESSAGE1",
+    "awardNameKey": "SILVER_SUNFLOWER_TROPHY",
+    "awardDescriptionKey": "WIN_MESSAGE2",
+    "awardArt": "Sunflower_trophy.png",
+    "awardArtScale": 0.7,
+    "dropTexture": "Sunflower_trophy.png",
+    "dropPickupEffect": "award_pickup_arrow",
+    "fade": "white",
+    "awardMusic": "",
+    "text": "SILVER_SUNFLOWER_TROPHY"
+  },
+  "boss": {
+    "enabled": true,
+    "zombieActorId": "Z_26",
+    "backgroundId": "BACKGROUND_6_BOSS",
+    "night": true,
+    "suppressNormalWaves": true,
+    "firstClearDiamonds": 3,
+    "replayReward": {
+      "kind": "note",
+      "noteId": "credits",
+      "dropTexture": "ZombieNoteSmall.png",
+      "dropPickupEffect": "award_pickup_arrow",
+      "fade": "black",
+      "awardMusic": "",
+      "noteBackgroundTexture": "background6.jpg",
+      "noteBackgroundX": -900,
+      "noteBackgroundY": -400,
+      "noteBackgroundWidth": 2800,
+      "noteBackgroundHeight": 1200,
+      "notePaperTexture": "ZombieNote.png",
+      "notePaperX": 75,
+      "notePaperY": 60,
+      "noteTextTexture": "Credits_ZombieNote.png",
+      "noteTextX": 149,
+      "noteTextY": 103
+    }
   }
 }

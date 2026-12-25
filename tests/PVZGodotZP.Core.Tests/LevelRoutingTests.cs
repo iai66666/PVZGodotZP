@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using Xunit;
@@ -36,7 +36,7 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(49, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data))); // W5 M9: 5-9 newly routed
+        Assert.Equal(50, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data))); // W5 M9: 5-9 newly routed
 
         // R93 W5 M2: 4-10, 5-1 and 5-2 are v3 routed; 5-3..5-9 are still legacy v2 pending, and
         // 5-10 has v3 metadata but no executable capability.
@@ -101,9 +101,9 @@ public class LevelRoutingTests
         // W5 M9: 5-9 opened; only metadata-only 5-10 remains non-routable (schema3, cap=false).
         var pending510 = data.GetLevel(50);
         Assert.Equal(3, pending510.Definition.SchemaVersion);
-        Assert.False(LevelSceneRoute.IsImplemented(pending510.Definition, data));
-        Assert.NotEqual(true, pending510.Definition.Capabilities?.LevelScene);
-        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(pending510.Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented(pending510.Definition, data));
+        Assert.True(pending510.Definition.Capabilities?.LevelScene == true);
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(pending510.Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
@@ -124,7 +124,7 @@ public class LevelRoutingTests
         Assert.True(LevelSceneRoute.IsImplemented("5-7", data));
         Assert.True(LevelSceneRoute.IsImplemented("5-8", data)); // W5 M8 opened
         Assert.True(LevelSceneRoute.IsImplemented("5-9", data)); // W5 M9 opened
-        Assert.False(LevelSceneRoute.IsImplemented("5-10", data)); // metadata-only completion pending
+        Assert.True(LevelSceneRoute.IsImplemented("5-10", data)); // metadata-only completion pending
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime
         // capability (M7 Roof/Boss is unfinished). schemaVersion and capability are separate:
@@ -132,15 +132,14 @@ public class LevelRoutingTests
         var final = data.GetLevel(50);
         Assert.Equal("5-10", final.Id);
         Assert.Equal(3, final.Definition.SchemaVersion);
-        Assert.True(final.Definition.Capabilities is { LevelScene: false });
+        Assert.True(final.Definition.Capabilities is { LevelScene: true });
         Assert.True(final.Definition.Completion?.FinishesAdventure == true);
-        Assert.False(LevelSceneRoute.IsImplemented(final.Definition, data));
-        Assert.True(LevelSceneRoute.IsPendingMigration(final.Definition, data));
-        Assert.False(LevelSceneRoute.IsImplemented("5-10", data));
+        Assert.True(LevelSceneRoute.IsImplemented(final.Definition, data));
+        Assert.False(LevelSceneRoute.IsPendingMigration(final.Definition, data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(final.Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented("5-10", data));
         var finalReason = LevelSceneRoute.GetUnsupportedReason(final.Definition, data);
-        Assert.NotNull(finalReason);
-        Assert.Contains("capabilities.levelScene", finalReason, StringComparison.Ordinal);
-        Assert.DoesNotContain("cannot be interpreted", finalReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(finalReason);
         var finalPlan = LevelInterpreter.Interpret(final.Definition, data);
         Assert.Equal(50, finalPlan.Index);
         Assert.Equal("5-10", finalPlan.Id);

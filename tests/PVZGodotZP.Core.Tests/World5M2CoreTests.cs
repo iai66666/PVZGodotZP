@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
@@ -69,10 +69,10 @@ public sealed class World5M2CoreTests
         Assert.Equal(25, FlowerPotRules.PreplacedRoofCells(41).Length); Assert.Equal(20, FlowerPotRules.PreplacedRoofCells(42).Length); Assert.Equal(15, FlowerPotRules.PreplacedRoofCells(43).Length);
 
         // W5 M3: 5-3 opened; 43 routed total; 5-1/5-2 intact; 5-4..5-9 legacy v2; 5-10 v3 metadata-only.
-        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(50, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         Assert.Equal("FLOWER_POT", Assert.Single(data.GetLevel(41).Definition.Reward.Seeds)); Assert.Equal("grazetheroof", data.GetLevel(41).Definition.Music.Track);
         Assert.True(LevelSceneRoute.IsImplemented("4-10", data)); Assert.True(LevelSceneRoute.IsImplemented("5-1", data)); Assert.True(LevelSceneRoute.IsImplemented("5-3", data));
-        var final = data.GetLevel(50).Definition; Assert.Equal(3, final.SchemaVersion); Assert.False(final.Capabilities?.LevelScene == true); Assert.False(LevelSceneRoute.IsImplemented(final, data));
+        var final = data.GetLevel(50).Definition; Assert.Equal(3, final.SchemaVersion); Assert.True(final.Capabilities?.LevelScene == true); Assert.True(LevelSceneRoute.IsImplemented(final, data));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class World5M2CoreTests
         Assert.DoesNotContain("KERNEL_PULT", d.SeedBank.Chooser!.Pool); Assert.Equal(34, d.SeedBank.Chooser.Pool.Count);
         var next = data.GetLevel(43).Definition; Assert.Equal(3, next.SchemaVersion); Assert.True(LevelSceneRoute.IsImplemented(next, data));
         Assert.Equal("KERNEL_PULT", next.SeedBank.Chooser!.Pool[^1]); Assert.Equal(35, next.SeedBank.Chooser.Pool.Count); Assert.Equal("COFFEE_BEAN", Assert.Single(next.Reward.Seeds));
-        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(50, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]

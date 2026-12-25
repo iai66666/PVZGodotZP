@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -132,7 +132,7 @@ public class World3SeaShroomR120Tests
         // Routing: 3-1..3-10 (30), W4 4-1..4-10 (10), W5 M1 5-1 + M2 5-2 = 42 routed; 5-3..5-9 stay legacy pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M9: 5-9 routed
+        Assert.Equal(50, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M9: 5-9 routed
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-3", data));
@@ -141,7 +141,7 @@ public class World3SeaShroomR120Tests
         for (var index = 50; index <= 50; index++) // W5 M9: 5-9 opened; pending metadata-only 5-10
         {
             if (index == 35) continue; // r141 4-5 is v3 routed scary_potter; 4-10 is now routed Stormy as well.
-            Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data), data.GetLevel(index).Id);
+            Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data), data.GetLevel(index).Id);
         }
     }
 

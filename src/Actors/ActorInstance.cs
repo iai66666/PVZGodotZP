@@ -648,7 +648,7 @@ public sealed partial class ActorInstance
         Definition.DolphinRider is not null ||
         Definition.LegacyId is "GARGANTUAR" or "REDEYE_GARGANTUAR" or "BUNGEE_ZOMBIE" or "IMP";
     /// <summary>Original ZOMBIE_BOSS type (BossDie excluded from MowDown/mower).</summary>
-    public bool IsBossZombie => Definition.LegacyIndex == 0x19 || Definition.LegacyId == "BOSS";
+    public bool IsBossZombie => IsZombie && (Definition.LegacyIndex == 0x19 || Definition.LegacyId == "BOSS");
     public bool IsBungeeZombie => Definition.LegacyId == "BUNGEE_ZOMBIE";
     public bool IsBalloonZombie => Definition.Balloon is not null;
     public bool IsCatapultZombie => Definition.LegacyId == "CATAPULT_ZOMBIE" || Definition.HasComponent("catapult");
@@ -987,6 +987,9 @@ public sealed partial class ActorInstance
     {
         // W5 M8 Imp PHASE_IMP_GETTING_THROWN(71)/PHASE_IMP_LANDING(72): damage immune.
         if (IsZombie && State is 71 or 72) return false;
+        // W5 M10 Zomboss: all damage reduces 40000 body HP but floors at 1; BossComponent
+        // enters BossDie/Defeated when health<=1. No ordinary corpse/take-damage death path.
+        if (IsBossZombie) { if (amount <= 0 || !IsAlive || Health <= 1) return false; Health = Math.Max(1, Health - amount); return false; }
         if (amount <= 0 || !IsAlive)
             return false;
         // W5 Zombie::EffectedByDamage 8107-8115: Bungee only AT_BOTTOM/GRABBING; an airdropped

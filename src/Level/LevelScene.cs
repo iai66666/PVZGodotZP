@@ -3826,8 +3826,11 @@ public partial class LevelScene : Control
             var previousLevel = profile.Level;
             var previousFinished = profile.AdventureFinished;
             var finishesAdventure = _definition.Completion?.FinishesAdventure == true;
+            // W5 M10 LawnApp.cpp1308-1317 final-level settlement: SetLevel(1), FinishedAdventure++.
+            var finalBossRestart = _definition.Boss is { Enabled: true } && finishesAdventure;
             var added = new List<string>();
-            if (nextOrdinal > profile.Level)
+            if (finalBossRestart) { profile.Level = 1; profile.AdventureFinished = true; }
+            else if (nextOrdinal > profile.Level)
                 profile.Level = nextOrdinal;
             foreach (var unlockId in _definition.Reward?.GetUnlockIds() ?? Array.Empty<string>())
             {
@@ -3864,7 +3867,7 @@ public partial class LevelScene : Control
             UserProfileStore.ClearMidlevelResume(profile);
             _awardSavedLevel = profile.Level;
             _awardCompletionPersisted = true;
-            _awardNextLevelId = nextLevelId;
+            _awardNextLevelId = finalBossRestart ? _runtime.Data.GetLevel(1).Id : nextLevelId;
             GD.Print($"LEVEL award COMPLETION saved source={source} level {previousLevel}->{profile.Level} " +
                      $"unlocks=[{string.Join(",", profile.Unlocks)}] added=[{string.Join(",", added)}] " +
                      $"adventureFinished {previousFinished}->{profile.AdventureFinished} " +
@@ -7368,7 +7371,7 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Won)
             return;
-        var reward = _definition.Reward;
+        var reward = _runtime.ActiveAwardReward ?? _definition.Reward;
         if (reward is null)
         {
             DrawAwardNoRewardScreen(canvas);
@@ -7522,7 +7525,8 @@ public partial class LevelScene : Control
         var titleFont = _loc.IsChinese
             ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
             : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
-        DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 70f, 1f, AwardNoteTitleGold);
+        if (!string.Equals(reward.NoteId, "credits", StringComparison.OrdinalIgnoreCase))
+            DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 70f, 1f, AwardNoteTitleGold);
         DrawAwardPrimaryButton(canvas, reward);
     }
 

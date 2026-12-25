@@ -16,12 +16,11 @@
 
 ## 1. 关卡路由（实测）
 
-- 总计 **50** 关；**可路由 49**，待迁移 1。
-- 可路由：`1-1`–`5-9`（49 关）。
-- 待迁移：`5-10`。
+- 总计 **50** 关；**可路由 50**，待迁移 0。
+- 可路由：`1-1`–`5-10`（50 关）。
+- 待迁移：（无）。
 - schema 分布：v3 × 50。
-- `capabilities.levelScene` 声明：true × 49、false × 1、缺省 × 0。
-- 特别说明：`5-10` 是 v3 且带 `completion.finishesAdventure` 元数据，但未通过路由（原因见逐关表）；元数据不等于可执行。
+- `capabilities.levelScene` 声明：true × 50、false × 0、缺省 × 0。
 
 ### 分区路由概览
 
@@ -31,7 +30,7 @@
 | 2 | night | 10 | 10 | v3 × 10 | true × 10 | — |
 | 3 | pool | 10 | 10 | v3 × 10 | true × 10 | — |
 | 4 | fog/night | 10 | 10 | v3 × 10 | true × 10 | — |
-| 5 | roof | 10 | 9 | v3 × 10 | true × 9、false × 1 | `capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability` × 1 |
+| 5 | roof | 10 | 10 | v3 × 10 | true × 10 | — |
 
 <details><summary>逐关路由明细（50 行，点击展开）</summary>
 
@@ -86,7 +85,7 @@
 | 47 | `5-7` | roof | v3 | `adventure` | — | true | 是 | — |
 | 48 | `5-8` | roof | v3 | `adventure` | — | true | 是 | — |
 | 49 | `5-9` | roof | v3 | `adventure` | — | true | 是 | — |
-| 50 | `5-10` | roof | v3 | `adventure` | — | false | 否 | `capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability` |
+| 50 | `5-10` | roof | v3 | `adventure` | `conveyor:weighted_pool` | true | 是 | — |
 
 </details>
 
@@ -95,13 +94,13 @@
 | 类别 | 定义总数 | implemented | dataOnly |
 | --- | ---: | ---: | ---: |
 | 植物 | 49 | 40 | 9 |
-| 僵尸 | 33 | 24 | 9 |
+| 僵尸 | 33 | 25 | 8 |
 
 **植物 implemented（40）**：`P_01` PEASHOOTER、`P_02` SUNFLOWER、`P_03` CHERRY_BOMB、`P_04` WALL_NUT、`P_05` POTATO_MINE、`P_06` SNOW_PEA、`P_07` CHOMPER、`P_08` REPEATER、`P_09` PUFF_SHROOM、`P_10` SUN_SHROOM、`P_11` FUME_SHROOM、`P_12` GRAVE_BUSTER、`P_13` HYPNO_SHROOM、`P_14` SCAREDY_SHROOM、`P_15` ICE_SHROOM、`P_16` DOOM_SHROOM、`P_17` LILY_PAD、`P_18` SQUASH、`P_19` THREEPEATER、`P_20` TANGLE_KELP、`P_21` JALAPENO、`P_22` SPIKEWEED、`P_23` TORCHWOOD、`P_24` TALL_NUT、`P_25` SEA_SHROOM、`P_26` PLANTERN、`P_27` CACTUS、`P_28` BLOVER、`P_29` SPLIT_PEA、`P_30` STARFRUIT、`P_31` PUMPKIN、`P_32` MAGNET_SHROOM、`P_33` CABBAGE_PULT、`P_34` FLOWER_POT、`P_35` KERNEL_PULT、`P_36` COFFEE_BEAN、`P_37` GARLIC、`P_38` UMBRELLA_LEAF、`P_39` MARIGOLD、`P_40` MELON_PULT
 
-**僵尸 implemented（24）**：`Z_01` ZOMBIE、`Z_02` CONEHEAD_ZOMBIE、`Z_03` BUCKETHEAD_ZOMBIE、`Z_04` FLAG_ZOMBIE、`Z_05` POLE_VAULTING_ZOMBIE、`Z_06` NEWSPAPER_ZOMBIE、`Z_07` SCREEN_DOOR_ZOMBIE、`Z_08` FOOTBALL_ZOMBIE、`Z_09` DANCING_ZOMBIE、`Z_10` BACKUP_DANCER、`Z_12` SNORKEL_ZOMBIE、`Z_13` ZOMBONI、`Z_14` ZOMBIE_BOBSLED_TEAM、`Z_15` DOLPHIN_RIDER_ZOMBIE、`Z_16` JACK_IN_THE_BOX_ZOMBIE、`Z_17` BALLOON_ZOMBIE、`Z_18` DIGGER_ZOMBIE、`Z_19` POGO_ZOMBIE、`Z_20` ZOMBIE_YETI、`Z_21` BUNGEE_ZOMBIE、`Z_22` LADDER_ZOMBIE、`Z_23` CATAPULT_ZOMBIE、`Z_24` GARGANTUAR、`Z_25` IMP
+**僵尸 implemented（25）**：`Z_01` ZOMBIE、`Z_02` CONEHEAD_ZOMBIE、`Z_03` BUCKETHEAD_ZOMBIE、`Z_04` FLAG_ZOMBIE、`Z_05` POLE_VAULTING_ZOMBIE、`Z_06` NEWSPAPER_ZOMBIE、`Z_07` SCREEN_DOOR_ZOMBIE、`Z_08` FOOTBALL_ZOMBIE、`Z_09` DANCING_ZOMBIE、`Z_10` BACKUP_DANCER、`Z_12` SNORKEL_ZOMBIE、`Z_13` ZOMBONI、`Z_14` ZOMBIE_BOBSLED_TEAM、`Z_15` DOLPHIN_RIDER_ZOMBIE、`Z_16` JACK_IN_THE_BOX_ZOMBIE、`Z_17` BALLOON_ZOMBIE、`Z_18` DIGGER_ZOMBIE、`Z_19` POGO_ZOMBIE、`Z_20` ZOMBIE_YETI、`Z_21` BUNGEE_ZOMBIE、`Z_22` LADDER_ZOMBIE、`Z_23` CATAPULT_ZOMBIE、`Z_24` GARGANTUAR、`Z_25` IMP、`Z_26` BOSS
 
-**dataOnly（不是可玩）**：植物 9 个：`P_41`、`P_42`、`P_43`、`P_44`、`P_45`、`P_46`、`P_47`、`P_48`、`P_49`；僵尸 9 个：`Z_11`、`Z_26`、`Z_27`、`Z_28`、`Z_29`、`Z_30`、`Z_31`、`Z_32`、`Z_33`。
+**dataOnly（不是可玩）**：植物 9 个：`P_41`、`P_42`、`P_43`、`P_44`、`P_45`、`P_46`、`P_47`、`P_48`、`P_49`；僵尸 8 个：`Z_11`、`Z_27`、`Z_28`、`Z_29`、`Z_30`、`Z_31`、`Z_32`、`Z_33`。
 
 > `implemented` 是角色数据的实现状态，表示有数值/视觉/行为证据；不等于“已路由关卡的逐帧验收”，也不代表 `dataOnly` 可用。本表不推导每个已路由关卡实际出现哪些角色。
 
