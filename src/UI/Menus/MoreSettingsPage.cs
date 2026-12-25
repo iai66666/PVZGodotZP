@@ -268,16 +268,7 @@ public partial class MoreSettingsPage : Control
             Read = () => MenuSettings.Widescreen16x9,
             Toggle = ToggleWidescreen,
         });
-        _rows.Add(new SettingRow
-        {
-            Id = "hdTextures",
-            Rect = HdTexturesCheckboxRect,
-            LabelKey = "OPTIONS_HD_TEXTURES",
-            // cn19/cn12 lack the glyph 贴; "高清模式" is fully covered (user's own wording).
-            LabelFallback = chinese ? "高清模式" : "HD Textures",
-            Read = () => MenuSettings.HdTextures,
-            Toggle = ToggleHdTextures,
-        });
+        // r144: user removed the More Settings HD Textures option.
         _rows.Add(new SettingRow
         {
             Id = "bigSun",

@@ -33,7 +33,8 @@ public sealed class MenuFont
     public int LineHeight { get; private set; } = 1;
     public int Base { get; private set; }
 
-    public static MenuFont Load(string fntPath, MenuAssets assets, Func<Color, Color>? pagePixelFilter = null)
+    public static MenuFont Load(string fntPath, MenuAssets assets, Func<Color, Color>? pagePixelFilter = null,
+        string? pagePathOverride = null)
     {
         var directory = Path.GetDirectoryName(fntPath) ?? ".";
         var font = new MenuFont();
@@ -97,7 +98,9 @@ public sealed class MenuFont
             throw new InvalidDataException($"font has no glyphs: {fntPath}");
         if (string.IsNullOrEmpty(pageFile))
             throw new InvalidDataException($"font has no page: {fntPath}");
-        var pagePath = Path.Combine(directory, pageFile);
+        // R143 optional page override (e.g. Store HouseofTerror16 uses the original fill page;
+        // the generated default page is the outline/silhouette only). Existing callers omit it.
+        var pagePath = string.IsNullOrWhiteSpace(pagePathOverride) ? Path.Combine(directory, pageFile) : pagePathOverride!;
         if (pagePixelFilter == null)
         {
             font.Page = assets.TextureAbsolute(pagePath)
@@ -110,6 +113,11 @@ public sealed class MenuFont
             // new asset file is written or shipped.
             var pageImage = Godot.Image.LoadFromFile(pagePath)
                             ?? throw new InvalidDataException($"font page missing: {pagePath}");
+            // R143: a filter that writes per-pixel alpha needs an alpha-capable destination
+            // format. Some original pages are RGB8 (opaque black background + luminance ink);
+            // SetPixel alpha would be discarded and tint would fill the whole glyph quad.
+            if (pageImage.IsCompressed()) pageImage.Decompress();
+            if (pageImage.GetFormat() != Godot.Image.Format.Rgba8) pageImage.Convert(Godot.Image.Format.Rgba8);
             for (var y = 0; y < pageImage.GetHeight(); y++)
             {
                 for (var x = 0; x < pageImage.GetWidth(); x++)

@@ -136,6 +136,11 @@ public partial class StoreScreenOverlay : Control
     private Texture2D? _texBackground, _texBackgroundNight, _texCar, _texCarClosed, _texCarNight, _texCarClosedNight;
     private Texture2D? _texHatchbackOpen, _texSign, _texCoinBank, _texPriceTag, _texFlash;
     private MenuFont? _fontPrice, _fontBalance, _fontOverlay, _fontX5, _fontButton, _fontPage;
+    // R143 original StoreScreen.cpp 430/436: FONT_HOUSEOFTERROR16 red wrapped centered for
+    // COMING_SOON / SOLD_OUT. EN uses the real HouseofTerror16 glyph metrics with a white-mask
+    // page conversion; zh uses the localized cn19 face with a dark outline for legibility.
+    private MenuFont? _fontStatus;
+    private MenuFont? _fontStatusOutline;
     private MenuFont? _fontDialogTitle, _fontDialogBody, _fontDialogButton, _fontDialogButtonHover;
     private float _labelScale = 1f;
     private AudioStream? _sndClick, _sndHatchOpen, _sndHatchClose, _sndGraveButton;
@@ -240,6 +245,30 @@ public partial class StoreScreenOverlay : Control
         _fontDialogBody = _chinese ? Font("cn15") : Font("DwarvenTodcraft15");
         _fontDialogButton = _chinese ? Font("cn19") : Font("DwarvenTodcraft18GreenInset");
         _fontDialogButtonHover = _chinese ? _fontDialogButton : Font("DwarvenTodcraft18BrightGreenInset");
+        if (_chinese)
+        {
+            _fontStatus = _fontDialogTitle ?? _fontDialogBody ?? _fontOverlay;
+        }
+        else
+        {
+            // Source FONT_HOUSEOFTERROR16: the generated default page is only the outline
+            // silhouette (export sourcePage=HouseofTerror16Outline.png). Pair it with the
+            // original fill page (_HouseofTerror16.png, local generated fill mask); draw the
+            // silhouette in dark ink first and then the red fill glyphs on top.
+            var fillFont = LoadWhiteMaskFont("HouseofTerror16", "HouseofTerror16_fill_page.png", luminanceAlpha: true);
+            if (fillFont != null)
+            {
+                _fontStatus = fillFont;
+                _fontStatusOutline = LoadWhiteMaskFont("HouseofTerror16");
+            }
+            else
+            {
+                // If the local generated fill page is absent, never tint the outline-only
+                // default page (it would be a solid blob). Fall back to the legible UI face.
+                _fontStatus = _fontOverlay;
+                _fontStatusOutline = null;
+            }
+        }
         _labelScale = _chinese ? 1f : 0.62f;
     }
 
@@ -272,6 +301,36 @@ public partial class StoreScreenOverlay : Control
 
     private string T(string key, string fallback) =>
         _strings.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value) ? value : fallback;
+
+    /// <summary>R143: the AssetForge HouseofTerror16 page is pure-black alpha ink (RGB 0,0,0),
+    /// so ordinary tinting multiplies to a black box. Keep the original FNT metrics/atlas
+    /// rects and re-upload only the page with white RGB + original alpha; then the source red
+    /// colour tint renders the genuine HouseofTerror16 letters. Scoped to this store font.</summary>
+    private MenuFont? LoadWhiteMaskFont(string name, string? pageFile = null, bool luminanceAlpha = false)
+    {
+        var menu = _assetsMenu;
+        var root = Assets?.RootPath;
+        if (menu == null || string.IsNullOrWhiteSpace(root)) return null;
+        var fnt = Path.Combine(root, "fonts", name + ".fnt");
+        if (!File.Exists(fnt)) return null;
+        string? pagePath = null;
+        if (!string.IsNullOrWhiteSpace(pageFile))
+        {
+            pagePath = Path.Combine(root, "fonts", pageFile);
+            if (!File.Exists(pagePath)) return null;
+        }
+        try
+        {
+            return MenuFont.Load(fnt, menu,
+                luminanceAlpha ? c => new Color(1f, 1f, 1f, Math.Max(c.R, Math.Max(c.G, c.B)))
+                               : c => new Color(1f, 1f, 1f, c.A), pagePath);
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning("SHOP white-mask font load failed " + name + ": " + exception.Message);
+            return null;
+        }
+    }
 
     private void LoadTextures()
     {
@@ -1106,12 +1165,12 @@ public partial class StoreScreenOverlay : Control
         if (status == StoreItemStatus.ComingSoon)
         {
             var rect = new Rect2(pos.X, pos.Y, 60f, 70f);
-            DrawWrapped(_fontOverlay, T("COMING_SOON", "Coming Soon"), rect, new Color(1f, 0f, 0f));
+            DrawStoreStatusText(T("COMING_SOON", "Coming Soon"), rect);
         }
         else if (status == StoreItemStatus.SoldOut)
         {
             var rect = new Rect2(pos.X, pos.Y, 50f, 70f);
-            DrawWrapped(_fontOverlay, T("SOLD_OUT", "Sold Out"), rect, new Color(1f, 0f, 0f));
+            DrawStoreStatusText(T("SOLD_OUT", "Sold Out"), rect);
         }
         else if (_hoverItemSlot == slot && _dialog == null)
         {
@@ -1522,7 +1581,40 @@ public partial class StoreScreenOverlay : Control
         return lines;
     }
 
-    private void DrawWrapped(MenuFont? font, string text, Rect2 rect, Color color)
+    /// <summary>R143 StoreScreen.cpp 430/436: red FONT_HOUSEOFTERROR16 wrapped centered over
+    /// the sold-out / coming-soon item. Chinese keeps cn19 with a dark outline instead of the
+    /// English glyph mask (and never shows English fallback); same red fill and wrap rects.</summary>
+    private void DrawStoreStatusText(string text, Rect2 rect)
+    {
+        var red = new Color(1f, 0f, 0f);
+        if (_chinese)
+        {
+            DrawWrapped(_fontStatus ?? _fontOverlay, text, rect, red, new Color(0.07f, 0.03f, 0.02f), 1);
+            return;
+        }
+        // EN original HouseofTerror16: silhouette/outline page underneath + original fill page
+        // tinted red on top. Both use identical FNT metrics so wrapping/centres line up exactly.
+        var fill = _fontStatus ?? _fontOverlay;
+        if (ReferenceEquals(fill, _fontOverlay) || _fontStatusOutline == null)
+        {
+            DrawWrapped(fill, text, rect, red);
+            return;
+        }
+        var lines = WrapLines(fill, text, rect.Size.X);
+        var lineHeight = Math.Max(1, fill.LineHeight);
+        var total = lines.Count * lineHeight;
+        var startY = rect.Position.Y + Math.Max(0f, (rect.Size.Y - total) * 0.5f);
+        var centerX = rect.Position.X + rect.Size.X * 0.5f;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Length == 0) continue;
+            var center = new Vector2(centerX, startY + lineHeight * (i + 0.5f));
+            _fontStatusOutline.DrawCentered(this, lines[i], center, 1f, new Color(0.08f, 0.03f, 0.02f));
+            fill.DrawCentered(this, lines[i], center, 1f, red);
+        }
+    }
+
+    private void DrawWrapped(MenuFont? font, string text, Rect2 rect, Color color, Color? outline = null, int outlinePixels = 0)
     {
         if (font == null || string.IsNullOrEmpty(text))
             return;
@@ -1535,7 +1627,11 @@ public partial class StoreScreenOverlay : Control
         {
             if (lines[i].Length == 0)
                 continue;
-            font.DrawCentered(this, lines[i], new Vector2(centerX, startY + lineHeight * (i + 0.5f)), 1f, color);
+            var center = new Vector2(centerX, startY + lineHeight * (i + 0.5f));
+            if (outline is { } oc && outlinePixels > 0)
+                font.DrawCenteredWithOutline(this, lines[i], center, 1f, color, oc, outlinePixels);
+            else
+                font.DrawCentered(this, lines[i], center, 1f, color);
         }
     }
 }

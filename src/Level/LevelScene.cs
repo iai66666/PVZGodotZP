@@ -1766,28 +1766,89 @@ public partial class LevelScene : Control
         state.WalkFrame = gait.Frame;
         state.WalkFrameCursor = gait.Cursor;
         state.WalkDeltaX = 0f;
-        if (wideImmediate && beforeWalkWindow)
+        if (wideImmediate && beforeWalkWindow && _plan.Terrain != TerrainKind.Roof)
         {
-            // Expanded-only t=0..1500ms: continue the actor at its original row/y/z. The
+            // Expanded-only t=0..1500ms: continue the actor at its original row/y/z. Roof is
+            // excluded: WalkIntoHouse already moves it to the chimney (never the ordinary door). The
             // hidden-window gait clock still advances exactly as in the original cutscene.
             actor.SyncVisualFrame();
             actor.Position = new Vector2(x - HouseEntryClipLeftX, state.Y);
             return;
         }
-        state.Row = 2;       // WalkIntoHouse: forced zombie layer row 2
-        state.Y = 250f;      // PZP mPosY=290; our actor origin is 40px above the feet
+        // R143 WalkIntoHouse (Zombie.cpp 9641-9710): terrain/type-specific entry. Source
+        // mPosY is 40px above our actor origin, so source290 -> port250, roof250 ->210.
+        var terrain = _plan.Terrain;
+        var roofChimney = terrain == TerrainKind.Roof;
+        var poolStage = BoardGeometry.HasPool(terrain); // Pool and Fog (StageHasPool), not roof.
+        var legacy = state.Definition.LegacyId;
+        var gargantuar = legacy is "GARGANTUAR" or "REDEYE_GARGANTUAR";
+        var football = legacy == "FOOTBALL_ZOMBIE";
+        var zamboni = legacy == "ZOMBONI";
+        var polevaulter = legacy == "POLE_VAULTING_ZOMBIE";
+        float sourceX; var sourceY = 250f; int entryZ;
+        if (roofChimney)
+        {
+            // Roof/Boss: fixed chimney anchor, never ordinary walking into the door.
+            sourceX = -180f; sourceY = 210f;
+            if (gargantuar) sourceY += 5f;
+            else if (football) sourceX -= 14f;
+            else if (zamboni) sourceX -= 28f;
+            state.Altitude = HouseEntryChimneyAltitude(ms);
+            entryZ = RowBandZ.Grave(0); // source MakeRenderOrder(GRAVE_STONE,0,2) port layer
+        }
+        else
+        {
+            sourceX = x;
+            if (gargantuar) sourceY += 30f;
+            else if (zamboni) sourceY += 15f;
+            if (poolStage) sourceX -= football ? 10f : 80f;
+            entryZ = RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot); // ZOMBIE,row2,0
+        }
+        state.Row = roofChimney ? 0 : 2;
+        state.X = sourceX;
+        state.Y = sourceY;
+        var roofIdle = roofChimney && !polevaulter && actor.Sprite?.Body?.HasTrack("anim_idle") == true;
         // Reparented under the clip Control at board x=-123: actor-local x = world x + 123.
-        var localPosition = new Vector2(x - HouseEntryClipLeftX, 250f);
-        var houseEntryZ = RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot);
+        var localPosition = new Vector2(sourceX - HouseEntryClipLeftX, sourceY);
         if (!actor.Visible)
         {
             actor.Position = localPosition;
-            actor.ZIndex = houseEntryZ; // same source ZOMBIE,row2,0 slot while hidden and visible
+            actor.ZIndex = entryZ; // source slot while hidden and visible
             return;
         }
         actor.SyncVisualFrame();
+        if (roofIdle) ApplyRoofHouseEntryIdle(actor, animTicks);
         actor.Position = localPosition;
-        actor.ZIndex = houseEntryZ;
+        actor.ZIndex = entryZ;
+    }
+
+    /// <summary>R143 Zombie::UpdateZombieChimney (9633-9639): source curve is the INT-returning
+    /// PvzpAnimateCurve(4000,5000,t,200,0,CURVE_EASE_IN): clamp progress, warp t², round to int.</summary>
+    private static float HouseEntryChimneyAltitude(int cutsceneMs)
+    {
+        var progress = Math.Clamp((cutsceneMs - 4000) / 1000f, 0f, 1f);
+        var warped = progress * progress; // PvzpCurveQuad (CURVE_EASE_IN)
+        var value = 200f + (0f - 200f) * warped;
+        return (int)MathF.Floor(value + 0.5f);
+    }
+
+    /// <summary>R143 roof WalkIntoHouse PlayZombieReanim("anim_idle", LOOP, 0, 15.0f).
+    /// ActorSprite normally plays the forced walk gait; for the roof chimney winner override
+    /// only the body clip, deterministically from cutscene ticks (same loop span formula as
+    /// the original reanimation clock). Head/attachments and all other terrain are untouched.</summary>
+    private static void ApplyRoofHouseEntryIdle(Actor actor, int elapsedTicks)
+    {
+        var sprite = actor.Sprite;
+        var body = sprite?.Body;
+        if (sprite == null || body == null || !body.HasTrack("anim_idle")) return;
+        sprite.PlayBody("anim_idle", true, 1f);
+        body.AutoAdvance = false;
+        var count = Math.Max(1f, body.CurrentAnimation?.FrameCount ?? 1f);
+        var span = Math.Max(1f, count - 1f);
+        var cursor = elapsedTicks * 15f / 100f * (span / count);
+        cursor %= span;
+        if (cursor < 0f) cursor += span;
+        body.SeekFramePosition(cursor);
     }
 
     /// <summary>
@@ -4710,17 +4771,24 @@ public partial class LevelScene : Control
             Rect2 rect;
             if (poolCleaner)
             {
-                rect = new Rect2(_runtime.MowerX(row) - 24f - StageCameraX,
-                    mowerY - _runtime.MowerAltitude(row) + 39f, MowerShadowWidth, MowerShadowHeight);
+                // R143 LawnMower::Draw 295-315 LAWNMOWER_POOL: aShadowX=mPosX-7-17,
+                // aShadowY=mPosY-mAltitude+47-8; source helper keeps the unscaled cel centre.
+                // Use the LIVE mower mPosY (not the static row surrogate) and the live
+                // altitude; the terrain is flat so sourceX/Y stay top-left at scale1.
+                var paramX = _runtime.MowerX(row) - 24f;
+                var paramY = _runtime.MowerY(row) - _runtime.MowerAltitude(row) + 39f;
+                var (left, top) = ShadowGeometry.CenterScaledTopLeft(paramX, paramY,
+                    MowerShadowWidth, MowerShadowHeight, 1f, 1f);
+                rect = new Rect2(left - StageCameraX, top, MowerShadowWidth, MowerShadowHeight);
             }
             else if (roofCleaner)
             {
-                // R50 LawnMower::Draw 302-311 LAWNMOWER_ROOF shadow param: mPosX-16,
-                // mPosY-altitude+11 (idle) or +47 (TRIGGERED), scaleX=1, scaleY=1.2.
-                // PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre fixed.
+                // R143 LawnMower::Draw 295-320 LAWNMOWER_ROOF: aShadowX=mPosX-7-9=-16,
+                // aShadowY=mPosY-mAltitude+47-36, +36 when MOWER_TRIGGERED (Running);
+                // scaleY=1.2. CenterScaledTopLeft keeps the unscaled 86x36 centre fixed.
                 var triggered = _runtime.MowerPhaseFor(row) == MowerPhase.Running;
                 var paramX = _runtime.MowerX(row) - 16f;
-                var paramY = _runtime.MowerY(row) + (triggered ? 47f : 11f);
+                var paramY = _runtime.MowerY(row) - _runtime.MowerAltitude(row) + 11f + (triggered ? 36f : 0f);
                 var (left, top) = ShadowGeometry.CenterScaledTopLeft(paramX, paramY,
                     MowerShadowWidth, MowerShadowHeight, 1f, 1.2f);
                 rect = new Rect2(left - StageCameraX, top, MowerShadowWidth, MowerShadowHeight * 1.2f);

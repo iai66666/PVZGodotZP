@@ -146,7 +146,8 @@ public static class MenuSettings
         FullScreen = config.GetValue("video", "fullscreen", FullScreen).AsBool();
         Acceleration3D = config.GetValue("video", "acceleration3d", Acceleration3D).AsBool();
         Widescreen16x9 = config.GetValue("video", "widescreen16x9", Widescreen16x9).AsBool();
-        HdTextures = config.GetValue("video", "hd_textures", HdTextures).AsBool();
+        // r144: the More Settings HD Textures option was removed; old saved hd_textures values are ignored.
+        HdTextures = false;
         BigSun = config.GetValue("gameplay", "big_sun", BigSun).AsBool();
         AutoCollect = config.GetValue("gameplay", "auto_collect", AutoCollect).AsBool();
         var savedFpsLimit = config.GetValue("video", "max_fps", PerformancePreferences.DefaultFpsLimit);
@@ -218,7 +219,6 @@ public static class MenuSettings
         config.SetValue("video", "fullscreen", FullScreen);
         config.SetValue("video", "acceleration3d", Acceleration3D);
         config.SetValue("video", "widescreen16x9", Widescreen16x9);
-        config.SetValue("video", "hd_textures", HdTextures);
         config.SetValue("video", "max_fps", PerformancePreferences.NormalizeFpsLimit(PerformanceFpsLimit));
         config.SetValue("video", "show_perf_stats", ShowPerformanceStats);
         config.SetValue("video", "screen_shake", ScreenShakeEnabled);
