@@ -67,9 +67,14 @@ public sealed class WalkerComponent : IActorComponent
         // a vault actor with EnterPreVaultOnSpawn only enters PRE_VAULT (0xB) below, after
         // this generic part. Off-board previews keep the single generic roll and never
         // enter the branch (LoadReanim takes the idle path for them).
-        // R107 source PickRandomSpeed 1209-1211: on-board LADDERS are born CARRYING; the first
-        // generic roll (.23..37) is overwritten by the second StartWalkAnim roll which sees
-        // PHASE_LADDER_CARRYING and draws .79..81. Previews keep only the first generic roll.
+        // R108 exact source Z22 on-board spawn order (Zombie.cpp 240,246-249,1061-64,291-302,
+        // 6760/6779/6794-95,1209-1211):
+        //   #1 generic PickRandomSpeed(.23..37) [Initialize]
+        //   #2 generic PickRandomSpeed(.23..37) + #3 Rand(2) [LoadReanim->StartWalkAnim(0)]
+        //   then switch sets PHASE_LADDER_CARRYING -> StartWalkAnim(0): #4 PickRandomSpeed
+        //   (.79..81) and anim_ladderwalk WITHOUT Rand(2).
+        // LadderComponent.OnSpawn therefore leaves on-board actors non-carrying. Preview keeps
+        // the legacy preinstalled carry override and single generic roll.
         var ladderCarryWalk = actor.Definition.Ladder is { } ladderSpec &&
             string.Equals(actor.WalkOverride?.Animation, ladderSpec.CarryWalkAnimation, StringComparison.Ordinal);
         PickRandomSpeed(actor, context.Host, ignoreLadderCarrying: ladderCarryWalk);
@@ -94,6 +99,16 @@ public sealed class WalkerComponent : IActorComponent
         actor.WalkFrame = 0;
         actor.WalkRateFps = spawnWalk is null ? 0f : ScaleAwareRate(actor, spawnWalk);
         actor.WalkDeltaX = 0f;
+
+        // R108: after LoadReanim's generic StartWalkAnim above, the LADDER Initialize branch
+        // sets PHASE_LADDER_CARRYING and calls StartWalkAnim(0) again. This fourth speed draw
+        // is .79..81 and selects anim_ladderwalk without Rand(2).
+        if (!actor.IsPreview && actor.Definition.Ladder is not null &&
+            actor.GetComponent<LadderComponent>() is { } ladderComponent)
+        {
+            ladderComponent.BeginCarrying(actor);
+            StartWalkAnim(actor, context.Host);
+        }
 
         // Local 1.0.0.1051 Zombie::Initialize pole-vaulter branch (source-13-14-evidence/
         // ghidra_s1314_more.txt:740-750): on-board only, phase=0xB, play anim_run, then
@@ -272,9 +287,19 @@ public sealed class WalkerComponent : IActorComponent
                 var resumeWalk = ActiveWalk(actor);
                 if (resumeWalk is not null)
                 {
-                    PickRandomSpeed(actor, context.Host);
-                    RollWalkAnimation(actor, context.Host, resumeWalk);
-                    actor.WalkRateFps = ScaleAwareRate(actor, resumeWalk);
+                    if (actor.IsZombie && actor.LadderCarrying)
+                    {
+                        // R108 StopEating -> StartWalkAnim(20) on PHASE_LADDER_CARRYING:
+                        // carrying PickRandomSpeed only; do NOT roll Rand(2). StartWalkAnim
+                        // picks the installed carry override (anim_ladderwalk), blend/hardcut.
+                        StartWalkAnim(actor, context.Host);
+                    }
+                    else
+                    {
+                        PickRandomSpeed(actor, context.Host);
+                        RollWalkAnimation(actor, context.Host, resumeWalk);
+                        actor.WalkRateFps = ScaleAwareRate(actor, resumeWalk);
+                    }
                 }
                 actor.Phase = ActorPhase.Walking;
                 actor.WalkFrame = 0;
@@ -736,6 +761,17 @@ public sealed class WalkerComponent : IActorComponent
         if (walk is null)
             return;
         PickRandomSpeed(actor, host);
+        if (actor.IsZombie && actor.LadderCarrying && actor.WalkOverride is { } carryWalk)
+        {
+            // R108 StopEating -> StartWalkAnim(20) carrying branch: one carrying speed draw,
+            // carry clip with no Rand(2). Death immediately replaces the visible clip.
+            actor.WalkAnimation = carryWalk.Animation;
+            actor.WalkRateFps = ScaleAwareRate(actor, carryWalk);
+            actor.WalkFrame = 0;
+            actor.WalkFrameCursor = 0f;
+            actor.WalkDeltaX = 0f;
+            return;
+        }
         RollWalkAnimation(actor, host, walk);
         actor.WalkRateFps = ScaleAwareRate(actor, walk);
         actor.WalkFrame = 0;

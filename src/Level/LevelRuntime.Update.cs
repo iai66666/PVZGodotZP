@@ -494,8 +494,10 @@ public sealed partial class LevelRuntime
                     }
                     if (lobHit is { } lobZombie)
                     {
-                        var lobCues = new List<string>(2);
-                        ArmorFoley.AppendProjectileImpactCues(lobCues, lobZombie.HelmetType);
+                        var lobCues = new List<string>(3);
+                        // R108 Projectile::PlayImpactSound 779-823: KERNEL→only kernel_splat;
+                        // BUTTER→butter(+helmet), never generic splat; other lob types generic.
+                        ArmorFoley.AppendProjectileImpactCues(lobCues, lobZombie.HelmetType, lob.ProjectileId);
                         foreach (var lobCue in lobCues) Audio.PlayCue(lobCue);
                         // Projectile::DoImpact 840-841: TakeDamage(40, GetDamageFlags) where
                         // GetDamageFlags(411-414) sets DAMAGE_BYPASSES_SHIELD for MOTION_LOBBED.
@@ -516,9 +518,12 @@ public sealed partial class LevelRuntime
                     }
                     if (lob.HitGround)
                     {
-                        // DoImpact(nullptr) still plays the generic splat foley and spawns
-                        // PARTICLE_CABBAGE_SPLAT at (lastX-38,lastY+23) (CabbageSplat profile).
-                        foreach (var lobCue in ArmorFoley.ProjectileImpactCues(0)) Audio.PlayCue(lobCue);
+                        // DoImpact(nullptr) still plays PlayImpactSound(nullptr) (R108: KERNEL
+                        // kernel_splat / BUTTER butter / other lob types generic splat) and
+                        // spawns PARTICLE_CABBAGE_SPLAT at (lastX-38,lastY+23).
+                        var groundCues = new List<string>(2);
+                        ArmorFoley.AppendProjectileImpactCues(groundCues, 0, lob.ProjectileId);
+                        foreach (var groundCue in groundCues) Audio.PlayCue(groundCue);
                         SpawnProjectileHitParticles(lob, lob.X);
                         GD.Print($"LEVEL lob ground id={lob.Id} type={lob.ProjectileId} x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
                         _projectiles.RemoveAt(i);
@@ -602,8 +607,10 @@ public sealed partial class LevelRuntime
                 // FOLEY_SPLAT / FOLEY_PLASTIC_HIT / FOLEY_SHIELD_HIT pitch+guard+variant
                 // draws on the shared board RNG (players are muted by the bridge).
                 {
-                    var impactCues = new List<string>(2);
-                    ArmorFoley.AppendProjectileImpactCues(impactCues, zombie.HelmetType);
+                    var impactCues = new List<string>(3);
+                    // R108: same source projectile-type foley override for straight projectiles;
+                    // PEA/SNOW/PUFF keep generic armor routing.
+                    ArmorFoley.AppendProjectileImpactCues(impactCues, zombie.HelmetType, projectile.ProjectileId);
                     foreach (var impactCue in impactCues)
                         Audio.PlayCue(impactCue);
                 }

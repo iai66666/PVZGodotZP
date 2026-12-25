@@ -504,10 +504,11 @@ public abstract partial class Actor : Node2D
         Sprite.SetFloatingOffsetY(MathF.Sin(phase) * 2f);
     }
 
-    /// <summary>R106/R107 Zombie::DrawButter 6247-6295: original Cornpult_butter_splat.png
-    /// 52x49 drawn top-left in Sprite local coordinates at trackCenter("anim_head1") +
-    /// (VisualRootOffsetX-29, VisualRootOffsetY-36), same relative Z as the body (0); visible
-    /// for the entire ButteredCounter lifespan, hidden at 0/death.</summary>
+    /// <summary>R106/R108 Zombie::DrawButter 6247-6295: original Cornpult_butter_splat.png
+    /// 52x49 drawn top-left in Sprite local coordinates at trackCenter("anim_head1") + (-29,-36).
+    /// Sprite.Position ALREADY contains VisualRootOffset (ActorSprite.Configure), so adding it
+    /// again would double-offset; world top-left = trackCenterWorld-(29,36). Same relative Z
+    /// as the body (0); visible for the entire ButteredCounter lifespan, hidden at 0/death.</summary>
     private void SyncButterOverlay()
     {
         if (State is null || !State.IsZombie)
@@ -530,11 +531,12 @@ public abstract partial class Actor : Node2D
         }
         _butterSplatOverlay.Visible = show;
         if (!show) return;
-        // R107 source DrawButter: GetTrackPosition("anim_head1") in actor-root space;
-        // top-left = trackCenter + (-29,-36). Sprite local adds the visual-root offset.
+        // R108 source DrawButter: GetTrackPosition("anim_head1") in actor-root space;
+        // top-left = trackCenterWorld + (-29,-36). GetTrackCenterLocal is already in
+        // Sprite-local coordinates whose node Position includes VisualRootOffset: do NOT add
+        // that offset again (overlay is a child of Sprite, not of the Actor root).
         if (Sprite?.Body is { } body && body.HasTrack("anim_head1"))
-            _butterSplatOverlay.Position = body.GetTrackCenterLocal("anim_head1") +
-                new Vector2(State.Definition.VisualRootOffsetX - 29f, State.Definition.VisualRootOffsetY - 36f);
+            _butterSplatOverlay.Position = body.GetTrackCenterLocal("anim_head1") + new Vector2(-29f, -36f);
     }
 
     /// <summary>

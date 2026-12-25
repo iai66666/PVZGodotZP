@@ -819,6 +819,9 @@ public partial class AudioDirector : Node
         ["mower_splat"] = Foley("mower_splat"),
         ["plastichit"] = Foley("plastichit"),
         ["shield_hit"] = Foley("shield_hit"),
+        // W5 M3 R108: KERNEL/BUTTER PlayImpactSound Foley rows (hit and targetless ground).
+        ["kernel_splat"] = Foley("kernel_splat"),
+        ["butter"] = Foley("butter"),
         // r54 whack_a_zombie hammer: PlayFoley(FOLEY_SWING)/PlayFoley(FOLEY_BONK)/FOLEY_DIRT_RISE.
         ["swing"] = Foley("swing"),
         ["bonk"] = Foley("bonk"),

@@ -19,8 +19,11 @@ namespace PVZGodotZP.Actors;
 ///     DOOR(1) / LADDER(3), flags without DOESNT_CAUSE_FLASH(0x8) and without
 ///     HITS_SHIELD_AND_BODY(0x2) → FOLEY_SHIELD_HIT(0x2E) at 0x530c50. NEWSPAPER(2) is silent
 ///     here; its rip cue belongs to DropShield.
-/// Projectiles used by the current catalog (PEA 0, SNOW_PEA 1, PUFF 4) all take the original
-/// generic branch; per-projectile foley overrides for kernel/butter/melon are not modelled yet.
+/// Projectiles used by the current catalog (PEA 0, SNOW_PEA 1, PUFF 4) take the original
+/// generic branch. R108 adds source Projectile.cpp:779-823 KERNEL/BUTTER impact overrides:
+/// KERNEL plays only FOLEY_KERNEL_SPLAT (helmet+splat suppressed); BUTTER plays FOLEY_BUTTER,
+/// keeps the helmet cue when present, and always suppresses generic FOLEY_SPLAT. Targetless
+/// ground DoImpact(nullptr) uses the same projectile-type rows. Melon overrides remain unmodelled.
 /// Evidence: work/pvz_research/rebuild/source-armor-r41-evidence/ghidra_r41_dis1.txt,
 /// ghidra_r41_foley1.txt (CALLEES 0x530fe0), ghidra_r41_armor1.txt, and source-armor-r41.md.
 /// </summary>
@@ -50,6 +53,10 @@ public static class ArmorFoley
     public const string ShieldHitCue = "shield_hit";
     /// <summary>FOLEY_NEWSPAPER_RIP: DropShield NEWSPAPER branch only (not a per-hit cue).</summary>
     public const string NewspaperRipCue = "newspaper_rip";
+    /// <summary>R108 FOLEY_KERNEL_SPLAT (row32): ONLY cue for a KERNEL impact, including ground.</summary>
+    public const string KernelSplatCue = "kernel_splat";
+    /// <summary>R108 FOLEY_BUTTER (row43): BUTTER impact/ground base cue (helmet may follow).</summary>
+    public const string ButterCue = "butter";
 
     /// <summary>Helmet-only impact cue chosen before damage (0x46deda..0x46df98).</summary>
     public static string? HelmetImpactCue(int helmetType) => helmetType switch
@@ -76,11 +83,41 @@ public static class ArmorFoley
             cues.Add(SplatCue);
     }
 
+    /// <summary>R108 Projectile::PlayImpactSound 779-823 projectile-type override. The target
+    /// is null for a targetless ground impact (activeHelmetType=0). KERNEL emits only its splat
+    /// row; BUTTER emits its row first, then the ordinary helmet cue, never generic splat.
+    /// All other projectile ids keep the generic armor behavior.</summary>
+    public static void AppendProjectileImpactCues(List<string> cues, int activeHelmetType, string? projectileId)
+    {
+        ArgumentNullException.ThrowIfNull(cues);
+        if (string.Equals(projectileId, "KERNEL", StringComparison.OrdinalIgnoreCase))
+        {
+            cues.Add(KernelSplatCue);
+            return;
+        }
+        if (string.Equals(projectileId, "BUTTER", StringComparison.OrdinalIgnoreCase))
+        {
+            cues.Add(ButterCue);
+            var helmetCue = HelmetImpactCue(activeHelmetType);
+            if (helmetCue is not null) cues.Add(helmetCue);
+            return;
+        }
+        AppendProjectileImpactCues(cues, activeHelmetType);
+    }
+
     /// <summary>Convenience array form of <see cref="AppendProjectileImpactCues"/>.</summary>
     public static string[] ProjectileImpactCues(int activeHelmetType)
     {
         var cues = new List<string>(2);
         AppendProjectileImpactCues(cues, activeHelmetType);
+        return cues.ToArray();
+    }
+
+    /// <summary>R108 projectile-specific array form (use null helmet for targetless ground).</summary>
+    public static string[] ProjectileImpactCuesFor(string projectileId, int activeHelmetType = 0)
+    {
+        var cues = new List<string>(3);
+        AppendProjectileImpactCues(cues, activeHelmetType, projectileId);
         return cues.ToArray();
     }
 

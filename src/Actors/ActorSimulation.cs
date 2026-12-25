@@ -454,8 +454,10 @@ public static partial class ActorSimulation
         // exit via DieNoLoot (no corpse, no normal death clip, no DropLoot roll/loot request).
         // IsWalkingBackwards covers mind control, Digger 33/36/37, and running Yeti; none of
         // them may go through DieWithLoot's DropLoot (that would add loot/RNG on escape).
-        if (actor.IsZombie && actor.IsAlive && ZombieAttackRules.IsWalkingBackwards(actor) &&
-            actor.X > MindControlledBoardExitX)
+        // R108 OBS: source UpdatePlaying 4649-4657 also gates CheckForBoardEdge behind
+        // !IsImmobilizied(); a buttered/iced backwards walker must not exit while frozen.
+        if (actor.IsZombie && actor.IsAlive && !actor.Immobilized &&
+            ZombieAttackRules.IsWalkingBackwards(actor) && actor.X > MindControlledBoardExitX)
         {
             DieNoLoot(actor, host);
         }

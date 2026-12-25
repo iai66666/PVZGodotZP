@@ -97,12 +97,26 @@ public sealed class LadderComponent : IActorComponent
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
-        actor.LadderCarrying = true;
         actor.LadderPlacing = false;
         actor.LadderPlacementTicks = 0;
         actor.LadderClimbActive = false;
         actor.LadderUseCol = -1;
         actor.ComponentOwnsWalk = false;
+        // R108 source order: ZombieInitialize's generic LoadReanim StartWalkAnim(0) runs
+        // BEFORE the LADDER switch sets PHASE_LADDER_CARRYING. Off-board previews keep the
+        // legacy idle/carry override setup; on-board actors are switched to carrying by
+        // WalkerComponent.OnSpawn after the two generic speed rolls + Rand(2), then a final
+        // carrying StartWalkAnim(0) rolls .79..81 without Rand(2).
+        if (actor.IsPreview) BeginCarrying(actor);
+        else { actor.LadderCarrying = false; actor.WalkOverride = null; }
+    }
+
+    /// <summary>R108 switch LADDER 291-302: enter PHASE_LADDER_CARRYING (install the carry walk
+    /// override/states). On-board this is called by Walker.OnSpawn after LoadReanim generic
+    /// rolls; Walker.StartWalkAnim(0) then performs the carrying PickRandomSpeed .79..81.</summary>
+    public void BeginCarrying(ActorInstance actor)
+    {
+        actor.LadderCarrying = true;
         if (_carryWalk is not null) actor.WalkOverride = _carryWalk;
     }
 
@@ -157,6 +171,15 @@ public sealed class LadderComponent : IActorComponent
         {
             if (context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Ladder, out _))
             {
+                // R108 StopEating -> StartWalkAnim(20) before entering PLACING: UpdateLadder runs
+                // before Walker.Tick, so when the phase was Attacking (food became ladder-suitable
+                // externally) the carrying branch still consumes its one PickRandomSpeed draw
+                // (.79..81), plays ladderwalk and never Rand(2). Then PLACING overrides clip.
+                if (actor.Phase == ActorPhase.Attacking)
+                {
+                    actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host);
+                    actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
+                }
                 // StopEating (if any) -> PLACING, anim_placeladder PLAY_ONCE_AND_HOLD @24fps.
                 actor.LadderPlacing = true;
                 actor.LadderPlacementTicks = _placementTicks;
