@@ -79,6 +79,8 @@ public partial class LevelScene
     private string _chooserWarningMessageText = string.Empty;
     private float _chooserLastWarningMaxLineWidth;
     private int _chooserLastWarningLineCount;
+    private float _chooserLastWarningBodyBlockHeight;
+    private float _chooserLastWarningBodyCenterX;
     // R121 user feedback: native LawnDialog auto-sized geometry (source CalcSize + Resize).
     // All hit-testing (pointer down/up, keyboard accept/repick) uses these cached rects.
     private Rect2 _chooserWarningDialogRect;
@@ -139,7 +141,7 @@ public partial class LevelScene
         _chooserTooltipWarningFlashCounter = 0;
         _chooserWarningKey = string.Empty;
         _chooserWarningMessageText = string.Empty;
-        _chooserLastWarningMaxLineWidth = 0f; _chooserLastWarningLineCount = 0;
+        _chooserLastWarningMaxLineWidth = 0f; _chooserLastWarningLineCount = 0; _chooserLastWarningBodyBlockHeight = 0f; _chooserLastWarningBodyCenterX = 0f;
         _chooserWarningDialogRect = default; _chooserWarningYesRect = default; _chooserWarningNoRect = default;
         _chooserWarningLines.Clear();
         _chooserWarningTitleFontName = string.Empty; _chooserWarningBodyFontName = string.Empty;
@@ -1200,8 +1202,11 @@ public partial class LevelScene
             width += tileWidth; // source: body adds one top-middle tile to the width
             var bodyWidth = width - insetLeft - insetRight - 4;
             _chooserWarningLines.AddRange(WrapChooserDialogText(bodyFont, _chooserWarningMessageText, bodyWidth));
-            var wrappedHeight = _chooserWarningLines.Count == 0 ? 0f :
-                (_chooserWarningLines.Count - 1) * bodyFont.LineHeight + MathF.Max(0f, bodyFont.LineHeight - bodyFont.Base);
+            // R122 source Graphics::GetWordWrappedHeight = (n-1)*lineSpacing + mHeight - ascentPadding.
+            // DwarvenTodcraft15 has height24, ascent18, ascentPadding0 => block = n*24 (two lines 48,
+            // three 72), NOT (n-1)*LH + descent=30/54. ProfileDialogOverlay uses the same n*LH form.
+            var wrappedHeight = _chooserWarningLines.Count * bodyFont.LineHeight;
+            _chooserLastWarningBodyBlockHeight = wrappedHeight;
             height += (int)MathF.Ceiling(wrappedHeight) + 30;
         }
         height += 24; // Dialog mButtonHeight (null component image); stone button images still draw 46 high
@@ -1226,6 +1231,9 @@ public partial class LevelScene
         _chooserWarningNoRect = new Rect2(x + areaWidth - buttonWidth + areaX, y + areaY, buttonWidth, 46);
         _chooserLastWarningLineCount = _chooserWarningLines.Count;
         _chooserLastWarningMaxLineWidth = _chooserWarningLines.Count == 0 ? 0f : _chooserWarningLines.Max(line => bodyFont!.Measure(line, 1f));
+        // Source WriteWordWrapped body rect: x = insetLeft+2 (38), width = w-insetLeft-insetRight-4
+        // (w-86); its centre is 38+(w-86)/2 = dialogCentre-5. Header stays centered on the dialog.
+        _chooserLastWarningBodyCenterX = x + insetLeft + 2f + (width - insetLeft - insetRight - 4f) * 0.5f;
         _chooserWarningTitleFontName = titleFont?.Name ?? string.Empty;
         _chooserWarningBodyFontName = bodyFont?.Name ?? string.Empty;
         _chooserWarningButtonFontName = _loc.IsChinese ? "cn19 black-inset/green" : "DwarvenTodcraft18GreenInset/BrightGreenInset";
@@ -1259,14 +1267,17 @@ public partial class LevelScene
             var fontY = 35f + 45f;
             if (title.Length > 0 && titleFont is not null) fontY = 80f + (int)MathF.Ceiling(headerLineHeight) + 10f;
             var spacing = bodyFont.LineHeight;
-            var linesHeight = (_chooserWarningLines.Count - 1) * spacing + MathF.Max(0f, spacing - bodyFont.Base);
+            // R122: source block height = n*lineSpacing (height-ascentPadding; EN15 24/tick→2行48/3行72),
+            // and body rect centre is dialog centre−5 (aLinesAreaWidth=w-86 starting at insetLeft+2).
+            var linesHeight = _chooserWarningLines.Count * spacing;
             var linesAreaHeight = dialog.Size.Y - 36f - 24f - fontY - 55f;
             var areaY = fontY + (linesAreaHeight - linesHeight) * 0.5f;
+            var bodyCenterX = centerX - 5f;
             for (var i = 0; i < _chooserWarningLines.Count; i++)
             {
                 var baseline = dialog.Position.Y + areaY + bodyFont.Base + i * spacing;
-                if (_loc.IsChinese) DrawFontBaselineCenteredWithOutline(canvas, bodyFont, _chooserWarningLines[i], centerX, baseline, 1f, ink, Colors.Black, 1);
-                else DrawFontBaselineCentered(canvas, bodyFont, _chooserWarningLines[i], centerX, baseline, 1f, ink);
+                if (_loc.IsChinese) DrawFontBaselineCenteredWithOutline(canvas, bodyFont, _chooserWarningLines[i], bodyCenterX, baseline, 1f, ink, Colors.Black, 1);
+                else DrawFontBaselineCentered(canvas, bodyFont, _chooserWarningLines[i], bodyCenterX, baseline, 1f, ink);
             }
         }
         var yesRect = ChooserWarningYesRect(); var noRect = ChooserWarningNoRect();

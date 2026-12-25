@@ -38,10 +38,14 @@ public static class ActorRenderOrderRules
     // RENDER_LAYER_GROUND (200000), mRow=0, so its whole composite must draw BELOW all normal
     // previews. Normal preview Actor ZIndex is 5 + clamp(Y/20,0,40); every street row has
     // originY>=70 => ordinary previews are >=8 relative to EntityLayer. Bungee preview root is
-    // pinned to 5 (above PreviewLayer shadow Z4) with arms overlay +2 => max 7 < 8. This does
-    // NOT change State.Row/mY/hit-test/tooltip and does NOT touch non-preview battle Bungee.
+    // pinned to 5 (above PreviewLayer shadow Z4); preview-only arms overlay relative +1 => max 6,
+    // strictly below even a top-row ordinary preview y=54 => z=7 (R122 seed2026121700 pin).
+    // R122: root5/cord relative-1=4 ties PreviewLayer z4 but is later in tree order (shadow layer
+    // installed first), so the cord still draws above its shadow; root5/body5 above shadow4.
+    // This does NOT change State.Row/mY/hit-test/tooltip and does NOT touch non-preview battle Bungee.
     public const int PreviewBungeeRootZIndex = 5;
-    public const int PreviewBungeeMaxRelativeOverlayZIndex = 2;
+    public const int PreviewBungeeArmsRelativeZIndex = 1;
+    public const int PreviewBungeeMaxRelativeOverlayZIndex = PreviewBungeeArmsRelativeZIndex;
     public static int PreviewZIndexFor(bool isBungeePreview, float stateY) =>
         isBungeePreview ? PreviewBungeeRootZIndex : 5 + (int)Math.Clamp(stateY / 20f, 0f, 40f);
 

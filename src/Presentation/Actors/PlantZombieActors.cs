@@ -2780,6 +2780,10 @@ public sealed partial class ZombieActor : Actor
             };
             AddChild(_bungeeTargetNode);
         }
+        // R122: preview Bungee is source GROUND layer (below all ordinary previews, minimum z7).
+        // Keep preview arms above its own body but one relative level lower: root5+1=6<7.
+        // Battle Bungee unchanged: arms relative +2 over body/cargo.
+        var bungeeArmsRelativeZ = State.IsPreview ? ActorRenderOrderRules.PreviewBungeeArmsRelativeZIndex : 2;
         if (_bungeeArmsPlayer is null)
         {
             var arms = new ReanimPlayer
@@ -2788,7 +2792,7 @@ public sealed partial class ZombieActor : Actor
                 AutoAdvance = false,
                 Position = Vector2.Zero,
                 Scale = Vector2.One,
-                ZIndex = 2,
+                ZIndex = bungeeArmsRelativeZ,
                 ZAsRelative = true,
             };
             for (var i = 0; i < bodyDef.Tracks.Count; i++)
@@ -2808,6 +2812,7 @@ public sealed partial class ZombieActor : Actor
             _bungeeArmsPlayer.TryPlay(clip, loop, 1f);
         }
         var fps = Math.Max(0.001f, bodyDef.Fps);
+        _bungeeArmsPlayer.ZIndex = bungeeArmsRelativeZ; // R122 preview1 / battle2
         _bungeeArmsPlayer.Speed = MathF.Abs(rate) / fps;
         _bungeeArmsPlayer.AutoAdvance = false;
         var armFrames = Math.Max(1f, _bungeeArmsPlayer.CurrentAnimation?.FrameCount ?? 1f);

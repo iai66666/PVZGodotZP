@@ -58,9 +58,11 @@ public class W5M3R121Tests
         // Source CutScene.cpp 181-189: Bungee preview mRenderOrder = GROUND (200000) below
         // ordinary preview LAWN (300000); y-bucket ordinary previews are >=8 (originY70).
         Assert.Equal(5, ActorRenderOrderRules.PreviewZIndexFor(isBungeePreview: true, stateY: 50f));
+        Assert.Equal(1, ActorRenderOrderRules.PreviewBungeeArmsRelativeZIndex); // preview-only arms +1; battle remains +2
+        Assert.Equal(7, ActorRenderOrderRules.PreviewZIndexFor(isBungeePreview: false, stateY: 54f)); // R122 top-row ordinary seed2026121700
         Assert.True(ActorRenderOrderRules.PreviewBungeeRootZIndex + ActorRenderOrderRules.PreviewBungeeMaxRelativeOverlayZIndex <
-                    ActorRenderOrderRules.PreviewZIndexFor(isBungeePreview: false, stateY: 70f));
-        for (var y = 70f; y <= 500f; y += 17f)
+                    ActorRenderOrderRules.PreviewZIndexFor(isBungeePreview: false, stateY: 54f));
+        for (var y = 54f; y <= 500f; y += 17f)
         {
             var z = ActorRenderOrderRules.PreviewZIndexFor(isBungeePreview: false, stateY: y);
             Assert.Equal(5 + (int)Math.Clamp(y / 20f, 0f, 40f), z);
