@@ -87,7 +87,13 @@ public partial class LevelScene
         _lastFogRightCopyCount = 0;
         _lastFogCoveredRightX = 0f;
         var extendForWide = span.End.X > ReferenceWidth + 0.01f;
-        var visibleRightLocal = span.End.X - (_fogLayer?.Position.X ?? 0f);
+        // R141-bugfix: at the chooser→battle camera handoff the right edge can land within
+        // 0.1 px of the last copied cel boundary (observed max margin -0.10 px on4-2). The
+        // coverage loop is strict '<', so raster/canvas rounding at that seam can leave a
+        // one-frame vertical gap. Ask for one logical pixel PAST the visible right edge; the
+        // loop then promotes the extra copy up to a frame earlier (no state/gameplay change).
+        const float wideRightSafetyMargin = 1f;
+        var visibleRightLocal = span.End.X - (_fogLayer?.Position.X ?? 0f) + wideRightSafetyMargin;
         for (var x = left; x < FogRules.Columns; x++)
         {
             for (var y = 0; y < FogRules.FogRows; y++)

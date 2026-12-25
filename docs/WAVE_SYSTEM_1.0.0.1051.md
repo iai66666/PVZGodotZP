@@ -205,13 +205,17 @@ scale = 1 / sum(weight[i])
 s_i = Smooth(weight[i] * scale, a_i, b_i)
 roll = RandFloat(sum(s_i))
 选第一个累计 s_i > roll 的行（否则行 5）
-Smooth(w,a,b):
+Smooth(w,a,b):  // PvzpCommon.cpp:180-195 PvzpCalcSmoothWeight（R142 修正）
     if w < 1e-6: return 0
-    t = ((w/((a+1)-w))*2 + 1)*0.75 + ((((b+1)-2w)/(2w))*2 + 1)*0.25
-    if t < 0.01: return w*0.01
-    if t >= 100: t = 100
+    expected1 = 1/w; expected2 = expected1*2
+    advanced1 = a+1-expected1; advanced2 = b+1-expected2
+    factor1 = 1 + advanced1/expected1*2   // 等价于 2*w*(a+1)-1
+    factor2 = 1 + advanced2/expected2*2   // 等价于 w*(b+1)-1
+    t = clamp(factor1*0.75 + factor2*0.25, 0.01, 100)
     return w*t
 更新: 所有 weight>0 的行 a+=1,b+=1; 选中行 b=a; a=0
+
+> R142 旧笔记的公式抄成了错误实现：旧式把 a 放分母（刚选行反而更重）。源式是刚选行 a=0 被压到 0.01 下限、久未选行随 a/b 增大而恢复；同 seed 配对的源码式重放源式相邻同排约 1.285%，旧错式约 13.265%。当前测试 oracle 与 float32 操作顺序已与 PvzpCalcSmoothWeight 对齐。
 ```
 
 每只僵尸只调用 **1 次** `RandFloat`（行选择）；随后 `Rand(5)` 决定 variant、`Rand(40)` 决定 x。原版 `ZombieInitialize` 在 x 之后还会消耗 RNG（groan/速度/动画），完整逐帧复现需一并建模；本文的 test vector 是 WaveDirector 自身 RNG 流。

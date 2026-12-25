@@ -119,4 +119,20 @@ public sealed partial class ZombieActor
         _zamboniSmokeAnchor = anchor;
         _zamboniSmokeAnchorValid = true;
     }
+
+    /// <summary>R140: same parent-layer attachment cleanup as the low-health smoke. The
+    /// spike-death wheelie1 smoke follows the actor through the 280-tick dying animation,
+    /// then AttachmentDie releases it at removal (not at dying start).</summary>
+    private void ReleaseZamboniSpikeSmokeAttachment()
+    {
+        var node = _zamboniSmokeNode;
+        _zamboniSmokeNode = null;
+        _zamboniSmokeAnchorValid = false;
+        if (node is null || !GodotObject.IsInstanceValid(node)) return;
+        if (!node.IsQueuedForDeletion())
+        {
+            if (node.IsInsideTree()) node.GetParent()?.RemoveChild(node);
+            node.QueueFree();
+        }
+    }
 }

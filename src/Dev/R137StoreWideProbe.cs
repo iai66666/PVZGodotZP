@@ -1036,10 +1036,12 @@ public partial class R137StoreWideProbe : Node2D
         Check("hover after ambient replaces it with 2011", store.DaveMessageIndex == 2011 && store.BubbleClickToContinue == false, $"msg={store.DaveMessageIndex}");
         await Click(slot0);
         await Frames(2);
-        var buyTitle = "Buy this item?";
-        var buyButtons = _lang == "zh" ? new[] { "是", "否" } : new[] { "YES", "NO" };
+        var zh = _lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        var buyTitle = zh ? "购买这个物品？" : "Buy this item?";
+        var buyBody = zh ? "你确定要购买这个物品吗？" : "Are you sure you want to buy this item?";
+        var buyButtons = zh ? new[] { "是", "否" } : new[] { "YES", "NO" };
         Check("click PACKET_UPGRADE: PurchaseItem stops Dave/bubble first (msg=-1, CD=0) and opens the original YES/NO confirm",
-            store.HasDialog && store.DialogTitle == buyTitle && store.DialogBody == "Are you sure you want to buy this item?" &&
+            store.HasDialog && store.DialogTitle == buyTitle && store.DialogBody == buyBody &&
             store.DialogButtons.SequenceEqual(buyButtons) && store.DaveMessageIndex == -1 && !store.DaveBubbleVisible && store.DaveBubbleCountDown == 0,
             $"dialog='{store.DialogTitle}' buttons=[{string.Join(",", store.DialogButtons)}] msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown}");
         if (_lang == "en")
@@ -1051,20 +1053,21 @@ public partial class R137StoreWideProbe : Node2D
                 store.StoreDialogFonts.Contains("button=DwarvenTodcraft18GreenInset") && store.StoreDialogFonts.Contains("hover=DwarvenTodcraft18BrightGreenInset"),
                 $"rect={store.DialogRect} lines={store.DialogLines.Count} b0={store.GetDialogButtonRect(0)} b1={store.GetDialogButtonRect(1)} fonts={store.StoreDialogFonts}");
         else
-            Check("zh buy-confirm: original English fallback title/body still, BUTTONS_YES_NO labels localized 是/否", store.DialogTitle == buyTitle && store.DialogButtons.SequenceEqual(buyButtons), $"rect={store.DialogRect} fonts={store.StoreDialogFonts}");
+            Check("zh buy-confirm uses loaded store_strings zh title/body and localized 是/否 buttons", store.DialogTitle == buyTitle && store.DialogBody == buyBody && store.DialogButtons.SequenceEqual(buyButtons), $"rect={store.DialogRect} fonts={store.StoreDialogFonts}");
         await Capture("04_buy_confirm_dialog");
         var graveBefore = store.StoreDialogGraveSounds;
         var coinsBeforeBuy = store.State.Coins;
         await Click(new Vector2(offset, 0f) + store.GetDialogButtonRect(0).GetCenter());
         await Frames(2);
         Check("real YES (left) press plays original SOUND_GRAVEBUTTON once and buys PACKET_UPGRADE tier 0->1; MORE_SLOTS dialog opens",
-            store.State.PacketUpgrades == 1 && store.State.Coins == coinsBeforeBuy - 75 && store.HasDialog && store.DialogTitle == "More slots!" &&
-            store.DialogBody.Contains("take 7 seeds") && store.StoreDialogGraveSounds == graveBefore + 1 && store.StoreDialogGraveSoundLoaded,
+            store.State.PacketUpgrades == 1 && store.State.Coins == coinsBeforeBuy - 75 && store.HasDialog &&
+            store.DialogTitle == (zh ? "更多卡槽！" : "More slots!") && (zh ? store.DialogBody.Contains("7 颗种子") : store.DialogBody.Contains("take 7 seeds")) &&
+            store.StoreDialogGraveSounds == graveBefore + 1 && store.StoreDialogGraveSoundLoaded,
             $"tier={store.State.PacketUpgrades} coins={store.State.Coins} dialog='{store.DialogTitle}' body='{store.DialogBody}' grave={store.StoreDialogGraveSounds}");
         if (_lang == "en")
             Check("MORE_SLOTS LawnDialog auto-layout: 413x254 at (193,173), one centered footer OK button (243,347,301,46)",
                 store.DialogRect.IsEqualApprox(new Rect2(193f, 173f, 413f, 254f)) && store.DialogLines.Count == 2 &&
-                store.DialogButtons.SequenceEqual(new[] { "OK" }) &&
+                store.DialogButtons.SequenceEqual(new[] { zh ? "确定" : "OK" }) &&
                 store.GetDialogButtonRect(0).IsEqualApprox(new Rect2(243f, 347f, 301f, 46f)),
                 $"rect={store.DialogRect} lines={store.DialogLines.Count} btn={store.GetDialogButtonRect(0)}");
         await Capture("05_more_slots_dialog");
@@ -1107,7 +1110,7 @@ public partial class R137StoreWideProbe : Node2D
         var gatlingScreen = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(4).GetCenter();
         await Click(gatlingScreen);
         await Frames(2);
-        var hasBuy4 = store4.HasDialog && store4.DialogTitle == "Buy this item?";
+        var hasBuy4 = store4.HasDialog && store4.DialogTitle == (_lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "购买这个物品？" : "Buy this item?");
         await Click(new Vector2(offset, 0f) + store4.GetDialogButtonRect(0).GetCenter());
         await Frames(2);
         Check("buying the 9th/last premium plant (GATLING_PEA) succeeds -> SetBubbleText(4000,800,false); no key in EN/CN LawnStrings -> literal [CRAZY_DAVE_4000]",
@@ -1139,7 +1142,7 @@ public partial class R137StoreWideProbe : Node2D
         Check("hover FIRSTAID -> 2033", store3.DaveMessageIndex == 2033 && store3.DaveBubbleCountDown == 100, $"msg={store3.DaveMessageIndex}");
         await Click(firstAidScreen);
         await Frames(2);
-        var hasBuy3 = store3.HasDialog && store3.DialogTitle == "Buy this item?";
+        var hasBuy3 = store3.HasDialog && store3.DialogTitle == (_lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "购买这个物品？" : "Buy this item?");
         await Click(new Vector2(offset, 0f) + store3.GetDialogButtonRect(0).GetCenter());
         await Frames(2);
         Check("buying FIRSTAID for 200 succeeds -> SetBubbleText(3400,800,false) with original CRAZY_DAVE_3400 text",
@@ -1177,9 +1180,10 @@ public partial class R137StoreWideProbe : Node2D
         var beforeShot = await Capture("01_before_not_enough_click");
         await Click(rakeScreen);
         await Frames(2);
-        var title = "Not enough money";
-        var body = "You can't afford this item yet. Earn more coins by killing zombies!";
-        var button = _lang == "zh" ? "确定" : "OK";
+        var zh = _lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        var title = zh ? "钱不够" : "Not enough money";
+        var body = zh ? "你还买不起这个物品。消灭更多僵尸来赚金币吧！" : "You can't afford this item yet. Earn more coins by killing zombies!";
+        var button = zh ? "确定" : "OK";
         Check("click unaffordable RAKE: original NOT_ENOUGH_MONEY dialog (GetString fallback title/body, footer DIALOG_BUTTON_OK)",
             store.HasDialog && store.DialogTitle == title && store.DialogBody == body && store.DialogButtons.SequenceEqual(new[] { button }),
             $"title='{store.DialogTitle}' body='{store.DialogBody}' buttons=[{string.Join(",", store.DialogButtons)}] rect={store.DialogRect} lines={store.DialogLines.Count} fonts={store.StoreDialogFonts}");
@@ -1194,7 +1198,7 @@ public partial class R137StoreWideProbe : Node2D
                 store.StoreDialogFonts.Contains("button=DwarvenTodcraft18GreenInset") && store.StoreDialogFonts.Contains("hover=DwarvenTodcraft18BrightGreenInset"),
                 $"rect={store.DialogRect} lines={store.DialogLines.Count} btn={store.GetDialogButtonRect(0)} fonts={store.StoreDialogFonts}");
         else
-            Check("zh not-enough: original English fallback title/body (keys missing in CN LawnStrings), localized OK footer 确定",
+            Check("zh not-enough uses loaded Chinese title/body and localized OK footer 确定",
                 store.DialogTitle == title && store.DialogBody == body && store.DialogButtons.SequenceEqual(new[] { "确定" }) && store.DialogLines.Count >= 2,
                 $"rect={store.DialogRect} lines={store.DialogLines.Count} btn={store.GetDialogButtonRect(0)} fonts={store.StoreDialogFonts}");
         var shot = await Capture("02_not_enough_money_dialog");

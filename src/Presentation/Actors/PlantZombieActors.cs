@@ -1712,6 +1712,10 @@ public sealed partial class ZombieActor : Actor
     /// </summary>
     public override void PrepareForRemoval()
     {
+        // R140 attachment smoke must not outlive the owner on the row layer. Release at
+        // actual removal for ALL routes even when there are no manual limb particles.
+        ReleaseZamboniLowHealthSmokeAttachment();
+        ReleaseZamboniSpikeSmokeAttachment();
         ReleaseDiggerTunnelAttachment();
         if (_limbParticles.Count == 0)
             return;
@@ -2146,6 +2150,9 @@ public sealed partial class ZombieActor : Actor
         // independent one-shot Zombie_charred corpse (rate from the simulation's 0.9..1.1 roll).
         if (State.AshDeathStarted)
         {
+            // R140 source ApplyBurn 8691: burning detaches/kills attached smoke immediately.
+            ReleaseZamboniLowHealthSmokeAttachment();
+            ReleaseZamboniSpikeSmokeAttachment();
             ApplyAshDeath();
             return;
         }

@@ -259,20 +259,10 @@ public partial class StoreScreenOverlay : Control
                 foreach (var property in table.EnumerateObject())
                     if (property.Value.ValueKind == JsonValueKind.String)
                         _strings[property.Name] = property.Value.GetString() ?? string.Empty;
-            // r142: StoreScreen::PurchaseItem uses GetString("NOT_ENOUGH_MONEY", "Not enough money") etc.
-            // Those SIX key names do not exist in the original EN or CN LawnStrings, so
-            // SexyAppBase::GetString falls back to the English default literal even in the
-            // Chinese game (only [DIALOG_BUTTON_OK/YES/NO] exist and are localized). The shipped
-            // store_strings.json zh supplement is authored, not original -> ignore it here.
-            if (_chinese)
-            {
-                _strings["NOT_ENOUGH_MONEY"] = "Not enough money";
-                _strings["CANNOT_AFFORD_ITEM"] = "You can't afford this item yet. Earn more coins by killing zombies!";
-                _strings["BUY_ITEM_HEADER"] = "Buy this item?";
-                _strings["BUY_ITEM"] = "Are you sure you want to buy this item?";
-                _strings["MORE_SLOTS"] = "More slots!";
-                _strings["NOW_YOU_CAN_CHOOSE_X_SEEDS"] = "Now you can choose to take %d seeds with you per level!";
-            }
+            // R140: keep the loaded zh table. The earlier r142 English hard-overrides made
+            // the Chinese shop show English Buy/Not-enough/More-slots dialogs even though the
+            // shipped store_strings.json zh already has all six translations (plus Visit Tree).
+            // T(key, EN fallback) still uses English defaults for missing keys (EN table, etc.).
         }
         catch (Exception exception)
         {

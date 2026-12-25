@@ -139,23 +139,25 @@ public sealed class WaveRowPicker
     }
 
     /// <summary>
-    /// FUN_005115c0 at 0x5115c0 (float32 math): weight is the normalized raw weight p;
-    /// last/second are mLastPicked/mSecondLastPicked. Matches the decompiled expression
-    /// ((p / ((last+1)-p)) * 2 + 1) * 0.75 + ((((second+1) - 2p) / (2p)) * 2 + 1) * 0.25,
-    /// clamped to [0.01, 100], then multiplied by the unclamped p. p &lt; 1e-6 → 0.
+    /// PvzpCommon.cpp:180-195 PvzpCalcSmoothWeight, float32 operation order:
+    /// expectedLength1=1/p; expectedLength2=expectedLength1*2; advancedLength1=last+1-expectedLength1;
+    /// advancedLength2=second+1-expectedLength2; factor1=1+advancedLength1/expectedLength1*2;
+    /// factor2=1+advancedLength2/expectedLength2*2; clamp(0.75*factor1+0.25*factor2,0.01,100)*p.
+    /// Equivalent simplified forms: factor1=2p(last+1)-1, factor2=p(second+1)-1.
+    /// A recently picked row is pushed DOWN to the 0.01 floor; old rows recover monotonically.
     /// </summary>
     public static float SmoothWeight(float weight, float lastPicked, float secondLastPicked)
     {
         if (weight < SmoothWeightEpsilon)
             return 0f;
-        var factor1 = (weight / ((lastPicked + 1f) - weight)) * 2f + 1f;
-        var factor2 = (((secondLastPicked + 1f) - weight * 2f) / (weight * 2f)) * 2f + 1f;
-        var t = factor1 * 0.75f + factor2 * 0.25f;
-        if (t < SmoothMinFactor)
-            return weight * SmoothMinFactor;
-        if (t >= SmoothMaxFactor)
-            t = SmoothMaxFactor;
-        return weight * t;
+        var expectedLength1 = 1f / weight;
+        var expectedLength2 = expectedLength1 * 2f;
+        var advancedLength1 = lastPicked + 1f - expectedLength1;
+        var advancedLength2 = secondLastPicked + 1f - expectedLength2;
+        var factor1 = 1f + advancedLength1 / expectedLength1 * 2f;
+        var factor2 = 1f + advancedLength2 / expectedLength2 * 2f;
+        var factorFinal = Math.Clamp(factor1 * 0.75f + factor2 * 0.25f, SmoothMinFactor, SmoothMaxFactor);
+        return weight * factorFinal;
     }
 
     /// <summary>

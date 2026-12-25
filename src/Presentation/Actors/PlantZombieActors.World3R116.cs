@@ -26,6 +26,7 @@ public sealed partial class ZombieActor
     private ParticleEffectNode? _zamboniLowHealthSmokeNode;
     private Vector2 _zamboniLowHealthSmokeAnchor;
     private bool _zamboniLowHealthSmokeAnchorValid;
+    public ParticleEffectNode? ZamboniLowHealthSmokeNode => _zamboniLowHealthSmokeNode;
 
     private void ResetWorld3R116VisualState()
     {
@@ -125,6 +126,22 @@ public sealed partial class ZombieActor
         }
         _zamboniLowHealthSmokeAnchor = anchor;
         _zamboniLowHealthSmokeAnchorValid = true;
+    }
+
+    /// <summary>R140: source DieNoLoot/AttachmentDie kills the parent-layer attached smoke
+    /// when the actor actually leaves the board. Detach from the row layer immediately so
+    /// no frame can keep drawing it, clear the actor ref/anchor, then QueueFree.</summary>
+    private void ReleaseZamboniLowHealthSmokeAttachment()
+    {
+        var node = _zamboniLowHealthSmokeNode;
+        _zamboniLowHealthSmokeNode = null;
+        _zamboniLowHealthSmokeAnchorValid = false;
+        if (node is null || !GodotObject.IsInstanceValid(node)) return;
+        if (!node.IsQueuedForDeletion())
+        {
+            if (node.IsInsideTree()) node.GetParent()?.RemoveChild(node);
+            node.QueueFree();
+        }
     }
 
     /// <summary>Bobsled team member clips: SLIDING anim_push LOOP 30fps; BOARDING anim_jump

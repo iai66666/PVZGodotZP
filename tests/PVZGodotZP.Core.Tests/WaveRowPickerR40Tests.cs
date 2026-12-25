@@ -16,13 +16,19 @@ public class WaveRowPickerR40Tests
 {
     private const float WeightTolerance = 1e-5f;
 
-    private static double ReferenceSmoothFactor(double weight, double last, double second)
+    private static float SourceSmoothWeight(float weight, float last, float second)
     {
-        // Ghidra DEC 0x5115c0: ((p / ((last+1)-p)) * 2 + 1) * 0.75
-        //                       + ((((second+1) - 2p) / (2p)) * 2 + 1) * 0.25
-        var factor1 = (weight / ((last + 1.0) - weight)) * 2.0 + 1.0;
-        var factor2 = ((((second + 1.0) - weight * 2.0) / (weight * 2.0)) * 2.0) + 1.0;
-        return factor1 * 0.75 + factor2 * 0.25;
+        // R142 correction: PvzpCommon.cpp:180-195 PvzpCalcSmoothWeight, same float32 order.
+        // The old oracle copied the wrong WaveRowPicker formula (last in denominator).
+        if (weight < 1e-6f) return 0f;
+        var expected1 = 1f / weight;
+        var expected2 = expected1 * 2f;
+        var advanced1 = last + 1f - expected1;
+        var advanced2 = second + 1f - expected2;
+        var factor1 = 1f + advanced1 / expected1 * 2f;
+        var factor2 = 1f + advanced2 / expected2 * 2f;
+        var final = Math.Clamp(factor1 * 0.75f + factor2 * 0.25f, 0.01f, 100f);
+        return weight * final;
     }
 
     private static void AssertClose(float expected, float actual, float tolerance = WeightTolerance)
@@ -84,23 +90,39 @@ public class WaveRowPickerR40Tests
             (1f / 6f, 7f, 11f),
         };
         foreach (var (weight, last, second) in cases)
-        {
-            var expected = (float)(weight * ReferenceSmoothFactor(weight, last, second));
-            AssertClose(expected, WaveRowPicker.SmoothWeight(weight, last, second));
-        }
+            AssertClose(SourceSmoothWeight(weight, last, second), WaveRowPicker.SmoothWeight(weight, last, second));
 
-        // First equal-row pick: p=1/6, last=second=0 -> t=2.3 -> 0.383333.
-        AssertClose(1f / 6f * 2.3f, WaveRowPicker.SmoothWeight(1f / 6f, 0f, 0f));
-        // Normalized weights below 1e-6 are zero (strict '<', real constant 0x6794b0).
+        // R142 source-exact: p=1/6,last=second=0 -> factor -0.708333 -> clamp 0.01 -> 0.001667.
+        // The previous oracle asserted 0.383333 (the reversed direction bug).
+        AssertClose(1f / 600f, WaveRowPicker.SmoothWeight(1f / 6f, 0f, 0f));
+        // Recently picked row (last=0,second=1) is also at the 0.01 floor, while an older row
+        // (last=1,second=1) starts recovering; source formula raises stale rows.
+        AssertClose(1f / 600f, WaveRowPicker.SmoothWeight(1f / 6f, 0f, 1f));
+        Assert.True(WaveRowPicker.SmoothWeight(1f / 6f, 10f, 10f) > WaveRowPicker.SmoothWeight(1f / 6f, 1f, 1f));
+        // Normalized weights below 1e-6 are zero (strict '<').
         Assert.Equal(0f, WaveRowPicker.SmoothWeight(9e-7f, 0f, 0f));
         Assert.Equal(0f, WaveRowPicker.SmoothWeight(-0.1f, 0f, 0f));
-        // High clamp: 0.01, last=0, second=3 -> t=100.515 -> clamped to 100 -> weight 1.0.
-        AssertClose(1.0f, WaveRowPicker.SmoothWeight(0.01f, 0f, 3f));
-        // Single-row normalized weight 1 with last=0 divides by zero in the original x87
-        // expression -> +infinity -> clamped to the 100 factor (not NaN).
+        // High clamp: p=0.2,last=700,second=0 -> factor1=279.6,factor2=-0.8, final209.5 ->100.
+        AssertClose(20f, WaveRowPicker.SmoothWeight(0.2f, 700f, 0f));
+        // Single-row normalized weight 1,last=second=0: expected1=1, expected2=2,
+        // factor1=1, factor2=0, final=.75 -> .75 (not the old bogus 100 clamp).
         var single = WaveRowPicker.SmoothWeight(1f, 0f, 0f);
         Assert.False(float.IsNaN(single));
-        AssertClose(100f, single);
+        AssertClose(0.75f, single);
+    }
+
+    [Fact]
+    public void SmoothWeight_SourceOracle_Grid_ZeroMismatch()
+    {
+        // R142 regression: direct same-input comparison with PvzpCommon.cpp:180-195 source order.
+        // 3,087 deterministic weight/last/second states, bit-exact float32 result, zero mismatch.
+        var mismatches = 0;
+        foreach (var weight in new[] { 1f / 6f, 1f / 5f, 1f / 3f, 0.2f, 0.35f, 0.5f, 1f })
+            for (var last = 0; last <= 20; last++)
+                for (var second = 0; second <= 20; second++)
+                    if (BitConverter.SingleToInt32Bits(WaveRowPicker.SmoothWeight(weight, last, second)) !=
+                        BitConverter.SingleToInt32Bits(SourceSmoothWeight(weight, last, second))) mismatches++;
+        Assert.Equal(0, mismatches);
     }
 
     [Fact]
@@ -113,7 +135,7 @@ public class WaveRowPickerR40Tests
         for (var row = 0; row < 5; row++)
         {
             Assert.Equal(1f, picker.LastRawWeight(row));
-            AssertClose(0.425f, picker.LastSmoothWeight(row)); // equal weights -> normalized p=0.2, t=2.125
+            AssertClose(0.002f, picker.LastSmoothWeight(row)); // source-exact: p=0.2 initial -> factor clamped to 0.01
         }
         for (var row = 0; row < 5; row++)
         {
@@ -208,8 +230,8 @@ public class WaveRowPickerR40Tests
     [Fact]
     public void Pick_SmoothArray_SpreadsConsecutivePicks_AndKeepsRowsBalanced()
     {
-        // Immediate last/second updates make consecutive picks avoid the just-used lane more
-        // often than the uniform 1/5 = 20% baseline and keep long-run row counts balanced.
+        // R142 source-exact smooth picker strongly excludes the just-used lane: adjacent repeat
+        // is ~0.55% on 5 lanes (source formula), not the old wrong-formula ~14.8% / allowed 8%+.
         var picker = new WaveRowPicker(5, new[] { 0, 1, 2, 3, 4 });
         var rng = new Mt19937(20261213u);
         const int picks = 4000;
@@ -226,7 +248,7 @@ public class WaveRowPickerR40Tests
         }
         Assert.All(counts, count => Assert.InRange(count, 650, 950)); // mean 800
         var adjacentSameRate = adjacentSame / (double)(picks - 1);
-        Assert.InRange(adjacentSameRate, 0.08, 0.185); // measured ~0.148 vs uniform 0.20
+        Assert.InRange(adjacentSameRate, 0.001, 0.02); // source-exact deterministic seed measured ~0.0055
 
         // On a 5-row lawn with only rows 1..3 eligible, ineligible rows stay at zero and the
         // three playable rows share the distribution (uniform adjacent-repeat baseline is 1/3).
@@ -248,7 +270,7 @@ public class WaveRowPickerR40Tests
         Assert.Equal(0, laneCounts[5]);
         foreach (var row in new[] { 1, 2, 3 })
             Assert.InRange(laneCounts[row], 1000, 1700);
-        Assert.InRange(adjacentSame / (double)(picks - 1), 0.2, 0.325); // uniform baseline 0.333
+        Assert.InRange(adjacentSame / (double)(picks - 1), 0.003, 0.015); // source-exact measured ~0.00675 (old wrong formula allowed 0.2..0.325)
     }
 
     [Fact]
