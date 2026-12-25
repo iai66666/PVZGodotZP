@@ -253,7 +253,9 @@ public readonly record struct ActorSnapshot(
     /// <summary>W5 M4: plant mIsAsleep (Coffee Bean needs a sleeping normal plant at the cell).</summary>
     bool Sleeping = false,
     /// <summary>W5 M4: plant mWakeUpCounter>0 means the target is waking and is not a valid Coffee Bean target.</summary>
-    int WakeUpCounter = 0)
+    int WakeUpCounter = 0,
+    /// <summary>W5 M8 Imp PHASE_IMP_GETTING_THROWN(71)/LANDING(72): unaffected by damage/targeting.</summary>
+    bool ImpThrownImmune = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all
@@ -268,6 +270,7 @@ public readonly record struct ActorSnapshot(
     /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
     public bool EffectedByDamage(DamageRangeFlags rangeFlags)
     {
+        if (ImpThrownImmune) return false;
         if (IsBungee && BungeePhase is not (6 or 7))
             return false; // Zombie.cpp 8107-8110
         if (BungeeDropImmune)

@@ -51,6 +51,8 @@ public interface IActorHost
     /// reset (same as the original condition). Default false for bare simulation hosts.
     /// </summary>
     bool HasLevelAwardDropped => false;
+    /// <summary>W5 M8: Marigold checks Board::mCurrentWave == mNumWaves to enter STATE_MARIGOLD_ENDING.</summary>
+    bool IsFinalWaveStarted => false;
 
     /// <summary>Legacy row helper: logical zombie mPosY for this row at X=0 (original
     /// Zombie::GetPosYBasedOnRow). Flat terrains ignore X; real x-dependent roof slope callers
@@ -399,6 +401,8 @@ public interface IActorHost
     void ExplosionRequest(ActorInstance source, in ExplosionSpec spec) =>
         ExplosionRequest(source, spec.Damage, spec.LegacyRadiusColumns, spec.LegacyRadiusRows);
     void SunRequest(ActorInstance source, int value, float x, float y);
+    /// <summary>W5 M8 Marigold single silver/gold coin (Board::AddCoin at mX,mY, COIN_MOTION_COIN).</summary>
+    void MarigoldCoinRequest(ActorInstance source, bool gold) { }
     void ChompRequest(ActorInstance source, ActorTarget target);
     /// <summary>
     /// r66 Zombie::DropLoot entry: called once per zombie life at the original semantic point
@@ -605,6 +609,8 @@ public class NullActorHost : IActorHost
     public List<SquashDamageSpec> SquashDamageRequests { get; } = new();
     public List<(ActorInstance Source, ActorTarget Target, int Damage)> DamageRequests { get; } = new();
     public List<string> Cues { get; } = new();
+    public bool IsFinalWaveStarted { get; set; }
+    public List<(bool Gold, float X, float Y)> MarigoldCoins { get; } = new();
     public List<ActorInstance> Zombies { get; } = new();
     public IReadOnlyList<ActorInstance> ZombieInstances => Zombies;
     /// <summary>W4 4-1: plant-side list for KillAllPlantsInRadius tests/host defaults.</summary>
@@ -689,7 +695,7 @@ public class NullActorHost : IActorHost
             ZombieAttackRules.BodyForTarget(target, ZombieInstances));
     }
 
-    public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
+    public virtual bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
     {
         target = default;
         return false;
@@ -720,6 +726,8 @@ public class NullActorHost : IActorHost
             spec.CenterX, spec.CenterY, spec.Row));
     }
 
+    public void MarigoldCoinRequest(ActorInstance source, bool gold) => MarigoldCoins.Add((gold, source.X, source.Y));
+    public virtual long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot) => 0;
     public void SunRequest(ActorInstance source, int value, float x, float y) =>
         Suns.Add(new SunRequest(source.Handle, value, x, y));
 

@@ -19,7 +19,7 @@ public class W5M5R133Tests
     {
         var data = Data; var l = data.GetLevel(45).Definition;
         Assert.Equal("5-5", l.Id); Assert.Equal(45, l.Index); Assert.Equal(3, l.SchemaVersion); Assert.True(l.Capabilities?.LevelScene == true);
-        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(46).Definition, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(47).Definition, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(48).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(46).Definition, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(47).Definition, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(48).Definition, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(49).Definition, data));
         Assert.Equal("roof", l.Terrain.Kind); Assert.Equal(15, FlowerPotRules.PreplacedRoofCells(l.Index, false, true).Length);
         Assert.Equal(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "LADDER_ZOMBIE" }, l.AllowedZombies.ToArray());
         Assert.Equal(20, l.Waves.Count); Assert.Equal(200, l.Waves.FirstCountdown); Assert.Equal(new[] { 9, 19 }, l.Waves.Points!.FlagWaves.ToArray());
@@ -28,7 +28,7 @@ public class W5M5R133Tests
         Assert.True(l.BungeeBlitz is { Enabled: true }); Assert.Equal("BUNGEE_ZOMBIE", l.BungeeBlitz!.CarrierZombieId);
         Assert.Equal(5, l.BungeeBlitz.ForcedCarrierCount); Assert.Equal(3, l.BungeeBlitz.FinalSkyCount); Assert.Equal(5, l.BungeeBlitz.FinalSkyPoints); Assert.Equal(200, l.BungeeBlitz.FinalSkyDelayTicks);
         Assert.Equal("loonboon", l.Music.Track); Assert.Equal("5-6", l.NextLevel); Assert.Equal(new[] { "GARLIC" }, l.Reward!.Seeds.ToArray());
-        Assert.Equal(3, data.GetLevel(46).Definition.SchemaVersion); Assert.NotEqual(true, data.GetLevel(48).Definition.Capabilities?.LevelScene);
+        Assert.Equal(3, data.GetLevel(46).Definition.SchemaVersion); Assert.NotEqual(true, data.GetLevel(49).Definition.Capabilities?.LevelScene);
         // Conveyor, not chooser: 10 slots, initial empty, counter200, free, speed1, generic intervals.
         Assert.Equal("conveyor", l.SeedBank.Mode); Assert.Equal(10, l.SeedBank.Capacity); Assert.Null(l.SeedBank.Chooser);
         Assert.Equal("weighted_pool", l.ConveyorMode); var c = l.Conveyor!; Assert.True(c.Enabled && c.Free);

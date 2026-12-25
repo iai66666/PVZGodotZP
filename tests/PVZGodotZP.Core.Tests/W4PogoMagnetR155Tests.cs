@@ -79,7 +79,7 @@ public class W4PogoMagnetR155Tests
         Assert.Equal("POGO_ZOMBIE", c.LegacyId);
         Assert.Equal(18, c.LegacyIndex);
         Assert.Equal(500, c.Health);
-        Assert.Equal(22, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M6: + Z_23 CATAPULT_ZOMBIE
+        Assert.Equal(24, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M8: + Z_24 GARGANTUAR + Z_25 IMP
         Assert.Contains("pogo", c.Components.Select(x => x.Type));
         var walker = c.FindComponent("walker")!;
         Assert.Equal(0.45f, walker.GetFloat("speedMin", 0f)); // PickRandomSpeed ZOMBIE_POGO .45

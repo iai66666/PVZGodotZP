@@ -51,7 +51,7 @@ public class PlantRateRngR56Tests
         // W4 4-1: P_25 SEA_SHROOM (already body-reanim) becomes implemented; P_26 PLANTERN
         // gains its body reanim + PlantInitialize rate/blink. r144: P_27 CACTUS gains its body
         // reanim -> the set grows to 27.
-        Assert.Equal(38, bodyReanimPlants.Count); // W5 M7: + P_38 UMBRELLA_LEAF
+        Assert.Equal(39, bodyReanimPlants.Count); // W5 M8: + P_39 MARIGOLD
         foreach (var def in bodyReanimPlants)
         {
             uint seed = 0x5700u + (uint)def.LegacyIndex;
@@ -72,6 +72,12 @@ public class PlantRateRngR56Tests
                 expectedCooldown = reference.NextBelow(def.AttackInterval + 1);
             if (def.FindComponent("rowAreaAttack") is { } row)
                 expectedCooldown = reference.NextBelow(row.GetInt("launchRate", def.AttackInterval) + 1);
+            if (def.FindComponent("marigold") is { } marigold)
+            {
+                // W5 M8 Marigold: PlantInitialize mLaunchCounter = RandRangeInt(0, mLaunchRate)
+                // after the generic rate/blink draws and before the switch override body rate.
+                expectedStateTimer = reference.NextRange(marigold.GetInt("initialMinTicks", 0), marigold.GetInt("initialMaxTicks", 2500) + 1);
+            }
             if (def.FindComponent("sunProducer") is { } sun)
             {
                 var firstMin = Math.Max(1, sun.GetInt("initialMinTicks", 300));

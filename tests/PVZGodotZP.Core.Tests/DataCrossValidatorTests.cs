@@ -103,11 +103,13 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(47, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M7: 5-7 opened
+        Assert.Equal(48, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M8: 5-8 opened
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
             level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
-        Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
-            level.Definition.AllowedZombies.Any(dataOnlyZombies.Contains));
+        // W5 M8: all allowed zombies of the remaining legacy levels are implemented; dataOnly BOSS stays in catalog.
+        Assert.DoesNotContain(baseline.Data.Levels.Where(level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)),
+            level => level.Definition.AllowedZombies.Any(dataOnlyZombies.Contains));
+        Assert.Contains(baseline.Actors.Zombies, z => z.LegacyId == "BOSS" && dataOnlyZombies.Contains(z.LegacyId));
         Assert.Contains(baseline.Almanac.Plants, plant => dataOnlyPlants.Contains(plant.Id));
         Assert.Contains(baseline.Almanac.Zombies, zombie => dataOnlyZombies.Contains(zombie.Id));
     }
@@ -116,7 +118,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(46, known.Count); // W5 M7: + umbrella
+        Assert.Equal(49, known.Count); // W5 M8: + gargantuar + imp + marigold
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +149,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(46, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M7: + umbrella
+        Assert.Equal(49, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M8: + gargantuar + imp + marigold
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -442,14 +444,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // W5 M4: P_36 COFFEE_BEAN is now implemented; P_39 MARIGOLD is a still-dataOnly gate subject.
-        level.Definition.SeedBank.Seeds.Add("MARIGOLD");
+        // W5 M4: P_36 COFFEE_BEAN is now implemented; P_40 MARIGOLD is a still-dataOnly gate subject.
+        level.Definition.SeedBank.Seeds.Add("MELON_PULT");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("MARIGOLD", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_39", StringComparison.Ordinal));
+            issue.Message.Contains("MELON_PULT", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_40", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -457,13 +459,13 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // W5 M3: Z_22 LADDER_ZOMBIE is now implemented; Z_23 CATAPULT_ZOMBIE is still dataOnly.
-        level.Definition.AllowedZombies.Add("GARGANTUAR");
+        // W5 M8: Z_24 GARGANTUAR and Z_25 IMP are implemented; BOSS has pickWeight0 so use a weighted dataOnly hybrid head (Z_27).
+        level.Definition.AllowedZombies.Add("ZOMBIE_PEA_HEAD");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.zombie.dataOnly" &&
             issue.Source == "levels/1-1.json" &&
-            issue.Message.Contains("GARGANTUAR", StringComparison.Ordinal) &&
-            issue.Message.Contains("Z_24", StringComparison.Ordinal));
+            issue.Message.Contains("ZOMBIE_PEA_HEAD", StringComparison.Ordinal) &&
+            issue.Message.Contains("Z_27", StringComparison.Ordinal));
     }
 }

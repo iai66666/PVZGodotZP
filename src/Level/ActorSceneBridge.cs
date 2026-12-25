@@ -913,6 +913,12 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// </summary>
     public bool HasLevelAwardDropped =>
         _host is LevelRuntime runtime && (runtime.LevelAwardActive || runtime.Phase == LevelPhase.Won);
+    public bool IsFinalWaveStarted => _host is LevelRuntime runtime && runtime.WaveIndex >= runtime.WaveCount;
+    public void MarigoldCoinRequest(ActorInstance source, bool gold)
+    {
+        if (_host is not LevelRuntime runtime) return;
+        _ = runtime.SpawnCoinForTest(gold ? CoinKind.Gold : CoinKind.Silver, (int)source.X, (int)source.Y, CoinSpawnMotion.Coin);
+    }
 
     /// <summary>r94 IActorHost: a real backup actor was summoned; the runtime owns the
     /// row-layered PARTICLE_DANCER_RISE state (same 100 Hz row particle pool as grave rise).</summary>
@@ -1662,7 +1668,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.IsMowDownPuffType, state.IsBossZombie, state.IsBungeeZombie, state.IsBalloonZombie,
             state.IsCatapultZombie, state.IsZamboniZombie, state.Definition.Dancer is not null,
             state.BungeePhase, state.BungeeDropImmune, state.OnBungeeState, state.BodyTopOffset,
-            state.Sleeping, state.WakeUpCounter);
+            state.Sleeping, state.WakeUpCounter, state.IsZombie && state.State is 71 or 72);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1715,7 +1721,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.IsDancer != (state.Definition.Dancer is not null) ||
             s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune ||
             s.OnBungeeState != state.OnBungeeState || !s.BodyTopOffset.Equals(state.BodyTopOffset) ||
-            s.Sleeping != state.Sleeping || s.WakeUpCounter != state.WakeUpCounter)
+            s.Sleeping != state.Sleeping || s.WakeUpCounter != state.WakeUpCounter ||
+            s.ImpThrownImmune != (state.IsZombie && state.State is 71 or 72))
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

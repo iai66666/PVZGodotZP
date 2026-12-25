@@ -159,7 +159,7 @@ public class PlantMechanismsR24Tests
         // r57 / R56-A01-A02: every body-reanim plant declares both the PlantInitialize body-rate
         // contract and the generic blink countdown block; clips may be empty (countdown parity).
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        Assert.Equal(38, bodyReanimPlants.Count); // W5 M7: + P_38 UMBRELLA_LEAF body reanim
+        Assert.Equal(39, bodyReanimPlants.Count); // W5 M8: + P_39 MARIGOLD body reanim
         foreach (var plant in bodyReanimPlants)
         {
             Assert.NotNull(plant.BodyRate);

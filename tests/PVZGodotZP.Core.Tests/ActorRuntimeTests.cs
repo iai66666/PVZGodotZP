@@ -88,6 +88,14 @@ public class ActorRuntimeTests
         foreach (var zombie in catalog.Zombies)
         {
             Assert.NotNull(zombie.Appearance);
+            if (zombie.LegacyId is "GARGANTUAR" or "IMP")
+            {
+                // W5 M8 source Gargantuar/Imp explicitly set mVariant=false (no tongue/hair variant).
+                Assert.Equal(0f, zombie.Appearance!.VariantChance, 3);
+                Assert.Empty(zombie.Appearance.VariantTracks);
+                Assert.Empty(zombie.Appearance.ForcedHiddenTracks);
+                continue;
+            }
             Assert.Equal(0.2f, zombie.Appearance!.VariantChance, 3);
             Assert.Equal(new[] { "anim_tongue" }, zombie.Appearance.VariantTracks);
             Assert.DoesNotContain(zombie.Appearance.VariantTracks, t => t.Equals("anim_hair", StringComparison.OrdinalIgnoreCase));

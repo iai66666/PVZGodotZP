@@ -48,7 +48,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(38, implemented.Count); // W5 M7: + P_38 UMBRELLA_LEAF
+        Assert.Equal(39, implemented.Count); // W5 M8: + P_39 MARIGOLD
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");

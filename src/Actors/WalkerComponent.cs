@@ -235,8 +235,8 @@ public sealed class WalkerComponent : IActorComponent
             return;
         // W5 M6: CATAPULT neither chases nor eats prey; CatapultComponent owns its movement
         // and firing state machine (Zombie::CheckIfPreyCaught early-returns for it).
-        if (actor.IsCatapultZombie)
-            return;
+        if (actor.IsCatapultZombie || actor.Definition.HasComponent("gargantuar"))
+            return; // W5 M8 GargantuarComponent owns walking/smash/throw; no bite/eat
         if (actor.IsZombie && actor.YuckyFace)
             UpdateYuckyFace(actor, context);
         if (actor.Phase == ActorPhase.Vaulting)

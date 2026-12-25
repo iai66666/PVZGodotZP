@@ -263,7 +263,9 @@
       "lobbedVelocityZBase": -7,
       "image": "reanim/textures/reanim/Zombie_catapult_basketball.png",
       "tint": "#FFFFFFFF",
-      "fireCues": ["basketball"],
+      "fireCues": [
+        "basketball"
+      ],
       "drawScale": 1,
       "evidence": "W5 M6 Z_23 CATAPULT: Projectile.cpp damage75 (PROJECTILE_BASKETBALL), MOTION_LOBBED bypass flags13, source Zombie.cpp 1527-1557 origin(X+113,Y-44), rangeX max(40,originX-targetX-20), vx=-rangeX/120,vy=0,vz=rangeY/120-7,accZ.115; image Zombie_catapult_basketball.png already in startup_slice reanim textures."
     }
@@ -4385,23 +4387,68 @@
       "muzzle": null,
       "shoot": null,
       "reanim": {
-        "body": "Garlic", "head": "", "bodyIdle": "anim_idle", "headIdle": "", "shoot": "", "walk": "", "eat": "", "death": "",
-        "scaleX": 1, "scaleY": 1, "offsetX": 0, "offsetY": 0, "hiddenTracks": [], "visibleTracks": [],
+        "body": "Garlic",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
         "evidence": "Garlic.json EN startup_slice: fps12 timeline19 frames, 8 tracks; anim_blink, anim_idle, anim_face; almanac cacheOrigin20,20 liveOffset0,0 drawHeight0."
       },
-      "bodyRate": { "initialMinFps": 10, "initialMaxFps": 15, "evidence": "PlantInitialize generic RandRangeFloat(10,15) for body-reanim plant; Garlic has no fixed override." },
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "PlantInitialize generic RandRangeFloat(10,15) for body-reanim plant; Garlic has no fixed override."
+      },
       "blink": {
-        "rateFps": 15, "initialDelayMinTicks": 400, "initialDelayJitterTicks": 400, "preRollMinTicks": 400, "preRollJitterTicks": 400, "repeatDelayMinTicks": 0, "repeatDelayJitterTicks": 0, "clipRoll": 0,
-        "attachTo": "head", "attachTrack": "anim_face", "hideTrackPrefix": "anim_eye",
-        "clips": [ { "animation": "anim_blink", "weight": 1, "frames": 3 } ],
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "repeatDelayMinTicks": 0,
+        "repeatDelayJitterTicks": 0,
+        "clipRoll": 0,
+        "attachTo": "head",
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
         "evidence": "Garlic.json anim_blink exists (blink1/blink2); generic PlantInitialize400+Rand(400), default DoBlink anim_blink clips."
       },
-      "shadow": { "texture": "plantshadow.png", "nightTexture": "plantshadow2.png", "offsetX": -3, "offsetY": 51, "scaleX": 1, "scaleY": 1, "zIndex": 0, "layer": "actor", "evidence": "Garlic uses default Plant::DrawShadow (-3,51) scale1 with drawHeightOffset0." },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "layer": "actor",
+        "evidence": "Garlic uses default Plant::DrawShadow (-3,51) scale1 with drawHeightOffset0."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
-        { "type": "health" },
-        { "type": "garlic" }
+        {
+          "type": "health"
+        },
+        {
+          "type": "garlic"
+        }
       ],
       "status": "implemented",
       "evidence": "W5 M6 GARLIC P_37 implemented: Plant.cpp cost50/recharge750/NORMAL/HP400; Garlic reanim assets present; WalkerComponent yuckyFace first chew trigger, UpdateYuckyFace counter70 StopEating/yuck,170 StartWalkAnim20 + allowed adjacent row (Rand2 if both),>270 restore; EatPlant early-return while mYuckyFace skips chew damage; anim speed yuck freeze visual debt noted."
@@ -4423,22 +4470,63 @@
       "muzzle": null,
       "shoot": null,
       "reanim": {
-        "body": "Umbrellaleaf", "head": "", "bodyIdle": "anim_idle", "headIdle": "", "shoot": "", "walk": "", "eat": "", "death": "",
-        "scaleX": 1, "scaleY": 1, "offsetX": 0, "offsetY": 0, "hiddenTracks": [], "visibleTracks": [],
+        "body": "Umbrellaleaf",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
         "evidence": "Umbrellaleaf.json EN startup_slice: fps12 timeline32 tracks12; anim_idle4..18(15f), anim_blink0..3(4f), anim_face4..31(28f), anim_block19..31(13f); almanac liveOffset0,0 drawHeight0."
       },
-      "bodyRate": { "initialMinFps": 10, "initialMaxFps": 15, "evidence": "PlantInitialize generic RandRangeFloat(10,15) for body-reanim plant; no fixed override." },
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "PlantInitialize generic RandRangeFloat(10,15) for body-reanim plant; no fixed override."
+      },
       "blink": {
-        "rateFps": 15, "initialDelayMinTicks": 400, "initialDelayJitterTicks": 400, "preRollMinTicks": 400, "preRollJitterTicks": 400, "repeatDelayMinTicks": 0, "repeatDelayJitterTicks": 0, "clipRoll": 0,
-        "attachTo": "head", "attachTrack": "anim_face", "hideTrackPrefix": "anim_eye",
-        "clips": [ { "animation": "anim_blink", "weight": 1, "frames": 4 } ],
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "repeatDelayMinTicks": 0,
+        "repeatDelayJitterTicks": 0,
+        "clipRoll": 0,
+        "attachTo": "head",
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 4
+          }
+        ],
         "evidence": "Umbrellaleaf.json anim_blink0..3 4f, anim_face present; generic PlantInitialize400+Rand(400), default anim_blink clip."
       },
       "attachment": null,
       "appearance": null,
       "components": [
-        { "type": "health" },
-        { "type": "umbrella", "params": { "triggeredCountdown": 5, "blockRateFps": 22, "blockFrames": 13, "blockAnimation": "anim_block" } }
+        {
+          "type": "health"
+        },
+        {
+          "type": "umbrella",
+          "params": {
+            "triggeredCountdown": 5,
+            "blockRateFps": 22,
+            "blockFrames": 13,
+            "blockAnimation": "anim_block"
+          }
+        }
       ],
       "status": "implemented",
       "evidence": "W5 M7 UMBRELLA_LEAF P_38 implemented: Plant.cpp cost100/recharge750/NORMAL/HP300; DoSpecial4351-4361 STATE_UMBRELLA_TRIGGERED40 countdown5 PlayBodyReanim anim_block PLAY_ONCE_AND_HOLD blend0 rate22fps; UpdateUmbrella1647-1667 countdown0->REFLECTING41 RenderLayer_PROJECTILE, anim loopCount>0->PlayIdle NOTREADY0/normal layer; FindUmbrellaPlant Board.cpp9267-9279 first live non-NotOnGround 3x3; BungeeLanding1303-1316 altitude<=40 triggers umbrella, Rising/HitUmbrella; Projectile.cpp599-616 reflecting reflect+bounce Dies, not reflecting triggers DoSpecial."
@@ -4459,16 +4547,65 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Marigold",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Marigold.json EN startup_slice fps33 timeline? tracks16; anim_idle25f, anim_blink5f, anim_face25f; almanac liveOffset0,0 height0."
+      },
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "W5 M8 Marigold Plant.cpp430-432: generic initial rate RandRangeFloat(10,15) first, then override RandRangeFloat(15,20); two shared RNG draws in order.",
+        "overrideMinFps": 15,
+        "overrideMaxFps": 20
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "repeatDelayMinTicks": 0,
+        "repeatDelayJitterTicks": 0,
+        "clipRoll": 0,
+        "attachTo": "head",
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clips": [],
+        "evidence": "generic PlantInitialize400+Rand(400); Marigold blink art exists but optional overlay not wired in this mainline pass."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "marigold",
+          "params": {
+            "initialMinTicks": 0,
+            "initialMaxTicks": 2500,
+            "intervalMinTicks": 2350,
+            "intervalMaxTicks": 2500,
+            "endingTicks": 6000,
+            "goldChancePercent": 10
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M8 P_39 MARIGOLD implemented: cost50/recharge3000/NORMAL/HP300/launchRate2500; UpdateProductionPlant1005-1075 initial mLaunchCounter RandRangeInt(0,2500); each awake tick--; <=0 reset RandRangeInt(2350,2500), FOLEY_SPAWN_SUN, Rand(100)<10 GOLD else SILVER AddCoin COIN_MOTION_COIN; final wave mCurrentWave==mNumWaves -> STATE_MARIGOLD_ENDING46 countdown6000 then stop; HasLevelAwardDropped stop."
     },
     {
       "actorId": "P_40",
@@ -14194,7 +14331,33 @@
         "endFrame": 24,
         "frameCount": 25,
         "distance": 24,
-        "groundX": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+        "groundX": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24
+        ],
         "alternativeGroundX": [],
         "plantedRanges": [],
         "scale": 1,
@@ -14310,19 +14473,105 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
-      "idle": null,
-      "reanim": null,
+      "walk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0,
+        "startFrame": 0,
+        "endFrame": 48,
+        "frameCount": 49,
+        "distance": 48,
+        "groundX": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48
+        ],
+        "alternativeGroundX": [],
+        "plantedRanges": [],
+        "scale": 1,
+        "pixelsPerUnit": 1,
+        "evidence": "W5 M8 Z24 Gargantuar Zombie_gargantuar anim_walk49f; linear ground cursor for walker state; GargantuarComponent owns movement/smash/throw."
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0,
+        "animationRateMin": 12,
+        "animationRateMax": 12,
+        "variantRateMin": 12,
+        "variantRateMax": 12,
+        "startTimeMax": 0.99,
+        "evidence": "W5 M8 Gargantuar anim_idle 22f rate12."
+      },
+      "reanim": {
+        "body": "Zombie_gargantuar",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "anim_walk",
+        "eat": "",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Zombie_gargantuar.json EN startup_slice fps12 tracks42: idle22/walk49/smash33/throw34/death59; has _ground, imp/trashcan/pole tracks."
+      },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
-        "forcedHiddenTracks": [
-          "Zombie_mustache"
-        ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "variantChance": 0.0,
+        "variantTracks": [],
+        "forcedHiddenTracks": [],
+        "evidence": "W5 M8 Z24 Gargantuar mVariant=false; level48 poleVariant0 after Rand(100) still consumed."
       },
       "components": [
         {
@@ -14345,10 +14594,32 @@
             "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "gargantuar",
+          "params": {
+            "smashTime": 0.64,
+            "throwTime": 0.74,
+            "smashRateFps": 16,
+            "smashFrames": 33,
+            "throwRateFps": 24,
+            "throwFrames": 34,
+            "impActorId": "Z_25",
+            "impGravity": 0.05
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M8 Z_24 GARGANTUAR implemented: Zombie.cpp416-459 width180/height180 body3000 animFrames24 posX=wide+45+Rand(10), rect(-17,-38,125,154)/attack(-30,-38,89,154), variant false, renderOffset8, HasObject true; pole Rand(100) always consumed level48 variant0; Update2085-2291 smash70 timed.64 SquishAllInSquare CHEW loop->normal StartWalkAnim20; half health&HasObject&X-360>40 -> throwing69 timed.74 spawn Imp Z25 X-133 Y alt88 phase71 velX3 velZ=.5*(dist/velX)*.05 roof dist-180/min-140/>140 Rand100; spikerock reflect not mainline pool(debt).",
+      "melee": {
+        "width": 125,
+        "bodyLeft": -17,
+        "bodyWidth": 125,
+        "bodyTop": -38,
+        "attackLeft": -30,
+        "attackWidth": 89,
+        "evidence": "W5 M8 Gargantuar Zombie.cpp424-426 rect(-17,-38,125,154) attack(-30,-38,89,154)"
+      }
     },
     {
       "actorId": "Z_25",
@@ -14361,7 +14632,7 @@
       "legacyId": "IMP",
       "legacyIndex": 24,
       "displayNameKey": "IMP",
-      "health": 70,
+      "health": 270,
       "damage": 4,
       "speed": 0.3,
       "speedMin": 0.23,
@@ -14369,19 +14640,89 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
-      "idle": null,
-      "reanim": null,
+      "walk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0,
+        "startFrame": 0,
+        "endFrame": 32,
+        "frameCount": 33,
+        "distance": 32,
+        "groundX": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32
+        ],
+        "alternativeGroundX": [],
+        "plantedRanges": [],
+        "scale": 1,
+        "pixelsPerUnit": 1,
+        "evidence": "W5 M8 Z25 Imp Zombie_imp anim_walk33f; linear ground cursor; ImpComponent owns thrown/landing."
+      },
+      "idle": {
+        "animation": "anim_walk",
+        "variantAnimation": "",
+        "variantChance": 0,
+        "animationRateMin": 12,
+        "animationRateMax": 12,
+        "variantRateMin": 12,
+        "variantRateMax": 12,
+        "startTimeMax": 0.99,
+        "evidence": "W5 M8 Imp on-board walk anim_walk rate12."
+      },
+      "reanim": {
+        "body": "Zombie_imp",
+        "head": "",
+        "bodyIdle": "anim_walk",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Zombie_imp.json EN startup_slice fps12 tracks20: anim_walk33f, anim_thrown16f, anim_land6f, anim_eat27f, anim_death22f."
+      },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
-        "forcedHiddenTracks": [
-          "Zombie_mustache"
-        ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "variantChance": 0.0,
+        "variantTracks": [],
+        "forcedHiddenTracks": [],
+        "evidence": "W5 M8 Imp mVariant=false."
       },
       "components": [
         {
@@ -14404,10 +14745,18 @@
             "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "imp",
+          "params": {
+            "gravity": 0.05,
+            "landRateFps": 24,
+            "landFrames": 6
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M8 Z_25 IMP implemented: adventure bodyHealth270 (not IZombie70); weight0 only thrown by Gargantuar; Zombie_imp reanim; UpdateZombieImp2293-2320 THROWN71 velZ-=.05 alt+=velZ X-=velX alt<=0->LANDING72 anim_land24fps; loop->normal StartWalkAnim0; thrown/landing damage immune. not in5-8 allowed."
     },
     {
       "actorId": "Z_26",

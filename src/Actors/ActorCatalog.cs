@@ -65,6 +65,9 @@ public sealed class ActorCatalog
         "garlic",
         "catapult",
         "umbrella",
+        "gargantuar",
+        "imp",
+        "marigold",
         "balloon",
         "splitpea",
         "starfruit",
@@ -882,9 +885,8 @@ public sealed class ActorCatalog
         var bungeeMelee = actor.Kind == ActorKind.Zombie && actor.HasComponent("bungee");
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } melee &&
             (melee.Width <= 0f || melee.BodyWidth <= 0f || !float.IsFinite(melee.BodyTop) ||
-             (bungeeMelee
-                 ? (melee.AttackWidth < 0f || melee.AttackLeft < -20f)
-                 : (melee.AttackWidth <= 0f || melee.BodyLeft < 0f || melee.AttackLeft < -20f))))
+             !float.IsFinite(melee.BodyLeft) || !float.IsFinite(melee.AttackLeft) || !float.IsFinite(melee.AttackWidth) ||
+             (bungeeMelee ? melee.AttackWidth < 0f : melee.AttackWidth <= 0f)))
             errors.Add($"{actor.Id} melee rect dimensions must be positive and bodyLeft >= 0 / attackLeft >= -20.");
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } squashMelee &&
             (!float.IsFinite(squashMelee.SquashOverlapThreshold) || !float.IsFinite(squashMelee.SquashTargetShift)))

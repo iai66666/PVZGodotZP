@@ -256,6 +256,14 @@ public sealed partial class ActorInstance
     public float UmbrellaAnimationTime { get; set; }
     public bool UmbrellaProjectileLayer { get; set; }
 
+    /// <summary>W5 M8 Gargantuar anim_smash/throw normalized clock; Imp thrown velocity and landing clock;
+    /// Marigold final-wave ending countdown (separate from its production counter).</summary>
+    public float GargantuarAnimationTime { get; set; }
+    public float ImpVelocityX { get; set; }
+    public float ImpVelocityZ { get; set; }
+    public float ImpLandingAnimationTime { get; set; }
+    public int MarigoldEndingTicks { get; set; }
+
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
@@ -708,6 +716,7 @@ public sealed partial class ActorInstance
         YuckyFace = false; YuckyFaceCounter = 0;
         CatapultAnimationTime = 0f; CatapultSummonCounter = 0;
         UmbrellaAnimationTime = 0f; UmbrellaProjectileLayer = false;
+        GargantuarAnimationTime = 0f; ImpVelocityX = 0f; ImpVelocityZ = 0f; ImpLandingAnimationTime = 0f; MarigoldEndingTicks = 0;
         Squished = false;
         SquishDisappearCountdown = 0;
         Variant = false;
@@ -976,6 +985,8 @@ public sealed partial class ActorInstance
     /// </summary>
     public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal, DamageFlags flags = DamageFlags.None)
     {
+        // W5 M8 Imp PHASE_IMP_GETTING_THROWN(71)/PHASE_IMP_LANDING(72): damage immune.
+        if (IsZombie && State is 71 or 72) return false;
         if (amount <= 0 || !IsAlive)
             return false;
         // W5 Zombie::EffectedByDamage 8107-8115: Bungee only AT_BOTTOM/GRABBING; an airdropped

@@ -567,8 +567,8 @@ public class World3SnorkelR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(42).Definition, data)); // R93: 5-2 opened
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(43).Definition, data)); // W5 M3: 5-3 opened
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(48).Definition, data));
-        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(48).Definition, data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(49).Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(49).Definition, data));
         // TANGLE_KELP (P_20): implemented in r116 3-4 with the data-driven tangleKelp component.
         var kelp = Catalog.Get("P_20");
         Assert.Equal(ActorImplementationStatus.Implemented, kelp.Status);
