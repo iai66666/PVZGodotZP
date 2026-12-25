@@ -522,6 +522,12 @@ public static partial class ActorSimulation
                 ActorEventType.Removed, actor.Handle, actor.ActorId, 0, 0, actor.Row, 0, actor.X, actor.Y));
             return;
         }
+        // R129 R27-MECH-03 source UpdateDeath 9085-9088: a dying HEIGHT_FALLING zombie
+        // runs UpdateZombieFalling (3327-3345, altitude -1/tick to ground) BEFORE the
+        // death animation/cue advance. BeginDeath converted HEIGHT_UP_LADDER -> FALLING;
+        // this also continues any already-falling death for ordinary zombies. No StepClimb/
+        // ordinary StepFalling alive path is used after death.
+        if (actor.Falling) StepFalling(actor);
         // Zombie::Animate -> UpdateDeath runs before UpdateReanim every dying tick.
         // Once the death clip passes the original normalized fall time, the body
         // hits the ground and plays FOLEY_ZOMBIE_FALLING (id 0x1c, two variants).

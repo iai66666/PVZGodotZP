@@ -62,7 +62,7 @@ public class ZombieEatingDeathR23Tests
         Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.Died));
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Removed);
 
-        var expectedRemoveStep = expectedAnimTicks + death.HoldTicks - 1;
+        var expectedRemoveStep = expectedAnimTicks + death.HoldTicks; // R129: fade starts tick after clip completes -> clipTicks+100
         for (var step = 1; step < expectedRemoveStep; step++)
         {
             host.Tick++;

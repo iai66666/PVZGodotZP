@@ -66,9 +66,9 @@ public class FootballDancerDeathR92Tests
         Assert.Equal(twin.Rng.StateHash(), host.Rng.StateHash());
         int landed = -1, removed = -1; float alphaAt5 = -1f;
         for (var i = 1; i <= 250; i++) { host.Advance(); ActorSimulation.Step(actor, host); if (actor.CorpseFade >= 0 && landed < 0) landed = i; if (actor.CorpseFade == 5) alphaAt5 = actor.CorpseAlpha; if (actor.RemoveRequested) { removed = i; break; } }
-        Assert.Equal(75, landed);
+        Assert.Equal(77, landed); // R129: float accumulation reaches animTime1 at end of tick76; UpdateDeath observes next tick
         Assert.Equal(0.5f, alphaAt5, 4);
-        Assert.Equal(174, removed);
+        Assert.Equal(176, removed); // float-completion tick76 + one observe tick + 100 fade ticks starting at tick77
         Assert.Equal(0, actor.CorpseFade);
         Assert.Equal(ActorPhase.Dead, actor.Phase);
     }
@@ -179,7 +179,7 @@ public class FootballDancerDeathR92Tests
     }
 
     [Fact]
-    public void Z09_Z10_DeathTimeline_RemovedAtAnimTicksPlus99_NotLegacy200()
+    public void Z09_Z10_DeathTimeline_RemovedAtAnimTicksPlus100_NotLegacy200()
     {
         foreach (var (id, handle) in new[] { ("Z_09", 9220L), ("Z_10", 9221L) })
         {
@@ -190,7 +190,7 @@ public class FootballDancerDeathR92Tests
             Assert.True(animTicks >= 117 && animTicks <= 146);
             int removed = -1, falling = -1;
             for (var i = 1; i <= animTicks + 120; i++) { host.Advance(); ActorSimulation.Step(actor, host); if (actor.FallingSoundTriggered && falling < 0) falling = i; if (actor.RemoveRequested) { removed = i; break; } }
-            Assert.Equal(animTicks + 99, removed);
+            Assert.Equal(animTicks + 100, removed);
             Assert.Equal(1, host.Cues.Count(c => c == "zombie_falling"));
             Assert.InRange(falling, 1, animTicks);
             Assert.Equal(ActorPhase.Dead, actor.Phase);

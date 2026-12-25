@@ -1546,6 +1546,41 @@ public sealed partial class ActorInstance
         if (Definition.Death is not { } death)
             return;
 
+        // R129 R27-MECH-02: PlayDeathAnim 8959-8962 drops any still-attached shield before
+        // its DYING phase/death-rate rolls. A lethal BypassShield or HitsShieldAndBody hit can
+        // leave the LADDER shield attached (normal TakeShieldDamage already handled the broken
+        // case before BeginDeath). DropShield(1U) -> DetachShield LADDER non-eating branch does
+        // StartWalkAnim(0): PickRandomSpeed float THEN Rand(2), both BEFORE death rate/Rand100.
+        // Only this lethal death path; R127 partial non-lethal stays gated on actual drop.
+        if (Definition.Ladder is not null && ShieldType == ArmorFoley.ShieldLadder && ShieldHealth > 0)
+        {
+            var wasClimbingLadderAtDeath = LadderClimbActive;
+            LadderCarrying = false;
+            LadderPlacing = false;
+            LadderPlacementTicks = 0;
+            LadderPlacingAnimTicks = 0;
+            LadderPlacingAnimTime = 0f;
+            LadderPlacingLoopReached = false;
+            if (!wasClimbingLadderAtDeath)
+                ComponentOwnsWalk = false;
+            WalkOverride = null;
+            WalkHardCutPending = true;
+            _ = DropShieldAtDeath(); // PlayDeathAnim's DropShield(1U): clear shield type/health
+            GetComponent<WalkerComponent>()?.StartWalkAnim(this, host); // speed + Rand(2) before death rolls
+        }
+
+        // R129 R27-MECH-03: PlayDeathAnim 8976-8979 converts HEIGHT_UP_LADDER to
+        // HEIGHT_FALLING. Preserve current Altitude/X; StepDeath then applies
+        // UpdateZombieFalling (-1 altitude/tick) before death animation/cue each dying tick.
+        // Also leaves an already-Falling zombie to continue its fall during the death clip.
+        if (LadderClimbActive)
+        {
+            Falling = true;
+            LadderClimbActive = false;
+            ComponentOwnsWalk = false;
+            WalkOverride = null;
+        }
+
         DeathStarted = true;
         // A data row with min == max is PlayDeathAnim's fixed-rate branch (football 24.0f,
         // GOTY Zombie.cpp:8982-8985). It must not consume RandRangeFloat: the original only
@@ -1632,9 +1667,15 @@ public sealed partial class ActorInstance
         if (!HasOriginalDeathTimeline || !DeathStarted || RemoveRequested)
             return false;
 
+        // R129 MECH OBS: source Zombie::Update calls UpdateDeath BEFORE UpdateReanim; the
+        // clip's mLoopCount only becomes complete at the end of the tick that reaches animTime1.
+        // Therefore hold/fade starts on the NEXT tick (mZombieFade=100 then decrements same tick),
+        // and removal is clipTicks+100, not +99. wasClipComplete samples DeathAnimTime BEFORE
+        // this tick's AdvanceDeathReanim; keep DeathAnimTime updating every dying tick.
+        var wasClipComplete = DeathAnimTime >= 1f;
         AdvanceDeathReanim();
         DeathTicks++;
-        if (DeathTicks < DeathAnimationTicks)
+        if (DeathTicks < DeathAnimationTicks || !wasClipComplete)
             return false;
 
         if (CorpseFade < 0)

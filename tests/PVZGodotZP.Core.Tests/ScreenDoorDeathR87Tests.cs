@@ -182,14 +182,14 @@ public class ScreenDoorDeathR87Tests
             if (actor.RemoveRequested) removed = i;
         }
 
-        Assert.Equal(animTicks, landed);          // clip completes: mZombieFade=100 then same-tick decrement to 99
-        Assert.Equal(animTicks + 90, firstFade); // alpha first drops below 1 at fade=9
+        Assert.Equal(animTicks + 1, landed);      // R129: clip completes end of N; fade starts N+1 (100→99)
+        Assert.Equal(animTicks + 91, firstFade);  // alpha first drops below 1 at fade=9 on N+91
         Assert.Equal(0.5f, alphaAtFade5, 4);
-        Assert.Equal(animTicks + 99, removed);   // 99 additional fade steps after the hold tick
+        Assert.Equal(animTicks + 100, removed);  // 99 further fade ticks after N+1 -> removal N+100
         Assert.True(removed > 202, $"legacy bridge fallback removed at +201/202; timeline removed at +{removed}");
         Assert.True(actor.RemoveRequested);
         Assert.Equal(ActorPhase.Dead, actor.Phase);
-        Assert.Equal(animTicks + 99, actor.DeathTicks);
+        Assert.Equal(animTicks + 100, actor.DeathTicks);
         Assert.Equal(0, actor.CorpseFade);
         Assert.Equal(0f, actor.CorpseAlpha);
         Assert.Equal(1f, actor.DeathAnimTime);
@@ -200,7 +200,7 @@ public class ScreenDoorDeathR87Tests
         host.Advance();
         ActorSimulation.Step(actor, host);
         Assert.Single(host.Events, e => e.Type == ActorEventType.Removed);
-        Assert.Equal(animTicks + 99, actor.DeathTicks);
+        Assert.Equal(animTicks + 100, actor.DeathTicks);
     }
 
     [Fact]

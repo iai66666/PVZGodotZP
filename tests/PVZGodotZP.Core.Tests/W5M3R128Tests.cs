@@ -19,6 +19,9 @@ public class W5M3R128Tests
         var catalog = ActorCatalog.LoadEmbedded();
         var z = ActorSimulation.Spawn(catalog, catalog.Get("Z_22"), 0x128001, 330f, host.GetRowY(0), 0, 0, true, host);
         host.Zombies.Add(z);
+        // Isolate the pure death rows in this legacy R128 test: R129's lethal-with-shield
+        // path now drops an attached shield with StartWalkAnim(0) FIRST (two extra draws).
+        z.ShieldHealth = 0; z.ShieldType = 0; z.LadderCarrying = false;
         return z;
     }
 
@@ -39,7 +42,8 @@ public class W5M3R128Tests
         Assert.Equal(10, death.PoolHoldTicks);
         Assert.Equal(10, death.FadeAlphaTicks);
         Assert.Equal("zombie_falling", death.FallingSoundCue);
-        Assert.Equal(0.77f, death.FallingSoundTime);
+        Assert.Equal(0.62f, death.FallingSoundTime); // R129 source Zombie.cpp:9183-9185 LADDER-specific aFallTime
+        Assert.Equal(0.68f, catalog.Get("Z_05")!.Death!.FallingSoundTime); // R129 source Zombie.cpp:9142-9144 POLEVAULTER
         var sawHighRoll = false; var sawLowRoll = false; var sawRateSpread = false;
         for (uint i = 0; i < 48; i++)
         {
@@ -82,9 +86,9 @@ public class W5M3R128Tests
         var total = 0;
         while (!z.RemoveRequested && total++ < 1000) z.AdvanceDeathTimeline();
         Assert.True(z.RemoveRequested);
-        Assert.Equal(clipTicks + 99, total); // clip holds; mZombieFade=100, decremented same tick -> removal at +99
+        Assert.Equal(clipTicks + 100, total); // R129: clip completes at end of tick N, UpdateDeath sees loopCount on N+1 then fades100..0 -> removal N+100
         Assert.Equal(0, z.CorpseFade);
         Assert.Equal(1f, z.DeathAnimTime);
-        Assert.True(total <= 249 && total >= 218); // 1.2..1.5s clip + 0.99s normal hold/fade
+        Assert.True(total <= 250 && total >= 220); // 1.2..1.5s clip + 1.00s normal hold/fade (source update order)
     }
 }

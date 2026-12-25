@@ -7369,10 +7369,10 @@
         "poolHoldTicks": 10,
         "fadeAlphaTicks": 10,
         "fallingSoundCue": "zombie_falling",
-        "fallingSoundTime": 0.77,
+        "fallingSoundTime": 0.68,
         "alternativeFallingSoundTime": 0.71,
         "superLongFallingSoundTime": 0.788,
-        "evidence": "Zombie_polevaulter.json animations: anim_death 138..164 = 27 frames; no anim_death2 track, so PlayDeathAnim keeps anim_death. Zombie::PlayDeathAnim default mAnimRate=RandRangeFloat(24..30), PLAY_ONCE_AND_HOLD, mZombieFade=100 then 1/tick, draw alpha clamp(255*fade/10) for last10 ticks (shared Z_01 code/evidence)."
+        "evidence": "Zombie_polevaulter.json animations: anim_death 138..164 = 27 frames; no anim_death2 track, so PlayDeathAnim keeps anim_death. Zombie::PlayDeathAnim default mAnimRate=RandRangeFloat(24..30), PLAY_ONCE_AND_HOLD, mZombieFade=100 then 1/tick, draw alpha clamp(255*fade/10) for last10 ticks (shared Z_01 code/evidence). R129 R27-DATA-03: Zombie.cpp 9142-9144 ZOMBIE_POLEVAULTER sets aFallTime=0.68f (not the generic 0.77 default)."
       },
       "mowerSquash": {
         "rateFps": 8,
@@ -14062,10 +14062,10 @@
         "poolHoldTicks": 10,
         "fadeAlphaTicks": 10,
         "fallingSoundCue": "zombie_falling",
-        "fallingSoundTime": 0.77,
+        "fallingSoundTime": 0.62,
         "alternativeFallingSoundTime": 0.71,
         "superLongFallingSoundTime": 0.788,
-        "evidence": "W5 M3 R128 R26-DATA-01: Zombie::PlayDeathAnim 8981-9014 LADDER takes the ordinary else branch: aDeathAnimRate = RandRangeFloat(24.0f,30.0f); 9016-9017 unconditionally consumes Rand(100) even without anim_death2; 9034 PlayZombieReanim(\"anim_death\",REANIM_PLAY_ONCE_AND_HOLD,20,aDeathAnimRate). Zombie_ladder.json has anim_death frames 96..131 =36 and no anim_death2/anim_superlongdeath/anim_waterdeath tracks, so alternativeAnimation is empty and the primary clip plays at the rolled 24..30 fps. Ordinary land hold/fade: PLAY_ONCE_AND_HOLD -> mZombieFade=100, poolHoldTicks10, fadeAlphaTicks10, fallingSoundCue zombie_falling at default 0.77."
+        "evidence": "R129 R27-MECH-01: Zombie.cpp 9183-9185 case ZOMBIE_LADDER sets aFallTime=0.62f (not generic 0.77). W5 M3 R128 R26-DATA-01: Zombie::PlayDeathAnim 8981-9014 LADDER takes the ordinary else branch: aDeathAnimRate = RandRangeFloat(24.0f,30.0f); 9016-9017 unconditionally consumes Rand(100) even without anim_death2; 9034 PlayZombieReanim(\"anim_death\",REANIM_PLAY_ONCE_AND_HOLD,20,aDeathAnimRate). Zombie_ladder.json has anim_death frames 96..131 =36 and no anim_death2/anim_superlongdeath/anim_waterdeath tracks, so alternativeAnimation is empty and the primary clip plays at the rolled 24..30 fps. Ordinary land hold/fade: PLAY_ONCE_AND_HOLD -> mZombieFade=100, poolHoldTicks10, fadeAlphaTicks10, fallingSoundCue zombie_falling at LADDER-specific 0.62 (Zombie.cpp 9183-9185)."
       }
     },
     {

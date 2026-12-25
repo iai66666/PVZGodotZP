@@ -250,14 +250,14 @@ public class NewspaperDeathR80Tests
                 removed = i;
         }
 
-        Assert.Equal(animTicks, landed);          // clip completed: mZombieFade = 100 then decremented to 99
-        Assert.Equal(animTicks + 90, firstFade); // alpha starts dropping below 1 at fade 9
+        Assert.Equal(animTicks + 1, landed);      // R129: clip completes end of N; fade starts N+1 (100→99)
+        Assert.Equal(animTicks + 91, firstFade);  // alpha starts dropping below 1 at fade 9 on N+91
         Assert.Equal(0.5f, alphaAtFade5, 4);      // 255*5/10 = mid fade
-        Assert.Equal(animTicks + 99, removed);   // 99 additional fade steps; T+animTicks+99 requests removal
+        Assert.Equal(animTicks + 100, removed);  // N+100 after 99 further fade ticks following N+1
         Assert.True(removed > 202, $"legacy 200-tick bridge fallback would have removed at +201/202; got +{removed}");
         Assert.True(actor.RemoveRequested);
         Assert.Equal(ActorPhase.Dead, actor.Phase);
-        Assert.Equal(animTicks + 99, actor.DeathTicks);
+        Assert.Equal(animTicks + 100, actor.DeathTicks);
         Assert.Equal(0, actor.CorpseFade);
         Assert.Equal(0f, actor.CorpseAlpha);
         Assert.Equal(1f, actor.DeathAnimTime);
@@ -268,7 +268,7 @@ public class NewspaperDeathR80Tests
         host.Advance();
         ActorSimulation.Step(actor, host);
         Assert.Single(host.Events, e => e.Type == ActorEventType.Removed);
-        Assert.Equal(animTicks + 99, actor.DeathTicks);
+        Assert.Equal(animTicks + 100, actor.DeathTicks);
     }
 
     [Fact]

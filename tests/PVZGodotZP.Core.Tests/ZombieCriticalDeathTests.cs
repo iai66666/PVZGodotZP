@@ -163,7 +163,7 @@ public class ZombieCriticalDeathTests
         Assert.Equal(10, ladderDeath.PoolHoldTicks);
         Assert.Equal(10, ladderDeath.FadeAlphaTicks);
         Assert.Equal("zombie_falling", ladderDeath.FallingSoundCue);
-        Assert.Equal(0.77f, ladderDeath.FallingSoundTime);
+        Assert.Equal(0.62f, ladderDeath.FallingSoundTime);
         Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12" or "Z_14" or "Z_15" or "Z_16" or "Z_17" or "Z_18" or "Z_19" or "Z_20" or "Z_22")), other =>
         {
             Assert.Null(other.DamageStates);
@@ -295,7 +295,8 @@ public class ZombieCriticalDeathTests
         }
 
         Assert.True(fadeStartStep > 0, "death fade never started");
-        Assert.Equal(expectedAnimTicks, fadeStartStep);
+        // R129 source UpdateDeath-before-UpdateReanim: loopCount is observed on the next tick.
+        Assert.Equal(expectedAnimTicks + 1, fadeStartStep);
         var expectedRemoved = death.HoldTicks <= 0 ? fadeStartStep : fadeStartStep + death.HoldTicks - 1;
         Assert.Equal(expectedRemoved, removedStep);
         if (death.HoldTicks > 0)

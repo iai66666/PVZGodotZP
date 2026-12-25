@@ -223,7 +223,7 @@ public class ConeArmorR24Tests
         }
         Assert.True(state.RemoveRequested);
         Assert.Equal(ActorPhase.Dead, state.Phase);
-        Assert.InRange(deathSteps, 209, 262); // animation ticks (110..163) + 99 fade ticks
+        Assert.InRange(deathSteps, 210, 263); // R129: animation ticks (110..163) + one loopCount-observe tick + 99 fade ticks
         Assert.Contains(host.Events, e => e.Type == ActorEventType.Removed);
 
         // MowDown: no anim_death, no immediate limb drops; T+51 UpdateMowered drops both.
