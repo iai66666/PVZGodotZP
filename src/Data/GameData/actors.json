@@ -14885,11 +14885,11 @@
         "death": "anim_death",
         "scaleX": 1,
         "scaleY": 1,
-        "offsetX": 0,
-        "offsetY": 0,
+        "offsetX": -700,
+        "offsetY": -210,
         "hiddenTracks": [],
         "visibleTracks": [],
-        "evidence": "W5 M10 Z_26 BOSS reanim Zombie_boss.json startup_slice EN: fps12 tracks72 anim_enter40/anim_idle15/anim_spawn_1..5/anim_bungee_enter25/drop/leave18/anim_stomp_1..4~29-31/anim_head_enter57/idle17/attack1..5~40-43/leave45/death107/anim_RV_1 38."
+        "evidence": "W5 M10 Z_26 BOSS reanim Zombie_boss.json startup_slice EN: fps12 tracks72 anim_enter40/anim_idle15/anim_spawn_1..5/anim_bungee_enter25/drop/leave18/anim_stomp_1..4~29-31/anim_head_enter57/idle17/attack1..5~40-43/leave45/death107/anim_RV_1 38. R139 visual fix: source boss mPosX=0,mPosY=rowY with body overlay origin (mPos+15,mPos-8); port uses State.X=700 (hit/damage rect) and State.Y=210 (row2), so reanim offset(-700,-210) restores source root world (15,-8)."
       },
       "attachment": null,
       "appearance": {

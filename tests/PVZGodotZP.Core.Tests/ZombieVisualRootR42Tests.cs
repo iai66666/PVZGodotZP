@@ -169,8 +169,22 @@ public class ZombieVisualRootR42Tests
     {
         foreach (var zombie in Catalog.Zombies.Where(z => z.Reanim is not null))
         {
-            Assert.Equal(0f, zombie.Reanim!.OffsetX);
-            Assert.Equal(0f, zombie.Reanim.OffsetY);
+            if (zombie.LegacyId == "BOSS")
+            {
+                // R139 W5 M10 visual fix: Boss logical State.X=700/Y=210 is its hittable rect;
+                // source Zombie_boss track coords are world absolute with mPosX=0, overlay root
+                // (mPosX+15,mPosY-8). Cancel the artificial logical offset so ActorSprite root is
+                // (15,-8) as source instead of drawing offscreen at x~1400.
+                Assert.Equal(-700f, zombie.Reanim!.OffsetX);
+                Assert.Equal(-210f, zombie.Reanim.OffsetY);
+                Assert.Equal(15f, zombie.VisualRootOffsetX);
+                Assert.Equal(-8f, zombie.VisualRootOffsetY);
+            }
+            else
+            {
+                Assert.Equal(0f, zombie.Reanim!.OffsetX);
+                Assert.Equal(0f, zombie.Reanim.OffsetY);
+            }
             // Dancer/Backup: original source mScaleZombie=.8 (kept in evidence/report), r94 product
             // override displays both at .9; all other zombies remain 1:1.
             var scaled = zombie.LegacyId is "DANCING_ZOMBIE" or "BACKUP_DANCER";
