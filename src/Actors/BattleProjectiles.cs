@@ -50,6 +50,8 @@ public enum ProjectileFamily
     Butter = 7,
     /// <summary>W5 M6 Z_23 PROJECTILE_BASKETBALL: Zombie_catapult_basketball.png, lobbed 75 damage, no special splat.</summary>
     Basketball = 8,
+    /// <summary>W5 M9 P_40 MELON: IMAGE_REANIM_MELONPULT_MELON projectile, lobbed80 direct/splash26±1 rows, HITS_SHIELD_AND_BODY.</summary>
+    Melon = 9,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
@@ -687,6 +689,7 @@ public sealed class LobbedProjectile : BattleProjectile
     {
         ProjectileFamily.Kernel => ProjectileSplatKind.None,
         ProjectileFamily.Butter => ProjectileSplatKind.Butter,
+        ProjectileFamily.Melon => ProjectileSplatKind.None,
         _ => ProjectileSplatKind.Cabbage,
     };
     public override float DrawRotationRadians => Rotation;
@@ -695,7 +698,8 @@ public sealed class LobbedProjectile : BattleProjectile
     public float LastX { get; private set; }
     public float LastWorldY { get; private set; }
     public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => false;
-    public override DamageFlags DamageFlagsOnHit(bool fireResistant) => DamageFlags.BypassShield;
+    public override DamageFlags DamageFlagsOnHit(bool fireResistant) =>
+        Definition.Family == ProjectileFamily.Melon ? DamageFlags.HitsShieldAndBody : DamageFlags.BypassShield;
     public int CollisionX => (int)X;
     public int CollisionY => (int)(Y + Z);
 

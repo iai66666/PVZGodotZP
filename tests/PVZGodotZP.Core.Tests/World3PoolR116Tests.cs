@@ -207,14 +207,12 @@ public class World3PoolR116Tests
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(29).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(30).Definition, data));
-        for (var index = 49; index <= 49; index++) // W5 M8: 5-8 now routed; v2 pending starts 5-9
-        {
-            var level = data.GetLevel(index);
-            Assert.Equal(2, level.Definition.SchemaVersion);
-            Assert.False(level.Definition.Capabilities?.LevelScene == true);
-            Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
-            Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
-        }
-        Assert.Equal(48, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        // W5 M9: only metadata-only 5-10 (schema3, cap=false) remains pending.
+        var level = data.GetLevel(50);
+        Assert.Equal(3, level.Definition.SchemaVersion);
+        Assert.False(level.Definition.Capabilities?.LevelScene == true);
+        Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
+        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
+        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 }

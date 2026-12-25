@@ -103,9 +103,11 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(48, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M8: 5-8 opened
-        Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
-            level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
+        Assert.Equal(49, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data))); // W5 M9: 5-9 opened
+        // W5 M9: 5-9 opened with MELON_PULT implemented; only metadata-only 5-10 remains and its chooser pool has no dataOnly plant.
+        Assert.DoesNotContain(baseline.Data.Levels.Where(level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)),
+            level => level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
+        Assert.Contains(baseline.Actors.Plants, p => p.Status == ActorImplementationStatus.DataOnly);
         // W5 M8: all allowed zombies of the remaining legacy levels are implemented; dataOnly BOSS stays in catalog.
         Assert.DoesNotContain(baseline.Data.Levels.Where(level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)),
             level => level.Definition.AllowedZombies.Any(dataOnlyZombies.Contains));
@@ -445,13 +447,13 @@ public class DataCrossValidatorTests
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
         // W5 M4: P_36 COFFEE_BEAN is now implemented; P_40 MARIGOLD is a still-dataOnly gate subject.
-        level.Definition.SeedBank.Seeds.Add("MELON_PULT");
+        level.Definition.SeedBank.Seeds.Add("GATLING_PEA");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("MELON_PULT", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_40", StringComparison.Ordinal));
+            issue.Message.Contains("GATLING_PEA", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_41", StringComparison.Ordinal));
     }
 
     [Fact]

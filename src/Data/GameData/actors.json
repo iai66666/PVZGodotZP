@@ -268,6 +268,37 @@
       ],
       "drawScale": 1,
       "evidence": "W5 M6 Z_23 CATAPULT: Projectile.cpp damage75 (PROJECTILE_BASKETBALL), MOTION_LOBBED bypass flags13, source Zombie.cpp 1527-1557 origin(X+113,Y-44), rangeX max(40,originX-targetX-20), vx=-rangeX/120,vy=0,vz=rangeY/120-7,accZ.115; image Zombie_catapult_basketball.png already in startup_slice reanim textures."
+    },
+    {
+      "id": "MELON",
+      "family": "melon",
+      "damage": 80,
+      "speed": 3.33,
+      "hitRadius": 60,
+      "maxX": 800,
+      "damageRangeFlags": 13,
+      "splashDamage": 26,
+      "maxSplashDamage": 560,
+      "splashRadiusX": 60,
+      "motion": "lobbed",
+      "lobbedMinCollisionZ": -35,
+      "lobbedGroundZ": 80,
+      "lobbedRotationStart": -0.879645943,
+      "lobbedRotationSpeedMin": -0.08,
+      "lobbedRotationSpeedMax": -0.02,
+      "lobbedShadowOffsetX": 3,
+      "lobbedShadowOffsetY": 10,
+      "lobbedShadowScale": 1.6,
+      "lobbedAccelerationZ": 0.115,
+      "lobbedRangeDivisorTicks": 120,
+      "lobbedMinRangeX": 40,
+      "lobbedVelocityZBase": -7,
+      "image": "reanim/textures/reanim/Melonpult_melon.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": [
+        "throw"
+      ],
+      "evidence": "W5 M9 PROJECTILE_MELON Projectile.cpp43 damage80;392-425 IsSplashDamage→DAMAGE_HITS_SHIELD_AND_BODY, no freeze/bypass; 428-460 splash rowdev<=1 rect(mX+20,mY,60,height) overlap>=0 EffectedByDamage;462-509 splash=80/3=26 others, max=80*7=560, formula originalDamage*max/(amount*3)≥1 when exceed, direct target80;554-556 lob minZ-35; 800-804 FOLEY_MELONIMPACT(mainline uses impact cues; sound debt);851-852 melon splash particle missing startup;1025-1027 Draw IMAGE_REANIM_MELONPULT_MELON scale1;1119-1127 shadow(+3,+10,1.6); source Lobbed arc 4682-4723 rangeX lead-30 min40 divisor120 acc.115 velZ base-7."
     }
   ],
   "plants": [
@@ -4622,17 +4653,78 @@
       "attackInterval": 300,
       "projectile": "MELON",
       "muzzle": null,
-      "shoot": null,
-      "reanim": null,
+      "shoot": {
+        "layer": "body",
+        "animation": "anim_shooting",
+        "startFrame": 36,
+        "endFrame": 73,
+        "frameCount": 38,
+        "rate": 35,
+        "counter": 36,
+        "originX": 25,
+        "originY": -46,
+        "evidence": "W5 M9 Plant.cpp786-813: PlayBodyReanim anim_shooting PLAY_ONCE_AND_HOLD blend20 rate35fps, mShootingCounter=36 (796-797); fire counter==1 via FindTargetZombie; Fire origin4569-4573 mX+25,mY-46, pot -5 (4658-4660); Melonpult anim_shooting36..73=38f."
+      },
+      "reanim": {
+        "body": "Melonpult",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "anim_shooting",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "Melonpult.json EN startup_slice fps12 timeline74 tracks16: anim_idle31f,anim_blink5f,anim_face69f,anim_shooting38f(36..73); almanac liveOffset0,0 height0."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "shooter",
+          "params": {
+            "burstCount": 1,
+            "launchRate": 300,
+            "launchResetJitter": 15,
+            "attackOffsetX": 60,
+            "attackWidth": 800,
+            "damageRangeFlags": 13,
+            "holdShotAfterRelease": true
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "W5 M9 P_40 MELON_PULT implemented: cost300/recharge750/NORMAL/HP300, launchRate300, projectileMELON damage80; shooter anim_shooting38f rate35 counter36 origin25,-46, hold shot after release, launchRate300 jitter15; MELON GetDamageFlags HITS_SHIELD_AND_BODY, splash26 rowdev<=1 rect(mX+20,mY,60,height) overlap>=0 EffectedByDamage, max80*7, direct80; source Lobbed arc and umbrellas; art Melonpult reanim + Melonpult_melon projectile.",
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "W5 M9 P_40 MELON_PULT: Plant.cpp162-168 generic body rate RandRangeFloat(10,15); not pea override family."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 5
+          }
+        ],
+        "evidence": "W5 M9 Melonpult.json anim_blink0..4=5f generic attached anim_face; Plant.cpp184; DoBlink3015."
+      }
     },
     {
       "actorId": "P_41",

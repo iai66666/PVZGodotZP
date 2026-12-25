@@ -118,8 +118,10 @@ public class World3VehiclesR116Tests
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(45).Definition, data)); // W5 M5: 5-5 opened
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(46).Definition, data)); // W5 M6: 5-6 opened
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(47).Definition, data)); // W5 M7: 5-7 opened
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(49).Definition, data));
-        Assert.Equal(48, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        var p510 = data.GetLevel(50).Definition;
+        Assert.Equal(3, p510.SchemaVersion); Assert.NotEqual(true, p510.Capabilities?.LevelScene);
+        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(p510, data));
+        Assert.Equal(49, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
     }
 
     [Fact]
@@ -213,7 +215,7 @@ public class World3VehiclesR116Tests
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
         Assert.Equal(24, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M8: + Z_24 GARGANTUAR + Z_25 IMP
-        Assert.Equal(39, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M8: + P_39 MARIGOLD
+        Assert.Equal(40, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M9: + P_40 MELON_PULT
     }
 
     private sealed class BurnHost : NullActorHost

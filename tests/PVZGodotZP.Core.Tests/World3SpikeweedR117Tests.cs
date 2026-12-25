@@ -104,14 +104,14 @@ public class World3SpikeweedR117Tests
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(30).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         {
-            var pending = data.GetLevel(49).Definition; // W5 M7: 5-7 routed; first pending is 5-8
-            Assert.Equal(2, pending.SchemaVersion);
+            var pending = data.GetLevel(50).Definition; // W5 M9: 5-9 routed; 5-10 metadata-only pending
+            Assert.Equal(3, pending.SchemaVersion); Assert.NotEqual(true, pending.Capabilities?.LevelScene);
             Assert.False(LevelSceneRoute.IsImplemented(pending, data), pending.Id);
-            Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(pending, data));
+            Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(pending, data));
         }
         Assert.True(LevelSceneRoute.IsImplemented(def, data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(48, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: includes 5-4
+        Assert.Equal(49, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data))); // W5 M4: includes 5-4
         var issues = DataCrossValidator.Validate(data, Catalog, AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(data));
         Assert.True(issues.Count == 0, string.Join("\n", issues.Select(i => i.ToString())));
     }

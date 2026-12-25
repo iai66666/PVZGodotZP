@@ -40,7 +40,7 @@ public class W5M8R136Tests
     {
         var data = Data; var l = data.GetLevel(48).Definition;
         Assert.Equal("5-8", l.Id); Assert.Equal(48, l.Index); Assert.Equal(3, l.SchemaVersion); Assert.True(l.Capabilities?.LevelScene == true);
-        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(49).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented(l, data)); Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(49).Definition, data)); Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(50).Definition, data));
         Assert.Equal("roof", l.Terrain.Kind); Assert.Equal(15, FlowerPotRules.PreplacedRoofCells(l.Index, false, true).Length);
         Assert.Equal(39, l.SeedBank.Chooser!.Pool.Count); Assert.Equal("MARIGOLD", l.SeedBank.Chooser.Pool[^1]);
         Assert.Equal(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "GARGANTUAR" }, l.AllowedZombies.ToArray()); Assert.DoesNotContain("IMP", l.AllowedZombies);
@@ -49,7 +49,7 @@ public class W5M8R136Tests
         Assert.Equal("GARGANTUAR", l.Waves.Points.Budgets[10].IntroZombie); Assert.Equal("GARGANTUAR", l.Waves.Points.Budgets[19].IntroZombie);
         Assert.All(l.Waves.Points.Budgets.Where(b => b.Index != 10 && b.Index != 19), b => Assert.Null(b.IntroZombie));
         Assert.Equal("grazetheroof", l.Music.Track); Assert.Equal("MELON_PULT", Assert.Single(l.Reward!.Seeds)); Assert.Equal("5-9", l.NextLevel);
-        Assert.Equal(2, data.GetLevel(49).Definition.SchemaVersion); Assert.NotEqual(true, data.GetLevel(49).Definition.Capabilities?.LevelScene);
+        Assert.Equal(3, data.GetLevel(49).Definition.SchemaVersion); Assert.NotEqual(true, data.GetLevel(50).Definition.Capabilities?.LevelScene);
         var g = Catalog.Get("Z_24"); Assert.Equal(ActorImplementationStatus.Implemented, g.Status); Assert.Equal(3000, g.Health); Assert.True(g.HasComponent("gargantuar")); Assert.Equal(-17f, g.Melee!.BodyLeft); Assert.Equal(-38f, g.Melee.BodyTop); Assert.Equal(125f, g.Melee.BodyWidth); Assert.Equal(-30f, g.Melee.AttackLeft); Assert.Equal(89f, g.Melee.AttackWidth);
         var i = Catalog.Get("Z_25"); Assert.Equal(ActorImplementationStatus.Implemented, i.Status); Assert.Equal(270, i.Health); Assert.True(i.HasComponent("imp"));
         var m = Catalog.Get("P_39"); Assert.Equal(ActorImplementationStatus.Implemented, m.Status); Assert.Equal(300, m.Health); Assert.True(m.HasComponent("marigold")); Assert.Equal("Marigold", m.Reanim!.Body);

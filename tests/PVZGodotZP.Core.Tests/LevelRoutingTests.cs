@@ -36,7 +36,7 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(48, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data))); // W5 M8: 5-8 newly routed
+        Assert.Equal(49, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data))); // W5 M9: 5-9 newly routed
 
         // R93 W5 M2: 4-10, 5-1 and 5-2 are v3 routed; 5-3..5-9 are still legacy v2 pending, and
         // 5-10 has v3 metadata but no executable capability.
@@ -98,17 +98,12 @@ public class LevelRoutingTests
         Assert.True(seashroomLevel.Definition.Capabilities?.LevelScene == true);
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(seashroomLevel.Definition, data));
-        for (var index = 49; index <= 49; index++)
-        {
-            if (index == 35) continue; // v2 pending after M3 starts at 5-4 (index 44); 5-3 is now v3 routed.
-            var level = data.GetLevel(index);
-            Assert.Equal(2, level.Definition.SchemaVersion);
-            Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), $"v2 level {level.Id} must stay pending");
-            Assert.True(LevelSceneRoute.IsPendingMigration(level.Definition, data));
-            var reason = LevelSceneRoute.GetUnsupportedReason(level.Definition, data);
-            Assert.NotNull(reason);
-            Assert.Contains("schemaVersion 2", reason, StringComparison.Ordinal);
-        }
+        // W5 M9: 5-9 opened; only metadata-only 5-10 remains non-routable (schema3, cap=false).
+        var pending510 = data.GetLevel(50);
+        Assert.Equal(3, pending510.Definition.SchemaVersion);
+        Assert.False(LevelSceneRoute.IsImplemented(pending510.Definition, data));
+        Assert.NotEqual(true, pending510.Definition.Capabilities?.LevelScene);
+        Assert.NotNull(LevelSceneRoute.GetUnsupportedReason(pending510.Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("4-2", data));
@@ -128,7 +123,8 @@ public class LevelRoutingTests
         Assert.True(LevelSceneRoute.IsImplemented("5-6", data)); // W5 M6 opened
         Assert.True(LevelSceneRoute.IsImplemented("5-7", data));
         Assert.True(LevelSceneRoute.IsImplemented("5-8", data)); // W5 M8 opened
-        Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
+        Assert.True(LevelSceneRoute.IsImplemented("5-9", data)); // W5 M9 opened
+        Assert.False(LevelSceneRoute.IsImplemented("5-10", data)); // metadata-only completion pending
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime
         // capability (M7 Roof/Boss is unfinished). schemaVersion and capability are separate:

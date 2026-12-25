@@ -566,10 +566,30 @@ public sealed partial class LevelRuntime
                         // BUTTER→butter(+helmet), never generic splat; other lob types generic.
                         ArmorFoley.AppendProjectileImpactCues(lobCues, lobZombie.HelmetType, lob.ProjectileId);
                         foreach (var lobCue in lobCues) Audio.PlayCue(lobCue);
-                        // Projectile::DoImpact 840-841: TakeDamage(40, GetDamageFlags) where
-                        // GetDamageFlags(411-414) sets DAMAGE_BYPASSES_SHIELD for MOTION_LOBBED.
-                        combat.ApplyDamageToActor(lobZombie.Handle, lob.Damage, DamageKind.Normal,
-                            lob.DamageFlagsOnHit(lobZombie.FireResistant));
+                        // W5 M9 MELON DoSplashDamage: direct80 + splash26 to row±1 rect-overlap>=0
+                        // EffectedByDamage candidates (includes direct in the candidate scan);
+                        // max80*7 cap formula; all use HITS_SHIELD_AND_BODY flags.
+                        if (lob.Definition.Family == ProjectileFamily.Melon)
+                        {
+                            var melonTargets = new List<ActorSnapshot>();
+                            foreach (var cand in combat.SnapshotActors())
+                                if (MelonSplashRules.IsHit(cand, lob)) melonTargets.Add(cand);
+                            var others = 0;
+                            foreach (var t in melonTargets) if (t.Handle != lobZombie.Handle) others++;
+                            var splashDamage = MelonSplashRules.SplashForOthers(lob, others);
+                            foreach (var t in melonTargets)
+                            {
+                                var dmg = t.Handle == lobZombie.Handle ? lob.Damage : splashDamage;
+                                combat.ApplyDamageToActor(t.Handle, dmg, DamageKind.Normal,
+                                    lob.DamageFlagsOnHit(t.FireResistant));
+                                GD.Print($"LEVEL melon splash target={t.Handle} damage={dmg} splash={t.Handle != lobZombie.Handle} row={t.Row} x={t.X:F1}");
+                            }
+                        }
+                        else
+                        {
+                            combat.ApplyDamageToActor(lobZombie.Handle, lob.Damage, DamageKind.Normal,
+                                lob.DamageFlagsOnHit(lobZombie.FireResistant));
+                        }
                         // W5 M3 Projectile.cpp 897-906: BUTTER impact -> ApplyButter (400 ticks,
                         // immobilize) after damage; splat at lastX-20,lastY+63 below.
                         if (lob.ProjectileId == "BUTTER") combat.ApplyButterToActor(lobZombie.Handle);
@@ -592,6 +612,21 @@ public sealed partial class LevelRuntime
                         ArmorFoley.AppendProjectileImpactCues(groundCues, 0, lob.ProjectileId);
                         foreach (var groundCue in groundCues) Audio.PlayCue(groundCue);
                         SpawnProjectileHitParticles(lob, lob.X);
+                        if (lob.Definition.Family == ProjectileFamily.Melon)
+                        {
+                            // DoImpact(nullptr): IsSplashDamage(MELON) is true, DoSplashDamage(nullptr)
+                            // splashes every hit candidate with splash damage (no direct80).
+                            var melonTargets = new List<ActorSnapshot>();
+                            foreach (var cand in combat.SnapshotActors())
+                                if (MelonSplashRules.IsHit(cand, lob)) melonTargets.Add(cand);
+                            var splashDamage = MelonSplashRules.SplashForOthers(lob, melonTargets.Count);
+                            foreach (var t in melonTargets)
+                            {
+                                combat.ApplyDamageToActor(t.Handle, splashDamage, DamageKind.Normal,
+                                    lob.DamageFlagsOnHit(t.FireResistant));
+                                GD.Print($"LEVEL melon ground splash target={t.Handle} damage={splashDamage} row={t.Row} x={t.X:F1}");
+                            }
+                        }
                         GD.Print($"LEVEL lob ground id={lob.Id} type={lob.ProjectileId} x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
                         _projectiles.RemoveAt(i);
                         continue;
