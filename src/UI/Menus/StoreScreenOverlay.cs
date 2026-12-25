@@ -311,11 +311,53 @@ public partial class StoreScreenOverlay : Control
         }
     }
 
+    /// <summary>R142b: store art is read from the local HD texture mirror unconditionally when a
+    /// matching mirror file exists, independent of the global MenuSettings.HdTextures toggle.
+    /// This is scoped to StoreScreenOverlay only (menu/world/other screens keep their setting).
+    /// Localized Chinese baked art still has priority via LocalizedTexture before this fallback.
+    /// Missing mirrors fall back to the normal MenuAssets path, so partial HD packs stay safe.</summary>
+    public int StoreHdTextureCount { get; private set; }
+    public int StoreOriginalTextureCount { get; private set; }
+    public int StoreHdFailedTextureCount { get; private set; }
+
     private Texture2D? BaseTexture(string relative)
     {
         if (_textures.TryGetValue(relative, out var cached))
             return cached;
-        var texture = _assetsMenu?.Texture(relative);
+        Texture2D? texture = null;
+        var root = Assets?.RootPath;
+        if (!string.IsNullOrWhiteSpace(root) && !string.IsNullOrWhiteSpace(relative))
+        {
+            try
+            {
+                var fullPath = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+                var hdPath = HdTexturePack.ResolveUnderIfEnabled(true, root, fullPath);
+                if (!string.IsNullOrWhiteSpace(hdPath) && File.Exists(hdPath))
+                {
+                    var image = Image.LoadFromFile(hdPath);
+                    if (image != null && !image.IsEmpty())
+                    {
+                        texture = ImageTexture.CreateFromImage(image);
+                        StoreHdTextureCount++;
+                    }
+                    else
+                    {
+                        StoreHdFailedTextureCount++;
+                        GD.PushWarning("SHOP store HD texture empty: " + hdPath);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                StoreHdFailedTextureCount++;
+                GD.PushWarning("SHOP store HD texture failed: " + relative + ": " + exception.Message);
+            }
+        }
+        if (texture == null)
+        {
+            texture = _assetsMenu?.Texture(relative);
+            if (texture != null) StoreOriginalTextureCount++;
+        }
         _textures[relative] = texture;
         return texture;
     }
@@ -339,7 +381,9 @@ public partial class StoreScreenOverlay : Control
         }
         else
         {
-            texture = _assetsMenu?.Texture("images/" + relative);
+            // R142b: HD mirror covers Store_PacketUpgrade / AquariumGardenIcon / TreeOfWisdomIcon
+            // and other store icons through the same store-local override; missing ones fall back.
+            texture = BaseTexture("images/" + relative);
         }
         _itemIconTextures[relative] = texture;
         return texture;
@@ -348,8 +392,10 @@ public partial class StoreScreenOverlay : Control
     /// <summary>Original Store_Car.jpg/Store_CarClosed.jpg are color RGB and the matching _.png is the alpha mask.</summary>
     private Texture2D? MaskedBaseTexture(string colorRelative, string maskRelative)
     {
-        var color = _assetsMenu?.Texture(colorRelative);
-        var mask = _assetsMenu?.Texture(maskRelative);
+        // R142b: the HD mirror also carries Store_Car/Store_CarClosed RGB + alpha-mask PNGs;
+        // load both through the store-local HD-preferred BaseTexture cache.
+        var color = BaseTexture(colorRelative);
+        var mask = BaseTexture(maskRelative);
         if (color == null || mask == null)
             return null;
         var colorImage = color.GetImage();

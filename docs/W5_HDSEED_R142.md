@@ -60,3 +60,51 @@
 - 这是主观清晰度优化，没有做SSIM/锐度指标；目检为主。
 - 传送带路径未单独截图（它与种子栏/选卡/商店共享同一 RuntimeSeedPacketRenderer.DrawCore 与本轮同一底图分支；代码路径确认）；本轮截图代表 chooser/bank/store。
 - 未替换非植物卡商店ICON或重画背景；`Store_PacketUpgrade.png`低清叠卡图标仍是原资源；未改任何 cost/CPU/RNG/关卡数据/玩法。
+- **以上为第一轮；商店专用HD mirror见下方R142b补轮，现商店页全部有镜像的底图（含PacketUpgrade/车体/背景）已实际HD。**
+---
+
+# R142b 补轮 — 商店页 HD mirror 真正启用（全局 HdTextures 仍 OFF）
+
+> 用户/lead指出上轮“无HD商店资源”结论不准确：`assets_local/generated/hd_texture_pack/files/images/` 有26张 `Store_*` 高清镜像（背景日/夜、车体 color+mask、Next/Prev按钮、Sign、PriceTag、MainMenuButton、PacketUpgrade、TreeOfWisdom/Aquarium/FirstAid等）。本轮补做商店专属HD，未commit。
+
+## 根因
+
+- HD mirror 的统一入口 `MenuAssets.TextureAbsolute` 走 `HdTexturePack.ResolveUnderIfEnabled(HdTexturesEnabled,...)`；`HdTexturesEnabled=>HdTexturePack.Active=>Requested && IsInstalled`，`Requested`读 `MenuSettings.HdTextures`（默认false）。所以默认截图虽然HD pack已安装，所有 MenuAssets 纹理还是回原始startup_slice低清图。
+- `StoreScreenOverlay.BaseTexture`/`ItemTexture` 原来都走 `_assetsMenu?.Texture(...)`，MaskedBaseTexture也直接 `_assetsMenu.Texture`，因此商店整车/背景/按钮/商店图标均受全局HD OFF影响。
+- 未改全局默认：不把 `MenuSettings.HdTextures` 默认翻ON，避免动打包/其它屏幕范围；仅商店本地强制HD镜像。
+
+## 修复（仅 StoreScreenOverlay 商店层）
+
+- `StoreScreenOverlay.BaseTexture(relative)`：先用 `HdTexturePack.ResolveUnderIfEnabled(true, Assets.RootPath, fullPath)` 解析镜像；存在则 `Image.LoadFromFile(hdPath)`→`ImageTexture.CreateFromImage`，与全局HdTextures设置无关；缺失/空图/异常回退原 `_assetsMenu.Texture(relative)`。
+- `MaskedBaseTexture(colorRelative,maskRelative)`：color+alpha mask都改从本地 `BaseTexture`（HD镜像有 `Store_Car.jpg.png` + `Store_Car_.png.png`、CarClosed同理，同尺寸604×462；镜像缺失即原图回退）。
+- `ItemTexture` 的非reanim图标（PacketUpgrade、AquariumGardenIcon、FirstAidWallnutIcon、MushroomGarden、TreeOfWisdom、PvZIcon等）改走本地 `BaseTexture("images/"+relative)`，自动用HD镜像；reanim图标仍走原路径。
+- `LocalizedTexture`未改：中文烘焙的 Store_Sign/按钮优先于本商店HD fallback（硬用HD Sign会变英文，不能破坏本地化）；英文时 Localization.Texture 返回 null→BaseTexture 用英文HD Sign。
+- 新增只读诊断：`StoreHdTextureCount`、`StoreOriginalTextureCount`、`StoreHdFailedTextureCount`。
+- Store self `TextureFilter=Linear` 原本已有；HD镜像全部与原图同尺寸（26张均检过：800×600背景、604×462车体color/mask、508×124 Sign、138×80按钮、65×65 PacketUpgrade等），所以沿用原布局/绘制矩形/alpha compositing，不改尺寸/位置/玩法/数值。
+
+## 验证与对照截图
+
+- 真窗双分辨率，`R140StoreZhProbe` 明确在启动前 `MenuSettings.HdTextures=false; Save()`；两分辨率均新增断言通过：`globalHd=False hdTextures=18 originalFallback=0 failed=0`，总 **8/0**（800/1280各）。日志 `store_800.log`/`store_1280.log`。
+- 有HD（本轮新拍，force HD store even global OFF）：
+  - `store800/store_zh_page.png`、`store1280/store_zh_page.png` — 背景/车体/阴影/按钮/价格牌/PacketUpgrade等颜色更饱和、边缘更清楚锐利，车体mask对齐无缺失/白边/错位；中国标题Sign保持中文原字体（HD Sign是英文，强行替换会错语言，因此中文priority保留）；植物卡继续用2× SeedPacket_Larger mip。
+  - `store800/store_zh_buy_confirm.png`、`store_zh_not_enough.png`、`store_zh_more_slots.png`、`store_en_buy_confirm.png` 及 `store1280/` 同名 — 弹窗中文/按钮/价格/coin钱包仍正常；HD背景日间车体背景更清晰。重跑 R140StoreZhProbe 800/1280 各 **8/0**。
+- 无HD/旧商店对照（本轮改代码前同探针刚生成的 `store_zh_page.png` 拷出）：`nohd_store800/store_zh_page.png`、`nohd_store1280/store_zh_page.png`。目检对比：旧版背景/车身轮廓/车灯纹路灰蒙、边缘软；HD版车灯纹理、木纹、树叶、价格标签明显更锐，未见过曝/错色/遮挡。
+- 代码范围：仅 `src/UI/Menus/StoreScreenOverlay.cs` + `src/Dev/R140StoreZhProbe.cs`（加诊断断言/强制 global Hd OFF）+本报告更新。未动 `MenuSettings.HdTextures` 默认、未动 `MenuAssets`/`HdTexturePack`、未全局开 HD、未改其它屏幕。
+
+## 本轮补充验证
+
+| 项 | 结果 |
+| --- | --- |
+| build | 0 errors |
+| Core | 2028/0 |
+| selftest | 239/0 |
+| R140StoreZhProbe real800（HD store on, global OFF） | **8/0**，hdTextures=18 failed=0 |
+| R140StoreZhProbe real1280wide（同上） | **8/0**，hdTextures=18 failed=0 |
+| R142HdSeedProbe after final rebuild | 800 4/0, 1280wide 4/0（共享渲染器HD卡包不受影响） |
+| git diff --check | exit0 |
+
+## 取舍/限制
+
+- 中文本地化烘焙的 `Store_Sign` / dialog button localized art 不用英文HD mirror；这是保留中文正确性的有意优先级。英文store标题用HD mirror。
+- HD pack并非每个非Store图标都有镜像（如部分小图标/SeedPacketFlash/coinbank原图可能本就有HD或fallback）；加载诊断originalFallback=0 failed=0说明当前实际渲染用到的18个底图纹理全部有HD镜像；未逐个肉眼比对所有子页icon。
+- 不重绘任何资源、不改布局、不改玩法/数值/存档/语言/全局HdTextures。

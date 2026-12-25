@@ -42,10 +42,11 @@ public partial class R140StoreZhProbe : Node2D
         try
         {
             Directory.CreateDirectory(_outDir);Engine.TimeScale=0;GetTree().Paused=false;if(DisplayServer.GetName()=="headless"){GD.Print("R140S FAIL headless");GetTree().Quit(2);return;}
-            var wide=_width>800;MenuSettings.EnsureLoaded();MenuSettings.Widescreen16x9=wide;MenuSettings.Save();WidescreenLayout.ApplyDisplayMode(wide);DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless,true);DisplayServer.WindowSetSize(new Vector2I(_width,_height));await Frames(3);var storePos=WidescreenLayout.ContentOffset(WidescreenLayout.VisibleSize());
+            var wide=_width>800;MenuSettings.EnsureLoaded();MenuSettings.HdTextures=false;MenuSettings.Widescreen16x9=wide;MenuSettings.Save();WidescreenLayout.ApplyDisplayMode(wide);DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless,true);DisplayServer.WindowSetSize(new Vector2I(_width,_height));await Frames(3);var storePos=WidescreenLayout.ContentOffset(WidescreenLayout.VisibleSize());
             var zh=JsonDocument.Parse(File.ReadAllText(Path.Combine("D:/all/项目/PVZGodotZP/assets_local/generated/startup_slice/text/store_strings.json"))).RootElement.GetProperty("zh");
             string Z(string k)=>zh.GetProperty(k).GetString()??"";
             var (s,root,p)=MakeStore("zhbuy","zh-Hans",5000,0,storePos);await WaitInteractive(s);await Capture("store_zh_page");
+            Check("store HD mirror loaded unconditionally while global HdTextures=false",!MenuSettings.HdTextures&&s.StoreHdTextureCount>0&&s.StoreHdFailedTextureCount==0,$"globalHd={MenuSettings.HdTextures} hdTextures={s.StoreHdTextureCount} originalFallback={s.StoreOriginalTextureCount} failed={s.StoreHdFailedTextureCount}");
             var slot=Enumerable.Range(0,9).First(i=>s.GetItemAtSlot(i)?.Id=="PACKET_UPGRADE");var it=s.GetItemAtSlot(slot)!;GD.Print($"R140S ZH item={it.Id} cost={s.GetCost(it)} coins={s.State.Coins}");
             Call(s,"OnItemClicked",slot);await Frames(2);
             Check("zh purchase confirm title/body are loaded Chinese",s.HasDialog&&s.DialogTitle==Z("BUY_ITEM_HEADER")&&s.DialogBody==Z("BUY_ITEM"),$"title=[{s.DialogTitle}] body=[{s.DialogBody}]");
