@@ -124,6 +124,7 @@ public sealed class LadderComponent : IActorComponent
     {
         actor.LadderPlacing = false;
         actor.LadderPlacementTicks = 0;
+        actor.LadderPlacingAnimTicks = 0;
         actor.LadderClimbActive = false;
         actor.LadderUseCol = -1;
         actor.ComponentOwnsWalk = false;
@@ -147,13 +148,26 @@ public sealed class LadderComponent : IActorComponent
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        // Zombie::UpdateLadder 4076-4077: dead/no-head/mind-controlled zombies never place.
-        if (!actor.IsAlive || actor.Immobilized || actor.HeadDropped || actor.MindControlled) return;
         if (actor.LadderPlacing)
         {
+            if (!actor.IsAlive || actor.Immobilized) return;
+            if (actor.HeadDropped || actor.MindControlled)
+            {
+                // R115 R10-DATA-01: source UpdateLadder 4076-4077 returns for !mHasHead /
+                // mind-controlled (never AddALadder/DetachShield/BeginClimb), but the same
+                // tick's unconditional UpdateReanim still advances anim_placeladder at 24fps
+                // to its final frame and holds. Keep LadderPlacementTicks frozen (placement
+                // completion stays blocked) while the separate animation elapsed keeps going.
+                if (actor.LadderPlacingAnimTicks < _placementTicks) actor.LadderPlacingAnimTicks++;
+                return;
+            }
             actor.ComponentOwnsWalk = true;
             actor.LadderPlacementTicks--;
-            if (actor.LadderPlacementTicks > 0) return;
+            if (actor.LadderPlacementTicks > 0)
+            {
+                if (actor.LadderPlacingAnimTicks < _placementTicks) actor.LadderPlacingAnimTicks++;
+                return;
+            }
             if (context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Ladder, out var target))
             {
                 var column = PlantStackRules.CellColumn(target.X);
@@ -165,6 +179,7 @@ public sealed class LadderComponent : IActorComponent
                     context.Host.PlayCue("ladder_zombie");
                     // mUseLadderCol + DetachShield -> StartWalkAnim(0) and climb.
                     actor.LadderPlacing = false;
+                    actor.LadderPlacingAnimTicks = 0;
                     actor.LadderCarrying = false;
                     actor.ComponentOwnsWalk = false;
                     actor.WalkOverride = null;
@@ -182,6 +197,7 @@ public sealed class LadderComponent : IActorComponent
             // carrying branch consumes PickRandomSpeed (.79..81) and selects anim_ladderwalk
             // WITHOUT Rand(2); restore the carry override first.
             actor.LadderPlacing = false;
+            actor.LadderPlacingAnimTicks = 0;
             actor.ComponentOwnsWalk = false;
             actor.LadderCarrying = true;
             if (_carryWalk is not null) actor.WalkOverride = _carryWalk;
@@ -190,6 +206,8 @@ public sealed class LadderComponent : IActorComponent
             actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host);
             return;
         }
+        // Zombie::UpdateLadder 4076-4077: dead/no-head/mind-controlled zombies never start placing.
+        if (!actor.IsAlive || actor.Immobilized || actor.HeadDropped || actor.MindControlled) return;
         if (actor.LadderCarrying && actor.ShieldType == ArmorFoley.ShieldLadder && actor.ShieldHealth > 0 &&
             !actor.LadderClimbActive && !actor.Falling &&
             actor.Altitude <= 0.001f && actor.Phase is not (ActorPhase.Dying or ActorPhase.Dead))
@@ -209,6 +227,7 @@ public sealed class LadderComponent : IActorComponent
                 // StopEating (if any) -> PLACING, anim_placeladder PLAY_ONCE_AND_HOLD @24fps.
                 actor.LadderPlacing = true;
                 actor.LadderPlacementTicks = _placementTicks;
+                actor.LadderPlacingAnimTicks = 1; // transition tick's same-tick UpdateReanim already completed
                 actor.ComponentOwnsWalk = true;
                 actor.Phase = ActorPhase.Walking;
                 actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;

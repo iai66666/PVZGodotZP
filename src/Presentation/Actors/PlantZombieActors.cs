@@ -2276,12 +2276,11 @@ public sealed partial class ZombieActor : Actor
         if (State.LadderPlacing && State.Definition.Ladder is { } ladderVisual)
         {
             Sprite.EndWalkSeek();
-            // R114: source UpdateLadder sets PLACING + PlayZombieReanim(anim_placeladder,10,24fps)
-            // in UpdateActions, then the SAME tick's UpdateReanim advances once (.22/blend9).
-            // The countdown still has 50 remaining ticks on this transition tick; presentation
-            // elapsed therefore includes that completed update (+1), analogous to the
-            // BobsledAnimTicks+1 precedent. State machine/AddALadder tick remain untouched.
-            var placeElapsed = Math.Max(0, ladderVisual.PlaceTicks - State.LadderPlacementTicks) + 1;
+            // R114/R115: anim_placeladder elapsed is its own completed UpdateReanim count.
+            // It starts at 1 on the PLACING transition tick (source same-tick UpdateReanim .22/blend9)
+            // and advances every tick up to PlaceTicks even after HeadDropped, while the separate
+            // LadderPlacementTicks completion countdown may be frozen by the !mHasHead guard.
+            var placeElapsed = Math.Max(0, State.LadderPlacingAnimTicks);
             if (!Sprite.SeekTimedClipFrame(ladderVisual.PlaceAnimation, placeElapsed,
                     ladderVisual.PlaceRateFps, 10))
                 Sprite.PlayBody(ladderVisual.PlaceAnimation, false, 1f, true);

@@ -431,6 +431,11 @@ public sealed partial class ActorInstance
     public bool LadderCarrying { get; set; }
     public bool LadderPlacing { get; set; }
     public int LadderPlacementTicks { get; set; }
+    /// <summary>R115: completed anim_placeladder UpdateReanim ticks (1 on the PLACING transition
+    /// tick, up to PlaceTicks then held). Separate from LadderPlacementTicks so HeadDropped can
+    /// stop ladder completion (!mHasHead -> no AddALadder) while the source body reanim clock
+    /// still advances this clip every tick to the final frame hold.</summary>
+    public int LadderPlacingAnimTicks { get; set; }
     public bool LadderClimbActive { get; set; }
     public int LadderUseCol { get; set; } = -1;
 
@@ -705,6 +710,7 @@ public sealed partial class ActorInstance
         LadderCarrying = false;
         LadderPlacing = false;
         LadderPlacementTicks = 0;
+        LadderPlacingAnimTicks = 0;
         LadderClimbActive = false;
         LadderUseCol = -1;
         ShotActive = false;
@@ -966,6 +972,7 @@ public sealed partial class ActorInstance
                     LadderCarrying = false;
                     LadderPlacing = false;
                     LadderPlacementTicks = 0;
+                    LadderPlacingAnimTicks = 0;
                     LadderClimbActive = false;
                     ComponentOwnsWalk = false;
                     WalkOverride = null;
@@ -1032,6 +1039,7 @@ public sealed partial class ActorInstance
                 LadderCarrying = false;
                 LadderPlacing = false;
                 LadderPlacementTicks = 0;
+                LadderPlacingAnimTicks = 0;
                 LadderClimbActive = false;
                 ComponentOwnsWalk = false;
                 WalkOverride = null;
