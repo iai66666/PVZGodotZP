@@ -248,7 +248,7 @@ public partial class R67ShopProbe : Node
             return null;
         _overlay = overlay;
         var interactive = await WaitUntil(() => overlay.IsInteractive, 5);
-        Check("store intro reaches interactive state (120 ticks, hatch open)", interactive,
+        Check("R156: store intro reaches interactive state (storeTime60 sign landed, hatch open)", interactive,
             $"ticks={overlay.StoreTimeTicks} hatch={overlay.HatchTicks} dialog={overlay.HasDialog}");
         return overlay;
     }

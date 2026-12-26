@@ -439,7 +439,16 @@ public abstract partial class Actor : Node2D
         // SafeTop clamp. State.X/Y are content coordinates (Actor.Position == State in battle); the
         // label lives in a row layer under EntityRoot at position zero, so its Position is world-space.
         float centerX, centerY;
-        if (Sprite != null && Sprite.TryGetCurrentInkBounds(out var ink) && ink.Size.X > 0.5f && ink.Size.Y > 0.5f)
+        // R156 user: Cattail's whip/tail sweeps through a wide silhouette during anim_shooting,
+        // so the live ink-centre anchor made its health label chase the tail. Anchor the Cattail
+        // readout to its own actor root (the same 80x80 body-centre fallback used for plants),
+        // never to the live reanim ink of the moving tail or to a homing-spike child.
+        if (!isZombie && string.Equals(State.Definition.LegacyId, "CATTAIL", StringComparison.OrdinalIgnoreCase))
+        {
+            centerX = 40f;
+            centerY = 40f;
+        }
+        else if (Sprite != null && Sprite.TryGetCurrentInkBounds(out var ink) && ink.Size.X > 0.5f && ink.Size.Y > 0.5f)
         {
             centerX = ink.Position.X + ink.Size.X * 0.5f;
             centerY = ink.Position.Y + ink.Size.Y * 0.5f;

@@ -534,7 +534,7 @@ public partial class R137StoreWideProbe : Node2D
         var nightOffset = WidescreenLayout.ContentOffset(visible).X;
         Check("wide night store also uses the wide asset set", store.IsWideStore && MathF.Abs(store.WideOffsetX - nightOffset) < 0.05f, $"wide={store.IsWideStore} off={F(store.WideOffsetX)} expected={F(nightOffset)}");
         var nightGuard = 0;
-        while (!store.IsInteractive && nightGuard++ < 500) store.DevAdvanceTicks(1); // r142: enter hold (~75 ticks) + 120
+        while (!store.IsInteractive && nightGuard++ < 500) store.DevAdvanceTicks(1); // r156: enter hold (~75 ticks) + StoreOpenTicks(60)
         await Frames(2);
         Check("night store is interactive after enter + StoreOpenTicks", store.IsInteractive, $"interactive={store.IsInteractive} ticks={store.StoreTimeTicks} guard={nightGuard}");
         var shotOpen = await Capture("09_store_wide_night_open");
@@ -732,7 +732,7 @@ public partial class R137StoreWideProbe : Node2D
         store.DevAdvanceTicks(150);
         Check("after the 150-tick hatch timer: hatch open, EnableButtons(true) lock cleared, bubble 303 still click-to-continue so not interactive",
             store.HatchTicks == 0 && store.HatchOpen && !store.StoreDaveButtonsLocked && store.BubbleClickToContinue &&
-            store.DaveMessageIndex == 303 && !store.IsInteractive && store.StoreTimeTicks >= 120,
+            store.DaveMessageIndex == 303 && !store.IsInteractive && store.StoreTimeTicks >= StoreScreenOverlay.StoreOpenTicks,
             $"ticks={store.StoreTimeTicks} hatch={store.HatchTicks}/{store.HatchOpen} locked={store.StoreDaveButtonsLocked} bubble={store.BubbleClickToContinue} interactive={store.IsInteractive}");
         await Capture("05_intro_303_hatch_open_bubble");
         var finishWait = 0;
@@ -774,10 +774,10 @@ public partial class R137StoreWideProbe : Node2D
         normal.DevAdvanceTicks(140);
         Check("ordinary (main-menu style) StoreScreen intro=false: original enter->idle (no 301), store clock held while entering",
             !normal.IntroMode && normal.DaveMessageIndex != 301 && !normal.BubbleClickToContinue && !normal.StoreDaveButtonsLocked &&
-            normal.StoreDavePhase == "Idling" && normal.StoreDaveAnimation == "anim_idle" && normal.StoreTimeTicks == 65 && !normal.IsInteractive,
+            normal.StoreDavePhase == "Idling" && normal.StoreDaveAnimation == "anim_idle" && normal.StoreTimeTicks == 65 && normal.IsInteractive,
             $"intro={normal.IntroMode} msg={normal.DaveMessageIndex} anim={normal.StoreDaveAnimation} interactive={normal.IsInteractive} ticks={normal.StoreTimeTicks}");
         normal.DevAdvanceTicks(90);
-        Check("ordinary store becomes interactive at storeTime>=120; before ambient (200 ticks) no bubble and no 301 intro",
+        Check("R156: ordinary store becomes interactive at storeTime60 (tick65 already interactive); by tick155 no ambient bubble and no 301 intro",
             normal.IsInteractive && normal.DaveMessageIndex == -1 && !normal.BubbleClickToContinue && normal.StoreTimeTicks == 155,
             $"intro={normal.IntroMode} msg={normal.DaveMessageIndex} interactive={normal.IsInteractive} ticks={normal.StoreTimeTicks}");
         await Capture("09_ordinary_store_no_intro");
@@ -897,8 +897,8 @@ public partial class R137StoreWideProbe : Node2D
             enterTicks >= 60 && enterTicks <= 90, $"enterTicks={enterTicks} ticks={store.StoreTimeTicks} anim={store.StoreDaveAnimation}");
         var guard = 0;
         while (!store.IsInteractive && guard++ < 400) store.DevAdvanceTicks(1);
-        Check("store becomes interactive at mStoreTime=120; ambient countdown 200 decremented only on idle ticks -> 80 left",
-            store.IsInteractive && store.StoreTimeTicks == 120 && store.AmbientSpeechCountDown == 80 && store.DaveMessageIndex == -1 && !store.BubbleClickToContinue,
+        Check("R156: store becomes interactive at mStoreTime=60 (sign landed); ambient countdown is 140 at that tick",
+            store.IsInteractive && store.StoreTimeTicks == 60 && store.AmbientSpeechCountDown == 140 && store.DaveMessageIndex == -1 && !store.BubbleClickToContinue,
             $"ticks={store.StoreTimeTicks} ambient={store.AmbientSpeechCountDown} guard={guard} msg={store.DaveMessageIndex}");
 
         // Hover phrase table for all 35 catalog item ids + the packet tier clamp.

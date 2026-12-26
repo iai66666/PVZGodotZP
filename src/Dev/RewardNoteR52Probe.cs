@@ -193,9 +193,9 @@ public partial class RewardNoteR52Probe : Node
             $"{tag}: StartWinMusic stop + AwardScreen ctor StopAllMusic ({stopBefore}->{audio.StopMusicCount})");
         Check(PVZGodotZP.UI.Audio.AudioDirector.Instance?.CurrentMusic == null, $"{tag}: AudioDirector has no playing music after the paper-note ctor StopAllMusic");
         var fadeColor = (Color)Call(level, "LevelAwardFadeColor", 1f)!;
-        Check(fadeColor == new Color(0f, 0f, 0f, 1f), $"{tag}: AwardScreen fade fill is opaque black {fadeColor}");
-        Check((Color)Call(level, "LevelAwardFadeColor", 0.5f)! == new Color(0f, 0f, 0f, 0.5f),
-            $"{tag}: fade alpha scales 255->0 linearly from same black");
+        Check(fadeColor == new Color(1f, 1f, 1f, 1f), $"{tag}: R156 AwardScreen/board fade fill is opaque WHITE (brighten) {fadeColor}");
+        Check((Color)Call(level, "LevelAwardFadeColor", 0.5f)! == new Color(1f, 1f, 1f, 0.5f),
+            $"{tag}: R156 fade alpha scales 255->0 linearly from same white");
 
         await NextFrames(2);
         var initialFadeLayer = RawField(level, "_awardScreenFadeLayer") as CanvasItem;

@@ -629,10 +629,10 @@ public partial class R132KeyRewardProbe : Node2D
                 await Click(new Vector2(400f, 450f));
                 await Frames(1);
                 overlay.DevAdvanceTicks(Math.Max(0, 160 - overlay.StoreTimeTicks));
-                Check("r137: click after 304 ends the intro; store reaches interactive state (>=120 ticks, hatch open, idle)",
+                Check("r156: click after 304 ends the intro; store reaches interactive state (>=StoreOpenTicks 60, hatch open, idle)",
                     overlay.DaveMessageIndex == -1 && !overlay.BubbleClickToContinue && overlay.HatchOpen && !overlay.StoreDaveButtonsLocked &&
                     overlay.StoreDavePhase == "Idling" && overlay.StoreDaveMouthSymbol.Length == 0 &&
-                    overlay.IsInteractive && overlay.StoreTimeTicks >= 120 && !overlay.HasDialog,
+                    overlay.IsInteractive && overlay.StoreTimeTicks >= StoreScreenOverlay.StoreOpenTicks && !overlay.HasDialog,
                     $"msg={overlay.DaveMessageIndex} phase={overlay.StoreDavePhase} mouth='{overlay.StoreDaveMouthSymbol}' ticks={overlay.StoreTimeTicks} hatch={overlay.HatchTicks} dialog={overlay.HasDialog}");
                 await Capture("08_award_store_interactive");
                 // Real Back button closes the store and then resumes the pending next-level route.

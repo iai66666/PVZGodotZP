@@ -26,7 +26,7 @@ namespace PVZGodotZP.Level;
 /// IntroCutsceneData 恢复成 source-r16 的原版精确常量（5500/5900、5890-11890、10890-11890、13890），
 /// 不使用参考录屏 remap 的 6000/12000/14100；actors 由本场景在其上按同一原版时间模拟。
 /// </summary>
-public partial class Intro10Scene : Control, IActorSceneHost
+public partial class Intro10Scene : Control
 {
     private const int ReferenceWidth = 800;
     private const int ReferenceHeight = 600;
@@ -51,12 +51,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private Texture2D? _peaTexture;
 
     private readonly SimClock _clock = new();
-    private readonly Mt19937 _rng = new(0x1A10u);
-    private readonly List<BattleProjectile> _projectiles = new();
-    private readonly List<ActorSceneHandle> _preludeHandles = new();
-    private readonly HashSet<int> _knownHandles = new();
-
-    private int _nextProjectileId = 1;
     // Board::Update counter (100 Hz), including the 100 pre-update ticks inside LoadIntroBoard.
     private int _boardTicks;
     // CutScene::mCutsceneTime units (10 per 100 Hz Update); 13890 at TimeIntro_End.
@@ -74,7 +68,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private int _damageEvents;
 
     private bool _selfTest;
-    private bool _mute;
     // r111: explicit --max-fps only; otherwise keep the persisted PerformanceDisplay cap.
     private int? _maxFps;
     private string? _dataFile;
@@ -88,9 +81,11 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private int _selftestFailures;
 
     /// <summary>IActorSceneHost.Tick: Board::Update counter used by actor runtime timers.</summary>
-    public int Tick => _boardTicks;
+    // Compatibility read-outs for old selftests/probes: every value comes from the real runtime.
+    public int Tick => _runtime?.Tick ?? _boardTicks;
     public BoardLayout Layout => new(_terrainKind, _rows);
-    public Mt19937 Rng => _rng;
+    public Mt19937 Rng => _runtime?.Rng ?? throw new InvalidOperationException("Intro10 real runtime not constructed yet");
+    public LevelRuntime Runtime => _runtime;
     public bool IsFinished => _finished;
     public bool IsBoardLoaded => _boardLoaded;
     public int CutsceneTimeMs => _cutsceneTimeMs;
@@ -134,14 +129,17 @@ public partial class Intro10Scene : Control, IActorSceneHost
         _bridge = new ActorSceneBridge(_assets);
         EnsureLayers();
         // R154 B: construct the same real 3-1 pool runtime as LevelScene. Its public actor
-        // bridge is the presentation bridge created by EnsureLayers; no private IActorSceneHost
-        // or simplified projectile list is a simulation authority anymore.
+        // bridge is the presentation bridge created by EnsureLayers; there is no private host,
+        // projectile list, collision or damage path in this scene anymore.
         var gameData=GameDataLoader.LoadEmbedded();
         var poolDefinition=LevelLoader.Load().Find("3-1") ?? throw new InvalidOperationException("R154 Intro10 requires real level3-1 definition");
         var poolPlan=LevelInterpreter.Interpret(poolDefinition,gameData);
         _audio=new LevelAudioBridge(this);
+        // R156 B: deferStartupAudio would set the whole LevelAudioBridge silent. Retail 1-0
+        // hits must use the same projectile impact cues as 3-1, so the real bridge output stays
+        // live (the overlay owns music; the gated diorama never calls wave/ready/music paths).
         _runtime=new LevelRuntime(gameData,poolDefinition,poolPlan,_assets,_audio,_bridge,_entityLayer,
-            seed:0x1A10u,deferStartupAudio:true,poolCleanerOwned:true);
+            seed:0x1A10u,deferStartupAudio:false,poolCleanerOwned:true);
 
         if (_selfTest)
         {
@@ -185,9 +183,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
             // R15-D01/M04(e): above all diorama actors through row5 (body510/Dancer514); below
             // the cutscene foreground lifted above the expanded board band.
             ZIndex = RowBandZ.Projectile(5),
-            // R154: draw the real runtime's projectile list (the old private list is no
-            // longer advanced by Intro10).
-            Source = () => _runtime?.Projectiles ?? _projectiles,
+            // R154: draw the real runtime's projectile list; there is no private list.
+            Source = () => _runtime.Projectiles,
             Texture = _peaTexture,
         };
         _entityRoot.AddChild(_projectileLayer);
@@ -345,42 +342,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
         return string.Join(";", snapshots);
     }
 
-    private void SpawnPrelude()
-    {
-        _preludeHandles.Clear();
-        _knownHandles.Clear();
-        var spawnedPlants = 0;
-        var spawnedZombies = 0;
-        foreach (var plant in _data.Plants)
-        {
-            var x = BoardGeometry.GridToPixelX(plant.GridX);
-            // r60: PlantInitialize mPos uses original mY=rowY (no Godot rowY-3 origin shift).
-            var y = BoardGeometry.GridToPixelY(0, plant.GridY, _terrainKind);
-            var handle = _bridge.Spawn(new ActorSpawnRequest(plant.ActorId, x, y, plant.GridY, true, false,
-                string.Empty, Array.Empty<string>()));
-            if (handle.Id == 0)
-                continue;
-            _preludeHandles.Add(handle);
-            _knownHandles.Add(handle.Id);
-            spawnedPlants++;
-            GD.Print($"INTRO10 fixed plant actor={plant.ActorId} grid=({plant.GridX},{plant.GridY}) x={x:F0} y={y:F0} row={plant.GridY} ai=True origin=LoadIntroBoard");
-        }
-        foreach (var zombie in _data.Zombies)
-        {
-            var y = BoardGeometry.GetZombiePosYBasedOnRow(zombie.X, zombie.Row, _terrainKind);
-            var handle = _bridge.Spawn(new ActorSpawnRequest(zombie.ActorId, zombie.X, y, zombie.Row, true, false,
-                string.Empty, Array.Empty<string>()));
-            if (handle.Id == 0)
-                continue;
-            _preludeHandles.Add(handle);
-            _knownHandles.Add(handle.Id);
-            spawnedZombies++;
-            GD.Print($"INTRO10 fixed zombie actor={zombie.ActorId} x={zombie.X:F0} y={y:F0} row={zombie.Row} ai=True origin=LoadIntroBoard");
-        }
-        GD.Print($"INTRO10 prelude spawned plants={spawnedPlants}/{_data.Plants.Count} zombies={spawnedZombies}/{_data.Zombies.Count} " +
-                 $"active=True preview=False handles={_preludeHandles.Count}");
-    }
-
     public override void _Process(double delta)
     {
         _frames++;
@@ -457,60 +418,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
     }
 
     /// <summary>
-    /// r118: the 1-0 diorama is also drawn in the wider visible span (its 1400px pool background
-    /// and actor root are panned to cover [-O,800+O]). Projectile despawn therefore uses the same
-    /// real-view rule as LevelRuntime: 4:3 stays the original (0,800); in widescreen the window is
-    /// the currently visible stage-world span (entity-root pan included), so a pea is no longer
-    /// culled at 800 inside the 16:9 view. No other lifetime rule is touched.
-    /// </summary>
-    private ProjectileDespawnWindow CurrentProjectileWindow()
-    {
-        var visible = GetViewport().GetVisibleRect().Size;
-        var half = WidescreenLayout.ContentOffset(visible).X;
-        if (half <= 0.01f)
-            return ProjectileDespawnWindow.Legacy;
-        var span = WidescreenLayout.VisibleSpanInContent(visible);
-        var shift = _entityRoot.Position.X;
-        return ProjectileDespawnWindow.ForVisibleStage(span.Position.X - shift, span.End.X - shift);
-    }
-
-    private void UpdateProjectiles()
-    {
-        var window = CurrentProjectileWindow();
-        for (var i = _projectiles.Count - 1; i >= 0; i--)
-        {
-            var projectile = _projectiles[i];
-            // r60: the diorama uses the same BattleProjectile class hierarchy as the battle.
-            projectile.AdvanceMotion();
-            if (projectile.ExpiredAfterMotion(window))
-            {
-                _projectiles.RemoveAt(i);
-                continue;
-            }
-
-            ActorSnapshot? hit = null;
-            foreach (var snapshot in _bridge.SnapshotActors())
-            {
-                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
-                    continue;
-                if (!projectile.OverlapsZombieBody(snapshot.X, snapshot.Body))
-                    continue;
-                if (hit is { } previous && snapshot.X >= previous.X)
-                    continue;
-                hit = snapshot;
-            }
-            if (hit is { } zombie)
-            {
-                _bridge.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
-                _hits++;
-                _projectiles.RemoveAt(i);
-                continue;
-            }
-            projectile.AfterSurvivingTick(_terrainKind);
-        }
-    }
-
-    /// <summary>
     /// Projectile::DrawShadow (FUN_0046e8c0) for the live diorama pool: IMAGE_PEA_SHADOWS
     /// top-left at (mPosX + 3, mShadowY) for PEA, 21x9 day cel; mShadowY is the ground-row
     /// anchor tracked at spawn/step (GridToPixelY(row)+67 on the pool), never the flight Y.
@@ -518,7 +425,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private IReadOnlyList<GroundShadowItem> BuildProjectileShadowItems()
     {
         _projectileShadowItems.Clear();
-        foreach (var projectile in _runtime?.Projectiles ?? _projectiles)
+        foreach (var projectile in _runtime.Projectiles)
         {
             if (!projectile.TryGroundShadowAnchor(_terrainKind, out var anchor))
                 continue;
@@ -582,7 +489,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
                         _maxFps = Math.Clamp(fps, 10, 240);
                     break;
                 case "mute":
-                    _mute = true;
+                    // Accepted for runner compatibility; the real LevelAudioBridge owns output now.
                     break;
                 case "intro10-file":
                     if (!string.IsNullOrWhiteSpace(value))
@@ -635,60 +542,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
         return Path.IsPathRooted(path)
             ? Path.GetFullPath(path)
             : Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), path));
-    }
-
-    // ------------------------------------------------------------------ IActorSceneHost
-
-    public PlantTarget? TryFindPlantTarget(float worldX, int row) => null;
-
-    public void SpawnProjectile(ActorProjectileRequest request)
-    {
-        var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, _terrainKind);
-        var highGround = ProjectileShadow.IsHighGround(_terrainKind, request.X, request.Row);
-        var definition = request.Definition;
-        if (definition is null && ActorCatalog.LoadEmbedded().TryGetProjectile(request.ProjectileId, out var known))
-            definition = known;
-        if (definition is null)
-            return;
-        _projectiles.Add(BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
-            request.Row, request.VelocityX, request.Damage, shadowY, highGround, request.RangeFlags));
-        _shotsFired++;
-    }
-
-    public void Report(ActorSceneEvent sceneEvent)
-    {
-        if (string.Equals(sceneEvent.Kind, "damage", StringComparison.Ordinal) ||
-            string.Equals(sceneEvent.Kind, "Damaged", StringComparison.Ordinal))
-            _damageEvents++;
-    }
-
-    public void PlayCue(string cue)
-    {
-        // Retail LoadIntroBoard sets mMuteSoundsForCutscene=true: actor cues are silent;
-        // the overlay owns the 1-0 music/logo flash/SIREN cues.
-        _ = cue;
-        _ = _mute;
-    }
-
-    public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);
-
-    public void SpawnSun(int value, float worldX, float worldY)
-    {
-        _ = value;
-        _ = worldX;
-        _ = worldY;
-    }
-
-    // Intro10 is the retail non-interactive cutscene board: no collectible coins are spawned.
-    public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY, float groundY, float startScale)
-    {
-        _ = value;
-        _ = centerX;
-        _ = centerY;
-        _ = velocityX;
-        _ = velocityY;
-        _ = groundY;
-        _ = startScale;
     }
 
     // ------------------------------------------------------------------ selftest
@@ -746,12 +599,20 @@ public partial class Intro10Scene : Control, IActorSceneHost
             GetType().GetMethod("ResetPlayable") == null && GetType().GetMethod("_GuiInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)?.DeclaringType == typeof(Control) &&
             GetType().GetMethod("_UnhandledKeyInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)?.DeclaringType == typeof(Node),
             $"children={GetChildCount()}");
-        Check("board is empty before time==10ms", !_boardLoaded && _bridge.ActiveCount == 0 && !_entityRoot.Visible && _cutsceneTimeMs == 0);
+        var streetPreviewRequests = _bridge.SpawnRequests.Where(r => r.IsPreview).ToList();
+        var preDioramaRequests = _bridge.SpawnRequests.Where(r => !r.IsPreview).ToList();
+        Check("only real 3-1 street previews exist before time==10ms; no intro actor or runtime step has started",
+            !_boardLoaded && !_runtime.IsIntro10Diorama && _runtime.Intro10Handles.Count == 0 && preDioramaRequests.Count == 0 &&
+            streetPreviewRequests.Count > 0 && _bridge.ActiveCount == streetPreviewRequests.Count &&
+            !_entityRoot.Visible && _cutsceneTimeMs == 0 && _runtime.Tick == 0,
+            $"previewRequests={streetPreviewRequests.Count} active={_bridge.ActiveCount} introHandles={_runtime.Intro10Handles.Count} tick={_runtime.Tick}");
 
         StepCutsceneTick(); // cutscene time 10: LoadIntroBoard + 100 pre-Updates + the outer UpdateGameObjects.
+        var dioramaRequests = _bridge.SpawnRequests.Where(r => !r.IsPreview).ToList();
         var projectileEffectiveZ = _entityRoot.ZIndex + _projectileLayer.ZIndex;
         // R15-D01: read the real synced actor z after LoadIntroBoard instead of the retired maxGridY*10 formula.
-        var dioramaActors = _entityLayer.GetChildren().OfType<Actor>().ToList();
+        // QueueFree()d street previews stay children until the end of this frame in the synchronous selftest.
+        var dioramaActors = _entityLayer.GetChildren().OfType<Actor>().Where(a => !a.IsQueuedForDeletion()).ToList();
         var maxShooterActorZ = dioramaActors.Where(a => a.State.IsPlant).Select(a => _entityRoot.ZIndex + a.ZIndex).DefaultIfEmpty(0).Max();
         var maxDioramaActorZ = dioramaActors.Select(a => _entityRoot.ZIndex + a.ZIndex).DefaultIfEmpty(0).Max();
         var foregroundItems = _cutsceneOverlay.GetChildren().OfType<CanvasItem>()
@@ -762,33 +623,35 @@ public partial class Intro10Scene : Control, IActorSceneHost
             dioramaActors.Count == 44 && dioramaActors.Count(a => a.State.IsPlant) == 28 && dioramaActors.Count(a => a.State.IsZombie) == 16 &&
             projectileEffectiveZ > maxShooterActorZ && projectileEffectiveZ < overlayForegroundMinZ &&
             maxDioramaActorZ < overlayForegroundMinZ && foregroundItems.Count >= 4,
-            $"projectileEffZ={projectileEffectiveZ} maxShooterActorEffZ={maxShooterActorZ} maxActorEffZ={maxDioramaActorZ} overlayForegroundMinZ={overlayForegroundMinZ} foregroundCount={foregroundItems.Count}");
+            $"actors={dioramaActors.Count} plants={dioramaActors.Count(a => a.State.IsPlant)} zombies={dioramaActors.Count(a => a.State.IsZombie)} projectileEffZ={projectileEffectiveZ} maxShooterActorEffZ={maxShooterActorZ} maxActorEffZ={maxDioramaActorZ} overlayForegroundMinZ={overlayForegroundMinZ} foregroundCount={foregroundItems.Count}");
         Check("LoadIntroBoard runs at time==10ms", _boardLoaded && _cutsceneTimeMs == 10 && _cutsceneTicks == 1,
             $"timeMs={_cutsceneTimeMs} tick={_cutsceneTicks}");
-        Check("fixed prelude spawned all44 on-board actors (28 plants+16 zombies)", _bridge.ActiveCount == 44 && _preludeHandles.Count == 44 &&
-            _bridge.SpawnRequests.Count == 44 && _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview && r.HideTracks.Count == 0) &&
-            _bridge.SpawnRequests.Take(28).All(r => r.ActorId.StartsWith("P_", StringComparison.Ordinal)) &&
-            _bridge.SpawnRequests.Skip(28).All(r => r.ActorId.StartsWith("Z_", StringComparison.Ordinal)),
-            $"active={_bridge.ActiveCount} handles={_preludeHandles.Count} requests={_bridge.SpawnRequests.Count}");
+        Check("fixed prelude spawned all44 on-board actors (28 plants+16 zombies) after the real constructor street previews were removed",
+            _bridge.ActiveCount == 44 && _runtime.Intro10Handles.Count == 44 && _runtime.PreviewRemoved && streetPreviewRequests.Count > 0 &&
+            dioramaRequests.Count == 44 && dioramaRequests.All(r => r.AiEnabled && !r.IsPreview && r.HideTracks.Count == 0) &&
+            dioramaRequests.Take(28).All(r => r.ActorId.StartsWith("P_", StringComparison.Ordinal)) &&
+            dioramaRequests.Skip(28).All(r => r.ActorId.StartsWith("Z_", StringComparison.Ordinal)),
+            $"active={_bridge.ActiveCount} handles={_runtime.Intro10Handles.Count} requestTotal={_bridge.SpawnRequests.Count} preview={streetPreviewRequests.Count} diorama={dioramaRequests.Count}");
         var plantRequestsOk = _data.Plants.Select((p, i) => (p, i)).All(x =>
-            _bridge.SpawnRequests[x.i].ActorId == x.p.ActorId && _bridge.SpawnRequests[x.i].Row == x.p.GridY &&
-            Mathf.IsEqualApprox(_bridge.SpawnRequests[x.i].WorldX, BoardGeometry.GridToPixelX(x.p.GridX)) &&
-            Mathf.IsEqualApprox(_bridge.SpawnRequests[x.i].WorldY, BoardGeometry.GridToPixelY(0, x.p.GridY, _terrainKind)));
+            dioramaRequests[x.i].ActorId == x.p.ActorId && dioramaRequests[x.i].Row == x.p.GridY &&
+            Mathf.IsEqualApprox(dioramaRequests[x.i].WorldX, BoardGeometry.GridToPixelX(x.p.GridX)) &&
+            Mathf.IsEqualApprox(dioramaRequests[x.i].WorldY, BoardGeometry.GridToPixelY(0, x.p.GridY, _terrainKind)));
         var zombieRequestsOk = _data.Zombies.Select((z, i) => (z, i)).All(x =>
-            _bridge.SpawnRequests[28 + x.i].ActorId == x.z.ActorId && _bridge.SpawnRequests[28 + x.i].Row == x.z.Row &&
-            Mathf.IsEqualApprox(_bridge.SpawnRequests[28 + x.i].WorldX, x.z.X) &&
-            Mathf.IsEqualApprox(_bridge.SpawnRequests[28 + x.i].WorldY, BoardGeometry.GetZombiePosYBasedOnRow(x.z.X, x.z.Row, _terrainKind)));
+            dioramaRequests[28 + x.i].ActorId == x.z.ActorId && dioramaRequests[28 + x.i].Row == x.z.Row &&
+            Mathf.IsEqualApprox(dioramaRequests[28 + x.i].WorldX, x.z.X) &&
+            Mathf.IsEqualApprox(dioramaRequests[28 + x.i].WorldY, BoardGeometry.GetZombiePosYBasedOnRow(x.z.X, x.z.Row, _terrainKind)));
         Check("all44 actors spawned in original CutScene::LoadIntroBoard order at source coordinates/rows", plantRequestsOk && zombieRequestsOk,
-            string.Join(";", _bridge.SpawnRequests.Select(r => $"{r.ActorId}:{r.WorldX:F0}/{r.WorldY:F0}:r{r.Row}")));
+            string.Join(";", dioramaRequests.Select(r => $"{r.ActorId}:{r.WorldX:F0}/{r.WorldY:F0}:r{r.Row}")));
         Check("exactly 100 Board::Update pre-updates ran inside LoadIntroBoard",
             _preUpdateTicksRun == 100 && _cutsceneTimeMs == 10,
             $"preUpdates={_preUpdateTicksRun} boardTicks={_boardTicks} cutsceneMs={_cutsceneTimeMs}");
         Check("pre-update count is exactly 100 before the outer update (boardTicks==101 after it)", _boardTicks == 101, $"boardTicks={_boardTicks}");
         var preShadowItems = BuildProjectileShadowItems();
-        var preShadowAnchorsOk = _projectiles.Count > 0 && preShadowItems.Count == _projectiles.Count;
-        for (var i = 0; i < _projectiles.Count && i < preShadowItems.Count; i++)
+        var runtimeProjectiles = _runtime.Projectiles;
+        var preShadowAnchorsOk = runtimeProjectiles.Count > 0 && preShadowItems.Count == runtimeProjectiles.Count;
+        for (var i = 0; i < runtimeProjectiles.Count && i < preShadowItems.Count; i++)
         {
-            var projectile = _projectiles[i];
+            var projectile = runtimeProjectiles[i];
             if (!ProjectileShadow.TryAnchor(projectile.ProjectileId, projectile.X, projectile.ShadowY, projectile.Row,
                     _terrainKind, projectile.ShadowOnHighGround, out var anchor) ||
                 !Mathf.IsEqualApprox(preShadowItems[i].X, anchor.X) || !Mathf.IsEqualApprox(preShadowItems[i].Y, anchor.Y) ||
@@ -799,10 +662,10 @@ public partial class Intro10Scene : Control, IActorSceneHost
             }
         }
         Check("live pea ground shadows follow the diorama pool at (mPosX+3, mShadowY) with day cel",
-            preShadowAnchorsOk && preShadowItems.Count > 0 && preShadowItems[0].Y != _projectiles[0].Y,
-            preShadowItems.Count > 0 && _projectiles.Count > 0
-                ? $"projectiles={_projectiles.Count} shadowItems={preShadowItems.Count} firstShadow=({preShadowItems[0].X:F1},{preShadowItems[0].Y:F1}) firstFlightY={_projectiles[0].Y:F1}"
-                : $"projectiles={_projectiles.Count} shadowItems={preShadowItems.Count}");
+            preShadowAnchorsOk && preShadowItems.Count > 0 && preShadowItems[0].Y != runtimeProjectiles[0].Y,
+            preShadowItems.Count > 0 && runtimeProjectiles.Count > 0
+                ? $"projectiles={runtimeProjectiles.Count} shadowItems={preShadowItems.Count} firstShadow=({preShadowItems[0].X:F1},{preShadowItems[0].Y:F1}) firstFlightY={runtimeProjectiles[0].Y:F1}"
+                : $"projectiles={runtimeProjectiles.Count} shadowItems={preShadowItems.Count}");
         var afterPre = _bridge.SnapshotActors();
         // Robust check against the original coordinate multiset by row (two row-0 zombies exist).
         var zombiesWalkedRobust = _data.Zombies.All(z => afterPre.Any(s => s.IsZombie && s.IsAlive && s.Row == z.Row &&
@@ -813,7 +676,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
             Mathf.IsEqualApprox(s.X, BoardGeometry.GridToPixelX(p.GridX))));
         Check("pre-update P_01 stay on their original cells", plantsStayed);
         Check("diorama actors remain AI-enabled (no player activation step)",
-            _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview) && afterPre.Count(s => s.IsAlive) == 44 && afterPre.Count(s => s.IsPlant && s.IsAlive) == 28);
+            dioramaRequests.All(r => r.AiEnabled && !r.IsPreview && r.HideTracks.Count == 0) && afterPre.Count(s => s.IsAlive) == 44 && afterPre.Count(s => s.IsPlant && s.IsAlive) == 28);
 
         // Presentation contract shared with the overlay's original-constant board window (5890-11890 pan, 5900 first visible).
         _presentationElapsed = 5.899;
@@ -848,8 +711,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
         GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(400f, 122f) });
         GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = new Vector2(500f, 122f) });
         Check("R/1/left/right input cannot plant, deploy or reset", _boardTicks == ticksBeforeInput && _cutsceneTimeMs == timeBeforeInput &&
-            _bridge.ActiveCount == actorsBeforeInput && _bridge.SpawnRequests.Count == 44 && _shotsFired == shotsBeforeInput,
-            $"boardTicks={_boardTicks}/{ticksBeforeInput} requests={_bridge.SpawnRequests.Count} actors={_bridge.ActiveCount}/{actorsBeforeInput}");
+            _bridge.ActiveCount == actorsBeforeInput && _bridge.SpawnRequests.Count(r => !r.IsPreview) == 44 && _shotsFired == shotsBeforeInput,
+            $"boardTicks={_boardTicks}/{ticksBeforeInput} requests={_bridge.SpawnRequests.Count} dioramaRequests={_bridge.SpawnRequests.Count(r => !r.IsPreview)} actors={_bridge.ActiveCount}/{actorsBeforeInput}");
 
         // Run the rest of the original cutscene clock tick-by-tick; no interaction, no auto-demo.
         // Source-r16 §2.5 cumulative Board::Update counts: t=5900 -> 690, t=11890 -> 1289, end -> 1488.
@@ -869,9 +732,10 @@ public partial class Intro10Scene : Control, IActorSceneHost
         Check("cutscene reaches TimeIntro_End at 13890ms with 1488 completed board updates", _finished && _cutsceneTimeMs == 13890 && _boardTicks == 1488 && guard < 2000,
             $"finished={_finished} timeMs={_cutsceneTimeMs} boardTicks={_boardTicks} stepped={guard} cutsceneTicks={_cutsceneTicks}");
         Check("fixed diorama kept simulating on its own (shots/hits/damage)", _shotsFired > 0 && _hits > 0 && _damageEvents > 0,
-            $"shots={_shotsFired} hits={_hits} damage={_damageEvents} actors={ActiveActorCount} projectiles={_projectiles.Count}");
-        Check("only the original44 actors (28 plants+16 zombies) were ever spawned", _bridge.SpawnRequests.Count == 44 && _preludeHandles.Count == 44,
-            $"requests={_bridge.SpawnRequests.Count} handles={_preludeHandles.Count} active={ActiveActorCount}");
+            $"shots={_shotsFired} hits={_hits} damage={_damageEvents} actors={ActiveActorCount} projectiles={_runtime.Projectiles.Count}");
+        Check("only the original44 intro actors (28 plants+16 zombies) were ever spawned after the street previews",
+            _bridge.SpawnRequests.Count(r => !r.IsPreview) == 44 && _runtime.Intro10Handles.Count == 44 && streetPreviewRequests.All(r => r.IsPreview),
+            $"requests={_bridge.SpawnRequests.Count} preview={streetPreviewRequests.Count} diorama={_bridge.SpawnRequests.Count(r => !r.IsPreview)} handles={_runtime.Intro10Handles.Count} active={ActiveActorCount}");
         var transition = StartupTransition.Instance;
         Check("TimeIntro_End hands pending 1-1 to ADVENTURE/LevelScene and cannot loop to 1-0",
             transition != null && transition.PendingLevelId == "1-1" && !transition.ShouldPlayIntro10("1-1"),

@@ -643,7 +643,11 @@ public sealed partial class LevelRuntime
                 return;
             // Source Challenge::UpdateConveyorBelt computes the next interval from the count
             // BEFORE this spawn, then picks/adds even if the belt is already full (AddSeed no-ops).
-            _counter = Math.Max(1, (int)Math.Round(
+            // Challenge.cpp:1405 assigns the float product to int mConveyorBeltCounter: C++
+            // truncates (e.g. final boss .875*425=371.875 -> 371), it does not round. R156 audit:
+            // the interval base 400/425/500/1000 is shared by every adventure conveyor level;
+            // only final boss 5-10 has speedMultiplier .875 (slide stays CONVEYOR_SPEED=4 ticks/px).
+            _counter = Math.Max(1, (int)(
                 Math.Max(0.01, _config.SpeedMultiplier) * TicksForOnBeltCount(_host._battleCards.Count)));
             TrySpawn();
         }

@@ -75,7 +75,8 @@ public class R147PurpleP2Tests
         Assert.Same(typeof(HomingSpikeProjectile),BattleProjectile.Create(2,d,100,200,2,2f,20,250,false,p.RangeFlags,targetHandle:77).GetType());
         h.SetTargetCenter(300,100);h.AdvanceMotion();
         Assert.True(h.Y<200f && h.X>100f); Assert.Equal(2f,MathF.Sqrt(h.VelocityX*h.VelocityX+h.VelocityY*h.VelocityY),3);
-        Assert.Equal(-MathF.Atan2(h.VelocityY,h.VelocityX),h.DrawRotationRadians,4);
+        Assert.Equal(-MathF.Atan2(h.VelocityY,h.VelocityX),h.RotationRadians,4); // source stored value
+        Assert.Equal(MathF.Atan2(h.VelocityY,h.VelocityX),h.DrawRotationRadians,4); // R156 screen draw: right texture + y-down clockwise positive
         var vx=h.VelocityX;var vy=h.VelocityY;h.ClearTarget();h.AdvanceMotion();
         Assert.Equal(vx,h.VelocityX,3);Assert.Equal(vy,h.VelocityY,3); // dead target: no steering/retarget
         // vertical target-only rect is strict: top<Y<top+115; horizontal uses SPIKE [-25,+40].
@@ -84,6 +85,37 @@ public class R147PurpleP2Tests
         Assert.False(h.OverlapsLockedTarget(100,hy-115f,0,0,ZombieBodySpan.Default)); // Y == bottom => no
         Assert.True(h.OverlapsLockedTarget(100,hy-1f,0,0,ZombieBodySpan.Default));
         Assert.False(h.OverlapsLockedTarget(400,hy-1f,0,0,ZombieBodySpan.Default)); // not horizontally overlapping
+    }
+
+    [Fact]
+    public void CattailSpike_DrawRotation_PointsAlongVelocity_RightUpDown_AndBalloonTarget()
+    {
+        var d=Cat.GetProjectile("CATTAIL_SPIKE");
+        // Right: initial velX=2,velY=0 -> DrawRotation 0 (texture ProjectileCactus.png points right).
+        var right=new HomingSpikeProjectile(1,d,100,200,2,2f,20,250f,false,(DamageRangeFlags)11,77,TerrainKind.Day,5);
+        right.AdvanceMotion();
+        Assert.Equal(0f,right.DrawRotationRadians,4);
+        Assert.Equal(2f,right.VelocityX,3); Assert.Equal(0f,right.VelocityY,3);
+        // Up toward a flying Balloon target above the spike: velocity converges upward, screen angle -> -PI/2.
+        var up=new HomingSpikeProjectile(2,d,100,220,2,2f,20,250f,false,(DamageRangeFlags)11,77,TerrainKind.Day,5);
+        up.SetTargetCenter(100f,40f);
+        var upTicks=0; while (up.VelocityY > -1.9f && upTicks++ < 120) up.AdvanceMotion();
+        Assert.True(up.VelocityY < -1.9f, $"vy={up.VelocityY} vx={up.VelocityX} ticks={upTicks}");
+        Assert.True(up.DrawRotationRadians < -1.0f && up.DrawRotationRadians >= -1.6f, $"up draw={up.DrawRotationRadians}");
+        Assert.Equal(MathF.Atan2(up.VelocityY,up.VelocityX),up.DrawRotationRadians,4);
+        // Down: target below -> screen angle -> +PI/2 (old sign drew it upward = reversed).
+        var down=new HomingSpikeProjectile(3,d,100,200,2,2f,20,250f,false,(DamageRangeFlags)11,77,TerrainKind.Day,5);
+        down.SetTargetCenter(100f,400f);
+        var downTicks=0; while (down.VelocityY < 1.9f && downTicks++ < 120) down.AdvanceMotion();
+        Assert.True(down.VelocityY > 1.9f, $"vy={down.VelocityY} vx={down.VelocityX} ticks={downTicks}");
+        Assert.True(down.DrawRotationRadians > 1.0f && down.DrawRotationRadians <= 1.6f, $"down draw={down.DrawRotationRadians}");
+        Assert.Equal(MathF.Atan2(down.VelocityY,down.VelocityX),down.DrawRotationRadians,4);
+        // Up -> right capture: screen angle must sweep monotonically through 0, never mirror around the vel angle.
+        var turn=new HomingSpikeProjectile(4,d,100,200,2,2f,20,250f,false,(DamageRangeFlags)11,77,TerrainKind.Day,5);
+        turn.SetTargetCenter(400f,40f);
+        var turnTicks=0; while (turn.DrawRotationRadians > -0.2f && turnTicks++ < 160) turn.AdvanceMotion();
+        Assert.Equal(MathF.Atan2(turn.VelocityY,turn.VelocityX),turn.DrawRotationRadians,4);
+        Assert.True(turn.DrawRotationRadians < -0.2f, $"target up-right must draw counter-clockwise (angle={turn.DrawRotationRadians} ticks={turnTicks})");
     }
 
     [Fact]

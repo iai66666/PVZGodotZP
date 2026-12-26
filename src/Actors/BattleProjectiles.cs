@@ -500,7 +500,11 @@ public sealed class HomingSpikeProjectile : SpikeProjectile
     public float TargetCenterX { get; private set; }
     public float TargetCenterY { get; private set; }
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Homing;
-    public override float DrawRotationRadians => RotationRadians;
+    // R156: ProjectileCactus.png points RIGHT and Godot's DrawSetTransform positive angle is
+    // clockwise in y-down screen space. The source stored value -atan2(vy,vx) therefore has the
+    // opposite sign to the screen rotation: horizontal right=0, up=-PI/2, down=+PI/2. Negating
+    // only at draw keeps RotationRadians source-exact and makes the spike point along its flight.
+    public override float DrawRotationRadians => -RotationRadians;
 
     public void SetTargetCenter(float x, float y)
     {

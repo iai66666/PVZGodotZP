@@ -226,6 +226,11 @@ public sealed partial class PlantActor
                     }
                 }
             }
+            // R156 user: the slot is hidden while empty (ItemType None) but visual.ItemType keeps
+            // the last texture id. Re-absorbing the same item type (e.g. a second full pail)
+            // skipped the texture-change branch and stayed Visible=false forever. An active slot
+            // must always re-show its resolved sprite, not only when the type changes.
+            node.Visible = node.Texture != null;
             node.Position = new Vector2(item.PosX - State.X, item.PosY - State.Y);
         }
     }

@@ -7424,10 +7424,11 @@ public partial class LevelScene : Control
                 ? _runtime.LevelAwardSeedId
                 : reward.EffectiveSeedId;
 
-    /// <summary>Board::DrawFadeOut fill: Reward.Fade data (white default, black for note rewards).</summary>
-    private Color LevelAwardFadeColor(float alpha) => _definition.Reward?.IsBlackFade == true
-        ? new Color(0f, 0f, 0f, alpha)
-        : new Color(1f, 1f, 1f, alpha);
+    /// <summary>Board::DrawFadeOut fill. R156 user: EVERY level award drop (including the
+    /// 4-9 paper note and all other note rewards) fades the board to WHITE / brighten; the old
+    /// Reward.Fade="black" branch made note pickups fade to black. The data field remains as
+    /// historical provenance, but it no longer changes the fade colour for any award.</summary>
+    private Color LevelAwardFadeColor(float alpha) => new Color(1f, 1f, 1f, alpha);
 
     private static string AwardTitleFor(LevelLocalization loc, LevelRewardDefinition? reward = null)
     {

@@ -1980,10 +1980,11 @@ public partial class LevelScene
             Math.Abs(r12FadeAt500 - 0.5f) < 0.0001f &&
             r12FadeColor500 == new Color(1f, 1f, 1f, 0.5f) &&
             LevelAwardFadeColor(1f) == new Color(1f, 1f, 1f, 1f));
-        Check("r12 board fade: Reward.Fade drives white/black (1-1 white; black only when data sets it)",
+        Check("R156 board fade: every award (even note data with Fade=black, e.g. 4-9) brightens to WHITE",
             _definition.Reward is { EffectiveFade: "white" } && !_definition.Reward.IsBlackFade &&
             !new LevelRewardDefinition { Fade = "white" }.IsBlackFade &&
             new LevelRewardDefinition { Fade = "black" }.IsBlackFade &&
+            LevelAwardFadeColor(0.5f) == new Color(1f, 1f, 1f, 0.5f) &&
             LevelAwardFadeColor(1f) == new Color(1f, 1f, 1f, 1f));
 
         var r8bWonGuard = 0;
