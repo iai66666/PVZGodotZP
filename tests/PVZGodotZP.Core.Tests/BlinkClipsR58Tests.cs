@@ -39,7 +39,7 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27", "P_29", "P_30", "P_32", "P_33", "P_35", "P_37", "P_38", "P_40", "P_41", "P_42", "P_43", "P_44", "P_45", "P_46", "P_47"
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27", "P_29", "P_30", "P_32", "P_33", "P_35", "P_37", "P_38", "P_40", "P_41", "P_42", "P_43", "P_44", "P_45", "P_46", "P_47", "P_48"
         }, visible); // W5 M1: P_33 Cabbagepult anim_blink 5f; R99: P_35 Kernel-pult reward art (anim_blink 5f, attach anim_face)
         // Original reanims without an anim_blink layer have no overlay. P_19 is now in the list:
         // r118 A-15 wires its three per-head anim_blink1/2/3 clips and Rand(3).
@@ -92,6 +92,8 @@ public class BlinkClipsR58Tests
         // R147 P2 Cattail/GoldMagnet single blink clips.
         ("P_44", "anim_blink", 5, "body", "anim_face"),
         ("P_46", "anim_blink", 3, "body", "anim_face"),
+        // R148 P3a CobCannon single blink clip.
+        ("P_48", "anim_blink", 3, "body", "anim_face"),
         };
         // R146 P42 TwinSunflower: Rand(2) chooses clip AND face track (anim_blink on anim_face
         // or anim_blink2 on anim_face2); intentionally excluded from the single-clip loop.
@@ -210,7 +212,7 @@ public class BlinkClipsR58Tests
             Assert.Equal(1, blink.CompletedBlinks);
             Assert.Equal(quietHash, host.Rng.StateHash()); // clip progress / EndBlink never draw
         }
-        Assert.Equal(31, checkedCount); // R147 P2 adds Cattail/GoldMagnet single-clip blink plants
+        Assert.Equal(32, checkedCount); // R148 P3a adds CobCannon single-clip blink
     }
 
     [Fact]

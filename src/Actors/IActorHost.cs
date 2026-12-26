@@ -249,6 +249,11 @@ public interface IActorHost
     /// <summary>Board::ShowCoinBank: mCoinBankFadeCount = 1000.</summary>
     void GoldMagnetShowBankRequest() { }
 
+    /// <summary>R148 P48 COBBIG Fire: origin=mX-44,mY-184; velX=.001,velZ=-8,accZ=0;
+    /// target click coords produce cob targetX=clickX-87 and target row from clickX-47,clickY.</summary>
+    void SpawnCobProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        float clickTargetX, float clickTargetY) { }
+
     int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec, Action? onHit)
     {
         var hits = RowAreaDamageRequest(source, in spec);

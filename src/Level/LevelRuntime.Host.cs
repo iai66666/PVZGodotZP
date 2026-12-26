@@ -43,11 +43,16 @@ public sealed partial class LevelRuntime
             var hi = MathF.Max(lo, definition.LobbedRotationSpeedMax);
             rotation = hi > lo ? lo + (float)_rng.NextFloatRange(hi - lo) : lo;
         }
+        var cobTargetX = request.CobTargetX - 87f;
+        var cobTargetRow = definition.Family == ProjectileFamily.CobBig
+            ? BoardGeometry.PixelToGridYKeepOnBoard((int)MathF.Truncate(request.CobTargetX - 47f),
+                (int)MathF.Truncate(request.CobTargetY), Plan.Terrain, Plan.Rows)
+            : 0;
         var projectile = BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
             request.Row, request.VelocityX, request.Damage, shadowY, onHighGround, request.RangeFlags,
             request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay, rotation,
             Plan.Terrain, Plan.Rows, request.LobbedVelocityZ, request.LobbedAccelerationZ, rotationStart,
-            request.TargetHandle);
+            request.TargetHandle, cobTargetX, cobTargetRow);
         _projectiles.Add(projectile);
         SpawnProjectileTrail(projectile);
     }

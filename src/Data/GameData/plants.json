@@ -625,7 +625,7 @@
       "launchRateTicks": 600,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE",
+      "projectile": "COBBIG",
       "packetBackgroundCel": 1
     },
     {

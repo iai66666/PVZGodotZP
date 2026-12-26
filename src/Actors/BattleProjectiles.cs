@@ -55,6 +55,9 @@ public enum ProjectileFamily
     Basketball = 8,
     /// <summary>W5 M9 P_40 MELON: IMAGE_REANIM_MELONPULT_MELON projectile, lobbed80 direct/splash26±1 rows, HITS_SHIELD_AND_BODY.</summary>
     Melon = 9,
+    /// <summary>R148 P48 COBBIG: CobCannon_cob.png 162x78; lobbed-freefall teleport at Z&lt;-700,
+    /// groundZ -40, burn explosion radius115 row±1 flags127.</summary>
+    CobBig = 10,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
@@ -248,9 +251,12 @@ public abstract class BattleProjectile
         float velocityY = 0f, bool threepeaterMotion = false, float velocityYDecay = 0.97f,
         float rotationSpeed = 0f, TerrainKind terrain = TerrainKind.Day, int rows = 5,
         float lobbedVelocityZ = 0f, float lobbedAccelerationZ = 0f, float lobbedRotationStart = 0f,
-        long targetHandle = 0)
+        long targetHandle = 0, float cobTargetX = 0f, int cobTargetRow = 0)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Family == ProjectileFamily.CobBig)
+            return new CobBigProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround,
+                rangeFlags, lobbedVelocityZ, lobbedRotationStart, cobTargetX, cobTargetRow, terrain, rows);
         if (definition.Motion == ProjectileMotionKind.Homing)
             return new HomingSpikeProjectile(id, definition, x, y, row, velocityX, damage, shadowY,
                 shadowOnHighGround, rangeFlags, targetHandle, terrain, rows);
@@ -538,6 +544,77 @@ public sealed class HomingSpikeProjectile : SpikeProjectile
         var top = zombieY - altitude + topOffset;
         return Y > top && Y < top + 115f && OverlapsZombieBody(zombieX, body);
     }
+}
+
+/// <summary>
+/// R148 P48 COBBIG (Projectile.cpp 513-522,533-535,562-565,588-593,625-635,857-864,
+/// Plant.cpp 4648-4652,4758-4768). A dedicated trajectory: initial Z=0, velX=.001, velZ=-8,
+/// accZ=0, rotation=+PI/2. While Z&lt;-700 it performs the source teleport once: velZ=8,
+/// mRow=targetRow, X=targetX, Y=GridToPixelY(X,targetRow), ShadowY=Y+67, rotation=-PI/2.
+/// When Z&gt;groundZ(-40) it impacts at (X+80,Y+40) via the runtime's burn-radius explosion.
+/// Not a normal lob: it does not use zombie direct collision ticks or hitGround80.
+/// </summary>
+public sealed class CobBigProjectile : BattleProjectile
+{
+    private readonly TerrainKind _terrain;
+    private readonly int _rows;
+    public CobBigProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
+        float velocityZ, float rotationStart, float targetX, int targetRow,
+        TerrainKind terrain, int rows)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+        VelocityZ = velocityZ;
+        Rotation = rotationStart;
+        TargetX = targetX;
+        TargetRow = targetRow;
+        _terrain = terrain;
+        _rows = Math.Max(1, rows);
+    }
+    public float Z { get; private set; }
+    public float VelocityZ { get; private set; }
+    public float Rotation { get; private set; }
+    public float TargetX { get; }
+    public int TargetRow { get; }
+    public bool Teleported { get; private set; }
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Lobbed;
+    public override bool HasGroundShadow => true;
+    public override int CollisionLeftExtend => 0;
+    public override bool CanConvertAtTorchwood => false;
+    public override bool IsTorchwoodPeaType => false;
+    public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
+    public override float DrawRotationRadians => Rotation;
+    public override float DrawScale => 1f;
+    public override void AdvanceMotion() { } // Cob uses AdvanceCobMotion only
+    public void AdvanceCobMotion()
+    {
+        if (Dead) return;
+        AgeTicks++;
+        if (AgeTicks == 1) Rotation = Definition.LobbedRotationStart;
+        X += VelocityX;
+        Z += VelocityZ;
+        if (Z < -700f)
+        {
+            VelocityZ = 8f;
+            Row = TargetRow;
+            X = TargetX;
+            Y = BoardGeometry.GridToPixelY((int)MathF.Truncate(X), TargetRow, _terrain);
+            ShadowY = Y + 67f;
+            Rotation = -MathF.PI / 2f;
+            Teleported = true;
+        }
+    }
+    public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => false;
+    public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor)
+    {
+        var height = Math.Clamp(-Z, 0f, 200f);
+        var scale = Definition.LobbedShadowScale * (200f / (height + 200f));
+        return ProjectileShadow.TryAnchor(new ProjectileShadow.Style(Definition.LobbedShadowOffsetX,
+            scale, scale), X, ShadowY + Definition.LobbedShadowOffsetY, Row, terrain,
+            ShadowOnHighGround, out anchor);
+    }
+    public override ProjectileDrawFrame ResolveDraw(float textureWidth, float textureHeight) =>
+        new(X, Y + Z, textureWidth, textureHeight);
 }
 
 /// <summary>W4 P_29: PROJECTILE_PEA with MOTION_BACKWARDS (Plant.cpp 4744-4747;

@@ -201,7 +201,7 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(0.4f, fire.ImpactReanimScaleY);
         Assert.True(fire.ClearColdOnHit);
         Assert.Equal(DamageRangeFlags.Ground, fire.RangeFlags);
-        Assert.Equal(15, cat.ProjectileDefinitions.Count); // R147 P2: + CATTAIL_SPIKE
+        Assert.Equal(16, cat.ProjectileDefinitions.Count); // R148 P3a: + COBBIG
         // r116 3-9: P_24 TALL_NUT is implemented now (reanim/award-card metadata kept).
         var tall = cat.Get("P_24");
         Assert.Equal(ActorImplementationStatus.Implemented, tall.Status);

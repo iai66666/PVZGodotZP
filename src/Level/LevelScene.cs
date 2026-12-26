@@ -262,6 +262,7 @@ public partial class LevelScene : Control
     private LevelPlantPoseView? _plantCursorGhost;
     // r40 通用铲子光标（CursorObject::Draw CURSOR_TYPE_SHOVEL → Shovel.png at cursor origin +(10,-30)）。
     private Sprite2D? _shovelCursorSprite;
+    private Sprite2D? _cobCannonCursorSprite; // R148 COB_CANNON target cursor (-11,+7 from mouse)
     // r54 whack_a_zombie：CURSOR_TYPE_HAMMER reanim (Hammer.json anim_whack_zombie, 24fps,
     // PLAY_ONCE_AND_HOLD, mAnimTime=1 -> mouseDown resets to 0.2). Driven by runtime.HammerSwingAge.
     private Node2D? _hammerCursorLayer;
@@ -978,6 +979,15 @@ public partial class LevelScene : Control
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
         _plantCursorLayer.AddChild(_shovelCursorSprite);
+        _cobCannonCursorSprite = new Sprite2D
+        {
+            Name = "CobCannonTargetCursor",
+            Texture = _assets.Texture("CobCannon_target.png"),
+            Centered = false,
+            Visible = false,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+        _plantCursorLayer.AddChild(_cobCannonCursorSprite);
         BuildHammerCursor();
         // r86 PARTICLE_POW (Challenge::MouseDownWhackAZombie AddPvzpParticle(theX-3, theY+9,
         // RENDER_LAYER_ABOVE_UI)): screen-space, above HUD/overlay and the hammer cursor,
@@ -2582,6 +2592,24 @@ public partial class LevelScene : Control
         return false;
     }
 
+    /// <summary>R148 P48 CursorObject::Draw CURSOR_TYPE_COBCANNON_TARGET: IMAGE_COBCANNON_TARGET
+    /// at mouse+(-11,+7) when y>=80. The cursor is active while runtime holds the READY
+    /// cannon handle; left click is handled by the runtime's delayed target state.</summary>
+    private void UpdateCobCannonCursorPreview(Vector2? forcedMouse = null)
+    {
+        if (_cobCannonCursorSprite is null) return;
+        var active = _runtime.CobCannonTargeting && _runtime.Phase == LevelPhase.Battle && !_paused &&
+                     !_runtime.HouseEntryActive && _runtime.LevelAwardFadeAlpha <= 0.001f;
+        var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
+        if (!active || !WsSpan().HasPoint(mouse) || mouse.Y < 80f)
+        {
+            _cobCannonCursorSprite.Visible = false;
+            return;
+        }
+        _cobCannonCursorSprite.Position = mouse + new Vector2(-11f, 7f);
+        _cobCannonCursorSprite.Visible = true;
+    }
+
     private void UpdateShovelCursorPreview(Vector2? forcedMouse = null)
     {
         var active = _runtime.ShovelSelected && !_paused &&
@@ -3008,6 +3036,7 @@ public partial class LevelScene : Control
         UpdatePauseDialogZombie(delta);
         UpdatePlantCursorPreview();
         UpdateShovelCursorPreview();
+        UpdateCobCannonCursorPreview();
         UpdateHammerCursor();
         UpdateFinalWaveBanner();
         UpdateHouseEntryZombie();
@@ -3658,6 +3687,7 @@ public partial class LevelScene : Control
         {
             if (button.ButtonIndex == MouseButton.Right)
             {
+                _runtime.CancelCobCannonTargeting();
                 _runtime.CancelBattleSelection();
                 AcceptEvent();
                 return;
@@ -3988,6 +4018,10 @@ public partial class LevelScene : Control
 
     private void HandleBattleClick(Vector2 position)
     {
+        // R148 P48 Board::MouseDownCobcannonFire 3592-3611: a pending target-cursor click
+        // consumes the press before shovel/coin/card/board hit tests (ClearCursor in source).
+        if (_runtime.CobCannonTargeting && _runtime.TryFireCobCannonTargetAt(position))
+            return;
         // r141 4-5: Board::MouseHitTest returns false while IsScaryPotterDaveTalking
         // (counter>0 && Dave state != OFF); Challenge::MouseDown 1022-1026 advances the
         // stage-clear Dave dialog and consumes the click while a line is current.
@@ -4102,6 +4136,12 @@ public partial class LevelScene : Control
         }
 
         if (_runtime.TryCollectUsableSeedAt(position))
+            return;
+
+        // R148 P48 Plant::MouseHitTest READY CobCannon -> CURSOR_TYPE_COBCANNON_TARGET.
+        // Only with normal cursor (no held seed/shovel/usable-coin); coins/suns already won.
+        if (!_runtime.ShovelSelected && _runtime.SelectedCard < 0 && !_runtime.UsableSeedInHand &&
+            _runtime.TryPickCobCannonAt(position))
             return;
 
         // Board::MouseHitTest: mShowShovel && GetShovelButtonRect().Contains(x,y) &&

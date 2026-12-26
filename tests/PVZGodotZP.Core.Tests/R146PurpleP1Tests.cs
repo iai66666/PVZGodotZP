@@ -33,10 +33,10 @@ public class R146PurpleP1Tests
             Assert.Equal(x.BaseLegacy, Cat.Plants.Single(p => p.LegacyId == x.BaseLegacy).LegacyId);
             Assert.NotNull(d.Reanim); Assert.NotNull(d.BodyRate); Assert.NotNull(d.Blink);
         }
-        // R147 P2 implemented P44/P46; P3 Cob Cannon/Imitater remain dataOnly.
-        foreach (var id in new[] { "P_48", "P_49" })
+        // R148 P3a implemented P48 CobCannon; only P49 Imitater remains dataOnly.
+        foreach (var id in new[] { "P_49" })
             Assert.Equal(ActorImplementationStatus.DataOnly, Cat.Get(id).Status);
-        Assert.Equal(47, Cat.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
+        Assert.Equal(48, Cat.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
     }
 
     [Theory]

@@ -130,7 +130,9 @@ public readonly record struct ActorProjectileRequest(
     /// <summary>W5 P_33 MOTION_LOBBED: Plant::Fire 4719-4723 mVelZ/mAccZ and initial Z=0.</summary>
     float LobbedVelocityZ = 0f, float LobbedAccelerationZ = 0f,
     /// <summary>R147 P44: locked zombie handle for Projectile::mTargetZombieID homing motion.</summary>
-    long TargetHandle = 0);
+    long TargetHandle = 0,
+    /// <summary>R148 P48 COBBIG Fire: raw click target coords (targetX-47 then cobTargetX-40).</summary>
+    float CobTargetX = 0f, float CobTargetY = 0f);
 
 public readonly record struct ActorSceneEvent(string Kind, int ActorId, int Value, string Text);
 

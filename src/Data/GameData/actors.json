@@ -350,6 +350,39 @@
       ],
       "evidence": "R147 P44 CATTAIL_SPIKE (PROJECTILE_HOMING_SPIKE, not Cactus straight SPIKE): Plant.cpp4752-4757 Fire origin mX+20,mY-3 PROJECTILE_SPIKE damage20 velX2 velY0 mMotionType=MOTION_HOMING mTargetZombieID=target mDamageRangeFlags=11; Projectile.cpp648-672,280-292 homing: if target valid EffectedByDamage11, targetCenter=(ZombieTargetLeadX(0), zombieRect.mY+115/2), toTarget normalize, velocity+=unit*(.001*age), normalize to2, rotation=-atan2(velY,velX), pos+=vel, shadowY+=velY,row=PixelToGridYKeepOnBoard; only tests locked target handle; vertical strict zombieRect.top<Y<top+115 plus horizontal GetRectOverlap; no retarget on death; out-of-board dies. GetProjectileRect SPIKE=mX-25,mY,w65,h40 (1189-1192); image ProjectileCactus.png; default SPIKE scaled/ground shadow; flags11=ground|flying|dog.",
       "motion": "homing"
+    },
+    {
+      "id": "COBBIG",
+      "family": "cobBig",
+      "damage": 300,
+      "speed": 0.001,
+      "hitRadius": 0,
+      "maxX": 800,
+      "damageRangeFlags": 127,
+      "splashDamage": 0,
+      "maxSplashDamage": 0,
+      "splashRadiusX": 0,
+      "motion": "lobbed",
+      "lobbedMinCollisionZ": -60,
+      "lobbedGroundZ": -40,
+      "lobbedRotationStart": 1.5707963267948966,
+      "lobbedRotationSpeedMin": 0,
+      "lobbedRotationSpeedMax": 0,
+      "lobbedShadowOffsetX": 3,
+      "lobbedShadowOffsetY": 10,
+      "lobbedShadowScale": 1.6,
+      "lobbedAccelerationZ": 0,
+      "lobbedRangeDivisorTicks": 120,
+      "lobbedMinRangeX": 0,
+      "lobbedVelocityZBase": -8,
+      "image": "reanim/textures/reanim/CobCannon_cob.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": [
+        "throw"
+      ],
+      "evidence": "R148 P48 COBBIG: Projectile.cpp 45/51 table damage300 (only data; real explosion is ApplyBurn), width=mImageWidth162 height78, rotation PI/2, groundZ -40, minCollisionZ -60, velX.001 velY0 velZ-8 accZ0; image CobCannon_cob.png 162x78 in reanim textures. Special UpdateLobMotion: Z<-700 teleport target row/X, velZ8, rotate -PI/2, shadowY=Y+67; Z>-40 or collision -> KillAllZombiesInRadius(target row, center X+80,Y+40,radius115,rowSpan1,burn=true,flags127); bodies with >=1800 HP or boss TakeDamage1800 flags18 else ApplyBurn charred. DoImpact nullptr -> BlastMark ground row + PopcornSplash z+1, doomshroom sound, ShakeBoard(3,-4).",
+      "splashRadiusY": 0,
+      "drawScale": 1
     }
   ],
   "plants": [
@@ -5551,23 +5584,89 @@
       "speedMin": 0,
       "speedMax": 0,
       "attackInterval": 600,
-      "projectile": "NONE",
+      "projectile": "COBBIG",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "CobCannon",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "anim_shooting",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "R148 P48 CobCannon.json (startup_slice): fps12; anim_unarmed_idle5..23(19f), anim_charge24..38(15f), anim_idle39..57(19f), anim_shooting58..99(42f), anim_face5..99, anim_blink1..3(3f); body=CobCannon."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "cobCannon",
+          "params": {
+            "projectileId": "COBBIG",
+            "armingTicks": 500,
+            "reloadTicks": 3000,
+            "fireCounter": 206,
+            "chargeFrames": 15,
+            "fireFrames": 42,
+            "chargeRateFps": 12,
+            "fireRateFps": 12,
+            "chargeCueTicks": 50,
+            "launchCueTicks": 48,
+            "originX": -44,
+            "originY": -184,
+            "chargeCue": "shoop",
+            "launchCue": "cob_launch"
+          }
         }
       ],
       "placement": {
         "blocksPumpkin": true,
-        "evidence": "Board::CanPlantAt 2841-2844: aNormalPlant SEED_COBCANNON → PLANTING_NOT_HERE for a pumpkin shell; IsValidCobCannonSpotHelper 2326 also returns false when a pumpkin is present. Data only: P_48 stays dataOnly."
+        "upgradeFrom": "KERNEL_PULT",
+        "upgradePartnerOffsetX": 1,
+        "evidence": "R148 P48 Plant.cpp IsUpgrade COB_CANNON <- KERNEL_PULT; IsValidCobCannonSpot requires adjacent KERNEL_PULT at col and col+1, matching pot state, neither with pumpkin; clicking only left column valid; consumes both Kernel-pults, keeps underlying pots, Cob occupies left col and spans both. blocksPumpkin true."
       },
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "R148 P48 COB_CANNON implemented: cost500/recharge5000/NORMAL/HP300/launchRate600; no shadow(Plant.cpp3812-3816), BodyRate generic10..15, blink3f, anim state clips. PlantInitialize consumes launch counter RandRangeInt(0,600) RNG (unused by UpdateShooter, NORMAL subclass). State machine: ARMING stateCountdown500 unarmed idle loop -> countdown0 LOADING anim_charge15f@12; timed0.5s cue shoop; anim loopComplete -> READY idle12; READY clicked -> target cursor delay30 ticks, click y>=80, if delay>0 and distance<100 ignored; fire sets FIRING, mShootingCounter206, anim_shooting42f@12, targetX=clickX-47; timed0.48 launch cue; UpdateShooting counter==1 after205tick Fire COBBIG origin(mX-44,mY-184) velX.001 velY0 velZ-8 acc0 flags127; counter0+animComplete (350tick) -> ARMING3000 -> charge125 ->READY. COBBIG teleports Z<-700 to target row/X, velocityZ8, rotation-PI/2; Z>-40 impact center(X+80,Y+40) radius115 targetRow±1 flags127 burn -> doomshroom cue+ShakeBoard(3,-4).",
+      "plantRect": {
+        "left": 0,
+        "width": 140,
+        "height": 80,
+        "evidence": "R148 P48 Plant.cpp 5138-5158 COB_CANNON rect mX+0,mY,width140,height80. GetPlantsOnLawn treats it as normal plant for both col x and x+1; cobs cannot be planted on another cob cell."
+      },
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-844 / GOTY Plant.cpp:162-168): every in-play plant with a body reanim draws RandRangeFloat(10,15) for the body mAnimRate first."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "R148 P48 CobCannon.json anim_blink1..3(3f) on body anim_face; default 400+Rand400 blink at15fps; bodyRate generic10..15.",
+        "attachTrack": "anim_face",
+        "attachTo": "body",
+        "hideTrackPrefix": "anim_eye"
+      }
     },
     {
       "actorId": "P_49",

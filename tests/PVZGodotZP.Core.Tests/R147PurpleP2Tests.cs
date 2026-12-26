@@ -36,10 +36,10 @@ public class R147PurpleP2Tests
         Assert.Equal(31,gc.GetInt("suckAnimationFrames",0)); Assert.Equal(40,gc.GetInt("timedEventTicks",0));
         Assert.Equal(200,gc.GetInt("chargeMinTicks",0)); Assert.Equal(300,gc.GetInt("chargeMaxTicks",0)); Assert.Equal(14f,gc.GetFloat("idleRateFps",0));
         Assert.True(Cat.Get("P_43").Placement!.InheritSleepOnUpgrade); // Gloom-only sleep inheritance correction
-        Assert.Equal(ActorImplementationStatus.DataOnly,cat.Get("P_48").Status);
+        Assert.Equal(ActorImplementationStatus.Implemented,cat.Get("P_48").Status);
         Assert.Equal(ActorImplementationStatus.DataOnly,cat.Get("P_49").Status);
-        Assert.Equal(47,cat.Plants.Count(p=>p.Status==ActorImplementationStatus.Implemented));
-        Assert.Equal(15,cat.ProjectileDefinitions.Count);
+        Assert.Equal(48,cat.Plants.Count(p=>p.Status==ActorImplementationStatus.Implemented));
+        Assert.Equal(16,cat.ProjectileDefinitions.Count);
     }
 
     [Fact]

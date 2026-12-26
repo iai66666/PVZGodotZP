@@ -304,8 +304,12 @@ public sealed partial class LevelRuntime
         ActorSnapshot? under = null;
         foreach (var snapshot in snapshots)
         {
-            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != gridY ||
-                Math.Abs(snapshot.X - plantX) >= 30f)
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != gridY)
+                continue;
+            var shovelDx = Math.Abs(snapshot.X - plantX);
+            var shovelCobCovered = shovelDx >= 30f && snapshot.X < plantX && shovelDx <= 130f &&
+                                   SnapshotDefinition(snapshot) is { } shovelDef && shovelDef.HasComponent("cobCannon");
+            if (shovelDx >= 30f && !shovelCobCovered)
                 continue;
             // r153: Board::GetPlantsOnLawn slots. TOPPLANT_DIGGING_ORDER = normal then under;
             // it never contains the pumpkin (Board.cpp 2253-2255).
@@ -536,6 +540,25 @@ public sealed partial class LevelRuntime
         var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         FindPlantsAtCell(plantX, gridY, out var underPlant, out var pumpkinPlant, out var normalPlant);
         var normalDefinition = normalPlant is { } normal ? SnapshotDefinition(normal) : null;
+        // R148 P48 COB_CANNON: dual Kernel-pult combination on the clicked left cell and the
+        // adjacent right column. Both must be KERNEL_PULT, same pot state, neither pumpkin.
+        var partnerOffset = actorDefinition.Placement?.UpgradePartnerOffsetX ?? 0;
+        if (partnerOffset != 0)
+        {
+            var partnerGridX = gridX + partnerOffset;
+            if (partnerGridX < 0 || partnerGridX >= BoardGeometry.Columns) return false;
+            FindPlantsAtCell(BoardGeometry.GridToPixelX(partnerGridX), gridY,
+                out var partnerUnder, out var partnerPumpkin, out var partnerNormal);
+            var partnerDefinition = partnerNormal is { } partner ? SnapshotDefinition(partner) : null;
+            var leftPot = underPlant is { } leftUnder ? SnapshotDefinition(leftUnder).LegacyId : string.Empty;
+            var rightPot = partnerUnder is { } rightUnder ? SnapshotDefinition(rightUnder).LegacyId : string.Empty;
+            if (!CobCannonRules.CanUpgrade(
+                    string.Equals(normalDefinition?.LegacyId, actorDefinition.Placement?.UpgradeFrom, StringComparison.OrdinalIgnoreCase),
+                    string.Equals(partnerDefinition?.LegacyId, actorDefinition.Placement?.UpgradeFrom, StringComparison.OrdinalIgnoreCase),
+                    pumpkinPlant != null, partnerPumpkin != null,
+                    leftPot == "FLOWER_POT", rightPot == "FLOWER_POT"))
+                return false;
+        }
         // W5 M4: Coffee Bean (Plant::IsFlying / instant-coffee) is only usable on a sleeping
         // normal-position plant; while mWakeUpCounter>0 it is already waking and rejected.
         if (actorDefinition.CoffeeBean is not null &&
@@ -610,6 +633,8 @@ public sealed partial class LevelRuntime
         // upgraded actor on the same cell. Gloom inherits Fume's asleep/wake state below.
         // Special Cattail (LilyPad) and Cob (two Kernel-pults) placements stay out of P0.
         ActorSnapshot? upgradeBase = null;
+        ActorSnapshot? upgradePartner = null;
+        var partnerGridOffset = plantedDefinition?.Placement?.UpgradePartnerOffsetX ?? 0;
         var upgradeFrom = plantedDefinition?.Placement?.UpgradeFrom ?? string.Empty;
         if (upgradeFrom.Length > 0)
         {
@@ -623,12 +648,20 @@ public sealed partial class LevelRuntime
             if (candidate is { } oldPlant &&
                 string.Equals(SnapshotDefinition(oldPlant).LegacyId, upgradeFrom, StringComparison.OrdinalIgnoreCase))
                 upgradeBase = oldPlant;
+            if (partnerGridOffset != 0 && upgradeBase is not null)
+            {
+                var partnerPixelX = BoardGeometry.GridToPixelX(gridX + partnerGridOffset);
+                FindPlantsAtCell(partnerPixelX, gridY, out _, out _, out upgradePartner);
+            }
             if (upgradeBase is { } replacing && Bridge is IActorCombatBridge upgradeCombat)
             {
                 // R147 Cattail consumes the LilyPad in the same immediate pre-Spawn Die path;
                 // the pool cell keeps its normal Cattail afterwards (pumpkin slot untouched).
                 upgradeCombat.ApplyDamageToActor(replacing.Handle, 1_000_000, DamageKind.Shovel);
-                GD.Print($"LEVEL upgrade replace old={replacing.ActorId} handle={replacing.Handle} new={card.ActorId} from={upgradeFrom}");
+                // R148 COB_CANNON consumes BOTH Kernel-pults; their under-pots stay alive.
+                if (upgradePartner is { } partnerReplacing && partnerReplacing.Handle != replacing.Handle)
+                    upgradeCombat.ApplyDamageToActor(partnerReplacing.Handle, 1_000_000, DamageKind.Shovel);
+                GD.Print($"LEVEL upgrade replace old={replacing.ActorId} handle={replacing.Handle} new={card.ActorId} from={upgradeFrom}" + (upgradePartner is { } pr ? $" partner={pr.ActorId} handle={pr.Handle}" : ""));
             }
         }
         // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
@@ -710,8 +743,12 @@ public sealed partial class LevelRuntime
         foreach (var snapshot in combat.SnapshotActors())
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row ||
-                snapshot.OnBungeeState == BungeeComponent.RisingWithBungee ||
-                MathF.Abs(snapshot.X - plantX) >= 30f)
+                snapshot.OnBungeeState == BungeeComponent.RisingWithBungee)
+                continue;
+            var dx = MathF.Abs(snapshot.X - plantX);
+            var coveredByCob = dx >= 30f && snapshot.X < plantX && dx <= 130f &&
+                               SnapshotDefinition(snapshot) is { } snapDef && snapDef.HasComponent("cobCannon");
+            if (dx >= 30f && !coveredByCob)
                 continue;
             if (snapshot.IsPumpkinPlant)
                 pumpkinPlant ??= snapshot;

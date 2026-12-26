@@ -1435,6 +1435,16 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         if (_host is LevelRuntime runtime) runtime.GoldMagnetShowBankRequest();
     }
 
+    public void SpawnCobProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        float clickTargetX, float clickTargetY)
+    {
+        // Plant::Fire 4758-4768: velX=.001, velY=0, velZ=-8, accZ=0, flags127.
+        _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, owner.Row,
+            0.001f, projectile.Damage > 0 ? projectile.Damage : 300, 0, 1f, projectile.MaxAgeTicks, "",
+            (DamageRangeFlags)127, projectile, VelocityY: 0f, LobbedVelocityZ: -8f,
+            LobbedAccelerationZ: 0f, CobTargetX: clickTargetX, CobTargetY: clickTargetY));
+    }
+
     public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind)
     {
         if (_actors.TryGetValue(target.Handle, out var victim) && GodotObject.IsInstanceValid(victim))

@@ -51,7 +51,7 @@ public class PlantRateRngR56Tests
         // W4 4-1: P_25 SEA_SHROOM (already body-reanim) becomes implemented; P_26 PLANTERN
         // gains its body reanim + PlantInitialize rate/blink. r144: P_27 CACTUS gains its body
         // reanim -> the set grows to 27.
-        Assert.Equal(47, bodyReanimPlants.Count); // R147 P2 adds Cattail/GoldMagnet body reanims
+        Assert.Equal(48, bodyReanimPlants.Count); // R148 P3a adds CobCannon body reanim
         foreach (var def in bodyReanimPlants)
         {
             uint seed = 0x5700u + (uint)def.LegacyIndex;
@@ -70,6 +70,13 @@ public class PlantRateRngR56Tests
             // like a shooter, but the two-posture state machine is owned by CactusComponent.
             if (def.FindComponent("cactus") is not null || def.FindComponent("splitpea") is not null || def.FindComponent("starfruit") is not null)
                 expectedCooldown = reference.NextBelow(def.AttackInterval + 1);
+            // R148 P48: NORMAL CobCannon still consumes launchRate600 RandRangeInt(0,600)
+            // in PlantInitialize; its own state machine starts ARMING countdown500.
+            if (def.FindComponent("cobCannon") is not null)
+            {
+                expectedCooldown = reference.NextBelow(def.AttackInterval + 1);
+                expectedStateTimer = 500;
+            }
             if (def.FindComponent("rowAreaAttack") is { } row)
                 expectedCooldown = reference.NextBelow(row.GetInt("launchRate", def.AttackInterval) + 1);
             if (def.FindComponent("marigold") is { } marigold)

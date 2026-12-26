@@ -282,9 +282,9 @@ public class World3JalapenoR116Tests
         // A dataOnly plant slipped into a routed chooser/card list is still rejected.
         var baseline = Data;
         // W5 M4: COFFEE_BEAN P_36 is implemented; GARLIC P_37 is still dataOnly.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("COB_CANNON");
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("IMITATER");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("COB_CANNON", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("IMITATER", StringComparison.Ordinal));
     }
 
     [Fact]

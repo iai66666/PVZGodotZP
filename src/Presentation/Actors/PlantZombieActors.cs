@@ -282,6 +282,9 @@ public sealed partial class PlantActor : Actor
         // R147 P46 GOLD_MAGNET: SUCKING anim_attract tick-driven, coin item overlays, idle14.
         if (State.GetComponent<GoldMagnetComponent>() is { } goldMagnet && ApplyGoldMagnetVisual(goldMagnet))
             return;
+        // R148 P48 COB_CANNON: state-driven unarmed/charge/ready/shooting body clips.
+        if (State.GetComponent<CobCannonComponent>() is not null && ApplyCobCannonVisual())
+            return;
         if (ApplyStateAnimation())
             return;
         PlayPlantIdle();
@@ -1151,6 +1154,7 @@ public sealed partial class PlantActor : Actor
         // SUCKING / CHARGING tick-driven clips.
         if (State.Definition.MagnetShroom is not null) AdvanceMagnetVisualTick();
         if (State.Definition.HasComponent("goldMagnet")) AdvanceGoldMagnetVisualTick();
+        if (State.Definition.HasComponent("cobCannon")) AdvanceCobCannonVisualTick();
         // r59: the REANIM_SLEEPING Z reanim is a non-attached effect updated once per 100 Hz
         // plant update (Reanimation::Update). Drive it from the fixed tick, not render delta;
         // speed is the shared-RNG rolled 6..8 fps and the start frame is the rolled 0..0.9 time.

@@ -24,6 +24,7 @@ public sealed partial class LevelRuntime
         AdvanceIce();
         AdvanceFwoosh();
         AdvanceFireImpacts();
+        AdvanceCobCannonTargeting();
         // r118 residual-b B-01: Reanimation::Update for every REANIM_SPLASH. Sits after Bridge.Tick /
         // AdvanceMowers and before UpdateProjectiles, i.e. the same tick's EffectSystem::Update.
         AdvanceSplashEffects();
@@ -470,6 +471,39 @@ public sealed partial class LevelRuntime
             // mPosX += mVelX. ExpiredAfterMotion = the CheckForCollision pre-checks that run
             // BEFORE FindCollisionTarget: MOTION_PUFF age>=75 -> Die(), then board bounds.
             var projectile = _projectiles[i];
+            // R148 P48 COBBIG: dedicated free-fall/teleport/ground-impact route (never the
+            // ordinary lobbed zombie collision/melon path below).
+            if (projectile is CobBigProjectile cobBig)
+            {
+                cobBig.AdvanceCobMotion();
+                // Ground hit only after the source teleport: initially Z=0 is numerically
+                // greater than groundZ=-40, so the valid landed phase is Teleported && Z>-40.
+                if (cobBig.Teleported && cobBig.Z > cobBig.Definition.LobbedGroundZ)
+                {
+                    var cx = cobBig.X + 80f;
+                    var cy = cobBig.Y + 40f;
+                    var burned = 0;
+                    if (Bridge is ActorSceneBridge cobScene)
+                    {
+                        foreach (var snap in combat.SnapshotActors())
+                        {
+                            if (!snap.IsZombie || !snap.IsAlive) continue;
+                            if (Math.Abs(snap.Row - cobBig.TargetRow) > 1) continue;
+                            if (!snap.EffectedByDamage(cobBig.RangeFlags)) continue;
+                            if (!ExplosionGeometry.OverlapsZombieBody(cx, cy, 115f, snap.X, snap.Y, snap.Body, snap.Altitude))
+                                continue;
+                            if (cobScene.TryGetActorState(snap.Handle) is not { } zState) continue;
+                            ActorSimulation.ApplyBurn(zState, (IActorHost)cobScene);
+                            burned++;
+                        }
+                    }
+                    Audio.PlayCue("doomshroom");
+                    RequestScreenShake(3, -4, 12);
+                    GD.Print($"LEVEL cob explosion id={cobBig.Id} center=({cx:F1},{cy:F1}) row={cobBig.TargetRow} hits={burned} flags={(int)cobBig.RangeFlags}");
+                    _projectiles.RemoveAt(i);
+                }
+                continue;
+            }
             // W5 P_33: MOTION_LOBBED has its own source update (UpdateLobMotion). Its collision
             // test needs the vertical zombie rect and may also hit the ground; it never uses
             // the straight/z-only collision path below.

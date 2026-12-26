@@ -78,6 +78,7 @@ public sealed class ActorCatalog
         "yeti",
         "magnetShroom",
         "goldMagnet",
+        "cobCannon",
         "flowerpot",
         "bungee",
         "ladder",

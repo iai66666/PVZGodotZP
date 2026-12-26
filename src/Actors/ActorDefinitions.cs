@@ -2127,6 +2127,9 @@ public sealed class ActorPlacementDefinition
     /// <summary>R147 correction: only source Gloom-shroom inherits the Fume base's asleep /
     /// wake counter on upgrade. Other upgrade plants start awake (GoldMagnet is not nocturnal).</summary>
     public bool InheritSleepOnUpgrade { get; set; }
+    /// <summary>R148 P48 COB_CANNON: upgrade consumes an adjacent normal base at this grid
+    /// offset (columns +1) in addition to the clicked left column's base. 0 = ordinary single base.</summary>
+    public int UpgradePartnerOffsetX { get; set; }
 }
 
 /// <summary>Original Plant::GetPlantRect horizontal span relative to the plant mX

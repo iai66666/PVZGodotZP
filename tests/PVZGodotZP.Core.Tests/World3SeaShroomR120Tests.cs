@@ -237,9 +237,9 @@ public class World3SeaShroomR120Tests
 
         var baseline = Data;
         // W5 M4: COFFEE_BEAN P_36 is implemented; GARLIC P_37 is the still-dataOnly gate subject.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("COB_CANNON");
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("IMITATER");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("COB_CANNON", StringComparison.Ordinal) && i.Message.Contains("P_48", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("IMITATER", StringComparison.Ordinal) && i.Message.Contains("P_49", StringComparison.Ordinal));
     }
 
     [Fact]

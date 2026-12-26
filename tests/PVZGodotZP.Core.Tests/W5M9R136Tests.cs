@@ -39,6 +39,6 @@ public class W5M9R136Tests
         Assert.Equal(26, FirePeaProjectile.ComputeSplashDamage(lob.Damage, lob.Definition.SplashDamage, lob.Definition.MaxSplashDamage, 22)); // 572>560 -> 44800/1716=26 per source integer formula
         Assert.Equal(19, FirePeaProjectile.ComputeSplashDamage(lob.Damage, lob.Definition.SplashDamage, lob.Definition.MaxSplashDamage, 30)); Assert.True(FirePeaProjectile.ComputeSplashDamage(lob.Damage, lob.Definition.SplashDamage, lob.Definition.MaxSplashDamage, 99) >= 1);
         var cabbage = cat.GetProjectile("CABBAGE"); var clob = new LobbedProjectile(2, cabbage, 0, 0, 2, 0, 40, 0, false, DamageRangeFlags.Ground, 0, 0, 0.115f, 0, 0, TerrainKind.Roof, 5); Assert.Equal(DamageFlags.BypassShield, clob.DamageFlagsOnHit(false));
-        Assert.Equal(15, cat.ProjectileDefinitions.Count); // R147 P2: + CATTAIL_SPIKE
+        Assert.Equal(16, cat.ProjectileDefinitions.Count); // R148 P3a: + COBBIG
     }
 }

@@ -128,7 +128,7 @@ public sealed class BungeeComponent : IActorComponent
 
     private static bool BungeeTargetExcluded(ActorInstance plant) =>
         plant.Definition.HasComponent("graveconsume") ||
-        string.Equals(plant.Definition.LegacyId, "COBCANNON", StringComparison.Ordinal);
+        plant.Definition.HasComponent("cobCannon"); // R148: data-driven, legacyId is COB_CANNON (was stale COBCANNON)
 
     private static bool BungeeIsTargetingCell(IActorHost host, int column, int row)
     {
