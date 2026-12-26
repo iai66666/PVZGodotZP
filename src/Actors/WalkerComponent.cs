@@ -181,7 +181,7 @@ public sealed class WalkerComponent : IActorComponent
             // own slow -0.5) AND advances the walk reanim clock. AdvanceGait does both once;
             // StepClimb already did altitude/-0.5 earlier this tick.
             if (actor.LadderClimbActive && actor.IsAlive)
-                AdvanceClimbGait(actor);
+                AdvanceClimbGait(actor, context.Host);
             return;
         }
         if (actor.BungeeDropImmune)
@@ -203,8 +203,8 @@ public sealed class WalkerComponent : IActorComponent
             actor.LadderClimbActive && actor.ComponentOwnsWalk &&
             phaseBefore == ActorPhase.Attacking)
         {
-            if (eatingBefore) AdvanceStopEatingReanimFirstTick(actor);
-            else AdvanceClimbGait(actor);
+            if (eatingBefore) AdvanceStopEatingReanimFirstTick(actor, context.Host);
+            else AdvanceClimbGait(actor, context.Host);
         }
         else if (actor.IsAlive && !actor.Immobilized &&
                  phaseBefore == ActorPhase.Attacking && eatingBefore &&
@@ -215,7 +215,7 @@ public sealed class WalkerComponent : IActorComponent
             // UpdateReanim after UpdatePlaying: cursor=perTick and blend20→19 at this tick.
             // Only the clock advances (no X): this tick's UpdateZombieWalking still saw
             // mIsEating==true. Climb transitions are already handled above (no double).
-            AdvanceStopEatingReanimFirstTick(actor);
+            AdvanceStopEatingReanimFirstTick(actor, context.Host);
         }
         if (actor.IsAlive && !actor.ComponentOwnsWalk && !actor.Immobilized)
             CheckForPool(actor, context);
@@ -313,7 +313,7 @@ public sealed class WalkerComponent : IActorComponent
             {
                 var heldPeriod = EatIntervalTicks(actor);
                 actor.AttackCooldown = actor.AgeTicks > 0 ? heldPeriod - actor.AgeTicks % heldPeriod : heldPeriod;
-                AdvanceEatReanim(actor);
+                AdvanceEatReanim(actor, context);
                 return;
             }
             // R112/R114 source CheckIfPreyCaught 6862 !mHasHead returns BEFORE the eat beat
@@ -323,7 +323,7 @@ public sealed class WalkerComponent : IActorComponent
                 if (actor.EatingActive)
                 {
                     // Truly mIsEating: keep the existing eat-pose early return; only bleed.
-                    AdvanceEatReanim(actor);
+                    AdvanceEatReanim(actor, context);
                     return;
                 }
                 // R114 MECH-01: head dropped in the pre-beat FAKE Attacking window. Source
@@ -341,7 +341,8 @@ public sealed class WalkerComponent : IActorComponent
                 var resumeHeadlessWalk = ActiveWalk(actor);
                 if (resumeHeadlessWalk is not null)
                 {
-                    var headlessRate = ScaleAwareRate(actor, resumeHeadlessWalk) * (actor.ChilledTicks > 0 ? 0.5f : 1f);
+                    var headlessRate = ScaleAwareRate(actor, resumeHeadlessWalk) *
+                                       (NightZombieRules.IsMovingAtChilledSpeed(context.Host, actor) ? 0.5f : 1f);
                     actor.WalkRateFps = headlessRate;
                     actor.GaitDriven = true;
                     AdvanceGait(actor, resumeHeadlessWalk, headlessRate);
@@ -434,7 +435,7 @@ public sealed class WalkerComponent : IActorComponent
                     context.Cue("chomp");
                 }
                 actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
-                AdvanceEatReanim(actor);
+                AdvanceEatReanim(actor, context);
                 return;
             }
             // EatPlant reached StartEating (after the ladder branch): mIsEating=true.
@@ -457,7 +458,7 @@ public sealed class WalkerComponent : IActorComponent
             // sees this Attacking phase and applies FindTargetZombie's +30 eating range.
             if (!food.CanBeEaten)
             {
-                AdvanceEatReanim(actor);
+                AdvanceEatReanim(actor, context);
                 return;
             }
 
@@ -490,11 +491,15 @@ public sealed class WalkerComponent : IActorComponent
             // (0x52BCA0, checks the already-completed reanim interval) -> UpdateReanim
             // (0x52C310 -> 0x471BC0, advances normalized mAnimTime by rate*0.01/N).
             CheckEatTimedEvents(actor, context);
-            AdvanceEatReanim(actor);
+            AdvanceEatReanim(actor, context);
             return;
         }
 
-        var chilled = actor.ChilledTicks > 0;
+        // Zombie::IsMovingAtChilledSpeed (Zombie.cpp 6595-6631): the Dancer troupe shares
+        // chill through the leader's mFollowerZombieID slots (a butter-detached backup has
+        // mRelatedZombieID=0 and no longer shares it). Every other actor falls back to its
+        // own ChilledTicks>0.
+        var chilled = NightZombieRules.IsMovingAtChilledSpeed(context.Host, actor);
         // Phase components (newspaper gasp, dancer finger-snap/hold/arm-raise, backup rising)
         // run before the walker and hold it in place without disabling the component itself.
         if (actor.WalkBlocked)
@@ -514,13 +519,26 @@ public sealed class WalkerComponent : IActorComponent
                 var risingWalk = ActiveWalk(actor);
                 if (risingWalk is not null)
                 {
-                    var risingRate = ScaleAwareRate(actor, risingWalk) *
-                                     (actor.ChilledTicks > 0 ? 0.5f : 1f);
+                    var risingRate = ScaleAwareRate(actor, risingWalk) * (chilled ? 0.5f : 1f);
                     actor.WalkRateFps = risingRate;
                     var graveX = actor.X;
                     AdvanceGait(actor, risingWalk, risingRate);
                     actor.X = graveX;
                     actor.WalkDeltaX = 0f;
+                }
+            }
+            // Dancer/Backup troupe pause (ZombieNotWalking DANCER/BACKUP branch): source
+            // UpdateZombieWalking returns early (no X), but UpdateAnimSpeed still calls
+            // ApplyAnimRate(mOriginalAnimRate) -> the anim_walk clip keeps looping in place.
+            // Advance only the gait frame clock, never X (WalkDeltaX stays 0).
+            if (actor.DancerGroupPaused && !actor.GraveRising)
+            {
+                var pausedWalk = ActiveWalk(actor);
+                if (pausedWalk is not null)
+                {
+                    var pausedRate = actor.DancerOriginalAnimRateFps * (chilled ? 0.5f : 1f);
+                    actor.WalkRateFps = pausedRate;
+                    AdvanceGaitClockOnly(actor, pausedWalk, pausedRate);
                 }
             }
             return;
@@ -660,7 +678,7 @@ public sealed class WalkerComponent : IActorComponent
         // resume the original walking continuity. The actual StartEating path resets them.
         // StartEating (s) -> Animate (mLastFrameTime=-1, nothing fires) -> UpdateReanim:
         // the entry tick advances the eat clip once to .009 and stores mLastFrameTime=0.
-        AdvanceEatReanim(actor);
+        AdvanceEatReanim(actor, context);
         // W4 P_28 Blover: Zombie::EatPlant 7065-7089 calls thePlant->DoSpecial() and returns
         // before any bite damage (triggered=true). Run the target's data-declared on-eat hook
         // when the walker enters the eating pose; repeat attempts hit the same DoSpecial gate.
@@ -682,6 +700,40 @@ public sealed class WalkerComponent : IActorComponent
     /// r52: while chilled, 0x52EFF0 multiplies that mAnimRate by 0.5 (36→18, 20→10), so
     /// the normalized cursor and these timed events both progress at half speed.
     /// </summary>
+    /// <summary>R163: Zombie::CheckIfPreyCaught 6824-6901 for a TUNNELING Digger. Original
+    /// UpdatePlaying calls UpdateZombiePosition (Digger movement, 4116-4130) and then
+    /// CheckIfPreyCaught for every phase except the 6834-6864 early-return list; TUNNELING is
+    /// NOT in that list. FindZombieTarget returns nullptr (6452); FindPlantTarget(CHEW)
+    /// goes through CanTargetPlant 6361-6364 which accepts ONLY a STATE_NOTREADY Potato Mine.
+    /// EatPlant's StartEating returns early for TUNNELING (6729-6731) so there is no anim
+    /// change; the 4-point bite is on the global eat beat (mZombieAge % period == 0, period 8
+    /// while chilled) and only the mine's health drops. Once no target remains, StopEating only
+    /// clears mIsEating for TUNNELING (6808-6809) — no speed/clip reroll. Called by
+    /// DiggerComponent after its MoveTunnel so the order matches the source tick.</summary>
+    public void TunnelDiggerPreyTick(ActorInstance actor, ActorContext context)
+    {
+        if (!actor.IsAlive || actor.HeadDropped) return;
+        var period = EatIntervalTicks(actor);
+        if (actor.AgeTicks == 0 || actor.AgeTicks % period != 0) return;
+        ActorTarget food = default;
+        if (!actor.MindControlled && context.Host.TryGetPlantTarget(actor, out food))
+        {
+            actor.EatingActive = true;
+            actor.ClearWalkBlendPending = false;
+            actor.EatRestartPending = false;
+            context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Eaten);
+            context.Report(ActorEventType.Damaged, food.Handle, _eatDamage, 0, 0, food.X, food.Y);
+            actor.AttackCooldown = period - actor.AgeTicks % period;
+            return;
+        }
+        if (actor.EatingActive)
+        {
+            actor.EatingActive = false;
+            actor.EatRestartPending = false;
+            actor.AttackCooldown = 0;
+        }
+    }
+
     private static void CheckEatTimedEvents(ActorInstance actor, ActorContext context)
     {
         if (actor.Definition.Reanim is not { EatFrameCount: > 0 } visual)
@@ -816,7 +868,7 @@ public sealed class WalkerComponent : IActorComponent
     {
         if (actor.HeadDropped)
         {
-            AdvanceEatReanim(actor);
+            AdvanceEatReanim(actor, context);
             return;
         }
         var eatPeriod = EatIntervalTicks(actor);
@@ -830,7 +882,7 @@ public sealed class WalkerComponent : IActorComponent
         }
         actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
         CheckEatTimedEvents(actor, context);
-        AdvanceEatReanim(actor);
+        AdvanceEatReanim(actor, context);
     }
 
     /// <summary>
@@ -896,14 +948,17 @@ public sealed class WalkerComponent : IActorComponent
     /// mAnimTime += mAnimRate * 0.01 / mFrameCount (float32); loop type 0 wraps when
     /// the new time exceeds 1.0. The old time is what next tick's Animate tests.
     /// </summary>
-    private void AdvanceEatReanim(ActorInstance actor)
+    private void AdvanceEatReanim(ActorInstance actor, ActorContext context)
     {
         if (actor.Definition.Reanim is not { EatFrameCount: > 0 } visual)
             return;
         var frames = visual.EatFrameCount;
         // UpdateAnimSpeed sets mAnimRate=36/20 fps, then 0x52EFF0 halves the playing
         // track's rate when chilled. Reanimation::Update advances mAnimTime by rate*0.01/N.
-        var rate = actor.Definition.EatAnimationRateFps * EatAnimationRateScale(actor.ChilledTicks > 0);
+        // UpdateAnimSpeed's eating mAnimRate goes through ApplyAnimRate: IsMovingAtChilledSpeed
+        // (group-shared for the Dancer troupe), not the per-actor eat interval check.
+        var rate = actor.Definition.EatAnimationRateFps *
+                   EatAnimationRateScale(NightZombieRules.IsMovingAtChilledSpeed(context.Host, actor));
         var step = rate * 0.01f / frames;
         if (frames <= 0 || step <= 0f)
             return;
@@ -1194,14 +1249,35 @@ public sealed class WalkerComponent : IActorComponent
     private static float ScaleAwareRate(ActorInstance actor, WalkDefinition walk) =>
         walk.AnimRateFps(actor.Speed, actor.WalkAnimation) / Math.Max(0.0001f, actor.ZombieScale);
 
+    /// <summary>R163 Gargantuar normal-state gait (Zombie.cpp UpdateZombieWalking + UpdateAnimSpeed):
+    /// the source shares `_ground` displacement / walk reanim advance with every walker; only
+    /// the trigger checks differ (GargantuarComponent). Chilled halves mAnimRate (and therefore
+    /// displacement), matching the shared walker. Caller already checked Immobilized and the
+    /// phase transition so this runs after UpdateZombieGargantuar's pre-movement decision.</summary>
+    internal void AdvanceGargantuarGait(ActorInstance actor)
+    {
+        var walk = ActiveWalk(actor);
+        if (walk is null)
+        {
+            var fallback = actor.ChilledTicks > 0 ? actor.ChillSpeedFactor : 1f;
+            var dx = -actor.Speed * fallback * (ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f);
+            actor.X += dx; actor.WalkDeltaX = dx;
+            return;
+        }
+        var rate = ScaleAwareRate(actor, walk) * (actor.ChilledTicks > 0 ? 0.5f : 1f);
+        actor.WalkRateFps = rate;
+        AdvanceGait(actor, walk, rate);
+    }
+
     /// <summary>R112 climbing tick: the source still runs UpdateZombieWalking for
     /// HEIGHT_UP_LADDER, so apply the same _ground displacement and clock as AdvanceGait
     /// (once) in addition to StepClimb's altitude/-0.5. WalkDeltaX reports that gait delta.</summary>
-    private void AdvanceClimbGait(ActorInstance actor)
+    private void AdvanceClimbGait(ActorInstance actor, IActorHost host)
     {
         var walk = ActiveWalk(actor);
         if (walk is null) { actor.WalkDeltaX = 0f; return; }
-        var rateFps = ScaleAwareRate(actor, walk) * (actor.ChilledTicks > 0 ? 0.5f : 1f);
+        var rateFps = ScaleAwareRate(actor, walk) *
+                      (NightZombieRules.IsMovingAtChilledSpeed(host, actor) ? 0.5f : 1f);
         actor.WalkRateFps = rateFps;
         AdvanceGait(actor, walk, rateFps);
     }
@@ -1209,12 +1285,13 @@ public sealed class WalkerComponent : IActorComponent
     /// <summary>R112/R113 same-tick UpdateReanim for StopEating→StartWalkAnim(20) (climb or
     /// ordinary recovery): advance the new walk clip one update (cursor/frame), no X, because
     /// this tick's UpdateZombieWalking still saw mIsEating==true.</summary>
-    private void AdvanceStopEatingReanimFirstTick(ActorInstance actor)
+    private void AdvanceStopEatingReanimFirstTick(ActorInstance actor, IActorHost host)
     {
         var walk = ActiveWalk(actor);
         actor.WalkDeltaX = 0f;
         if (walk is null) return;
-        var rateFps = ScaleAwareRate(actor, walk) * (actor.ChilledTicks > 0 ? 0.5f : 1f);
+        var rateFps = ScaleAwareRate(actor, walk) *
+                      (NightZombieRules.IsMovingAtChilledSpeed(host, actor) ? 0.5f : 1f);
         actor.WalkRateFps = rateFps;
         AdvanceGaitClockOnly(actor, walk, rateFps);
     }

@@ -196,6 +196,12 @@ public sealed partial class PlantActor : Actor
             return;
         }
 
+        // R163 Plant::Draw 3950-3964: squished plants are drawn as a flattened pose (scale 1,.25)
+        // instead of the normal animated plant; Plant::Animate 3441-3445 freezes mFrame. Other
+        // visuals are skipped while Squished. Shadow/effects stay live via ActorSprite compensation.
+        ApplySquishedVisual();
+        if (State.Squished) return;
+
         // Plant::UpdateReanimColor (EN 1.0.0.1051 0x4635C0): mHighlighted takes precedence
         // over the eaten-flash branch and sets Color(255,255,255,196) white additive.
         // Otherwise mEatenFlashCountdown>0 uses gray = clamp(mEatenFlashCountdown*3, 0, 255).
@@ -586,6 +592,27 @@ public sealed partial class PlantActor : Actor
         body.AutoAdvance = false;
         body.SeekFramePosition(0f);
         return true;
+    }
+
+    /// <summary>R163 Plant::Draw 3942-3964: compute the original squished draw Y offset
+    /// (60 + aOffsetY; flying Instant Coffee adds 30 then subtracts 20 in the squished branch;
+    /// FlowerPot subtracts 15) and hand it to ActorSprite.SetSquishedPose. The static aOffsetY
+    /// (PlantDrawHeightOffsetY) is already inside ActorSprite's base position; only the
+    /// squish-specific constants are added here.</summary>
+    private void ApplySquishedVisual()
+    {
+        if (Sprite is null) return;
+        if (!State.Squished)
+        {
+            Sprite.SetSquishedPose(false, 0f);
+            return;
+        }
+        var y = 60f;
+        var def = State.Definition;
+        if (def.PlantFlying) y += 30f;
+        if (def.HasComponent("flowerPot")) y -= 15f;
+        if (def.HasComponent("coffeeBean")) y -= 20f;
+        Sprite.SetSquishedPose(true, y);
     }
 
     private void ApplyPlantBodyOffset()
@@ -1644,6 +1671,11 @@ public sealed partial class ZombieActor : Actor
     private bool _ashCorpseSpawned;
     private AshCorpseNode? _ashCorpse;
     public AshCorpseNode? AshCorpse => _ashCorpse;
+    // R163 Gargantuar/Redeye appearance: one-time bind overrides, persistent body damage stage,
+    // and the throw-event permanent hiding of the carried Imp / whiterope.
+    private bool _gargInitialApplied;
+    private int _gargDamageStage;
+    private bool _gargObjectHidden;
     // r116 3-4 TangleKelp attached anim_grab reanimation (child of Sprite so it sinks with
     // the dragged-under body and is hidden by ImmediateBodyRemoval).
     private ReanimPlayer? _tangleKelpGrabPlayer;
@@ -1770,6 +1802,7 @@ public sealed partial class ZombieActor : Actor
         _balloonPropeller = null;
         _iceOverlayShown = false;
         _ashCorpseSpawned = false;
+        _gargInitialApplied = false; _gargDamageStage = 0; _gargObjectHidden = false;
         ResetWorld3R116VisualState();
         ApplyPoolWaterAppearance();
         _ashCorpse = null;
@@ -1790,6 +1823,7 @@ public sealed partial class ZombieActor : Actor
             if (State.Definition.Dancer is not null || State.Definition.BackupDancer is not null)
                 ApplyVisualState();
         }
+        SetupBossPresentation();
     }
 
     public override void _Process(double delta)
@@ -2033,7 +2067,14 @@ public sealed partial class ZombieActor : Actor
                 var current = Sprite.Body?.CurrentAnimation?.Name ?? string.Empty;
                 if (!string.Equals(current, anim, StringComparison.OrdinalIgnoreCase))
                     Sprite.PlayBody(anim, true, speed, force: true);
-                else if (Sprite.Body is { } body && MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+                else if (Sprite.Body is { } body)
+                {
+                    if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+                    // R163: the common Immobilizied hold sets AutoAdvance=false; unlike a
+                    // changed clip, the same-clip fast path above does not call PlayBody and
+                    // therefore must restore the auto clock itself when the butter thaws.
+                    body.AutoAdvance = true;
+                }
             }
         }
         var n = State.CatapultSummonCounter;
@@ -2048,6 +2089,7 @@ public sealed partial class ZombieActor : Actor
     {
         if (Sprite is null)
             return;
+        ApplyGargantuarAppearance();
         // W5 Z_21 HEIGHT_GETTING_BUNGEE_DROPPED (R50): own Draw returns, but the carrier's
         // DrawBungeeReanim draws the cargo from the same reanim with mTransY -= carrier.mAltitude.
         // Reuse the dropped actor's configured ActorSprite (keeps cone/etc hidden tracks), set
@@ -2074,7 +2116,10 @@ public sealed partial class ZombieActor : Actor
             _bungeeCargoFollowApplied = false;
             Sprite.SetDrawOffset(0f, 0f);
         }
-        if (State.IsCatapultZombie && State.Phase is ActorPhase.Walking && State.State is 0 or 67 or 68)
+        // R163: vanilla ApplyButter does NOT exclude CATAPULT, so this early visual branch must
+        // yield to the common IsImmobilizied hold below. Otherwise PlayBody(anim_walk) kept
+        // AutoAdvance=true and the buttered catapult kept walking/reloading under a patty.
+        if (State.IsCatapultZombie && !State.Immobilized && State.Phase is ActorPhase.Walking && State.State is 0 or 67 or 68)
         {
             ApplyCatapultVisual();
             // R162 B07: this branch returned before ApplyChillColor(), so the 25-tick hit flash
@@ -2342,6 +2387,7 @@ public sealed partial class ZombieActor : Actor
             // W5 M3 Zombie::IsImmobilizied includes mButteredCounter>0; actions/clip
             // selection stop and the pose holds while buttered (UpdateAnimSpeed rate0).
             HoldBodyForIceTrap();
+            if (State.IsBossZombie) SyncBossDriver(frozen: true);
             // R117/R118: source UpdateReanim still runs while Immobilized with anim rate0:
             // mAnimTime does not advance, but Reanimation::Update 505-509 unconditionally
             // decrements every active track blendCounter each 100Hz host tick, regardless
@@ -2357,12 +2403,18 @@ public sealed partial class ZombieActor : Actor
             return;
         }
 
+        // R163 Z_26 boss: source UpdateBoss selects its own action clips/rates (the generic
+        // walker has no anim_walk for this reanimation). Runs after the common IceTrap hold.
+        if (State.IsBossZombie && ApplyBossVisual()) return;
+
         // W5 Z_21 BUNGEE: component phase drives anim_drop/anim_grab/anim_raise/anim_idle.
         if (State.Definition.HasComponent("bungee") && ApplyBungeeVisual()) return;
 
         // W4 Z_19 POGO_ZOMBIE: bouncing (phases 20..28) owns anim_pogo; normal/walking after
         // PogoBreak falls through to the shared walker seek.
         if (State.Definition.Pogo is { } pogoSpec && ApplyPogoVisual(pogoSpec)) return;
+        if (State.Definition.HasComponent("imp") && ApplyImpThrownVisual()) return;
+        if (State.Definition.HasComponent("gargantuar") && ApplyGargantuarPhaseVisual()) return;
 
         // W4 Z_17 BALLOON_ZOMBIE: FLYING anim_idle loop at the walk-derived rate; POPPING
         // anim_pop once-hold 24fps blend20; WALKING falls through to the shared walker; BURNED
@@ -2480,7 +2532,7 @@ public sealed partial class ZombieActor : Actor
                 // ordinary 36fps eating rate (6670-6681). Both clips have 24 frames, so the
                 // normalized step is 36*0.01/24 warm and 18*0.01/24 chilled; timed chew
                 // events stay at .14/.68 => ticks 10 and 46. Only the clip name differs.
-                var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(State.ChilledTicks > 0) ?? 1f;
+                var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(NightZombieRules.IsMovingAtChilledSpeed(Host, State)) ?? 1f;
                 // Zombie::UpdateAnimSpeed 0x52F050: eating uses 36fps (3x the clip's stored
                 // 12fps) warm and 18fps chilled. The walker advances normalized mAnimTime on
                 // the fixed 100Hz tick; render FPS only samples that cursor. Walkers without
@@ -2554,8 +2606,12 @@ public sealed partial class ZombieActor : Actor
                     {
                         Sprite.EndWalkSeek();
                         var dancerFps = Sprite.BodyDefinition?.Fps ?? 12f;
+                        // UpdateAnimSpeed: ZombieNotWalking() -> ApplyAnimRate(mOriginalAnimRate),
+                        // and ApplyAnimRate halves that rate while IsMovingAtChilledSpeed() (the
+                        // whole troupe is chilled when any linked member is chilled).
+                        var dancerChill = NightZombieRules.IsMovingAtChilledSpeed(Host, State) ? 0.5f : 1f;
                         Sprite.PlayBody(dancerSpec.RaiseAnimation, true,
-                            dancerSpec.RaiseRateFps / Mathf.Max(0.001f, dancerFps));
+                            dancerSpec.RaiseRateFps * dancerChill / Mathf.Max(0.001f, dancerFps));
                         break;
                     }
                 }
@@ -2575,8 +2631,10 @@ public sealed partial class ZombieActor : Actor
                     {
                         Sprite.EndWalkSeek();
                         var backupFps = Sprite.BodyDefinition?.Fps ?? 12f;
+                        // ApplyAnimRate halves the armraise mAnimRate while the troupe is chilled.
+                        var backupChill = NightZombieRules.IsMovingAtChilledSpeed(Host, State) ? 0.5f : 1f;
                         Sprite.PlayBody(backupSpec.RaiseAnimation, true,
-                            backupSpec.RaiseRateFps / Mathf.Max(0.001f, backupFps));
+                            backupSpec.RaiseRateFps * backupChill / Mathf.Max(0.001f, backupFps));
                         break;
                     }
                 }
@@ -2595,10 +2653,102 @@ public sealed partial class ZombieActor : Actor
                 Sprite.EndWalkSeek();
                 if (_paperMad)
                     Sprite.PlayWalkNoPaper();
-                else
-                    Sprite.PlayWalk();
+                else if (!Sprite.PlayWalk() && State.IsBossZombie && Sprite.Body is { } bossBody)
+                {
+                    // R163 forced-butter boss thaw: Boss has no walker clip (PlayWalk false);
+                    // its idle auto clock was stopped by HoldBodyForIceTrap. Resume it here.
+                    bossBody.AutoAdvance = true;
+                }
                 break;
         }
+    }
+
+    /// <summary>R163 Gargantuar/Redeye data-driven appearance (Zombie.cpp 431-455, 7900-7920,
+    /// 8782-8785). Initial: REDEYE anim_head1 override + held prop variant from Initialize.
+    /// Body damage stages persist their image overrides as the health crosses &lt;2/3 and &lt;1/3.
+    /// HasObject=false after throw permanently hides Zombie_imp* and whiterope.</summary>
+    private void ApplyGargantuarAppearance()
+    {
+        if (Sprite?.Body is null || State.Definition.GargantuarAppearance is not { } spec) return;
+        if (!_gargInitialApplied)
+        {
+            _gargInitialApplied = true; _gargDamageStage = 0; _gargObjectHidden = false;
+            ApplyGargantuarOverrides(spec.InitialImageOverrides);
+            var held = State.GargantuarPoleVariant;
+            if (held >= 0 && held < spec.HeldVariants.Count)
+            {
+                var variant = spec.HeldVariants[held];
+                RegisterGargantuarImage(variant.ImageSymbol, variant.ImageFile);
+                Sprite.SetTrackImageOverride(spec.HeldObjectTrack, variant.ImageSymbol);
+            }
+        }
+        var stage = State.Health < State.MaxHealth / 3 ? 2 : State.Health < State.MaxHealth * 2 / 3 ? 1 : 0;
+        if (stage > _gargDamageStage)
+        {
+            foreach (var damageStage in spec.DamageStages)
+                if (damageStage.DamageIndex > _gargDamageStage && damageStage.DamageIndex <= stage)
+                    ApplyGargantuarOverrides(damageStage.Overrides);
+            _gargDamageStage = stage;
+        }
+        if (!State.HasObject && !_gargObjectHidden)
+        {
+            _gargObjectHidden = true;
+            Sprite.HideTracksWithPrefixLocked(spec.ThrowHideTrackPrefixes);
+            Sprite.HideTracksWithPrefixLocked(spec.ThrowHideTracks);
+        }
+    }
+
+    private void ApplyGargantuarOverrides(System.Collections.Generic.List<GargantuarImageOverrideDefinition> overrides)
+    {
+        foreach (var o in overrides)
+        {
+            if (string.IsNullOrWhiteSpace(o.Track) || string.IsNullOrWhiteSpace(o.ImageSymbol)) continue;
+            RegisterGargantuarImage(o.ImageSymbol, o.ImageFile);
+            Sprite?.SetTrackImageOverride(o.Track, o.ImageSymbol);
+        }
+    }
+
+    private void RegisterGargantuarImage(string symbol, string file)
+    {
+        if (Sprite?.BodyDefinition is null || string.IsNullOrWhiteSpace(file) || string.IsNullOrWhiteSpace(symbol)) return;
+        Assets.RegisterImageAlias(Sprite.BodyDefinition, symbol, file);
+    }
+
+    /// <summary>R163 Imp Z_25 thrown flight (Zombie.cpp 2213-2214 / 2295-2318): anim_thrown
+    /// PLAY_ONCE_AND_HOLD at 18 fps while State 71, anim_land once-and-hold while State 72,
+    /// then the ordinary walking gait takes over again at State 0.</summary>
+    /// <summary>R163 Gargantuar/Redeye phase clips (Zombie.cpp 2085-2291): State 69
+    /// anim_throw PLAY_ONCE_AND_HOLD blend20 @24fps; State 70 anim_smash PLAY_ONCE_AND_HOLD
+    /// blend20 @16fps, both seeking the component's normalized 100 Hz cursor.</summary>
+    private bool ApplyGargantuarPhaseVisual()
+    {
+        if (State.State != GargantuarComponent.StateThrowing && State.State != GargantuarComponent.StateSmashing)
+            return false;
+        if (Sprite?.Body is null) return false;
+        Sprite.EndWalkSeek();
+        var animation = State.State == GargantuarComponent.StateThrowing ? "anim_throw" : "anim_smash";
+        if (!Sprite.SeekTimedClipAtTime(animation, State.GargantuarAnimationTime, 20))
+            Sprite.PlayWalk();
+        return true;
+    }
+
+    private bool ApplyImpThrownVisual()
+    {
+        if (State.State == ImpComponent.StateThrown)
+        {
+            Sprite!.EndWalkSeek();
+            if (!Sprite.SeekTimedClipFrame("anim_thrown", State.ImpThrownAnimationTicks, 18f, 0))
+                Sprite.PlayWalk();
+            return true;
+        }
+        if (State.State == ImpComponent.StateLanding)
+        {
+            Sprite!.EndWalkSeek();
+            if (!Sprite.SeekTimedClipAtTime("anim_land", State.ImpLandingAnimationTime, 0))
+                Sprite.PlayWalk();
+            return true;
+        }
+        return false;
     }
 
     /// <summary>r118: stop the body reanim cursor for the whole Ice-shroom freeze. The cursor
@@ -2703,7 +2853,7 @@ public sealed partial class ZombieActor : Actor
     private void ConsumePendingEatRestart()
     {
         State.EatRestartPending = false;
-        var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(State.ChilledTicks > 0) ?? 1f;
+        var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(NightZombieRules.IsMovingAtChilledSpeed(Host, State)) ?? 1f;
         var eatRate = State.Definition.EatAnimationRateFps * eatScale;
         var fps = Sprite?.BodyDefinition?.Fps ?? 12f;
         var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
@@ -3003,7 +3153,9 @@ public sealed partial class ZombieActor : Actor
             // Target is an independent source render item at MakeRenderOrder(PROJECTILE,row,1).
             // Actor child ZIndex is relative to carrier root; compute so effective z equals
             // RowBandZ.Projectile(row)+3 (above carrier body50/cargo51/ARMS52).
-            _bungeeTargetNode.ZIndex = ActorRenderOrderRules.BungeeTargetZIndex(State.Row) - ZIndex;
+            // R163 user rule: when the board has a Boss this is the BungeeOverBoss band target,
+            // so the relative value is bandTarget(54 mapped→9) − bandRoot(50 mapped→5).
+            _bungeeTargetNode.ZIndex = ActorRenderOrderRules.BungeeTargetZIndex(State) - ZIndex;
             _bungeeTargetNode.Visible = showTarget;
             if (showTarget)
             {
@@ -3469,7 +3621,8 @@ public sealed partial class ZombieActor : Actor
         // mScaleZombie and shifts the overlay origin by (20*(1-s), 120*(1-s)) around its pivot.
         var corpseScale = State.ZombieScale;
         var animationOverride = string.IsNullOrWhiteSpace(State.AshAnimationOverride) ? null : State.AshAnimationOverride;
-        if (!node.Configure(Assets, burn, State.AshRateFactor, Host.Tick, corpseScale, animationOverride))
+        var hiddenTracks = !State.HasObject && burn.HideTracksWhenNoObject.Count > 0 ? burn.HideTracksWhenNoObject : null;
+        if (!node.Configure(Assets, burn, State.AshRateFactor, Host.Tick, corpseScale, animationOverride, hiddenTracks))
         {
             node.QueueFree();
             return;
@@ -3500,14 +3653,21 @@ public sealed partial class ZombieActor : Actor
         // mApp particle system and MUST keep stepping their age/position (R5-V2).
         if (!State.IsBurnedPhase)
         {
+        // R163: while IsImmobilizied (butter/ice) source UpdateAnimSpeed sets the body reanim
+        // rate to 0. The POGO/DIGGER/BALLOON clips below are tick-driven, so their manual
+        // Advance must be held too. The latter is the force-butter path for a flying balloon
+        // (vanilla ApplyButter rejects it): body + propeller freeze, and thaw resumes at the
+        // exact saved cursor. The separately attached flag companion keeps the original global
+        // attached-reanimation clock.
+        var butterOrIceHeld = State.Immobilized;
         // W4 Z_19 POGO: tick-driven anim_pogo bounce clip (one Reanimation::Update per tick).
-        if (State.Definition.Pogo is not null) AdvancePogoVisualTick();
+        if (!butterOrIceHeld && State.Definition.Pogo is not null) AdvancePogoVisualTick();
         // W4 Z_18 DIGGER: tick-driven tunnel/rise/stun clips (Reanimation::Update once per tick).
-        if (State.Definition.Digger is not null) AdvanceDiggerVisualTick();
+        if (!butterOrIceHeld && State.Definition.Digger is not null) AdvanceDiggerVisualTick();
         // W4 Z_17 BALLOON: tick-driven body idle loop while FLYING and the attached propeller
         // layer (Reanimation::Update once per 100Hz tick; AutoAdvance off for both). POPPING is
         // seeked from StateTimer in SyncVisualFrame; BURNED holds (SetAnimRate 0).
-        if (State.Definition.Balloon is { } balloonTick && !State.IsPreview && State.AiEnabled && State.IsAlive &&
+        if (!butterOrIceHeld && State.Definition.Balloon is { } balloonTick && !State.IsPreview && State.AiEnabled && State.IsAlive &&
             Sprite?.Body is { } balloonTickBody)
         {
             if (State.State == BalloonComponent.StateFlying) balloonTickBody.Advance(0.01f);

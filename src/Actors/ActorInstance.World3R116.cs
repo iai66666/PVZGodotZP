@@ -32,6 +32,13 @@ public sealed partial class ActorInstance
 
     // r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM live state.
     public int BobsledState { get; set; }
+    /// <summary>r163: ZombieInitialize 524-554 source aRenderOffset (leader 3, follower slot
+    /// 1 → 1, slot 2 → 2, slot 3 → 0) that sets mRenderOrder = ZOMBIE row + offset. Kept for
+    /// the member's whole life: BobsledCrash does not reset mRenderOrder after the sled ends.</summary>
+    public int BobsledRenderOffset { get; set; } = -1;
+    /// <summary>r163: host tick on which CrashTeam already performed this member's crash-tick
+    /// movement/cursor pass (all four members share the crash tick in the source).</summary>
+    public int BobsledCrashStartTick { get; set; } = -1;
     /// <summary>0 = leader, 1..3 = followers (GetBobsledPosition = slot), -1 = not a team member.</summary>
     public int BobsledSlot { get; set; } = -1;
     public long BobsledLeaderHandle { get; set; }

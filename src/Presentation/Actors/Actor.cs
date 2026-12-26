@@ -45,9 +45,11 @@ public abstract partial class Actor : Node2D
     private bool _helmetDepletedApplied;
     private int _shieldStage = -1;
     private bool _shieldDepletedApplied;
-    // R106 Zombie::DrawButter (Zombie.cpp 6247-6295,6327-6330): persistent butter splat
-    // image over the head while mButteredCounter>0 (400 ticks). Texture is the original
-    // IMAGE_REANIM_CORNPULT_BUTTER_SPLAT asset copied to the runtime slice.
+    // R106/R163 Zombie::DrawButter (Zombie.cpp 6247-6295,6327-6330): persistent butter splat
+    // image while mButteredCounter>0 (400 ticks). Texture is the original
+    // IMAGE_REANIM_CORNPULT_BUTTER_SPLAT asset copied to the runtime slice. Actor-root
+    // sibling (not a Sprite child): the splat is drawn in screen pixels and must neither
+    // inherit the zombie scale (Dancer -0.9 flip / LittleTrouble .5) nor be clipped by it.
     private Sprite2D? _butterSplatOverlay;
     // Armor drops use their own deterministic stream, not the level/wave RNG.
     private readonly Mt19937 _armorDropRng = new(0xC024u);
@@ -542,22 +544,28 @@ public abstract partial class Actor : Node2D
         Sprite.SetFloatingOffsetY(MathF.Sin(phase) * 2f);
     }
 
-    /// <summary>R106/R108 Zombie::DrawButter 6247-6295: original Cornpult_butter_splat.png
-    /// 52x49 drawn top-left in Sprite local coordinates at trackCenter("anim_head1") + (-29,-36).
-    /// Sprite.Position ALREADY contains VisualRootOffset (ActorSprite.Configure), so adding it
-    /// again would double-offset; world top-left = trackCenterWorld-(29,36). Same relative Z
-    /// as the body (0); visible for the entire ButteredCounter lifespan, hidden at 0/death.</summary>
+    /// <summary>R106/R108/R163 Zombie::DrawButter 6247-6295: original Cornpult_butter_splat.png
+    /// (52x49) is drawn in screen pixels from the live attachment-track centre, then adjusted
+    /// per zombie type exactly like the original. Keeping the overlay a direct Actor child is
+    /// important: a Sprite child inherits Dancer/Backup 0.9 flip/shrink and LittleTrouble
+    /// runtime scale, while DrawButter always draws a world-space sprite (only Garg/Redeye use
+    /// their explicit 1.2 scale). Same relative Z as the body (0), last child while visible so
+    /// it paints after ice/spotlight fronts as in Zombie::Draw; hidden at 0/death.</summary>
     private void SyncButterOverlay()
     {
-        if (State is null || !State.IsZombie)
+        if (_butterSplatOverlay is not null && !GodotObject.IsInstanceValid(_butterSplatOverlay))
+            _butterSplatOverlay = null;
+        if (State is null || !State.IsZombie || Sprite is null)
         {
             if (_butterSplatOverlay is not null) _butterSplatOverlay.Visible = false;
             return;
         }
-        var show = State.ButteredCounter > 0;
+        // A forced-butter audit/debug state must not paint a splat over an already hidden
+        // corpse or a stowed vehicle. Normal combat clears the counter on removal anyway.
+        var show = State.ButteredCounter > 0 && State.IsAlive && Sprite.Visible && !State.ImmediateBodyRemoval && !State.AshDeathStarted;
         if (_butterSplatOverlay is null)
         {
-            if (!show || Sprite is null) return;
+            if (!show) return;
             var texture = ActorShadow.LoadTexture(Assets.RootPath, "reanim/textures/reanim/Cornpult_butter_splat.png");
             if (texture is null) return;
             _butterSplatOverlay = new Sprite2D
@@ -565,16 +573,77 @@ public abstract partial class Actor : Node2D
                 Name = "DrawButter", Texture = texture, Centered = false, ZIndex = 0,
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             };
-            Sprite.AddChild(_butterSplatOverlay);
+            AddChild(_butterSplatOverlay);
         }
-        _butterSplatOverlay.Visible = show;
-        if (!show) return;
-        // R108 source DrawButter: GetTrackPosition("anim_head1") in actor-root space;
-        // top-left = trackCenterWorld + (-29,-36). GetTrackCenterLocal is already in
-        // Sprite-local coordinates whose node Position includes VisualRootOffset: do NOT add
-        // that offset again (overlay is a child of Sprite, not of the Actor root).
-        if (Sprite?.Body is { } body && body.HasTrack("anim_head1"))
-            _butterSplatOverlay.Position = body.GetTrackCenterLocal("anim_head1") + new Vector2(-29f, -36f);
+        if (!show)
+        {
+            _butterSplatOverlay.Visible = false;
+            return;
+        }
+        if (Sprite.Body is not { } body)
+        {
+            _butterSplatOverlay.Visible = false;
+            return;
+        }
+
+        // Zombie::DrawButter branch order. Newspaper picks the gasp-pose lookup track only in
+        // PHASE_NEWSPAPER_MADDENING (port StateMaddending); StateMad falls back to anim_head1.
+        // Catapult has no anim_head1: its driver lives at Zombie_catapult_driver_head.
+        string track;
+        if (State.Definition.Newspaper is not null && State.State == NewspaperComponent.StateMaddending)
+            track = "anim_head_look";
+        else if (State.IsCatapultZombie)
+            track = "Zombie_catapult_driver_head";
+        else
+            track = "anim_head1";
+        // Vanilla ApplyButter rejects Zomboni and Boss before DrawButter could be reached. The
+        // R163 forced-display path gives them a visible head anchor from their own body
+        // reanimation instead of drawing the splat at the Sprite origin.
+        if (!body.HasTrack(track))
+        {
+            if (State.Definition.HasComponent("zamboni") && body.HasTrack("Zombie_head"))
+                track = "Zombie_head";
+            else if (State.IsBossZombie && body.HasTrack("Boss_head"))
+                track = "Boss_head";
+        }
+        if (!body.HasTrack(track))
+        {
+            _butterSplatOverlay.Visible = false;
+            return;
+        }
+        var offset = new Vector2(-29f, -36f);
+        var splatScale = 1f;
+        switch (State.Definition.LegacyId.ToUpperInvariant())
+        {
+            case "POGO_ZOMBIE":
+                offset.Y -= 5f;
+                break;
+            case "GARGANTUAR":
+            case "REDEYE_GARGANTUAR":
+                offset += new Vector2(-5f, -15f);
+                splatScale = 1.2f;
+                break;
+            case "ZOMBIE_SQUASH_HEAD":
+                offset += new Vector2(6f, -9f);
+                break;
+            case "ZOMBIE_WALLNUT_HEAD":
+                offset += new Vector2(-6f, -1f);
+                break;
+            case "ZOMBIE_TALLNUT_HEAD":
+                offset += new Vector2(-24f, -39f);
+                break;
+        }
+        // GetTrackCenterLocal includes the body reanim current pose. Sprite.ToGlobal carries
+        // the visual-root offset, runtime/Dancer scale, mirror flip, altitude and Dolphin draw
+        // offsets already on Sprite. Convert back into this Actor-relative draw space so the
+        // butter texture itself stays an unscaled screen-space 52x49 (or Garg 1.2x) image.
+        var worldCenter = Sprite.ToGlobal(body.GetTrackCenterLocal(track));
+        _butterSplatOverlay.Position = ToLocal(worldCenter) + offset;
+        _butterSplatOverlay.Scale = new Vector2(splatScale, splatScale);
+        _butterSplatOverlay.Modulate = new Color(1f, 1f, 1f, WaveSpawnFadeAlpha);
+        _butterSplatOverlay.Visible = true;
+        if (_butterSplatOverlay.GetIndex() != GetChildCount() - 1)
+            MoveChild(_butterSplatOverlay, GetChildCount() - 1);
     }
 
     /// <summary>
@@ -726,6 +795,20 @@ public abstract partial class Actor : Node2D
 
     public virtual void ApplyVisualState() { }
 
+    /// <summary>R163 audit/mod hook: force the buttered presentation on for any live zombie,
+    /// including types that the untouched vanilla ApplyButter immunity gates reject. This is an
+    /// explicit display trigger (never called by combat): the normal 400-tick countdown still
+    /// runs, and the shared IsImmobilizied simulation gate then holds the pose. Returns false
+    /// for non-zombies and for the six data-only definitions that own no ActorSprite.</summary>
+    public bool ApplyButterForDisplay(int ticks = 400)
+    {
+        if (State is null || !State.IsZombie || !State.IsAlive || Sprite is null || ticks <= 0)
+            return false;
+        State.ButteredCounter = Math.Max(State.ButteredCounter, ticks);
+        SyncVisualFrame();
+        return true;
+    }
+
     /// <summary>
     /// r113: start the wave entrance fade at alpha 0 on this simulation tick. Called by the
     /// scene bridge only for a live zombie from SpawnWave while the 16:9 stage is active - once
@@ -753,6 +836,8 @@ public abstract partial class Actor : Node2D
     {
         var alpha = WaveSpawnFadeAlpha;
         Sprite?.SetSpawnFadeAlpha(alpha);
+        if (_butterSplatOverlay is not null && GodotObject.IsInstanceValid(_butterSplatOverlay))
+            _butterSplatOverlay.Modulate = new Color(1f, 1f, 1f, alpha);
         ApplyWaveSpawnFadeToExtraLayers(alpha);
     }
 

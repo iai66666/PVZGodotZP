@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Presentation.Reanim;
@@ -61,7 +62,7 @@ public partial class AshCorpseNode : Node2D
     /// reanim JSON or animation cannot be loaded (caller then leaves the actor harmlessly hidden).
     /// </summary>
     public bool Configure(ReanimAssetLibrary? library, BurnDefinition burn, float rateFactor, int startTick,
-        float zombieScale = 1f, string? animationOverride = null)
+        float zombieScale = 1f, string? animationOverride = null, IReadOnlyList<string>? hiddenTracks = null)
     {
         if (library is null || burn is null)
             return false;
@@ -105,6 +106,9 @@ public partial class AshCorpseNode : Node2D
         _player.Configure(definition, animation.Name, loop: false, speed: 1f);
         _player.Scale = new Vector2(CorpseScale, CorpseScale);
         AddChild(_player);
+        if (hiddenTracks is not null)
+            foreach (var track in hiddenTracks)
+                if (!string.IsNullOrWhiteSpace(track)) _player.HiddenTracks.Add(track);
         _player.SeekNormalized(0f);
         QueueRedraw();
         return true;

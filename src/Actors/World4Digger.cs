@@ -227,11 +227,18 @@ public sealed class DiggerComponent : IActorComponent
                     EnterWalking(actor, context);
                 break;
         }
+        // R163: source UpdatePlaying runs CheckIfPreyCaught after UpdateZombiePosition
+        // (movement); a TUNNELING digger only ever targets a buried Potato Mine there.
+        if (actor.State == StateTunneling)
+            actor.GetComponent<WalkerComponent>()?.TunnelDiggerPreyTick(actor, context);
         SyncReachFlags(actor);
     }
 
     private void MoveTunnel(ActorInstance actor)
     {
+        // ZombieNotWalking(): mIsEating stops UpdateZombieWalking's TUNNELING movement.
+        if (actor.EatingActive)
+            return;
         // UpdateZombieWalking 4116-4130/4147-4154: TUNNELING uses aSpeed=mVelX directly
         // (no _ground, no chill) and IsWalkingBackwards selects +aSpeed, else mPosX -= aSpeed.
         var backward = IsWalkingBackwards(actor);

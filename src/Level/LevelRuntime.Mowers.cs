@@ -12,7 +12,8 @@ public sealed partial class LevelRuntime
         _mowers.TryGetValue(row, out var mower) ? mower.Phase : MowerPhase.Hidden;
 
     public bool IsMowerVisible(int row) =>
-        MowerPhaseFor(row) is MowerPhase.Intro or MowerPhase.Idle or MowerPhase.Running;
+        MowerPhaseFor(row) is MowerPhase.Intro or MowerPhase.Idle or MowerPhase.Running
+            or MowerPhase.Squished;
 
     public float MowerX(int row) =>
         _mowers.TryGetValue(row, out var mower) ? mower.X : MowerIntroFrom;
@@ -43,12 +44,16 @@ public sealed partial class LevelRuntime
     public float MowerAnimFrame(int row) =>
         _mowers.TryGetValue(row, out var mower) && mower.Phase == MowerPhase.Running
             ? mower.AnimFrame
+            : _mowers.TryGetValue(row, out var squished) && squished.Phase == MowerPhase.Squished
+                ? squished.SquishAnimFrame
             : 0f;
 
     /// <summary>当前 mAnimTime（0..1），仅供探针/自测对拍（r13）。</summary>
     public float MowerAnimTime(int row) =>
         _mowers.TryGetValue(row, out var mower) && mower.Phase == MowerPhase.Running
             ? mower.AnimTime
+            : _mowers.TryGetValue(row, out var squished) && squished.Phase == MowerPhase.Squished
+                ? squished.SquishAnimTime
             : 0f;
 
     private const float MowerAnimRateFps = 70f;
@@ -242,6 +247,20 @@ public sealed partial class LevelRuntime
     {
         foreach (var mower in _mowers.Values)
         {
+            // R163 LawnMower::Update 182-190: MOWER_SQUISHED is handled before any collision
+            // scan / movement: decrement mSquishedCounter, Die() at 0, then return. The squished
+            // mower never triggers StartMower, so it never writes mWaveRowGotLawnMowered.
+            if (mower.Phase == MowerPhase.Squished)
+            {
+                mower.SquishedTicks--;
+                if (mower.SquishedTicks <= 0)
+                {
+                    mower.Phase = MowerPhase.Finished;
+                    GD.Print($"LEVEL squished mower gone row={mower.Row} tick={BattleTick} " +
+                             $"mowerWave={_rowPicker.MowerWave(mower.Row)} (Die: still no protection write)");
+                }
+                continue;
+            }
             // Only READY (Idle) or already running mowers participate; Hidden/Intro/Finished
             // (e.g. a spent row mower from the selftest house-entry hook) must not fall into
             // the non-Idle branch below as if they were Running.

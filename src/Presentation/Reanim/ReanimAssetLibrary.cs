@@ -58,6 +58,7 @@ public sealed class ReanimAssetLibrary
                    ?? throw new FileNotFoundException(
                        $"reanim definition '{name}.json' not found under {RootPath}");
         var definition = ReanimDefinitionLoader.LoadFile(path, name);
+        BossReanimRepair.Apply(definition);
         AttachImages(definition);
         _definitions[name] = definition;
         GD.Print($"REANIM loaded {definition} from {path}");

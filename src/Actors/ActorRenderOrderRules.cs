@@ -85,9 +85,10 @@ public static class ActorRenderOrderRules
             // Each state follows its own composite: Grabbing/projectile-layer root50 + cargo51 +
             // ARMS52 → 53+offset. Initial Grave layer is body -3 / cargo -2 / ARMS -1: the event
             // node is appended after the actor, so z=Grave+2 (-1) draws above ARMS and below plant0.
-            return actor.BungeeProjectileLayer
+            var ordinary = actor.BungeeProjectileLayer
                 ? RowBandZ.At(actor.Row, RowBandZ.ProjectileSlot + 3 + offset)
                 : RowBandZ.BungeeInitialEffect(actor.Row);
+            return actor.BungeeAboveBoss ? BungeeOverBossZ(actor.Row, ordinary) : ordinary;
         }
         return RowBandZ.At(actor.Row, (actor.Definition.Dancer is not null ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
     }
@@ -109,15 +110,52 @@ public static class ActorRenderOrderRules
     // therefore paper target is the next slot 54 (strictly above ice release / hit fx).
     public static int BungeeTargetZIndex(int row) => RowBandZ.At(row, RowBandZ.ProjectileSlot + 4);
 
+    /// <summary>R163: Bungee target for a live actor; uses the Boss band while BungeeAboveBoss.
+    /// The target node subtracts its carrier root ZIndex, so the relative z stays correct.</summary>
+    public static int BungeeTargetZIndex(ActorInstance actor)
+    {
+        var z = RowBandZ.At(actor.Row, RowBandZ.ProjectileSlot + 4);
+        return actor.IsBungeeZombie && actor.BungeeAboveBoss ? BungeeOverBossZ(actor.Row, z) : z;
+    }
+
+    /// <summary>R163 user rule (explicit requirement, NOT a GOTY source layer: source draws Boss
+    /// parts on RENDER_LAYER_BOSS 304000+row*10000 while a Bungee is GRAVE_STONE 301000+row*10000+7
+    /// before BungeeStealTarget and PROJECTILE 305000+row*10000 after it — the source Bungee is
+    /// not always above the Boss parts). On a board that has a Zomboss, every Bungee composite
+    /// layer is mapped into this free compressed band so it always draws above the whole Boss
+    /// actor. Ordinary slots map as sub 0..4 (initial body/cargo/arms/hit/effect, from -7..-3)
+    /// and 5..9 (grabbing body/cargo/arms/fx/target, from +50..+54); 500 + row*10 + sub stays
+    /// clear of the ordinary row bands (row4 max 485) and below GlobalPlantHealth 583 /
+    /// TopParticle 591. Ground shadows (GroundShadowLayer BungeeShadow row layers) are separate
+    /// ground render items and are not part of this composite.</summary>
+    public const int BungeeOverBossBand = 500;
+    public static int BungeeOverBossZ(int row, int ordinaryBandZ)
+    {
+        var slot = ordinaryBandZ - row * RowBandZ.Stride;
+        var sub = slot < 0 ? slot + 7 : slot - 45;
+        return BungeeOverBossBand + row * 10 + Math.Clamp(sub, 0, 9);
+    }
+
     /// <summary>Battle actor root ZIndex relative to EntityRoot (add LevelLayerZ.EntityRoot=5 for the absolute CanvasItem ZIndex).</summary>
-    public static int BattleZIndex(ActorInstance actor) =>
-        UsesRaisedRenderOrder(actor)
-            ? RowBandZ.Particle(actor.Row)
-            : actor.UmbrellaProjectileLayer
-                ? RowBandZ.Projectile(actor.Row)
-            : actor.IsBungeeZombie
-                ? (actor.BungeeProjectileLayer ? RowBandZ.Projectile(actor.Row) : RowBandZ.BungeeInitial(actor.Row))
-                : IsHighOffsetZombie(actor)
-                    ? RowBandZ.DancerBody(actor.Row)
-                    : RowBandZ.At(actor.Row, actor.IsZombie ? RowBandZ.ZombieBodySlot : RowBandZ.PlantSlot);
+    public static int BattleZIndex(ActorInstance actor)
+    {
+        if (UsesRaisedRenderOrder(actor))
+            return RowBandZ.Particle(actor.Row);
+        if (actor.UmbrellaProjectileLayer)
+            return RowBandZ.Projectile(actor.Row);
+        if (actor.IsBungeeZombie)
+        {
+            var z = actor.BungeeProjectileLayer ? RowBandZ.Projectile(actor.Row) : RowBandZ.BungeeInitial(actor.Row);
+            return actor.BungeeAboveBoss ? BungeeOverBossZ(actor.Row, z) : z;
+        }
+        if (IsHighOffsetZombie(actor))
+            return RowBandZ.DancerBody(actor.Row);
+        // R163: source ZombieInitialize ZOMBIE_BOBSLED aRenderOffset (leader 3, follower
+        // slot1 1, slot2 2, slot3 0 → mRenderOrder = ZOMBIE row + offset) maps to slots 6..9,
+        // all below an ordinary zombie (offset4 → slot10). Persists after BobsledCrash: the
+        // source never rewrites mRenderOrder when the team becomes four ordinary walkers.
+        if (actor.IsZombie && actor.BobsledRenderOffset >= 0)
+            return RowBandZ.BobsledBody(actor.Row, actor.BobsledRenderOffset);
+        return RowBandZ.At(actor.Row, actor.IsZombie ? RowBandZ.ZombieBodySlot : RowBandZ.PlantSlot);
+    }
 }

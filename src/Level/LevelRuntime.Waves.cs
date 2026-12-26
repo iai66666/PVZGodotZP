@@ -180,8 +180,12 @@ public sealed partial class LevelRuntime
     /// <summary>r118 Board::RowCanHaveZombieType (Board.cpp:2519-2572, adventure path).
     /// RowCanHaveZombies = playable row; pool rows restrict types and are empty for ordinary
     /// zombies during mCurrentWave 0..4; pool-only types never use land rows; bobsled needs ice.
+    /// R163: row 0 never receives Gargantuar/Redeye outside Survival (2557-2563) and a Dancer
+    /// outside pool/fog needs both adjacent rows spawnable (2564-2569). `isSurvivalMode` is
+    /// always false for the currently shipped Adventure/minigame modes (no Survival entry).
     /// Reads only data flags (PoolCapable/PoolOnly/RequiresIceRow), never an actor id.</summary>
-    private bool RowCanHaveZombieType(ActorDefinition zombieDefinition, int row, int currentWave)
+    private bool RowCanHaveZombieType(ActorDefinition zombieDefinition, int row, int currentWave,
+        bool isSurvivalMode = false)
     {
         if (row < 0 || row >= Plan.Rows || !Plan.PlayableRows.Contains(row))
             return false;
@@ -198,6 +202,16 @@ public sealed partial class LevelRuntime
             return false;
         }
         if (zombieDefinition.RequiresIceRow && IceTimer(row) == 0)
+            return false;
+        // Zombie.cpp 2557-2563: outside Survival the top row (row 0) may never spawn a
+        // Gargantuar or a Red-eyed Gargantuar. Survival Endless is the only mode that can.
+        // Gargantuar family is identified by its data component (Z_24 + Z_33 both have it).
+        if (row == 0 && !isSurvivalMode && zombieDefinition.HasComponent("gargantuar"))
+            return false;
+        // Zombie.cpp 2564-2569: outside StageHasPool (pool or fog) a Dancer needs both
+        // adjacent rows to be playable because its backup-dancer slots use row -1 / +1.
+        if (zombieDefinition.HasComponent("dancer") && !BoardGeometry.HasPool(Plan.Terrain) &&
+            !(Plan.PlayableRows.Contains(row - 1) && Plan.PlayableRows.Contains(row + 1)))
             return false;
         return true;
     }
@@ -503,13 +517,15 @@ public sealed partial class LevelRuntime
             //   if (mX <= edge+70 && !mHasHead)    -> TakeDamage(1800, 9)
             // A headless zombie therefore never starts the loss cutscene; it is finished
             // 70px past the ordinary board edge (before reaching edge -100).
+            // R163: per-type aEdgeX from data (Gargantuar/Redeye -150, Zombie.cpp 4553-4555).
+            var boardEdgeX = snapshot.BoardEdgeX;
             if (_headDroppedHandles.Contains(snapshot.Handle))
             {
-                if (snapshot.X <= ZombieBoardEdgeX + ZombieHeadlessEdgeDamageRange)
+                if (snapshot.X <= boardEdgeX + ZombieHeadlessEdgeDamageRange)
                     combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
                 continue;
             }
-            if (snapshot.X > ZombieBoardEdgeX)
+            if (snapshot.X > boardEdgeX)
                 continue;
             if (MowerPhaseFor(snapshot.Row) is MowerPhase.Idle or MowerPhase.Running or MowerPhase.Intro)
                 continue;

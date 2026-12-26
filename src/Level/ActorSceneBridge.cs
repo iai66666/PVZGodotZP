@@ -298,12 +298,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             var shadowScale = isBungeeShadow ? BungeeShadowScale(state.Altitude) : state.ZombieScale;
             _groundShadowItems.Add(new GroundShadowItem(
                 state.Definition.GroundShadowWorldX(state.X, shadowBackwards, state.ZombieScale),
-                // W4 Z_17: Zombie::DrawShadow 9545-9556 adds mAltitude while IsFlying()/HEIGHT_FALLING;
-                // all other zombies keep the original -mAltitude body offset (GroundShadowWorldY subtracts).
-                // Bungee source adds +mAltitude after the body's -mAltitude, pinning the shadow
-                // to its ground row (net 0 altitude); other zombies keep the helper's altitude input.
+                // W4 Z_17 / R163: Zombie::DrawShadow 9638-9646 adds mAltitude after the body's
+                // -mAltitude (mBodyY) for IsFlying()/HEIGHT_FALLING/PHASE_IMP_GETTING_THROWN/
+                // bouncing Pogo/Bungee/HEIGHT_UP_LADDER. The two cancel, so the shadow parameter
+                // stays at the ground anchor mPosY: pass altitude 0 when ShadowAddsAltitude.
+                // (Before R163 this passed -mAltitude, which made the thrown Imp's shadow bob
+                // with the parabola instead of gliding along the straight ground line.)
+                // Other zombies keep the helper's ordinary -mAltitude body offset.
                 state.Definition.GroundShadowWorldY(state.Y,
-                    isBungeeShadow ? 0f : (state.ShadowAddsAltitude ? -state.Altitude : state.Altitude)),
+                    isBungeeShadow || state.ShadowAddsAltitude ? 0f : state.Altitude),
                 isBungeeShadow ? shadowScale : shadow.ScaleX * state.ZombieScale,
                 isBungeeShadow ? shadowScale : shadow.ScaleY * state.ZombieScale,
                 GroundShadowKind.Zombie, 0, state.Row,
@@ -440,6 +443,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             }
             _actors[actor.Handle] = actor;
             InvalidateActorLists();
+            SyncBossBungeeLayer(); // R163: set BungeeAboveBoss + ZIndex for a Bungee spawned into a Boss board
             if (actor.State.IsPlant && !actor.State.IsPreview)
                 SortPlantActorsBySourceRenderOrder();
             // r44: wave requests carry RollInitializeSpawnX and therefore do not know their
@@ -644,6 +648,38 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         // (PvzpParticleEmitter::SpawnParticle's immediate UpdateParticle) and a frame that
         // consumes several ticks never leaves them one frame behind.
         SyncTickDrivenLimbParticles(tick);
+        SyncBossBungeeLayer();
+    }
+
+    /// <summary>R163 user rule: on a board that has a Zomboss, flag every Bungee so all its
+    /// composite layers use ActorRenderOrderRules.BungeeOverBossZ (the free 500..549 band above
+    /// the Boss actor's whole z, 210 for its row-2 slot). Re-evaluated after every 100 Hz tick
+    /// and after spawn/removal so the relation holds in every Bungee phase and clears when the
+    /// Boss leaves the board.</summary>
+    public bool BossOnBoard { get; private set; }
+
+    private void SyncBossBungeeLayer()
+    {
+        var boss = false;
+        foreach (var candidate in _actors.Values)
+        {
+            if (GodotObject.IsInstanceValid(candidate) && candidate.State.IsBossZombie &&
+                !candidate.State.RemoveRequested)
+            {
+                boss = true;
+                break;
+            }
+        }
+        BossOnBoard = boss;
+        foreach (var candidate in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(candidate)) continue;
+            var state = candidate.State;
+            if (!state.IsBungeeZombie) continue;
+            if (state.BungeeAboveBoss == boss) continue;
+            state.BungeeAboveBoss = boss;
+            candidate.ZIndex = ActorRenderOrderRules.BattleZIndex(state);
+        }
     }
 
     private void HookTickDrivenChildren(Node2D? layer)
@@ -750,6 +786,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public Mt19937 Rng => _host?.Rng ?? new Mt19937(1);
     public int RowCount => _host?.Layout.Rows ?? 5;
     public TerrainKind Terrain => _host?.Layout.Terrain ?? TerrainKind.Day;
+    /// <summary>R163 original Board::mLevel (0-based): LevelPlan.Index is the 1-based adventure index.</summary>
+    public int OriginalLevelIndex => _host is LevelRuntime runtime ? runtime.Plan.Index - 1 : -1;
 
     /// <summary>Board::CountZombiesOnScreen: living, headed, not mind-controlled, on-board zombies.</summary>
     public int ZombiesOnScreenCount
@@ -911,6 +949,22 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         }
     }
 
+    /// <summary>R163 IActorHost: Board::PickRowForNewZombie(theZombieType) for a component
+    /// summoner (Zombie::BossSpawnAttack 9813 passes ZOMBIE_NORMAL). LevelRuntime routes it
+    /// to the shared WaveRowPicker (same array/counters as normal waves, 0.01 mower-loss
+    /// weights included). A bridge without a LevelRuntime keeps a uniform fallback.</summary>
+    public int PickRowForNewZombie(string zombieActorId) =>
+        _host is LevelRuntime runtime ? runtime.PickRowForNewZombie(zombieActorId) : Rng.NextBelow(RowCount);
+
+    /// <summary>R163 IActorHost: Zombie::UpdateBossFireball (Zombie.cpp 10152-10161). Runs
+    /// after SquishAllInSquare; squishes only the mower(s) in the fireball row whose mPosX
+    /// lies strictly in (fireballX, fireballX+50). Does not write the mower-loss wave.</summary>
+    public int BossFireballMowerRequest(ActorInstance source, int row, float fireballX)
+    {
+        _ = source;
+        return _host is LevelRuntime runtime ? runtime.SquishMowersInBossFireball(row, fireballX) : 0;
+    }
+
     /// <summary>
     /// Board zombie-list size read by Zombie::UpdatePlaying 0x52b34a..0x52b35c for the
     /// ambient groan chance Rand(size)==0. Every non-preview zombie still in the board
@@ -946,6 +1000,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (id == bossHandle || !_actors.TryGetValue(id, out var actor) || !GodotObject.IsInstanceValid(actor)) continue;
             var state = actor.State;
             if (!state.IsZombie || state.IsPreview || !state.IsAlive) continue;
+            // Zombie::DieWithLoot -> Zombie::BossDie for another live boss: that boss also
+            // destroys its own active fire/ice ball (Zombie.cpp 10466-10494). Clear it before
+            // the forced removal so a second boss cannot leave a ball in flight.
+            state.GetComponent<BossComponent>()?.ClearOnBossBoardWipe();
             ActorSimulation.DieNoLoot(state, this);
         }
     }
@@ -1802,8 +1860,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.IsMowDownPuffType, state.IsBossZombie, state.IsBungeeZombie, state.IsBalloonZombie,
             state.IsCatapultZombie, state.IsZamboniZombie, state.Definition.Dancer is not null,
             state.BungeePhase, state.BungeeDropImmune, state.OnBungeeState, state.BodyTopOffset,
-            state.Sleeping, state.WakeUpCounter, state.IsZombie && state.State is 71 or 72,
-            state.Definition.Melee?.BodyHeight ?? 115f, state.OnHighGround);
+            state.Sleeping, state.WakeUpCounter,
+            state.IsZombie && state.Definition.HasComponent("imp") && state.State == ImpComponent.StateThrown,
+            state.Definition.Melee?.BodyHeight ?? 115f, state.OnHighGround, state.Definition.BoardEdgeX,
+            !state.IsBossZombie || CombatEligibility.IsBossDamageExposed(state));
     }
 
     /// <summary>R152 F-09: source Plant::IsOnHighGround(mPlantCol,row) and
@@ -1879,8 +1939,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune ||
             s.OnBungeeState != state.OnBungeeState || !s.BodyTopOffset.Equals(state.BodyTopOffset) ||
             s.Sleeping != state.Sleeping || s.WakeUpCounter != state.WakeUpCounter ||
-            s.ImpThrownImmune != (state.IsZombie && state.State is 71 or 72) ||
-            !s.BodyHeight.Equals(state.Definition.Melee?.BodyHeight ?? 115f) || s.OnHighGround != state.OnHighGround)
+            s.ImpThrownOffGroundOnly != (state.IsZombie && state.Definition.HasComponent("imp") &&
+                state.State == ImpComponent.StateThrown) ||
+            !s.BodyHeight.Equals(state.Definition.Melee?.BodyHeight ?? 115f) || s.OnHighGround != state.OnHighGround ||
+            s.BossExposed != (!state.IsBossZombie || CombatEligibility.IsBossDamageExposed(state)))
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);
@@ -1998,6 +2060,12 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;
         }
+        // R163 Board::KillAllZombiesInRadius 9402-9417: every live GRIDITEM_LADDER in the
+        // (2*rowRange+1)^2 grid square around PixelToGrid*KeepOnBoard(center) dies too. This
+        // runs for EVERY caller of the original function (Cherry/Doom/Explode-o-nut via
+        // ExplosionSpec, Potato Mine rowSpan 0) — Cob Cannon has its own R151 square path.
+        if (_host is LevelRuntime ladderRuntime)
+            ladderRuntime.ClearLaddersInGridSquare(spec.CenterX, spec.CenterY, Math.Max(0, spec.RowSpan));
         return hits;
     }
 
@@ -2093,6 +2161,13 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.RemoveColdEffects();
             ActorSimulation.ApplyBurn(state, this, DamageKind.Explosion);
         }
+        // R163 Plant::BurnRow 4242-4250: every GRIDITEM_LADDER whose gridY == theRow dies.
+        if (_host is LevelRuntime burnLadderRuntime)
+            burnLadderRuntime.ClearLaddersInRow(row);
+        // Plant::BurnRow 4252-4256 runs AFTER the zombie loop: destroy the boss ice ball only
+        // when the burning row equals mFireballRow. Other ashes use ExplosionRequest, not this
+        // row burn, so they never reach here.
+        DestroyBossIceballInRow(row);
         _host?.Report(new ActorSceneEvent("rowburn", (int)source.Handle, hits, $"row={row}"));
         return hits;
     }
@@ -2115,8 +2190,29 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     // counter, the CheckForPool gate (BoardIceTrapTicks) and SpawnZombiesFromPool.
     public void BoardIceTrapRequest(int ticks)
     {
+        // Plant::IceZombies 4220-4224 runs after HitIceTrap on all zombies: destroy the active
+        // FIRE ball only. Other paths never call this.
+        DestroyBossFireballWithIceShroom();
         if (_host is LevelRuntime runtime)
             runtime.RequestBoardIceTrap(ticks);
+    }
+
+    private void DestroyBossIceballInRow(int row)
+    {
+        foreach (var node in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(node) || !node.State.IsBossZombie) continue;
+            node.State.GetComponent<BossComponent>()?.DestroyIceballByJalapeno(row);
+        }
+    }
+
+    private void DestroyBossFireballWithIceShroom()
+    {
+        foreach (var node in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(node) || !node.State.IsBossZombie) continue;
+            node.State.GetComponent<BossComponent>()?.DestroyFireballByIceShroom();
+        }
     }
 
     public int BoardIceTrapTicks => _host is LevelRuntime runtime ? runtime.IceTrapCounter : 0;
@@ -2167,43 +2263,61 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // driving ZOMBONI passed through certain rows without crushing the plant.
             // Use the planted cell column, exactly like the original mPlantCol.
             var column = PlantStackRules.CellColumn(plantActor.State);
-            return SquishPlantsInCellRequest(source, column, row);
+            return SquishPlantsInCellRequest(source, column, row, 0, driveOver: true);
         }
         return 0;
     }
 
-    public int SquishPlantsInCellRequest(ActorInstance source, int column, int row)
+    public int SquishPlantsInCellRequest(ActorInstance source, int column, int row, int selectedTargetHandle = 0, bool driveOver = false)
     {
-        var gridPixelX = BoardGeometry.GridToPixelX(column);
         var handles = new List<int>();
         foreach (var snapshot in SnapshotActors())
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
-            if (MathF.Abs(snapshot.X - gridPixelX) >= 30f) continue;
+            if (!_actors.TryGetValue(snapshot.Handle, out var cellActor) || !GodotObject.IsInstanceValid(cellActor)) continue;
+            // R163 r163-garg-extra: SquishAllInSquare (Zombie.cpp 6483-6503) selects by the
+            // planted mPlantCol, never by the drawn/jittered mX. Puff/Sun/Sea jitter (±5/±4)
+            // can put mX across a PixelToGridX boundary (e.g. col1 X=115 => PixelToGridX 0)
+            // while mPlantCol stays 1. The old |X - GridToPixelX(column)|<30 proximity filter
+            // is not the source rule and would break for any jittered/wide-X plant; use the
+            // fixed PlantCellColumn exactly like the source (same helper as SquishRequest).
+            if (PlantStackRules.CellColumn(cellActor.State) != column) continue;
             // SquishAllInSquare 6491-6494: DRIVE_OVER skips IsSpiky plants in the cell.
             // R146 P47 Gargantuar SMASH special (Zombie.cpp 2105-2120): before the squish, a
             // Spikerock (not plain Spikeweed) costs Garg 20 spike damage + one 50 HP rock charge.
-            if (_actors.TryGetValue(snapshot.Handle, out var cellActor) && GodotObject.IsInstanceValid(cellActor) &&
-                cellActor.State.Definition.HasComponent("spikeweed"))
+            if (cellActor.State.Definition.HasComponent("spikeweed"))
             {
                 var rock = cellActor.State;
                 var sp = rock.Definition.FindComponent("spikeweed");
                 var gargantuar = source.Definition.HasComponent("gargantuar");
-                if (gargantuar && sp is not null && sp.GetInt("vehicleSelfDamage", 0) > 0 &&
-                    rock.GetComponent<SpikeweedComponent>() is { } rockComponent)
+                var spikerock = sp is not null && sp.GetInt("vehicleSelfDamage", 0) > 0;
+                if (!gargantuar)
                 {
-                    var dmg = sp.GetInt("gargantuarCounterDamage", 20);
-                    if (dmg > 0) ApplyDamageToActor((int)source.Handle, dmg, DamageKind.Normal, DamageFlags.Spike);
-                    rockComponent.SpikeRockTakeDamage(rock, sp.GetInt("vehicleSelfDamage", 50), this);
-                    // Sprite still alive: Gargantuar is held by the surviving rock. When the rock
-                    // dies, source falls through to SquishAllInSquare(CHEW) for the cell.
-                    if (rock.IsAlive) continue;
+                    // SquishAllInSquare 6491-6494 skips IsSpiky only for ATTACKTYPE_DRIVE_OVER
+                    // (Zamboni CheckSquish and the boss fire/iceball drive-over). Direct boss
+                    // stomp/RV calls Plant::Squish without that type check, so a living
+                    // Spikeweed AND Spikerock in those cells are squished like every other
+                    // non-special plant. Do not run the Gargantuar Spikerock counter here.
+                    if (driveOver) continue;
                 }
-                else if (!gargantuar)
+                else if (spikerock)
                 {
-                    continue; // original non-Garg skip for IsSpiky plants
+                    // R163 extra: SquishAllInSquare skips SEED_SPIKEROCK unconditionally (6496).
+                    // The 20/50 counter branch in UpdateZombieGargantuar 2105-2116 runs only
+                    // when FindPlantTarget returned the Spikerock itself. If the Pumpkin is the
+                    // hit target (Spikerock inside it), source leaves the rock untouched and the
+                    // Gargantuar takes no spike damage. selectedTargetHandle makes that exact.
+                    if (selectedTargetHandle != snapshot.Handle) continue;
+                    if (sp is not null && rock.GetComponent<SpikeweedComponent>() is { } rockComponent)
+                    {
+                        var dmg = sp.GetInt("gargantuarCounterDamage", 20);
+                        if (dmg > 0) ApplyDamageToActor((int)source.Handle, dmg, DamageKind.Normal, DamageFlags.Spike);
+                        rockComponent.SpikeRockTakeDamage(rock, sp.GetInt("vehicleSelfDamage", 50), this);
+                    }
+                    continue; // Spikerock is never passed to Plant::Squish here (even if it died)
                 }
-                // Gargantuar + plain Spikeweed or just-killed Spikerock: allow normal CHEW squish.
+                // Gargantuar CHEW + plain Spikeweed: source only excludes SEED_SPIKEROCK, so an
+                // ordinary Spikeweed inside a Pumpkin is squished together with the shell.
             }
             handles.Add(snapshot.Handle);
         }

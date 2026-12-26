@@ -185,6 +185,9 @@ public abstract partial class ActorSprite : Node2D
         }
         Position = _basePosition;
         Scale = new Vector2(totalScaleX, totalScaleY);
+        _squishedPose = false;
+        _squishedDropY = 0f;
+        _squishedRestoreScale = Scale;
 
         // Plant::DrawShadow is painted before the plant body at the same render order;
         // adding the shadow first keeps that exact order. Zombie::DrawShadow uses
@@ -1308,6 +1311,14 @@ public abstract partial class ActorSprite : Node2D
     private float _altitude;
     private float _drawOffsetX;
     private float _drawOffsetY;
+    // R163: Plant::Draw 3950-3964 squished draw: g->SetScale(1, .25) around the draw origin.
+    // The ActorSprite root scales all body layers/children (Body, Head, extraHeads, blink, companion)
+    // while _shadow is inverse-compensated so it stays at its normal DrawShadow size/position.
+    private bool _squishedPose;
+    private float _squishedDropY;
+    private Vector2 _squishedRestoreScale = Vector2.One;
+    public bool SquishedPoseActive => _squishedPose;
+    public float SquishedDropY => _squishedDropY;
 
     public void SetAltitude(float altitude)
     {
@@ -1352,9 +1363,49 @@ public abstract partial class ActorSprite : Node2D
         Body?.RefreshClipWorldAnchor();
     }
 
+    /// <summary>R163 Plant::Draw 3950-3964: a squished plant is drawn with the plant graphics
+    /// scale forced to (1, 0.25). Original effective draw offset is 60 + aOffsetY, with
+    /// flying Coffee Bean +30, FlowerPot -15, InstantCoffee -20 (Plant::Draw 3942/3952/3956).
+    /// The caller passes that already-summed drop in actor-root pixels. Scaling this root flattens
+    /// every reanim child (Body/Head/extraHeads/blink/companion) together; rotation is left
+    /// untouched. ActorShadow is a child too, so ShadowScale/position are inverse-compensated
+    /// (same math as ApplyShadowScale) and the drawn shadow stays world-identical. Particle
+    /// effects live on separate layers and are never scaled by this method.</summary>
+    public void SetSquishedPose(bool squished, float dropY)
+    {
+        if (!float.IsFinite(dropY)) dropY = 0f;
+        if (_squishedPose == squished && (!squished || MathF.Abs(_squishedDropY - dropY) < 0.0001f))
+            return;
+        if (squished)
+        {
+            if (!_squishedPose) _squishedRestoreScale = Scale;
+            _squishedPose = true;
+            _squishedDropY = dropY;
+            // Exact source SetScale(1.0f, 0.25f, 0.0f, 0.0f): absolute X=1, Y=.25.
+            Scale = new Vector2(1f, 0.25f);
+        }
+        else
+        {
+            _squishedPose = false;
+            _squishedDropY = 0f;
+            Scale = _squishedRestoreScale;
+        }
+        ApplyDrawPosition();
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        if (_shadow is not null)
+        {
+            if (_shadowSpec is { } spec)
+                _shadow.ShadowScale = new Vector2(spec.ScaleX * _shadowStageFactor / parentScaleX,
+                    spec.ScaleY * _shadowStageFactor / parentScaleY);
+            UpdateShadowTransform(parentScaleX, parentScaleY);
+        }
+        Body?.RefreshClipWorldAnchor();
+    }
+
     private void ApplyDrawPosition()
     {
-        Position = _basePosition + new Vector2(_drawOffsetX, -_altitude + _drawOffsetY + _floatingOffsetY);
+        Position = _basePosition + new Vector2(_drawOffsetX, -_altitude + _drawOffsetY + _floatingOffsetY + (_squishedPose ? _squishedDropY : 0f));
     }
 
     /// <summary>

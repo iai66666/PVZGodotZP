@@ -23,6 +23,27 @@ public partial class LevelScene : Control
     private const int ReferenceHeight = 600;
     // SetupDrawZombieWon (BACKGROUND_1_DAY / BACKGROUND_2_NIGHT): board x < -123 clipped.
     private const float HouseEntryClipLeftX = -123f;
+    // R163 Zombie::SetupDrawZombieWon (Zombie.cpp 9343-9370) clips by background type:
+    // day/night x < -123; pool/fog x < -172; roof/boss x < -220 AND y >= 187 (height 187).
+    // The single r7 Control at -123 was only the day/night branch.  It cut the roof chimney
+    // winner's left half at -123 and hid every pool/fog door pixel left of -123 (the pool
+    // door art sits at -172/-171, the fog door art at -173/-172).
+    private const float HouseEntryClipPoolLeftX = -172f;
+    private const float HouseEntryClipRoofLeftX = -220f;
+    private const float HouseEntryClipRoofHeight = 187f;
+
+    /// <summary>R163: Zombie::SetupDrawZombieWon's per-background g->ClipRect, expressed as the
+    /// reparented winner's Control rect in content coordinates.  Source calls ClipRect after
+    /// Zombie::BeginDraw translated by (+mX,+mY), so (-123/-172/-220 - mX, -mY) resolves to
+    /// these fixed board-local thresholds; the EntityRoot board shift/camera moves the clip
+    /// with the board exactly like the previous -123 Control.</summary>
+    private static (float Left, float Width, float Height) HouseEntryClipFor(TerrainKind terrain) =>
+        terrain switch
+        {
+            TerrainKind.Pool or TerrainKind.Fog => (HouseEntryClipPoolLeftX, ReferenceWidth, ReferenceHeight),
+            TerrainKind.Roof => (HouseEntryClipRoofLeftX, ReferenceWidth, HouseEntryClipRoofHeight),
+            _ => (HouseEntryClipLeftX, ReferenceWidth, ReferenceHeight),
+        };
     private const int BoardX = 40;
     private const int BoardY = 80;
     private const int CellWidth = 80;
@@ -238,6 +259,7 @@ public partial class LevelScene : Control
     // Dedicated row layers at Bungee effect z (above ProjectileSlot+ARMS); normal row layers skip them.
     private ProjectileParticleLayer[] _bungeeHitParticleRowLayers = Array.Empty<ProjectileParticleLayer>();
     private ProjectileParticleLayer[] _bungeeInitialHitParticleRowLayers = Array.Empty<ProjectileParticleLayer>();
+    private int _bungeeParticleLayerBossState = -1;
     private ParticleStateLayer? _poolPlantingParticleLayer;
     private ParticleStateLayer? _poolSparklyLayer;
     private PoolWaterEffect? _poolWaterEffect;
@@ -743,8 +765,9 @@ public partial class LevelScene : Control
             {
                 Name = $"LadderLayer_{row}", MouseFilter = MouseFilterEnum.Ignore,
                 // R106 VIS-01: source GridItem_LADDER renderOrder MakeRenderOrder(PLANT,row,800)
-                // is below every same-row zombie. Compressed band: immediately below zombie body slot10.
-                ZIndex = RowBandZ.At(row, RowBandZ.ZombieBodySlot - 1),
+                // is below every same-row zombie. R163: slot 4 (RowBandZ.Ladder) keeps it above
+                // the plant and below the whole R163 Bobsled band 6..9 (was 9, colliding with leader).
+                ZIndex = RowBandZ.Ladder(row),
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 DrawAction = canvas => DrawLadders(canvas, ladderRow),
             };
@@ -752,13 +775,14 @@ public partial class LevelScene : Control
             _ladderLayers.Add(ladderLayer);
         }
         BuildIceLayers();
-        // SetupDrawZombieWon (day/night): g->ClipRect(-123 - mX, -mY, BOARD_WIDTH, BOARDS_HEIGHT)
-        // hides every zombie pixel with board x < -123. This Control is the CanvasItem
-        // equivalent; the walk-in actor is reparented into it at cutscene start.
+        // R163 SetupDrawZombieWon: the source ClipRect is background-specific - day/night
+        // x < -123, pool/fog x < -172, roof/boss x < -220 with height 187.  This Control is
+        // the CanvasItem equivalent; the walk-in actor is reparented into it at cutscene start.
+        var houseEntryClip = HouseEntryClipFor(_plan.Terrain);
         _houseEntryClip = new Control
         {
-            Name = "HouseEntryClip", Position = new Vector2(HouseEntryClipLeftX, 0f),
-            Size = new Vector2(ReferenceWidth, ReferenceHeight), ClipContents = true,
+            Name = "HouseEntryClip", Position = new Vector2(houseEntryClip.Left, 0f),
+            Size = new Vector2(houseEntryClip.Width, houseEntryClip.Height), ClipContents = true,
             MouseFilter = MouseFilterEnum.Ignore, ProcessMode = ProcessModeEnum.Pausable,
         };
         _entityLayer.AddChild(_houseEntryClip);
@@ -1688,7 +1712,7 @@ public partial class LevelScene : Control
         var shadowBackwards = ZombieAttackRules.IsWalkingBackwards(state);
         var shadowX = state.Definition.GroundShadowWorldX(state.X, shadowBackwards);
         var shadowY = state.Definition.GroundShadowWorldY(state.Y,
-            state.ShadowAddsAltitude ? -state.Altitude : state.Altitude); // W4 Z_17 flying shadow
+            state.ShadowAddsAltitude ? 0f : state.Altitude); // R163: source +mAltitude cancels body -mAltitude
         List<GroundShadowItem>? filtered = null;
         for (var i = 0; i < source.Count; i++)
         {
@@ -1708,16 +1732,22 @@ public partial class LevelScene : Control
 
     /// <summary>
     /// Original CutScene::ShowZombieWalking returns mCutsceneTime > 1500; SetupDrawZombieWon
-    /// hides the winner before that and clips its draw to board x>=-123 afterwards. The real
+    /// hides the winner before that and clips its draw afterwards with the background-specific
+    /// Rect (R163: day/night x>=-123, pool/fog x>=-172, roof/boss x>=-220 and height 187). The real
     /// zombie (not a screenshot/copy) keeps anim_walk via Zombie::UpdateZombieWalking, which
     /// advances _ground per reanim frame: (_ground[after]-_ground[before]) * 0.01 * mAnimRate
     /// per 100Hz Step, while anim frames advance by mAnimRate/100. WalkIntoHouse forces
-    /// mPosY=290 (our origin y=250) and zombie layer row 2 (z=21).
+    /// mPosY=290 and zombie layer row 2 (z=21). R163: State.Y is source mPosY directly
+    /// (BoardGeometry.GetZombiePosYBasedOnRow == source Zombie::GetPosYBasedOnRow:
+    /// GetPosYBasedOnRow(x+40,row)-30), so these source constants are used unchanged.
     /// r107: the pre-1500 hide is only invisible in the original 800x600 window because
     /// board-relative x is then &lt;= -100. In an expanded (16:9) viewport the visible span
     /// starts at content x=-133, so the same zombie is still on screen when the cutscene
-    /// starts. Keep that real actor visible from t=0 there; at ms&gt;1500 both modes take the
-    /// original WalkIntoHouse path. At 4:3 every line stays behaviourally equal.
+    /// starts. Keep that real actor visible from t=0 there. R163: WalkIntoHouse runs at the
+    /// ZombiesWon call, before the cutscene clock, so its terrain placement (row2/y290 and the
+    /// pool/fog -80 X shift, or the roof chimney anchor) must apply from t=0 too - the old
+    /// wide-only pre-1500 ordinary-position early return showed pool/fog at the lawn door and
+    /// jumped -80px at 1510ms. At 4:3 every line stays behaviourally equal.
     /// </summary>
     private void UpdateHouseEntryZombie()
     {
@@ -1767,10 +1797,11 @@ public partial class LevelScene : Control
         var moveTicks = Math.Max(0, animTicks - 150); // first displacement tick at 1510ms
         // r107: 16:9 keeps the r7 winner visible from cutscene t=0 (the normal actor was just
         // reparented, not removed/replaced). Before 1500ms the original walk-in does not move
-        // the board; leave its current row/Y/Z untouched so the handoff has no visual jump.
-        // Once the original ShowZombieWalking threshold is reached, use the unchanged path.
+        // the board. R163: visibility is the ONLY 16:9 pre-1500 difference - WalkIntoHouse has
+        // already run (ZombiesWon is its call site), so the terrain placement below applies
+        // from the first visible tick, exactly like the roof chimney branch. 4:3 stays hidden
+        // until ShowZombieWalking (ms>1500).
         var wideImmediate = WsOffsetX > 0.01f;
-        var beforeWalkWindow = ms <= 1500;
         actor.Visible = ms > 1500 || wideImmediate;
         (float X, int Frame, float Cursor) gait = state.ActiveWalk is { } walk
             ? AdvanceHouseEntryGait(walk, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
@@ -1781,17 +1812,13 @@ public partial class LevelScene : Control
         state.WalkFrame = gait.Frame;
         state.WalkFrameCursor = gait.Cursor;
         state.WalkDeltaX = 0f;
-        if (wideImmediate && beforeWalkWindow && _plan.Terrain != TerrainKind.Roof)
-        {
-            // Expanded-only t=0..1500ms: continue the actor at its original row/y/z. Roof is
-            // excluded: WalkIntoHouse already moves it to the chimney (never the ordinary door). The
-            // hidden-window gait clock still advances exactly as in the original cutscene.
-            actor.SyncVisualFrame();
-            actor.Position = new Vector2(x - HouseEntryClipLeftX, state.Y);
-            return;
-        }
-        // R143 WalkIntoHouse (Zombie.cpp 9641-9710): terrain/type-specific entry. Source
-        // mPosY is 40px above our actor origin, so source290 -> port250, roof250 ->210.
+        // R143/R163 WalkIntoHouse (Zombie.cpp 9641-9710): terrain/type-specific entry.
+        // Source sets mPosY=290 (day/night/pool/fog) or mPosY=250 (roof), and State.Y is
+        // source mPosY directly (BoardGeometry.GetZombiePosYBasedOnRow = source
+        // Zombie::GetPosYBasedOnRow = GetPosYBasedOnRow(x+40,row)-30; ActorSprite adds only
+        // the source visual-root offset). R143's extra -40 was a wrong origin conversion: it
+        // drew the roof chimney winner 40px too high (floating above the cap) and the
+        // door walker 40px above the source door line. Use the source values as-is.
         var terrain = _plan.Terrain;
         var roofChimney = terrain == TerrainKind.Roof;
         var poolStage = BoardGeometry.HasPool(terrain); // Pool and Fog (StageHasPool), not roof.
@@ -1800,11 +1827,11 @@ public partial class LevelScene : Control
         var football = legacy == "FOOTBALL_ZOMBIE";
         var zamboni = legacy == "ZOMBONI";
         var polevaulter = legacy == "POLE_VAULTING_ZOMBIE";
-        float sourceX; var sourceY = 250f; int entryZ;
+        float sourceX; var sourceY = 290f; int entryZ;
         if (roofChimney)
         {
             // Roof/Boss: fixed chimney anchor, never ordinary walking into the door.
-            sourceX = -180f; sourceY = 210f;
+            sourceX = -180f; sourceY = 250f;
             if (gargantuar) sourceY += 5f;
             else if (football) sourceX -= 14f;
             else if (zamboni) sourceX -= 28f;
@@ -1823,8 +1850,8 @@ public partial class LevelScene : Control
         state.X = sourceX;
         state.Y = sourceY;
         var roofIdle = roofChimney && !polevaulter && actor.Sprite?.Body?.HasTrack("anim_idle") == true;
-        // Reparented under the clip Control at board x=-123: actor-local x = world x + 123.
-        var localPosition = new Vector2(sourceX - HouseEntryClipLeftX, sourceY);
+        // Reparented under the per-terrain clip Control: actor-local x = board x - clip left.
+        var localPosition = new Vector2(sourceX - _houseEntryClip.Position.X, sourceY - _houseEntryClip.Position.Y);
         if (!actor.Visible)
         {
             actor.Position = localPosition;
@@ -3224,6 +3251,27 @@ public partial class LevelScene : Control
             // Board::Update still calls mChallenge->Update()->UpdateStormyNight while paused
             // (Challenge.cpp 1890-1903); AdvancePaused runs only that 100 Hz state machine.
             _runtime.AdvancePaused(delta);
+        SyncBossBungeeParticleLayerZ();
+    }
+
+    /// <summary>R163 user rule: the shared per-row Bungee attached-hit particle layers also
+    /// follow ActorRenderOrderRules.BungeeOverBossZ while a Boss is on the board, so no
+    /// Bungee-owned render layer stays below the Boss actor. Only runs on a state change.</summary>
+    private void SyncBossBungeeParticleLayerZ()
+    {
+        if (_bungeeHitParticleRowLayers.Length == 0 || _bungeeInitialHitParticleRowLayers.Length == 0) return;
+        var boss = _bridge is ActorSceneBridge host && host.BossOnBoard;
+        var key = boss ? 1 : 0;
+        if (key == _bungeeParticleLayerBossState) return;
+        _bungeeParticleLayerBossState = key;
+        for (var row = 0; row < _bungeeHitParticleRowLayers.Length; row++)
+        {
+            var hit = RowBandZ.At(row, RowBandZ.ProjectileSlot + 3);
+            var initialHit = RowBandZ.BungeeInitialHit(row);
+            _bungeeHitParticleRowLayers[row].ZIndex = boss ? ActorRenderOrderRules.BungeeOverBossZ(row, hit) : hit;
+            _bungeeInitialHitParticleRowLayers[row].ZIndex = boss
+                ? ActorRenderOrderRules.BungeeOverBossZ(row, initialHit) : initialHit;
+        }
     }
 
     /// <summary>R56: true when this hit-particle anchor is a live Bungee actor; its attached splat is routed to BungeeHitParticlesRow_{row} above the Bungee composite.</summary>
@@ -3251,6 +3299,7 @@ public partial class LevelScene : Control
             player.Visible = visible;
             if (!visible)
                 continue;
+            var squishedMower = _runtime.MowerPhaseFor(row) == MowerPhase.Squished;
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
             if (_runtime.MowerIsPoolCleaner(row))
@@ -3323,6 +3372,32 @@ public partial class LevelScene : Control
             // r128: idle mowers report the same frame every rendered frame; a repeated Seek
             // re-queued the whole 17-part redraw. Seek only when the frame really changed
             // (Play-clear above covers a clip switch whose cursor reset to frame 0).
+            if (squishedMower)
+            {
+                // R163 LawnMower::SquishMower (LawnMower.cpp:408-417): OverrideScale(.85,.22),
+                // SetPosition(-11,65); MOWER_SQUISHED uses the non-triggered Draw trans for
+                // roof (-40) / pool (-33) and the plain graphics trans for lawn. No shadow
+                // (LawnMower::Draw 285 skips it while MOWER_SQUISHED).
+                player.Scale = new Vector2(0.85f, 0.22f);
+                float squishX, squishY;
+                if (_runtime.MowerIsPoolCleaner(row))
+                {
+                    squishX = _runtime.MowerX(row) + 6f - 11f;
+                    squishY = _runtime.MowerY(row) - _runtime.MowerAltitude(row) - 33f + 18f + 65f;
+                }
+                else if (_runtime.MowerIsRoofCleaner(row))
+                {
+                    squishX = _runtime.MowerX(row) + 6f - 11f;
+                    squishY = _runtime.MowerY(row) - 40f + 18f + 65f;
+                }
+                else
+                {
+                    var (sdx, sdy) = LevelSceneMath.MowerIdleDrawAnchor(_runtime.MowerX(row), mowerY);
+                    squishX = sdx - MowerScreenOffsetX - 11f;
+                    squishY = sdy - MowerScreenOffsetY + 65f;
+                }
+                player.Position = new Vector2(squishX - camera, squishY);
+            }
             var mowerFrame = _runtime.MowerAnimFrame(row);
             if (!_mowerSeekFrames.TryGetValue(row, out var lastMowerFrame) || lastMowerFrame != mowerFrame)
             {
@@ -4943,6 +5018,9 @@ public partial class LevelScene : Control
         foreach (var row in _plan.PlayableRows)
         {
             if (!_runtime.IsMowerVisible(row))
+                continue;
+            // R163 LawnMower::Draw 285: MOWER_SQUISHED draws no shadow.
+            if (_runtime.MowerPhaseFor(row) == MowerPhase.Squished)
                 continue;
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);

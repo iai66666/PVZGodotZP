@@ -119,9 +119,17 @@ public sealed partial class ActorInstance
     /// every 100 Hz off-board Zombie::Update after the pc==7 reset. -1 means the Initialize
     /// state mAnimTime=1.0 (held last frame); >=0 is the tick cursor since that reset.</summary>
     public int PogoPreviewAnimationTicks { get; set; } = -1;
-    /// <summary>Zombie::DrawShadow 9533/9545-9556 adds mAltitude to the shadow parameter while
-    /// IsFlying() || mZombieHeight==HEIGHT_FALLING (the generic GroundShadowWorldY subtracts it).</summary>
+    /// <summary>Zombie::DrawShadow 9638-9646 adds mAltitude to the shadow parameter while
+    /// HEIGHT_UP_LADDER / HEIGHT_FALLING / PHASE_IMP_GETTING_THROWN / ZOMBIE_BUNGEE / bouncing
+    /// Pogo / IsFlying(). The parameter started at mPosY - mAltitude (GetDrawPos mBodyY), so
+    /// the add cancels and the shadow stays at the ground mPosY anchor: callers pass 0
+    /// altitude to GroundShadowWorldY for this flag (R163 fix; previously they passed
+    /// -mAltitude and the shadow bounced with the body).</summary>
     public bool ShadowAddsAltitude { get; set; }
+    /// <summary>R163 user rule: this Bungee is on a board with a Zomboss, so its whole
+    /// compressed layer is mapped into the free BungeeOverBoss band (above the Boss actor)
+    /// by ActorRenderOrderRules. Set by ActorSceneBridge each tick.</summary>
+    public bool BungeeAboveBoss { get; set; }
     public int IceTrapTicks { get; set; }
     public bool Frozen => IceTrapTicks > 0;
     /// <summary>Set by phase components for states that cannot be frozen (vaulting, rising backup, etc.).</summary>
@@ -280,6 +288,11 @@ public sealed partial class ActorInstance
     /// <summary>W5 M8 Gargantuar anim_smash/throw normalized clock; Imp thrown velocity and landing clock;
     /// Marigold final-wave ending countdown (separate from its production counter).</summary>
     public float GargantuarAnimationTime { get; set; }
+    /// <summary>R163: held-object variant selected at Gargantuar Initialize (-1 telephone pole,
+    /// 0..n-1 index into GargantuarAppearance.HeldVariants in ascending Rand(100) order).</summary>
+    public int GargantuarPoleVariant { get; set; } = -1;
+    /// <summary>R163 Imp anim_thrown 100 Hz age while Gargantuar threw it (18 fps once-and-hold).</summary>
+    public int ImpThrownAnimationTicks { get; set; }
     public float ImpVelocityX { get; set; }
     public float ImpVelocityZ { get; set; }
     public float ImpLandingAnimationTime { get; set; }
@@ -737,7 +750,7 @@ public sealed partial class ActorInstance
         YuckyFace = false; YuckyFaceCounter = 0;
         CatapultAnimationTime = 0f; CatapultSummonCounter = 0;
         UmbrellaAnimationTime = 0f; UmbrellaProjectileLayer = false;
-        GargantuarAnimationTime = 0f; ImpVelocityX = 0f; ImpVelocityZ = 0f; ImpLandingAnimationTime = 0f; MarigoldEndingTicks = 0;
+        GargantuarAnimationTime = 0f; GargantuarPoleVariant = -1; ImpThrownAnimationTicks = 0; ImpVelocityX = 0f; ImpVelocityZ = 0f; ImpLandingAnimationTime = 0f; MarigoldEndingTicks = 0;
         Squished = false;
         SquishDisappearCountdown = 0;
         Variant = false;
@@ -1006,8 +1019,12 @@ public sealed partial class ActorInstance
     /// </summary>
     public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal, DamageFlags flags = DamageFlags.None)
     {
-        // W5 M8 Imp PHASE_IMP_GETTING_THROWN(71)/PHASE_IMP_LANDING(72): damage immune.
-        if (IsZombie && State is 71 or 72) return false;
+        // R163: no blanket Imp thrown/landing immunity here. Zombie::TakeDamage (GOTY 8042)
+        // never checks the phase; reach is the caller's EffectedByDamage gate. Thrown Imps are
+        // an off-ground damage class (only masks with DAMAGES_OFF_GROUND=16 reach them; the
+        // 127 Cherry/Doom/Jalapeno/Cob explosions do, a range-1 pea does not) and LANDING is
+        // an ordinary target again. Lethal burn -> ApplyBurn immediate DieWithLoot and lethal
+        // DoesntLeaveBody -> DieNoLoot, both without anim_death.
         // W5 M10 Zomboss: all damage reduces 40000 body HP but floors at 1; BossComponent
         // enters BossDie/Defeated when health<=1. No ordinary corpse/take-damage death path.
         if (IsBossZombie) { if (amount <= 0 || !IsAlive || Health <= 1) return false; Health = Math.Max(1, Health - amount); return false; }
@@ -1024,8 +1041,10 @@ public sealed partial class ActorInstance
         if (flags.HasFlag(DamageFlags.Burn))
             return ApplyBurn();
         // Zombie::TakeDamage 7977-7980 early return for PHASE_JACK_IN_THE_BOX_POPPING.
-        // Burn is above on purpose: Zombie::ApplyBurn has no phase check.
-        if (DamageImmune)
+        // Burn is above on purpose: Zombie::ApplyBurn has no phase check. MowDown is also
+        // above this gate: LawnMower::MowZombie calls Zombie::MowDown, never TakeDamage, so
+        // a popping Jack can be flattened (PHASE_ZOMBIE_MOWERED stops its explosion).
+        if (DamageImmune && kind != DamageKind.Mower)
             return false;
         if (flags.HasFlag(DamageFlags.HelmetOnly))
         {
@@ -1819,6 +1838,9 @@ public sealed partial class ActorInstance
         // presentation hides Definition.Vault.DropPoleHidePrefixes before the overlay.
         if (Definition.Vault is not null)
             VaultPoleDropped = true;
+        // MowDown overwrites PHASE_JACK_IN_THE_BOX_POPPING: the TakeDamage immunity ends
+        // with the phase (source checks mZombiePhase==POPPING, now MOWERED).
+        DamageImmune = false;
         Phase = ActorPhase.Dying;
         return true;
     }

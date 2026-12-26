@@ -30,6 +30,8 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     public bool IsFireBall { get; private set; }
     public bool FireballActive { get; private set; }
     public float FireballX { get; private set; }
+    /// <summary>R163 last reason the active spit ball left play (left/jalapeno/iceshroom/bossdeath).</summary>
+    public string FireballDestructionReason { get; private set; } = string.Empty;
     public int PhaseTicks => _phaseTicks;
     public BossComponent(ComponentDefinition definition, ActorDefinition actor) { _=definition; _=actor; }
     public string Type => "boss";
@@ -53,7 +55,7 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
             actor.BodyTopOffset = melee.BodyTop - actor.Y;
         }
         BossMode=0; SummonCounter=500; HeadCounter=5000; StompCounter=0; BungeeCounter=0; _phaseTicks=0; _fired=false; _reported=false;
-        _bungees.Clear(); FireballActive=false; FireballX=-999f;
+        _bungees.Clear(); FireballActive=false; FireballX=-999f; FireRow=-1; FireballDestructionReason=string.Empty;
     }
     public void PreTick(ActorInstance actor, ActorContext context) { _=context; actor.ComponentOwnsWalk=true; }
     private void GoIdle(ActorInstance actor, ActorContext context)
@@ -61,7 +63,12 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     public void Tick(ActorInstance actor, ActorContext context)
     {
         if (actor.State==Defeated || _reported) return;
-        if (actor.Health<=1 && actor.State is Idle or HeadIdleBefore or HeadIdleAfter or Enter or HeadEnter)
+        // Zombie.cpp 10263-10439: only Idle, HEAD_IDLE_BEFORE_SPIT and HEAD_IDLE_AFTER_SPIT
+        // check mBodyHealth==1 and start death. HEAD_SPIT does NOT: a lethal hit there floors
+        // HP at 1 and waits for the clip to finish. IceTrap stops this component (including
+        // _phaseTicks) before the switch, so freezing keeps the boss locked at 1 HP in the
+        // spit clip; on thawing it completes -> HEAD_IDLE_AFTER_SPIT -> Die() next tick.
+        if (actor.Health<=1 && actor.State is Idle or HeadIdleBefore or HeadIdleAfter)
         { Die(actor,context); return; }
         UpdateFireball(actor,context);
         if (actor.Immobilized) return;
@@ -118,19 +125,25 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
                 if (_phaseTicks>=320) GoIdle(actor,context);
                 return;
             case HeadEnter:
-                if (_phaseTicks>=475) { actor.State=HeadIdleBefore; _phaseTicks=500; _fired=false; }
+                if (_phaseTicks>=475) { actor.State=HeadIdleBefore; _phaseTicks=0; _fired=false; }
                 return;
             case HeadIdleBefore:
                 if (actor.Health<=1) { Die(actor,context); return; }
-                if (_phaseTicks--<=0) { FireRow=context.Rng.NextBelow(5); IsFireBall=context.Rng.NextBelow(2)==0; actor.State=HeadSpit; _phaseTicks=0; _fired=false; }
+                // R163: Tick increments _phaseTicks at the top. The old `_phaseTicks--<=0`
+                // after that ++ kept the counter at 500 forever (501<=0 false -> post-- 500),
+                // so HeadSpit (and therefore the boss fireball) was unreachable. Original
+                // Zombie.cpp 4347-4350 decrements mPhaseCounter every tick and UpdateBoss
+                // 10394-10405 spits when the 500-tick counter reaches 0.
+                if (_phaseTicks>=500) { FireRow=context.Rng.NextBelow(5); IsFireBall=context.Rng.NextBelow(2)==0; actor.State=HeadSpit; _phaseTicks=0; _fired=false; }
                 return;
             case HeadSpit:
-                if (!_fired && _phaseTicks>=142) { _fired=true; FireballX=455f; FireballActive=true; }
-                if (_phaseTicks>=338) { actor.State=HeadIdleAfter; _phaseTicks=300; }
+                if (!_fired && _phaseTicks>=142) { _fired=true; FireballX=455f; FireballActive=true; FireballDestructionReason=string.Empty; }
+                if (_phaseTicks>=338) { actor.State=HeadIdleAfter; _phaseTicks=0; }
                 return;
             case HeadIdleAfter:
                 if (actor.Health<=1) { Die(actor,context); return; }
-                if (_phaseTicks--<=0) { actor.State=HeadLeave; _phaseTicks=0; _fired=false; }
+                // R163: same ++ / post-- deadlock as HeadIdleBefore; original 300-tick wait (10424-10438).
+                if (_phaseTicks>=300) { actor.State=HeadLeave; _phaseTicks=0; _fired=false; }
                 return;
             case HeadLeave:
                 if (_phaseTicks>=375) GoIdle(actor,context);
@@ -139,7 +152,12 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     }
     private void Die(ActorInstance actor, ActorContext context)
     {
-        if (_reported) return; _reported=true; actor.State=Defeated; FireballActive=false; actor.ComponentOwnsWalk=false;
+        if (_reported) return; _reported=true; actor.State=Defeated;
+        if(FireballActive) FireballDestructionReason="bossdeath";
+        FireballActive=false; actor.ComponentOwnsWalk=false;
+        // Zombie::PlayDeathAnim 8929-8933 clears IceTrap before anim_death; doing it here
+        // also lets the death clip play instead of remaining in the frozen hold branch.
+        actor.RemoveColdEffects();
         context.Host.BossDefeated(actor);
     }
     public bool AnyStompRow(ActorInstance actor, ActorContext context)
@@ -172,7 +190,11 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     {
         actor.State=Spawning; _phaseTicks=0; _fired=false;
         SummonCounter = context.Rng.NextRange(150,251) + (BossMode==0?300:BossMode==1?200:0);
-        TargetRow=context.Rng.NextRange(0,5);
+        // R163 Zombie.cpp 9813: mTargetRow = mBoard->PickRowForNewZombie(ZOMBIE_NORMAL).
+        // The shared WaveRowPicker applies the mower-loss weights (0.01 on a lost row while
+        // the boss level's mCurrentWave stays 0) and the smooth last/second counters; it
+        // consumes one 31-bit RandFloat instead of RandRangeInt's modulo draw.
+        TargetRow=context.Host.PickRowForNewZombie("Z_01");
     }
     private void SpawnContact(ActorInstance actor, ActorContext context)
     {
@@ -190,8 +212,17 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     {
         for(var i=0;i<3;i++)
         {
+            var col=Math.Min(8,TargetCol+i);
             var h=context.Host.SpawnSummonedZombie(actor,"Z_21",0,680f+i*15f,i); _bungees.Add(h);
-            var z=context.Host.FindActor(h); if(z is not null){ z.BungeeTargetCol=Math.Min(8,TargetCol+i); z.Altitude=z.Y-30f; }
+            if(h==0) continue;
+            var z=context.Host.FindActor(h); if(z is not null)
+            {
+                // Zombie.cpp 9937-9947 BossBungeeSpawn: after the normal Bungee Initialize pick,
+                // pick again restricted to mTargetCol+i so targetCol/row/X/Y stay one cell; then
+                // mAltitude = mPosY - 30. (Prior code overwrote only BungeeTargetCol, leaving the
+                // all-column pick row and the 680+i*15/row-0 X/Y from SpawnSummonedZombie.)
+                BungeeComponent.PickBungeeZombieTarget(z, context, col); z.Altitude=z.Y-30f;
+            }
         }
         context.Cue("boing");
     }
@@ -199,7 +230,41 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     {
         if(!FireballActive) return;
         FireballX-=4f; var col=BoardGeometry.PixelToGridX((int)MathF.Floor(FireballX+75f));
-        if(col>=0&&col<BoardGeometry.Columns) context.Host.SquishPlantsInCellRequest(actor,col,FireRow);
-        if(FireballX<-180f) FireballActive=false;
+        // Zombie.cpp 10150 SquishAllInSquare(ATTACKTYPE_DRIVE_OVER): ordinary plants squish;
+        // live Spikeweed/Spikerock survive; awake ashes and armed mines run DoSpecial.
+        if(col>=0&&col<BoardGeometry.Columns) context.Host.SquishPlantsInCellRequest(actor,col,FireRow,0,driveOver:true);
+        // R163 Zombie.cpp 10152-10161: mower sweep after SquishAllInSquare. Gate inside the
+        // host: !dead, not already MOWER_SQUISHED, same mFireballRow, aPosX < mPosX < aPosX+50.
+        // LawnMower::SquishMower does NOT write mWaveRowGotLawnMowered (only StartMower does).
+        context.Host.BossFireballMowerRequest(actor, FireRow, FireballX);
+        if(FireballX<-180f) { FireballActive=false; FireballDestructionReason="left"; }
+    }
+
+    /// <summary>R163 Zombie.cpp 10466-10494: when another boss death clears the board, every
+    /// live zombie calls DieWithLoot; a second ZOMBIE_BOSS runs BossDie and destroys its own
+    /// in-flight ball. The host calls this just before DieNoLoot so the second component
+    /// cannot keep reporting an active ball or re-enter BossDefeated.</summary>
+    public void ClearOnBossBoardWipe()
+    {
+        if(FireballActive) FireballDestructionReason="bossclear";
+        FireballActive=false; _reported=true; _fired=true;
+    }
+
+    /// <summary>R163 Zombie.cpp 10035-10051 BossDestroyIceballInRow: only an active ICE ball
+    /// in the burning row is destroyed. CherryBomb/Doom never call BurnRow, so they cannot
+    /// remove either ball.</summary>
+    public bool DestroyIceballByJalapeno(int row)
+    {
+        if(!FireballActive || IsFireBall || FireRow!=row) return false;
+        FireballActive=false; FireballDestructionReason="jalapeno"; return true;
+    }
+
+    /// <summary>R163 Zombie.cpp 10053-10073 BossDestroyFireball: Plant::IceZombies calls this
+    /// after HitIceTrap on every zombie. Only the active FIRE ball is destroyed, not row-gated.
+    /// Jalapeno and other ashes do not destroy the fire ball.</summary>
+    public bool DestroyFireballByIceShroom()
+    {
+        if(!FireballActive || !IsFireBall) return false;
+        FireballActive=false; FireballDestructionReason="iceshroom"; return true;
     }
 }

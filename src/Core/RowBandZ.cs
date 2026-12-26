@@ -38,6 +38,16 @@ public static class RowBandZ
     /// <summary>R15-V02: source WalkIntoHouse sets mRenderOrder=MakeRenderOrder(ZOMBIE,2,0):
     /// above the forced row2 plant, below every ordinary row2 zombie (offset4 body slot10).</summary>
     public const int HouseEntryZombieSlot = 5;
+    /// <summary>R163: placed ladder layer. Source GridItem_LADDER = PLANT+800 (302800) sits above
+    /// the plant and below every zombie layer (303000+). It used to share slot 9 with the
+    /// Bobsled band; moved to the free slot 4 so source Bobsled aRenderOffset sublayers fit
+    /// in 6..9 (all strictly below the ordinary zombie body slot 10 = source offset 4).</summary>
+    public const int LadderSlot = 4;
+    /// <summary>R163: ZombieInitialize 524-554 ZOMBIE_BOBSLED aRenderOffset: leader 3,
+    /// follower slot1 1, slot2 2, slot3 0. Source mRenderOrder = ZOMBIE row + aRenderOffset,
+    /// so the 4 team members draw in the order slot3(6) &lt; slot1(7) &lt; slot2(8) &lt; leader(9)
+    /// and every one of them stays below an ordinary zombie (offset4 → slot10).</summary>
+    public const int BobsledBodySlot = 6;
     public const int ZombieBodySlot = 10;
     public const int ZombieLimbSlot = 11;
     public const int DancerHeadSlot = 12;
@@ -82,6 +92,9 @@ public static class RowBandZ
     public static int Crater(int row) => At(row, CraterOffset);
     public static int Grave(int row) => At(row, GraveOffset);
     public static int Plant(int row) => At(row, PlantSlot);
+    public static int Ladder(int row) => At(row, LadderSlot);
+    public static int BobsledBody(int row, int sourceRenderOffset) =>
+        At(row, BobsledBodySlot + (sourceRenderOffset < 0 ? 0 : sourceRenderOffset > 3 ? 3 : sourceRenderOffset));
     public static int ZombieBody(int row) => At(row, ZombieBodySlot);
     public static int ZombieLimb(int row) => At(row, ZombieLimbSlot);
     public static int DancerHead(int row) => At(row, DancerHeadSlot);

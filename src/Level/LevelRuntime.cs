@@ -29,6 +29,9 @@ public enum MowerPhase
     Idle,
     Running,
     Finished,
+    /// <summary>R163 LawnMowerState::MOWER_SQUISHED (boss fireball only): 500-tick
+    /// mSquishedCounter then Die(); inert, not a mower-loss protection event.</summary>
+    Squished,
 }
 
 /// <summary>r116: original LawnMower::MowerHeight for the pool cleaner (LAWNMOWER_POOL).</summary>
@@ -716,7 +719,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     };
     /// <summary>任一推车已经触发（原版 mower 一旦滚出就消失，不再保护该行）。</summary>
     public bool MowerUsed => _mowers.Values.Any(mower =>
-        mower.Phase is MowerPhase.Running or MowerPhase.Finished);
+        mower.Phase is MowerPhase.Running or MowerPhase.Finished or MowerPhase.Squished);
     public bool HouseEntryActive => _houseEntryActive;
     /// <summary>CutScene mCutsceneTime in ms (0..11000).</summary>
     public int HouseEntryTicks => _houseEntryTicks;

@@ -231,7 +231,7 @@ public static class ComponentParameterRules
             ["coffeeBean"] = Specs(),
             ["garlic"] = Specs(), // W5 M6 marker: WalkerComponent yuckyFace trigger/food rules
             ["umbrella"] = Specs(I("triggeredCountdown"), I("blockRateFps"), I("blockFrames"), S("blockAnimation")),
-            ["gargantuar"] = Specs(N("smashTime"), N("throwTime"), N("smashRateFps"), N("smashFrames"), N("throwRateFps"), N("throwFrames"), S("impActorId"), N("impGravity")),
+            ["gargantuar"] = Specs(N("smashTime"), N("throwTime"), N("smashRateFps"), N("smashFrames"), N("throwRateFps"), N("throwFrames"), S("impActorId"), N("impGravity"), I("smashDamage"), I("poleDefaultLevelIndex")),
             ["imp"] = Specs(N("gravity"), N("landRateFps"), N("landFrames")),
             ["marigold"] = Specs(I("initialMinTicks"), I("initialMaxTicks"), I("intervalMinTicks"), I("intervalMaxTicks"), I("endingTicks"), I("goldChancePercent")),
             ["boss"] = Specs(),

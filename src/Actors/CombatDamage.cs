@@ -127,9 +127,28 @@ public static class CombatEligibility
             return false; // Zombie.cpp 8107-8110
         if (zombie.BungeeDropImmune)
             return false; // Zombie.cpp 8112-8115
+        // R163 GOTY Zombie::EffectedByDamage 8212-8226: PHASE_IMP_GETTING_THROWN is in the
+        // off-ground class: return TestBit(flags, DAMAGES_OFF_GROUND=16). LANDING(72) is NOT in
+        // that list and falls through to the ordinary target rules.
+        if (zombie.IsZombie && zombie.Definition.HasComponent("imp") && zombie.State == ImpComponent.StateThrown)
+            return rangeFlags.HasFlag(DamageRangeFlags.OffGround);
+        // R163 Zombie.cpp 8117-8135: a boss is damageable only while its head is down
+        // (PHASE_BOSS_HEAD_IDLE_BEFORE_SPIT 87, HEAD_IDLE_AFTER_SPIT 88, HEAD_SPIT 89).
+        // HeadEnter/HeadLeave are excluded by the last phase test in the source, and all
+        // standing/attack phases (Enter/Idle/Spawning/Stomping/Bungee/RV) return false.
+        // Charmed zombies do not use EffectedByDamage for their bite (FindZombieTarget),
+        // so a hypnotised zombie can still chew the standing boss on the boss row.
+        if (zombie.IsBossZombie && !IsBossDamageExposed(zombie))
+            return false;
         return EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage, zombie.Flying,
             zombie.Underground, zombie.OffGroundOnly);
     }
+
+    /// <summary>R163 Zombie.cpp 8117-8135: only the three head-down phases are reachable.
+    /// Kept as a shared helper so the live ActorInstance gate and ActorSnapshot gate agree.
+    /// </summary>
+    public static bool IsBossDamageExposed(ActorInstance zombie) =>
+        zombie.State is BossComponent.HeadIdleBefore or BossComponent.HeadIdleAfter or BossComponent.HeadSpit;
 
     /// <summary>Board::KillAllZombiesInRadius 9377 / Plant::BurnRow 4233 skip only mDead; after
     /// that EffectedByDamage(8088-8101) rejects IsDeadOrDying unless the range mask carries

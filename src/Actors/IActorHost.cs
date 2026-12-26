@@ -78,6 +78,9 @@ public interface IActorHost
     int RowCount => 5;
     /// <summary>W5: board terrain for Bungee dirt-cell filtering; bare hosts default to Day.</summary>
     TerrainKind Terrain => TerrainKind.Day;
+    /// <summary>R163 original Board::mLevel (0-based adventure index): LevelPlan.Index is 1-based.
+    /// Used by Gargantuar Initialize level-48 forced-default-prop rule; -1 for bare test hosts.</summary>
+    int OriginalLevelIndex => -1;
 
     /// <summary>r116: true when the given board row is a pool water row (BoardGeometry.IsWaterRow).
     /// Bare/headless hosts and the legacy 20 levels inherit false.</summary>
@@ -607,7 +610,28 @@ public interface IActorHost
     /// <summary>Zombie::CheckSquish / SquishAllInSquare: squish every plant of the cell the
     /// rolling Zamboni's attack rectangle overlaps by &gt;= 20 (Plant::Squish). Returns the
     /// number of squished plants.</summary>
-    int SquishPlantsInCellRequest(ActorInstance source, int column, int row) => 0;
+    /// <param name="selectedTargetHandle">R163 extra: the plant found by FindPlantTarget at the
+    /// hammer event (Spikerock special only when this is the Spikerock itself; a Spikerock inside
+    /// a Pumpkin is skipped by SquishAllInSquare without damage or counter).</param>
+    /// <param name="driveOver">R163 Zombie.cpp 6483-6503 SquishAllInSquare(theAttackType):
+    /// ATTACKTYPE_DRIVE_OVER skips IsSpiky plants (Zomboni CheckSquish and Boss fire/iceball).
+    /// Direct Plant::Squish calls (boss stomp/RV, Gargantuar smash) do not skip a living
+    /// Spikeweed/Spikerock; the Spikerock gargantuar counter branch remains separate.</param>
+    int SquishPlantsInCellRequest(ActorInstance source, int column, int row, int selectedTargetHandle = 0, bool driveOver = false) => 0;
+
+    /// <summary>R163 Board::PickRowForNewZombie(theZombieType) (Board.cpp 2572-2621) for a
+    /// component summoner: Zombie::BossSpawnAttack (Zombie.cpp 9813) passes ZOMBIE_NORMAL
+    /// ("Z_01"). The LevelRuntime host routes it through the SAME shared six-row
+    /// mRowPickingArray / mWaveRowGotLawnMowered smooth picker as the normal wave spawner
+    /// (0.01 recently mowered, 0.5 at delta 2, 1.0 otherwise), consuming one RandFloat draw.
+    /// Bare hosts inherit a uniform fallback. Returns a 0-based board row.</summary>
+    int PickRowForNewZombie(string zombieActorId) => Rng.NextBelow(RowCount);
+
+    /// <summary>R163 Zombie::UpdateBossFireball (Zombie.cpp 10152-10161) mower sweep: for
+    /// every mower in <paramref name="row"/> whose mPosX is strictly inside
+    /// (fireballX, fireballX+50), call LawnMower::SquishMower. SquishMower does NOT write
+    /// mWaveRowGotLawnMowered (only StartMower does). Returns the number squished.</summary>
+    int BossFireballMowerRequest(ActorInstance source, int row, float fireballX) => 0;
 
     /// <summary>Zombie::CheckSquish(DRIVE_OVER) row scan: the first same-row plant whose
     /// Plant::GetPlantRect overlap with the zombie attack rect is &gt;= 20 gets its whole cell
@@ -844,7 +868,7 @@ public class NullActorHost : IActorHost
 
     public bool HasIceAtRow(int row) => IceRows.Contains(row);
     public bool CanAddBobSled() => CanAddBobSledFlag;
-    public virtual int SquishPlantsInCellRequest(ActorInstance source, int column, int row)
+    public virtual int SquishPlantsInCellRequest(ActorInstance source, int column, int row, int selectedTargetHandle = 0, bool driveOver = false)
     {
         SquishRequests.Add((source.Handle, column, row));
         return 0;

@@ -25,6 +25,17 @@ public sealed partial class ActorInstance
     /// <summary>When true the common walker does not walk or acquire food targets this tick.</summary>
     public bool WalkBlocked { get; set; }
 
+    /// <summary>Dancer/backup only: its PreTick set this when the troupe's ZombieNotWalking()
+    /// branch is what forces WalkBlocked in the DANCING_LEFT walk frames. The walker then keeps
+    /// the anim_walk frame clock advancing at mOriginalAnimRate while world X stays fixed
+    /// (source UpdateAnimSpeed calls ApplyAnimRate(mOriginalAnimRate) for ZombieNotWalking).</summary>
+    public bool DancerGroupPaused { get; set; }
+
+    /// <summary>Dancer/backup only: source mOriginalAnimRate, the last non-zero PlayZombieReanim
+    /// rate (moonwalk/snap 24, anim_armraise 18, SetAnimRate(0) for a freshly summoned backup).
+    /// UpdateAnimSpeed uses it for the group-paused walk frames, halves it while chilled.</summary>
+    public float DancerOriginalAnimRateFps { get; set; }
+
     /// <summary>Reverses the shared ground-gait displacement (generic direction override; currently 0 users).</summary>
     public bool WalkReverse { get; set; }
 
@@ -45,6 +56,8 @@ public sealed partial class ActorInstance
         FollowerHandles = Array.Empty<long>();
         Altitude = 0f;
         WalkBlocked = false;
+        DancerGroupPaused = false;
+        DancerOriginalAnimRateFps = 0f;
         WalkReverse = false;
         WalkVariantRollDisabled = false;
         WalkOverride = null;

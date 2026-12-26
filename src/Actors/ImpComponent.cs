@@ -2,10 +2,13 @@ using System;
 
 namespace PVZGodotZP.Actors;
 
-/// <summary>W5 M8 Z_25 IMP thrown flight (Zombie.cpp 2293-2320): PHASE_IMP_GETTING_THROWN71:
-/// velZ-=.05; altitude+=velZ; X-=velX; altitude<=0 -> LANDING72 anim_land@24fps; loop done ->
-/// normal0 + StartWalkAnim0. Normal on-board Imp remains ordinary walker/eater. Thrown/LANDING
-/// damage immune via ActorInstance.ApplyDamage and snapshot EffectedByDamage gate.</summary>
+/// <summary>W5 M8 Z_25 IMP thrown flight (Zombie.cpp 2321-2348): PHASE_IMP_GETTING_THROWN71:
+/// velZ-=.05; altitude+=velZ; X-=velX; then aDiffY=GetPosYBasedOnRow(mRow)-mPosY;
+/// mPosY+=aDiffY; mAltitude+=aDiffY; altitude<=0 -> LANDING72 anim_land@24fps; loop done ->
+/// normal0 + StartWalkAnim0. Normal on-board Imp remains ordinary walker/eater. R163: thrown
+/// is the source off-ground damage class (EffectedByDamage returns DAMAGES_OFF_GROUND bit4):
+/// 127 explosions (Cherry/Doom/Jalapeno/Cob) reach it but range-flag-1 shots do not; LANDING
+/// is an ordinary zombie again (not off-ground). Explosive deaths are immediate (no anim).</summary>
 public sealed class ImpComponent : IActorComponent, IPreTickActorComponent
 {
     public const int StateNormal = 0;
@@ -19,20 +22,35 @@ public sealed class ImpComponent : IActorComponent, IPreTickActorComponent
     }
     public string Type => "imp";
     public void OnSpawn(ActorInstance actor, ActorContext context)
-    { _ = context; actor.State = StateNormal; actor.ImpVelocityX = 0f; actor.ImpVelocityZ = 0f; actor.ImpLandingAnimationTime = 0f; actor.ComponentOwnsWalk = false; }
+    { _ = context; actor.State = StateNormal; actor.ImpVelocityX = 0f; actor.ImpVelocityZ = 0f; actor.ImpLandingAnimationTime = 0f; actor.ImpThrownAnimationTicks = 0; actor.ShadowAddsAltitude = false; actor.ComponentOwnsWalk = false; }
     public void PreTick(ActorInstance actor, ActorContext context)
     { _ = context; actor.ComponentOwnsWalk = actor.State is StateThrown or StateLanding; }
     public void Tick(ActorInstance actor, ActorContext context)
     {
         if (actor.IsPreview || !actor.AiEnabled || !actor.IsAlive) return;
         if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead) return;
+        // R163: source UpdateZombieImp runs inside UpdateActions, gated by !IsImmobilizied().
+        // An ice-trapped/buttered thrown Imp holds its altitude and animation cursor.
+        if (actor.Immobilized) return;
+        actor.ShadowAddsAltitude = actor.State == StateThrown;
         if (actor.State == StateThrown)
         {
+            actor.ImpThrownAnimationTicks++;
             actor.ImpVelocityZ -= _gravity;
             actor.Altitude += actor.ImpVelocityZ;
             actor.X -= actor.ImpVelocityX;
+            // R163 GOTY Zombie.cpp 2329-2331 (PvZ-Portable 2329-2331): aDiffY =
+            // GetPosYBasedOnRow(mRow) - mPosY; mPosY += aDiffY; mAltitude += aDiffY.
+            // On the roof slope this snaps the logical ground anchor to the Imp's own X
+            // (the previous StepZombieRowPosition only moved 1 px/tick) and adds the same
+            // delta to altitude, so the drawn parabola is unchanged while the shadow (drawn
+            // at mPosY, see Zombie::DrawShadow 9638-9646) travels along the straight slope.
+            var desiredY = context.Host.GetZombieRowY(actor.X, actor.Row) + actor.RowYOffset;
+            var diffY = desiredY - actor.Y;
+            actor.Y += diffY;
+            actor.Altitude += diffY;
             if (actor.Altitude <= 0f)
-            { actor.Altitude = 0f; actor.State = StateLanding; actor.ImpLandingAnimationTime = 0f; actor.ComponentOwnsWalk = true; }
+            { actor.Altitude = 0f; actor.State = StateLanding; actor.ImpLandingAnimationTime = 0f; actor.ComponentOwnsWalk = true; actor.ShadowAddsAltitude = false; }
             return;
         }
         if (actor.State == StateLanding)

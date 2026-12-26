@@ -35,4 +35,11 @@ public sealed class MowerRuntime
     public string Animation = "anim_normal";
     /// <summary>True while the PoolCleaner clip is PLAY_ONCE_AND_HOLD (anim_suck / anim_landsuck).</summary>
     public bool AnimationHolds;
+    /// <summary>R163 LawnMower::mSquishedCounter (LawnMower.cpp 182-190,408-417): starts at 500
+    /// on SquishMower, ticks down in MOWER_SQUISHED, Die() at 0. Never a protection event.</summary>
+    public int SquishedTicks;
+    /// <summary>AnimFrame frozen at SquishMower time (the squished mower never advances reanim).</summary>
+    public float SquishAnimFrame;
+    /// <summary>AnimTime frozen at SquishMower time.</summary>
+    public float SquishAnimTime;
 }

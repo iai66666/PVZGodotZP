@@ -116,7 +116,7 @@ public sealed class BungeeComponent : IActorComponent
             actor.Altitude = CutsceneAltitudeFor(actor.StateTimer);
             return;
         }
-        PickTarget(actor, context);
+        PickBungeeZombieTarget(actor, context);
         if (actor.RemoveRequested || !actor.IsAlive)
             return;
         actor.BungeePhase = Diving; // 320
@@ -157,7 +157,10 @@ public sealed class BungeeComponent : IActorComponent
         return count;
     }
 
-    private static void PickTarget(ActorInstance actor, ActorContext context)
+    /// <summary>Zombie::PickBungeeZombieTarget 1090-1151. onlyColumn = -1 picks any column
+    /// (Zombie::Initialize 313); BossBungeeSpawn 9944 passes mTargetCol+i so the weighted pick
+    /// is restricted to that column and sets mTargetCol/mRow/mPosX/mPosY together.</summary>
+    public static void PickBungeeZombieTarget(ActorInstance actor, ActorContext context, int onlyColumn = -1)
     {
         var host = context.Host;
         var plants = host.PlantInstances;
@@ -169,6 +172,7 @@ public sealed class BungeeComponent : IActorComponent
         var picks = new List<(int X, int Y, int Weight)>(45);
         for (var x = 0; x < BoardGeometry.Columns; x++)
         {
+            if (onlyColumn >= 0 && x != onlyColumn) continue;
             for (var y = 0; y < host.RowCount; y++)
             {
                 if (host.HasGraveStoneAt(x, y)) continue;

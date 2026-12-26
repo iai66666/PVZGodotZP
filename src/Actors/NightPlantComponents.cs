@@ -277,6 +277,10 @@ public static class IceTrapRules
         !(zombie.Definition.JackInTheBox is not null && zombie.State == JackInTheBoxComponent.StatePopping) &&
         zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
             or ActorPhase.DolphinInJump or ActorPhase.SledCrashing) &&
+        // R163 GOTY Zombie::CanBeFrozen 8137-8152: PHASE_IMP_GETTING_THROWN / PHASE_IMP_LANDING
+        // are never frozen (HitIceTrap still ApplyChill(true) first via CanBeChilled, which
+        // has no Imp exclusion, then returns before the ice trap and the 20 damage).
+        !(zombie.Definition.HasComponent("imp") && zombie.State is ImpComponent.StateThrown or ImpComponent.StateLanding) &&
         // R62 / Zombie.cpp 8065-8086 CanBeFrozen last line: Bungee only while AT_BOTTOM.
         // Diving/Grabbing remain CanBeChilled (slow only) but Ice-shroom must not set IceTrap.
         (!zombie.IsBungeeZombie || zombie.BungeePhase == BungeeComponent.AtBottom);
@@ -592,16 +596,20 @@ public static class ZombieMeleeRules
     public static float HorizontalOverlap(ActorInstance actor, ActorInstance other)
     {
         var self = actor.Definition.Melee ?? Default;
-        var target = other.Definition.Melee ?? Default;
         var selfLeft = self.AttackLeft;
         if (ZombieAttackRules.IsWalkingBackwards(actor))
             selfLeft = self.Width - selfLeft - self.AttackWidth;
-        var targetLeft = target.BodyLeft;
-        if (ZombieAttackRules.IsWalkingBackwards(other))
-            targetLeft = target.Width - targetLeft - target.BodyWidth;
+        // R163: read the LIVE GetZombieRect span. Boss OnSpawn sets a per-instance override
+        // (bodyLeft 700 minus mPosX 700 = 0, width 90) because the source starts the boss
+        // at mPosX=0 with an absolute rect x=700..790; raw Definition.Melee.BodyLeft=700
+        // would place the chew target at State.X+700=1400 and no charmed zombie could reach it.
+        // ZombieBodySpan.From already mirrors a backwards (mind-controlled) body around
+        // mWidth, so do not mirror the target a second time here.
+        var targetBody = ZombieBodySpan.From(other);
+        var targetLeft = other.X + targetBody.Left;
         var selfRight = actor.X + selfLeft + self.AttackWidth;
-        var targetRight = other.X + targetLeft + target.BodyWidth;
-        return MathF.Min(selfRight, targetRight) - MathF.Max(actor.X + selfLeft, other.X + targetLeft);
+        var targetRight = targetLeft + targetBody.Width;
+        return MathF.Min(selfRight, targetRight) - MathF.Max(actor.X + selfLeft, targetLeft);
     }
     private static readonly ZombieMeleeRectDefinition Default = new();
 

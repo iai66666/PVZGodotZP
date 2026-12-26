@@ -1576,8 +1576,8 @@ public partial class LevelScene
             _runtime.HouseEntryStartX <= -100f && _runtime.HouseEntryStartX > -101f &&
             _houseEntryActor == houseActor && houseActor.GetParent() == _houseEntryClip &&
             _runtime.BoardShiftX == 0f && _runtime.HouseEntryTicks == 0 && _houseDoorTopLayer.Visible);
-        Check("WalkIntoHouse forces row2/y250/HouseEntryZombieSlot (above row2 plant, below ordinary row2 zombie), clips x<-123 and hides before ShowZombieWalking",
-            houseActor != null && houseActor.State.Row == 2 && houseActor.State.Y == 250f &&
+        Check("WalkIntoHouse forces row2/y290 (source mPosY)/HouseEntryZombieSlot (above row2 plant, below ordinary row2 zombie), clips x<-123 and hides before ShowZombieWalking",
+            houseActor != null && houseActor.State.Row == 2 && houseActor.State.Y == 290f &&
             houseActor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot) && !houseActor.Visible && _houseEntryClip.ClipContents &&
             _houseEntryClip.Position == new Vector2(-123f, 0f) &&
             _houseEntryClip.Size == new Vector2(800f, 600f) &&
@@ -1636,14 +1636,14 @@ public partial class LevelScene
             : default;
         Check("house-entry board pan mid = 110px (double smoothstep)",
             _runtime.HouseEntryTicks == 2500 && Math.Abs(_runtime.BoardShiftX - 110f) < 0.01f);
-        Check("WalkIntoHouse keeps anim_walk on row 2 at y=250 (PZP 290-40), walks via _ground from startX",
+        Check("WalkIntoHouse keeps anim_walk on row 2 at y=290 (source mPosY unchanged, R163), walks via _ground from startX",
             houseActor != null && houseActor.Visible && _houseEntryWalkAnimation is "anim_walk" or "anim_walk2" &&
             houseActor.Sprite?.Body?.CurrentAnimation?.Name == _houseEntryWalkAnimation &&
             Math.Abs(houseActor.State.X - expectedMid.X) < 0.001f &&
             houseActor.State.WalkFrame == expectedMid.Frame &&
             Math.Abs(houseActor.State.WalkFrameCursor - expectedMid.Cursor) < 0.001f &&
-            expectedMid.X < _houseEntryWalkStartX - 1f && houseActor.State.Row == 2 && houseActor.State.Y == 250f &&
-            houseActor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot) && houseActor.Position.Y == 250f &&
+            expectedMid.X < _houseEntryWalkStartX - 1f && houseActor.State.Row == 2 && houseActor.State.Y == 290f &&
+            houseActor.ZIndex == RowBandZ.At(2, RowBandZ.HouseEntryZombieSlot) && houseActor.Position.Y == 290f &&
             Math.Abs(houseActor.Position.X + _houseEntryClip.Position.X - houseActor.State.X) < 0.001f);
         var shadowSource = _houseShadowLayer?.Source;
         var shadowFiltered = shadowSource != null && _houseShadowOriginalSource != null && houseActor != null &&

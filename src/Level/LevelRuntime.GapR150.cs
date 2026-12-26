@@ -11,7 +11,15 @@ public sealed partial class LevelRuntime
     /// component particles; owner may be dead? then no event consumer).</summary>
     /// <summary>R151 M5/F-07 Board.cpp9404-9417: kill ladders in the (2*range+1)^2 grid
     /// square centered on PixelToGridKeepOnBoard(impact cx,cy). GridItemDie removes ladder only.</summary>
-    private int KillLaddersInCobSquare(float worldX, float worldY, int range)
+    private int KillLaddersInCobSquare(float worldX, float worldY, int range) =>
+        ClearLaddersInGridSquare(worldX, worldY, range);
+
+    /// <summary>R163 Board::KillAllZombiesInRadius 9402-9417: kill every GRIDITEM_LADDER in the
+    /// (2*range+1)^2 grid square centered on PixelToGridXKeepOnBoard(theX) /
+    /// PixelToGridYKeepOnBoard(theX, theY). Shared by the radial ExplosionSpec path and the
+    /// R151 Cob Cannon square (same source function/cell conversion). GridItemDie removes only
+    /// the ladder, never a plant.</summary>
+    public int ClearLaddersInGridSquare(float worldX, float worldY, int range)
     {
         var gx = BoardGeometry.PixelToGridXKeepOnBoard((int)worldX);
         var gy = BoardGeometry.PixelToGridYKeepOnBoard((int)worldX, (int)worldY, Plan.Terrain, Plan.Rows);

@@ -107,7 +107,16 @@ public sealed partial class LevelRuntime
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive) continue;
             if (catalog.Get(snapshot.ActorId).PlantFlying) continue; // Plant::IsFlying excludes INSTANT_COFFEE
-            current[snapshot.Handle] = (PlantStackRules.CellColumn(snapshot.X), snapshot.Row);
+            // R163: Plant::Die uses the FIXED mPlantCol, not the live mX. A jumping Squash moves
+            // mX across columns while mPlantCol stays its planting cell (PlantStackRules.CellColumn
+            // prefers the stored PlantCellColumn). Using snapshot.X here tracked the airborne
+            // squash in its landing column, so the original cell's ladder was never cleared when
+            // the squash later died.
+            var state = (Bridge as ActorSceneBridge)?.TryGetActorState(snapshot.Handle);
+            var cellColumn = state is not null
+                ? PlantStackRules.CellColumn(state)
+                : PlantStackRules.CellColumn(snapshot.X);
+            current[snapshot.Handle] = (cellColumn, snapshot.Row);
         }
         if (_ladders.Count > 0)
         {

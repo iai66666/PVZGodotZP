@@ -57,14 +57,19 @@ public sealed partial class LevelRuntime
     internal int CountEmptyFlowerPotsForBoss()
     {
         if (Bridge is not IActorCombatBridge combat) return 0;
-        var actors = combat.SnapshotActors(); var empty = 0;
+        // Original Board::CountEmptyPotsOrLilies(SEED_FLOWERPOT) (1051 Board.cpp 2316-2328):
+        // every FlowerPot whose cell has no normal-position plant. GetPlantsOnLawn 2175-2242
+        // files FlowerPot/LilyPad as mUnderPlant, Pumpkin separately, flying plants separately,
+        // and skips NotOnGround plants. The previous 'any other live plant within 30px' scan
+        // counted pumpkin/flying/grabbed plants as occupants; reuse the runtime's faithful
+        // GetPlantsOnLawn equivalent instead. Read by Challenge::UpdateConveyorBelt 1881-1894.
+        var actors = combat.SnapshotActors();
+        var empty = 0;
         foreach (var pot in actors)
         {
             if (!pot.IsPlant || !pot.IsAlive || pot.ActorId != "P_34") continue;
-            var occupied = false;
-            foreach (var other in actors)
-                if (other.IsPlant && other.IsAlive && other.Handle != pot.Handle && other.Row == pot.Row && MathF.Abs(other.X - pot.X) < 30f) { occupied = true; break; }
-            if (!occupied) empty++;
+            FindPlantsAtCell(pot.X, pot.Row, out _, out _, out var normalPlant);
+            if (normalPlant is null) empty++;
         }
         return empty;
     }

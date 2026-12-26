@@ -35,13 +35,17 @@ public static class NightZombieRules
     /// <summary>Hypnotized zombies belong to the night plant runtime (Hypno-shroom); Dancer/Backup release relations on it.</summary>
     public static bool IsMindControlled(ActorInstance actor) => actor.MindControlled;
 
-    /// <summary>Frozen by Ice-shroom (IceTrapTicks): the original skips phase timers and movement while immobilized.</summary>
-    public static bool IsImmobilized(ActorInstance actor) => actor.IceTrapTicks > 0;
+    /// <summary>Zombie::IsImmobilizied (Zombie.cpp 6590-6593): mIceTrapCounter &gt; 0 || mButteredCounter &gt; 0.
+    /// Either one skips UpdateActions / phase timers / movement (Step also gates every component on it).</summary>
+    public static bool IsImmobilized(ActorInstance actor) => actor.IceTrapTicks > 0 || actor.ButteredCounter > 0;
 
     /// <summary>
-    /// Source ZombieNotWalking DANCER/BACKUP branch: the whole troupe stands while the leader
-    /// or any live follower is eating or immobilized. Uses the host's board-order zombie list
-    /// (bridge: includes pending summoned actors); bare hosts still get the leader/self checks.
+    /// Source ZombieNotWalking DANCER/BACKUP branch (Zombie.cpp 3997-4025): the whole troupe
+    /// stands while the leader, self or any live member in the leader's mFollowerZombieID slots
+    /// is eating or immobilized (ice trap OR butter). It MUST walk the leader's slots and not
+    /// reverse-look up RelatedLeaderHandle: ApplyButter clears the buttered backup's
+    /// mRelatedZombieID while the leader's mFollowerZombieID[i] stays populated, so the rest of
+    /// the troupe stays paused by its (later thawed) member and the slot is never resummoned.
     /// </summary>
     public static bool DancerGroupBlocked(IActorHost host, ActorInstance leader, ActorInstance self)
     {
@@ -52,17 +56,59 @@ public static class NightZombieRules
             return true;
         if (leader is null)
             return false;
-        var list = host.ZombieInstances;
-        if (list is null)
+        var slots = leader.FollowerHandles;
+        if (slots is null)
             return false;
-        for (var i = 0; i < list.Count; i++)
+        for (var i = 0; i < slots.Length; i++)
         {
-            var zombie = list[i];
-            if (zombie is null || !zombie.IsAlive || !zombie.IsZombie)
+            var handle = slots[i];
+            if (handle == 0)
                 continue;
-            if (!ReferenceEquals(zombie, leader) && zombie.RelatedLeaderHandle != leader.Handle)
+            var zombie = host.FindActor(handle);
+            if (zombie is null || !zombie.IsAlive)
                 continue;
             if (zombie.Phase == ActorPhase.Attacking || IsImmobilized(zombie))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Source Zombie::IsMovingAtChilledSpeed (Zombie.cpp 6595-6631). Chilled when the actor's own
+    /// mChilledCounter &gt; 0, or when it is a DANCER / BACKUP_DANCER and the troupe leader or any
+    /// member in the leader's mFollowerZombieID slots has mChilledCounter &gt; 0.
+    ///
+    /// The backup's link to the leader is its mRelatedZombieID (RelatedLeaderHandle) ONLY:
+    /// ApplyButter nulls it, so a butter-thawed backup has left the troupe and is NOT slowed by
+    /// the remaining four being chilled — the original bug, deliberately preserved. The leader's
+    /// slot still lists that backup, so chilling the detached backup still slows the leader and
+    /// the other slot members (the slot loop is one-way, exactly like the C++ code).
+    /// </summary>
+    public static bool IsMovingAtChilledSpeed(IActorHost? host, ActorInstance actor)
+    {
+        if (actor.ChilledTicks > 0)
+            return true;
+        if (host is null)
+            return false;
+        if (actor.Definition.Dancer is null && actor.Definition.BackupDancer is null)
+            return false;
+        ActorInstance? leader = actor;
+        if (actor.Definition.Dancer is null)
+            leader = actor.RelatedLeaderHandle != 0 ? host.FindActor(actor.RelatedLeaderHandle) : null;
+        if (leader is null)
+            return false;
+        if (leader.ChilledTicks > 0)
+            return true;
+        var slots = leader.FollowerHandles;
+        if (slots is null)
+            return false;
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var handle = slots[i];
+            if (handle == 0)
+                continue;
+            var follower = host.FindActor(handle);
+            if (follower is not null && follower.ChilledTicks > 0)
                 return true;
         }
         return false;
@@ -223,6 +269,8 @@ public sealed class DancerComponent : IPreTickActorComponent
         actor.WalkSpeedMinOverride = _spec.MoveSpeed;
         actor.WalkSpeedMaxOverride = _spec.MoveSpeed;
         ApplyIntroGait(actor);
+        // PlayZombieReanim("anim_moonwalk", LOOP, 0, 24.0f) records mOriginalAnimRate=24.
+        actor.DancerOriginalAnimRateFps = actor.WalkRateFps;
     }
 
     private void ApplyIntroGait(ActorInstance actor)
@@ -256,6 +304,7 @@ public sealed class DancerComponent : IPreTickActorComponent
             actor.State = StateDancingLeft;
             actor.StateTimer = 0;
             actor.WalkBlocked = false;
+            actor.DancerGroupPaused = false;
             actor.WalkOverride = null;
             actor.WalkReverse = false;
             if (leavingSpecialPhase && actor.Definition.Walk is { } walk)
@@ -310,7 +359,12 @@ public sealed class DancerComponent : IPreTickActorComponent
                 // update is this tick's end-of-tick UpdateReanim, so do not also decrement here.
                 if (retrySnapStartedThisTick)
                     break;
-                if (actor.StateTimer > 0)
+                // SNAPPING/SNAPPING_RETRY completes when anim_point's mLoopCount>0 (42 updates at
+                // 24 fps). ApplyAnimRate halves the rate while IsMovingAtChilledSpeed() (24 -> 12
+                // fps), so the same clip takes 84 ticks: spend the warm-rate tick budget only
+                // every other tick while any troupe member is chilled.
+                if (actor.StateTimer > 0 &&
+                    (!NightZombieRules.IsMovingAtChilledSpeed(context.Host, actor) || (context.Tick & 1) == 0))
                     actor.StateTimer--;
                 if (actor.StateTimer <= 0)
                 {
@@ -350,6 +404,8 @@ public sealed class DancerComponent : IPreTickActorComponent
         actor.WalkOverride = null;
         actor.WalkReverse = false;
         _summonCounter = 0;
+        // PlayZombieReanim("anim_point", PLAY_ONCE_AND_HOLD, 20, 24.0f).
+        actor.DancerOriginalAnimRateFps = _spec.SnapRateFps;
         if (actor.Definition.Walk is { } walk)
         {
             actor.WalkAnimation = walk.Animation;
@@ -366,18 +422,29 @@ public sealed class DancerComponent : IPreTickActorComponent
         {
             case StateDancingIn:
                 actor.WalkBlocked = false;
+                actor.DancerGroupPaused = false;
                 actor.WalkOverride = _spec.IntroWalk;
                 actor.WalkReverse = false;
                 break;
             case StateDancingLeft:
                 actor.WalkOverride = null;
                 actor.WalkReverse = false;
-                actor.WalkBlocked = NightZombieRules.DanceBlocksWalk(context.Tick,
-                    _spec.DanceFrameTicks, _spec.DanceFrameCount, _spec.DanceWalkLastFrame) ||
-                    NightZombieRules.DancerGroupBlocked(context.Host, actor, actor);
+                var rhythmBlocked = NightZombieRules.DanceBlocksWalk(context.Tick,
+                    _spec.DanceFrameTicks, _spec.DanceFrameCount, _spec.DanceWalkLastFrame);
+                var groupBlocked = NightZombieRules.DancerGroupBlocked(context.Host, actor, actor);
+                actor.WalkBlocked = rhythmBlocked || groupBlocked;
+                // WalkBlocked from the troupe pause (not the arm-raise rhythm pause): the source
+                // UpdateZombieWalking returns early but UpdateAnimSpeed still applies
+                // mOriginalAnimRate, so anim_walk keeps looping on the spot (handled in Walker).
+                actor.DancerGroupPaused = groupBlocked && !rhythmBlocked;
+                // PlayZombieReanim("anim_armraise", LOOP, 10, 18.0f) records mOriginalAnimRate=18
+                // at the WALK_TO_RAISE / RAISE_LEFT_* transitions on the global dance frames.
+                if (rhythmBlocked)
+                    actor.DancerOriginalAnimRateFps = _spec.RaiseRateFps;
                 break;
             default:
                 actor.WalkBlocked = true;
+                actor.DancerGroupPaused = false;
                 break;
         }
     }
@@ -491,6 +558,7 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
         actor.FollowerHandles = Array.Empty<long>();
         actor.WalkOverride = null;
         actor.WalkReverse = false;
+        actor.DancerOriginalAnimRateFps = 0f; // SummonBackupDancer calls SetAnimRate(0.0f)
         actor.Speed = _spec.MoveSpeed;
         actor.WalkSpeedMinOverride = _spec.MoveSpeed;
         actor.WalkSpeedMaxOverride = _spec.MoveSpeed;
@@ -522,9 +590,20 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
 
         if (NightZombieRules.IsMindControlled(actor))
         {
-            // StartMindControlled clears mRelatedZombieID on a backup dancer.
+            // Zombie::StartMindControlled 7003-7019 (backup branch): clear this slot in the
+            // leader's mFollowerZombieID array and then its own mRelatedZombieID.
+            if (actor.RelatedLeaderHandle != 0)
+            {
+                var charmLeader = context.Host.FindActor(actor.RelatedLeaderHandle);
+                var charmSlots = charmLeader?.FollowerHandles;
+                if (charmSlots is not null)
+                    for (var slotIndex = 0; slotIndex < charmSlots.Length; slotIndex++)
+                        if (charmSlots[slotIndex] == actor.Handle)
+                            charmSlots[slotIndex] = 0;
+            }
             actor.RelatedLeaderHandle = 0;
             actor.SummonSlot = -1;
+            actor.DancerGroupPaused = false;
             if (actor.State == StateRising)
             {
                 actor.State = StateDancingLeft;
@@ -558,8 +637,10 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
             actor.Speed = _spec.MoveSpeed;
         }
 
-        var blocked = NightZombieRules.DanceBlocksWalk(context.Tick,
+        var rhythmBlocked = NightZombieRules.DanceBlocksWalk(context.Tick,
             _spec.DanceFrameTicks, _spec.DanceFrameCount, _spec.DanceWalkLastFrame);
+        var blocked = rhythmBlocked;
+        var groupBlocked = false;
         if (actor.RelatedLeaderHandle != 0)
         {
             var leader = context.Host.FindActor(actor.RelatedLeaderHandle);
@@ -574,9 +655,15 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
             {
                 // All dancers freeze while any member of the troupe is eating/immobilized.
                 blocked = true;
+                groupBlocked = true;
             }
         }
         actor.WalkBlocked = blocked;
+        // Group pause (not the arm-raise rhythm pause): Walker keeps the anim_walk clock
+        // looping at mOriginalAnimRate while world X is pinned.
+        actor.DancerGroupPaused = groupBlocked && !rhythmBlocked;
+        if (rhythmBlocked)
+            actor.DancerOriginalAnimRateFps = _spec.RaiseRateFps;
         actor.WalkOverride = null;
         actor.WalkReverse = false;
     }

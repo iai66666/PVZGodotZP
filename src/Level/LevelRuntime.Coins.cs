@@ -182,7 +182,7 @@ public sealed partial class LevelRuntime
     {
         var count = 0;
         foreach (var mower in _mowers.Values)
-            if (mower.Phase is not (MowerPhase.Running or MowerPhase.Finished))
+            if (mower.Phase is not (MowerPhase.Running or MowerPhase.Finished or MowerPhase.Squished))
                 count++;
         return count;
     }

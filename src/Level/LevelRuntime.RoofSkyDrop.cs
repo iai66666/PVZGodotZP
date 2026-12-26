@@ -11,11 +11,17 @@ public sealed partial class LevelRuntime
     public IReadOnlyList<int> SkyDropDroppedHandles => _skyDropDroppedHandles;
     public IReadOnlyList<int> SkyDropCarrierHandles => _skyDropCarrierHandles;
     public int SkyDropSpawnedCount => _skyDropDroppedHandles.Count;
+    /// <summary>R163: true once a roof sky-drop pass was skipped because the board Ice-shroom
+    /// freeze counter was still > 0 (the same gate as SpawnZombiesFromPool 4740).</summary>
+    public bool SkyDropCancelledByIce { get; private set; }
+    public int SkyDropCancelledTick { get; private set; } = -1;
 
     private void ResetRoofSkyDropState()
     {
         _skyDropDroppedHandles.Clear();
         _skyDropCarrierHandles.Clear();
+        SkyDropCancelledByIce = false;
+        SkyDropCancelledTick = -1;
         ResetBungeeBlitzState();
     }
 
@@ -30,7 +36,12 @@ public sealed partial class LevelRuntime
     private void SpawnZombiesFromSky()
     {
         if (_boardIceTrapCounter > 0)
+        {
+            SkyDropCancelledByIce = true;
+            SkyDropCancelledTick = BattleTick;
+            GD.Print($"LEVEL sky drop cancelled by ice counter={_boardIceTrapCounter} tick={BattleTick} wave={_waveIndex}/{WaveCount}");
             return;
+        }
         var spec = BungeeBlitzActive
             ? new RoofSkyDropSpec(Definition.BungeeBlitz!.FinalSkyCount, Definition.BungeeBlitz.FinalSkyPoints)
             : RoofSkyDropRules.ForLevel(Definition.Index);

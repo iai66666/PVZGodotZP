@@ -438,7 +438,7 @@
     "showShovel": true,
     "background": "background5.jpg",
     "backgroundOffsetX": -220,
-    "seedBankSlots": 6
+    "seedBankSlots": 10
   },
   "background": {
     "texture": "background5.jpg",

@@ -45,13 +45,14 @@ public sealed partial class LevelRuntime
 
     /// <summary>Board::CountUntriggerLawnMowers: !mDead && state != MOWER_TRIGGERED &&
     /// state != MOWER_SQUISHED. MowerPhase.Running is MOWER_TRIGGERED and Finished is the
-    /// removed mower (ran off / fell into the pool / just paid out). Hidden, Intro and Idle
+    /// removed mower (ran off / fell into the pool / just paid out); Squished is the R163
+    /// boss-fireball MOWER_SQUISHED (also excluded). Hidden, Intro and Idle
     /// are the untriggered live mower, the source's MOWER_ROLLING_IN / MOWER_READY.</summary>
     private int CountUntriggeredMowers()
     {
         var count = 0;
         foreach (var mower in _mowers.Values)
-            if (mower.Phase is not (MowerPhase.Running or MowerPhase.Finished))
+            if (mower.Phase is not (MowerPhase.Running or MowerPhase.Finished or MowerPhase.Squished))
                 count++;
         return count;
     }
@@ -63,7 +64,7 @@ public sealed partial class LevelRuntime
         MowerRuntime? bottom = null;
         foreach (var mower in _mowers.Values)
         {
-            if (mower.Phase is MowerPhase.Running or MowerPhase.Finished)
+            if (mower.Phase is MowerPhase.Running or MowerPhase.Finished or MowerPhase.Squished)
                 continue;
             if (bottom == null || bottom.Row < mower.Row)
                 bottom = mower;

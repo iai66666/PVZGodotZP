@@ -316,6 +316,10 @@ public sealed class ActorDefinition
     /// </summary>
     public VisualRootOffsetDefinition? VisualRootOffset { get; set; }
 
+    /// <summary>R163 Zombie::CheckForBoardEdge 4552-4556: per-type aEdgeX (BOARD_EDGE=-100,
+    /// GARGANTUAR/REDEYE and POLEVAULTER -150, CATAPULT/FOOTBALL/ZAMBONI -175, ...).</summary>
+    public float BoardEdgeX { get; set; } = -100f;
+
     /// <summary>
     /// Original PlantDrawHeightOffset(board=null, plant, seed, -1, -1) static vertical draw
     /// offset in board pixels (GOTY Plant.cpp:3538-3671; local FUN_00465040). It shifts the
@@ -377,6 +381,12 @@ public sealed class ActorDefinition
     /// The threshold never looks at shield/helmet health.
     /// </summary>
     public BurnDefinition? Burn { get; set; }
+
+    /// <summary>R163 Gargantuar/Redeye presentation contract (Zombie.cpp 431-455, 7897-7922, 8765-8786).
+    /// Held-object random variant, initial Redeye head override, body damage stage image
+    /// overrides and the tracks hidden once the Imp has been thrown. Data only; no actor id
+    /// branching in presentation code.</summary>
+    public GargantuarAppearanceDefinition? GargantuarAppearance { get; set; }
 
     /// <summary>
     /// r116 3-7: data-only DAMAGE_SPIKE reaction (Plant.cpp DoRowAreaDamage 698-711). ZOMBONI /
@@ -1453,6 +1463,10 @@ public sealed class BurnDefinition
     public float RateMin { get; set; } = 0.9f;
     public float RateMax { get; set; } = 1.1f;
     public string Evidence { get; set; } = "local 1.0.0.1051 Zombie::ApplyBurn 0x532b70; 0x679668=0.9, 0x679fcc=1.1, 0x67a278=22.0, 0x679358=10.0";
+    /// <summary>R163 source ApplyBurn 8782-8785: GARGANTUAR/REDEYE charred reanim hides the
+    /// carried-Imp layers (image override IMAGE_BLANK) once mHasObject is false. Track names
+    /// for the charred reanim; empty on every other zombie.</summary>
+    public List<string> HideTracksWhenNoObject { get; set; } = new();
 }
 
 /// <summary>
@@ -1470,6 +1484,43 @@ public sealed class BurnDefinition
 /// same tick's UpdateMowered removes the actor. Effective clear tick T+51 (source-r13).
 /// Frames below are raw locator transforms with missing fields inherited.
 /// </summary>
+/// <summary>R163 Gargantuar family presentation (source Zombie.cpp): held prop variant rolled
+/// at Initialize (Rand 100: &lt;10 Zombie sign, &lt;35 Duck sign, else telephone pole; 0 on
+/// level index 48 or off-board previews), REDEYE anim_head1 override, body damage stages
+/// (GetBodyDamageIndex &lt; 2/3 then &lt; 1/3) applying persistent image overrides, and the
+/// Imp/whiterope hide after the throw timed event. All symbols/files are data.</summary>
+public sealed class GargantuarAppearanceDefinition
+{
+    public string HeldObjectTrack { get; set; } = "Zombie_gargantuar_telephonepole";
+    public List<GargantuarHeldVariantDefinition> HeldVariants { get; set; } = new();
+    public List<GargantuarImageOverrideDefinition> InitialImageOverrides { get; set; } = new();
+    public List<GargantuarDamageStageDefinition> DamageStages { get; set; } = new();
+    public List<string> ThrowHideTrackPrefixes { get; set; } = new();
+    public List<string> ThrowHideTracks { get; set; } = new();
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>Held-object variant: selected when the Initialize Rand(100) is &lt; RollBelow (first match).</summary>
+public sealed class GargantuarHeldVariantDefinition
+{
+    public int RollBelow { get; set; }
+    public string ImageSymbol { get; set; } = string.Empty;
+    public string ImageFile { get; set; } = string.Empty;
+}
+
+public sealed class GargantuarImageOverrideDefinition
+{
+    public string Track { get; set; } = string.Empty;
+    public string ImageSymbol { get; set; } = string.Empty;
+    public string ImageFile { get; set; } = string.Empty;
+}
+
+public sealed class GargantuarDamageStageDefinition
+{
+    public int DamageIndex { get; set; }
+    public List<GargantuarImageOverrideDefinition> Overrides { get; set; } = new();
+}
+
 public sealed class MowerSquashDefinition
 {
     /// <summary>Playback rate of the overlay (Zombie::MowDown sets mAnimRate = 8.0f).</summary>

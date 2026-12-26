@@ -28,7 +28,7 @@ public sealed partial class LevelRuntime
                  $"x={zombie.X:F1} (WalkIntoHouse; anim_walk continues, LOSEMUSIC starts now)");
         // Zombie::WalkIntoHouse keeps the real actor alive in mZombies (frozen board).
         // LevelScene now owns its presentation (anim_walk continues, forced to row 2 /
-        // y=290 [our origin y=250], shown only when CutScene::ShowZombieWalking t>1500);
+        // y=290 (State.Y is source mPosY directly), shown only when CutScene::ShowZombieWalking t>1500);
         // it must NOT be removed here or the walk-in would be a disconnected copy.
     }
 

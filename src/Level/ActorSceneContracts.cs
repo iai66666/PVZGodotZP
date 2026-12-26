@@ -262,11 +262,19 @@ public readonly record struct ActorSnapshot(
     bool Sleeping = false,
     /// <summary>W5 M4: plant mWakeUpCounter>0 means the target is waking and is not a valid Coffee Bean target.</summary>
     int WakeUpCounter = 0,
-    /// <summary>W5 M8 Imp PHASE_IMP_GETTING_THROWN(71)/LANDING(72): unaffected by damage/targeting.</summary>
-    bool ImpThrownImmune = false,
+    /// <summary>R163 GOTY Zombie::EffectedByDamage 8212-8226: live Imp PHASE_IMP_GETTING_THROWN
+    /// (71) is an off-ground damage class: only range masks carrying DAMAGES_OFF_GROUND reach
+    /// it. LANDING (72) is an ordinary target again.</summary>
+    bool ImpThrownOffGroundOnly = false,
     /// <summary>R151 F-09: live GetZombieRect height from data (see ZombieMeleeRectDefinition.BodyHeight).</summary>
     float BodyHeight = 115f,
-    bool OnHighGround = false)
+    bool OnHighGround = false,
+    /// <summary>R163 Zombie::CheckForBoardEdge per-type edge (ActorDefinition.BoardEdgeX; Gargantuar -150).</summary>
+    float BoardEdgeX = -100f,
+    /// <summary>R163 Zombie.cpp 8117-8135: boss damage reach is restricted to its head-down
+    /// phases 87/88/89. Snapshots are the hot path for plants/projectiles, so mirror the live
+    /// CombatEligibility.IsBossDamageExposed result here; non-boss actors keep default true.</summary>
+    bool BossExposed = true)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all
@@ -281,7 +289,8 @@ public readonly record struct ActorSnapshot(
     /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
     public bool EffectedByDamage(DamageRangeFlags rangeFlags)
     {
-        if (ImpThrownImmune) return false;
+        if (IsBoss && !BossExposed) return false;
+        if (ImpThrownOffGroundOnly) return rangeFlags.HasFlag(DamageRangeFlags.OffGround);
         if (IsBungee && BungeePhase is not (6 or 7))
             return false; // Zombie.cpp 8107-8110
         if (BungeeDropImmune)

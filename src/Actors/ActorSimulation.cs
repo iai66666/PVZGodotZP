@@ -567,7 +567,11 @@ public static partial class ActorSimulation
             return false;
         // Zombie::TakeDamage 7977-7980: PHASE_JACK_IN_THE_BOX_POPPING returns before shield,
         // helmet, body or chance-to-chill arithmetic. ApplyBurn above is intentionally first.
-        if (actor.DamageImmune)
+        // R163: Zombie::MowDown (LawnMower::MowZombie) is NOT Zombie::TakeDamage — source
+        // MowDown 8565-8652 never checks the PHASE_JACK_IN_THE_BOX_POPPING TakeDamage immunity;
+        // the ordinary branch simply overwrites the phase to PHASE_ZOMBIE_MOWERED, which stops
+        // the pop and the explosion. Only TakeDamage-kind hits are blocked by DamageImmune.
+        if (actor.DamageImmune && kind != DamageKind.Mower)
             return false;
         if (kind == DamageKind.Eaten && (!actor.CanBeEaten || actor.IsAwakeChewImmune))
             return false;
@@ -992,6 +996,9 @@ public static partial class ActorSimulation
     /// (Unimplemented digger/imp/bungee phases have no actor in the roster.)</summary>
     private static bool ApplyBurnDiesImmediately(ActorInstance actor) =>
         actor.InPool || actor.GraveRising || actor.Underground || actor.OffGroundOnly || actor.MowerSquashStarted ||
+        // R163 GOTY Zombie::ApplyBurn 8694-8711 lists PHASE_IMP_GETTING_THROWN in the immediate
+        // DieWithLoot table: a thrown Imp is removed with no charred corpse / burn phase.
+        (actor.IsZombie && actor.Definition.HasComponent("imp") && actor.State == ImpComponent.StateThrown) ||
         actor.Phase is ActorPhase.Vaulting or ActorPhase.Dying
             or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool or ActorPhase.DolphinRiding
             or ActorPhase.DolphinInJump;
@@ -1188,6 +1195,22 @@ public static partial class ActorSimulation
             actor.IsTangleKelpTarget || actor.IsBobsledTeamWithSled || actor.Flying)
             return false;
         actor.ButteredCounter = 400;
+        // Zombie::ApplyButter 8532-8537: the buttered zombie's mRelatedZombieID link is cleared
+        // in both directions. For a BACKUP_DANCER this is the original leave-the-troupe bug:
+        // its RelatedLeaderHandle becomes 0, so after the 400-tick thaw it no longer shares the
+        // troupe chill (IsMovingAtChilledSpeed -> mRelatedZombieID) nor the group pause
+        // (ZombieNotWalking -> mRelatedZombieID). The leader's mFollowerZombieID slot
+        // (FollowerHandles[i]) is deliberately left pointing at it: source only nulls
+        // mRelatedZombieID, never the leader's slot, so the slot is never resummoned and the
+        // rest of the troupe still listens to that slot for pause/chill.
+        if (actor.RelatedLeaderHandle != 0)
+        {
+            var butterRelated = host?.FindActor(actor.RelatedLeaderHandle);
+            if (butterRelated is not null)
+                butterRelated.RelatedLeaderHandle = 0;
+            actor.RelatedLeaderHandle = 0;
+            actor.SummonSlot = -1;
+        }
         // :8561-8562 ApplyButter tail: UpdateAnimSpeed(); StopZombieSound();
         // Stop looping Jack/Digger/Dancer/Target cues now; buttered components stay frozen
         // (global butterFrozen gate in Step) until the 400-tick countdown reaches zero.

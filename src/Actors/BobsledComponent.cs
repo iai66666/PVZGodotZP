@@ -20,6 +20,11 @@ public sealed class BobsledComponent : IActorComponent
     private readonly int _crashTicks;
     private readonly float _boardingRateFps;
     private readonly int _boardingFrames;
+    /// <summary>r163: source PlayZombieReanim("anim_push", LOOP, 0, 30f) sets mOriginalAnimRate=30.
+    /// While IsBobsledTeamWithSled() (also during CRASHING) UpdateAnimSpeed → ApplyAnimRate(
+    /// mOriginalAnimRate) keeps that 30 fps; only after the relations are cleared does the
+    /// _ground-derived rate (speed*39/61.3*47) take over.</summary>
+    private readonly float _slideRateFps;
     private readonly int _followerCount;
     private readonly float _crashSpeedMin;
     private readonly float _crashSpeedMax;
@@ -34,6 +39,7 @@ public sealed class BobsledComponent : IActorComponent
         _crashTicks = Math.Max(0, definition.GetInt("crashTicks", 150));
         _boardingRateFps = definition.GetFloat("boardingRateFps", 20f);
         _boardingFrames = Math.Max(1, definition.GetInt("boardingFrames", 24));
+        _slideRateFps = definition.GetFloat("slideRateFps", 30f);
         _followerCount = Math.Clamp(definition.GetInt("followers", 3), 0, 3);
         _crashSpeedMin = definition.GetFloat("crashSpeedMin", 0.23f);
         _crashSpeedMax = definition.GetFloat("crashSpeedMax", 0.37f);
@@ -59,6 +65,12 @@ public sealed class BobsledComponent : IActorComponent
         actor.BobsledFollower2 = 0;
         actor.ComponentOwnsWalk = true;
         actor.Speed = _slideSpeed;
+        // Zombie.cpp 568: ZOMBIE_BOBSLED clears mVariant after the generic AddZombieInRow
+        // !Rand(5) roll (the roll still passed through Spawn; only its result is discarded).
+        actor.Variant = false;
+        // Zombie.cpp 524-554: aRenderOffset = leader 3; follower slot1 1, slot2 2, slot3 0.
+        // This is the source mRenderOrder sublayer; it survives BobsledCrash (never rewritten).
+        actor.BobsledRenderOffset = actor.BobsledSlot switch { 0 => 3, 1 => 1, 2 => 2, _ => 0 };
         actor.WalkAnimation = string.Empty;
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
@@ -93,10 +105,18 @@ public sealed class BobsledComponent : IActorComponent
         // with its sled cannot be chilled by CanBeChilled; this is the frozen-phase guard for
         // the post-crash / defensive states.)
         if (actor.IceTrapTicks > 0) return;
+        // r163: CrashTeam already ran every member's crash-tick movement/cursor pass for this
+        // host tick (source BobsledCrash runs inside the leader Update and all four still do
+        // the same tick's UpdateZombieWalking with the new mVelX + UpdateReanim).
+        if (actor.BobsledState == (int)BobsledPhase.Crashing &&
+            actor.BobsledCrashStartTick == context.Host.Tick) return;
         // TakeHelmDamage -> DropHelm(BOBSLED) -> BobsledCrash: HelmetHealth just reached 0.
         if (actor.BobsledSlot == 0 && actor.BobsledOnSled && actor.HelmetHealth <= 0)
         {
-            CrashTeam(actor, context);
+            // This tick's leader movement pass has not happened yet: CrashTeam performs the
+            // crash-tick walking + reanim cursor for the whole team (Zombie.cpp 7710-7713).
+            CrashTeam(actor, context, leaderMovedThisTick: false);
+            return;
         }
         switch ((BobsledPhase)actor.BobsledState)
         {
@@ -108,7 +128,7 @@ public sealed class BobsledComponent : IActorComponent
 
     private void TickSliding(ActorInstance actor, ActorContext context)
     {
-        if (actor.BobsledSlot == 0) EnsureTeam(actor, context);
+        var spawnedNow = actor.BobsledSlot == 0 && EnsureTeam(actor, context);
         if (actor.BobsledPhaseCounter > 0) actor.BobsledPhaseCounter--;
         if (actor.BobsledPhaseCounter == 0)
         {
@@ -117,6 +137,24 @@ public sealed class BobsledComponent : IActorComponent
             actor.BobsledAnimTicks = 0;
         }
         MoveAndIce(actor, context);
+        if (spawnedNow)
+        {
+            // r163: Board::AddZombieInRow initializes the leader and all three followers in the
+            // same call, and the whole team's first 100 Hz Update runs on the next tick
+            // (Zombie.cpp 524-582). The port creates the followers lazily here; they join
+            // _actors at the end of Bridge.Tick (after this tick's snapshot) so the bridge will
+            // not visit them. Run their first Update now — after the leader's own pass, the
+            // source mZombies array order — so all four counters, the 50 px spacing, the
+            // boarding altitude curve and the crash countdown stay in lockstep.
+            var handles = new[] { actor.BobsledFollower0, actor.BobsledFollower1, actor.BobsledFollower2 };
+            for (var i = 0; i < handles.Length; i++)
+            {
+                if (handles[i] == 0) continue;
+                var follower = context.Host.FindActor(handles[i]);
+                if (follower is not null)
+                    ActorSimulation.Step(follower, context.Host);
+            }
+        }
     }
 
     private void TickBoarding(ActorInstance actor, ActorContext context)
@@ -124,7 +162,9 @@ public sealed class BobsledComponent : IActorComponent
         // UpdateZombieBobsled 2680-2691: aCounter = mAnimTime*50; altitude curves over 0..50.
         actor.BobsledAnimTicks++;
         var animTime = actor.BobsledAnimTicks * _boardingRateFps * 0.01f / _boardingFrames;
-        var aCounter = Math.Clamp(animTime * 50f, 0f, 50f);
+        // Source: int aCounter = aBodyReanim->mAnimTime * 50.0f; (integer truncation, then the
+        // linear curve clamps at 50). r163: use the same integer step instead of the raw float.
+        var aCounter = Math.Clamp((int)(animTime * 50f), 0, 50);
         var startAltitude = actor.BobsledSlot is 1 or 3 ? 8f : -9f;
         actor.Altitude = startAltitude + (18f - startAltitude) * (aCounter / 50f);
         MoveAndIce(actor, context);
@@ -145,12 +185,18 @@ public sealed class BobsledComponent : IActorComponent
         if (actor.BobsledSlot == 0 && actor.X + 10f < context.Host.IceMinXAtRow(actor.Row))
         {
             ActorSimulation.ApplyDamage(actor, 6, DamageKind.Normal, context.Host, DamageFlags.DoesntCauseFlash);
+            // r163: DropHelm(BOBSLED) → BobsledCrash runs inside this same TakeDamage call
+            // (Zombie.cpp 7710-7713); the source then still walks this tick with the freshly
+            // rolled crash speed. The leader already moved at the slide speed above, so
+            // CrashTeam replaces that displacement and advances every member's cursor once.
+            if (actor.IsAlive && actor.BobsledOnSled && actor.HelmetHealth <= 0)
+                CrashTeam(actor, context, leaderMovedThisTick: true);
         }
     }
 
-    private void EnsureTeam(ActorInstance leader, ActorContext context)
+    private bool EnsureTeam(ActorInstance leader, ActorContext context)
     {
-        if (_teamSpawned) return;
+        if (_teamSpawned) return false;
         _teamSpawned = true;
         var handles = new long[3];
         for (var i = 0; i < _followerCount; i++)
@@ -162,17 +208,20 @@ public sealed class BobsledComponent : IActorComponent
         leader.BobsledFollower1 = handles[1];
         leader.BobsledFollower2 = handles[2];
         leader.BobsledLeaderHandle = 0;
+        return true;
     }
 
     /// <summary>Zombie::BobsledCrash (Zombie.cpp 2617-2643): every member becomes
     /// PHASE_BOBSLED_CRASHING for 150 ticks, altitude 0, Y at the row baseline; StartWalkAnim(0)
     /// rolls PickRandomSpeed + Rand(2) for the leader, then each follower in slot order.</summary>
-    private void CrashTeam(ActorInstance leader, ActorContext context)
+    private void CrashTeam(ActorInstance leader, ActorContext context, bool leaderMovedThisTick)
     {
+        var hostTick = context.Host.Tick;
+        var leaderAge = leader.AgeTicks;
         leader.BobsledState = (int)BobsledPhase.Crashing;
-        // The same Tick falls through to TickCrashing and decrements once, so start at +1 to
-        // give the source 150 updates after the crash tick (Zombie.cpp 2622, 2647-2664).
-        leader.BobsledPhaseCounter = _crashTicks + 1;
+        // BobsledCrash 2622: mPhaseCounter = BOBSLED_CRASH_TIME (150). The crash tick itself
+        // does not decrement it (source decrements at the top of the NEXT Zombie::Update).
+        leader.BobsledPhaseCounter = _crashTicks;
         leader.Altitude = 0f;
         leader.Phase = ActorPhase.SledCrashing;
         leader.Speed = RollSpeed(context.Host.Rng);
@@ -181,10 +230,13 @@ public sealed class BobsledComponent : IActorComponent
         leader.WalkFrame = 0;
         leader.WalkFrameCursor = 0f;
         leader.WalkDeltaX = 0f;
-        // r122 BobsledCrash 2621-2642: StartWalkAnim(0) gives the leader anim_walk with the
-        // current speed's _ground rate; each follower copies that mAnimRate and replaces its
-        // mAnimTime with RandRangeFloat(0,1) AT CRASH START (not after the crash countdown).
-        leader.WalkRateFps = leader.Definition.CrashWalk?.AnimRateFps(leader.Speed, leader.WalkAnimation) ?? 0f;
+        // r163 BobsledCrash 2621-2642 → StartWalkAnim(0) → PlayZombieReanim(anim_walk, LOOP,
+        // 0, 0) → UpdateAnimSpeed: while IsBobsledTeamWithSled() the rate is NOT the _ground
+        // rate yet, it stays mOriginalAnimRate (30 fps from anim_push). Each follower copies
+        // that mAnimRate and replaces its mAnimTime with RandRangeFloat(0,1) at crash start.
+        // After the crash countdown clears the relations, PickRandomSpeed's UpdateAnimSpeed
+        // switches to the _ground-derived rate (InstallCrashWalk).
+        leader.WalkRateFps = _slideRateFps;
         var handles = new[] { leader.BobsledFollower0, leader.BobsledFollower1, leader.BobsledFollower2 };
         foreach (var handle in handles)
         {
@@ -192,7 +244,7 @@ public sealed class BobsledComponent : IActorComponent
             var follower = context.Host.FindActor(handle);
             if (follower is null) continue;
             follower.BobsledState = (int)BobsledPhase.Crashing;
-            follower.BobsledPhaseCounter = _crashTicks + 1;
+            follower.BobsledPhaseCounter = _crashTicks;
             follower.Altitude = 0f;
             // Zombie.cpp:2631: follower mPosY = follower->GetPosYBasedOnRow(mRow), using its own X.
             follower.Y = context.Host.GetZombieRowY(follower.X, follower.Row);
@@ -210,6 +262,30 @@ public sealed class BobsledComponent : IActorComponent
             follower.WalkRateFps = leader.WalkRateFps;
         }
         leader.ClearBodySpanOverride();
+        // r163: finish the crash tick for all four members (source: after BobsledCrash every
+        // member still runs UpdateZombieWalking with mVelX = the new leader speed and its
+        // UpdateReanim once). A member that already ran its 100 Hz pass this tick (AgeTicks
+        // already advanced to the leader's) moved at the slide speed, so swap that
+        // displacement; one that has not run yet is skipped by the CrashStartTick guard in
+        // Tick() and receives its whole crash-speed move here.
+        var members = new List<ActorInstance> { leader };
+        foreach (var handle in handles)
+        {
+            if (handle == 0) continue;
+            var follower = context.Host.FindActor(handle);
+            if (follower is not null) members.Add(follower);
+        }
+        for (var i = 0; i < members.Count; i++)
+        {
+            var member = members[i];
+            var direction = ZombieAttackRules.IsWalkingBackwards(member) ? -1f : 1f;
+            var alreadyMoved = ReferenceEquals(member, leader) ? leaderMovedThisTick : member.AgeTicks >= leaderAge;
+            if (alreadyMoved) member.X += (_slideSpeed - member.Speed) * direction;
+            else member.X -= member.Speed * direction;
+            member.WalkDeltaX = -member.Speed * direction;
+            AdvanceCrashCursor(member);
+            member.BobsledCrashStartTick = hostTick;
+        }
     }
 
     /// <summary>r122 BobsledCrash follower mAnimTime=RandRangeFloat(0,1): REANIM_LOOP frame time
@@ -273,6 +349,13 @@ public sealed class BobsledComponent : IActorComponent
                 follower.ComponentOwnsWalk = false;
                 follower.Speed = RollSpeed(context.Host.Rng);
                 InstallCrashWalk(follower, context);
+                // r163: the source converts all four inside the leader Update, then each
+                // follower's own Update later in the same tick already walks with the new
+                // _ground gait. A follower that ran its 100 Hz pass BEFORE the leader this tick
+                // has finished its Step, so run its Walk-tick now (the leader gets the same
+                // same-tick pass through BobsledReleaseWalkPending below).
+                if (follower.AgeTicks >= actor.AgeTicks)
+                    follower.GetComponent<WalkerComponent>()?.Tick(follower, new ActorContext(follower, context.Host));
             }
             actor.BobsledFollower0 = 0;
             actor.BobsledFollower1 = 0;
