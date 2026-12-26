@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://src/Dev/R151SplitStarDiggerProbe.cs" id="1_r151"]
-
-[node name="R151SplitStarDiggerProbe" type="Node2D"]
-script = ExtResource("1_r151")

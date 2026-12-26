@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://src/Dev/R129PoolPreviewProbe.cs" id="1_r129"]
-
-[node name="R129PoolPreviewProbe" type="Node2D"]
-script = ExtResource("1_r129")

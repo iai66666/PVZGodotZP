@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://src/Dev/R116World3SquashProbe.cs" id="1_squash116"]
-
-[node name="R116World3SquashProbe" type="Node2D"]
-script = ExtResource("1_squash116")

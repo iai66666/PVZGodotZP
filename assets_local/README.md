@@ -1,22 +1,15 @@
-# Local assets (not committed)
+# assets_local（本地资源，Git 忽略）
 
-This directory is for assets extracted/converted from **your own** Plants vs.
-Zombies installation. It is ignored by Git on purpose: the public repository
-must not contain copyrighted game assets.
+此目录存放从你合法拥有的《植物大战僵尸》安装提取/转换而来、仅供本机运行的素材，**不要提交到 Git**。
 
-Expected layout (created by the asset import tool):
+## 目录
 
-```
-assets_local/
-  en/            # extracted from PVZ 1.0.0.1051 EN main.pak
-  cn/            # Chinese localization assets (fonts, LawnStrings, almanac)
-  generated/     # Godot-friendly converted data (reanim JSON, atlases, audio)
-```
+- `generated/startup_slice/` —— 运行时主素材（图、音频、reanim、字体、本地化等）。
+- `generated/widescreen_16x9/` —— 16:9 主菜单/标题扩展贴图（HenryJk/PvZWidescreen，GPL-3.0）。
+- `generated/hd_texture_pack/` —— 仅商店页使用的 29 张高分辨率贴图（高清模式设置已移除，不是全局 HD 模式）。
 
-Set `PVZ_EN_DIR` and `PVZ_CN_DIR` before running the import tool.
+## 获取
 
-r107 optional HD textures: `generated/hd_texture_pack/` is produced from a user-provided
-HD replacement PAK with `python -X utf8 tools/prepare_hd_texture_pack.py --pak <file>`.
-It is local-only/gitignored (with its own `.gdignore`), never committed, and read only when
-More Settings → HD Textures is ON. It never modifies `generated/startup_slice/` or
-`generated/widescreen_16x9/`.
+在仓库根目录 README 的“资源文件下载”一节找到网盘包，下载后解压到仓库根目录，使 `assets_local/generated/...` 出现即可。
+
+不要提交、不要上传到 GitHub；素材权利归 PopCap/EA，仅供本地同人使用。详见 `docs/ASSET_POLICY.md`。

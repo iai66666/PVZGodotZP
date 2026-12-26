@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://src/Dev/R105LimbCoordsProbe.cs" id="1_r105limb"]
-
-[node name="R105LimbCoordsProbe" type="Node2D"]
-script = ExtResource("1_r105limb")

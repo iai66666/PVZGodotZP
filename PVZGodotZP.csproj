@@ -15,9 +15,6 @@
     <Compile Remove="src/Simulation/**/*.cs" />
     <Compile Remove="src/Actors/**/*.cs" />
     <Compile Remove="src/Level/LevelSceneRoute.cs" />
-    <Compile Remove="tests/**/*.cs" />
-    <!-- Standalone tooling (e.g. tools/capabilities) is not part of the Godot game assembly. -->
-    <Compile Remove="tools/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>
