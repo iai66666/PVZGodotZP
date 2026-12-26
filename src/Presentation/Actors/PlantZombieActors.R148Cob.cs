@@ -35,20 +35,19 @@ public sealed partial class PlantActor
             body.AutoAdvance = !isTickDriven;
             _cobCannonVisualState = state;
         }
-        // R150: READY phase flashes the cannon (source CobCannon_cob track GetFlashingColor
-        // on mMainCounter,75). Approximate over the whole Cob reanim player with a deterministic
-        // triangle light pulse; arming/loading/firing restore white.
+        // R151 V4/F-06: source Plant.cpp1695-1696 applies GetFlashingColor(mMainCounter,75)
+        // ONLY to track CobCannon_cob. PvzpCommon973-981: gray=clamp(200*abs(37-age)/37+55)
+        // with age=mMainCounter%75 => age0:255, age37:55, age74:255. Other tracks stay white.
         if (state == CobCannonComponent.StateReady)
         {
-            var phase = Host.Tick % 75;
-            var wave = phase < 38 ? phase / 37f : (74 - phase) / 36f;
-            var brightness = 0.55f + 0.45f * Math.Clamp(wave, 0f, 1f);
-            body.SetColorOverride(new Color(brightness, brightness, brightness, 1f), Colors.Black);
+            var age = Host.Tick % 75;
+            var gray = Math.Clamp(200f * MathF.Abs(37f - age) / 37f + 55f, 55f, 255f) / 255f;
+            body.SetTrackColor("CobCannon_cob", new Color(gray, gray, gray, 1f));
             _cobReadyFlashing = true;
         }
         else if (_cobReadyFlashing)
         {
-            body.SetColorOverride(Colors.White, Colors.Black);
+            body.ClearTrackColor("CobCannon_cob");
             _cobReadyFlashing = false;
         }
         return true;

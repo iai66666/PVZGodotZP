@@ -38,8 +38,16 @@ public sealed class CobCannonComponent : IActorComponent
         _fireFrames = Math.Max(1, definition.GetInt("fireFrames", 42));
         _chargeRateFps = Math.Max(0.01f, definition.GetFloat("chargeRateFps", 12f));
         _fireRateFps = Math.Max(0.01f, definition.GetFloat("fireRateFps", 12f));
-        _chargeCueTicks = Math.Max(0, definition.GetInt("chargeCueTicks", 50));
-        _launchCueTicks = Math.Max(0, definition.GetInt("launchCueTicks", 48));
+        // R151 F-01: normalized ShouldTriggerTimedEvent(0.5/0.48), NOT seconds. anim_charge
+        // 15f@12fps -> 63 ticks; anim_shooting 42f@12fps -> 169 ticks (source double accumulation).
+        var chargeProgress = definition.GetFloat("chargeCueProgress", -1f);
+        var launchProgress = definition.GetFloat("launchCueProgress", -1f);
+        _chargeCueTicks = chargeProgress >= 0f
+            ? ReanimTimedEvent.FirstTick(_chargeFrames, _chargeRateFps, chargeProgress)
+            : Math.Max(1, definition.GetInt("chargeCueTicks", 63));
+        _launchCueTicks = launchProgress >= 0f
+            ? ReanimTimedEvent.FirstTick(_fireFrames, _fireRateFps, launchProgress)
+            : Math.Max(1, definition.GetInt("launchCueTicks", 169));
         _originX = definition.GetFloat("originX", -44f);
         _originY = definition.GetFloat("originY", -184f);
         _chargeCue = definition.GetString("chargeCue", "shoop");
@@ -49,6 +57,8 @@ public sealed class CobCannonComponent : IActorComponent
     public string Type => "cobCannon";
     public int ArmingTicks => _armingTicks;
     public int ReloadTicks => _reloadTicks;
+    public int ChargeCueTick => _chargeCueTicks;
+    public int LaunchCueTick => _launchCueTicks;
     public float ClickTargetX => _clickTargetX;
     public float ClickTargetY => _clickTargetY;
     public bool HasPendingShot => !_projectileFired && _clickTargetX != 0f || _clickTargetY != 0f;

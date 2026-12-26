@@ -149,6 +149,10 @@ public sealed class UserProfile
     /// removes it with the record.
     /// </summary>
     public List<string>? LastSeedChoice { get; set; }
+    /// <summary>R151 D3/F-04: chosen Imitater target seed id for the saved last bank, or null
+    /// when unused/legacy. Omitting null keeps old profile JSON unchanged.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LastImitaterTargetId { get; set; }
 
     internal UserProfile Clone() => new()
     {
@@ -171,6 +175,7 @@ public sealed class UserProfile
         UseSeq = UseSeq,
         MidlevelResume = MidlevelResume?.Clone(),
         LastSeedChoice = LastSeedChoice == null ? null : new List<string>(LastSeedChoice),
+        LastImitaterTargetId = LastImitaterTargetId,
     };
 }
 
@@ -440,16 +445,19 @@ public static class UserProfileStore
         var index = FindRecordIndex(database, profile);
         MidlevelResume? preservedResume;
         List<string>? preservedLastSeedChoice;
+        string? preservedImitaterTarget;
         if (index >= 0)
         {
             var existing = database.Profiles[index];
             var oldName = existing.Name;
             preservedResume = existing.MidlevelResume;
             preservedLastSeedChoice = existing.LastSeedChoice == null ? null : new List<string>(existing.LastSeedChoice);
+            preservedImitaterTarget = existing.LastImitaterTargetId;
             incoming.Id = existing.Id;
             incoming.UseSeq = existing.UseSeq;
             incoming.MidlevelResume = preservedResume;
             incoming.LastSeedChoice = preservedLastSeedChoice;
+            incoming.LastImitaterTargetId = preservedImitaterTarget;
             // Save() is not the rename API: never let a duplicate name replace another profile.
             if (database.Profiles.Any(other => !ReferenceEquals(other, existing) &&
                     other.Name.Equals(incoming.Name, StringComparison.OrdinalIgnoreCase)))
@@ -465,10 +473,12 @@ public static class UserProfileStore
         {
             preservedResume = null;
             preservedLastSeedChoice = null;
+            preservedImitaterTarget = null;
             incoming.Id = database.NextProfileId++;
             incoming.UseSeq = database.NextUseSeq++;
             incoming.MidlevelResume = null;
             incoming.LastSeedChoice = null;
+            incoming.LastImitaterTargetId = null;
             database.Profiles.Add(incoming);
             if (database.Profiles.Count == 1 ||
                 !database.Profiles.Any(candidate => candidate.Name.Equals(database.Current, StringComparison.OrdinalIgnoreCase)))
@@ -499,6 +509,7 @@ public static class UserProfileStore
         profile.UseSeq = record.UseSeq;
         profile.MidlevelResume = record.MidlevelResume?.Clone();
         profile.LastSeedChoice = record.LastSeedChoice == null ? null : new List<string>(record.LastSeedChoice);
+        profile.LastImitaterTargetId = record.LastImitaterTargetId;
         GD.Print($"PROFILE saved name={profile.Name} language={profile.Language} level={profile.Level} " +
                  $"unlocks={profile.Unlocks.Count} path={path} profiles={database.Profiles.Count}");
     }
@@ -791,13 +802,26 @@ public static class UserProfileStore
             : new List<string>();
     }
 
+    /// <summary>R151 D3: chosen target for the saved IMITATER, if any (empty for legacy).</summary>
+    public static string LoadLastSeedChoiceTarget(UserProfile profile)
+    {
+        if (profile == null) throw new ArgumentNullException(nameof(profile));
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        if (dirty && database.Profiles.Count > 0) WriteDatabase(path, database);
+        var record = FindRecord(database, profile);
+        return record?.LastSeedChoice is { Count: > 0 } picks && picks.Contains("IMITATER", StringComparer.OrdinalIgnoreCase)
+            ? (record.LastImitaterTargetId ?? string.Empty).Trim() : string.Empty;
+    }
+
     /// <summary>
     /// Persists the exact ordered cards confirmed by Let's Rock as this profile's last seed
     /// choice and returns the normalized copy now on disk. Empty selections are rejected:
     /// Let's Rock cannot be confirmed with an empty bank, and a no-op confirm must never
     /// erase a valid history. Unknown/duplicate ids are trimmed + de-duped in Core.
     /// </summary>
-    public static List<string> SaveLastSeedChoice(UserProfile profile, IReadOnlyList<string> picks)
+    public static List<string> SaveLastSeedChoice(UserProfile profile, IReadOnlyList<string> picks,
+        string? imitaterTargetId = null)
     {
         if (profile == null)
             throw new ArgumentNullException(nameof(profile));
@@ -812,9 +836,15 @@ public static class UserProfileStore
         if (record == null)
             throw new InvalidOperationException($"PROFILE last seed choice save: profile '{profile.Name}' is not in the roster");
         record.LastSeedChoice = cleaned;
+        // R151 D3: only meaningful when IMITATER is actually saved in the bank; legacy/null
+        // otherwise so old profiles and non-Imitater banks keep byte-compatible JSON.
+        var cleanedTarget = cleaned.Contains("IMITATER", StringComparer.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(imitaterTargetId) ? imitaterTargetId.Trim().ToUpperInvariant() : null;
+        record.LastImitaterTargetId = cleanedTarget;
         WriteDatabase(path, database);
         profile.LastSeedChoice = new List<string>(cleaned);
-        GD.Print($"PROFILE lastSeedChoice saved name={record.Name} picks=[{string.Join(",", cleaned)}] path={path}");
+        profile.LastImitaterTargetId = cleanedTarget;
+        GD.Print($"PROFILE lastSeedChoice saved name={record.Name} picks=[{string.Join(",", cleaned)}] imitaterTarget={cleanedTarget ?? "-"} path={path}");
         return new List<string>(cleaned);
     }
 
@@ -1175,6 +1205,10 @@ public static class UserProfileStore
             profile.MagicTacoRewardLevel = profile.Level;
             changed = true;
         }
+        // R151: drop target if history no longer contains an IMITATER or target is whitespace.
+        if (profile.LastSeedChoice == null || !profile.LastSeedChoice.Contains("IMITATER", StringComparer.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(profile.LastImitaterTargetId))
+        { if (profile.LastImitaterTargetId != null) { profile.LastImitaterTargetId = null; changed = true; } }
+        else { var nt = profile.LastImitaterTargetId.Trim().ToUpperInvariant(); if (nt != profile.LastImitaterTargetId) { profile.LastImitaterTargetId = nt; changed = true; } }
         // r123 “重选上次卡牌”: optional list; empty/whitespace-only is the same as no history.
         if (profile.LastSeedChoice != null)
         {

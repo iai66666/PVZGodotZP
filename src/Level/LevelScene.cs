@@ -2500,6 +2500,15 @@ public partial class LevelScene : Control
             return;
         }
         EnsurePlantPose(identity, actorId);
+        if (!string.IsNullOrEmpty(imitaterGhostTarget))
+        {
+            // R151 V-F5: Imitater variation of target cached frames is washed-out (LESS for
+            // the five source exceptions); ordinary target cards remain untouched.
+            var lessWashed = imitaterGhostTarget is "HYPNOSHROOM" or "SQUASH" or "POTATOMINE" or "GARLIC" or "LILYPAD"
+                or "HYPNO_SHROOM" or "POTATO_MINE" or "LILY_PAD";
+            _plantCursorGhost.ApplyImitaterCopyFilter(lessWashed);
+            _plantGridPreview.ApplyImitaterCopyFilter(lessWashed);
+        }
         if (!_plantCursorGhost.IsConfigured)
         {
             _plantCursorGhost.Visible = false;

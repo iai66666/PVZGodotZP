@@ -2228,6 +2228,9 @@ public sealed class ZombieMeleeRectDefinition
     public float Width { get; set; } = 120f;
     public float BodyLeft { get; set; } = 36f;
     public float BodyWidth { get; set; } = 42f;
+    /// <summary>R151 F-09: real GetZombieRect height (ordinary115, Gargantuar154, Zamboni/Catapult140).
+    /// Previously AoE always used115 despite data-specific widths/top.</summary>
+    public float BodyHeight { get; set; } = 115f;
     /// <summary>Source mZombieRect.mY top (0 for ordinary; Balloon 30). Used by Starfruit targeting.</summary>
     public float BodyTop { get; set; }
     public float AttackLeft { get; set; } = 50f;
@@ -2394,6 +2397,9 @@ public sealed class ProjectileDefinition
     public float LobbedShadowOffsetX { get; set; } = 3f;
     public float LobbedShadowOffsetY { get; set; } = 10f;
     public float LobbedShadowScale { get; set; } = 1.6f;
+    /// <summary>R151 D1: extra horizontal shadow stretch (COBBIG source aStretch=3);
+    /// multiplies ScaleX only. Other lobbed projectiles default1.</summary>
+    public float LobbedShadowStretch { get; set; } = 1f;
     /// <summary>Plant::Fire 4720-4723: mVelX = rangeX/120, mVelZ = rangeY/120 - 7, mAccZ = 0.115.</summary>
     public float LobbedAccelerationZ { get; set; } = 0.115f;
     public float LobbedRangeDivisorTicks { get; set; } = 120f;

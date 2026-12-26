@@ -19,6 +19,9 @@ public abstract partial class Actor : Node2D
     private static long _nextHandle;
 
     protected IActorHost Host = new NullActorHost();
+    /// <summary>R151: deterministic presentation host tick exposed read-only for probes and
+    /// animation diagnostics (Cob READY flashing etc.).</summary>
+    public int HostTick => Host.Tick;
 
     public ActorInstance State { get; private set; } = null!;
     public ActorCatalog Catalog { get; private set; } = null!;

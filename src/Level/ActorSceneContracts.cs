@@ -263,7 +263,10 @@ public readonly record struct ActorSnapshot(
     /// <summary>W5 M4: plant mWakeUpCounter>0 means the target is waking and is not a valid Coffee Bean target.</summary>
     int WakeUpCounter = 0,
     /// <summary>W5 M8 Imp PHASE_IMP_GETTING_THROWN(71)/LANDING(72): unaffected by damage/targeting.</summary>
-    bool ImpThrownImmune = false)
+    bool ImpThrownImmune = false,
+    /// <summary>R151 F-09: live GetZombieRect height from data (see ZombieMeleeRectDefinition.BodyHeight).</summary>
+    float BodyHeight = 115f,
+    bool OnHighGround = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all

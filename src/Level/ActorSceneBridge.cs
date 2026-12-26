@@ -373,6 +373,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             {
                 actor.State.ImitaterTargetId = request.ImitaterTargetId;
                 actor.State.IsImitaterCopy = request.IsImitaterCopy;
+                if (!request.IsImitaterCopy && _catalog != null)
+                {
+                    var targetDef = _catalog.Plants.FirstOrDefault(x => string.Equals(x.LegacyId, request.ImitaterTargetId, StringComparison.OrdinalIgnoreCase));
+                    if (targetDef != null)
+                    {
+                        actor.State.ImitaterTargetIsBasePlant = targetDef.Placement?.IsAquaticBase == true || targetDef.HasComponent("flowerPot");
+                        actor.State.ImitaterTargetIsPumpkinPlant = targetDef.HasComponent("pumpkin");
+                    }
+                }
             }
             // r46 / critic-r45-a R45A-03: the preview position resolver (street-grid Y/X
             // jitter) runs inside Actor.Spawn before Actor.Bind, after this preview's
@@ -1748,21 +1757,27 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     private static ActorSnapshot MakeActorSnapshot(ActorInstance state)
     {
         var body = ZombieBodySpan.From(state);
+        var imitaterTemplate = state.IsPlant && !state.IsImitaterCopy && !string.IsNullOrEmpty(state.ImitaterTargetId) &&
+            state.GetComponent<ImitaterComponent>() != null;
+        var isBaseLayer = imitaterTemplate ? state.ImitaterTargetIsBasePlant :
+            state.Definition.Placement?.IsAquaticBase == true || state.Definition.HasComponent("flowerPot");
+        var isPumpkinLayer = imitaterTemplate ? state.ImitaterTargetIsPumpkinPlant : state.Definition.HasComponent("pumpkin");
         return new ActorSnapshot((int)state.Handle, state.ActorId.Value, state.IsZombie, state.IsPlant,
             state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
             state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
             state.ShieldHealth, state.ShieldMaxHealth,
             state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
-            state.Definition.Placement?.IsAquaticBase == true || state.Definition.HasComponent("flowerPot"),
+            isBaseLayer,
             state.IsSubmergedForDamage, state.IsFireResistant,
             state.Altitude, state.Flying, state.Underground, state.OffGroundOnly,
-            state.Definition.Digger is not null, state.Definition.HasComponent("pumpkin"),
+            state.Definition.Digger is not null, isPumpkinLayer,
             state.IsBobsledTeamWithSled, state.GraveRising, state.InPool, state.IsTangleKelpTarget,
             state.IsMowDownPuffType, state.IsBossZombie, state.IsBungeeZombie, state.IsBalloonZombie,
             state.IsCatapultZombie, state.IsZamboniZombie, state.Definition.Dancer is not null,
             state.BungeePhase, state.BungeeDropImmune, state.OnBungeeState, state.BodyTopOffset,
-            state.Sleeping, state.WakeUpCounter, state.IsZombie && state.State is 71 or 72);
+            state.Sleeping, state.WakeUpCounter, state.IsZombie && state.State is 71 or 72,
+            state.Definition.Melee?.BodyHeight ?? 115f, state.OnHighGround);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)

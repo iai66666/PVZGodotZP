@@ -563,6 +563,9 @@ public sealed partial class LevelRuntime
         // shell), a second pumpkin is rejected and Cob Cannon / Cattail flags come from data.
         var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         FindPlantsAtCell(plantX, gridY, out var underPlant, out var pumpkinPlant, out var normalPlant);
+        // R151 M4/F-05: Board.cpp 2882-2885 rejects planting over an under-slot plant whose
+        // actual mSeedType is IMITATER (even though its classification came from the target).
+        if (underPlant is { } underImitater && IsImitaterTemplateSnapshot(underImitater)) return false;
         var normalDefinition = normalPlant is { } normal ? SnapshotDefinition(normal) : null;
         // R148 P48 COB_CANNON: dual Kernel-pult combination on the clicked left cell and the
         // adjacent right column. Both must be KERNEL_PULT, same pot state, neither pumpkin.
@@ -793,6 +796,17 @@ public sealed partial class LevelRuntime
     /// <summary>r153: snapshot -> actor definition lookup (ActorSnapshot has no Definition).</summary>
     private ActorDefinition? SnapshotDefinition(ActorSnapshot snapshot) =>
         Bridge.TryGetActorDefinition(snapshot.ActorId, out var definition) ? definition : null;
+
+    /// <summary>R151 M4: still the original P49 template (not a morphed target copy). Its
+    /// snapshot layer classification is target-based, but IsUpgradableTo sees mSeedType
+    /// IMITATER and under-slot planting is rejected by Board.cpp 2882-2885.</summary>
+    private bool IsImitaterTemplateSnapshot(ActorSnapshot snapshot)
+    {
+        if (!snapshot.IsPlant || Bridge is not ActorSceneBridge scene) return false;
+        var state = scene.TryGetActorState(snapshot.Handle);
+        return state != null && !state.IsImitaterCopy && !string.IsNullOrEmpty(state.ImitaterTargetId) &&
+               state.GetComponent<ImitaterComponent>() != null;
+    }
 
     private void OnPlantPlaced()
     {

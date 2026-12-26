@@ -35,6 +35,7 @@ public sealed class GoldMagnetComponent : IActorComponent
     private readonly int _suckRateFps;
     private readonly int _suckFrames;
     private readonly int _timedEventTicks;
+    private readonly float _aboutToSuckProgress;
     private readonly int _chargeMinTicks;
     private readonly int _chargeMaxTicks;
     private readonly float _idleRateFps;
@@ -53,7 +54,13 @@ public sealed class GoldMagnetComponent : IActorComponent
         for (var i = 0; i < _items.Length; i++) _items[i] = new MagnetItemState();
         _suckRateFps = Math.Max(1, definition.GetInt("suckRateFps", 12));
         _suckFrames = Math.Max(1, definition.GetInt("suckAnimationFrames", 31));
-        _timedEventTicks = Math.Max(1, definition.GetInt("timedEventTicks", 40));
+        // R151 F-01: source ShouldTriggerTimedEvent(0.4) is normalized mAnimTime; anim_attract
+        // 31 frames at 12 fps reaches 0.4 on tick104. AboutToSuck is mAnimTime < 0.5 (ticks1..129).
+        var timedProgress = definition.GetFloat("timedEventProgress", -1f);
+        _timedEventTicks = timedProgress >= 0f
+            ? ReanimTimedEvent.FirstTick(_suckFrames, _suckRateFps, timedProgress)
+            : Math.Max(1, definition.GetInt("timedEventTicks", 104));
+        _aboutToSuckProgress = definition.GetFloat("aboutToSuckProgress", 0.5f);
         _chargeMinTicks = Math.Max(1, definition.GetInt("chargeMinTicks", 200));
         _chargeMaxTicks = Math.Min(300, Math.Max(_chargeMinTicks, definition.GetInt("chargeMaxTicks", 300)));
         _idleRateFps = Math.Max(1f, definition.GetFloat("idleRateFps", 14f));
@@ -67,8 +74,11 @@ public sealed class GoldMagnetComponent : IActorComponent
     public int MaxItems => _maxItems;
     public int SuckAnimationTicksRemaining => _suckAnimTicksRemaining;
     public int SuckTicksElapsed => _suckTicksElapsed;
+    public int TimedEventTick => _timedEventTicks;
+    public int AboutToSuckLastTick => (int)Math.Floor(_aboutToSuckProgress / ReanimTimedEvent.Step(_suckFrames, _suckRateFps));
     public bool TimedEventFired => _timedEventFired;
-    public bool AboutToSuck => StateIsSucking && _suckTicksElapsed < Math.Max(1, (int)MathF.Ceiling(0.5f * 100f));
+    public bool AboutToSuck => StateIsSucking &&
+        ReanimTimedEvent.AnimationTime(_suckFrames, _suckRateFps, _suckTicksElapsed) < _aboutToSuckProgress;
     private bool StateIsSucking { get; set; }
     public int SuckRateFps => _suckRateFps;
     public string SuckAnimation => "anim_attract";

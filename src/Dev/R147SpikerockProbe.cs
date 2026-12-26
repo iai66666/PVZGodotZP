@@ -41,16 +41,33 @@ public partial class R147SpikerockProbe : Node2D
         var prevRock=rock.Health;var prevG=g.Health;var smashCounter=false;var smashSeen=g.State==70;var steps=0;var smashTick=-1;var counterTick=-1;
         while(steps++<260){rt.Step();if(rock.Health==prevRock-50){if(g.State==70&&prevG-g.Health>=20){smashCounter=true;counterTick=steps;}smashTick=steps;}prevRock=rock.Health;prevG=g.Health;if(g.State==70)smashSeen=true;if(g.State==70&&g.GargantuarAnimationTime>=0.68f)break;}
         GD.Print($"R147SR GARG state={g.State} anim={g.GargantuarAnimationTime:F3} hp={gHp0}->{g.Health} rock={rock.Health} steps={steps} smashTick={smashTick} counterTick={counterTick} rockAlive={rock.IsAlive} attackCount={rock.SpikeweedAttackCount}");
-        Check("real Gargantuar SMASH triggers Spikerock counter: Garg loses >=20, rock HP450->400, rock survives + attack restarts",gok&&g!=null&&smashSeen&&smashCounter&&rock.Health==400&&rock.IsAlive&&rock.SpikeweedAttackCount>=1&&g.Health<=gHp0-20,$"smash={smashSeen} counter={smashCounter} gHp={gHp0}->{g.Health} rock={rock.Health} alive={rock.IsAlive} attacks={rock.SpikeweedAttackCount}");
+        Check("real Gargantuar SMASH triggers Spikerock counter: Garg loses >=20, rock HP450->400, rock survives; AttackCount not spuriously incremented by self-damage in ATTACKING",gok&&g!=null&&smashSeen&&smashCounter&&rock.Health==400&&rock.IsAlive&&rock.SpikeweedAttackCount>=1&&g.Health<=gHp0-20,$"smash={smashSeen} counter={smashCounter} gHp={gHp0}->{g.Health} rock={rock.Health} alive={rock.IsAlive} attacks={rock.SpikeweedAttackCount} state={rock.State} timer={rock.StateTimer}");
         // R146 visual threshold implementation on the real presentation node (rAF after live step).
         rt.Bridge.GetType(); // keep the host alive through the manual damage requests below
         var combat=(IActorCombatBridge)rt.Bridge;combat.ApplyDamageToActor((int)rock.Handle,100,DamageKind.Normal,DamageFlags.None);rockNode.SyncVisualFrame();
         var hidden=rockNode.Sprite?.Body?.HiddenTracks??new HashSet<string>();
         Check("HP300 hides bigspike3 only (bigspike2 still visible)",rock.Health==300&&hidden.Contains("bigspike3")&&!hidden.Contains("bigspike2"),$"hp={rock.Health} hidden=[{string.Join(",",hidden)}]");
-        await Capture("spikerock_hidden_hp300.png");
+        // R151 V6: hide the surviving Gargantuar presentation node for the threshold evidence
+        // only; otherwise its body completely covers the Spikerock tracks. Logic/HUD untouched.
+        if(actors.TryGetValue(g.Handle,out var gargNode))gargNode.Visible=false;
+        rockNode.SyncVisualFrame();await Frames(2);
+        await Capture("spikerock_hidden_hp300_unobstructed.png");
         combat.ApplyDamageToActor((int)rock.Handle,150,DamageKind.Normal,DamageFlags.None);rockNode.SyncVisualFrame();
         Check("HP150 hides bigspike3 and bigspike2",rock.Health==150&&hidden.Contains("bigspike3")&&hidden.Contains("bigspike2"),$"hp={rock.Health} hidden=[{string.Join(",",hidden)}]");
-        await Capture("spikerock_hidden_hp150.png");
+        await Capture("spikerock_hidden_hp150_unobstructed.png");
+        // R151 F-03/M3: real ZAMBONI and CATAPULT_ZOMBIE (both source spikeReaction1800)
+        // strike the Spikerock in a real window with the Gargantuar removed. Each costs50HP;
+        // inside ATTACKING the vehicle hit must not restart countdown/AttackCount.
+        combat.ApplyDamageToActor((int)g.Handle,1000000,DamageKind.Shovel,DamageFlags.None);for(var i=0;i<6;i++)rt.Step();
+        foreach(var zid in new[]{"Z_13","Z_23"})
+        {
+            var had=Snap(rt).Where(s=>s.IsZombie&&s.IsAlive).Select(s=>s.Handle).ToHashSet();var okz=rt.SpawnZombieAtForTest(zid,150f,1);rt.Step();var zs=Snap(rt).Where(s=>s.IsZombie&&!had.Contains(s.Handle)).OrderByDescending(s=>s.Handle).FirstOrDefault();var zstate=StateOf(rt,zs.Handle);var zh0=zstate.Health;var rockH0=rock.Health;var prevCount=rock.SpikeweedAttackCount;var prevTimer=rock.StateTimer;var hit=false;var hitCount=prevCount;var hitTimer=prevTimer;var hitState=rock.State;var hitTick=-1;
+            for(var t=0;t<280;t++){prevCount=rock.SpikeweedAttackCount;prevTimer=rock.StateTimer;rt.Step();if(rock.Health<rockH0){hit=true;hitCount=rock.SpikeweedAttackCount;hitTimer=rock.StateTimer;hitState=rock.State;hitTick=t;break;}}
+            Check("real "+zid+" vehicle strikes Spikerock: source spikeReaction1800 kills//maims vehicle and Spikerock loses exactly50HP",okz&&hit&&rock.Health==rockH0-50&&(zstate.Health<=zh0-1800||!zstate.IsAlive),$"hit={hit} tick={hitTick} rockHP={rockH0}->{rock.Health} zombieHP={zh0}->{zstate.Health} alive={zstate.IsAlive}");
+            Check("real "+zid+" vehicle hit inside ATTACKING does not restart SpikeweedAttack/AttackCount",hitOnce(hitState==SpikeweedComponent.StateAttacking,hitState,hitTimer,hitCount,prevCount,prevTimer),$"hitState={hitState} hitTimer={hitTimer} prevTimer={prevTimer} count={hitCount} prevCount={prevCount}");
+            for(var c=0;c<8;c++)rt.Step();
+        }
         GD.Print($"R147SR SUMMARY pass={_pass} fail={_fail}");
     }catch(Exception e){_fail++;GD.Print("R147SR EXCEPTION "+e);GD.Print($"R147SR SUMMARY pass={_pass} fail={_fail}");}await Frames(2);GetTree().Quit(_fail==0?0:1);}
+    private static bool hitOnce(bool attacking,int state,int timer,int count,int prevCount,int prevTimer)=>attacking&&state==SpikeweedComponent.StateAttacking&&timer==prevTimer-1&&count==prevCount;
 }

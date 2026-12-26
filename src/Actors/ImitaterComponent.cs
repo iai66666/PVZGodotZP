@@ -26,15 +26,20 @@ public sealed class ImitaterComponent : IActorComponent
     public ImitaterComponent(ComponentDefinition definition)
     {
         _countdownTicks = Math.Max(0, definition.GetInt("morphCountdownTicks", 200));
-        _particleTicks = Math.Max(0, definition.GetInt("timedEventTicks", 80));
         _explodeAnimation = definition.GetString("explodeAnimation", "anim_explode");
         _explodeFrames = Math.Max(1, definition.GetInt("explodeFrames", 31));
         _explodeRateFps = Math.Max(0.01f, definition.GetFloat("explodeRateFps", 26f));
+        // R151 F-01: normalized ShouldTriggerTimedEvent(0.8) on anim_explode31f@26 -> tick96.
+        var particleProgress = definition.GetFloat("timedEventProgress", -1f);
+        _particleTicks = particleProgress >= 0f
+            ? ReanimTimedEvent.FirstTick(_explodeFrames, _explodeRateFps, particleProgress)
+            : Math.Max(1, definition.GetInt("timedEventTicks", 96));
     }
     public string Type => "imitater";
     public string ExplodeAnimation => _explodeAnimation;
     public float ExplodeRateFps => _explodeRateFps;
     public int ExplodeAnimTicks => Math.Max(1, (int)MathF.Ceiling(_explodeFrames * 100f / _explodeRateFps));
+    public int ParticleTick => _particleTicks;
     public int MorphAnimTicksRemaining => _morphAnimTicksRemaining;
     public bool ParticleReported => _particleReported;
 
@@ -70,13 +75,11 @@ public sealed class ImitaterComponent : IActorComponent
         }
         _morphingElapsed++;
         if (_morphAnimTicksRemaining > 0) _morphAnimTicksRemaining--;
-        // ShouldTriggerTimedEvent(0.8f) at 100Hz = 80 ticks; source particle is IMITATER_MORPH.
-        // R149 simplified: particle system asset is not wired; we report its semantic event
-        // point for tests/diagnostics and allow presentation to consume StateMorphing.
+        // R151: ShouldTriggerTimedEvent(0.8f) is mAnimTime>=0.8 at tick96 (not80 ticks).
         if (!_particleReported && _morphingElapsed >= _particleTicks)
         {
             _particleReported = true;
-            context.ReportParticle("imitater_morph", actor.X + 40f, actor.Y + 40f, RowBandZ.Particle(actor.Row));
+            context.ReportParticle("imitater_morph", actor.X + 40f, actor.Y + 40f, ZOrder.Top); // R151 V5 RENDER_LAYER_TOP
         }
         // mLoopCount>0 after the 31-frame ONCE_AND_HOLD clip completes: ceil(31*100/26)=120.
         if (_morphAnimTicksRemaining == 0 && !_morphRequested)

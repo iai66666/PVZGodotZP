@@ -155,12 +155,14 @@ public sealed class SpikeweedComponent : IActorComponent
             context.Cue(_attackCue);
     }
 
-    /// <summary>Plant::SpikeRockTakeDamage 647-667: re-enter SpikeweedAttack (new countdown100)
-    /// then lose 50 HP; death at <=0 requests immediate removal. Also used by the Gargantuar
-    /// SMASH special (it takes 20 spike damage in exchange for one 50 HP rock charge).</summary>
+    /// <summary>Plant::SpikeRockTakeDamage 647-667 -> SpikeweedAttack 1272-1279: only enter
+    /// ATTACKING (fresh countdown100/AttackCount++/cue) when state is not already ATTACKING.
+    /// A vehicle hit lands during ATTACKING, so it loses50 HP without resetting countdown.
+    /// Gargantuar SMASH can call this from another state, where it may start a new attack.</summary>
     public void SpikeRockTakeDamage(ActorInstance actor, int amount, IActorHost host)
     {
-        StartAttack(actor, new ActorContext(actor, host));
+        if (actor.State != StateAttacking)
+            StartAttack(actor, new ActorContext(actor, host));
         actor.ApplyDamage(amount, DamageKind.Normal);
         if (actor.Health <= 0 || !actor.IsAlive)
         {

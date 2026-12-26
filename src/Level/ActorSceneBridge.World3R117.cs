@@ -76,10 +76,11 @@ public sealed partial class ActorSceneBridge
         var hits = 0;
         foreach (var snapshot in SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive) continue;
+            if (!snapshot.IsZombie || snapshot.Phase == ActorPhase.Dead) continue;
             if (!snapshot.EffectedByDamage(spec.RangeFlags)) continue;
             if (!GloomAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row,
-                    snapshot.Body, snapshot.Altitude, snapshot.BodyTopOffset)) continue;
+                    snapshot.Body, snapshot.Altitude, snapshot.BodyTopOffset, snapshot.BodyHeight,
+                    snapshot.IsBoss, source.OnHighGround, snapshot.OnHighGround)) continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;
             onHit?.Invoke();
@@ -92,10 +93,11 @@ public sealed partial class ActorSceneBridge
         if (source is null) return false;
         foreach (var snapshot in SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive) continue;
+            if (!snapshot.IsZombie || snapshot.Phase == ActorPhase.Dead) continue;
             if (!snapshot.EffectedByDamage(spec.RangeFlags)) continue;
             if (GloomAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row,
-                    snapshot.Body, snapshot.Altitude, snapshot.BodyTopOffset)) return true;
+                    snapshot.Body, snapshot.Altitude, snapshot.BodyTopOffset, snapshot.BodyHeight,
+                    snapshot.IsBoss, source.OnHighGround, snapshot.OnHighGround)) return true;
         }
         return false;
     }

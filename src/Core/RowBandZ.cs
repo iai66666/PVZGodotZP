@@ -74,6 +74,10 @@ public static class RowBandZ
     public static int GlobalZombieHealth(int row) => At(BoardGeometry.MaxRows - 1, GlobalZombieHealthOffset);
 
     public static int At(int row, int slot) => row * Stride + slot;
+    /// <summary>R151 V5: source RENDER_LAYER_GROUND=200000 + row*10000 + offset. This port's
+    /// existing ground decal band maps source offset+3 to GroundShadowOffset(-9); retain that
+    /// convention for other ground offsets (BlastMark source offset+2 -> slot -10).</summary>
+    public static int Ground(int row, int offset) => At(row, GroundShadowOffset + (offset - 3));
     public static int Ice(int row) => At(row, IceOffset);
     public static int Crater(int row) => At(row, CraterOffset);
     public static int Grave(int row) => At(row, GraveOffset);

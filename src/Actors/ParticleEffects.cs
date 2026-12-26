@@ -1021,12 +1021,14 @@ public static class ExplosionGeometry
 
     /// <summary>GetZombieRect: top = mPosY + mBodyY = zombieY - altitude (draw bodyY=-mAltitude).</summary>
     public static bool OverlapsZombieBody(float centerX, float centerY, float radius, float zombieX, float zombieY,
-        ZombieBodySpan body, float altitude)
+        ZombieBodySpan body, float altitude, float bodyTopOffset = 0f, float bodyHeight = ZombieBodyHeight)
     {
         var left = zombieX + body.Left;
-        var top = zombieY + ZombieBodyTop - altitude;
+        // R151 F-09: use each zombie's live GetZombieRect top offset and data height instead of
+        // a fixed (Y-altitude, 115) surrogate. Defaults preserve existing ordinary callers.
+        var top = zombieY + ZombieBodyTop - altitude + bodyTopOffset;
         var nearestX = Math.Clamp(centerX, left, left + body.Width);
-        var nearestY = Math.Clamp(centerY, top, top + ZombieBodyHeight);
+        var nearestY = Math.Clamp(centerY, top, top + bodyHeight);
         var dx = centerX - nearestX;
         var dy = centerY - nearestY;
         return dx * dx + dy * dy <= radius * radius;

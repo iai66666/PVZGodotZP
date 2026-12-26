@@ -57,6 +57,9 @@ public partial class ReanimPlayer : Node2D
     public const int RenderGroupOverShield = 2;
     private readonly HashSet<string> _shieldTracks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _overShieldTracks = new(StringComparer.OrdinalIgnoreCase);
+    // R151 V4/F-06: per-track mTrackColor override (CobCannon_cob READY flashing); unlike
+    // SetColorOverride/Tint this affects only the named track and leaves all other tracks white.
+    private readonly Dictionary<string, Color> _trackColorOverrides = new(StringComparer.OrdinalIgnoreCase);
     private Color _shieldTint = Colors.White;
     private Color _shieldAdditiveColor = Colors.Black;
     private float _shieldOffsetX;
@@ -92,10 +95,14 @@ public partial class ReanimPlayer : Node2D
     private static Shader? _imitaterFilterShader;
     private ShaderMaterial? _imitaterFilterMaterial;
     private string _imitaterFilterKey = string.Empty;
+    // R151 V3: exact RGB->HSL, s*=sat, l*=lum, HSL->RGB from PvZ-Portable FilterEffect.cpp
+    // (not a luminance greying approximation). Same formula baked into target card textures.
     private const string ImitaterFilterShaderCode =
         "shader_type canvas_item;\n" +
         "uniform float lum_mul = 1.8; uniform float sat_mul = 0.2;\n" +
-        "void fragment(){ float lum = dot(COLOR.rgb, vec3(0.299,0.587,0.114)); vec3 washed = mix(vec3(lum), COLOR.rgb, sat_mul) * lum_mul; COLOR.rgb = clamp(washed, 0.0, 1.0); }";
+        "vec3 rgb2hsl(vec3 c){ float mx=max(max(c.r,c.g),c.b); float mn=min(min(c.r,c.g),c.b); float l=(mn+mx)/2.0; float h=0.0; float s=mx-mn; if(l<=0.0||s<=0.0){return vec3(h,s,l);} s/=(l<=0.5)?(mn+mx):(2.0-mn-mx); float gap=mx-mn; float r2=(mx-c.r)/gap; float g2=(mx-c.g)/gap; float b2=(mx-c.b)/gap; if(mx==c.r){h=(c.g==mn)?(5.0+b2):(1.0-g2);}else if(mx==c.g){h=(c.b==mn)?(1.0+r2):(3.0-b2);}else{h=(c.r==mn)?(3.0+g2):(5.0-r2);} return vec3(h/6.0,s,l);}\n" +
+        "vec3 hsl2rgb(float h,float sl,float l){ float v=(l<=0.5)?(l*(1.0+sl)):(l+sl-l*sl); if(v<=0.0){return vec3(0.0);} float y=2.0*l-v; float sv=(v-y)/v; h*=6.0; int sext=int(clamp(h,0.0,5.0)); float vsf=v*sv*(h-float(sext)); float x=y+vsf; float z=v-vsf; if(sext==0){return vec3(v,x,y);} if(sext==1){return vec3(z,v,y);} if(sext==2){return vec3(y,v,x);} if(sext==3){return vec3(y,z,v);} if(sext==4){return vec3(x,y,v);} return vec3(v,y,z);}\n" +
+        "void fragment(){ vec3 hsl=rgb2hsl(COLOR.rgb); COLOR.rgb=clamp(hsl2rgb(hsl.x,hsl.y*sat_mul,hsl.z*lum_mul),0.0,1.0); }";
     private static readonly string ClipAddShaderCode = string.Join("\n",
         "shader_type canvas_item;",
         "render_mode blend_add;",
@@ -877,9 +884,26 @@ public partial class ReanimPlayer : Node2D
 
     private int RenderGroupOf(ReanimTrack track) => TrackRenderGroup(track.Name);
 
+    /// <summary>R151: set/clear source mTrackColor on one named track. The override is
+    /// returned directly by EffectiveTintForTrack (normal and additive passes both consume it).</summary>
+    public void SetTrackColor(string trackName, Color color)
+    {
+        if (string.IsNullOrWhiteSpace(trackName)) return;
+        _trackColorOverrides[trackName] = color;
+        QueueRedraw();
+        for (var i = 0; i < _trackLayers.Count; i++)
+            if (GodotObject.IsInstanceValid(_trackLayers[i])) _trackLayers[i].QueueRedraw();
+    }
+    public void ClearTrackColor(string trackName)
+    {
+        if (_trackColorOverrides.Remove(trackName)) { QueueRedraw(); for (var i = 0; i < _trackLayers.Count; i++) if (GodotObject.IsInstanceValid(_trackLayers[i])) _trackLayers[i].QueueRedraw(); }
+    }
+    public bool HasTrackColorOverride(string trackName) => _trackColorOverrides.ContainsKey(trackName);
+
     /// <summary>Effective normal-pass tint for a track (shield group override or body tint).</summary>
     public Color EffectiveTintForTrack(string trackName) =>
-        IgnoreColorOverrideTracks.Contains(trackName) ? Colors.White
+        _trackColorOverrides.TryGetValue(trackName, out var trackColor) ? trackColor
+        : IgnoreColorOverrideTracks.Contains(trackName) ? Colors.White
         : TrackRenderGroup(trackName) == RenderGroupShield ? _shieldTint : Tint;
 
     /// <summary>Effective additive RGB for a track (shield white flash or body status additive).</summary>
@@ -1103,6 +1127,10 @@ public partial class ReanimPlayer : Node2D
         _imitaterFilterMaterial ??= new ShaderMaterial { Shader = _imitaterFilterShader };
         _imitaterFilterMaterial.SetShaderParameter("lum_mul", lessWashedOut ? 1.2f : 1.8f);
         _imitaterFilterMaterial.SetShaderParameter("sat_mul", lessWashedOut ? 0.3f : 0.2f);
+        // R151 V-F1 BLOCKER: normal plants draw in the single-pass _Draw on this ReanimPlayer
+        // (the ordered _trackLayers are inactive). Assign the same material to the player
+        // itself so the filter actually reaches the on-screen draw, not only dormant layers.
+        Material = _imitaterFilterMaterial;
         for (var i = 0; i < _trackLayers.Count; i++) _trackLayers[i].Material = _imitaterFilterMaterial;
     }
     private bool EnsureTrackLayersSafe() { if (_trackLayers.Count == 0) EnsureTrackLayers(); return true; }

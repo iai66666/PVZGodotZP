@@ -483,26 +483,36 @@ public sealed partial class LevelRuntime
                     var cx = cobBig.X + 80f;
                     var cy = cobBig.Y + 40f;
                     var burned = 0;
+                    var clearedLadders = 0;
                     if (Bridge is ActorSceneBridge cobScene)
                     {
                         foreach (var snap in combat.SnapshotActors())
                         {
-                            if (!snap.IsZombie || !snap.IsAlive) continue;
-                            if (Math.Abs(snap.Row - cobBig.TargetRow) > 1) continue;
+                            // R151 M5/F-07: KillAllZombiesInRadius only skips mDead; Dying is
+                            // still EffectedByDamage(127) and ApplyBurn handles it. Boss row
+                            // deviation is forced to0. Geometry is the real per-type zombie rect.
+                            if (!snap.IsZombie || snap.Phase == ActorPhase.Dead) continue;
+                            if (!snap.IsBoss && Math.Abs(snap.Row - cobBig.TargetRow) > 1) continue;
                             if (!snap.EffectedByDamage(cobBig.RangeFlags)) continue;
-                            if (!ExplosionGeometry.OverlapsZombieBody(cx, cy, 115f, snap.X, snap.Y, snap.Body, snap.Altitude))
+                            if (!ExplosionGeometry.OverlapsZombieBody(cx, cy, 115f, snap.X, snap.Y, snap.Body,
+                                    snap.Altitude, snap.BodyTopOffset, snap.BodyHeight))
                                 continue;
                             if (cobScene.TryGetActorState(snap.Handle) is not { } zState) continue;
                             ActorSimulation.ApplyBurn(zState, (IActorHost)cobScene);
                             burned++;
                         }
+                        // R151 M5/F-07 Board.cpp9404-9417: also GridItemDie every ladder in
+                        // the 2*rowRange square centered at PixelToGrid impact (cx,cy), range1.
+                        clearedLadders = KillLaddersInCobSquare(cx, cy, 1);
                     }
                     // R150 P48: DoImpact(nullptr) -> BlastMark in ground row slot + PopcornSplash z+1.
-                    ReportOwnerParticle(cobBig.OwnerHandle, "blastmark", cx, cy, RowBandZ.Particle(cobBig.TargetRow));
-                    ReportOwnerParticle(cobBig.OwnerHandle, "popcorn_splash", cx, cy, RowBandZ.Particle(cobBig.TargetRow) + 1);
+                    // R151 V5: BlastMark=ground layer targetRow renderOrder+2; PopcornSplash is
+                    // on the projectile band renderOrder+1 (not generic row particle band).
+                    ReportOwnerParticle(cobBig.OwnerHandle, "blastmark", cx, cy, RowBandZ.Ground(cobBig.TargetRow, 2));
+                    ReportOwnerParticle(cobBig.OwnerHandle, "popcorn_splash", cx, cy, RowBandZ.Projectile(cobBig.TargetRow) + 1);
                     Audio.PlayCue("doomshroom");
                     RequestScreenShake(3, -4, 12);
-                    GD.Print($"LEVEL cob explosion id={cobBig.Id} center=({cx:F1},{cy:F1}) row={cobBig.TargetRow} hits={burned} flags={(int)cobBig.RangeFlags}");
+                    GD.Print($"LEVEL cob explosion id={cobBig.Id} center=({cx:F1},{cy:F1}) row={cobBig.TargetRow} hits={burned} laddersCleared={clearedLadders} flags={(int)cobBig.RangeFlags}");
                     _projectiles.RemoveAt(i);
                 }
                 continue;

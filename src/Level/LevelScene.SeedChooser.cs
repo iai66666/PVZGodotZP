@@ -101,6 +101,7 @@ public partial class LevelScene
     // r123 “重选上次卡牌”: saved Let's Rock history loaded when the chooser opens, and the
     // staggered playback queue that re-picks legal saved cards with the native flight.
     private List<string> _chooserLastPicks = new();
+    private string _chooserLastPicksImitaterTarget = string.Empty;
     private readonly Queue<ChooserSeed> _chooserReselectQueue = new();
     private bool _chooserReselectActive;
     private int _chooserReselectNextTick;
@@ -156,6 +157,7 @@ public partial class LevelScene
         _chooserWarningQueue.Clear();
         _chooserWarningIndex = 0;
         _chooserLastPicks.Clear();
+        _chooserLastPicksImitaterTarget = string.Empty;
         _chooserReselectQueue.Clear();
         _chooserReselectActive = false;
         _chooserReselectNextTick = 0;
@@ -343,8 +345,9 @@ public partial class LevelScene
         {
             var profile = UserProfileStore.LoadOrCreate();
             _chooserLastPicks = UserProfileStore.LoadLastSeedChoice(profile);
+            _chooserLastPicksImitaterTarget = UserProfileStore.LoadLastSeedChoiceTarget(profile);
             GD.Print($"LEVEL chooser last-picks loaded count={_chooserLastPicks.Count} " +
-                     $"saved=[{string.Join(",", _chooserLastPicks)}]");
+                     $"saved=[{string.Join(",", _chooserLastPicks)}] imitaterTarget={_chooserLastPicksImitaterTarget}");
         }
         catch (Exception exception)
         {
@@ -378,8 +381,19 @@ public partial class LevelScene
         foreach (var id in ids)
         {
             var seed = ChooserFindSeedById(id);
-            if (seed != null && seed.State == ChooserSeedState.InChooser)
-                plan.Add(seed);
+            if (seed is null || seed.State != ChooserSeedState.InChooser)
+                continue;
+            if (seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex)
+            {
+                // R151 D3/F-04: restore the saved chosen target, never enqueue an untargeted
+                // Imitater (ChooserPickSeed would reject it). A stale target skips this card.
+                var savedTarget = _chooserLastPicksImitaterTarget;
+                var targetSeed = string.IsNullOrEmpty(savedTarget) ? null : ChooserFindSeedById(savedTarget);
+                if (targetSeed is null || targetSeed.SeedIndex >= 40 || targetSeed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex)
+                    continue;
+                seed.ImitaterTargetId = targetSeed.SeedId;
+            }
+            plan.Add(seed);
         }
         return plan;
     }
@@ -402,7 +416,7 @@ public partial class LevelScene
         _chooserReselectPlanned = plan.Count;
         _chooserReselectLaunched = 0;
         GD.Print($"LEVEL chooser RESELECT start saved=[{string.Join(",", _chooserLastPicks)}] " +
-                 $"plan=[{string.Join(",", plan.Select(seed => seed.SeedId))}] " +
+                 $"plan=[{string.Join(",", plan.Select(seed => seed.SeedId))}] imitaterTarget={_chooserLastPicksImitaterTarget} " +
                  $"bank={_chooserSeedsInBank}/{RequiredChooserCount()} age={_chooserAgeTicks} " +
                  $"stagger={SeedChooserLayout.ReselectStaggerTicks} flight={SeedChooserLayout.FlightTicks}");
         LaunchChooserReselectPick();
@@ -422,7 +436,11 @@ public partial class LevelScene
                 _chooserReselectQueue.Clear();
                 return;
             }
-            ChooserPickSeed(seed);
+            if (!ChooserPickSeed(seed))
+            {
+                GD.PushWarning($"LEVEL chooser RESELECT skipped rejected seed={seed.SeedId} target={seed.ImitaterTargetId}");
+                continue;
+            }
             _chooserReselectLaunched++;
             return;
         }
@@ -766,16 +784,16 @@ public partial class LevelScene
     // ---------------------------------------------------------------------
     // Picking / cancelling (ClickedSeedInChooser / ClickedSeedInBank)
     // ---------------------------------------------------------------------
-    private void ChooserPickSeed(ChooserSeed seed)
+    private bool ChooserPickSeed(ChooserSeed seed)
     {
         if (seed.State != ChooserSeedState.InChooser)
-            return;
+            return false;
         // R149: the Imitater can only be banked after its dialog picked a target seed.
         if (seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex && string.IsNullOrEmpty(seed.ImitaterTargetId))
-            return;
+            return false;
         var required = RequiredChooserCount();
         if (_chooserSeedsInBank >= required)
-            return;
+            return false;
         var slot = _chooserSeedsInBank;
         var (bankSlotX, endY) = SeedChooserLayout.BankPosition(slot, required);
         // r107: bank slots are pinned to the screen's left edge in 16:9 (same x as battle HUD).
@@ -796,6 +814,7 @@ public partial class LevelScene
         GD.Print($"LEVEL chooser pick seed={seed.SeedId} index={seed.SeedIndex} slot={slot} " +
                  $"bank={_chooserSeedsInBank}/{required} flight=({seed.StartX},{seed.StartY})->({endX},{endY}) " +
                  $"ticks={seed.TimeStartMotion}..{seed.TimeEndMotion}");
+        return true;
     }
 
     private void ChooserCancelSeed(ChooserSeed seed)
@@ -1411,9 +1430,11 @@ public partial class LevelScene
             if (accepted.Count == 0)
                 return;
             var profile = UserProfileStore.LoadOrCreate();
-            var stored = UserProfileStore.SaveLastSeedChoice(profile, accepted);
+            var savedTarget = accepted.Contains("IMITATER", StringComparer.OrdinalIgnoreCase) ? ChooserImitaterTargetId : string.Empty;
+            var stored = UserProfileStore.SaveLastSeedChoice(profile, accepted, savedTarget);
             _chooserLastPicks = new List<string>(stored);
-            GD.Print($"LEVEL chooser last-picks saved [{string.Join(",", stored)}]");
+            _chooserLastPicksImitaterTarget = savedTarget;
+            GD.Print($"LEVEL chooser last-picks saved [{string.Join(",", stored)}] imitaterTarget={savedTarget}");
         }
         catch (Exception exception)
         {

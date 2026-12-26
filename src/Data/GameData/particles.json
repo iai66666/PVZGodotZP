@@ -239,7 +239,7 @@
   },
   "IMAGE_WINTERMELON_PARTICLES": {
    "file": "particles/WinterMelon_particles.png",
-   "columns": 1,
+   "columns": 9,
    "rows": 1
   },
   "IMAGE_BLASTMARK": {
@@ -249,17 +249,17 @@
   },
   "IMAGE_COBCANNON_POPCORN": {
    "file": "particles/CobCannon_popcorn.png",
-   "columns": 1,
+   "columns": 5,
    "rows": 1
   },
   "IMAGE_IMITATERCLOUDS": {
    "file": "particles/ImitaterClouds.png",
-   "columns": 1,
+   "columns": 2,
    "rows": 1
   },
   "IMAGE_IMITATERPUFFS": {
    "file": "particles/ImitaterPuffs.png",
-   "columns": 1,
+   "columns": 8,
    "rows": 1
   }
  },

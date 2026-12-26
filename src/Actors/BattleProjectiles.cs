@@ -588,15 +588,16 @@ public sealed class CobBigProjectile : BattleProjectile
     public override bool IsTorchwoodPeaType => false;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
     public override float DrawRotationRadians => Rotation;
-    public override float DrawScale => 1f;
+    public override float DrawScale => Definition.DrawScale;
     public override void AdvanceMotion() { } // Cob uses AdvanceCobMotion only
     public void AdvanceCobMotion()
     {
         if (Dead) return;
         AgeTicks++;
         if (AgeTicks == 1) Rotation = Definition.LobbedRotationStart;
-        X += VelocityX;
-        Z += VelocityZ;
+        // R151 M5/minor: source next update checks the PREVIOUS Z<-700 first, teleports X to
+        // TargetX (then VelocityX adds +0.001), sets VelocityZ=8 and only then adds Z+=8.
+        // Tick88 ends at Z=-704 unteleported; Teleported on tick89 at Z=-696, X=TargetX+.001.
         if (Z < -700f)
         {
             VelocityZ = 8f;
@@ -607,14 +608,17 @@ public sealed class CobBigProjectile : BattleProjectile
             Rotation = -MathF.PI / 2f;
             Teleported = true;
         }
+        X += VelocityX;
+        Z += VelocityZ;
     }
     public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => false;
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor)
     {
         var height = Math.Clamp(-Z, 0f, 200f);
         var scale = Definition.LobbedShadowScale * (200f / (height + 200f));
+        // R151 D1: DrawShadow COBBIG branch aScale=1, aStretch=3, aOffsetX+=57, aOffsetY+=0.
         return ProjectileShadow.TryAnchor(new ProjectileShadow.Style(Definition.LobbedShadowOffsetX,
-            scale, scale), X, ShadowY + Definition.LobbedShadowOffsetY, Row, terrain,
+            scale * Definition.LobbedShadowStretch, scale), X, ShadowY + Definition.LobbedShadowOffsetY, Row, terrain,
             ShadowOnHighGround, out anchor);
     }
     public override ProjectileDrawFrame ResolveDraw(float textureWidth, float textureHeight) =>

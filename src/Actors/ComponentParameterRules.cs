@@ -251,12 +251,14 @@ public static class ComponentParameterRules
             ["pogo"] = Specs(),
             ["magnetShroom"] = Specs(),
             ["goldMagnet"] = Specs(I("maxItems"), I("suckRateFps"), I("suckAnimationFrames"), I("timedEventTicks"),
+                N("timedEventProgress"), N("aboutToSuckProgress"),
                 I("chargeMinTicks"), I("chargeMaxTicks"), N("idleRateFps"), S("cue"), S("coinCue"), I("suckBlendTicks")),
             ["cobCannon"] = Specs(S("projectileId"), I("armingTicks"), I("reloadTicks"), I("fireCounter"),
                 I("chargeFrames"), I("fireFrames"), N("chargeRateFps"), N("fireRateFps"), I("chargeCueTicks"),
-                I("launchCueTicks"), N("originX"), N("originY"), S("chargeCue"), S("launchCue")),
+                I("launchCueTicks"), N("chargeCueProgress"), N("launchCueProgress"),
+                N("originX"), N("originY"), S("chargeCue"), S("launchCue")),
             ["imitater"] = Specs(I("morphCountdownTicks"), S("explodeAnimation"), I("explodeFrames"),
-                N("explodeRateFps"), I("timedEventTicks")),
+                N("explodeRateFps"), I("timedEventTicks"), N("timedEventProgress")),
             // W4 Z_20 YETI: all behaviour data lives in ActorDefinition.Yeti's top-level block.
             ["yeti"] = Specs(),
         };

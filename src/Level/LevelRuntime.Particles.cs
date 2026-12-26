@@ -293,7 +293,7 @@ public sealed partial class LevelRuntime
             ReportOwnerParticle(projectile.OwnerHandle, "wintermelonimpact",
                 (projectile is LobbedProjectile wl ? wl.LastX : projectileX) + 30f,
                 (projectile is LobbedProjectile wl2 ? wl2.LastWorldY : projectile.Y) + 30f,
-                RowBandZ.Particle(projectile.Row) + 1);
+                RowBandZ.Projectile(projectile.Row) + 1); // R151 V5: projectile mRenderOrder+1
         var kind = projectile.SplatKind;
         if (kind == ProjectileSplatKind.None)
             return;
@@ -322,7 +322,7 @@ public sealed partial class LevelRuntime
             ReportOwnerParticle(projectile.OwnerHandle, "wintermelonimpact",
                 (projectile is LobbedProjectile wl ? wl.LastX : projectileX) + 30f,
                 (projectile is LobbedProjectile wl2 ? wl2.LastWorldY : projectile.Y) + 30f,
-                RowBandZ.Particle(projectile.Row) + 1);
+                RowBandZ.Projectile(projectile.Row) + 1); // R151 V5: projectile mRenderOrder+1
         var kind = projectile.SplatKind;
         if (kind == ProjectileSplatKind.None)
             return;

@@ -441,7 +441,7 @@ public class World3SpikeweedR117Tests
     }
 
     [Fact]
-    public void Spikerock_AttacksAtCountdown70And32_AndVehicleHitCosts50AndRestartsAttack()
+    public void Spikerock_AttacksAtCountdown70And32_AndVehicleHitCosts50WithoutRestartingActiveAttack()
     {
         var host = new SpikeHost(0x464701u) { HasTarget = true, NextSpikeweedResult = new SpikeweedAttackResult(1, 1, true) };
         var rock = SpawnPlant(host, "P_47", column: 1, row: 4);
@@ -452,14 +452,17 @@ public class World3SpikeweedR117Tests
         for (var i = 0; i < 30; i++) Step(host, rock); // countdown70 => first hit
         Assert.Single(host.SpikeweedAttackRequests);
         Assert.Equal(400, rock.Health); // vehicle hit: SpikeRockTakeDamage -50
-        Assert.Equal(2, rock.SpikeweedAttackCount); // SpikeRockTakeDamage restarts SpikeweedAttack
-        Assert.Equal(100, rock.StateTimer);
+        // R151 F-02: source SpikeweedAttack is gated by state != ATTACKING. The vehicle hit
+        // happens inside ATTACKING at countdown70, so no new countdown100/attack count/cue.
+        Assert.Equal(1, rock.SpikeweedAttackCount);
+        Assert.Equal(70, rock.StateTimer);
+        Assert.Equal(SpikeweedComponent.StateAttacking, rock.State);
         host.NextSpikeweedResult = new SpikeweedAttackResult(1, 0, false);
-        for (var i = 0; i < 68; i++) Step(host, rock); // restarted countdown100 -> 32 = second hit
-        // Re-enter at countdown100 after the vehicle hit: pc70 fires once more, then pc32.
-        Assert.Equal(3, host.SpikeweedAttackRequests.Count);
+        for (var i = 0; i < 38; i++) Step(host, rock); // 70 -> 32 remains the same attack: second hit
+        Assert.Equal(2, host.SpikeweedAttackRequests.Count);
+        Assert.Equal(32, rock.StateTimer);
         Assert.Equal(400, rock.Health); // ordinary zombie hits do not self-damage
-        Assert.Equal(2, rock.SpikeweedAttackCount);
+        Assert.Equal(1, rock.SpikeweedAttackCount);
     }
 
     private sealed class SpikeHost : NullActorHost, IActorHost

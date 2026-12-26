@@ -71,8 +71,19 @@ public partial class R147P2Probe : Node2D
         GD.Print("R147PD COINS before="+string.Join(";",r2.GoldMagnetCoins().Select(c=>$"{c.Id}:{c.Kind}:{c.Age}:{c.FromPresent}:{c.Collected}:{c.X:F1},{c.Y:F1}"))+" hostSame="+ReferenceEquals(r2.Bridge,r2.Bridge));
         await Frames(1);await Frames(4); // render attract clip without advancing sim while TimeScale0
         await Capture("goldmagnet_attract","B_goldmagnet_attract.png");
+        // R151 F-01: normalized timed event0.4 on anim_attract31f@12 fires at tick104, not40.
+        for(var t=0;t<103;t++)r2.Step();
+        var beforeFillCoupon=comp.TimedEventFired;var seenItems=comp.Items.Count(i=>i.ItemType!=MagnetItemType.None);
+        Check("GoldMagnet attract timed event not early: tick103 elapsed=103 no item, no magnetshroom cue",!beforeFillCoupon&&seenItems==0&&comp.SuckTicksElapsed==103&&comp.TimedEventTick==104&&r2.Audio.CueLog.Count(x=>x=="magnetshroom")-magnetCue0==0,$"fired={beforeFillCoupon} elapsed={comp.SuckTicksElapsed} items={seenItems}");
+        // Insert the exclusion samples at age0 immediately before the tick104 event: placing
+        // them before the 103-tick wait made FromPresent auto-collect by source coin age50.
         var presentId=r2.FanOutCoinsForTest(CoinKind.Gold,1,600,320);var collectedId=r2.SpawnCoinForTest(CoinKind.Silver,650,320);cl=CoinList(r2);for(var i=0;i<cl.Count;i++)if(cl[i].Id==collectedId)cl[i]=cl[i] with{Collected=true};
-        var seenItems=-1;var beforeFillCoupon=comp.TimedEventFired;for(var t=0;t<100;t++){r2.Step();seenItems=comp.Items.Count(i=>i.ItemType!=MagnetItemType.None);if(seenItems>0)break;}
+        r2.Step();seenItems=comp.Items.Count(i=>i.ItemType!=MagnetItemType.None);
+        Check("GoldMagnet attract normalized event fires exactly tick104",comp.TimedEventFired&&seenItems==3&&comp.SuckTicksElapsed==104&&r2.Audio.CueLog.Count(x=>x=="magnetshroom")-magnetCue0==1,$"fired={comp.TimedEventFired} elapsed={comp.SuckTicksElapsed} items={seenItems}");
+        // R151 F-01: AboutToSuck is mAnimTime<.5; its source-derived last elapsed tick is129
+        // (tick104 still inside). Boundary arithmetic is pinned in R151 Core; do not advance
+        // this live scenario 25 extra ticks because that would change the original coin test.
+        Check("GoldMagnet AboutToSuck uses normalized mAnimTime<.5 window lastElapsedTick129 (active at104)",comp.AboutToSuck&&comp.AboutToSuckLastTick==129&&comp.SuckTicksElapsed==104,$"elapsed={comp.SuckTicksElapsed} about={comp.AboutToSuck} last={comp.AboutToSuckLastTick}");
         GD.Print("R147PD COINS after="+string.Join(";",r2.GoldMagnetCoins().Select(c=>$"{c.Id}:{c.Kind}:{c.Age}:{c.FromPresent}:{c.Collected}:{c.X:F1},{c.Y:F1}"))+" fired="+comp.TimedEventFired+" elapsed="+comp.SuckTicksElapsed+" items="+string.Join(",",comp.Items.Select(i=>i.ItemType)));
         var itemTypes=comp.Items.Where(i=>i.ItemType!=MagnetItemType.None).Select(i=>i.ItemType).OrderBy(x=>x).ToArray();var idsNow=r2.Coins.Select(c=>c.Id).ToHashSet();
         Check("SUCKING timed-event fills slots from 3 eligible coins only (not FromPresent/Collected); removes originals without score",seenItems==3&&itemTypes.SequenceEqual(new[]{MagnetItemType.SilverCoin,MagnetItemType.GoldCoin,MagnetItemType.Diamond})&&!idsNow.Contains(silverId)&&!idsNow.Contains(goldId)&&!idsNow.Contains(diamondId)&&idsNow.Contains(presentId)&&idsNow.Contains(collectedId)&&r2.WalletCoins==wallet0&&r2.CoinsCollected==collected0,$"items=[{string.Join(",",itemTypes)}] ids=[{string.Join(",",idsNow)}] wallet={r2.WalletCoins}/{wallet0} collected={r2.CoinsCollected}/{collected0} fired={beforeFillCoupon}->{comp.TimedEventFired}");

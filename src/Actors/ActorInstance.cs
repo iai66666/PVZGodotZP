@@ -29,8 +29,14 @@ public sealed partial class ActorInstance
     /// chosen mimic (mImitaterType); on the morphed target actor it records the copy target
     /// while IsImitaterCopy=true preserves the source SEED_IMITATER origin.</summary>
     public string ImitaterTargetId { get; set; } = string.Empty;
+    // R151 M4/F-05: source GetPlantsOnLawn treats a live template's layer as its target seed.
+    // Classification flags are captured from target data at spawn; snapshot uses them while
+    // the template still has the Imitater component; after morph the real target uses its own.
+    public bool ImitaterTargetIsBasePlant { get; set; }
+    public bool ImitaterTargetIsPumpkinPlant { get; set; }
     public bool IsImitaterCopy { get; set; }
-    public bool ImitaterLessWashed => ImitaterTargetId is "HYPNOSHROOM" or "SQUASH" or "POTATOMINE" or "GARLIC" or "LILYPAD";
+    public bool ImitaterLessWashed => ImitaterTargetId is "HYPNOSHROOM" or "HYPNO_SHROOM" or "SQUASH"
+        or "POTATOMINE" or "POTATO_MINE" or "GARLIC" or "LILYPAD" or "LILY_PAD";
 
     public int MaxHealth { get; private set; }
     public int Health { get; private set; }
@@ -101,6 +107,8 @@ public sealed partial class ActorInstance
     /// target queries are X-only; the Magnet-shroom circle-rect test is the one consumer that
     /// needs the rect top and reads Y + this offset.</summary>
     public float BodyTopOffset { get; set; }
+    /// <summary>R151 F-09: source mOnHighGround; default false because no board assigns high-ground cells.</summary>
+    public bool OnHighGround { get; set; }
     /// <summary>Zombie::UpdateZombiePogo 1456-1461: phaseCounter==7 resets the anim_pogo cursor
     /// to 0 and its loop type to PLAY_ONCE_AND_HOLD. Presentation consumes it once per visual sync.</summary>
     public bool PogoAnimationResetPending { get; set; }

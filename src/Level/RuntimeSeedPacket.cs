@@ -87,6 +87,9 @@ public sealed class RuntimeSeedPacketRenderer
     private readonly Dictionary<string, SeedPacketPlantArt> _art = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _failKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<ulong, Image> _sourceImages = new();
+    // R151 V3: washed-out Imitater target card textures, keyed by target identity (baked exact
+    // FilterEffectDoLumSat from the target's normal card art; normal cards remain untouched).
+    private readonly Dictionary<string, (string SourceKey, Texture2D Texture)> _washedTargetArt = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
     private ActorCatalog? _catalog;
     // R142 HD packet look: SeedPacket_Larger (100x140, the award/picked-up packet art) is
@@ -323,14 +326,8 @@ public sealed class RuntimeSeedPacketRenderer
                 LastImitaterTargetId = targetIdentity.Id;
             }
             DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect, alpha, imitationTarget);
-            if (imitationTarget is not null)
-            {
-                // R150: visual purple premium/imitater badge over the gray Imitater packet
-                // whose illustration, background cel0 and cost come from the chosen target.
-                var badge = new Rect2(origin.X + 2f * scale, origin.Y + 2f * scale, 10f * scale, 10f * scale);
-                DrawSolidRectClipped(canvas, badge, new Color(0.48f, 0.18f, 0.72f, Math.Clamp(alpha, 0f, 1f)), clipRect);
-                canvas.DrawRect(badge, new Color(0.92f, 0.78f, 1f, Math.Clamp(alpha, 0f, 1f)), false, MathF.Max(1f, scale));
-            }
+            // R151 V3: no invented purple badge. The target illustration is washed-out by the
+            // original FilterEffectDoLumSat inside DrawCore; the gray cel0 packet remains.
             return;
         }
         // Unknown legacy id: keep the pre-r26 graceful fallback (base + live plant price if any).
@@ -526,6 +523,18 @@ public sealed class RuntimeSeedPacketRenderer
                 // so the unchanged layout rectangle is the only destination. NativeFrame is the
                 // safe fallback for synthetic/hand-built SeedPacketPlantArt instances in probes.
                 artTexture = art.HighResolutionFrame ?? art.NativeFrame!;
+                if (imitationTarget is not null)
+                {
+                    // R151 V3: original DrawSeedPacket(IMITATER,target) applies FilterEffect
+                    // WASHED_OUT to the target cache: HSL s*.2, l*1.8 (not tint/grayscale).
+                    if (!_washedTargetArt.TryGetValue(artIdentity.Id, out var washed) ||
+                        !string.Equals(washed.SourceKey, art.SourceKey, StringComparison.Ordinal))
+                    {
+                        washed = (art.SourceKey, BakeWashedOutArt(artTexture));
+                        _washedTargetArt[artIdentity.Id] = washed;
+                    }
+                    artTexture = washed.Texture;
+                }
                 artRect = new Rect2(x + layout.Left * scale, y + layout.Top * scale, layout.Width * scale, layout.Height * scale);
                 LastIllustrationSource = "reanim";
                 DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
@@ -1509,6 +1518,18 @@ public sealed class RuntimeSeedPacketRenderer
             result[o + 3] = sa * 0.25f;
         }
         return result;
+    }
+
+    /// <summary>R151 V3: bake FilterEffectDoWashedOut (lum1.8,sat.2) onto the target's cached
+    /// high-resolution RGBA art. Alpha untouched; channels quantized exactly like source.</summary>
+    private static Texture2D BakeWashedOutArt(Texture2D source)
+    {
+        var image = source.GetImage();
+        if (image.IsCompressed()) image.Decompress();
+        if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
+        var bytes = image.GetData();
+        FilterEffectLumSat.ApplyWashedOut(bytes);
+        return ImageTexture.CreateFromImage(Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, bytes));
     }
 
     private static ImageTexture CreateTexture(float[] pixels, int width, int height)

@@ -19,14 +19,14 @@ namespace PVZGodotZP.Dev;
 public partial class R146P1Probe : Node2D
 {
     private const BindingFlags BF=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
-    private string _outDir="work/r146-p1"; private int _pass,_fail; private string _tag="A";
+    private string _outDir="work/r146-p1"; private int _pass,_fail; private string _tag="A"; private int _w=800;
     private void Check(string n,bool ok,string d=""){if(ok)_pass++;else _fail++;GD.Print((ok?"R146P PASS ":"R146P FAIL ")+n+(d.Length>0?" | "+d:""));}
     private async Task Frames(int n){for(var i=0;i<n;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);}
     private static T Fld<T>(object o,string n)=>((T?)o.GetType().GetField(n,BF)?.GetValue(o))??throw new Exception("field "+n);
     private static void SetF(object o,string n,object? v)=>o.GetType().GetField(n,BF)?.SetValue(o,v);
     private static IReadOnlyList<ActorSnapshot> Snap(LevelRuntime rt)=>((IActorCombatBridge)rt.Bridge).SnapshotActors();
     private static int Chill(LevelRuntime rt,int h)=>((ActorSceneBridge)rt.Bridge).TryGetActorState(h)?.ChilledTicks??0;
-    public override void _Ready(){foreach(var a in OS.GetCmdlineUserArgs())if(a.StartsWith("--out="))_outDir=a[6..];_outDir=Path.GetFullPath(_outDir);_=RunAsync();}
+    public override void _Ready(){foreach(var a in OS.GetCmdlineUserArgs()){if(a.StartsWith("--out="))_outDir=a[6..];if(a.StartsWith("--width="))_w=int.Parse(a[8..]);}_outDir=Path.GetFullPath(_outDir);_=RunAsync();}
     private async Task<(LevelScene scene,LevelRuntime rt)> Boot(string[] picks)
     {
         var repo=ProjectSettings.GlobalizePath("res://");var data=PVZGodotZP.Data.GameDataLoader.LoadEmbedded();var prof=Path.Combine(_outDir,"profile_"+_tag+".json");if(File.Exists(prof))File.Delete(prof);
@@ -39,7 +39,7 @@ public partial class R146P1Probe : Node2D
     private static int Slot(LevelRuntime rt,string id){for(var i=0;i<rt.BattleCards.Count;i++)if(rt.BattleCards[i].SeedId==id)return i;return -1;}
     private static ActorSnapshot[] SnapsAt(LevelRuntime rt,string id)=>Snap(rt).Where(s=>s.IsPlant&&s.IsAlive&&s.ActorId==id).ToArray();
     private async Task RunAsync(){try{
-        Directory.CreateDirectory(_outDir);Engine.TimeScale=0;GetTree().Paused=false;MenuSettings.EnsureLoaded();MenuSettings.HdTextures=false;MenuSettings.Widescreen16x9=false;MenuSettings.Save();WidescreenLayout.ApplyDisplayMode(false);DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless,true);DisplayServer.WindowSetSize(new Vector2I(800,600));await Frames(3);
+        Directory.CreateDirectory(_outDir);Engine.TimeScale=0;GetTree().Paused=false;MenuSettings.EnsureLoaded();MenuSettings.HdTextures=false;MenuSettings.Widescreen16x9=_w>1000;MenuSettings.Save();WidescreenLayout.ApplyDisplayMode(_w>1000);DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless,true);DisplayServer.WindowSetSize(new Vector2I(_w,_w>1000?720:600));await Frames(4);var shotProbe=GetViewport().GetTexture()?.GetImage();GD.Print($"R146P VIEWPORT logical={GetViewport().GetVisibleRect().Size} render={shotProbe?.GetWidth()}x{shotProbe?.GetHeight()} requested={_w}");
         _tag="A";var (scene,rt)=await Boot(new[]{"SUNFLOWER","TWIN_SUNFLOWER","REPEATER","GATLING_PEA","MELON_PULT","WINTER_MELON"});
         Check("chooser provides premium P1 upgrades in real battle cards",Slot(rt,"TWIN_SUNFLOWER")>=0&&Slot(rt,"GATLING_PEA")>=0&&Slot(rt,"WINTER_MELON")>=0,string.Join(",",rt.BattleCards.Select(c=>c.SeedId)));
         Check("upgrade seed cannot be planted on empty cell",!rt.TryPlant(Slot(rt,"TWIN_SUNFLOWER"),6,0));

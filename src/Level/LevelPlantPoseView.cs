@@ -62,6 +62,15 @@ public partial class LevelPlantPoseView : Node2D
         }
     }
 
+    /// <summary>R151 V-F1/V-F5: washed-out target art for the Imitater held ghost and
+    /// placement preview (same original FilterEffect as the in-place copy and card art).</summary>
+    public void ApplyImitaterCopyFilter(bool lessWashedOut)
+    {
+        if (Body != null) Body.ApplyImitaterWashedOutFilter(lessWashedOut);
+        if (Head != null) Head.ApplyImitaterWashedOutFilter(lessWashedOut);
+        foreach (var extraHead in _extraHeads) extraHead.ApplyImitaterWashedOutFilter(lessWashedOut);
+    }
+
     public void ClearPose()
     {
         if (Body != null) { Body.QueueFree(); Body = null; }

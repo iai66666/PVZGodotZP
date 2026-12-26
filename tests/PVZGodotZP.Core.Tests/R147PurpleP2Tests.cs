@@ -33,7 +33,7 @@ public class R147PurpleP2Tests
         Assert.Equal("GoldMagnet",g.Reanim!.Body); Assert.NotNull(g.Shadow); Assert.Equal(51f,g.Shadow!.OffsetY);
         Assert.Equal("MAGNET_SHROOM",g.Placement!.UpgradeFrom); Assert.False(g.Placement.InheritSleepOnUpgrade);
         var gc=g.FindComponent("goldMagnet")!; Assert.Equal(5,gc.GetInt("maxItems",0)); Assert.Equal(12,gc.GetInt("suckRateFps",0));
-        Assert.Equal(31,gc.GetInt("suckAnimationFrames",0)); Assert.Equal(40,gc.GetInt("timedEventTicks",0));
+        Assert.Equal(31,gc.GetInt("suckAnimationFrames",0)); Assert.Equal(0.4f,gc.GetFloat("timedEventProgress",0)); Assert.Equal(0.5f,gc.GetFloat("aboutToSuckProgress",0)); Assert.False(gc.TryGet("timedEventTicks",out _));
         Assert.Equal(200,gc.GetInt("chargeMinTicks",0)); Assert.Equal(300,gc.GetInt("chargeMaxTicks",0)); Assert.Equal(14f,gc.GetFloat("idleRateFps",0));
         Assert.True(Cat.Get("P_43").Placement!.InheritSleepOnUpgrade); // Gloom-only sleep inheritance correction
         Assert.Equal(ActorImplementationStatus.Implemented,cat.Get("P_48").Status);
@@ -103,12 +103,19 @@ public class R147PurpleP2Tests
         Assert.Equal(GoldMagnetComponent.StateSucking,actor.State); Assert.Equal(1,host.BankShown);
         Assert.Empty(host.Credits); Assert.All(comp.Items,i=>Assert.Equal(MagnetItemType.None,i.ItemType));
         Assert.Equal(0,host.Cues.Count(x=>x=="magnetshroom"));
-        for(var t=0;t<40;t++)Step(host,actor);
-        Assert.True(comp.TimedEventFired); Assert.Equal(1,host.Cues.Count(x=>x=="magnetshroom"));
+        // R151 F-01: normalized mAnimTime0.4 on anim_attract31f@12fps reaches at104 tick.
+        Assert.Equal(104,comp.TimedEventTick);
+        for(var t=1;t<104;t++)Step(host,actor); Assert.False(comp.TimedEventFired); Assert.Equal(0,host.Cues.Count(x=>x=="magnetshroom"));
+        Step(host,actor); Assert.True(comp.TimedEventFired); Assert.Equal(1,host.Cues.Count(x=>x=="magnetshroom"));
         Assert.Equal(new[]{MagnetItemType.SilverCoin,MagnetItemType.GoldCoin,MagnetItemType.Diamond}.OrderBy(x=>x),
             comp.Items.Where(i=>i.ItemType!=MagnetItemType.None).Select(i=>i.ItemType).OrderBy(x=>x));
         Assert.Equal(new[]{4,5,6},host.Coins.Select(c=>c.Id).OrderBy(x=>x)); // Die without scoring removed only 1..3
         Assert.Empty(host.Credits); // credit happens only at item arrival
+        // R151 F-01: AboutToSuck is mAnimTime<.5; after130 updates animTime is .5032 (>0.5),
+        // while elapsed129 (.49935) still suppresses other magnet rng.
+        Assert.Equal(129,comp.AboutToSuckLastTick);
+        for(var t=104;t<129;t++)Step(host,actor); Assert.Equal(129,comp.SuckTicksElapsed); Assert.True(comp.AboutToSuck);
+        Step(host,actor); Assert.Equal(130,comp.SuckTicksElapsed); Assert.False(comp.AboutToSuck);
         var steps=0;while(actor.State!=GoldMagnetComponent.StateCharging&&steps++<900)Step(host,actor);
         Assert.Equal(GoldMagnetComponent.StateCharging,actor.State);
         Assert.Equal(new[]{1,5,100},host.Credits.OrderBy(x=>x)); Assert.Equal(106,host.Credits.Sum());

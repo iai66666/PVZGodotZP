@@ -230,15 +230,19 @@ public readonly record struct GloomAreaDamageSpec(
 public static class GloomAreaDamageFilter
 {
     public static bool Hits(in GloomAreaDamageSpec spec, float zombieX, float zombieY, int zombieRow,
-        ZombieBodySpan body, float altitude = 0f, float bodyTopOffset = 0f)
+        ZombieBodySpan body, float altitude = 0f, float bodyTopOffset = 0f, float bodyHeight = 115f,
+        bool isBoss = false, bool sourceOnHighGround = false, bool zombieOnHighGround = false)
     {
         if (spec.Damage <= 0 || spec.AttackRight <= spec.AttackLeft || spec.AttackBottom <= spec.AttackTop)
             return false;
-        if (Math.Abs(zombieRow - spec.Row) > 1) return false;
+        // R151 F-09: Plant.cpp683-718 DoRowAreaDamage. Boss rowDeviation becomes 0;
+        // mOnHighGround must equal IsOnHighGround(); rect uses live GetZombieRect height.
+        if (!isBoss && Math.Abs(zombieRow - spec.Row) > 1) return false;
+        if (sourceOnHighGround != zombieOnHighGround) return false;
         var left = MathF.Truncate(zombieX) + body.Left;
         var right = left + body.Width;
         var top = zombieY - altitude + bodyTopOffset;
-        var bottom = top + 115f;
+        var bottom = top + bodyHeight;
         var ox = MathF.Min(spec.AttackRight, right) - MathF.Max(spec.AttackLeft, left);
         var oy = MathF.Min(spec.AttackBottom, bottom) - MathF.Max(spec.AttackTop, top);
         return ox > 0f && oy > 0f;

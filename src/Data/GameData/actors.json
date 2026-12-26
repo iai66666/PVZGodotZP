@@ -368,9 +368,9 @@
       "lobbedRotationStart": 1.5707963267948966,
       "lobbedRotationSpeedMin": 0,
       "lobbedRotationSpeedMax": 0,
-      "lobbedShadowOffsetX": 3,
-      "lobbedShadowOffsetY": 10,
-      "lobbedShadowScale": 1.6,
+      "lobbedShadowOffsetX": 57,
+      "lobbedShadowOffsetY": 0,
+      "lobbedShadowScale": 1,
       "lobbedAccelerationZ": 0,
       "lobbedRangeDivisorTicks": 120,
       "lobbedMinRangeX": 0,
@@ -382,7 +382,8 @@
       ],
       "evidence": "R148 P48 COBBIG: Projectile.cpp 45/51 table damage300 (only data; real explosion is ApplyBurn), width=mImageWidth162 height78, rotation PI/2, groundZ -40, minCollisionZ -60, velX.001 velY0 velZ-8 accZ0; image CobCannon_cob.png 162x78 in reanim textures. Special UpdateLobMotion: Z<-700 teleport target row/X, velZ8, rotate -PI/2, shadowY=Y+67; Z>-40 or collision -> KillAllZombiesInRadius(target row, center X+80,Y+40,radius115,rowSpan1,burn=true,flags127); bodies with >=1800 HP or boss TakeDamage1800 flags18 else ApplyBurn charred. DoImpact nullptr -> BlastMark ground row + PopcornSplash z+1, doomshroom sound, ShakeBoard(3,-4).",
       "splashRadiusY": 0,
-      "drawScale": 1
+      "drawScale": 0.9,
+      "lobbedShadowStretch": 3
     }
   ],
   "plants": [
@@ -1600,7 +1601,7 @@
         "scaleX": 1.3,
         "scaleY": 1.3,
         "zIndex": 0,
-        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,47) + height 0 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1.3; StageIsNight selects plantshadow2.png."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,47) + height 0 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1.0; StageIsNight selects plantshadow2.png."
       },
       "reanim": {
         "body": "Fumeshroom",
@@ -4850,9 +4851,9 @@
         "bodyIdle": "anim_idle",
         "headIdle": "anim_head_idle",
         "shoot": "anim_shooting",
-        "walk": "anim_walk",
-        "eat": "anim_eat",
-        "death": "anim_death",
+        "walk": "",
+        "eat": "",
+        "death": "",
         "scaleX": 1,
         "scaleY": 1,
         "offsetX": 0,
@@ -4890,7 +4891,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "R146 P41 GATLING_PEA implemented: cost250/recharge5000/HP300/projectilePEA; Plant.cpp 220-239 pea-family body rate double roll then override15..20; 765-769 head anim_shooting39f rate38 counter100; 3230-3236 fire four PEA at counters68/51/35/18 (elapsed32/49/65/82), no fifth counter1 shot; origin body anim_stem +34,-33, PEA20 throw; upgrade from REPEATER.",
+      "evidence": "R146 implemented; R151 re-audit: GATLING_PEA cost250/recharge5000/HP300; generic body-rate RNG then overrides15..20; head anim_shooting fires four PEA at shooting counters68/51/35/18 (elapsed32/49/65/82), no fifth; origin body anim_stem +34,-33 PEA20 throw; upgrade from REPEATER.",
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
@@ -4978,7 +4979,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "R146 P42 TWIN_SUNFLOWER implemented: cost150/recharge5000/HP300/NORMAL/attackInterval2500; MakesSun 1002/1035-1056: initial 300 + Rand(launchRate/2-299), reset launchRate-150+Rand151; one FOLEY_SPAWN_SUN then TWO independent COIN_SUN coins value25 at same origin; no extra RNG between AddCoins. TwinSunFlower.json blink5/4f tied to anim_face/anim_face2. Upgrade from SUNFLOWER.",
+      "evidence": "R146 implemented; R151 re-audit: TWIN_SUNFLOWER cost150/recharge5000/HP300/NORMAL launchRate1500 with interval2500; one FOLEY_SPAWN_SUN then two COIN_SUN (value25) at same origin; initial/reset counter ranges verified; TwinSunFlower anim_face/blink data; upgrade from SUNFLOWER.",
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
@@ -5125,7 +5126,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "R146 P43 GLOOM_SHROOM implemented: cost150/recharge5000/HP300/nocturnal; Plant.cpp 5184 attack rect mX-80,mY-80,240x240; 4807-4813 FindTarget row deviation -1..+1 rangeFlags9; 776-780 anim_shooting28f rate14 counter200; 3218-3229 clouds at counters136/108/80/52 (elapsed64/92/120/148), Fire(nullptr,row) at126/98/70/42 (elapsed74/102/130/158); each Fire DoRowAreaDamage(20,flags2 range9) strict positive rect overlap; 4 hits x20; upgrade from FUME_SHROOM inherits sleep/wake. Particle cloud asset GloomCloud pending local extraction; cloudParticle intentionally empty until loaded.",
+      "evidence": "R146 implemented; R151: GLOOM_SHROOM cost150/recharge5000/HP300 nocturnal; attack rect(mX-80,mY-80,240x240); row deviation +-1 (Boss row=0) flags9; anim_shooting28f@14 counter200; clouds and four Fire events at source counters; each Fire DoRowAreaDamage20 flags2 range9 strict overlap; upgrade from FUME_SHROOM inherits sleep/wake; cloudParticle=gloomcloud; particle system loaded R150.",
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
@@ -5135,7 +5136,7 @@
         "scaleX": 1.3,
         "scaleY": 1.3,
         "zIndex": 0,
-        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,47) + height 0 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1.3; StageIsNight selects plantshadow2.png."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,47) + height 0 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1.0; StageIsNight selects plantshadow2.png."
       },
       "bodyRate": {
         "initialMinFps": 10,
@@ -5238,7 +5239,7 @@
         "evidence": "R147 P44 Board::CanPlantAt Cattail special: upgrade only on water LilyPad (the under slot is consumed; Cattail is the normal plant afterwards), requiresWater; hostsPumpkinWithoutLilypad 2823-2829 allows pumpkin shell without lilypad on Cattail. No shadow (Plant.cpp3812-3816 early return)."
       },
       "status": "implemented",
-      "evidence": "R147 P44 CATTAIL implemented: cost225/recharge5000/SHOOTER/150/HP300, aquatic; initial launchCounter RandRangeInt(0,150); UpdateShooter946-998 resets150-Rand15 then FindTargetAndFire and also fires again at launchCounter==50 (two shots per136..150 cycle, interval86..100); FindTargetAndFire anim_shooting rate30 counter50; UpdateShooting releases only at counter19/elapsed31; missing target lets clip finish silently; FindTargetZombie Cattail special skips row filter, flags11, weight=-Distance2D(plant+40,targetRectCenter)+flying?10000 picks first strict max; Fire origin+20,-3, PROJECTILE_HOMING_SPIKE damage20 velX2 velY0 targetHandle; homing steers only locked target (target center, +=unit*0.001*age, normalize2, rotation=-atan2, shadowY+=velY,row from pos); collision only locked target with strict vertical containment; dead target no retarget exits bounds. No shadow, existing 2px pool floating. Upgrade consumes LilyPad.",
+      "evidence": "R147 implemented; R151 re-audit: CATTAIL cost225/recharge5000/HP300 aquatic shooter on LilyPad; initial launch counter random0..150; double launch cycle (extra shot at counter50) and anim_shooting30f counter50; FindTargetZombie targets any row, flags11, flying bonus10000, nearest weighted by rect center; homing PROJECTILE_HOMING_SPIKE damage20 speed2; collision only locked target; upgrade consumes LilyPad.",
       "bodyRate": {
         "initialMinFps": 10,
         "initialMaxFps": 15,
@@ -5325,7 +5326,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "R146 P45 WINTER_MELON implemented: cost200/recharge5000/HP300/MELON family; shooter anim_shooting38f rate35 counter36 origin25,-46 holdShotAfterRelease; WINTER_MELON projectile80 direct/26 splash, chill1000 factor0.4 every actually damaged candidate incl direct and ground-only splash; fire cues throw+snow_pea_sparkles; upgrade from MELON_PULT. WinterMelonImpact particle pending local extraction.",
+      "evidence": "R146 implemented; R151: WINTER_MELON cost200/recharge5000/HP300; shooter anim_shooting38f@35 counter36 origin25,-46 holdShotAfterRelease; WINTER_MELON80 direct/26 splash max560, chill1000 factor0.4; fire cues throw+snow_pea_sparkles; upgrade from MELON_PULT; WinterMelonImpact particle loaded R150; cards.json cache layout R151 scale.35 offset(18,19).",
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
@@ -5335,7 +5336,7 @@
         "scaleX": 1,
         "scaleY": 1,
         "zIndex": 0,
-        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,47) + height 0 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1.3; StageIsNight selects plantshadow2.png."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,47) + height 0 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1.0; StageIsNight selects plantshadow2.png."
       },
       "bodyRate": {
         "initialMinFps": 10,
@@ -5408,18 +5409,19 @@
             "maxItems": 5,
             "suckRateFps": 12,
             "suckAnimationFrames": 31,
-            "timedEventTicks": 40,
             "chargeMinTicks": 200,
             "chargeMaxTicks": 300,
             "idleRateFps": 14,
             "cue": "magnetshroom",
             "coinCue": "coin_collected",
-            "suckBlendTicks": 20
+            "suckBlendTicks": 20,
+            "timedEventProgress": 0.4,
+            "aboutToSuckProgress": 0.5
           }
         }
       ],
       "status": "implemented",
-      "evidence": "R147 P46 GOLD_MAGNET implemented: cost50/recharge5000/NORMAL/HP300/launchRate0, NOT nocturnal (plantSleep none), shadow default; upgrade from MAGNET_SHROOM. UpdateGoldMagnetShroom2238-2307: 5 magnet slots; each tick coin item pos += vector to (mX+DestOffsetX,mY+DestOffsetY) * curve(distance30..0,.02..05), dist<20 credits value via AddCoins+mCoinsCollected (Silver1/Gold5/Diamond100), FOLEY_COIN, clear slot; no mLevelCoinsCollected/diamonds/score-flight. CHARGING countdown0->READY only. SUCKING anim_attract31f@12 (259 ticks) timed event0.4=40t -> FOLEY_MAGNETSHROOM+GoldMagnetFindTargets fill all empty slots; anim done and no coin remaining -> idle14fps, CHARGING countdown RandRangeInt200..300. else READY: IsAGoldMagnetAboutToSuck gate (gold magnet alive non-notground SUCKING animTime<.5 ~50 ticks), then Rand(50)==0 and FindGoldMagnetTarget !=null -> ShowCoinBank, SUCKING anim_attract ONCE_HOLD blend20 rate12. FindGoldMagnetTarget scans live coins: not dead, money kind silver/gold/diamond, not FromPresent, not collected, age>=50, nearest center distance to plant mX+40,mY+40 strict< keeps first. GoldMagnetFindTargets: per coin remove via Die (no score), slot pos coin top-left+15, destOffsetX RandRangeFloat20..40, destOffsetY RandRangeFloat(-20..0)+20, itemType18/19/20; max5 slots. Presentation money items use coin_silver_dollar/coin_gold_dollar/Diamond scale1.0.",
+      "evidence": "R147 implemented; R151 normalized timing: GOLD_MAGNET cost50/recharge5000/HP300; anim_attract31f@12 normalized ShouldTriggerTimedEvent(0.4) at tick104 not40; AboutToSuck is mAnimTime<.5 active ticks1..129 not50; each tick moves 5 magnet slots toward plant, credits coins value1/5/100 to wallet+CoinsCollected only, cue coin_collected; SUCKING timed event plays magnetshroom and fills empty slots; completion returns idle14fps, CHARGING timer200..300. Data timedEventProgress0.4/aboutToSuckProgress0.5.",
       "bodyRate": {
         "initialMinFps": 10,
         "initialMaxFps": 15,
@@ -5528,7 +5530,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "R146 P47 SPIKEROCK implemented: HP450/cost125/recharge5000; no shadow; PlantDrawHeightOffset base21 (15+6) row5 col0..6=18, col7..8=7; Plant.cpp646-667/1268-1312 UpdateSpikeweed anim_attack15f@18fps, damage at countdown70 and32 (20,flags33,range1); SpikeReaction vehicles each take1800 and call SpikeRockTakeDamage => restart attack countdown100, lose50 HP (450->...); <=300/<=150 hide bigspike3/2 presentation pending, <=0 Die; onlyOnGround; upgrade from SPIKEWEED.",
+      "evidence": "R146 implemented; R151 corrected: SPIKEROCK HP450/cost125/recharge5000; damageAtCountdowns70/32 anim_attack15f@18; vehicles ZAMBONI and CATAPULT both damage1800 and SpikeRockTakeDamage -50HP; SpikeweedAttack only starts from non-ATTACKING, so vehicle hit during ATTACKING does NOT reset countdown or replay attack; <=300/<=150 hide bigspike3/2, <=0 Die; upgrade from SPIKEWEED.",
       "plantDrawHeightOffsetY": 21,
       "plantRowDrawOffsets": [
         {
@@ -5621,12 +5623,12 @@
             "fireFrames": 42,
             "chargeRateFps": 12,
             "fireRateFps": 12,
-            "chargeCueTicks": 50,
-            "launchCueTicks": 48,
             "originX": -44,
             "originY": -184,
             "chargeCue": "shoop",
-            "launchCue": "cob_launch"
+            "launchCue": "cob_launch",
+            "chargeCueProgress": 0.5,
+            "launchCueProgress": 0.48
           }
         }
       ],
@@ -5637,7 +5639,7 @@
         "evidence": "R148 P48 Plant.cpp IsUpgrade COB_CANNON <- KERNEL_PULT; IsValidCobCannonSpot requires adjacent KERNEL_PULT at col and col+1, matching pot state, neither with pumpkin; clicking only left column valid; consumes both Kernel-pults, keeps underlying pots, Cob occupies left col and spans both. blocksPumpkin true."
       },
       "status": "implemented",
-      "evidence": "R148 P48 COB_CANNON implemented: cost500/recharge5000/NORMAL/HP300/launchRate600; no shadow(Plant.cpp3812-3816), BodyRate generic10..15, blink3f, anim state clips. PlantInitialize consumes launch counter RandRangeInt(0,600) RNG (unused by UpdateShooter, NORMAL subclass). State machine: ARMING stateCountdown500 unarmed idle loop -> countdown0 LOADING anim_charge15f@12; timed0.5s cue shoop; anim loopComplete -> READY idle12; READY clicked -> target cursor delay30 ticks, click y>=80, if delay>0 and distance<100 ignored; fire sets FIRING, mShootingCounter206, anim_shooting42f@12, targetX=clickX-47; timed0.48 launch cue; UpdateShooting counter==1 after205tick Fire COBBIG origin(mX-44,mY-184) velX.001 velY0 velZ-8 acc0 flags127; counter0+animComplete (350tick) -> ARMING3000 -> charge125 ->READY. COBBIG teleports Z<-700 to target row/X, velocityZ8, rotation-PI/2; Z>-40 impact center(X+80,Y+40) radius115 targetRow±1 flags127 burn -> doomshroom cue+ShakeBoard(3,-4).",
+      "evidence": "R148 implemented; R151 corrected: COB_CANNON cost500/recharge5000/HP300 arming500 reload3000; charge anim_charge15f@12 normalized timedEvent0.5 -> tick63 shoop; firing anim_shooting42f@12 normalized timedEvent0.48 -> tick169 cob_launch; projectile fired at counter1 ~205; FIRING returns ARMING after counter0+animcomplete; COBBIG drawScale.9, shadow offsetX57 offsetY0 scale1 xStretch3; bullet origin mX-44,mY-184; explosion burn radius115 flags127; BlastMark ground targetRow RenderOrder+2, PopcornSplash projectile RenderOrder+1.",
       "plantRect": {
         "left": 0,
         "width": 140,
@@ -5714,12 +5716,12 @@
             "explodeAnimation": "anim_explode",
             "explodeFrames": 31,
             "explodeRateFps": 26,
-            "timedEventTicks": 80
+            "timedEventProgress": 0.8
           }
         }
       ],
       "status": "implemented",
-      "evidence": "R149 P49 IMITATER implemented template: cost0/recharge750 display template, actual battle card Cost/Recharge from chosen target seed (0..39); HP300/body Imitater/bodyRate generic10..15 overwritten25..30, blink3f. Chooser dialog targets seedIndex0..39 only, target in BattleCardState + ChooserSeed + resume. Spawn is Imitater actor with ImitaterTargetId; countdown200 -> STATE_IMITATER_MORPHING42 anim_explode31f@26fps -> timed0.8s particle event -> at120 tick morph: Die old, target actor spawn same cell with IsImitaterCopy=true + targetId preserved; same card cooldown/cost not charged again. Target rules used for TryPlant (0..39 only). Washed-out filter target presentation; less-washed for HYPNOSHROOM/SQUASH/POTATOMINE/GARLIC/LILYPAD.",
+      "evidence": "R149 implemented; R151 corrected: IMITATER template cost0/recharge750 only template; battle card cost/recharge target-driven; HP300/body Rate RNG10..15 then source override RandRangeFloat(25..30), not asset fps; countdown200 -> STATE_IMITATER_MORPHING42 anim_explode31f@26; normalized ShouldTriggerTimedEvent0.8 particle at tick96 (not80); anim completes120 ticks -> replace template with target actor full init, IsImitaterCopy=true; no second cost; lessWashed targets HYPNO_SHROOM/SQUASH/POTATO_MINE/GARLIC/LILY_PAD; R151 target layer classification and last-pick persistence.",
       "bodyRate": {
         "initialMinFps": 10,
         "initialMaxFps": 15,
@@ -11476,7 +11478,9 @@
         "bodyLeft": 0,
         "bodyWidth": 153,
         "attackLeft": 10,
-        "attackWidth": 133
+        "attackWidth": 133,
+        "bodyTop": -13,
+        "bodyHeight": 140
       },
       "legacyIndex": 12,
       "audio": {
@@ -15263,7 +15267,8 @@
         "bodyTop": -13,
         "width": 153,
         "attackLeft": -20,
-        "attackWidth": 1
+        "attackWidth": 1,
+        "bodyHeight": 140
       },
       "components": [
         {
@@ -15302,7 +15307,11 @@
         }
       ],
       "status": "implemented",
-      "evidence": "W5 M6 Z_23 CATAPULT_ZOMBIE implemented: Zombie.cpp type106 start46 firstWave10 value5 weight1500 body850 summonCounter20 walk/idle rect(0,-13,153,140); UpdateZombieCatapult1579-1645 normal,X<=650,target,summon>0->LAUNCHING67 phaseCounter300 anim_shoot PLAY_ONCE_AND_HOLD24fps; timed0.545->ZombieCatapultFire1527-1557 origin(X+113,Y-44) BASKETBALL75 LOBBED; loop->summon-- hide basketball tracks4..1;0 normal walk else RELOADING68 idle; reload counter0 retarget else normal. FindCatapultTarget1559-1577 same row X>=pX+100,!NotOnGround,!IsSpiky,mincol GetTopPlantAt(CATAPULT_ORDER)."
+      "evidence": "W5 M6 Z_23 CATAPULT_ZOMBIE implemented: Zombie.cpp type106 start46 firstWave10 value5 weight1500 body850 summonCounter20 walk/idle rect(0,-13,153,140); UpdateZombieCatapult1579-1645 normal,X<=650,target,summon>0->LAUNCHING67 phaseCounter300 anim_shoot PLAY_ONCE_AND_HOLD24fps; timed0.545->ZombieCatapultFire1527-1557 origin(X+113,Y-44) BASKETBALL75 LOBBED; loop->summon-- hide basketball tracks4..1;0 normal walk else RELOADING68 idle; reload counter0 retarget else normal. FindCatapultTarget1559-1577 same row X>=pX+100,!NotOnGround,!IsSpiky,mincol GetTopPlantAt(CATAPULT_ORDER).",
+      "spikeReaction": {
+        "damage": 1800,
+        "destroysPlant": true
+      }
     },
     {
       "actorId": "Z_24",
@@ -15471,7 +15480,8 @@
         "bodyTop": -38,
         "attackLeft": -30,
         "attackWidth": 89,
-        "evidence": "W5 M8 Gargantuar Zombie.cpp424-426 rect(-17,-38,125,154) attack(-30,-38,89,154)"
+        "evidence": "W5 M8 Gargantuar Zombie.cpp424-426 rect(-17,-38,125,154) attack(-30,-38,89,154)",
+        "bodyHeight": 154
       }
     },
     {

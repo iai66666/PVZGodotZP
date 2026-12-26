@@ -41,11 +41,12 @@ public class R149ImitaterCoreTests
     {
         var host=new MorphHost(0x14902u);var a=ActorSimulation.Spawn(Cat,Cat.Get("P_49"),149,400,300,2,3,true,host);
         var comp=a.GetComponent<ImitaterComponent>()!;
-        Assert.Equal(0,a.State);Assert.Equal(200,a.StateTimer);Assert.Equal(120,comp.ExplodeAnimTicks);
+        Assert.Equal(0,a.State);Assert.Equal(200,a.StateTimer);Assert.Equal(120,comp.ExplodeAnimTicks);Assert.Equal(96,comp.ParticleTick);
         for(var i=0;i<199;i++)Step(host,a);Assert.Equal(0,a.State);Assert.Equal(1,a.StateTimer);Assert.Equal(0,host.Replacements);
         Step(host,a);Assert.Equal(ImitaterComponent.StateMorphing,a.State);Assert.Equal(0,host.Replacements);
-        for(var i=0;i<79;i++)Step(host,a);Assert.False(comp.ParticleReported);Step(host,a);Assert.True(comp.ParticleReported);Assert.Equal(0,host.Replacements);
-        for(var i=0;i<39;i++)Step(host,a);Assert.Equal(0,host.Replacements);Step(host,a);Assert.Equal(1,host.Replacements);
+        // R151 F-01: ShouldTriggerTimedEvent(.8) normalized anim_explode31f@26fps -> tick96.
+        for(var i=0;i<95;i++)Step(host,a);Assert.False(comp.ParticleReported);Step(host,a);Assert.True(comp.ParticleReported);Assert.Equal(0,host.Replacements);
+        for(var i=0;i<23;i++)Step(host,a);Assert.Equal(0,host.Replacements);Step(host,a);Assert.Equal(1,host.Replacements);
         Step(host,a); // host default doesn't actually replace in this mock; ensure callback isn't repeated by this component once removed? Component still ticks while alive, guard Replacements? assert only exactly once in 120 boundary
         Assert.Equal(1,host.Replacements);
     }
