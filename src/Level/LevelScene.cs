@@ -3235,18 +3235,15 @@ public partial class LevelScene : Control
                 // Both states share the same anchor, which is why r116's idle-only +18
                 // formula (mPosX+6, mPosY-15) was 10px right / 26px too high and the
                 // source-correct shadow looked misaligned under it.
-                // R154 A: idle renders the source cached mower frame, not the triggered live
-                // reanim. MakeCachedMowerFrame(POOL): 90x100 buffer, Graphics scale .8 around
-                // DrawReanimatorFrame position(10,25); OverlayScale .8 is then multiplied by
-                // graphics .8 = effective .64 screen track scale. Cached top-left global is
-                // (mowerX+6-20, mowerY-alt-33+19)=(mowerX-14,mowerY-alt-14); its inner reanim
-                // origin maps to top-left+.8*(10,25) => ReanimPlayer root (mowerX-6,mowerY-alt+6).
-                // This replaces the old r118 lazy equivalence (mowerX-4,..+11 at .8) that put
-                // the wheels ~8px right of the source cached body ink/shadow center.
-                var poolIdle = _runtime.MowerPhaseFor(row) == MowerPhase.Idle && _runtime.MowerPoolHeight(row) == PoolMowerHeight.Land;
-                player.Scale = poolIdle ? new Vector2(0.64f, 0.64f) : new Vector2(0.8f, 0.8f);
-                var poolX = _runtime.MowerX(row) + (poolIdle ? -6f : -4f);
-                var poolY = mowerY - _runtime.MowerAltitude(row) + (poolIdle ? 6f : 11f);
+                // R157 USER-FOUND REGRESSION: R154 wrongly treated the cached frame's .8
+                // (the single Graphics scale inside MakeCachedMowerFrame) as a second .8 and
+                // rendered idle at .64. The far/pool cached draw uses g.mScaleX=1; the inner
+                // .8 is the ONLY scale. Restore the pre-R154 pool scale .8 and its source
+                // anchor (mPosX-4, mPosY-altitude+11) for idle/land as for every other pool
+                // state. Do not shrink .64 and do not shift -6/+6 (that made the cleaner float).
+                player.Scale = new Vector2(0.8f, 0.8f);
+                var poolX = _runtime.MowerX(row) - 4f;
+                var poolY = mowerY - _runtime.MowerAltitude(row) + 11f;
                 player.Position = new Vector2(poolX - camera, poolY);
                 var animation = _runtime.MowerAnimation(row);
                 if (!string.Equals(player.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase))

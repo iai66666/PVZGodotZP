@@ -109,15 +109,17 @@ public class W4Level410R141Tests
     public void Level410_Conveyor_8PoolWeights_Rules_Ramp_Intervals()
     {
         var def = Def(Data); var c = def.Conveyor!;
-        Assert.True(c.Enabled); Assert.True(c.Free); Assert.Equal(10, c.SlotCapacity); Assert.Equal(200, c.StartCountdownTicks);
-        Assert.Equal(1.0, c.SpeedMultiplier); Assert.Equal(515, c.EntryOffsetX); Assert.Equal(51, c.SpacingPx); Assert.Equal(4, c.SlideTicksPerPixel);
+        // R157 user acceptance: 4-10 is ~1 card/sec, packed within the 50px packet width and
+        // includes PEASHOOTER; speedMultiplier stays 1 and cards remain free.
+        Assert.True(c.Enabled); Assert.True(c.Free); Assert.Equal(10, c.SlotCapacity); Assert.Equal(100, c.StartCountdownTicks);
+        Assert.Equal(1.0, c.SpeedMultiplier); Assert.Equal(225, c.EntryOffsetX); Assert.Equal(25, c.SpacingPx); Assert.Equal(4, c.SlideTicksPerPixel);
         Assert.Empty(c.InitialCards);
-        Assert.Equal(new[] { "LILY_PAD", "SEA_SHROOM", "MAGNET_SHROOM", "BLOVER", "CACTUS", "STARFRUIT", "SPLIT_PEA", "PUMPKIN" }, c.Pool.Select(p => p.CardId).ToArray());
-        Assert.Equal(new[] { 25, 10, 5, 5, 15, 25, 5, 10 }, c.Pool.Select(p => p.Weight).ToArray());
+        Assert.Equal(new[] { "LILY_PAD", "PEASHOOTER", "SEA_SHROOM", "MAGNET_SHROOM", "BLOVER", "CACTUS", "STARFRUIT", "SPLIT_PEA", "PUMPKIN" }, c.Pool.Select(p => p.CardId).ToArray());
+        Assert.Equal(new[] { 25, 20, 10, 5, 5, 15, 25, 5, 10 }, c.Pool.Select(p => p.Weight).ToArray());
         Assert.All(c.Pool.Skip(1), p => Assert.Null(p.CountWeightRamp));
         Assert.Equal(0, c.Pool[0].CountWeightRamp!.MinCount); Assert.Equal(18, c.Pool[0].CountWeightRamp.MaxCount); Assert.Equal(1, c.Pool[0].CountWeightRamp.EndWeight);
         Assert.Equal(3, c.CrowdWeightRule!.MinCountFor5); Assert.Equal(4, c.CrowdWeightRule.MinCountFor1); Assert.True(c.LastCardHalfWeight);
-        Assert.Equal(new[] { (4, 400), (6, 425), (8, 500), (10, 1000) }, c.SpawnIntervalTicks.ByOnBeltCount.Select(r => (r.Max, r.Ticks)).ToArray());
+        Assert.Equal(new[] { (4, 100), (6, 100), (8, 100), (10, 100) }, c.SpawnIntervalTicks.ByOnBeltCount.Select(r => (r.Max, r.Ticks)).ToArray());
         Assert.Equal(25, ConveyorWeightRules.Ramp(25, 0, 18, 1, 0)); Assert.Equal(1, ConveyorWeightRules.Ramp(25, 0, 18, 1, 18)); Assert.Equal(13, ConveyorWeightRules.Ramp(25, 0, 18, 1, 9));
         Assert.Equal(25, ConveyorWeightRules.Ramp(25, 0, 18, 1, -3)); Assert.Equal(1, ConveyorWeightRules.Ramp(25, 0, 18, 1, 99));
     }
