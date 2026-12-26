@@ -28,11 +28,13 @@ public sealed partial class ActorSceneBridge
             spec.Damage, spec.Flags, DamageKind.Normal, spec.RangeFlags);
         foreach (var snapshot in SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != spec.Row)
+            // R162 B follow-up: Plant::DoRowAreaDamage 683 forces the boss row deviation to 0.
+            if (!snapshot.IsZombie || !snapshot.IsAlive ||
+                !ZombieAttackRules.TargetRowMatches(snapshot.Row, snapshot.IsBoss, spec.Row))
                 continue;
             if (!snapshot.EffectedByDamage(spec.RangeFlags))
                 continue;
-            if (!RowAreaDamageFilter.Hits(in rowSpec, snapshot.X, snapshot.Row, snapshot.Body))
+            if (!RowAreaDamageFilter.Hits(in rowSpec, snapshot.X, snapshot.Row, snapshot.Body, snapshot.IsBoss))
                 continue;
             handles.Add(snapshot.Handle);
         }
@@ -44,11 +46,14 @@ public sealed partial class ActorSceneBridge
             if (!_actors.TryGetValue(handle, out var node) || !GodotObject.IsInstanceValid(node))
                 continue;
             var state = node.State;
-            if (!state.IsZombie || !state.IsAlive || state.Row != spec.Row)
+            // R162 B follow-up: re-read live state; the same DoRowAreaDamage 683 boss row waiver
+            // (a previous hit may have changed the target) applies to the damage pass too.
+            if (!state.IsZombie || !state.IsAlive ||
+                !ZombieAttackRules.TargetRowMatches(state.Row, state.IsBossZombie, spec.Row))
                 continue;
             if (!CombatEligibility.EffectedByDamage(state, spec.RangeFlags))
                 continue;
-            if (!RowAreaDamageFilter.Hits(in rowSpec, state.X, state.Row, ZombieBodySpan.From(state)))
+            if (!RowAreaDamageFilter.Hits(in rowSpec, state.X, state.Row, ZombieBodySpan.From(state), state.IsBossZombie))
                 continue;
             var damage = spec.Damage;
             var reaction = state.Definition.SpikeReaction;

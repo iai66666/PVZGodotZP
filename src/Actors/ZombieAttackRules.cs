@@ -75,6 +75,13 @@ public static class ZombieAttackRules
         DiggerComponent.IsWalkingBackwards(zombie) ||
         (zombie.Definition.Yeti is not null && !zombie.HasObject);
 
+    /// <summary>R162 B: Plant::FindTargetZombie 4783-4786 sets aRowDeviation = 0 for
+    /// ZOMBIE_BOSS, so every plant target lookup (ranged shooters, row-explicit shooter
+    /// rows, point-blank mines, melee / attack-rect queries) must treat the boss as a
+    /// same-row candidate. One shared predicate for all plant-side target lookups.</summary>
+    public static bool TargetRowMatches(int zombieRow, bool zombieIsBoss, int attackRow) =>
+        zombieIsBoss || zombieRow == attackRow;
+
     /// <summary>Resolve the live mirrored body span for a legacy ActorTarget (the default
     /// IActorHost geometric fallbacks carry only Definition). Hosts that expose ZombieInstances
     /// get the IsWalkingBackwards-aware span; old synthetic hosts without a list keep data span.</summary>

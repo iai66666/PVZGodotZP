@@ -134,6 +134,8 @@ public partial class LevelScene : Control
     //   tooltip rect (285,360,230,90) ink (40,50,90); large packet 100x140 at (350,129);
     //   primary button (324,500,156,42); fade = white 255->0 over 180 updates.
     private static readonly Rect2 AwardPrimaryRect = new(324, 500, 156, 42);
+    // R162: AwardScreen mMenuButton (AwardScreen.cpp 162-177): GameButton 111x26 at (677,16).
+    private static readonly Rect2 AwardMenuRect = new(677, 16, 111, 26);
     // SeedPacket_Larger.png is the already-2x packet (100x140; normal packet 50x70). The
     // reference code's Graphics.SetScale(2,2) does NOT enlarge DrawImageF; it only feeds the
     // cost matrix and the cached-plant offset. Drawing it at 200x280 covers the plant-name
@@ -301,6 +303,8 @@ public partial class LevelScene : Control
     private bool _awardCompletionPersisted;
     private bool _awardSaveFailed;
     private int _awardSavedLevel;
+    // R162: profile.AdventureFinished after the completion save, for the AwardScreen menu-button gate.
+    private bool _awardSavedAdventureFinished;
     // r132: the original 3-4 AwardScreen Continue opens StoreScreen before advancing.
     private StoreScreenOverlay? _awardStoreOverlay;
     public StoreScreenOverlay? AwardStoreOverlay => IsAwardStoreOpen ? _awardStoreOverlay : null;
@@ -760,7 +764,7 @@ public partial class LevelScene : Control
         _entityLayer.AddChild(_houseEntryClip);
         _houseDoorTopLayer = new LevelDrawLayer
         {
-            Name = "HouseDoorTopLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = RowBandZ.Grave(3) + 2,
+            Name = "HouseDoorTopLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = HouseDoorMaskZ,
             DrawAction = DrawHouseDoorTop, Visible = false,
         };
         _entityRoot.AddChild(_houseDoorTopLayer);
@@ -1253,6 +1257,7 @@ public partial class LevelScene : Control
         _awardNextLevelRequested = false;
         _awardNextLevelId = string.Empty;
         _awardCompletionPersisted = false;
+        _awardSavedAdventureFinished = false;
         _awardSaveFailed = false;
         _awardParticles = null;
         _awardEffectStarted = false;
@@ -1717,7 +1722,7 @@ public partial class LevelScene : Control
     private void UpdateHouseEntryZombie()
     {
         var doorScene = (_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
-                        HouseGameOverArtFor(_plan.Terrain) != null;
+                        HouseGameOverArtForCurrentStage() != null;
         if (_houseDoorTopLayer != null)
         {
             _houseDoorTopLayer.Visible = doorScene;
@@ -1928,17 +1933,45 @@ public partial class LevelScene : Control
             "background4_gameover_mask.png", new Vector2(-173f, 133f)),
         // W5 M1 BACKGROUND_5_ROOF: Board::DrawHouseDoorBottom 6686-6696 has no roof case
         // (nothing painted before the zombies). DrawHouseDoorTop 6706 draws
-        // IMAGE_BACKGROUND5_GAMEOVER_MASK at (-220,81). background6 remains pending.
+        // IMAGE_BACKGROUND5_GAMEOVER_MASK at (-220,81); R162: BACKGROUND_6_BOSS (5-10 night
+        // roof) uses IMAGE_BACKGROUND6_GAMEOVER_MASK at the same (-220,81) - see
+        // HouseGameOverArtForCurrentStage (the night bitmap is a separate palette).
         TerrainKind.Roof => new HouseGameOverArt(
             null, Vector2.Zero, "background5_gameover_mask.png", new Vector2(-220f, 81f)),
         _ => null,
     };
 
+    /// <summary>R162: 5-10 is BACKGROUND_6_BOSS = night roof (LevelDefinition.Background). Its
+    /// door mask is IMAGE_BACKGROUND6_GAMEOVER_MASK at the same (-220,81) as BACKGROUND_5_ROOF
+    /// (Board.cpp 6704-6705) but a separate night-palette bitmap - never the day bg5 mask.</summary>
+    private bool IsNightRoofBackground =>
+        _plan.Terrain == TerrainKind.Roof &&
+        (string.Equals(_definition.Background?.Id, "BACKGROUND_6_BOSS", StringComparison.OrdinalIgnoreCase) ||
+         _definition.Background?.Night == true ||
+         string.Equals(_definition.Background?.Texture, "background6.jpg", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>R162: source Board::Draw gives the DOOR_MASK render item a terrain-specific z:
+    /// roof uses MakeRenderOrder(GRAVE_STONE, 0, 4); all other stages use
+    /// MakeRenderOrder(GRAVE_STONE, 3, 2). The compressed row band maps that to
+    /// Grave(0)+4 for roof (just above the roof winner at Grave(0)) and Grave(3)+2 elsewhere.</summary>
+    private int HouseDoorMaskZ =>
+        _plan.Terrain == TerrainKind.Roof ? RowBandZ.Grave(0) + 4 : RowBandZ.Grave(3) + 2;
+
+    /// <summary>Door art for the current background type: roof defaults to the day bg5 mask,
+    /// night roof (BACKGROUND_6_BOSS) overrides it with the bg6 palette mask.</summary>
+    private HouseGameOverArt? HouseGameOverArtForCurrentStage()
+    {
+        var art = HouseGameOverArtFor(_plan.Terrain);
+        if (art is { } value && IsNightRoofBackground)
+            return value with { Mask = "background6_gameover_mask.png" };
+        return art;
+    }
+
     /// <summary>Board::DrawHouseDoorTop: masks the zombie exiting into the house, by background type.</summary>
     private void DrawHouseDoorTop(CanvasItem canvas)
     {
         if (!(_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) ||
-            HouseGameOverArtFor(_plan.Terrain) is not { } art)
+            HouseGameOverArtForCurrentStage() is not { } art)
             return;
         var mask = _assets.Texture(art.Mask);
         if (mask != null)
@@ -3780,6 +3813,15 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
             return;
+        // R162 AwardScreen::MouseUp 585-593: the visible MAIN MENU button (677,16,111,26)
+        // wins its own click; the two rects never overlap with the primary (324..480,500..542).
+        if (AwardMainMenuVisible && AwardMenuRect.HasPoint(position))
+        {
+            GD.Print($"LEVEL award MAIN_MENU click=({position.X:F0},{position.Y:F0})");
+            _audio.PlaySfx("tap.ogg", -8f);
+            ActivateAwardScreenMainMenu("click");
+            return;
+        }
         if (!AwardPrimaryRectFor(_definition.Reward).HasPoint(position))
             return;
         var action = _definition.Reward?.EffectiveAwardAction ?? string.Empty;
@@ -3814,6 +3856,14 @@ public partial class LevelScene : Control
             return;
         if (keycode is not (Key.Space or Key.Enter or Key.KpEnter or Key.Escape))
             return;
+        // R162 AwardScreen::KeyDown 458-469: Esc = MAIN MENU while that button is visible;
+        // on the early levels where it is hidden Esc falls through to the primary button.
+        if (keycode == Key.Escape && AwardMainMenuVisible)
+        {
+            GD.Print("LEVEL award MAIN_MENU key=Esc");
+            ActivateAwardScreenMainMenu("key:Esc");
+            return;
+        }
         var action = _definition.Reward?.EffectiveAwardAction ?? string.Empty;
         if (string.Equals(action, "openAlmanac", StringComparison.OrdinalIgnoreCase))
         {
@@ -3826,6 +3876,64 @@ public partial class LevelScene : Control
             return;
         }
         ActivateAwardScreenNext("key:" + keycode);
+    }
+
+    /// <summary>R162 AwardScreen mMenuButton visibility (AwardScreen.cpp 173-177, 209-214):
+    /// hidden for an unfinished adventure with profile level <= 3 (after winning 1-1..1-3),
+    /// and for the finished-adventure aLevel == 1 page (5-10 final-boss award resets Level=1 +
+    /// AdventureFinished=true). Late levels (5-1 win -> profile.Level 42 etc.) show MAIN MENU.</summary>
+    private bool AwardMainMenuVisible
+    {
+        get
+        {
+            if (_runtime == null || _runtime.Phase != LevelPhase.Won)
+                return false;
+            int level;
+            bool finished;
+            if (_awardCompletionPersisted && _awardSavedLevel > 0)
+            {
+                level = _awardSavedLevel;
+                finished = _awardSavedAdventureFinished;
+            }
+            else
+            {
+                try
+                {
+                    var profile = UserProfileStore.LoadOrCreate();
+                    level = profile.Level;
+                    finished = profile.AdventureFinished;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+            if (!finished && level <= 3)
+                return false;
+            if (finished && level == 1)
+                return false;
+            return true;
+        }
+    }
+
+    /// <summary>R162 AwardScreen_Menu (AwardScreen.cpp 589-593, 458-469): KillAwardScreen +
+    /// ShowGameSelector. Completion was already persisted at the Won transition (source
+    /// UpdatePlayerProfileForFinishingLevel runs before AwardScreen construction); the award
+    /// music is released and the shared MainMenu scene opens (same route as pause -> Leave Game).</summary>
+    private void ActivateAwardScreenMainMenu(string source)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
+            return;
+        if (!PersistLevelCompletion("award-menu:" + source))
+            return;
+        _awardNextLevelRequested = true;
+        GD.Print($"LEVEL award MAIN_MENU source={source} level={_awardSavedLevel} -> main menu " +
+                 $"completionPersisted={_awardCompletionPersisted}");
+        GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+        _audio.StopMusic(0.2f);
+        if (_selfTest)
+            return;
+        GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
     }
 
     /// <summary>r86 AwardScreen::StartButtonPressed almanac branch: open the in-level Almanac
@@ -3991,6 +4099,7 @@ public partial class LevelScene : Control
             UserProfileStore.Save(profile);
             UserProfileStore.ClearMidlevelResume(profile);
             _awardSavedLevel = profile.Level;
+            _awardSavedAdventureFinished = profile.AdventureFinished;
             _awardCompletionPersisted = true;
             _awardNextLevelId = finalBossRestart ? _runtime.Data.GetLevel(1).Id : nextLevelId;
             GD.Print($"LEVEL award COMPLETION saved source={source} level {previousLevel}->{profile.Level} " +
@@ -4468,7 +4577,7 @@ public partial class LevelScene : Control
         // (-126,225), night at (-125,196)); zombies then draw over it and the top mask
         // (RENDER_ITEM_DOOR_MASK, z=34) covers their exit.
         if ((_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
-            HouseGameOverArtFor(_plan.Terrain) is { } houseArt)
+            HouseGameOverArtForCurrentStage() is { } houseArt)
         {
             var doorBottom = string.IsNullOrEmpty(houseArt.InteriorOverlay)
                 ? null : _assets.Texture(houseArt.InteriorOverlay);
@@ -7513,6 +7622,7 @@ public partial class LevelScene : Control
             : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
         DrawFontBaselineCentered(canvas, titleFont, _loc.IsChinese ? "关卡完成！" : "LEVEL COMPLETE!", 400f, 300f, 1.35f, AwardGold);
         DrawAwardPrimaryButton(canvas, null);
+        DrawAwardMenuButton(canvas);
     }
     /// <summary>
     /// AwardScreen::DrawAwardSeed / DrawBottom (GOTY ref AwardScreen.cpp L264-286) with
@@ -7618,6 +7728,7 @@ public partial class LevelScene : Control
         }
 
         DrawAwardPrimaryButton(canvas, reward);
+        DrawAwardMenuButton(canvas);
     }
 
     /// <summary>Primary GameButton rectangle: base (324,500,156,42) plus Reward.AwardButtonOffsetY
@@ -7645,6 +7756,21 @@ public partial class LevelScene : Control
             : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
         DrawFontBaselineCentered(canvas, labelFont, AwardNextLevelLabelFor(_loc, reward),
             rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 27f, 1f, AwardGold);
+    }
+
+    /// <summary>R162 AwardScreen::mMenuButton (AwardScreen.cpp 162-177): the 111x26 Button2 at
+    /// (677,16), label AWARD_MAIN_MENU_BUTTON, BrianneTod12/cn12, over image = the glow variant
+    /// SeedChooser_Button2_Glow (same shared Button2 painter as the chooser small buttons).
+    /// Hidden via AwardMainMenuVisible for early/edge pages, exactly like source mBtnNoDraw.</summary>
+    private void DrawAwardMenuButton(CanvasItem canvas)
+    {
+        if (!AwardMainMenuVisible)
+            return;
+        var label = (_loc.Text("AWARD_MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "MAIN MENU") ?? string.Empty).Trim();
+        if (label.Length == 0)
+            label = _loc.IsChinese ? "主菜单" : "MAIN MENU";
+        var hover = AwardMenuRect.HasPoint(GetLocalMousePosition());
+        DrawChooserSmallButton(canvas, AwardMenuRect, label, true, hover, false);
     }
 
     /// <summary>Paper-note AwardScreen::Draw branch. Reads only Reward note fields so any level JSON can use it.</summary>
@@ -7681,6 +7807,7 @@ public partial class LevelScene : Control
         if (!string.Equals(reward.NoteId, "credits", StringComparison.OrdinalIgnoreCase))
             DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 70f, 1f, AwardNoteTitleGold);
         DrawAwardPrimaryButton(canvas, reward);
+        DrawAwardMenuButton(canvas);
     }
 
     /// <summary>Optional live-text note body (Reward.NoteTextKey, AwardDescriptionKey or Text).

@@ -56,7 +56,7 @@
       "slot": 2,
       "kind": "rake",
       "cost": 20,
-      "rakeCharges": 1,
+      "rakeCharges": 3,
       "icon": "rake"
     },
     {

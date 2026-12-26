@@ -108,7 +108,7 @@ public sealed class UserProfile
     /// <summary>r67-shop: original PlayerInfo::mPurchases[] values for every store item except
     /// the extra-slot tier (kept in <see cref="Purchases"/>). Keys are stable store.json item
     /// ids (POOL_CLEANER, RAKE, FERTILIZER, STINKY_THE_SNAIL, ...). Mixed per-item meaning:
-    /// 1 = permanent, RAKE 1 single-use charge, FERTILIZER/BUG_SPRAY 1000+N stock, TREE_FOOD 1000+N,
+    /// 1 = permanent, RAKE 3 charges, FERTILIZER/BUG_SPRAY 1000+N stock, TREE_FOOD 1000+N,
     /// STINKY Unix seconds, POTTED_MARIGOLD_* local days-since-2000. Old profiles default to
     /// an empty map; unknown keys are preserved for forward compatibility.</summary>
     public Dictionary<string, int> StorePurchases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -1155,13 +1155,6 @@ public static class UserProfileStore
             if (normalizedStore.Count != profile.StorePurchases.Count ||
                 normalizedStore.Any(pair => !profile.StorePurchases.TryGetValue(pair.Key, out var raw) || raw != pair.Value))
                 changed = true;
-            // R161: the Rake is a one-use consumable. Migrate legacy 3-charge saves
-            // (and any bad larger value) to a single charge so one use re-enables purchase.
-            if (normalizedStore.TryGetValue("RAKE", out var rakeCharges) && rakeCharges > 1)
-            {
-                normalizedStore["RAKE"] = 1;
-                changed = true;
-            }
             profile.StorePurchases = normalizedStore;
         }
         // r67-almanac persistent seen sets. Null from legacy JSON -> empty list; trim + de-dupe

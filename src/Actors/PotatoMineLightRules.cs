@@ -66,6 +66,11 @@ public static class PotatoMineLightRules
             var zombie = zombies[i];
             if (zombie is null || !zombie.IsZombie || !zombie.IsAlive)
                 continue;
+            // R162 B follow-up audit: Plant::DistanceToClosestZombie (Plant.cpp 4908-4930)
+            // is intentionally same-row only (mRow == mRow; it has NO ZOMBIE_BOSS exemption).
+            // Whenever a cross-row boss IS a valid target, UpdatePotato 1183 takes the
+            // FindTargetZombie (boss row waiver 4783-4786) -> DoSpecial branch and never
+            // reaches this glow calculation. Keep this strict row to match the source.
             if (zombie.Row != plant.Row ||
                 !CombatEligibility.EffectedByDamage(zombie, PrimaryRangeFlags))
                 continue;

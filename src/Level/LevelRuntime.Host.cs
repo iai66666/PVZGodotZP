@@ -31,6 +31,11 @@ public sealed partial class LevelRuntime
         // r116 3-3 Threepeater: Fire applies mShadowY += 80 (row above) / -= 80 (row below)
         // after ProjectileInitialize's target-row anchor; the vertical velocity starts there.
         shadowY += request.ShadowOffsetY;
+        // ProjectileInitialize 142-149: PROJECTILE_STAR mShadowY += 15.0. CheckForHighGround's
+        // STAR threshold (23) is measured from this delta, so it belongs to the projectile model,
+        // not only to DrawShadow.
+        if (definition.Family == ProjectileFamily.Star)
+            shadowY += 15f;
         // W5 P_33 ProjectileInitialize 104-107: Cabbage/Butter roll mRotationSpeed =
         // RandRangeFloat(-0.08,-0.02) after setting mRotation = -7*PI/25. This draw happens at
         // the Fire/AddProjectile point, before any later board RNG consumer.

@@ -228,12 +228,17 @@ public static class IceTrapRules
     /// false for the Zamboni, a bobsled team that still owns its sled (GetBobsledPosition != -1),
     /// dead/dying, the grave/dancer-rising phases, and mind-controlled zombies. Altitude is not a
     /// criterion: a dolphin rider rising OUT_OF_POOL (altitude -40..0) and a TallNut-bonked
-    /// pole vaulter (altitude 30) are still chilleable in the source.</summary>
+    /// pole vaulter (altitude 30) are still chilleable in the source.
+    /// R162-B03: 8058-8062 — a ZOMBIE_BOSS is only chilleable/freezable while its head attack is
+    /// exposed: PHASE_BOSS_HEAD_IDLE_BEFORE_SPIT (87), HEAD_IDLE_AFTER_SPIT (88) or HEAD_SPIT (89).
+    /// Enter(78)/Idle(79)/Spawning(80)/Stomping(81)/bungee/RV/head-enter/head-leave/defeated are false.</summary>
     public static bool CanBeChilled(ActorInstance? zombie) =>
         zombie is not null && zombie.IsZombie && zombie.IsAlive && !zombie.MindControlled &&
         !zombie.GraveRising && !zombie.Underground && !zombie.OffGroundOnly &&
         !zombie.Definition.HasComponent("zamboni") &&
-        !zombie.IsBobsledTeamWithSled;
+        !zombie.IsBobsledTeamWithSled &&
+        (!zombie.Definition.HasComponent("boss") ||
+            zombie.State is BossComponent.HeadIdleBefore or BossComponent.HeadIdleAfter or BossComponent.HeadSpit);
 
     /// <summary>GOTY Zombie::HitIceTrap 8404: mInPool. SNORKEL / DOLPHIN_RIDER keep their own
     /// component flag; an ordinary zombie can only be mInPool when ZombieTypeCanGoInPool is

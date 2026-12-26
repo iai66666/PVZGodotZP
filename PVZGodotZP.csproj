@@ -15,6 +15,9 @@
     <Compile Remove="src/Simulation/**/*.cs" />
     <Compile Remove="src/Actors/**/*.cs" />
     <Compile Remove="src/Level/LevelSceneRoute.cs" />
+    <!-- R162 evidence/probe copies and local scratch copies must never enter the game assembly. -->
+    <Compile Remove="docs/**/*.cs" />
+    <Compile Remove="work/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>

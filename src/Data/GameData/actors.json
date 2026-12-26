@@ -15267,9 +15267,10 @@
         "bodyWidth": 153,
         "bodyTop": -13,
         "width": 153,
-        "attackLeft": -20,
-        "attackWidth": 1,
-        "bodyHeight": 140
+        "attackLeft": 10,
+        "attackWidth": 133,
+        "bodyHeight": 140,
+        "evidence": "R162 B08: Zombie.cpp 485-486 ZOMBIE_CATAPULT Initialize mZombieRect=Rect(0,-13,153,140); mZombieAttackRect=Rect(10,-13,133,140) (was -20/1). Needed by UpdateZombiePosition->CheckForZombieStep 4250-4256 CheckSquish(DRIVE_OVER)."
       },
       "components": [
         {
@@ -15572,6 +15573,7 @@
         "shoot": "",
         "walk": "anim_walk",
         "eat": "anim_eat",
+        "eatFrameCount": 27,
         "death": "anim_death",
         "scaleX": 1,
         "scaleY": 1,
@@ -15579,7 +15581,7 @@
         "offsetY": 0,
         "hiddenTracks": [],
         "visibleTracks": [],
-        "evidence": "Zombie_imp.json EN startup_slice fps12 tracks20: anim_walk33f, anim_thrown16f, anim_land6f, anim_eat27f, anim_death22f."
+        "evidence": "Zombie_imp.json EN startup_slice fps12 tracks20: anim_walk33f, anim_thrown16f, anim_land6f, anim_eat27f, anim_death22f. R162-B03: eatFrameCount=27 from Zombie_imp.json animations.anim_eat.frame_count; missing count made CheckEatTimedEvents return early -> no chew events -> HYPNO_SHROOM never charmed IMP."
       },
       "attachment": null,
       "appearance": {
@@ -16794,9 +16796,9 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
-      "idle": null,
-      "reanim": null,
+      "walk": {"animation":"anim_walk","alternativeAnimation":"","variantChance":0,"startFrame":0,"endFrame":48,"frameCount":49,"distance":48,"groundX":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48],"alternativeGroundX":[],"plantedRanges":[],"scale":1,"pixelsPerUnit":1,"evidence":"W5 M8 Z24 Gargantuar Zombie_gargantuar anim_walk49f; linear ground cursor for walker state; GargantuarComponent owns movement/smash/throw."},
+      "idle": {"animation":"anim_idle","variantAnimation":"","variantChance":0,"animationRateMin":12,"animationRateMax":12,"variantRateMin":12,"variantRateMax":12,"startTimeMax":0.99,"evidence":"W5 M8 Gargantuar anim_idle 22f rate12."},
+      "reanim": {"body":"Zombie_gargantuar","head":"","bodyIdle":"anim_idle","headIdle":"","shoot":"","walk":"anim_walk","eat":"","death":"anim_death","scaleX":1,"scaleY":1,"offsetX":0,"offsetY":0,"hiddenTracks":[],"visibleTracks":[],"evidence":"Zombie_gargantuar.json EN startup_slice fps12 tracks42: idle22/walk49/smash33/throw34/death59; has _ground, imp/trashcan/pole tracks."},
       "attachment": null,
       "appearance": {
         "variantChance": 0.2,
@@ -16828,6 +16830,19 @@
             "eatIntervalTicks": 4,
             "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
+          }
+        },
+        {
+          "type": "gargantuar",
+          "params": {
+            "smashTime": 0.64,
+            "throwTime": 0.74,
+            "smashRateFps": 16,
+            "smashFrames": 33,
+            "throwRateFps": 24,
+            "throwFrames": 34,
+            "impActorId": "Z_25",
+            "impGravity": 0.05
           }
         }
       ],

@@ -88,6 +88,11 @@ public interface IActorHost
     /// <summary>r116 3-2: board cell origin Y used by Squash trajectory math (GridToPixelY).</summary>
     int GetGridPixelY(int column, int row) => BoardGeometry.GridToPixelY(column, row, TerrainKind.Day);
 
+    /// <summary>Board::GetPosYBasedOnRow (Board.cpp 8943-8957): flat rows use GridToPixelY(0,row),
+    /// the roof adds its slope for x&lt;440. Board::DoFwoosh samples this per flame.</summary>
+    float GetBoardPosYBasedOnRow(float posX, int row) =>
+        BoardGeometry.GetPosYBasedOnRow(posX, row, Terrain);
+
     /// <summary>Board::CountZombiesOnScreen (on-board, living, non-preview zombies in the visible band). Defaults to the board list size.</summary>
     int ZombiesOnScreenCount => OnBoardZombieCount;
 
@@ -287,12 +292,23 @@ public interface IActorHost
     /// the plant rect (Plant.cpp aExtraRange=30 for Potato Mine), and the leftmost target
     /// wins (highest -aZombieRect.mX weight). Hosts that only implement the legacy nearest-
     /// target query inherit this non-eating geometric check.
+    /// R162 B: <paramref name="rangeFlags"/> is the caller's GetDamageRangeFlags (POTATO_MINE
+    /// data = 77). Every candidate is gated through the shared Zombie::EffectedByDamage
+    /// predicate, like PvZ-Portable Plant::FindTargetZombie does before its rect test; without
+    /// it an airborne Balloon (Flying, not in 77) made an armed mine detonate with no damage.
     /// </summary>
     bool TryGetZombieTargetInRange(ActorInstance actor, float attackLeft, float attackRight,
-        float eatingExtraRange, out ActorTarget target)
+        float eatingExtraRange, DamageRangeFlags rangeFlags, out ActorTarget target)
     {
         if (!TryGetZombieTarget(actor, out target))
             return false;
+        if (rangeFlags != 0)
+        {
+            var zombies = ZombieInstances;
+            for (var i = 0; i < zombies.Count; i++)
+                if (zombies[i] is { } z && z.Handle == target.Handle)
+                    return CombatEligibility.EffectedByDamage(z, rangeFlags);
+        }
         var body = ZombieAttackRules.BodyForTarget(target, ZombieInstances);
         var zombieLeft = target.X + body.Left;
         var overlap = MathF.Min(attackRight, zombieLeft + body.Width) - MathF.Max(attackLeft, zombieLeft);

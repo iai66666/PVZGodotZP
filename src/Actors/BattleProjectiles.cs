@@ -177,6 +177,49 @@ public abstract class BattleProjectile
     public virtual bool SuppressHitTest => false;
 
     /// <summary>
+    /// Projectile.cpp 339-351 CantHitHighGround: only PEA / SNOWPEA / STAR / PUFF / FIREBALL
+    /// shots launched from a non-high-ground cell are refused against a high-ground zombie.
+    /// MOTION_BACKWARDS and MOTION_HOMING are explicitly exempt from the type test. The launch
+    /// cell is mOnHighGround, stored at ProjectileInitialize in ShadowOnHighGround; the source
+    /// boards never build a GRIDSQUARE_HIGH_GROUND cell, so this is a defensive exact port.
+    /// </summary>
+    public bool CantHitHighGround()
+    {
+        if (Motion == ProjectileMotionKind.Backwards || Motion == ProjectileMotionKind.Homing)
+            return false;
+        return IsCantHitHighGroundType && !ShadowOnHighGround;
+    }
+
+    /// <summary>PROJECTILE_PEA / PROJECTILE_SNOWPEA / PROJECTILE_STAR / PROJECTILE_PUFF /
+    /// PROJECTILE_FIREBALL are the five CantHitHighGround types (Spike is not one of them).</summary>
+    public virtual bool IsCantHitHighGroundType => false;
+
+    /// <summary>
+    /// Projectile.cpp 353-390 CheckForHighGround shadow-delta arm. `mShadowY - mPosY &lt; T`
+    /// calls DoImpact(nullptr) for PEA/SNOWPEA/FIREBALL/SPIKE/COBBIG (T=28), PUFF (T=0) and
+    /// STAR (T=23). This is the original roof-slope block for normal-motion shots: mPosY keeps
+    /// its launch height while UpdateMotion feeds the roof slope rise into mShadowY, so the
+    /// delta shrinks as the shot travels uphill. float.NegativeInfinity = no such arm.
+    /// </summary>
+    public virtual float ShadowDeltaGroundImpactBelow => float.NegativeInfinity;
+
+    public bool CheckForHighGroundShadowDelta() => ShadowY - Y < ShadowDeltaGroundImpactBelow;
+
+    /// <summary>Projectile.cpp 382-389: CantHitHighGround() and the (mPosX+30, mRow) grid cell
+    /// is GRIDSQUARE_HIGH_GROUND. (PixelToGridXKeepOnBoard truncates mPosX+30; the port's
+    /// PixelToGridX has no y component just like the source.)</summary>
+    public bool CheckForHighGroundCell(TerrainKind terrain)
+    {
+        if (!CantHitHighGround()) return false;
+        var gridX = BoardGeometry.PixelToGridXKeepOnBoard((int)MathF.Truncate(X + 30f));
+        return BoardGeometry.IsHighGround(terrain, gridX, Row);
+    }
+
+    /// <summary>Projectile::CheckForHighGround (Projectile.cpp 353-390), both arms in source order.</summary>
+    public bool CheckForHighGround(TerrainKind terrain) =>
+        CheckForHighGroundShadowDelta() || CheckForHighGroundCell(terrain);
+
+    /// <summary>
     /// Projectile::CheckForCollision pre-checks executed after the motion update and BEFORE
     /// FindCollisionTarget: PUFF dies at age>=75; every projectile dies out of board bounds.
     /// r118: the parameterless overload is the original 4:3 window (X&gt;800 || X+40&lt;0);
@@ -200,8 +243,8 @@ public abstract class BattleProjectile
     /// <summary>Per-tick shadow row-slope hand-off for projectiles that draw IMAGE_PEA_SHADOWS.</summary>
     public virtual void AfterSurvivingTick(TerrainKind terrain)
     {
-        if (!HasGroundShadow)
-            return;
+        // Projectile::UpdateMotion 760-774: mShadowY += aSlopeHeightChange for every normal
+        // motion, including types that draw no shadow (PUFF), because CheckForHighGround reads it.
         ShadowY = ProjectileShadow.StepShadowY(ShadowY, X - VelocityX, X, Row, terrain);
     }
 
@@ -320,6 +363,8 @@ public class PeaProjectile : BattleProjectile
     public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => ProjectileCollision.IsOutsideBoard(X, window);
 
     public override bool SuppressHitTest => ShadowY - Y > 90f;
+    public override bool IsCantHitHighGroundType => true;
+    public override float ShadowDeltaGroundImpactBelow => 28f;
 
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
         ProjectileShadow.TryAnchor(PeaShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
@@ -462,6 +507,8 @@ public class SpikeProjectile : PeaProjectile
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
     /// <summary>Projectile.cpp 301 lists only PEA and STAR for the shadow-delta hit-test skip.</summary>
     public override bool SuppressHitTest => false;
+    /// <summary>PROJECTILE_SPIKE is not in CantHitHighGround's five-type list.</summary>
+    public override bool IsCantHitHighGroundType => false;
 
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
         ProjectileShadow.TryAnchor(SpikeShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
@@ -594,6 +641,10 @@ public sealed class CobBigProjectile : BattleProjectile
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
     public override float DrawRotationRadians => Rotation;
     public override float DrawScale => Definition.DrawScale;
+    /// <summary>PROJECTILE_COBBIG is in CheckForHighGround's T=28 type list (Projectile.cpp
+    /// 357-361). CobBig uses the dedicated UpdateLobMotion route which never calls
+    /// CheckForHighGround, so the runtime does not consult this value.</summary>
+    public override float ShadowDeltaGroundImpactBelow => 28f;
     public override void AdvanceMotion() { } // Cob uses AdvanceCobMotion only
     public void AdvanceCobMotion()
     {
@@ -705,6 +756,8 @@ public sealed class StarProjectile : BattleProjectile
     public override bool CanConvertAtTorchwood => false;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Star;
     public override bool SuppressHitTest => ShadowY - Y > 90f;
+    public override bool IsCantHitHighGroundType => true;
+    public override float ShadowDeltaGroundImpactBelow => 23f;
     public override float DrawRotationRadians => RotationRadians;
     public override DamageFlags DamageFlagsOnHit(bool fireResistant) =>
         VelocityX < 0f ? DamageFlags.BypassShield : DamageFlags.None;
@@ -762,6 +815,8 @@ public abstract class SporeProjectile : BattleProjectile
     }
 
     public override bool HasGroundShadow => false;
+    public override bool IsCantHitHighGroundType => true;
+    public override float ShadowDeltaGroundImpactBelow => 0f;
     public override int CollisionLeftExtend => 0;
     public override bool CanConvertAtTorchwood => false;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Puff;
@@ -923,15 +978,18 @@ public sealed class LobbedProjectile : BattleProjectile
     public bool OverlapsZombieLob(int zombieRow, float zombieX, float zombieY, float zombieAltitude,
         float bodyLeft, float bodyWidth, float bodyTopOffset = 0f)
     {
-        if (zombieRow != Row)
-            return false;
+        // R162 B09: Projectile::FindCollisionTarget (Projectile.cpp 251-252) calls GetRectOverlap,
+        // which is HORIZONTAL ONLY (Board.cpp 9019-9023: min(right)-max(left)); there is no Y band
+        // in the source. The row gate is owned by the caller (LevelRuntime) because
+        // Projectile.cpp:239 also accepts ZOMBIE_BOSS from any projectile row. This method must
+        // not re-apply `zombieRow != Row`: that defeated the BOSS exemption for lobbed shots.
+        // The old Y-band also rejected a cross-row boss whose port Y follows its spawn row while
+        // the source rect is absolute Rect(700,80,90,430).
+        _ = zombieRow; _ = zombieY; _ = zombieAltitude; _ = bodyTopOffset;
         var left = (float)CollisionX;
-        var top = (float)CollisionY;
         var zLeft = zombieX + bodyLeft;
         var zRight = zLeft + bodyWidth;
-        var zTop = zombieY - zombieAltitude + bodyTopOffset;
-        const float zHeight = 115f;
-        return left + 40f >= zLeft && left <= zRight && top + 40f >= zTop && top <= zTop + zHeight;
+        return left + 40f >= zLeft && left <= zRight;
     }
 
     public override void AfterSurvivingTick(TerrainKind terrain)

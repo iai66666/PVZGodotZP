@@ -614,7 +614,10 @@ public sealed partial class LevelRuntime
                     ActorSnapshot? lobHit = null;
                     foreach (var candidate in combat.SnapshotActors())
                     {
-                        if (!candidate.IsZombie || !candidate.IsAlive || candidate.Row != lob.Row)
+                        // R162 B09: Projectile::FindCollisionTarget 239 also accepts ZOMBIE_BOSS from any
+                        // projectile row (aZombie->mZombieType == ZOMBIE_BOSS || aZombie->mRow == mRow);
+                        // the same exemption the straight-projectile row gate already carries.
+                        if (!candidate.IsZombie || !candidate.IsAlive || (!candidate.IsBoss && candidate.Row != lob.Row))
                             continue;
                         if (!candidate.EffectedByDamage(lob.RangeFlags))
                             continue;
@@ -752,6 +755,11 @@ public sealed partial class LevelRuntime
             // (Threepeater off-row peas). The shadow slope hand-off still runs after the tick.
             if (projectile.SuppressHitTest)
             {
+                if (ProjectileCheckForHighGround(combat, projectile))
+                {
+                    _projectiles.RemoveAt(i);
+                    continue;
+                }
                 projectile.AfterSurvivingTick(Plan.Terrain);
                 continue;
             }
@@ -761,6 +769,11 @@ public sealed partial class LevelRuntime
             // the Torchwood and converts (the source "torchwood clip" trick).
             if (PeaAboutToHitTorchwood(combat, projectile))
             {
+                if (ProjectileCheckForHighGround(combat, projectile))
+                {
+                    _projectiles.RemoveAt(i);
+                    continue;
+                }
                 projectile.AfterSurvivingTick(Plan.Terrain);
                 continue;
             }
@@ -770,8 +783,10 @@ public sealed partial class LevelRuntime
             foreach (var snapshot in combat.SnapshotActors())
             {
                 // R147 P44 MOTION_HOMING only collides with its locked handle (all rows allowed).
+                // R162 B: Projectile::FindCollisionTarget 239 accepts ZOMBIE_BOSS from any
+                // projectile row (aZombie->mZombieType == ZOMBIE_BOSS || mRow == mRow).
                 if (!snapshot.IsZombie || !snapshot.IsAlive ||
-                    (homingHit is null && snapshot.Row != projectile.Row))
+                    (homingHit is null && !snapshot.IsBoss && snapshot.Row != projectile.Row))
                     continue;
                 if (homingHit is not null &&
                     (!homingHit.HasTarget || snapshot.Handle != homingHit.TargetHandle))
@@ -811,6 +826,11 @@ public sealed partial class LevelRuntime
                 if (projectile is FirePeaProjectile firePea)
                 {
                     ApplyFireballImpact(combat, firePea, zombie);
+                    // Projectile::UpdateNormalMotion calls CheckForCollision() and then
+                    // CheckForHighGround() (Projectile.cpp 737-738): if the slope threshold
+                    // also fires on the hit tick, DoImpact(nullptr) runs once more.
+                    if (projectile.CheckForHighGround(Plan.Terrain))
+                        ApplyFireballImpact(combat, firePea, null);
                     DetachProjectileTrail(projectile.Id);
                     _projectiles.RemoveAt(i);
                     continue;
@@ -834,25 +854,77 @@ public sealed partial class LevelRuntime
                         Audio.PlayCue(impactCue);
                 }
                 // Generic projectile chill (definition chillTicks=1000, x0.4).
+                // R162 B: Projectile::DoImpact 840-841 passes DAMAGE_FREEZE into Zombie::TakeDamage
+                // 7977-8004. TakeShieldDamage 7607-7670 has no freeze arm, and TakeHelmDamage
+                // 7735-7737 / TakeBodyDamage 7835-7837 are only reached when damage remains after
+                // the shield. A SNOW_PEA hit fully absorbed by an active ScreenDoor / Newspaper /
+                // Ladder shield must therefore not chill; a breaking hit with leftover damage
+                // (or BypassShield / HitsShieldAndBody) still does. Helmets always chill on a hit.
                 // Zombie::ApplyChill 0x530950 plays FOLEY_FROZEN only on 0 → positive.
-                if (projectile.ChillTicks > 0)
+                var hitFlags = projectile.DamageFlagsOnHit(zombie.FireResistant);
+                var shieldAbsorbsWholeHit = zombie.ShieldHealth > 0 &&
+                    zombie.ShieldHealth >= projectile.Damage &&
+                    !hitFlags.HasFlag(DamageFlags.BypassShield) &&
+                    !hitFlags.HasFlag(DamageFlags.HitsShieldAndBody);
+                if (projectile.ChillTicks > 0 && !shieldAbsorbsWholeHit)
                 {
                     var newlyChilled = combat.ApplyChillToActor(zombie.Handle, projectile.ChillTicks,
                         projectile.ChillSpeedFactor);
                     if (newlyChilled && !string.IsNullOrWhiteSpace(projectile.ChillCue))
                         Audio.PlayCue(projectile.ChillCue);
                 }
-                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal,
-                    projectile.DamageFlagsOnHit(zombie.FireResistant));
+                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal, hitFlags);
                 SpawnProjectileHitParticles(projectile, projectile.X, zombie);
+                // Same source order as above: CheckForHighGround still runs after CheckForCollision.
+                if (projectile.CheckForHighGround(Plan.Terrain))
+                    ApplyProjectileGroundImpact(combat, projectile);
                 DetachProjectileTrail(projectile.Id);
                 _projectiles.RemoveAt(i);
                 continue;
             }
+            // Projectile::UpdateNormalMotion 738: CheckForHighGround() runs after
+            // CheckForCollision() on every surviving normal-motion tick. Its shadow-delta arm is
+            // the source's roof-slope block: the shot keeps its launch mPosY while mShadowY has
+            // followed the rising roof, and DoImpact(nullptr) fires when the delta is too small.
+            // The second arm is CantHitHighGround() on a GRIDSQUARE_HIGH_GROUND cell.
+            if (ProjectileCheckForHighGround(combat, projectile))
+            {
+                _projectiles.RemoveAt(i);
+                continue;
+            }
             // Projectile::UpdateMotion: mShadowY follows the row slope change, never mPosY.
-            // Pea/snow update their ground shadow; PuffProjectile has no shadow (no-op).
+            // Runs after CheckForHighGround, so the threshold reads the pre-slope-hand-off delta.
             projectile.AfterSurvivingTick(Plan.Terrain);
         }
         AdvanceProjectileTrails();
+    }
+
+    /// <summary>
+    /// Projectile::CheckForHighGround (Projectile.cpp 353-390), source order: shadow-delta
+    /// ground threshold (PEA/SNOWPEA/FIREBALL/SPIKE/COBBIG &lt; 28, STAR &lt; 23, PUFF &lt; 0),
+    /// then the high-ground grid arm for CantHitHighGround(). A true result is DoImpact(nullptr):
+    /// impact cues + world splat, or for FIREBALL the ignite cue + capped same-row splash + the
+    /// small pop reanimation (no splat). Detaches the trail so the caller removes the projectile.
+    /// </summary>
+    private bool ProjectileCheckForHighGround(IActorCombatBridge combat, BattleProjectile projectile)
+    {
+        if (!projectile.CheckForHighGround(Plan.Terrain))
+            return false;
+        ApplyProjectileGroundImpact(combat, projectile);
+        DetachProjectileTrail(projectile.Id);
+        return true;
+    }
+
+    private void ApplyProjectileGroundImpact(IActorCombatBridge combat, BattleProjectile projectile)
+    {
+        if (projectile is FirePeaProjectile fireball)
+        {
+            ApplyFireballImpact(combat, fireball, null);
+            return;
+        }
+        var cues = new List<string>(2);
+        ArmorFoley.AppendProjectileImpactCues(cues, 0, projectile.ProjectileId);
+        foreach (var cue in cues) Audio.PlayCue(cue);
+        SpawnProjectileHitParticles(projectile, projectile.X);
     }
 }

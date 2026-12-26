@@ -1054,7 +1054,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
                 continue;
-            if (other.State.Row != actor.Row || other.State.X < actor.X - 20f)
+            if (!ZombieAttackRules.TargetRowMatches(other.State.Row, other.State.IsBossZombie, actor.Row) ||
+                other.State.X < actor.X - 20f)
                 continue;
             // r60: legacy nearest-target query uses default ground reach; production shooters/
             // fume now call TryGetZombieTargetInAttackSpan with their own data flags.
@@ -1088,7 +1089,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
                 continue;
-            if (other.State.Row != actor.Row)
+            // R162 B: Plant::FindTargetZombie 4783-4786 — boss row deviation is forced to 0.
+            if (!ZombieAttackRules.TargetRowMatches(other.State.Row, other.State.IsBossZombie, actor.Row))
                 continue;
             if (!CombatEligibility.EffectedByDamage(other.State, rangeFlags))
                 continue;
@@ -1131,11 +1133,12 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         var hits = 0;
         foreach (var snapshot in SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != row)
+            if (!snapshot.IsZombie || !snapshot.IsAlive ||
+                !ZombieAttackRules.TargetRowMatches(snapshot.Row, snapshot.IsBoss, spec.Row))
                 continue;
             if (!snapshot.EffectedByDamage(spec.RangeFlags))
                 continue;
-            if (!RowAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Row, snapshot.Body))
+            if (!RowAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Row, snapshot.Body, snapshot.IsBoss))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;
@@ -1183,7 +1186,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
                 continue;
-            if (Math.Abs(other.State.Row - actor.Row) > Math.Max(0, rowSpan))
+            // R162 B follow-up (extra same-class parity): UpdateScaredyShroom (Plant.cpp
+            // 1313-1320) uses aDiffY = boss ? 0 : row-actorRow; the boss is waived across rows.
+            var threatRowDiff = other.State.IsBossZombie ? 0 : other.State.Row - actor.Row;
+            if (Math.Abs(threatRowDiff) > Math.Max(0, rowSpan))
                 continue;
             // r60: Scaredy threat scan = default ground weapon reach; CombatEligibility
             // excludes Vaulting (IN_VAULT) and mind-controlled zombies exactly like
@@ -1215,7 +1221,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// (GOTY Plant.cpp:4858-4862: mX += 40; mWidth -= 40), leaving only [x+40,x+55].
     /// </summary>
     public bool TryGetZombieTargetInRange(ActorInstance actor, float attackLeft, float attackRight,
-        float eatingExtraRange, out ActorTarget target)
+        float eatingExtraRange, DamageRangeFlags rangeFlags, out ActorTarget target)
     {
         target = default;
         ActorInstance? best = null;
@@ -1223,7 +1229,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
                 continue;
-            if (other.State.Row != actor.Row || other.State.HeadDropped)
+            if (!ZombieAttackRules.TargetRowMatches(other.State.Row, other.State.IsBossZombie, actor.Row) || other.State.HeadDropped)
+                continue;
+            // R162 B: original Plant::FindTargetZombie calls EffectedByDamage(GetDamageRangeFlags)
+            // before the rect test. This point-blank query is the generic proximity mine only
+            // (POTATO_MINE data rangeFlags=77: Ground|Submerged|Dog|Underground). It lacks Flying,
+            // so an airborne Balloon must not trigger the armed mine (it used to pick the balloon,
+            // detonate, and deal no damage because 77 does not reach Flying targets).
+            if (rangeFlags != 0 && !CombatEligibility.EffectedByDamage(other.State, rangeFlags))
                 continue;
             if (TangleKelpTargetRules.PlantSkipsTangleKelpTarget(actor) &&
                 TangleKelpTargetRules.IsTangleKelpTarget(other.State))
@@ -1270,7 +1283,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
                 continue;
-            if (other.State.Row != actor.Row || other.State.HeadDropped)
+            if (!ZombieAttackRules.TargetRowMatches(other.State.Row, other.State.IsBossZombie, actor.Row) || other.State.HeadDropped)
                 continue;
             if (TangleKelpTargetRules.PlantSkipsTangleKelpTarget(actor) &&
                 TangleKelpTargetRules.IsTangleKelpTarget(other.State))
@@ -1381,7 +1394,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         for (var i = 0; i < zombies.Count; i++)
         {
             var other = zombies[i];
-            if (!other.IsAlive || other.Row != row)
+            if (!other.IsAlive || !ZombieAttackRules.TargetRowMatches(other.Row, other.IsBossZombie, row))
                 continue;
             if (!CombatEligibility.EffectedByDamage(other, rangeFlags))
                 continue;
@@ -1495,7 +1508,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive)
                 continue;
-            if (Math.Abs(snapshot.Row - source.Row) > Math.Max(0, radiusRows))
+            // R162 B follow-up (extra same-class parity): legacy column overload still mirrors
+            // Board::KillAllZombiesInRadius 9382-9388 boss aRowDist=0.
+            var rowDiff = snapshot.IsBoss ? 0 : snapshot.Row - source.Row;
+            if (Math.Abs(rowDiff) > Math.Max(0, radiusRows))
                 continue;
             if (Math.Abs(snapshot.X - centerX) > radiusX)
                 continue;
@@ -1974,7 +1990,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // accepts OffGround bit4, mind-controlled only ONLY_MINDCONTROLLED 128).
             if (!snapshot.EffectedByDamage(spec.RangeFlags))
                 continue;
-            if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row, snapshot.Body, snapshot.Altitude))
+            // R162 B follow-up: GetZombieRect is the live data body rect (top offset + height);
+            // boss (90x430 at top 80) needs these to reach a cross-row explosion's inclusive circle.
+            if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row, snapshot.Body, snapshot.Altitude,
+                    snapshot.IsBoss, snapshot.BodyTopOffset, snapshot.BodyHeight))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;
@@ -2056,7 +2075,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             // Plant::BurnRow 4231-4239 skips only mDead; EffectedByDamage(rangeFlags) carries
             // DAMAGES_DYING for Jalapeno (flags 127), so DYING/BURNED zombies are included.
-            if (snapshot.Row != row) continue;
+            // R162 B follow-up: Plant.cpp 4235 accepts (ZOMBIE_BOSS || mRow == theRow).
+            if (!ZombieAttackRules.TargetRowMatches(snapshot.Row, snapshot.IsBoss, row)) continue;
             if (!CombatEligibility.CanReceiveAreaDamage(snapshot.IsZombie, snapshot.IsAlive, snapshot.Phase, rangeFlags)) continue;
             if (!snapshot.EffectedByDamage(rangeFlags)) continue;
             handles.Add(snapshot.Handle);
@@ -2139,7 +2159,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (plantActor.State.Definition.HasComponent("spikeweed")) continue;
             // r153: Plant::GetPlantRect is per-definition (TALLNUT / PUMPKIN special spans).
             if (!PlantStackRules.OverlapsPlantForTarget(source, plantActor.State)) continue;
-            var column = BoardGeometry.PixelToGridX((int)MathF.Floor(snapshot.X));
+            // R162 B: Zombie::CheckSquish 6570-6575 uses GetPlantRect overlap, then
+            // SquishAllInSquare(aPlant->mPlantCol,...) with the column stored at planting.
+            // SUN_SHROOM/PUFF_SHROOM shift their visual X by up to ±5 around the cell
+            // (e.g. col1 X=115); re-deriving the column from that jittered X with
+            // PixelToGridX(115) yields col0, so |115-40| >= 30 made the squish miss and a
+            // driving ZOMBONI passed through certain rows without crushing the plant.
+            // Use the planted cell column, exactly like the original mPlantCol.
+            var column = PlantStackRules.CellColumn(plantActor.State);
             return SquishPlantsInCellRequest(source, column, row);
         }
         return 0;

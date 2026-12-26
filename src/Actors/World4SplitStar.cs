@@ -265,7 +265,7 @@ public static class StarTargetRules
         return centerX - speed * time;
     }
 
-    /// <summary>Plant::FindStarFruitTarget 859-911.</summary>
+    /// <summary>Plant::FindStarFruitTarget 859-911 (boss exception 875-876: mPlantCol >= 5).</summary>
     public static bool FindStarFruitTarget(ActorInstance plant, StarfruitDefinition spec, IReadOnlyList<ActorInstance> zombies)
     {
         if (plant.RecentlyEatenCountdown > 0)
@@ -282,6 +282,10 @@ public static class StarTargetRules
                 continue;
             if (!CombatEligibility.EffectedByDamage(z, flags))
                 continue;
+            // R162 B: Plant.cpp 875-876 — ZOMBIE_BOSS is a starfruit target from column 5 onward,
+            // regardless of whether its body rect is inside the normal centre/angle windows.
+            if (z.IsBossZombie && PlantStackRules.CellColumn(plant) >= 5)
+                return true;
             var body = ZombieBodySpan.From(z); // already mirrored for IsWalkingBackwards
             var width = ((int)body.Width);
             var zX = (int)z.X;

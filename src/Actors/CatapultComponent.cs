@@ -69,9 +69,8 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
             if (step > 0f) actor.X -= step;
             if (actor.X <= 650f && actor.CatapultSummonCounter > 0 && FindCatapultTarget(actor, context.Host) is not null)
                 BeginLaunch(actor);
-            return;
         }
-        if (actor.State == StateLaunching)
+        else if (actor.State == StateLaunching)
         {
             var step = _rateFps / (_shootFrames * 100f);
             if (actor.ChilledTicks > 0) step *= 0.5f;
@@ -98,13 +97,19 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
                     actor.ComponentOwnsWalk = true;
                 }
             }
-            return;
         }
-        if (actor.State == StateReloading && actor.StateTimer == 0)
+        else if (actor.State == StateReloading && actor.StateTimer == 0)
         {
             if (FindCatapultTarget(actor, context.Host) is not null) BeginLaunch(actor);
             else { actor.State = StateNormal; actor.CatapultAnimationTime = 0f; actor.ComponentOwnsWalk = false; }
         }
+        // R162 B08 P2: Zombie::UpdateZombiePosition -> UpdateZombieWalking (ZombieNotWalking()
+        // returns for PHASE_CATAPULT_LAUNCHING/RELOADING, suppressing only movement) ->
+        // CheckForZombieStep 4250-4256 -> CheckSquish(ATTACKTYPE_DRIVE_OVER) 6562-6589.
+        // CheckForZombieStep is unconditional for ZOMBIE_CATAPULT, so the drive-over squish
+        // also runs on the tick that turns Launching (BeginLaunch), during Launching and
+        // during Reloading - not only in StateNormal. (R162 group-08 GARLIC/MARIGOLD x CATAPULT.)
+        context.Host.SquishRequest(actor, actor.Row);
     }
     private void BeginLaunch(ActorInstance actor)
     {

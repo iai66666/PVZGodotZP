@@ -143,7 +143,6 @@ public sealed class FuseExplosionComponent : IActorComponent
                 var flames = new List<FwooshFlame>(_fwooshCount);
                 // r119: DoFwoosh flames use the board row cell origin, not the zombie mPosY. Keep the
         // existing flat row top (GridToPixelY(0,row)); GetRowY now returns Zombie mPosY.
-        var rowY = (float)context.Host.GetGridPixelY(0, actor.Row);
                 var span = Math.Max(1, _fwooshCount - 1);
                 for (var i = 0; i < _fwooshCount; i++)
                 {
@@ -153,10 +152,14 @@ public sealed class FuseExplosionComponent : IActorComponent
                         (float)context.Rng.NextFloatRange(_fwooshScaleMax - _fwooshScaleMin);
                     var flip = context.Rng.NextBelow(2) == 0 ? -1f : 1f;
                     var flameX = _fwooshSpanX * i / span + _fwooshStartX;
+                    // Board::DoFwoosh 9292-9294: aPosY = GetPosYBasedOnRow(aPosX + 10, theRow) - 10.
+                    // The old constant GetGridPixelY(0, actor.Row) pinned every flame to the
+                    // column-0 foot of the roof slope instead of following the roof surface.
+                    var flameY = context.Host.GetBoardPosYBasedOnRow(flameX + 10f, actor.Row) + _fwooshYOffset;
                     // r122: Board::DoFwoosh (Board.cpp:9299-9301) calls OverrideScale(aScale * aFlip, 1):
                     // the flame is stretched horizontally only; Y stays 1.0 (the old code passed the
                     // 0.9..1.1 random horizontal scale as Y as well, shrinking/growing the whole flame).
-                    flames.Add(new FwooshFlame(flameX, rowY + _fwooshYOffset, rateMultiplier,
+                    flames.Add(new FwooshFlame(flameX, flameY, rateMultiplier,
                         scale * flip, 1f));
                 }
                 var fwoosh = new FwooshSpec(actor.Row, _fwooshReanim, _fwooshAnimation,

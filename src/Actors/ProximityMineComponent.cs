@@ -159,10 +159,13 @@ public sealed class ProximityMineComponent : IActorComponent
                     return;
                 var attackLeft = actor.X + _attackOffsetX;
                 if (context.Host.TryGetZombieTargetInRange(actor, attackLeft, attackLeft + _attackWidth,
-                        _eatingExtraRange, out var target))
+                        _eatingExtraRange, _rangeFlags, out _))
                 {
-                    if (target.Row != actor.Row)
-                        return;
+                    // R162 B follow-up: TryGetZombieTargetInRange already enforces the shared
+                    // Plant::FindTargetZombie 4782-4786 row rule (ZOMBIE_BOSS row deviation 0).
+                    // The old strict target.Row re-check discarded a cross-row BOSS that had
+                    // been selected as the best target and left a same-row ordinary zombie
+                    // behind it un-attacked. No second row gate belongs here.
                     Explode(actor, context);
                     return;
                 }

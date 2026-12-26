@@ -2077,6 +2077,10 @@ public sealed partial class ZombieActor : Actor
         if (State.IsCatapultZombie && State.Phase is ActorPhase.Walking && State.State is 0 or 67 or 68)
         {
             ApplyCatapultVisual();
+            // R162 B07: this branch returned before ApplyChillColor(), so the 25-tick hit flash
+            // (JustGotShotCounter) and chill/mind-control tint never reached the catapult
+            // zombie (Zombie::DrawReanim applies them to every zombie reanim).
+            ApplyChillColor();
             return;
         }
         if (!Sprite.Visible && State.IsAlive && !State.ImmediateBodyRemoval)

@@ -185,10 +185,18 @@ public static class AreaDamageFilter
     public static bool Hits(in AreaDamageSpec spec, float zombieX, float zombieY, int zombieRow, ZombieBodySpan body) =>
         Hits(in spec, zombieX, zombieY, zombieRow, body, 0f);
 
-    /// <summary>r119: counterpart with the target zombie's live altitude (GetZombieRect mBodyY=-mAltitude).</summary>
-    public static bool Hits(in AreaDamageSpec spec, float zombieX, float zombieY, int zombieRow, ZombieBodySpan body, float altitude) =>
-        Math.Abs(zombieRow - spec.Row) <= Math.Max(0, spec.RowSpan) &&
-        ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, zombieX, zombieY, body, altitude);
+    /// <summary>r119: counterpart with the target zombie's live altitude (GetZombieRect mBodyY=-mAltitude).
+    /// R162 B follow-up: Board::KillAllZombiesInRadius 9382-9388 forces aRowDist = 0 for
+    /// ZOMBIE_BOSS before the ±RowRange test, so a cross-row boss passes the row gate.
+    /// Vertical geometry uses the live GetZombieRect pieces: altitude, BodyTopOffset, BodyHeight.
+    /// For the boss BossComponent.OnSpawn sets the instance BodyTopOffset = 80 - State.Y so
+    /// Y + offset is the original absolute top 80 (rect 80..510), for this and every other
+    /// snapshot consumer (Gloom/star angle/etc); ordinary zombies keep their definition offsets.</summary>
+    public static bool Hits(in AreaDamageSpec spec, float zombieX, float zombieY, int zombieRow, ZombieBodySpan body, float altitude,
+        bool isBoss = false, float bodyTopOffset = 0f, float bodyHeight = ExplosionGeometry.ZombieBodyHeight) =>
+        (isBoss || Math.Abs(zombieRow - spec.Row) <= Math.Max(0, spec.RowSpan)) &&
+        ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, zombieX, zombieY, body, altitude,
+            bodyTopOffset, bodyHeight);
 }
 
 /// <summary>
@@ -256,9 +264,10 @@ public static class RowAreaDamageFilter
         Hits(in spec, zombieX, zombieRow, ZombieBodySpan.Default);
 
     /// <summary>Same-row strict horizontal overlap against the zombie's data body span.</summary>
-    public static bool Hits(in RowAreaDamageSpec spec, float zombieX, int zombieRow, ZombieBodySpan body)
+    public static bool Hits(in RowAreaDamageSpec spec, float zombieX, int zombieRow, ZombieBodySpan body, bool isBoss = false)
     {
-        if (zombieRow != spec.Row || spec.Damage <= 0 || spec.AttackRight <= spec.AttackLeft)
+        // R162 B: Plant::DoRowAreaDamage 683 gives the boss row deviation 0.
+        if ((!isBoss && zombieRow != spec.Row) || spec.Damage <= 0 || spec.AttackRight <= spec.AttackLeft)
             return false;
         var bodyLeft = zombieX + body.Left;
         var bodyRight = bodyLeft + body.Width;

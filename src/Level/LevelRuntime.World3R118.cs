@@ -179,7 +179,13 @@ public sealed partial class LevelRuntime
             for (var i = 0; i < snapshots.Count; i++)
             {
                 var zombie = snapshots[i];
-                if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != projectile.Row)
+                // R162 B09 (lead P1): Projectile::IsZombieHitBySplash 428-460 computes the row
+                // deviation first and forces it to 0 for ZOMBIE_BOSS (443-446) BEFORE the
+                // FIREBALL branch `if (aRowDeviation != 0) return false` (447-453). A fireball's
+                // direct/splash list therefore accepts the BOSS from any row; normal zombies
+                // must still be exactly same-row. Shared plant-side predicate (one rule).
+                if (!zombie.IsZombie || !zombie.IsAlive ||
+                    !ZombieAttackRules.TargetRowMatches(zombie.Row, zombie.IsBoss, projectile.Row))
                     continue;
                 // IsZombieHitBySplash 438-441: fire-resistant candidates never enter the
                 // splash list; the direct target was already classified above.
@@ -197,8 +203,11 @@ public sealed partial class LevelRuntime
                 targets.Add(zombie);
                 if (hit is { } h && zombie.Handle == h.Handle)
                     continue;
-                if (hit is not null)
-                    others++;
+                // Projectile::DoSplashDamage 466-475: aZombiesGetSplashed counts every hit
+                // candidate except the direct target. For DoImpact(nullptr) (the fireball's
+                // CheckForHighGround / ground impact) there is no direct target, so every
+                // candidate counts toward the 40-damage cap (13*n > 40 -> reduced).
+                others++;
             }
 
             var directDamage = projectile.Damage;

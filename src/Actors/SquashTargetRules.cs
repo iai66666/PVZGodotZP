@@ -118,7 +118,8 @@ public static class SquashTargetRules
             var zombie = zombies[i];
             if (zombie is null || ReferenceEquals(zombie, plant) || !zombie.IsZombie || !zombie.IsAlive)
                 continue;
-            if (zombie.Row != plant.Row || zombie.HeadDropped)
+            // R162 B follow-up: Plant.cpp 1414/1437-1438 admit ZOMBIE_BOSS from any row.
+            if (!ZombieAttackRules.TargetRowMatches(zombie.Row, zombie.IsBossZombie, plant.Row) || zombie.HeadDropped)
                 continue;
             // Plant.cpp 1438/1451: !IsTangleKelpTarget() and !IsBobsledTeamWithSled().
             // These apply before the cached TargetHandle priority, so a target grabbed after
@@ -174,7 +175,9 @@ public static class SquashTargetRules
     /// </summary>
     public static bool HitsForDamage(in SquashDamageSpec spec, ActorInstance zombie)
     {
-        if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != spec.Row || spec.Damage <= 0)
+        // R162 B follow-up: Plant.cpp 1414 DoSquashDamage accepts || ZOMBIE_BOSS.
+        if (!zombie.IsZombie || !zombie.IsAlive ||
+            !ZombieAttackRules.TargetRowMatches(zombie.Row, zombie.IsBossZombie, spec.Row) || spec.Damage <= 0)
             return false;
         if (!CombatEligibility.EffectedByDamage(zombie, spec.RangeFlags))
             return false;

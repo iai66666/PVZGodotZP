@@ -36,6 +36,22 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         _=context; actor.X=700f; actor.State=Enter; actor.Phase=ActorPhase.Walking; actor.HasObject=false; actor.ComponentOwnsWalk=true;
+        // R162 B: Zombie.cpp 691-695 puts the boss at mPosX=0 with mZombieRect=(700,80,90,430).
+        // This port keeps its hit coordinate as State.X=700 (the reanim -700 offset restores the
+        // source draw origin), so the same world-space body is [700,790] = [0,90] local here.
+        // Without the override ZombieBodySpan.From added bodyLeft 700 once more -> [1400,1490],
+        // where no projectile/target query could ever reach the boss.
+        if (actor.Definition.Melee is { } melee)
+        {
+            actor.SetBodySpanOverride(melee.BodyLeft - actor.X, melee.BodyWidth);
+            // R162 B follow-up (lead audit P1): the original boss body rect is the absolute
+            // mZombieRect y=80..510 (mPosY=0; Zombie.cpp:691-694). This port's State.Y is the
+            // row baseline (50/150/250 or roof 210), so GetZombieRect's Y+mBodyTop would put
+            // the top 210+ px too low for Gloom/AreaDamage/star angle. Make this INSTANCE's
+            // BodyTopOffset = 80 - State.Y => Y + offset = 80, height stays 430; never alter
+            // the shared definitions of ordinary zombies.
+            actor.BodyTopOffset = melee.BodyTop - actor.Y;
+        }
         BossMode=0; SummonCounter=500; HeadCounter=5000; StompCounter=0; BungeeCounter=0; _phaseTicks=0; _fired=false; _reported=false;
         _bungees.Clear(); FireballActive=false; FireballX=-999f;
     }

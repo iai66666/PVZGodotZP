@@ -587,9 +587,19 @@ public sealed partial class LevelRuntime
         }
         // W5 M4: Coffee Bean (Plant::IsFlying / instant-coffee) is only usable on a sleeping
         // normal-position plant; while mWakeUpCounter>0 it is already waking and rejected.
-        if (actorDefinition.CoffeeBean is not null &&
-            normalPlant is not { Sleeping: true, WakeUpCounter: 0 })
-            return false;
+        // R162 G04: source Board::CanPlantAt 2755-2769 RETURNS OK from this flying-seed
+        // branch (it precedes the roof pot gate and the hasNormal upgrade reject). The old
+        // fall-through reached PlantPlacementRules' hasNormal=false reject (and on the roof
+        // a hard-coded NormalIsAsleep=false), so coffee could never be planted on any sleeping
+        // target. Keep the sleeping-target gate and only require the flying slot to be free.
+        if (actorDefinition.PlantFlying || actorDefinition.CoffeeBean is not null)
+        {
+            if (normalPlant is not { Sleeping: true, WakeUpCounter: 0 }) return false;
+            // R162 G04 P2: Board.cpp 2762-2764 rejects a normal plant with
+            // mOnBungeeState == GETTING_GRABBED_BY_BUNGEE as the coffee target.
+            if (normalPlant.Value.OnBungeeState == BungeeComponent.GettingGrabbed) return false;
+            return !HasFlyingPlantAt(plantX, gridY);
+        }
         // W5 M1: the generic roof model (FlowerPotRules, M0) is selected by terrain only.
         // For every pre-W5 terrain the existing PlantPlacementRules call below is untouched.
         if (Plan.Terrain == TerrainKind.Roof)
@@ -603,12 +613,12 @@ public sealed partial class LevelRuntime
                 HasNormalPlant = normalPlant is not null,
                 HasPumpkinPlant = pumpkinPlant is not null,
                 HasUnderPlant = underPlant is not null,
-                HasFlyingPlant = false,
+                HasFlyingPlant = HasFlyingPlantAt(plantX, gridY),
                 UnderIsFlowerPot = underDefinition?.HasComponent("flowerPot") == true,
                 UnderIsLilyPad = underDefinition?.Placement?.IsAquaticBase == true,
                 UnderGrabbedByBungee = underPlant is { OnBungeeState: 1 }, // Board.cpp 2777 GETTING_GRABBED
-                NormalIsAsleep = false,      // only consulted for IsFlying seeds (Coffee Bean, M4)
-                NormalIsWaking = false,
+                NormalIsAsleep = normalPlant is { Sleeping: true },
+                NormalIsWaking = normalPlant is { WakeUpCounter: > 0 },
                 NormalGrabbedByBungee = normalPlant is { OnBungeeState: 1 },
                 NormalIsUpgradeBase = normalDefinition is not null &&
                     !string.IsNullOrWhiteSpace(actorDefinition.Placement?.UpgradeFrom) &&
@@ -764,7 +774,7 @@ public sealed partial class LevelRuntime
     /// <summary>r153: the live plants of one board cell in the original Board::GetPlantsOnLawn
     /// slots. IsBasePlant (placement.isAquaticBase) is the under slot, IsPumpkinPlant (pumpkin
     /// component) the pumpkin slot; every other plant is the normal slot. The flying slot
-    /// (Plant::IsFlying = Instant Coffee only) is not reachable by the current data.</summary>
+    /// (Plant::IsFlying = Instant Coffee only) is skipped here and tested by HasFlyingPlantAt.</summary>
     private void FindPlantsAtCell(float plantX, int row, out ActorSnapshot? underPlant,
         out ActorSnapshot? pumpkinPlant, out ActorSnapshot? normalPlant)
     {
@@ -778,11 +788,18 @@ public sealed partial class LevelRuntime
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row ||
                 snapshot.OnBungeeState == BungeeComponent.RisingWithBungee)
                 continue;
+            // R162 G04 P2: Plant::NotOnGround also skips mSquished plants while their
+            // 500-tick squish tail is still IsAlive (Board.cpp 2208-2211).
+            if (Bridge is ActorSceneBridge squishScene && squishScene.TryGetActorState(snapshot.Handle) is { Squished: true })
+                continue;
             var dx = MathF.Abs(snapshot.X - plantX);
             var coveredByCob = dx >= 30f && snapshot.X < plantX && dx <= 130f &&
                                SnapshotDefinition(snapshot) is { } snapDef && snapDef.HasComponent("cobCannon");
             if (dx >= 30f && !coveredByCob)
                 continue;
+            // R162 G04: a flying coffee bean on a sleeping target is its own GetPlantsOnLawn
+            // slot, never that cell's normal plant.
+            if (SnapshotDefinition(snapshot) is { PlantFlying: true }) continue;
             if (snapshot.IsPumpkinPlant)
                 pumpkinPlant ??= snapshot;
             else if (snapshot.IsBasePlant)
@@ -790,6 +807,27 @@ public sealed partial class LevelRuntime
             else
                 normalPlant ??= snapshot;
         }
+    }
+
+    /// <summary>R162 G04: Board::GetPlantsOnLawn flying slot (Plant::IsFlying = Instant Coffee):
+    /// true when a live flying plant already occupies the cell. Board.cpp 2208-2211 first skips
+    /// NotOnGround plants (mDead / mSquished / OnBungeeState == RISING_WITH_BUNGEE), so a
+    /// coffee bean being lifted by a Bungee or in its squished tail frees the slot.</summary>
+    private bool HasFlyingPlantAt(float plantX, int row)
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return false;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
+            // Plant::NotOnGround: SQUISHED and RISING_WITH_BUNGEE are excluded.
+            if (snapshot.OnBungeeState == BungeeComponent.RisingWithBungee) continue;
+            if (Bridge is ActorSceneBridge flyingScene && flyingScene.TryGetActorState(snapshot.Handle) is { Squished: true }) continue;
+            if (SnapshotDefinition(snapshot) is not { PlantFlying: true }) continue;
+            if (MathF.Abs(snapshot.X - plantX) >= 30f) continue;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>r153: snapshot -> actor definition lookup (ActorSnapshot has no Definition).</summary>

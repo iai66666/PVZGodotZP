@@ -11,6 +11,8 @@ public sealed class WalkerComponent : IActorComponent
     // r118 residual-b B-05: Zombie::Animate 4989-4993 ZOMBIE_BOBSLED (all 4 team members,
     // including the post-crash walkers) uses aLeftHandTime=0.33, aRightHandTime=0.83.
     private static readonly float[] BobsledEatTimedEvents = { 0.33f, 0.83f };
+    // R162-B03: Zombie.cpp 4994-4997 ZOMBIE_IMP uses aLeftHandTime=0.33, aRightHandTime=0.79.
+    private static readonly float[] ImpEatTimedEvents = { 0.33f, 0.79f };
     private readonly int _eatIntervalTicks;
     private readonly int _eatDamage;
     private readonly float _chilledEatIntervalFactor;
@@ -697,6 +699,7 @@ public sealed class WalkerComponent : IActorComponent
         var fired = false;
         IReadOnlyList<float> events = actor.Definition.HasComponent("bobsled") ? BobsledEatTimedEvents
             : actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents
+            : actor.Definition.HasComponent("imp") ? ImpEatTimedEvents
             : actor.Definition.JackInTheBox is { EatTimedEvents.Count: > 0 } jack ? jack.EatTimedEvents
             : DefaultEatTimedEvents;
         if (current >= last)
