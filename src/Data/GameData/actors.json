@@ -6305,6 +6305,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.23,
             "speedMax": 0.37,
             "eatDamage": 4,
@@ -6921,6 +6922,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.23,
             "speedMax": 0.37,
             "eatDamage": 4,
@@ -7338,6 +7340,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.23,
             "speedMax": 0.37,
             "eatDamage": 4,
@@ -7927,6 +7930,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.45,
             "speedMax": 0.45,
             "eatDamage": 4,
@@ -8371,6 +8375,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.66,
             "speedMax": 0.68,
             "eatDamage": 4,
@@ -8972,6 +8977,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.23,
             "speedMax": 0.37,
             "eatDamage": 4,
@@ -9415,6 +9421,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.23,
             "speedMax": 0.37,
             "eatDamage": 4,
@@ -10142,6 +10149,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.45,
             "speedMax": 0.45,
             "eatDamage": 4,
@@ -10556,6 +10564,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.45,
             "speedMax": 0.45,
             "eatDamage": 4,
@@ -10921,6 +10930,7 @@
         {
           "type": "walker",
           "params": {
+            "hasYuckyFaceImage": true,
             "speedMin": 0.23,
             "speedMax": 0.37,
             "eatDamage": 4,
@@ -12886,8 +12896,8 @@
       "kind": "zombie",
       "visualRootOffset": {
         "x": 15,
-        "y": -8,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "y": 9,
+        "evidence": "R164: Zombie::GetDrawPos 5984 adds mImageOffsetY += 17 for BALLOON; UpdateReanim 5312-5313 anOffsetY = imageOffsetY + bodyY - 8 => body overlay world origin (mPosX+15, mPosY+9) at altitude 0. R42 only encoded the generic -8 for the balloon body while the shadow already carried the +17: the body floated 17 px too high vs source and its shadow looked detached. Source: anOffsetY = (mPosY-mY)+17+(-alt)-8, i.e. mPosY+9-alt."
       },
       "legacyId": "BALLOON_ZOMBIE",
       "legacyIndex": 16,
@@ -13282,18 +13292,18 @@
           "emitterOffsetY": 0,
           "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
         },
-        "evidence": "Zombie::MowDown -> PHASE_ZOMBIE_MOWERED: REANIM_LAWN_MOWERED_ZOMBIE overlay at rate 8 PLAY_ONCE_AND_HOLD (identical overlay to Z_01), 101 updates/51 ticks, then UpdateMowered DropHead/DropArm/DieWithLoot. Z_17 has no type-specific MowDown branch beyond the ordinary DropHead hiding hat/anim_hat and the balloon head particle identity (the mower head particle uses PARTICLE_MOWERED_ZOMBIE_HEAD=ZombieHead.png as for Z_01; arm particle image is overridden by DropHead/DropArm to Zombie_outerarm_hand.png - this clone keeps Z_01's generic mower contract and is a documented residual difference). R11-O2 Round24: restored source type-specific particle image override."
+        "evidence": "R164 re-derived after the balloon body root fix: Zombie::DrawShadow 9384 starts at mImageOffsetY (GetDrawPos 5984: +17) + mBodyY(-altitude); ZOMBIE_BALLOON adds +13 (9533-9536); IsFlying()/HEIGHT_FALLING adds mAltitude (9543-9551); +92 at 9559 => world param y = mPosY +17+13+92 = mPosY+122 with visualRootOffset 9 => actor-local shadow offsetY = 113. (Before: root -8 + 130 = 122 was numerically right for the shadow but the body missed the +17, so the shadow looked 17 px low/one row down.) x world +23 => local +8, backwards +11 => -4."
       },
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 8,
         "backwardsOffsetX": -4,
-        "offsetY": 130,
+        "offsetY": 113,
         "layer": "ground",
         "scaleX": 1,
         "scaleY": 1,
-        "evidence": "Zombie::DrawShadow 9390-9557: body-reanim branch adds +23 (or +11 backwards) to mImageOffsetX, then ZOMBIE_BALLOON adds aShadowOffsetY += 13, then IsFlying()/HEIGHT_FALLING adds mAltitude, then draws at +92. GetDrawPos 5984 adds mImageOffsetY += 17 for BALLOON. So world y = mPosY + 17 + 13 + 92 (+altitude while flying/falling) = mPosY+122; actor-local with visualRootOffset(15,-8) is +130. GroundShadowWorldY now adds the altitude when ActorInstance.ShadowAddsAltitude is set by BalloonComponent; x stays world mPosX+23 -> actor-local +8, backwards +11 -> -4."
+        "evidence": "R164 re-derived after the balloon body root fix: Zombie::DrawShadow 9384 starts at mImageOffsetY (GetDrawPos 5984: +17) + mBodyY(-altitude); ZOMBIE_BALLOON adds +13 (9533-9536); IsFlying()/HEIGHT_FALLING adds mAltitude (9543-9551); +92 at 9559 => world param y = mPosY +17+13+92 = mPosY+122 with visualRootOffset 9 => actor-local shadow offsetY = 113. (Before: root -8 + 130 = 122 was numerically right for the shadow but the body missed the +17, so the shadow looked 17 px low/one row down.) x world +23 => local +8, backwards +11 => -4."
       },
       "balloon": {
         "altitude": 25,
@@ -15631,47 +15641,47 @@
         "startFrame": 0,
         "endFrame": 32,
         "frameCount": 33,
-        "distance": 32,
+        "distance": 62.9,
         "groundX": [
-          0,
-          1,
-          2,
-          3,
-          4,
-          5,
-          6,
-          7,
-          8,
-          9,
-          10,
-          11,
-          12,
-          13,
-          14,
-          15,
-          16,
-          17,
-          18,
-          19,
-          20,
-          21,
-          22,
-          23,
-          24,
-          25,
-          26,
-          27,
-          28,
-          29,
-          30,
-          31,
-          32
+          -59.8,
+          -56.5,
+          -53.2,
+          -49.9,
+          -47.8,
+          -45.7,
+          -43.5,
+          -40.3,
+          -37.1,
+          -33.9,
+          -33,
+          -32.2,
+          -31.3,
+          -30.4,
+          -28.7,
+          -26.9,
+          -25.2,
+          -21.3,
+          -17.4,
+          -13.5,
+          -12.3,
+          -11.2,
+          -10,
+          -7.8,
+          -5.5,
+          -3.3,
+          -2.2,
+          -1.1,
+          -0.1,
+          0.9,
+          1.6,
+          2.4,
+          3.1
         ],
         "alternativeGroundX": [],
         "plantedRanges": [],
         "scale": 1,
         "pixelsPerUnit": 1,
-        "evidence": "W5 M8 Z25 Imp Zombie_imp anim_walk33f; linear ground cursor; ImpComponent owns thrown/landing."
+        "evidence": "R164: Zombie_imp.json _ground frames 0..32 (33 samples, x -59.8..3.1 -> distance 62.9) real reanim ground cursor. Was a linear 0..32 placeholder (distance 32) which made UpdateAnimSpeed use 14.2 fps instead of the source 7.4 fps and slid the feet: source UpdateAnimSpeed animRate = mVelX*(frameCount/distance)*47. ImpComponent owns thrown/landing."
       },
       "idle": {
         "animation": "anim_walk",

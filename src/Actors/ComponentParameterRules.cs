@@ -98,7 +98,10 @@ public static class ComponentParameterRules
                 S("biteResistantCue")),
             ["walker"] = Specs(
                 N("speedMin"), N("speedMax"), I("eatIntervalTicks"), I("eatDamage"),
-                N("chilledEatIntervalFactor"), N("chilledEatAnimationRateFactor"), I("spawnSpeedRolls")),
+                N("chilledEatIntervalFactor"), N("chilledEatAnimationRateFactor"), I("spawnSpeedRolls"),
+                // R164 GOTY Zombie::HasYuckyFaceImage 4695-4711: the 10 zombie types that
+                // replace anim_head1 with the grossout head during the garlic yuck face.
+                B("hasYuckyFaceImage")),
             // W5 M3 Z_22 LADDER_ZOMBIE: parameters live in top-level actor.ladder block.
             ["ladder"] = Specs(),
             ["vault"] = Specs(I("durationTicks"), I("landOffsetX")),

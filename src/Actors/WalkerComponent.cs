@@ -21,6 +21,11 @@ public sealed class WalkerComponent : IActorComponent
     private readonly float _speedMax;
     private readonly int _spawnSpeedRolls;
     private readonly WalkDefinition? _walk;
+    // R164 GOTY Zombie::HasYuckyFaceImage 4695-4711: the 10 original zombie types that swap
+    // anim_head1 for the grossout head while mYuckyFace && counter 70..270. Types without the
+    // image skip the long hold (counter jumps 21 -> 170 in UpdateYuckyFace). Declared in data
+    // as walker.params.hasYuckyFaceImage.
+    private readonly bool _hasYuckyFaceImage;
     private VaultComponent? _vault;
 
     public WalkerComponent(ComponentDefinition definition, ActorDefinition actorDefinition)
@@ -45,6 +50,7 @@ public sealed class WalkerComponent : IActorComponent
         if (!float.IsFinite(_chilledEatAnimationRateFactor) || _chilledEatAnimationRateFactor <= 0f)
             _chilledEatAnimationRateFactor = 0.5f;
         _walk = actorDefinition.Walk;
+        _hasYuckyFaceImage = definition.GetBool("hasYuckyFaceImage", false);
         // r116 3-6: original ZombieInitialize calls PickRandomSpeed once at 0x52279d for every
         // zombie; the second roll belongs to LoadReanim -> StartWalkAnim(0), which the Zamboni
         // and Bobsled team do NOT run at spawn (they PlayZombieReanim their drive/push clip).
@@ -208,13 +214,17 @@ public sealed class WalkerComponent : IActorComponent
         }
         else if (actor.IsAlive && !actor.Immobilized &&
                  phaseBefore == ActorPhase.Attacking && eatingBefore &&
-                 actor.Phase == ActorPhase.Walking && !actor.ComponentOwnsWalk)
+                 actor.Phase == ActorPhase.Walking && !actor.ComponentOwnsWalk &&
+                 !(actor.YuckyFace && actor.YuckyFaceCounter <= 170))
         {
             // R113 MECH-01/VIS-01: ordinary/carrying StopEating -> StartWalkAnim(20) on the
             // tick its target dies/disappears. Source Zombie::Update still runs Animate/
             // UpdateReanim after UpdatePlaying: cursor=perTick and blend20→19 at this tick.
             // Only the clock advances (no X): this tick's UpdateZombieWalking still saw
             // mIsEating==true. Climb transitions are already handled above (no double).
+            // R164 GOTY: the yucky StopEating at counter 70 ends with UpdateAnimSpeed=0
+            // (mYuckyFace && counter<170), so that tick's UpdateReanim adds 0 and the new
+            // walk clip stays at cursor 0 until the counter 170 StartWalkAnim(20).
             AdvanceStopEatingReanimFirstTick(actor, context.Host);
         }
         if (actor.IsAlive && !actor.ComponentOwnsWalk && !actor.Immobilized)
@@ -240,7 +250,18 @@ public sealed class WalkerComponent : IActorComponent
         if (actor.IsCatapultZombie || actor.Definition.HasComponent("gargantuar") || actor.IsBossZombie)
             return; // W5 M8 GargantuarComponent owns walking/smash/throw; no bite/eat
         if (actor.IsZombie && actor.YuckyFace)
+        {
             UpdateYuckyFace(actor, context);
+            // R164 GOTY Zombie::UpdateAnimSpeed 6649-6662: mYuckyFace && mYuckyFaceCounter < 170
+            // applies mAnimRate=0. UpdateZombieWalking 4134-4137 reads
+            // GetTrackVelocity("_ground") = displacement * SECONDS_PER_UPDATE * mAnimRate, so a
+            // zero rate also zeroes the walk displacement: no X movement and no gait cursor
+            // advance until the 170 transition. Animate runs after UpdateActions in the source,
+            // so the counter==170 tick is still action-free; walking resumes on the next tick
+            // (171) and UpdateZombiePosition then starts the 1 px/tick slide to the new row.
+            if (actor.YuckyFace && actor.YuckyFaceCounter <= 170)
+                return;
+        }
         if (actor.Phase == ActorPhase.Vaulting)
         {
             if (_vault?.Spec is { } vaultSpec)
@@ -435,7 +456,9 @@ public sealed class WalkerComponent : IActorComponent
                     context.Cue("chomp");
                 }
                 actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
-                AdvanceEatReanim(actor, context);
+                // R164: AnimateChewSound -> UpdateAnimSpeed sets mAnimRate=0 immediately when
+                // mYuckyFace is raised; the tick-end UpdateReanim adds rate 0. Do not advance the
+                // eat cursor on the trigger tick (the clock is held while counter<170).
                 return;
             }
             // EatPlant reached StartEating (after the ladder branch): mIsEating=true.
@@ -558,7 +581,7 @@ public sealed class WalkerComponent : IActorComponent
         }
         else
         {
-            var direction = ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f;
+            var direction = NightZombieRules.GaitIsBackwards(actor) ? -1f : 1f;
             actor.X -= actor.Speed * factor * direction;
             actor.WalkDeltaX = -actor.Speed * factor * direction;
         }
@@ -585,8 +608,11 @@ public sealed class WalkerComponent : IActorComponent
         // plant (Zombie.cpp 6417-6424): the Tall-nut inside a pumpkin is still the vault
         // target (bonk at jump mAnimTime .6...7); a pumpkin-only cell has no VAULT target
         // and falls through to the CHEW query below (top = pumpkin) and eats the shell.
+        // R164 GOTY Zombie::EatPlant 7041-7042: mYuckyFace early-returns before StartEating, so
+        // no plant is acquired while the yuck face runs (counter 171..270 included). The
+        // walker stays Walking; this is not an Attacking beat and does not advance eat reanim.
         var canAcquirePlant = !actor.HeadDropped && !actor.Falling && !actor.ChewBlocked && !hasRivalTarget &&
-                              !actor.MindControlled && !actor.IsTangleKelpTarget;
+                              !actor.MindControlled && !actor.IsTangleKelpTarget && !actor.YuckyFace;
         if (canAcquirePlant && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped &&
             context.Host.TryGetPlantTarget(actor, ZombiePlantAttackType.Vault, out var vaultPlant))
         {
@@ -639,6 +665,20 @@ public sealed class WalkerComponent : IActorComponent
         if (!hasRivalTarget && !hasPlantTarget)
         {
             actor.Phase = ActorPhase.Walking;
+            return;
+        }
+
+        // R164 Zombie::EatPlant 7034-7040: while moonwalking in (PHASE_DANCER_DANCING_IN) a
+        // Dancer never starts eating a plant. The first plant contact on the global eat beat
+        // sets mPhaseCounter=1 and returns; the next tick's top-level decrement reaches 0 →
+        // SNAPPING_FINGERS (early summon). No plant damage, no Attacking pose, no StopEating,
+        // and no snack for a Hypno-shroom either (EatPlant returns before StartEating).
+        // A mind-controlled rival zombie still wins: CheckIfPreyCaught calls EatZombie first.
+        if (hasPlantTarget && !hasRivalTarget && actor.Definition.Dancer is not null &&
+            actor.HasComponent("dancer") && actor.State == DancerComponent.StateDancingIn)
+        {
+            if (actor.AgeTicks > 0 && actor.AgeTicks % EatIntervalTicks(actor) == 0)
+                actor.StateTimer = 1;
             return;
         }
 
@@ -832,16 +872,36 @@ public sealed class WalkerComponent : IActorComponent
     /// <summary>W5 M6 Zombie::UpdateYuckyFace 4741-4828: increment each Animate tick; at70
     /// StopEating/StartWalkAnim(20); at170 StartWalkAnim(20) then move to an allowed adjacent
     /// row (one-sided uses it; both allowed -> Rand(2)==0 down else up); >270 restore false.</summary>
+    private void StopEatingForYuck(ActorInstance actor, ActorContext context)
+    {
+        // GOTY Zombie::StopEating 6800-6822: mIsEating=false, StartWalkAnim(20), door arms etc.
+        // The follow-up UpdateAnimSpeed sets rate 0 while mYuckyFace && counter < 170, so the
+        // walk clip that StartWalkAnim just selected stays at cursor 0 until counter 170.
+        actor.EatingActive = false;
+        actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
+        actor.Phase = ActorPhase.Walking;
+        StartWalkAnim(actor, context.Host, 20);
+    }
+
     private void UpdateYuckyFace(ActorInstance actor, ActorContext context)
     {
         actor.YuckyFaceCounter++;
-        if (actor.YuckyFaceCounter == 70)
+        // GOTY Zombie.cpp 4744-4756: a type without a grossout face image never plays the long
+        // face hold: at counter 21 StopEating() then mYuckyFaceCounter=170 in the same call,
+        // and the ==170 block below still runs this tick (two StartWalkAnim(20) draws total).
+        if (actor.YuckyFaceCounter > 20 && actor.YuckyFaceCounter < 170 && !_hasYuckyFaceImage)
         {
-            actor.EatingActive = false;
-            actor.EatAnimTime = 0f; actor.EatAnimLastTime = -1f;
-            actor.Phase = ActorPhase.Walking;
-            StartWalkAnim(actor, context.Host, 20);
+            StopEatingForYuck(actor, context);
+            actor.YuckyFaceCounter = 170;
         }
+        if (actor.YuckyFaceCounter > 270)
+        {
+            actor.YuckyFace = false;
+            actor.YuckyFaceCounter = 0;
+            return;
+        }
+        if (actor.YuckyFaceCounter == 70)
+            StopEatingForYuck(actor, context);
         if (actor.YuckyFaceCounter == 170)
         {
             actor.EatingActive = false;
@@ -849,18 +909,13 @@ public sealed class WalkerComponent : IActorComponent
             StartWalkAnim(actor, context.Host, 20);
             var up = YuckyCanMoveToRow(actor, actor.Row - 1, context.Host);
             var down = YuckyCanMoveToRow(actor, actor.Row + 1, context.Host);
-            if (down && !up) { actor.Row++; actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row); }
-            else if (!down && up) { actor.Row--; actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row); }
-            else if (down && up)
-            {
-                actor.Row += context.Rng.NextBelow(2) == 0 ? 1 : -1;
-                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row);
-            }
-        }
-        if (actor.YuckyFaceCounter > 270)
-        {
-            actor.YuckyFace = false;
-            actor.YuckyFaceCounter = 0;
+            // GOTY Zombie::SetRow 8183-8189 only writes mRow and mRenderOrder. mPosX and mPosY
+            // are untouched: UpdateZombiePosition's 1 px/tick walk toward the new row's Y is the
+            // visible transition (ActorSimulation.StepZombieRowPosition), and IceTrap freezing
+            // skips that stepper while mRow already reads the new row.
+            if (down && !up) actor.Row++;
+            else if (!down && up) actor.Row--;
+            else if (down && up) actor.Row += context.Rng.NextBelow(2) == 0 ? 1 : -1;
         }
     }
 
@@ -1334,7 +1389,10 @@ public sealed class WalkerComponent : IActorComponent
         // Zombie::IsWalkingBackwards (5081-5109): MC, Digger 33/36/37 and Yeti running flip the
         // shared gait displacement sign. It is an OR, not WalkReverse XOR MindControlled: a
         // mind-controlled running Yeti/Digger must stay rightward (R3-02).
-        var direction = ZombieAttackRules.IsWalkingBackwards(actor) ? -1f : 1f;
+        // R164: DANCING_IN keeps += aSpeed for BOTH a normal and a charmed dancer (its
+        // moonwalk _ground velocity is negative), while the normal walk clip flips right for
+        // a charmed dancer. GaitIsBackwards encodes that source OR-branch.
+        var direction = NightZombieRules.GaitIsBackwards(actor) ? -1f : 1f;
         actor.X += deltaX * direction;
         actor.WalkDeltaX = deltaX * direction;
 

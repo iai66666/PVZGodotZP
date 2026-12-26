@@ -113,6 +113,51 @@ public static class NightZombieRules
         }
         return false;
     }
+
+    /// <summary>
+    /// R164: Zombie::StartMindControlled 6991-7030 relation branches for the dancer couple.
+    ///   DANCER: clears every mFollowerZombieID slot. Old backups keep mRelatedZombieID = this
+    ///           leader (C++ only nulls the leader's slots), while the charmed dancer now sees
+    ///           NeedsMoreBackupDancers()==true and summons new, charmed backups.
+    ///   BACKUP_DANCER: clears its slot in the leader's follower array, then its mRelatedZombieID.
+    /// The charmed Dancer keeps its phase, timers and summon counter and keeps running
+    /// UpdateZombieDancer (no mMindControlled early return in the C++ function).
+    /// </summary>
+    /// <summary>
+    /// R164: Zombie::UpdateZombieWalking 4147 uses the "walking backwards" branch
+    /// (mPosX += aSpeed) both for IsWalkingBackwards() and for PHASE_DANCER_DANCING_IN.
+    /// anim_moonwalk's _ground velocity is negative, so a charmed Dancer in DANCING_IN still
+    /// moonwalks LEFT like an uncharmed one (anOpposite=false in DrawReanim too: the intro
+    /// flag XORs the mind-control flag). The normal anim_walk clip (DANCING_LEFT etc.) DOES
+    /// flip to the right for a charmed dancer. Use this gait-direction predicate instead of
+    /// IsWalkingBackwards at movement sites.
+    /// </summary>
+    public static bool GaitIsBackwards(ActorInstance actor) =>
+        !(actor.Definition.Dancer is not null && actor.HasComponent("dancer") &&
+          actor.State == DancerComponent.StateDancingIn) &&
+        ZombieAttackRules.IsWalkingBackwards(actor);
+
+    public static void OnStartMindControlled(ActorInstance actor, IActorHost host)
+    {
+        if (actor.Definition.Dancer is not null && actor.HasComponent("dancer"))
+        {
+            if (actor.FollowerHandles is not null)
+                for (var i = 0; i < actor.FollowerHandles.Length; i++)
+                    actor.FollowerHandles[i] = 0;
+            return;
+        }
+        if (actor.Definition.BackupDancer is not null && actor.HasComponent("backupDancer"))
+        {
+            var leader = actor.RelatedLeaderHandle != 0 ? host.FindActor(actor.RelatedLeaderHandle) : null;
+            var slots = leader?.FollowerHandles;
+            if (slots is not null)
+                for (var i = 0; i < slots.Length; i++)
+                    if (slots[i] == actor.Handle)
+                        slots[i] = 0;
+            actor.RelatedLeaderHandle = 0;
+            actor.SummonSlot = -1;
+        }
+    }
 }
 
 /// <summary>
@@ -294,38 +339,22 @@ public sealed class DancerComponent : IPreTickActorComponent
         if (actor.IsPreview || !actor.AiEnabled)
             return;
 
-        if (NightZombieRules.IsMindControlled(actor))
-        {
-            ReleaseFollowers(actor, context);
-            _summonCounter = 0;
-            var leavingSpecialPhase = actor.State != StateDancingLeft || actor.WalkOverride is not null ||
-                (actor.Definition.Walk is { } normalWalk &&
-                 !string.Equals(actor.WalkAnimation, normalWalk.Animation, StringComparison.Ordinal));
-            actor.State = StateDancingLeft;
-            actor.StateTimer = 0;
-            actor.WalkBlocked = false;
-            actor.DancerGroupPaused = false;
-            actor.WalkOverride = null;
-            actor.WalkReverse = false;
-            if (leavingSpecialPhase && actor.Definition.Walk is { } walk)
-            {
-                // Charm during moonwalk/snap: drop the intro gait; StartMindControlled already
-                // set Speed=.17 and the Walker's mind-controlled branch drives the reverse walk.
-                actor.WalkAnimation = walk.Animation;
-                actor.WalkFrame = 0;
-                actor.WalkFrameCursor = 0f;
-                actor.WalkDeltaX = 0f;
-                actor.WalkRateFps = walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
-            }
-            return;
-        }
-
         if (NightZombieRules.IsImmobilized(actor))
             return;
         // Source UpdateZombieDancer starts with "if (mIsEating) return;": the retry/snap
-        // state machine is paused while the dancer is chewing a plant (the walker owns eating).
+        // state machine is paused while the dancer is chewing a plant or a charmed zombie.
+        // The top-level Zombie::Update mPhaseCounter-- (4347-4350) is NOT under that guard,
+        // so the DANCING_IN intro timer still runs down while eating: once eating ends the
+        // same tick's UpdateZombieDancer sees mPhaseCounter==0 -> SNAPPING (the dancer
+        // summons its backups right after the mutual chewing; R164).
+        // The charmed Dancer is NOT reset here: StartMindControlled only clears the follower
+        // slots (OnStartMindControlled) and the C++ UpdateZombieDancer keeps running.
         if (actor.Phase == ActorPhase.Attacking)
+        {
+            if (actor.State == StateDancingIn && actor.StateTimer > 0)
+                actor.StateTimer--;
             return;
+        }
 
         // Top of Zombie::UpdateZombieDancer: retry counter runs before the phase switch.
         var retrySnapStartedThisTick = false;
@@ -399,7 +428,11 @@ public sealed class DancerComponent : IPreTickActorComponent
     {
         actor.State = retry ? StateSnappingRetry : StateSnapping;
         actor.StateTimer = _spec.SnapTicks;
-        actor.Speed = _spec.MoveSpeed;
+        // Zombie::UpdateZombieDancer only calls PickRandomSpeed on the DANCING_IN -> SNAPPING
+        // transition (2985), NOT on the retry WITH_LIGHT path (2967-2972). A charmed dancer's
+        // mVelX=.17 (StartMindControlled) therefore remains until a StopEating reroll; do not
+        // overwrite it with MoveSpeed=.45 when a retry snap starts.
+        if (!retry) actor.Speed = _spec.MoveSpeed;
         actor.WalkBlocked = true;
         actor.WalkOverride = null;
         actor.WalkReverse = false;
@@ -465,8 +498,17 @@ public sealed class DancerComponent : IPreTickActorComponent
                     actor.FollowerHandles[i] = 0;
             }
             var row = actor.Row + slot.RowOffset;
-            if (row < 0 || row >= context.Host.RowCount)
+            // Board::RowCanHaveZombieType(theRow, ZOMBIE_BACKUP_DANCER) at the top of
+            // SummonBackupDancer (Zombie.cpp 2815-2818): false on unsodded rows (1-1 has
+            // PlayableRows=[2], so slots row-1 / row+1 fail), on pool rows (a backup cannot
+            // go in the pool), etc. It returns NULL before AddZombie: no Initialize RNG
+            // draws, no DancerRise particle, no GRAVESTONE_RUMBLE, the slot stays 0.
+            if (!context.Host.RowCanHaveZombieType(_spec.SummonActorId, row))
+            {
+                if (i < actor.FollowerHandles.Length)
+                    actor.FollowerHandles[i] = 0;
                 continue;
+            }
             // Source SummonBackupDancer(int theRow, int thePosX) truncates the float mPosX
             // arguments. Offsets are integral so only the fractional part of X is dropped.
             var x = (float)MathF.Truncate(actor.X + slot.XOffset);
@@ -477,7 +519,12 @@ public sealed class DancerComponent : IPreTickActorComponent
             if (handle != 0)
             {
                 if (context.Host.FindActor(handle) is { } backup)
+                {
+                    // SummonBackupDancer 2836: aZombie->mMindControlled = mMindControlled before
+                    // the rise particle. A charmed Dancer therefore summons charmed backups.
+                    backup.MindControlled = actor.MindControlled;
                     context.Host.BackupDancerSummoned(actor, backup);
+                }
                 context.Cue("gravestone_rumble");
             }
             if (i < actor.FollowerHandles.Length)
@@ -500,31 +547,21 @@ public sealed class DancerComponent : IPreTickActorComponent
                     continue;
             }
             var row = actor.Row + slot.RowOffset;
-            if (slot.RowOffset != 0 && (row < 0 || row >= host.RowCount))
-                continue; // RowCanHaveZombieType false for an off-board neighbouring row
+            // Source NeedsMoreBackupDancers (2875-2896) consults RowCanHaveZombieType only
+            // for slots 0 and 1 (row-1 / row+1). An unsodded / pool neighbouring row can
+            // never receive that backup, so it is skipped instead of arming the endless
+            // retry snap (mSummonCounter=100 -> frame 12 -> SNAPPING_FINGERS_WITH_LIGHT).
+            if (i == 0 && !host.RowCanHaveZombieType(_spec.SummonActorId, row))
+                continue;
+            if (i == 1 && !host.RowCanHaveZombieType(_spec.SummonActorId, row))
+                continue;
+            if (i != 0 && i != 1 && (row < 0 || row >= host.RowCount))
+                continue;
             return true;
         }
         return false;
     }
 
-    private static void ReleaseFollowers(ActorInstance actor, ActorContext context)
-    {
-        if (actor.FollowerHandles is null)
-            return;
-        for (var i = 0; i < actor.FollowerHandles.Length; i++)
-        {
-            var handle = actor.FollowerHandles[i];
-            if (handle == 0)
-                continue;
-            var follower = context.Host.FindActor(handle);
-            if (follower is not null && follower.RelatedLeaderHandle == actor.Handle)
-            {
-                follower.RelatedLeaderHandle = 0;
-                follower.SummonSlot = -1;
-            }
-            actor.FollowerHandles[i] = 0;
-        }
-    }
 }
 
 /// <summary>
@@ -588,35 +625,9 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
         if (actor.IsPreview || !actor.AiEnabled)
             return;
 
-        if (NightZombieRules.IsMindControlled(actor))
-        {
-            // Zombie::StartMindControlled 7003-7019 (backup branch): clear this slot in the
-            // leader's mFollowerZombieID array and then its own mRelatedZombieID.
-            if (actor.RelatedLeaderHandle != 0)
-            {
-                var charmLeader = context.Host.FindActor(actor.RelatedLeaderHandle);
-                var charmSlots = charmLeader?.FollowerHandles;
-                if (charmSlots is not null)
-                    for (var slotIndex = 0; slotIndex < charmSlots.Length; slotIndex++)
-                        if (charmSlots[slotIndex] == actor.Handle)
-                            charmSlots[slotIndex] = 0;
-            }
-            actor.RelatedLeaderHandle = 0;
-            actor.SummonSlot = -1;
-            actor.DancerGroupPaused = false;
-            if (actor.State == StateRising)
-            {
-                actor.State = StateDancingLeft;
-                actor.StateTimer = 0;
-                actor.Altitude = 0f;
-                actor.EndGraveRise();
-            }
-            actor.WalkBlocked = false;
-            actor.WalkOverride = null;
-            actor.WalkReverse = false;
-            return;
-        }
-
+        // R164: no mIsMindControlled early return. StartMindControlled did the relation cleanup
+        // (OnStartMindControlled) and the C++ UpdateZombieBackupDancer keeps running for a
+        // charmed backup: rise timer, rhythm gate and the global dance frames are unchanged.
         if (NightZombieRules.IsImmobilized(actor))
             return;
 
@@ -644,7 +655,10 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
         if (actor.RelatedLeaderHandle != 0)
         {
             var leader = context.Host.FindActor(actor.RelatedLeaderHandle);
-            if (leader is null || !leader.IsAlive || NightZombieRules.IsMindControlled(leader))
+            // R164: a mind-controlled leader is still the mRelatedZombieID leader of its old
+            // backups (StartMindControlled only cleared the leader's slots); ZombieNotWalking
+            // keeps consulting the leader. Do NOT orphan on the leader's charm state.
+            if (leader is null || !leader.IsAlive)
             {
                 // An orphaned backup keeps dancing on the global rhythm (ZombieNotWalking
                 // only couples while its leader exists).

@@ -449,6 +449,10 @@ public sealed class BungeeComponent : IActorComponent
     public static void BungeeDropZombie(ActorInstance carrier, ActorInstance dropped, int gridX, int gridY, IActorHost host)
     {
         carrier.ComponentOwnsWalk = true;
+        // R164: BungeeDropZombie 1156 SetRow(theGridY) -> SetRow rewrites mRenderOrder to
+        // MakeRenderOrder(ZOMBIE,row,4) (8183-8189); the airdrop carrier leaves the init
+        // GRAVE_STONE+7 layer and draws at the ordinary zombie body layer from here on.
+        carrier.BungeeAirdropLayer = true;
         carrier.BungeeTargetCol = gridX;
         carrier.Row = gridY;
         carrier.X = BoardGeometry.GridToPixelX(gridX);

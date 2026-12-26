@@ -106,6 +106,20 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void UpdateProgressMeter()
     {
+        // Board::UpdateProgressMeter 5447-5460: final Boss levels replace the wave meter entirely.
+        // mProgressMeterWidth = 150*(mBodyMaxHealth-mBodyHealth)/mBodyMaxHealth while the boss is
+        // alive; once dead it is pinned 150. This branch is intentionally before the wave-index
+        // early return: 5-10 suppresses normal waves and its meter must be visible at full HP.
+        if (IsBossLevelActive)
+        {
+            var boss = Bridge is ActorSceneBridge sceneBridge
+                ? sceneBridge.TryGetActorState((int)_bossHandle) : null;
+            if (boss is not null && boss.IsAlive && boss.State != BossComponent.Defeated && boss.MaxHealth > 0)
+                _progressMeterWidth = Math.Clamp(150 * (boss.MaxHealth - boss.Health) / boss.MaxHealth, 0, 150);
+            else
+                _progressMeterWidth = 150;
+            return;
+        }
         if (_waveIndex == 0 || WaveCount <= 0)
             return;
         if (_flagRaiseCounter > 0)

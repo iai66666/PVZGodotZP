@@ -118,6 +118,13 @@ public interface IActorHost
     /// </summary>
     long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot) => 0;
 
+    /// <summary>R164 Board::RowCanHaveZombieType (Board.cpp 2517-2570) for a summoned actor:
+    /// unsodded/non-playable row, pool/high-ground type eligibility, current-wave pool rule,
+    /// bobsled ice, row-0 Gargantuar and Dancer neighbour rules. Zombie::SummonBackupDancer
+    /// 2815-2818 returns NULL (no AddZombie, no RNG, no foley) when this is false.
+    /// Bare hosts only know the row count.</summary>
+    bool RowCanHaveZombieType(string actorId, int row) => row >= 0 && row < RowCount;
+
     /// <summary>
     /// r94: called immediately after SpawnSummonedZombie actually created a backup actor.
     /// Original Zombie::SummonBackupDancer then adds PARTICLE_DANCER_RISE at its position

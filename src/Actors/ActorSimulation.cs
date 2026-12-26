@@ -402,8 +402,12 @@ public static partial class ActorSimulation
         // logical mPosY (State.Y) toward Zombie::GetPosYBasedOnRow(mRow) by at most 1 px/tick.
         // Flat rows keep a constant Y; the roof is a real slope and must not snap or be ignored.
         // Frozen / falling / grave-rising heights skip UpdateZombiePosition in the original.
+        // R164: in the source Animate (which raises the garlic counter to 170 and calls SetRow)
+        // runs after UpdateZombiePosition, so the mRow change first drives the stepper on the
+        // NEXT tick. Skip the stepper on the counter==170 tick to keep that order: mPosY stays
+        // at the old row for that tick, then slides 1 px/tick toward row B.
         if (actor.IsZombie && actor.IsAlive && !actor.Immobilized && !actor.Falling && !actor.GraveRising &&
-            !actor.BungeeDropImmune)
+            !actor.BungeeDropImmune && !(actor.YuckyFace && actor.YuckyFaceCounter == 170))
             StepZombieRowPosition(actor, host);
 
         // r116 3-4 P_20 TANGLE_KELP target: attached anim_grab 100 Hz cursor and the source
@@ -1268,6 +1272,10 @@ public static partial class ActorSimulation
         if (controlCue.Length > 0)
             host.PlayCue(controlCue);
         zombie.MindControlled = true;
+        // R164 Zombie::StartMindControlled 6991-7030: Dancer clears its mFollowerZombieID
+        // slots (then re-summons as a charmed dancer); a backup clears its leader slot and
+        // its own mRelatedZombieID. The dance state machine itself continues unchanged.
+        NightZombieRules.OnStartMindControlled(zombie, host);
         zombie.Speed = charm?.CharmSpeed ?? 0.17f;
         zombie.MindControlAnimTicksPerFrame = charm?.AnimTicksPerFrame ?? 18;
         host.ReportActorEvent(new ActorEvent(ActorEventType.MindControlled, zombie.Handle, zombie.ActorId,

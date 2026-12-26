@@ -58,7 +58,11 @@ public sealed class ReanimAssetLibrary
                    ?? throw new FileNotFoundException(
                        $"reanim definition '{name}.json' not found under {RootPath}");
         var definition = ReanimDefinitionLoader.LoadFile(path, name);
-        BossReanimRepair.Apply(definition);
+        // R164: R163 BossReanimRepair was retired. The original sparse Zombie_boss timeline
+        // intentionally shows only legs/lowerbody upright and reveals the head/torso in the
+        // authored head-enter/idle/attack clips; compositing frame382 into upright clips was a
+        // non-original presentation deviation. Keep the original frames and fix the real alpha
+        // data in ApplySourceAlphaFix instead.
         AttachImages(definition);
         _definitions[name] = definition;
         GD.Print($"REANIM loaded {definition} from {path}");
@@ -223,6 +227,7 @@ public sealed class ReanimAssetLibrary
                 var image = Image.LoadFromFile(path);
                 if (image == null || image.IsEmpty())
                     throw new InvalidDataException("Image.LoadFromFile returned an empty image");
+                ApplySourceAlphaFix(image, path, symbol);
                 SandAlphaEdges(image);
                 texture = ImageTexture.CreateFromImage(image);
                 _texturesByPath[path] = texture;
@@ -242,6 +247,69 @@ public sealed class ReanimAssetLibrary
             GD.PushWarning($"REANIM image load failed: {symbol}: {ex}");
             return false;
         }
+    }
+
+    /// <summary>R164: original Sexy ImageLib::GetImage composes an alpha companion for opaque
+    /// JPEG/PNG images (ImageLib.cpp 1233-1263). The asset slice copied Zombie_boss_upperbody.jpg
+    /// and Zombie_boss_neck.jpg without their original "Zombie_boss_*_.png" alpha masks, so the
+    /// robot torso/neck rendered as opaque black rectangles. Compose the mask here when present.
+    /// Zombie_boss_innerjaw.png has no companion and stores its interior-jaw sliver on pure
+    /// black; apply a black-key alpha so its unused palette field cannot paint black blocks.
+    /// All other images already carry real PNG alpha and are left untouched.</summary>
+    private static void ApplySourceAlphaFix(Image image, string path, string symbol)
+    {
+        if (image.DetectAlpha() != Image.AlphaMode.None) return;
+        if (string.Equals(symbol, "IMAGE_REANIM_ZOMBIE_BOSS_INNERJAW", StringComparison.OrdinalIgnoreCase))
+        {
+            ChromaKeyBlack(image);
+            return;
+        }
+        if (!path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) &&
+            !path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)) return;
+        var dir = Path.GetDirectoryName(path);
+        var stem = Path.GetFileNameWithoutExtension(path);
+        if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(stem)) return;
+        var candidates = new[]
+        {
+            Path.Combine(dir, stem + "_.png"),
+            Path.Combine(dir, "_" + Path.GetFileName(path) + ".png"),
+            Path.Combine(dir, "_" + stem + ".png"),
+        };
+        foreach (var maskPath in candidates)
+        {
+            if (!File.Exists(maskPath)) continue;
+            var mask = Image.LoadFromFile(maskPath);
+            if (mask == null || mask.IsEmpty() ||
+                mask.GetWidth() != image.GetWidth() || mask.GetHeight() != image.GetHeight())
+                continue;
+            var w = image.GetWidth(); var h = image.GetHeight();
+            image.Convert(Image.Format.Rgba8);
+            mask.Convert(Image.Format.Rgba8);
+            var pixels = image.GetData();
+            var maskPixels = mask.GetData();
+            var count = w * h;
+            for (var i = 0; i < count; i++)
+            {
+                var o = i * 4;
+                var a = Math.Max(maskPixels[o], Math.Max(maskPixels[o + 1], maskPixels[o + 2]));
+                pixels[o + 3] = a;
+            }
+            image.SetData(w, h, false, Image.Format.Rgba8, pixels);
+            return;
+        }
+    }
+
+    private static void ChromaKeyBlack(Image image)
+    {
+        var w = image.GetWidth(); var h = image.GetHeight();
+        image.Convert(Image.Format.Rgba8);
+        var pixels = image.GetData();
+        for (var i = 0; i < w * h; i++)
+        {
+            var o = i * 4;
+            pixels[o + 3] = Math.Max(pixels[o], Math.Max(pixels[o + 1], pixels[o + 2]));
+        }
+        image.SetData(w, h, false, Image.Format.Rgba8, pixels);
     }
 
     private int ResolveColumns(string symbol, string relative)

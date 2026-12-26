@@ -169,6 +169,12 @@ public sealed partial class ActorInstance
     /// <summary>R54 W5R2-MECH-02: source BungeeStealTarget sets mRenderOrder to RENDER_LAYER_PROJECTILE
     /// (Zombie.cpp 1247). False = initial GRAVE_STONE layer (below plant); true from AtBottom grab start on.</summary>
     public bool BungeeProjectileLayer { get; set; }
+    /// <summary>R164: Zombie::BungeeDropZombie 1156 calls SetRow(theGridY), and Zombie::SetRow
+    /// (8183-8189) rewrites mRenderOrder = MakeRenderOrder(ZOMBIE, mRow, 4) — the ordinary
+    /// zombie body layer, no longer the init GRAVE_STONE+7 layer. Set when a Bungee airdrop
+    /// binds its cargo: BattleZIndex then uses RowBandZ.ZombieBodySlot for the carrier
+    /// (cargo = carrier+1, ARMS overlay = carrier+2).</summary>
+    public bool BungeeAirdropLayer { get; set; }
     public int MindControlAnimTicksPerFrame { get; internal set; } = 18;
 
     public bool AiEnabled { get; set; } = true;
@@ -726,6 +732,7 @@ public sealed partial class ActorInstance
         BungeeCleanupDone = false;
         BungeeHitUmbrella = false;
         BungeeProjectileLayer = false;
+        BungeeAirdropLayer = false;
         JustGotShotCounter = 0;
         ShieldJustGotShotCounter = 0;
         ShieldRecoilCounter = 0;

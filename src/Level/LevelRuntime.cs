@@ -683,8 +683,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int ProgressMeterWidth => _progressMeterWidth;
     /// <summary>Original Board::mFlagRaiseCounter (FLAG_RAISE_TIME=100): flag raise animation on a flag wave.</summary>
     public int FlagRaiseCounter => _flagRaiseCounter;
-    /// <summary>Original Board::ProgressMeterHasFlags: 1-1 first-time adventure draws no flags.</summary>
-    public bool ProgressMeterHasFlags => _waveSchedule.Flags.Any(flag => flag);
+    /// <summary>Original Board::ProgressMeterHasFlags: 1-1 first-time adventure draws no flags;
+    /// IsFinalBossLevel returns false unconditionally (no flags on the health bar).</summary>
+    public bool ProgressMeterHasFlags => !IsBossLevelActive && _waveSchedule.Flags.Any(flag => flag);
+    /// <summary>Original Board::HasProgressMeter for the port: wave meter appears after the first
+    /// wave; final Boss levels always show their meter (empty frame at full HP, then gains green
+    /// right-to-left as the Boss loses body health; 150 = dead).</summary>
+    public bool ProgressMeterVisible => Phase == LevelPhase.Battle && (IsBossLevelActive || _progressMeterWidth > 0);
     /// <summary>Original Board::GetNumWavesPerFlag: first-time adventure &lt;10 waves -> mNumWaves, else 10.</summary>
     public int ProgressMeterWavesPerFlag => WaveCount < 10 ? Math.Max(1, WaveCount) : 10;
     /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>

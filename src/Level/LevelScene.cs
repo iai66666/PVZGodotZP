@@ -7524,7 +7524,9 @@ public partial class LevelScene : Control
                     new Rect2(50f, 0f, 25f, 25f));
             }
         }
-        if (parts != null)
+        // DrawProgressMeter 6665-6670: final Boss levels return after frame + plaque; no
+        // zombie-head / flag cels are drawn. The green fill above is the Boss health bar.
+        if (parts != null && !_runtime.IsBossLevelActive)
         {
             // Original DrawImageCel(IMAGE_FLAGMETERPARTS, aCelWidth - aHeadProgress + 580,
             // 572, 0, 0). FlagMeterParts.png is 75x25 / cols=3 -> three 25x25 cels; the
@@ -7557,8 +7559,7 @@ public partial class LevelScene : Control
     internal static Rect2 FlagMeterHeadSourceRect => new(0, 0, 25, 25);
     internal static Rect2 FlagMeterHeadDstRect(int headAdvance) => new(738 - headAdvance, 572, 25, 25);
 
-    private bool IsFlagMeterVisible() =>
-        _runtime.Phase == LevelPhase.Battle && _runtime.ProgressMeterWidth > 0;
+    private bool IsFlagMeterVisible() => _runtime.ProgressMeterVisible;
 
     // r21 removed CardPacket(): it returned the baked packet_<seed>_cn.png override /
     // packet_<seed>.png fallback. Every packet now goes through _packetRenderer.

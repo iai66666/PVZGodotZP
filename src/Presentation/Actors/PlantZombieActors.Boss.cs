@@ -1,59 +1,115 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
 
-/// <summary>R163 Zomboss presentation: full robot body animation, attached driver and the
-/// original fire/ice ball reanimation. All clocks/pieces are driven from BossComponent state.
-/// No simulation or RNG state is read/written here except the existing ActorInstance fields.</summary>
+/// <summary>R164 Zomboss presentation reconstructed from 1051 source.
+/// - The authored sparse Zombie_boss timeline is used untouched: upright = legs, head-enter
+///   reveals the robot head, head-idle/attack play at the jaw, head-leave retracts, death at end.
+///   (R163's frame382 upright-body compositing was a non-original workaround and is retired.)
+/// - Original render groups are four ReanimPlayer layers with Board::AddBossRenderItem depth:
+///   innerleg -> back leg row1; outerleg+body2 -> front leg row3; main -> row4; innerarm+RV ->
+///   back arm row4. Stomp/dying and row1/row3 stomp shifts follow Board.cpp 5964-6013.
+/// - BossSetupReanim attaches Boss_driver inline to Boss_head2 at (28,-84) x1.2, hidden when
+///   parent track is blank; its idle/drive/laugh/death clips are driven from BossComponent.
+/// - HeadSpit is tick-driven so ball-form contact and jaw animation stay in sync; ball anim_form
+///   @16fps is held at its original starting depth mRenderOrder+1, then anim_role @2fps moves to
+///   RENDER_LAYER_PARTICLE row. Ball scale and 169px art are therefore the unmodified original.
+/// - Ice ball swaps Boss_eyeglow_red/Boss_mouthglow_red images to the original blue assets.
+/// No simulation/RNG state is changed here; all clocks derive from existing ActorInstance state.</summary>
 public sealed partial class ZombieActor
 {
+    private enum BossTrackGroup { Main, BackLeg, FrontLeg, BackArm }
+    // Free compressed slots inside the row band, between Dancer arm (14) and Hit particle (45).
+    // Source boss layers are ZOMBIE+1000 (304000) above ordinary zombies and below projectiles.
+    private const int BossBackLegSlot = 20;
+    private const int BossFrontLegSlot = 21;
+    private const int BossMainSlot = 22;
+    private const int BossBackArmSlot = 23;
+
     private ReanimPlayer? _bossDriver;
     private ReanimPlayer? _bossBallPlayer;
+    private ReanimPlayer? _bossBallGlowPlayer;
+    private ReanimPlayer? _bossBackLeg;
+    private ReanimPlayer? _bossFrontLeg;
+    private ReanimPlayer? _bossBackArm;
+    private readonly List<ReanimPlayer> _bossParts = new();
     private string _bossBodyClip = string.Empty;
     private string _bossDriverClip = string.Empty;
     private bool _bossBallIsFire;
     private bool _bossBallWasActive;
-    private bool _bossBallRole;
     private bool _bossBallAssetMissing;
+    private bool _bossBlueGlow;
+    private float _bossBodyAnimTime;
 
-    /// <summary>Probe/diagnostic access: the inline Boss_driver player and active spit ball.</summary>
+    /// <summary>Probe/diagnostic access to the live boss layers.</summary>
     public ReanimPlayer? BossDriver => _bossDriver;
     public ReanimPlayer? BossBallPlayer => _bossBallPlayer;
+    public ReanimPlayer? BossBallAdditivePlayer => _bossBallGlowPlayer;
     public string BossBodyClip => _bossBodyClip;
+    public ReanimPlayer? BossBackLeg => _bossBackLeg;
+    public ReanimPlayer? BossFrontLeg => _bossFrontLeg;
+    public ReanimPlayer? BossBackArm => _bossBackArm;
+    public float BossBodyAnimTime => _bossBodyAnimTime;
+
+    private static BossTrackGroup GroupOfBossTrack(string name)
+    {
+        if (name.StartsWith("Boss_innerleg", StringComparison.OrdinalIgnoreCase)) return BossTrackGroup.BackLeg;
+        if (name.StartsWith("Boss_outerleg", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "Boss_body2", StringComparison.OrdinalIgnoreCase)) return BossTrackGroup.FrontLeg;
+        if (name.StartsWith("Boss_innerarm", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Boss_RV", StringComparison.OrdinalIgnoreCase)) return BossTrackGroup.BackArm;
+        return BossTrackGroup.Main;
+    }
 
     private void ResetBossPresentation()
     {
         if (_bossBallPlayer is not null && GodotObject.IsInstanceValid(_bossBallPlayer))
             _bossBallPlayer.QueueFree();
+        if (_bossBallGlowPlayer is not null && GodotObject.IsInstanceValid(_bossBallGlowPlayer))
+            _bossBallGlowPlayer.QueueFree();
         if (_bossDriver is not null && GodotObject.IsInstanceValid(_bossDriver))
         {
             Sprite?.Body?.DetachInline(_bossDriver);
             _bossDriver.QueueFree();
         }
+        foreach (var part in _bossParts)
+            if (GodotObject.IsInstanceValid(part)) part.QueueFree();
+        _bossParts.Clear();
+        _bossBackLeg = null;
+        _bossFrontLeg = null;
+        _bossBackArm = null;
         _bossDriver = null;
         _bossBallPlayer = null;
+        _bossBallGlowPlayer = null;
         _bossBodyClip = string.Empty;
         _bossDriverClip = string.Empty;
         _bossBallIsFire = false;
         _bossBallWasActive = false;
-        _bossBallRole = false;
         _bossBallAssetMissing = false;
+        _bossBlueGlow = false;
+        _bossBodyAnimTime = 0f;
     }
 
     private void SetupBossPresentation()
     {
         ResetBossPresentation();
         if (!State.IsBossZombie || Sprite?.Body is not { } body) return;
-        if (!body.HasTrack("Boss_head2")) return;
+        if (body.Definition is not { } def || !body.HasTrack("Boss_head2")) return;
         try
         {
-            var def = Assets.LoadDefinition("Zombie_Boss_driver");
-            var fps = MathF.Max(0.001f, def.Fps);
+            // Image overrides used by BossHeadSpit 10132-10146 (ice ball uses blue glow).
+            Assets.RegisterImageAlias(def, "IMAGE_REANIM_ZOMBIE_BOSS_EYEGLOW_BLUE", "reanim/Zombie_boss_eyeglow_blue.png");
+            Assets.RegisterImageAlias(def, "IMAGE_REANIM_ZOMBIE_BOSS_MOUTHGLOW_BLUE", "reanim/Zombie_boss_mouthglow_blue.png");
+
+            var driverDef = Assets.LoadDefinition("Zombie_Boss_driver");
+            var driverFps = MathF.Max(0.001f, driverDef.Fps);
             var driver = new ReanimPlayer { Name = "BossDriver", AutoAdvance = true, ZIndex = 0, Visible = false };
-            driver.Configure(def, "anim_idle", loop: true, speed: 18f / fps);
+            driver.Configure(driverDef, "anim_idle", loop: true, speed: 18f / driverFps);
             if (body.AttachInline(driver, "Boss_head2"))
             {
                 Sprite.AddChild(driver);
@@ -61,20 +117,127 @@ public sealed partial class ZombieActor
                 _bossDriverClip = "anim_idle";
             }
             else driver.QueueFree();
+
+            // Original BossSetupReanim render groups -> separate players so each gets its own
+            // Board::AddBossRenderItem depth. The Body player itself is the MAIN group.
+            foreach (var track in def.Tracks)
+                if (GroupOfBossTrack(track.Name) != BossTrackGroup.Main) body.HiddenTracks.Add(track.Name);
+            body.ZIndex = RowBandZ.At(4, BossMainSlot);
+            _bossBackLeg = AddBossPart(def, "BossBackLeg", BossTrackGroup.BackLeg, RowBandZ.At(1, BossBackLegSlot));
+            _bossFrontLeg = AddBossPart(def, "BossFrontLeg", BossTrackGroup.FrontLeg, RowBandZ.At(3, BossFrontLegSlot));
+            _bossBackArm = AddBossPart(def, "BossBackArm", BossTrackGroup.BackArm, RowBandZ.At(4, BossBackArmSlot));
         }
         catch (Exception ex)
         {
-            GD.PushWarning($"BOSS driver reanimation unavailable: {ex.Message}");
+            GD.PushWarning($"BOSS presentation setup failed: {ex.Message}");
         }
     }
 
-    /// <summary>Zombie::BossSetupReanim: driver attached to Boss_head2 at offset (28,-84) x1.2;
-    /// its own clips are idle / drive / laugh / death. mDontDrawIfParentHidden=true means the
-    /// driver is hidden whenever Boss_head2 has no authored cel. Chilled runs head at 6fps
-    /// (laugh/drive 18/36 -> half), IceTrap freezes its anim rate at zero.</summary>
+    private ReanimPlayer? AddBossPart(ReanimDefinition def, string name, BossTrackGroup group, int z)
+    {
+        if (Sprite is null) return null;
+        var player = new ReanimPlayer { Name = name, AutoAdvance = false, ZIndex = z };
+        player.Configure(def, "anim_idle", loop: true, speed: 1f);
+        foreach (var track in def.Tracks)
+            if (GroupOfBossTrack(track.Name) != group) player.HiddenTracks.Add(track.Name);
+        Sprite.AddChild(player);
+        _bossParts.Add(player);
+        return player;
+    }
+
+    private int BossElapsedTicks(BossComponent? boss)
+    {
+        var elapsed = boss?.PhaseTicks ?? 0;
+        // BUNGEES_DROP keeps the anim_bungee_1_enter clip without replaying it. BossComponent
+        // resets its state clock on the DROP transition, so add the 84 ticks already played.
+        if (boss is not null && bossCurrentState == BossComponent.BungeesDrop) elapsed += 84;
+        return Math.Max(0, elapsed);
+    }
+
+    // Set by ApplyBossVisual just before BossElapsedTicks (keeps helper signature small).
+    private int bossCurrentState = -1;
+
+    /// <summary>Reanimation::Update mAnimTime semantics: rate/frameCount per 100Hz tick, then
+    /// GetFrameTime uses mAnimTime * (FrameCount-1) for ordinary LOOP / PLAY_ONCE clips.</summary>
+    private static float BossNormalizedTime(int frameCount, float rateFps, float elapsedTicks, bool loop)
+    {
+        if (frameCount <= 0 || rateFps <= 0f) return 0f;
+        var t = elapsedTicks * rateFps / (100f * frameCount);
+        if (loop) t -= MathF.Floor(t);
+        else t = Math.Clamp(t, 0f, 1f);
+        return t;
+    }
+
+    private static float BossCursor(float normalized, int frameCount) =>
+        Math.Max(0, frameCount - 1) * Math.Clamp(normalized, 0f, 1f);
+
+    private void SetBossPartCursor(ReanimPlayer player, float normalized)
+    {
+        var frames = player.CurrentAnimation?.FrameCount ?? 0;
+        if (frames <= 1) return;
+        player.SeekFramePosition(BossCursor(normalized, frames));
+    }
+
+    /// <summary>Board.cpp 5964-6013 AddBossRenderItem depth. Back leg src row1, front leg src
+    /// row3, main src row4, back arm src row4(+3). Dying moves back arm to row1; while stomping
+    /// (animTime .25..75) targetRow1 lifts back leg to row2 and targetRow3 lowers front leg row4.</summary>
+    private void SyncBossPartDepth(ReanimPlayer body, BossComponent? boss)
+    {
+        var backRow = 1; var frontRow = 3; var armRow = 4;
+        if (State.State == BossComponent.Defeated) armRow = 1;
+        else if (State.State == BossComponent.Stomping && boss is not null &&
+                 _bossBodyAnimTime > 0.25f && _bossBodyAnimTime < 0.75f)
+        {
+            if (boss.TargetRow == 1) backRow = 2;
+            else if (boss.TargetRow == 3) frontRow = 4;
+        }
+        body.ZIndex = RowBandZ.At(4, BossMainSlot);
+        if (_bossBackLeg is not null) _bossBackLeg.ZIndex = RowBandZ.At(backRow, BossBackLegSlot);
+        if (_bossFrontLeg is not null) _bossFrontLeg.ZIndex = RowBandZ.At(frontRow, BossFrontLegSlot);
+        if (_bossBackArm is not null)
+        {
+            _bossBackArm.ZIndex = RowBandZ.At(armRow, BossBackArmSlot);
+            // Zombie::DrawBossBackArm 9714-9732: only the back-arm render group is shifted
+            // while dropping the RV / bungees so its hand reaches the chosen target cell.
+            var offset = Vector2.Zero;
+            if (boss is not null)
+            {
+                if (State.State == BossComponent.DropRv)
+                    offset = new Vector2(boss.TargetCol * 80f, (boss.TargetRow - 1) * 85f - boss.TargetCol * 20f);
+                else if (State.State is BossComponent.BungeesEnter or BossComponent.BungeesDrop or BossComponent.BungeesLeave)
+                    offset = new Vector2(boss.TargetCol * 80f - 23f, 0f);
+            }
+            _bossBackArm.Position = offset;
+        }
+    }
+
+    private void SyncBossTints(ReanimPlayer body)
+    {
+        foreach (var part in _bossParts)
+        {
+            part.Tint = body.Tint;
+            part.SetExtraAdditiveColor(body.ExtraAdditiveColor);
+        }
+        if (_bossDriver is not null)
+        {
+            _bossDriver.Tint = body.Tint;
+            _bossDriver.SetExtraAdditiveColor(body.ExtraAdditiveColor);
+        }
+        if (_bossBallPlayer is not null && GodotObject.IsInstanceValid(_bossBallPlayer))
+            _bossBallPlayer.Tint = body.Tint;
+        if (_bossBallGlowPlayer is not null && GodotObject.IsInstanceValid(_bossBallGlowPlayer))
+            _bossBallGlowPlayer.Tint = body.Tint;
+    }
+
+    /// <summary>Zombie::BossSetupReanim / UpdateBoss driver contract. The driver is attached
+    /// inline after Boss_head2 (hidden whenever the parent track is blank) at (28,-84) x1.2.
+    /// In HEAD_SPIT it is tick-driven: anim_drive@36fps before contact, anim_laugh@18fps after.
+    /// Else it runs idle@18fps (chilled half, IceTrap speed0) and anim_death on Defeated.</summary>
     private void SyncBossDriver(bool frozen = false)
     {
-        if (_bossDriver is null || Sprite?.Body is not { } body || body.Definition is null) return;
+        if (Sprite?.Body is not { } body || body.Definition is null) return;
+        SyncBossTints(body);
+        if (_bossDriver is null) return;
         var visible = Sprite.Visible && !State.AshDeathStarted && !State.ImmediateBodyRemoval &&
                       body.IsTrackVisibleNow("Boss_head2");
         _bossDriver.Visible = visible;
@@ -93,14 +256,9 @@ public sealed partial class ZombieActor
         else if (State.State == BossComponent.HeadSpit)
         {
             var boss = State.GetComponent<BossComponent>();
-            if (boss is not null && boss.PhaseTicks >= 142)
-            {
-                clip = "anim_laugh"; rate = 18f;
-            }
-            else
-            {
-                clip = "anim_drive"; rate = 36f;
-            }
+            var contact = boss?.HeadSpitContactTicks ?? 140;
+            if (boss is not null && boss.PhaseTicks >= contact) { clip = "anim_laugh"; rate = 18f; }
+            else { clip = "anim_drive"; rate = 36f; }
         }
         var fps = MathF.Max(0.001f, _bossDriver.Definition?.Fps ?? 17f);
         if (!string.Equals(_bossDriverClip, clip, StringComparison.Ordinal))
@@ -109,46 +267,76 @@ public sealed partial class ZombieActor
             _bossDriver.Play(clip, loop, rate / fps);
             _bossDriverClip = clip;
         }
-        var chill = !frozen && State.ChilledTicks > 0 ? 0.5f : 1f;
-        _bossDriver.Speed = frozen ? 0f : rate / fps * chill;
-        _bossDriver.Tint = body.Tint;
-        _bossDriver.SetExtraAdditiveColor(body.ExtraAdditiveColor);
-        // Original mFrameBasePose=0 attachment: current Boss_head2 matrix * offset(28,-84) * 1.2.
+        if (State.State == BossComponent.HeadSpit)
+        {
+            // Deterministic tick clock so the driver switches to laugh on the exact jaw-contact
+            // tick and pauses with IceTrap (BossComponent.PhaseTicks stops while frozen).
+            _bossDriver.AutoAdvance = false;
+            _bossDriver.Speed = 1f;
+            var boss = State.GetComponent<BossComponent>();
+            var contact = boss?.HeadSpitContactTicks ?? 140;
+            var elapsed = boss is null ? 0 : (boss.PhaseTicks >= contact ? boss.PhaseTicks - contact : boss.PhaseTicks);
+            var frames = _bossDriver.CurrentAnimation?.FrameCount ?? 1;
+            var t = BossNormalizedTime(frames, rate, elapsed, loop: true);
+            SetBossPartCursor(_bossDriver, t);
+        }
+        else
+        {
+            _bossDriver.AutoAdvance = true;
+            var chill = !frozen && State.ChilledTicks > 0 ? 0.5f : 1f;
+            _bossDriver.Speed = frozen ? 0f : rate / fps * chill;
+        }
         var head = body.GetTrackTransform("Boss_head2");
         var local = new Transform2D(0f, new Vector2(1.2f, 1.2f), 0f, new Vector2(28f, -84f));
         _bossDriver.OverlayTransform = head * local;
     }
 
-    /// <summary>R163 Zombie::BossHeadSpitContact/BossDestroy*: draw the original boss ball
-    /// reanimation at z=mRenderOrder+1. anim_form PLAY_ONCE @16fps, then anim_role LOOP @2fps.
-    /// The same node is hidden the instant BossComponent clears the ball (left edge, Jalapeno,
-    /// Ice-shroom or boss death), so a destroyed ball cannot remain visible.</summary>
+    /// <summary>Zombie::BossHeadSpitEffect/Contact: anim_form 16f@16fps is formed in place at
+    /// its original starting depth; after it completes, anim_role loops at 2fps and jumps to
+    /// RENDER_LAYER_PARTICLE row. No scale override: the original keyed scale grows the 169px
+    /// art from ~18px at birth (sx .109) to full size 1.0 throughout anim_form.</summary>
     private void SyncBossBall()
     {
         var boss = State.GetComponent<BossComponent>();
         if (boss is null) return;
-        if (!boss.FireballActive || _bossBallAssetMissing)
+        if (!boss.FireballActive || _bossBallAssetMissing || boss.FireRow < 0)
         {
             if (_bossBallPlayer is not null && GodotObject.IsInstanceValid(_bossBallPlayer))
                 _bossBallPlayer.Visible = false;
+            if (_bossBallGlowPlayer is not null && GodotObject.IsInstanceValid(_bossBallGlowPlayer))
+                _bossBallGlowPlayer.Visible = false;
             _bossBallWasActive = false;
             return;
         }
-        if (_bossBallPlayer is null || !GodotObject.IsInstanceValid(_bossBallPlayer) || _bossBallIsFire != boss.IsFireBall)
+        if (_bossBallPlayer is null || !GodotObject.IsInstanceValid(_bossBallPlayer) ||
+            _bossBallIsFire != boss.IsFireBall)
         {
             if (_bossBallPlayer is not null && GodotObject.IsInstanceValid(_bossBallPlayer)) _bossBallPlayer.QueueFree();
+            if (_bossBallGlowPlayer is not null && GodotObject.IsInstanceValid(_bossBallGlowPlayer)) _bossBallGlowPlayer.QueueFree();
+            _bossBallGlowPlayer = null;
             try
             {
                 var assetName = boss.IsFireBall ? "Zombie_boss_fireball" : "Zombie_boss_iceball";
                 var def = Assets.LoadDefinition(assetName);
-                var fps = MathF.Max(0.001f, def.Fps);
-                var ball = new ReanimPlayer { Name = "BossBall", AutoAdvance = true, ZIndex = 0, Visible = false };
-                ball.Configure(def, "anim_form", loop: false, speed: 16f / fps);
+                var ball = new ReanimPlayer { Name = "BossBall", AutoAdvance = false, ZIndex = 0, Visible = false };
+                ball.Configure(def, "anim_form", loop: false, speed: 1f);
+                // DrawBossFireBall 9703-9709: base normal group, then additive group(s), then top.
+                // Fire assigns additive + superglow; ice assigns ice_highlight. Hide them from
+                // the normal player and draw only those tracks in a sibling CanvasItem with
+                // BlendMode.Add, exactly after the normal pass at the same Z.
+                foreach (var track in def.Tracks)
+                    if (IsBossBallAdditiveTrack(track.Name)) ball.HiddenTracks.Add(track.Name);
                 AddChild(ball);
+                var glow = new ReanimPlayer { Name = "BossBallAdditive", AutoAdvance = false, ZIndex = 0, Visible = false };
+                glow.Configure(def, "anim_form", loop: false, speed: 1f);
+                foreach (var track in def.Tracks)
+                    if (!IsBossBallAdditiveTrack(track.Name)) glow.HiddenTracks.Add(track.Name);
+                glow.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                AddChild(glow);
                 _bossBallPlayer = ball;
+                _bossBallGlowPlayer = glow;
                 _bossBallIsFire = boss.IsFireBall;
                 _bossBallWasActive = false;
-                _bossBallRole = false;
             }
             catch (Exception ex)
             {
@@ -158,30 +346,67 @@ public sealed partial class ZombieActor
             }
         }
         var player = _bossBallPlayer!;
-        var ballFps = MathF.Max(0.001f, player.Definition?.Fps ?? 12f);
-        if (!_bossBallWasActive)
-        {
-            player.Play("anim_form", false, 16f / ballFps);
-            _bossBallRole = false;
-            _bossBallWasActive = true;
-        }
-        else if (!_bossBallRole && player.IsFinished)
-        {
-            player.Play("anim_role", true, 2f / ballFps);
-            _bossBallRole = true;
-        }
+        var age = Math.Max(0, boss.FireballAgeTicks);
+        const int formTicks = 100; // 16 frames at the authored 16fps
+        // The loopCount->anim_role switch is evaluated in UpdateBossFireball before the
+        // reanimation Update that reaches mLoopCount>0; so role starts on age 101, not 100.
+        var role = age > formTicks;
+        var clip = role ? "anim_role" : "anim_form";
+        if (!string.Equals(player.CurrentAnimation?.Name, clip, StringComparison.OrdinalIgnoreCase))
+            player.Play(clip, role, 1f);
+        player.AutoAdvance = false;
+        player.Speed = 1f;
+        var frames = player.CurrentAnimation?.FrameCount ?? 1;
+        var t = BossNormalizedTime(frames, role ? 2f : 16f, role ? age - formTicks : age, role);
+        SetBossPartCursor(player, t);
         var world = new Vector2(boss.FireballX, Host.GetBoardPosYBasedOnRow(boss.FireballX + 75f, boss.FireRow) - 90f);
         player.Position = world - Position;
+        // BossHeadSpitContact AddReanimation uses boss mRenderOrder+1 (ZOMBIE row2 offset4 +1);
+        // only after anim_form completes does source set MakeRenderOrder(PARTICLE,row,0).
+        player.ZIndex = role ? RowBandZ.At(boss.FireRow, RowBandZ.ParticleSlot)
+                             : RowBandZ.At(2, RowBandZ.ZombieBodySlot) + 1;
         player.Visible = true;
-        player.Tint = Sprite?.Body?.Tint ?? Colors.White;
+        if (_bossBallGlowPlayer is { } glowPlayer && GodotObject.IsInstanceValid(glowPlayer))
+        {
+            if (!string.Equals(glowPlayer.CurrentAnimation?.Name, clip, StringComparison.OrdinalIgnoreCase))
+                glowPlayer.Play(clip, role, 1f);
+            glowPlayer.AutoAdvance = false;
+            glowPlayer.Speed = 1f;
+            SetBossPartCursor(glowPlayer, t);
+            glowPlayer.Position = player.Position;
+            glowPlayer.ZIndex = player.ZIndex;
+            glowPlayer.Tint = Sprite?.Body?.Tint ?? Colors.White;
+            glowPlayer.Visible = true;
+        }
+        _bossBallWasActive = true;
     }
 
-    /// <summary>R163 boss clip selection from Zombie.cpp 9712-10464. The body player uses the
-    /// original clip mappings and rates (Enter 12, Idle 6, Spawn/Stomp 12, BungeeEnter 12,
-    /// BungeeLeave 18, RV 16, HeadEnter 12, head idle/spit 12, head leave 12 or 24 dying,
-    /// death 18). Head-down clips stay raw; upright clips get full robot layers from the
-    /// BossReanimRepair definition. Returns true for a live/preview boss so the generic walk
-    /// path never overwrites the chosen clip.</summary>
+    private static bool IsBossBallAdditiveTrack(string name) =>
+        name.Equals("additive", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("superglow", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("ice_highlight", StringComparison.OrdinalIgnoreCase);
+
+    private void SyncBossGlow(ReanimPlayer body, BossComponent? boss)
+    {
+        var iceSpit = boss is not null && State.State == BossComponent.HeadSpit && !boss.IsFireBall;
+        if (iceSpit == _bossBlueGlow) return;
+        _bossBlueGlow = iceSpit;
+        if (iceSpit)
+        {
+            body.SetTrackImageOverride("Boss_eyeglow_red", "IMAGE_REANIM_ZOMBIE_BOSS_EYEGLOW_BLUE");
+            body.SetTrackImageOverride("Boss_mouthglow_red", "IMAGE_REANIM_ZOMBIE_BOSS_MOUTHGLOW_BLUE");
+        }
+        else
+        {
+            body.ClearTrackImageOverride("Boss_eyeglow_red");
+            body.ClearTrackImageOverride("Boss_mouthglow_red");
+        }
+    }
+
+    /// <summary>R164 boss clip selection from 1051 Zombie.cpp 9980-10469. All clips use the
+    /// original player's frame ranges/rates. The body clock is advanced from BossComponent's
+    /// PhaseTicks instead of wall time, so IceTrap freezes pose and jaw exactly with simulation,
+    /// and the snapshot at tick N is the original pose at tick N.</summary>
     private bool ApplyBossVisual()
     {
         if (!State.IsBossZombie || Sprite?.Body is not { } body || body.Definition is null) return false;
@@ -189,6 +414,7 @@ public sealed partial class ZombieActor
         var loop = true;
         var rate = 6f;
         var boss = State.GetComponent<BossComponent>();
+        bossCurrentState = State.State;
         if (State.IsPreview)
         {
             clip = "anim_idle"; loop = true; rate = 6f;
@@ -221,18 +447,35 @@ public sealed partial class ZombieActor
         }
         var fps = MathF.Max(0.001f, body.Definition.Fps);
         var chill = State.ChilledTicks > 0 ? 0.5f : 1f;
-        if (!string.Equals(_bossBodyClip, clip, StringComparison.Ordinal) ||
-            !string.Equals(body.CurrentAnimation?.Name, clip, StringComparison.OrdinalIgnoreCase))
+        rate *= chill;
+        bool clipChanged = !string.Equals(_bossBodyClip, clip, StringComparison.Ordinal) ||
+                           !string.Equals(body.CurrentAnimation?.Name, clip, StringComparison.OrdinalIgnoreCase);
+        if (clipChanged)
         {
-            if (!Sprite.PlayBody(clip, loop, rate * chill / fps, force: true))
-                Sprite.PlayBody("anim_idle", true, rate * chill / fps, force: true);
+            if (!Sprite.PlayBody(clip, loop, 1f, force: true))
+            {
+                clip = "anim_idle"; loop = true; rate = 6f * chill;
+                if (!Sprite.PlayBody(clip, loop, 1f, force: true)) return false;
+            }
             _bossBodyClip = clip;
+            foreach (var part in _bossParts)
+            {
+                if (!string.Equals(part.CurrentAnimation?.Name, clip, StringComparison.OrdinalIgnoreCase))
+                    part.Play(clip, loop, 1f);
+            }
         }
-        else
-        {
-            body.AutoAdvance = true;
-            body.Speed = rate * chill / fps;
-        }
+        // R164: all boss layers are tick-driven; real-time _Process must not advance independently.
+        body.AutoAdvance = false;
+        body.Speed = 1f;
+        foreach (var part in _bossParts) { part.AutoAdvance = false; part.Speed = 1f; }
+        var elapsed = BossElapsedTicks(boss);
+        var frames = body.CurrentAnimation?.FrameCount ?? 1;
+        var t = BossNormalizedTime(frames, rate, elapsed, loop);
+        _bossBodyAnimTime = t;
+        SetBossPartCursor(body, t);
+        foreach (var part in _bossParts) SetBossPartCursor(part, t);
+        SyncBossPartDepth(body, boss);
+        SyncBossGlow(body, boss);
         SyncBossDriver();
         SyncBossBall();
         return true;

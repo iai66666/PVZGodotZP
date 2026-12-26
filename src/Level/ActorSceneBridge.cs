@@ -911,6 +911,13 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// (variant, x roll, groan, walker speed/variant) and the explicit X replaces the rolled one.
     /// Returns 0 when the row cannot hold zombies or the id is unknown.
     /// </summary>
+    /// <summary>R164 IActorHost: Board::RowCanHaveZombieType for a component summon (same
+    /// predicate as the wave row picker; the host runtime owns the level's PlayableRows).</summary>
+    public bool RowCanHaveZombieType(string actorId, int row) =>
+        _host is LevelRuntime runtime
+            ? runtime.RowCanHaveZombieTypeForSummon(actorId, row)
+            : row >= 0 && row < RowCount;
+
     public long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot)
     {
         if (!RendersVisuals || _host == null || _entityLayer == null || _catalog == null ||
@@ -2255,6 +2262,13 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (plantActor.State.Definition.HasComponent("spikeweed")) continue;
             // r153: Plant::GetPlantRect is per-definition (TALLNUT / PUMPKIN special spans).
             if (!PlantStackRules.OverlapsPlantForTarget(source, plantActor.State)) continue;
+            // R164 Zombie::CheckSquish 6573: && CanTargetPlant(aPlant, theAttackType) for
+            // ATTACKTYPE_DRIVE_OVER (Zombie.cpp 6376-6387). Awake CHERRY_BOMB/JALAPENO/DOOM/ICE
+            // are not drive-over targets at all (Zomboni/Catapult pass them; sleeping DOOM/ICE
+            // are targeted and only mSquished). Direct SquishAllInSquare callers (boss fireball/
+            // stomp/RV, Gargantuar) never consult CanTargetPlant and are unchanged.
+            if (!PlantStackRules.CanTargetPlant(source, plantActor.State, ZombiePlantAttackType.DriveOver,
+                    EnsurePlantInstances(), this)) continue;
             // R162 B: Zombie::CheckSquish 6570-6575 uses GetPlantRect overlap, then
             // SquishAllInSquare(aPlant->mPlantCol,...) with the column stored at planting.
             // SUN_SHROOM/PUFF_SHROOM shift their visual X by up to ±5 around the cell

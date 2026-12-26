@@ -216,6 +216,21 @@ public sealed partial class LevelRuntime
         return true;
     }
 
+    /// <summary>R164 IActorHost: Board::RowCanHaveZombieType for a component-driven summon
+    /// (Zombie::SummonBackupDancer 2817 calls it with ZOMBIE_BACKUP_DANCER before AddZombie).
+    /// Reuses the exact wave-path predicate: PlayableRows (the port's sodded/can-host-zombie
+    /// rows; unsodded rows in 1-1/1-2 are absent), pool/high-ground type rules, current-wave
+    /// pool restriction, bobsled ice, row-0 Gargantuar and Dancer neighbour checks.
+    /// Unindexed actor ids fall back to the playable-row bounds check only.</summary>
+    public bool RowCanHaveZombieTypeForSummon(string actorId, int row)
+    {
+        if (row < 0 || row >= Plan.Rows)
+            return false;
+        if (!Bridge.TryGetActorDefinition(actorId, out var definition))
+            return Plan.PlayableRows.Contains(row);
+        return RowCanHaveZombieType(definition, row, _waveIndex);
+    }
+
     private void SpawnWave(int waveIndex)
     {
         RecordBattleOrder("wave" + waveIndex);

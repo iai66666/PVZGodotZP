@@ -30,9 +30,25 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     public bool IsFireBall { get; private set; }
     public bool FireballActive { get; private set; }
     public float FireballX { get; private set; }
+    /// <summary>R164: ticks since BossHeadSpitContact created the ball (0 on creation). Drives
+    /// anim_form 16f@16fps for 100 ticks, then anim_role loop 2fps; freezes never pause it.
+    /// Original UpdateBossFireball runs before the mIceTrapCounter gate.</summary>
+    public int FireballAgeTicks { get; private set; }
     /// <summary>R163 last reason the active spit ball left play (left/jalapeno/iceshroom/bossdeath).</summary>
     public string FireballDestructionReason { get; private set; } = string.Empty;
     public int PhaseTicks => _phaseTicks;
+    // 1051 anim_head_attack_1..4 = 40 frames, attack_5 = 43 frames, all at 12fps. Contact fires
+    // at normalized time 0.42 (ShouldTriggerTimedEvent), finish at mLoopCount>0 (animTime>=1).
+    public static int HeadSpitFrameCountForRow(int row) => row >= 4 ? 43 : 40;
+    public static int HeadSpitContactTicksForRow(int row) =>
+        (int)MathF.Ceiling(0.42f * HeadSpitFrameCountForRow(row) * 100f / 12f);
+    public static int HeadSpitFinishTicksForRow(int row) =>
+        (int)MathF.Ceiling(HeadSpitFrameCountForRow(row) * 100f / 12f);
+    public int HeadSpitContactTicks => HeadSpitContactTicksForRow(FireRow);
+    private static int ClipTriggerTicks(float eventTime, int frames, float rate) =>
+        (int)MathF.Ceiling(eventTime * frames * 100f / rate);
+    private static int ClipFinishTicks(int frames, float rate) =>
+        (int)MathF.Ceiling(frames * 100f / rate);
     public BossComponent(ComponentDefinition definition, ActorDefinition actor) { _=definition; _=actor; }
     public string Type => "boss";
     public void OnSpawn(ActorInstance actor, ActorContext context)
@@ -55,7 +71,7 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
             actor.BodyTopOffset = melee.BodyTop - actor.Y;
         }
         BossMode=0; SummonCounter=500; HeadCounter=5000; StompCounter=0; BungeeCounter=0; _phaseTicks=0; _fired=false; _reported=false;
-        _bungees.Clear(); FireballActive=false; FireballX=-999f; FireRow=-1; FireballDestructionReason=string.Empty;
+        _bungees.Clear(); FireballActive=false; FireballX=-999f; FireRow=-1; FireballAgeTicks=0; FireballDestructionReason=string.Empty;
     }
     public void PreTick(ActorInstance actor, ActorContext context) { _=context; actor.ComponentOwnsWalk=true; }
     private void GoIdle(ActorInstance actor, ActorContext context)
@@ -63,12 +79,12 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     public void Tick(ActorInstance actor, ActorContext context)
     {
         if (actor.State==Defeated || _reported) return;
-        // Zombie.cpp 10263-10439: only Idle, HEAD_IDLE_BEFORE_SPIT and HEAD_IDLE_AFTER_SPIT
-        // check mBodyHealth==1 and start death. HEAD_SPIT does NOT: a lethal hit there floors
-        // HP at 1 and waits for the clip to finish. IceTrap stops this component (including
-        // _phaseTicks) before the switch, so freezing keeps the boss locked at 1 HP in the
-        // spit clip; on thawing it completes -> HEAD_IDLE_AFTER_SPIT -> Die() next tick.
-        if (actor.Health<=1 && actor.State is Idle or HeadIdleBefore or HeadIdleAfter)
+        // Zombie.cpp 10263-10439: Idle HP=1 plays anim_death directly. HEAD_IDLE_BEFORE/AFTER
+        // call BossStartDeath instead: anim_head_leave at 24fps (45f -> 188 ticks), then
+        // BossPlayIdle -> Idle HP=1 -> PlayDeathAnim/anim_death. HEAD_SPIT does NOT die: it
+        // holds at1 HP until the clip completes. IceTrap stops this component (including
+        // _phaseTicks) before the switch, so freezing locks the boss in the spit clip.
+        if (actor.Health<=1 && actor.State==Idle)
         { Die(actor,context); return; }
         UpdateFireball(actor,context);
         if (actor.Immobilized) return;
@@ -95,14 +111,23 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
                 if (SummonCounter==0) { SpawnAttack(actor,context); return; }
                 _idleWait=context.Rng.NextRange(100,201); return;
             case Spawning:
-                if (!_fired && _phaseTicks>=105) { _fired=true; SpawnContact(actor,context); }
-                if (_phaseTicks>=175) GoIdle(actor,context);
+            {
+                // BossSpawnAttack: anim_spawn_1(row0)=22f, spawn_2..5(rows1..4)=21f @12fps.
+                var sf = TargetRow == 0 ? 22 : 21;
+                if (!_fired && _phaseTicks >= ClipTriggerTicks(0.6f, sf, 12f)) { _fired=true; SpawnContact(actor,context); }
+                if (_phaseTicks >= ClipFinishTicks(sf, 12f)) GoIdle(actor,context);
                 return;
+            }
             case Stomping:
-                var trigger=TargetRow>=2?143:130;
+            {
+                // anim_stomp_1/2=31f (rows0/1), anim_stomp_3/4=29f (rows2/3) @12fps.
+                // Trigger .5 for targetRow<2 else .55; finish at mLoopCount>0.
+                var stf = TargetRow >= 2 ? 29 : 31;
+                var trigger = ClipTriggerTicks(TargetRow >= 2 ? 0.55f : 0.5f, stf, 12f);
                 if (!_fired && _phaseTicks>=trigger) { _fired=true; StompContact(actor,context); }
-                if (_phaseTicks>=260) GoIdle(actor,context);
+                if (_phaseTicks>=ClipFinishTicks(stf, 12f)) GoIdle(actor,context);
                 return;
+            }
             case BungeesEnter:
                 if (!_fired && _phaseTicks>=84) { _fired=true; SpawnBungees(actor,context); actor.State=BungeesDrop; _phaseTicks=0; }
                 return;
@@ -118,17 +143,21 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
                 if (anyRising || remaining==0) { actor.State=BungeesLeave; _phaseTicks=0; _fired=false; }
                 return;
             case BungeesLeave:
-                if (_phaseTicks>=150) GoIdle(actor,context);
+                // anim_bungee_1_leave 18f @18fps = 100 ticks.
+                if (_phaseTicks>=ClipFinishTicks(18, 18f)) GoIdle(actor,context);
                 return;
             case DropRv:
-                if (!_fired && _phaseTicks>=208) { _fired=true; RvLanding(actor,context); }
-                if (_phaseTicks>=320) GoIdle(actor,context);
+            {
+                // anim_RV_1 38f @16fps; landing event 0.65, finish mLoopCount>0.
+                if (!_fired && _phaseTicks>=ClipTriggerTicks(0.65f, 38, 16f)) { _fired=true; RvLanding(actor,context); }
+                if (_phaseTicks>=ClipFinishTicks(38, 16f)) GoIdle(actor,context);
                 return;
+            }
             case HeadEnter:
                 if (_phaseTicks>=475) { actor.State=HeadIdleBefore; _phaseTicks=0; _fired=false; }
                 return;
             case HeadIdleBefore:
-                if (actor.Health<=1) { Die(actor,context); return; }
+                if (actor.Health<=1) { BeginDeathRetract(actor); return; }
                 // R163: Tick increments _phaseTicks at the top. The old `_phaseTicks--<=0`
                 // after that ++ kept the counter at 500 forever (501<=0 false -> post-- 500),
                 // so HeadSpit (and therefore the boss fireball) was unreachable. Original
@@ -137,22 +166,44 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
                 if (_phaseTicks>=500) { FireRow=context.Rng.NextBelow(5); IsFireBall=context.Rng.NextBelow(2)==0; actor.State=HeadSpit; _phaseTicks=0; _fired=false; }
                 return;
             case HeadSpit:
-                if (!_fired && _phaseTicks>=142) { _fired=true; FireballX=455f; FireballActive=true; FireballDestructionReason=string.Empty; }
-                if (_phaseTicks>=338) { actor.State=HeadIdleAfter; _phaseTicks=0; }
+                // BossHeadSpitContact at animTime .42 (ShouldTriggerTimedEvent), report/loop
+                // completion (mLoopCount>0) when animTime reaches 1. Row4 uses attack_5 43f.
+                if (!_fired && _phaseTicks>=HeadSpitContactTicksForRow(FireRow))
+                {
+                    _fired=true; FireballX=455f; FireballActive=true; FireballAgeTicks=0;
+                    FireballDestructionReason=string.Empty;
+                }
+                if (_phaseTicks>=HeadSpitFinishTicksForRow(FireRow)) { actor.State=HeadIdleAfter; _phaseTicks=0; }
                 return;
             case HeadIdleAfter:
-                if (actor.Health<=1) { Die(actor,context); return; }
+                if (actor.Health<=1) { BeginDeathRetract(actor); return; }
                 // R163: same ++ / post-- deadlock as HeadIdleBefore; original 300-tick wait (10424-10438).
                 if (_phaseTicks>=300) { actor.State=HeadLeave; _phaseTicks=0; _fired=false; }
                 return;
             case HeadLeave:
+                // BossStartDeath plays anim_head_leave at 24fps; BossPlayIdle then lets the
+                // next Idle HP=1 tick start anim_death. Normal leave stays 45f@12fps=375.
+                if (actor.Health<=1)
+                {
+                    if (_phaseTicks>=ClipFinishTicks(45, 24f)) Die(actor,context);
+                    return;
+                }
                 if (_phaseTicks>=375) GoIdle(actor,context);
                 return;
         }
     }
+    /// <summary>Zombie.cpp 10208-10218 BossStartDeath: phase HEAD_LEAVE at 24fps and BossDie
+    /// (ball destroyed, cold cleared). While retracting the boss is not yet Defeated; the
+    /// actual death animation starts after this clip, matching the source Idle HP=1 path.</summary>
+    private void BeginDeathRetract(ActorInstance actor)
+    {
+        actor.State=HeadLeave; _phaseTicks=0; _fired=false;
+        if(FireballActive) FireballDestructionReason="bossdeath";
+        FireballActive=false; actor.RemoveColdEffects();
+    }
     private void Die(ActorInstance actor, ActorContext context)
     {
-        if (_reported) return; _reported=true; actor.State=Defeated;
+        if (_reported) return; _reported=true; actor.State=Defeated; _phaseTicks=0;
         if(FireballActive) FireballDestructionReason="bossdeath";
         FireballActive=false; actor.ComponentOwnsWalk=false;
         // Zombie::PlayDeathAnim 8929-8933 clears IceTrap before anim_death; doing it here
@@ -229,7 +280,12 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     private void UpdateFireball(ActorInstance actor, ActorContext context)
     {
         if(!FireballActive) return;
-        FireballX-=4f; var col=BoardGeometry.PixelToGridX((int)MathF.Floor(FireballX+75f));
+        FireballAgeTicks++;
+        // R164 1051 Zombie.cpp 10147-10151: mOverlayMatrix.m02 -= GetTrackVelocity("_ground")
+        // (deltaX * 0.01 * mAnimRate). Form @16fps is stationary (the authored _ground x
+        // keys are blank there); role @2fps moves ~0.37px/tick. R163 used fixed -4px/tick.
+        FireballX -= BossBallGroundTrack.TickSpeed(IsFireBall, FireballAgeTicks);
+        var col=BoardGeometry.PixelToGridX((int)MathF.Floor(FireballX+75f));
         // Zombie.cpp 10150 SquishAllInSquare(ATTACKTYPE_DRIVE_OVER): ordinary plants squish;
         // live Spikeweed/Spikerock survive; awake ashes and armed mines run DoSpecial.
         if(col>=0&&col<BoardGeometry.Columns) context.Host.SquishPlantsInCellRequest(actor,col,FireRow,0,driveOver:true);

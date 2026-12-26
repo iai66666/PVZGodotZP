@@ -1660,6 +1660,12 @@ public sealed partial class ZombieActor : Actor
     private Sprite2D? _iceBack;
     private Sprite2D? _iceFront;
     private bool _iceOverlayShown;
+    // R164 GOTY Zombie::ShowYuckyFace 4713-4739: while the garlic yuck face runs (counter
+    // 70..270) the 10 original face-capable types swap anim_head1 to the grossout head and
+    // hide anim_head2/anim_head_jaw/anim_tongue; >270 restores them. State-driven.
+    private bool _yuckyFaceImageShown;
+    private bool _yuckyHead2WasHidden, _yuckyJawWasHidden, _yuckyTongueWasHidden;
+    private bool _yuckyFaceAliasTried;
     // r94: Zombie::DrawDancerReanim (Z_09 only by Dancer data): two actor-root siblings
     // around Sprite, at the same row slot. Deliberately not Sprite children: the source
     // draws these on the unscaled Graphics frame, not the .9 / mirrored body overlay.
@@ -2215,6 +2221,7 @@ public sealed partial class ZombieActor : Actor
         ApplyChillColor();
         ApplyShieldArmPose();
         ApplyIceTrapOverlay();
+        ApplyYuckyFaceImage();
         // Zombie::ApplyBurn charred branch: the zombie itself is gone on the kill tick
         // (DieWithLoot). Never fall into PlayDeath()/anim_death; hide the body and start the
         // independent one-shot Zombie_charred corpse (rate from the simulation's 0.9..1.1 roll).
@@ -2585,7 +2592,7 @@ public sealed partial class ZombieActor : Actor
                 // Dancer: anim_point snapping / hold is seek-driven from the 100 Hz StateTimer.
                 // After it, the global dance rhythm alternates walking (frames 0..11) and
                 // anim_armraise at 18 fps (frames 12..22, no movement).
-                if (State.Definition.Dancer is { } dancerSpec && State.HasComponent("dancer") && !State.MindControlled)
+                if (State.Definition.Dancer is { } dancerSpec && State.HasComponent("dancer"))
                 {
                     if (State.State is DancerComponent.StateSnapping or DancerComponent.StateSnappingRetry
                         or DancerComponent.StateHold)
@@ -2617,7 +2624,7 @@ public sealed partial class ZombieActor : Actor
                 }
                 // Backup dancer: static anim_walk at rate 0 while rising; then the same global
                 // rhythm (armraise 18 fps, no walking).
-                if (State.Definition.BackupDancer is { } backupSpec && State.HasComponent("backupDancer") && !State.MindControlled)
+                if (State.Definition.BackupDancer is { } backupSpec && State.HasComponent("backupDancer"))
                 {
                     if (State.State == BackupDancerComponent.StateRising)
                     {
@@ -3588,6 +3595,54 @@ public sealed partial class ZombieActor : Actor
 
     /// <summary>Acceptance view: whether the frozen ice overlay nodes are visible.</summary>
     public bool IceOverlayVisible => _iceOverlayShown;
+
+    /// <summary>
+    /// R164 GOTY Zombie::ShowYuckyFace 4713-4739 / local 1051 4606-4632. At counter 70 the
+    /// 10 face-capable types (walker.params.hasYuckyFaceImage, the original HasYuckyFaceImage
+    /// list 4695-4711) call SetImageOverride("anim_head1", IMAGE_REANIM_ZOMBIE_HEAD_GROSSOUT)
+    /// and AssignRenderGroupToTrack HIDDEN for anim_head2, anim_head_jaw and anim_tongue.
+    /// counter > 270 clears the override and restores the tracks the actor had visible before.
+    /// The grossout texture is the original en reanim Zombie_head_grossout.png (53x76), placed
+    /// at startup_slice/reanim/textures/reanim/Zombie_head_grossout.png and aliased onto the
+    /// loaded Zombie definition (the stock images map has no symbol for it).
+    /// </summary>
+    private void ApplyYuckyFaceImage()
+    {
+        var faceType = State.Definition.FindComponent("walker")?.GetBool("hasYuckyFaceImage", false) ?? false;
+        var want = faceType && State.YuckyFace && State.YuckyFaceCounter >= 70 && State.YuckyFaceCounter <= 270 &&
+                   State.IsAlive && !State.HeadDropped;
+        if (want == _yuckyFaceImageShown) return;
+        if (Sprite?.Body is not { } body) return;
+        if (want)
+        {
+            if (!_yuckyFaceAliasTried)
+            {
+                _yuckyFaceAliasTried = true;
+                if (Sprite.BodyDefinition is { } def)
+                    Assets.RegisterImageAlias(def, "IMAGE_REANIM_ZOMBIE_HEAD_GROSSOUT", "reanim/Zombie_head_grossout.png");
+            }
+            if (!Sprite.SetTrackImageOverride("anim_head1", "IMAGE_REANIM_ZOMBIE_HEAD_GROSSOUT"))
+                return; // asset missing: keep the authored head, never substitute a fake face
+            _yuckyHead2WasHidden = body.HiddenTracks.Contains("anim_head2");
+            _yuckyJawWasHidden = body.HiddenTracks.Contains("anim_head_jaw");
+            _yuckyTongueWasHidden = body.HiddenTracks.Contains("anim_tongue");
+            Sprite.HideTrack("anim_head2");
+            Sprite.HideTrack("anim_head_jaw");
+            Sprite.HideTrack("anim_tongue");
+            _yuckyFaceImageShown = true;
+        }
+        else
+        {
+            Sprite.ClearTrackImageOverride("anim_head1");
+            if (!_yuckyHead2WasHidden) Sprite.ShowTrack("anim_head2");
+            if (!_yuckyJawWasHidden) Sprite.ShowTrack("anim_head_jaw");
+            if (!_yuckyTongueWasHidden) Sprite.ShowTrack("anim_tongue");
+            _yuckyFaceImageShown = false;
+        }
+    }
+
+    /// <summary>Acceptance view: whether the grossout head override is applied.</summary>
+    public bool YuckyFaceImageShown => _yuckyFaceImageShown;
 
     /// <summary>
     /// Original Zombie::ApplyBurn regular branch: DieWithLoot removes the walking zombie and

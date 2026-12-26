@@ -11,9 +11,12 @@ namespace PVZGodotZP.Actors;
 /// anim_throw @24fps once; at .74 hide Imp/whiterope (presentation, HasObject=false) and
 /// spawn Imp at X-133, Altitude 88, state 71, velX 3, velZ=.5*(distance/velX)*gravity;
 /// roof distance -=180 min -140; non-roof min 40; &gt;140 subtract RandFloat(0..100).
-/// Smashing: plant target (or rival zombie when mind-controlled, PVZP_DO_FIX_BUGS) -> State70
-/// anim_smash @16fps once; at .64 SquishAllInSquare(CHEW) (bridge owns Spikerock 20 self
-/// damage / 50 rock damage) or 500/1000 rival damage; blend 20 back to the walking gait.
+/// Smashing: plant target only (original non-FIX UpdateZombieGargantuar 2237-2283: doSmash =
+/// FindPlantTarget(CHEW), never FindZombieTarget) -> State70 anim_smash @16fps once; at .64
+/// SquishAllInSquare(CHEW) (bridge owns Spikerock 20 self damage / 50 rock damage); blend
+/// 20 back to the walking gait. R164: PVZP_DO_FIX_BUGS is NOT defined for this port, so a
+/// normal Gargantuar never attacks charmed zombies and a charmed one still smashes plants,
+/// throwing a plain forward Imp at X-133 (never a charmed Imp at X+180).
 /// Immobilized (ice/butter) returns before any phase logic; Chilled halves clip rate.</summary>
 public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponent
 {
@@ -23,7 +26,6 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
     private readonly float _smashAt; private readonly float _throwAt;
     private readonly float _smashStep; private readonly float _throwStep;
     private readonly string _impActorId; private readonly float _impGravity;
-    private readonly int _smashDamage;
     private readonly int _poleDefaultLevelIndex;
     private bool _fired;
     public GargantuarComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
@@ -35,7 +37,6 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
         _throwStep = definition.GetFloat("throwRateFps", 24f) / (definition.GetFloat("throwFrames", 34f) * 100f);
         _impActorId = definition.GetString("impActorId", "Z_25");
         _impGravity = definition.GetFloat("impGravity", 0.05f);
-        _smashDamage = definition.GetInt("smashDamage", 500);
         _poleDefaultLevelIndex = definition.GetInt("poleDefaultLevelIndex", 48);
     }
     public string Type => "gargantuar";
@@ -72,10 +73,10 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
             // enters a phase does not walk (ZombieNotWalking includes both phases).
             if (actor.HasObject && actor.Health < actor.MaxHealth / 2 && actor.X - 360f > 40f)
             { actor.State = StateThrowing; actor.GargantuarAnimationTime = 0f; actor.ComponentOwnsWalk = true; _fired = false; return; }
-            var smashTarget = actor.MindControlled
-                ? context.Host.TryGetZombieFoodTarget(actor, out _)
-                : context.Host.TryGetPlantTarget(actor, out _);
-            if (smashTarget) { actor.State = StateSmashing; actor.GargantuarAnimationTime = 0f; actor.ComponentOwnsWalk = true; _fired = false; return; }
+            // R164: original #else path — there is no mind-controlled zombie branch. A
+            // Gargantuar only ever tests FindPlantTarget(CHEW) here, so it never attacks
+            // charmed zombies (normal or charmed Gargantuar both smash plants only).
+            if (context.Host.TryGetPlantTarget(actor, out _)) { actor.State = StateSmashing; actor.GargantuarAnimationTime = 0f; actor.ComponentOwnsWalk = true; _fired = false; return; }
             actor.GetComponent<WalkerComponent>()?.AdvanceGargantuarGait(actor);
             return;
         }
@@ -86,13 +87,9 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
             if (!_fired && actor.GargantuarAnimationTime >= _smashAt)
             {
                 _fired = true;
-                if (actor.MindControlled)
-                {
-                    // PVZP_DO_FIX_BUGS 2093-2101: a hypnotized Gargantuar smashes zombies.
-                    if (context.Host.TryGetZombieFoodTarget(actor, out var rival))
-                        context.Host.DamageRequest(actor, rival, _smashDamage, DamageKind.Normal);
-                }
-                else if (context.Host.TryGetPlantTarget(actor, out var food))
+                // R164: original 2104-2121 (PVZP_DO_FIX_BUGS not defined): the smash timed
+                // event always re-queries FindPlantTarget(CHEW) → SquishAllInSquare(plants).
+                if (context.Host.TryGetPlantTarget(actor, out var food))
                 {
                     ActorInstance? foodActor = null;
                     foreach (var p in context.Host.PlantInstances) if (p.Handle == food.Handle) { foodActor = p; break; }
@@ -129,20 +126,11 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
                 if (imp is { IsZombie: true, IsAlive: true })
                 {
                     var throwVelocityX = 3f;
-                    if (actor.MindControlled)
-                    {
-                        // PVZP_DO_FIX_BUGS 2198-2207: hypnotized Garg throws a friendly (charmed) Imp.
-                        imp.X = actor.X + 180f; imp.Y = actor.Y; imp.Row = actor.Row;
-                        imp.Altitude = 88f; imp.State = ImpComponent.StateThrown; imp.HasObject = false; imp.ComponentOwnsWalk = true;
-                        ActorSimulation.StartMindControlled(imp, context.Host);
-                        throwVelocityX = -3f;
-                    }
-                    else
-                    {
-                        imp.X = actor.X - 133f; imp.Y = actor.Y; imp.Row = actor.Row;
-                        imp.Altitude = 88f; imp.State = ImpComponent.StateThrown; imp.HasObject = false; imp.ComponentOwnsWalk = true;
-                    }
-                    imp.ChilledTicks = actor.ChilledTicks; // PVZP_DO_FIX_BUGS 2211
+                    // R164: original #else (2198-2214, PVZP_DO_FIX_BUGS not defined): a charmed
+                    // Gargantuar still throws a plain Imp at X-133 with velX=3 (never charmed).
+                    imp.X = actor.X - 133f; imp.Y = actor.Y; imp.Row = actor.Row;
+                    imp.Altitude = 88f; imp.State = ImpComponent.StateThrown; imp.HasObject = false; imp.ComponentOwnsWalk = true;
+                    imp.ChilledTicks = actor.ChilledTicks;
                     imp.ShadowAddsAltitude = true;
                     imp.ImpVelocityX = throwVelocityX;
                     imp.ImpVelocityZ = 0.5f * (distance / throwVelocityX) * _impGravity;

@@ -87,7 +87,9 @@ public static class ActorRenderOrderRules
             // node is appended after the actor, so z=Grave+2 (-1) draws above ARMS and below plant0.
             var ordinary = actor.BungeeProjectileLayer
                 ? RowBandZ.At(actor.Row, RowBandZ.ProjectileSlot + 3 + offset)
-                : RowBandZ.BungeeInitialEffect(actor.Row);
+                : actor.BungeeAirdropLayer
+                    ? RowBandZ.At(actor.Row, RowBandZ.ZombieBodySlot + 2 + offset) // R164 SetRow re-base: attached fx drawn after body+ARMS (above overlay z+2)
+                    : RowBandZ.BungeeInitialEffect(actor.Row);
             return actor.BungeeAboveBoss ? BungeeOverBossZ(actor.Row, ordinary) : ordinary;
         }
         return RowBandZ.At(actor.Row, (actor.Definition.Dancer is not null ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
@@ -139,12 +141,22 @@ public static class ActorRenderOrderRules
     /// <summary>Battle actor root ZIndex relative to EntityRoot (add LevelLayerZ.EntityRoot=5 for the absolute CanvasItem ZIndex).</summary>
     public static int BattleZIndex(ActorInstance actor)
     {
+        // R164: Zomboss is four original boss-part layers (BossSetupReanim groups) with their
+        // own Board::AddBossRenderItem Z. The actor root stays at 0 so the part players below
+        // Sprite can carry the absolute row-band slots (back-leg row1, front-leg row3, main/
+        // back-arm row4), while the boss fireball switches from mRenderOrder+1 to PARTICLE row.
+        if (actor.IsBossZombie) return 0;
         if (UsesRaisedRenderOrder(actor))
             return RowBandZ.Particle(actor.Row);
         if (actor.UmbrellaProjectileLayer)
             return RowBandZ.Projectile(actor.Row);
         if (actor.IsBungeeZombie)
         {
+            // R164: BungeeDropZombie 1156 SetRow(theGridY) resets the carrier mRenderOrder to
+            // MakeRenderOrder(ZOMBIE,row,4) (8183-8189) — the ordinary zombie body slot, not the
+            // init GRAVE_STONE+7 layer. cargo = carrier+1 (1167), ARMS overlay = carrier+2.
+            if (actor.BungeeAirdropLayer && !actor.BungeeAboveBoss)
+                return RowBandZ.At(actor.Row, RowBandZ.ZombieBodySlot);
             var z = actor.BungeeProjectileLayer ? RowBandZ.Projectile(actor.Row) : RowBandZ.BungeeInitial(actor.Row);
             return actor.BungeeAboveBoss ? BungeeOverBossZ(actor.Row, z) : z;
         }

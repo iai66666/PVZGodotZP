@@ -336,6 +336,22 @@ public static class PlantStackRules
         if (IsDiggerTunneling(zombie))
             return plant.Definition.HasComponent("proximityMine") &&
                    plant.State == ProximityMineComponent.StateBuried;
+        // R164 Zombie.cpp 6376-6387: ATTACKTYPE_DRIVE_OVER (Zomboni / Catapult CheckSquish) never
+        // targets awake CHERRY_BOMB / JALAPENO / BLOVER / SQUASH. For DOOM_SHROOM / ICESHROOM the
+        // source returns mIsAsleep: only a sleeping mushroom is a drive-over target (then Squish
+        // takes its asleep fall-through: mSquished, no DoSpecial); awake ones are skipped like
+        // the other instant plants. Data identity: fuseExplosion = CHERRY_BOMB + JALAPENO;
+        // doomBlast/iceBlast = the two asleep-aware mushrooms; blover/squash own components.
+        // No seed id is read.
+        if (attackType == ZombiePlantAttackType.DriveOver)
+        {
+            if (plant.Definition.HasComponent("fuseExplosion") ||
+                plant.Definition.HasComponent("blover") ||
+                plant.Definition.HasComponent("squash"))
+                return false;
+            if (plant.Definition.HasComponent("doomBlast") || plant.Definition.HasComponent("iceBlast"))
+                return plant.Sleeping;
+        }
         // 6366-6374: IsSpiky only for Gargantuar/Redeye (not implemented), Zamboni, pool square
         // or a FlowerPot in the cell. Ordinary land Spikeweed is never a chew target.
         if (plant.Definition.HasComponent("spikeweed"))
