@@ -892,6 +892,7 @@ public partial class AudioDirector : Node
         ["plant_water"] = Foley("plant_water"),
         ["zombie_entering_water"] = Foley("zombie_entering_water"),
         ["shoop"] = Foley("shoop"),
+        ["cob_launch"] = Foley("cob_launch"),
         ["foley_zombiesplash"] = Foley("foley_zombiesplash"),
         ["paper"] = Foley("paper"),
         // r118 audit: these four r116 FoleyCueTable rows were playable through PlayCue's direct

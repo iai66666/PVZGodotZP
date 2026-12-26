@@ -1522,10 +1522,9 @@ public partial class LevelScene
                     // stayed at their resting Y=8 while the bank dropped from -87, floating alone).
                     // R149 P49: a banked Imitater shows its chosen target packet (dynamic target
                     // cost/recharge come from the same target Data plant); empty target never banks.
-                    DrawChooserPacket(canvas,
-                        seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex && seed.ImitaterTargetId.Length > 0
-                            ? seed.ImitaterTargetId : seed.SeedId,
-                        new Vector2(seed.X, ChooserInBankPacketDrawY(seed, bankOffsetY)), ghost: false);
+                    DrawChooserPacket(canvas, seed.SeedId,
+                        new Vector2(seed.X, ChooserInBankPacketDrawY(seed, bankOffsetY)), ghost: false,
+                        seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex ? seed.ImitaterTargetId : string.Empty);
             }
         }
 
@@ -1556,10 +1555,9 @@ public partial class LevelScene
         foreach (var seed in _chooserSeeds)
         {
             if (seed.State is ChooserSeedState.FlyingToBank or ChooserSeedState.FlyingToChooser)
-                DrawChooserPacket(canvas,
-                    seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex && seed.ImitaterTargetId.Length > 0
-                        ? seed.ImitaterTargetId : seed.SeedId,
-                    new Vector2(seed.X, seed.Y + offsetY), ghost: false);
+                DrawChooserPacket(canvas, seed.SeedId,
+                    new Vector2(seed.X, seed.Y + offsetY), ghost: false,
+                    seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex ? seed.ImitaterTargetId : string.Empty);
         }
 
         DrawChooserStartButton(canvas, offsetY);
@@ -1618,9 +1616,11 @@ public partial class LevelScene
         {
             if (seed.SeedIndex >= 40) continue;
             var pos = ChooserImitaterDialogSeedPosition(seed.SeedIndex);
-            DrawChooserPacket(canvas, seed.SeedId, pos, ghost: false);
-            if (ChooserImitaterDialogRecflags(seed) != 0)
-                canvas.DrawRect(new Rect2(pos, new Vector2(SeedPacketWidth, SeedPacketHeight)), new Color(0.08f, 0.08f, 0.08f, 0.58f));
+            // R150: source DrawSeedPacket(packetType=IMITATER, target, aGrayed?115:255):
+            // gray Imitater card with target illustration+target cost and our purple badge.
+            var gray = ChooserImitaterDialogRecflags(seed) != 0 ? 115 : 255;
+            _packetRenderer.Draw(canvas, "IMITATER", pos, 1f, new SeedPacketStyle(0f, gray, true),
+                _fontPrice, imitaterTargetId: seed.SeedId);
             if (hover is not null && hover.SeedIndex == seed.SeedIndex)
                 canvas.DrawRect(new Rect2(pos - new Vector2(2f, 2f), new Vector2(SeedPacketWidth + 4f, SeedPacketHeight + 4f)), new Color(0.95f, 0.86f, 0.42f, 0.95f), false, 2f);
         }
@@ -1638,12 +1638,14 @@ public partial class LevelScene
         ChooserPickSeed(imitater);
     }
 
-    private void DrawChooserPacket(CanvasItem canvas, string seedId, Vector2 topLeft, bool ghost)
+    private void DrawChooserPacket(CanvasItem canvas, string seedId, Vector2 topLeft, bool ghost,
+        string imitaterTargetId = "")
     {
         var style = ghost
             ? new SeedPacketStyle(0f, SeedChooserLayout.GhostGrayness, true)
             : SeedPacketStyle.Normal;
-        _packetRenderer.Draw(canvas, seedId, topLeft, 1f, style, _fontPrice);
+        _packetRenderer.Draw(canvas, seedId, topLeft, 1f, style, _fontPrice,
+            imitaterTargetId: imitaterTargetId);
     }
 
     private void DrawChooserSeedBank(CanvasItem canvas, int required, float bankOffsetY)

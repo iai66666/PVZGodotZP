@@ -83,6 +83,9 @@ public static class FoleyCueTable
     public const int SnowPeaSparkles = 27;
     // W4 P_32: PvzpFoley.cpp 75 FOLEY_MAGNETSHROOM pitch 2.0, one candidate magnetshroom.ogg.
     public const int MagnetShroom = 42;
+    /// <summary>R150: PvzpFoley.h FOLEY_COB_LAUNCH=76, PvzpFoley.cpp:109 pitchRange10,
+    /// single candidate SOUND_COBLAUNCH=coblaunch.ogg flags0.</summary>
+    public const int CobLaunch = 76;
     // W5 Z_21 BungeeLanding: local/PvZ-Portable FoleyType 44 FOLEY_BUNGEE_SCREAM,
     // pitchRange 2.0, three candidates bungee_scream/bungee_scream2/bungee_scream3 (flags 0).
     public const int BungeeScream = 44;
@@ -232,6 +235,8 @@ public static class FoleyCueTable
         ["plant_water"] = new(PlantWater, new[] { "plant_water.ogg" }, 0f),             // 0x34 PoolSplash(false) / DoPlantingEffects(pool) / LawnMower exit
         ["zombie_entering_water"] = new(ZombieEnteringWater, new[] { "zombie_entering_water.ogg" }, 0f), // 0x35 Snorkel/Dolphin into water
         ["shoop"] = new(Shoop, new[] { "shoop.ogg" }, -5f),                             // 0x40 LawnMower::MowZombie pool cleaner suction
+        // R150 P48: original Plant::UpdateCobCannon FIRING timed0.48 FOLEY_COB_LAUNCH row76.
+        ["cob_launch"] = new(CobLaunch, new[] { "coblaunch.ogg" }, 10f),
         ["foley_zombiesplash"] = new(ZombieSplash, new[] { "plant_water.ogg", "zombie_entering_water.ogg" }, 10f), // 0x13 PoolSplash(true) / pool cleaner entering water
         ["paper"] = new(Paper, new[] { "paper.ogg" }, 0f),                             // 0x56 AwardScreen paper note
         // W4 4-1 Z_16 Jack: PvzpFoley.cpp 47/67; rows 14 (loop+one-at-a-time+mute-on-pause) and 34.

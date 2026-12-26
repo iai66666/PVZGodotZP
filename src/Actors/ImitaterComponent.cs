@@ -76,7 +76,7 @@ public sealed class ImitaterComponent : IActorComponent
         if (!_particleReported && _morphingElapsed >= _particleTicks)
         {
             _particleReported = true;
-            context.ReportParticle("ImitaterMorph", actor.X + 40f, actor.Y + 40f, RowBandZ.Particle(actor.Row));
+            context.ReportParticle("imitater_morph", actor.X + 40f, actor.Y + 40f, RowBandZ.Particle(actor.Row));
         }
         // mLoopCount>0 after the 31-frame ONCE_AND_HOLD clip completes: ceil(31*100/26)=120.
         if (_morphAnimTicksRemaining == 0 && !_morphRequested)

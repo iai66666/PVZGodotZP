@@ -188,7 +188,7 @@ public sealed class World5M1R87Tests
         Assert.Equal(new[] { "shoot", "snow_pea_sparkles" }, proj.FireCues);
         Assert.Equal(1000, proj.ChillTicks); Assert.Equal(0.4f, proj.ChillSpeedFactor);
         var particles = ParticleCatalog.Default;
-        Assert.Equal(43, particles.Systems.Count);
+        Assert.Equal(48, particles.Systems.Count); // R150: + gloomcloud/wintermelonimpact/blastmark/popcorn_splash/imitater_morph
         Assert.True(particles.Systems.ContainsKey("snowpea_puff"));
         Assert.True(particles.Systems.ContainsKey("snowpea_trail"));
         var puff = particles.Systems["snowpea_puff"];

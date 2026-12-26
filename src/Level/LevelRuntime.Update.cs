@@ -497,6 +497,9 @@ public sealed partial class LevelRuntime
                             burned++;
                         }
                     }
+                    // R150 P48: DoImpact(nullptr) -> BlastMark in ground row slot + PopcornSplash z+1.
+                    ReportOwnerParticle(cobBig.OwnerHandle, "blastmark", cx, cy, RowBandZ.Particle(cobBig.TargetRow));
+                    ReportOwnerParticle(cobBig.OwnerHandle, "popcorn_splash", cx, cy, RowBandZ.Particle(cobBig.TargetRow) + 1);
                     Audio.PlayCue("doomshroom");
                     RequestScreenShake(3, -4, 12);
                     GD.Print($"LEVEL cob explosion id={cobBig.Id} center=({cx:F1},{cy:F1}) row={cobBig.TargetRow} hits={burned} flags={(int)cobBig.RangeFlags}");

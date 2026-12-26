@@ -2473,6 +2473,16 @@ public partial class LevelScene : Control
 
         var seedId = usableInHand ? _runtime.UsableSeedInHandId : _runtime.BattleCards[selected].CardId;
         var actorId = usableInHand ? _runtime.UsableSeedInHandActorId : _runtime.BattleCards[selected].ActorId;
+        // R150 P49: holding an Imitater shows the chosen target's held-plant ghost and its
+        // target placement-cell preview; grid validity already uses target rules.
+        var imitaterGhostTarget = usableInHand ? string.Empty : _runtime.BattleCards[selected].ImitaterTargetId;
+        if (!string.IsNullOrEmpty(imitaterGhostTarget) &&
+            _packetRenderer.CardCatalog.TryGet(imitaterGhostTarget, out var imitaterTargetIdentity))
+        {
+            seedId = imitaterTargetIdentity.Id;
+            if (!_bridge.TryGetActorIdForSeed(imitaterTargetIdentity.SeedIndex, out actorId))
+                actorId = _runtime.BattleCards[selected].ActorId;
+        }
         if (!_packetRenderer.CardCatalog.TryGet(seedId, out var identity))
         {
             _plantCursorGhost.Visible = false;
@@ -6628,7 +6638,8 @@ public partial class LevelScene : Control
     // ---------------------------------------------------------------------
     // HUD / overlays
     // ---------------------------------------------------------------------
-    private readonly record struct CardHudState(string SeedId, int Cost, int Cooldown, int Recharge, int SelectIndex);
+    private readonly record struct CardHudState(string SeedId, int Cost, int Cooldown, int Recharge, int SelectIndex,
+        string ImitaterTargetId = "");
 
     private int ActiveCardCount => _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count > 0
         ? _runtime.BattleCards.Count
@@ -6717,7 +6728,7 @@ public partial class LevelScene : Control
             foreach (var card in _runtime.BattleCards)
             {
                 result.Add(new CardHudState(card.SeedId, card.Cost, card.CooldownTicks,
-                    card.RechargeTicks, result.Count));
+                    card.RechargeTicks, result.Count, card.ImitaterTargetId));
             }
             return result;
         }
@@ -6807,7 +6818,10 @@ public partial class LevelScene : Control
                 //   Pico129 price is drawn after and outside the darkening clip, always black.
                 // The cost is read from GameData plants.json every frame: changing
                 // PlantDef.Cost (or a reanim texture) updates the card on the next draw.
-                var liveCost = _packetRenderer.FindCost(card.SeedId) ?? card.Cost;
+                // R150: Imitater's displayed/affordability cost is the target dynamic cost
+                // already stored on BattleCardState (source GetCost/mImitaterType).
+                var liveCost = !string.IsNullOrEmpty(card.ImitaterTargetId)
+                    ? card.Cost : _packetRenderer.FindCost(card.SeedId) ?? card.Cost;
                 var selected = card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex;
                 // Source SeedPacket::Draw: while gameScene != PLAYING the packet grayness is
                 // mSeedBank->mCutSceneDarken (255 -> 128 across the bank right-shift); battle
@@ -6816,7 +6830,8 @@ public partial class LevelScene : Control
                     ? SeedPacketLayout.ResolveStyle(true, _runtime.SpendableSun, liveCost, selected,
                         card.Cooldown, card.Recharge, drawCost: true)
                     : new SeedPacketStyle(0f, _runtime.SeedBankCutsceneDarken, true);
-                _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice);
+                _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice,
+                    imitaterTargetId: card.ImitaterTargetId);
             }
 
             if (_fontSun != null)
@@ -6959,7 +6974,8 @@ public partial class LevelScene : Control
             var art = CardArtRect(slot);
             var selected = _runtime.SelectedCard == slot;
             var style = ConveyorHudLayout.PacketStyle(selected);
-            _packetRenderer.Draw(canvas, card.CardId, art.Position, 1f, style, _fontPrice, clip);
+            _packetRenderer.Draw(canvas, card.CardId, art.Position, 1f, style, _fontPrice, clip,
+                imitaterTargetId: card.ImitaterTargetId);
         }
     }
 

@@ -1,0 +1,72 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI;
+using PVZGodotZP.UI.Menus;
+
+namespace PVZGodotZP.Dev;
+/// <summary>R150 gap-close probe: all nine purple plant chooser cards + bank target card and
+/// hand-placement ghosts (Imitater uses its target Peashooter); Cob READY pulse + cob_launch
+/// real Foley cue; GloomCloud/WinterImpact checked by existing P1 probe; Cob particles by Cob probe.</summary>
+public partial class R150GapProbe : Node2D
+{
+    private const BindingFlags BF=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
+    private string _outDir="work/r150"; private int _pass,_fail; private int _w=800;
+    private void Check(string n,bool ok,string d=""){if(ok)_pass++;else _fail++;GD.Print((ok?"R150G PASS ":"R150G FAIL ")+n+(d.Length>0?" | "+d:""));}
+    private async Task Frames(int n){for(var i=0;i<n;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);}
+    private static T Fld<T>(object o,string n)=>((T?)o.GetType().GetField(n,BF)?.GetValue(o))??throw new Exception("field "+n);
+    private static void SetF(object o,string n,object? v)=>o.GetType().GetField(n,BF)?.SetValue(o,v);
+    private static object Call(object o,string n,params object?[] a)=>o.GetType().GetMethod(n,BF)!.Invoke(o,a)!;
+    private static object? Prop(object o,string n)=>o.GetType().GetProperty(n,BF)?.GetValue(o);
+    private async Task Capture(string file){await Frames(2);await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);var img=GetViewport().GetTexture()?.GetImage()??throw new Exception("vp");GD.Print($"R150G SHOT {Path.Combine(_outDir,file)} {img.SavePng(Path.Combine(_outDir,file))}");}
+    public override void _Ready(){foreach(var a in OS.GetCmdlineUserArgs()){if(a.StartsWith("--out="))_outDir=a[6..];if(a.StartsWith("--width="))_w=int.Parse(a[8..]);}_outDir=Path.GetFullPath(_outDir);_=RunAsync();}
+    private async Task<(LevelScene,LevelRuntime)> Boot(string tag,string[] picks,string imitaterTarget)
+    {
+        var data=PVZGodotZP.Data.GameDataLoader.LoadEmbedded();var prof=Path.Combine(_outDir,"profile_"+tag+"_"+_w+".json");if(File.Exists(prof))File.Delete(prof);File.WriteAllText(prof,JsonSerializer.Serialize(new Dictionary<string,object?>{["Name"]="r150"+tag,["Language"]="en",["Level"]=11,["Unlocks"]=data.Plants.Select(p=>p.Id).Append("SHOVEL").Distinct().ToList(),["AdventureFinished"]=false,["Purchases"]=0,["Coins"]=5000}));OS.SetEnvironment("PVZ_PROFILE_PATH",prof);
+        var scene=GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn").Instantiate<LevelScene>();typeof(LevelScene).GetField("_levelId",BF)!.SetValue(scene,"3-1");typeof(LevelScene).GetField("_seed",BF)!.SetValue(scene,20261250u);AddChild(scene);await Frames(5);var rt=Fld<LevelRuntime>(scene,"_runtime");if(rt.Phase==LevelPhase.Intro)rt.SkipIntro();await Frames(3);Call(scene,"EnsureChooserState");Call(scene,"SettleChooserForTest");await Frames(2);
+        var sel=(List<string>)Fld<object>(scene,"_chooserSelection");foreach(var id in picks){var seed=Call(scene,"ChooserFindSeedById",id);if(id=="IMITATER")SetF(seed,"ImitaterTargetId",imitaterTarget);Call(scene,"ChooserPickSeed",seed);}Call(scene,"LandAllChooserFlights");
+        Call(scene,"ConfirmChooser",sel.ToList());Call(scene,"AdvanceChooserForTest",200);var guard=0;while(rt.Phase!=LevelPhase.Battle&&guard++<5000)rt.Step();await Frames(3);SetF(rt,"_battleSun",100000);SetF(rt,"_waveCountdown",1_000_000);SetF(rt,"_skySunCountdown",1_000_000);return (scene,rt);
+    }
+    private void SpawnBase(LevelRuntime rt,string actorId,int col,int row)=>rt.Bridge.Spawn(new ActorSpawnRequest(actorId,BoardGeometry.GridToPixelX(col),BoardGeometry.GridToPixelY(col,row,rt.Plan.Terrain),row,true,false,string.Empty,Array.Empty<string>()));
+    private async Task RunAsync(){try{
+        Directory.CreateDirectory(_outDir);Engine.TimeScale=0;GetTree().Paused=false;MenuSettings.EnsureLoaded();MenuSettings.HdTextures=false;MenuSettings.Widescreen16x9=_w>1000;MenuSettings.Save();WidescreenLayout.ApplyDisplayMode(_w>1000);DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless,true);DisplayServer.WindowSetSize(new Vector2I(_w,_w>1000?720:600));await Frames(4);
+        var cat=ActorCatalog.LoadEmbedded();string BodyOf(string actorId)=>cat.Get(actorId).Reanim!.Body;
+        // Scene A: six premium chooser cards (plus Imitater/other purple still in chooser pool).
+        var picksA=new[]{"GATLING_PEA","TWIN_SUNFLOWER","GLOOM_SHROOM","CATTAIL","WINTER_MELON","GOLD_MAGNET"};
+        var tag="A";var data=PVZGodotZP.Data.GameDataLoader.LoadEmbedded();var prof=Path.Combine(_outDir,"profile_"+tag+"_"+_w+".json");if(File.Exists(prof))File.Delete(prof);File.WriteAllText(prof,JsonSerializer.Serialize(new Dictionary<string,object?>{["Name"]="r150a",["Language"]="en",["Level"]=11,["Unlocks"]=data.Plants.Select(p=>p.Id).Append("SHOVEL").Distinct().ToList(),["AdventureFinished"]=false,["Purchases"]=0,["Coins"]=5000}));OS.SetEnvironment("PVZ_PROFILE_PATH",prof);
+        var sa=GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn").Instantiate<LevelScene>();typeof(LevelScene).GetField("_levelId",BF)!.SetValue(sa,"3-1");typeof(LevelScene).GetField("_seed",BF)!.SetValue(sa,20261250u);AddChild(sa);await Frames(5);var ra=Fld<LevelRuntime>(sa,"_runtime");if(ra.Phase==LevelPhase.Intro)ra.SkipIntro();await Frames(3);Call(sa,"EnsureChooserState");Call(sa,"SettleChooserForTest");await Frames(2);
+        var allNine=new[]{"GATLING_PEA","TWIN_SUNFLOWER","GLOOM_SHROOM","CATTAIL","WINTER_MELON","GOLD_MAGNET","SPIKEROCK","COB_CANNON"};var chooserHasAll=Fld<bool>(sa,"_chooserHasImitater")&&allNine.All(id=>Call(sa,"ChooserFindSeedById",id)!=null);
+        Check("chooser shows all 8 premium grid cards + Imitater button (9 purple)",chooserHasAll,$"imitater={Fld<bool>(sa,"_chooserHasImitater")} missing=[{string.Join(",",allNine.Where(id=>Call(sa,"ChooserFindSeedById",id)==null))}]");await Capture("chooser_all9.png");
+        var sel=(List<string>)Fld<object>(sa,"_chooserSelection");foreach(var id in picksA)Call(sa,"ChooserPickSeed",Call(sa,"ChooserFindSeedById",id));Call(sa,"LandAllChooserFlights");Call(sa,"ConfirmChooser",sel.ToList());Call(sa,"AdvanceChooserForTest",200);var g=0;while(ra.Phase!=LevelPhase.Battle&&g++<5000)ra.Step();await Frames(3);SetF(ra,"_battleSun",100000);SetF(ra,"_waveCountdown",1_000_000);SetF(ra,"_skySunCountdown",1_000_000);
+        Check("SceneA battle bank shows the six chosen purple target cards with dynamic costs",ra.BattleCards.Count==6&&ra.BattleCards.Select(c=>c.SeedId).SequenceEqual(picksA),$"bank=[{string.Join(",",ra.BattleCards.Select(c=>c.SeedId+":"+c.Cost))}]");await Capture("bank_purple_A.png");
+        SpawnBase(ra,"P_08",1,1);SpawnBase(ra,"P_02",2,1);SpawnBase(ra,"P_11",3,1);SpawnBase(ra,"P_40",4,1);SpawnBase(ra,"P_32",5,1);SpawnBase(ra,"P_17",2,2);
+        var casesA=new (string Card,string Body,int Col,int Row)[]{("GATLING_PEA",BodyOf("P_41"),1,1),("TWIN_SUNFLOWER",BodyOf("P_42"),2,1),("GLOOM_SHROOM",BodyOf("P_43"),3,1),("CATTAIL",BodyOf("P_44"),2,2),("WINTER_MELON",BodyOf("P_45"),4,1),("GOLD_MAGNET",BodyOf("P_46"),5,1)};
+        var allOk=true;var details=new List<string>();
+        foreach(var c in casesA){var slot=ra.BattleCards.ToList().FindIndex(x=>x.SeedId==c.Card);ra.SelectBattleCard(slot);var px=BoardGeometry.GridToPixelX(c.Col);var py=BoardGeometry.GridToPixelY(c.Col,c.Row,ra.Plan.Terrain);var mouse=new Vector2(px+15,py+20);typeof(LevelScene).GetMethod("UpdatePlantCursorPreview",BF)!.Invoke(sa,new object?[]{(Vector2?)mouse});var ghost=Fld<object>(sa,"_plantCursorGhost");var prev=Fld<object>(sa,"_plantGridPreview");var ghostBody=Prop(ghost,"Body") as ReanimPlayer;var prevBody=Prop(prev,"Body") as ReanimPlayer;var gv=ghostBody?.Definition?.Name??"";var pv=prevBody?.Definition?.Name??"";var ok=(bool)Prop(ghost,"Visible")!&&(bool)Prop(prev,"Visible")!&&(bool)Prop(ghost,"IsConfigured")!&&(bool)Prop(prev,"IsConfigured")!&&gv==c.Body&&pv==c.Body;allOk&=ok;details.Add($"{c.Card}:{gv}/{pv} vis={(bool)Prop(ghost,"Visible")!}/{(bool)Prop(prev,"Visible")!}");ra.CancelBattleSelection();}
+        Check("SceneA six purple cards: hand ghost + valid-cell translucent preview configured with own reanim",allOk,string.Join(";",details));
+        ra.SelectBattleCard(ra.BattleCards.ToList().FindIndex(x=>x.SeedId=="CATTAIL"));typeof(LevelScene).GetMethod("UpdatePlantCursorPreview",BF)!.Invoke(sa,new object?[]{(Vector2?)new Vector2(BoardGeometry.GridToPixelX(2)+15,BoardGeometry.GridToPixelY(2,2,ra.Plan.Terrain)+20)});await Capture("ghost_Cattail.png");ra.CancelBattleSelection();sa.QueueFree();await Frames(4);
+        // Scene B: Spikerock + Cob + Imitater(target Peashooter).
+        var picksB=new[]{"SPIKEROCK","COB_CANNON","IMITATER","KERNEL_PULT","LILY_PAD","PEASHOOTER"};var (sb,rb)=await Boot("B",picksB,"PEASHOOTER");
+        Check("SceneB bank includes Imitater(target Peashooter dynamic cost/art), Spikerock, Cob",rb.BattleCards.Any(c=>c.SeedId=="IMITATER"&&c.ImitaterTargetId=="PEASHOOTER"&&c.Cost==100)&&rb.BattleCards.Any(c=>c.SeedId=="SPIKEROCK")&&rb.BattleCards.Any(c=>c.SeedId=="COB_CANNON"));await Capture("bank_purple_B.png");
+        SpawnBase(rb,"P_22",1,1);SpawnBase(rb,"P_35",2,4);SpawnBase(rb,"P_35",3,4);
+        var casesB=new (string Card,string Body,int Col,int Row)[]{("SPIKEROCK",BodyOf("P_47"),1,1),("COB_CANNON",BodyOf("P_48"),2,4),("IMITATER",BodyOf("P_01"),5,1)};
+        var okB=true;details.Clear();foreach(var c in casesB){var slot=rb.BattleCards.ToList().FindIndex(x=>x.SeedId==c.Card);rb.SelectBattleCard(slot);var px=BoardGeometry.GridToPixelX(c.Col);var py=BoardGeometry.GridToPixelY(c.Col,c.Row,rb.Plan.Terrain);var mouse=new Vector2(px+15,py+20);typeof(LevelScene).GetMethod("UpdatePlantCursorPreview",BF)!.Invoke(sb,new object?[]{(Vector2?)mouse});var ghost=Fld<object>(sb,"_plantCursorGhost");var prev=Fld<object>(sb,"_plantGridPreview");var gv=((Prop(ghost,"Body") as ReanimPlayer)?.Definition?.Name)??"";var pv=((Prop(prev,"Body") as ReanimPlayer)?.Definition?.Name)??"";var ok=(bool)Prop(ghost,"Visible")!&&(bool)Prop(prev,"Visible")!&&(bool)Prop(ghost,"IsConfigured")!&&gv==c.Body&&pv==c.Body;okB&=ok;details.Add($"{c.Card}:{gv}/{pv} vis={(bool)Prop(ghost,"Visible")!}/{(bool)Prop(prev,"Visible")!}");if(c.Card=="COB_CANNON")await Capture("ghost_Cob_Cannon.png");if(c.Card=="IMITATER")await Capture("ghost_Imitater_Peashooter.png");rb.CancelBattleSelection();}
+        Check("SceneB Spikerock/Cob/Imitater: ghosts valid; Imitater ghost uses target Peashooter reanim",okB,string.Join(";",details));
+        // Cob READY pulse + cob_launch Foley real cue.
+        var cobSlot=rb.BattleCards.ToList().FindIndex(x=>x.SeedId=="COB_CANNON");var planted=rb.TryPlant(cobSlot,2,4);var cobSnap=((IActorCombatBridge)rb.Bridge).SnapshotActors().FirstOrDefault(s=>s.IsPlant&&s.IsAlive&&s.ActorId=="P_48");var cob=((ActorSceneBridge)rb.Bridge).TryGetActorState(cobSnap.Handle);for(var i=0;i<625;i++)rb.Step();var cobNode=Fld<Dictionary<long,Actor>>((ActorSceneBridge)rb.Bridge,"_actors")[cob.Handle];var colors=new HashSet<float>();for(var i=0;i<80;i++){cobNode.SyncVisualFrame();colors.Add(MathF.Round(cobNode.Sprite!.Body!.Tint.R,2));rb.Step();}
+        Check("COB READY deterministic pulse color changes over75-tick phase",planted&&cob.State==62&&colors.Count>=3,$"state={cob.State} colors=[{string.Join(",",colors.OrderBy(x=>x).Take(12))}]");
+        var beforeLaunch=rb.Audio.CueLog.Count(x=>x=="cob_launch");var picked=rb.TryPickCobCannonAt(new Vector2(cob.X+30,cob.Y+30));var fired=rb.TryFireCobCannonTargetAt(new Vector2(620,300));for(var i=0;i<55;i++)rb.Step();var cues=rb.Audio.CueLog.Count(x=>x=="cob_launch")-beforeLaunch;
+        Check("cob_launch registered Foley row76 produces real cue after firing timed0.48",picked&&fired&&cues==1,$"picked={picked} fired={fired} newCues={cues}");
+        GD.Print($"R150G SUMMARY width={_w} pass={_pass} fail={_fail}");
+    }catch(Exception e){_fail++;GD.Print("R150G EXCEPTION "+e);GD.Print($"R150G SUMMARY width={_w} pass={_pass} fail={_fail}");}await Frames(2);GetTree().Quit(_fail==0?0:1);}
+}

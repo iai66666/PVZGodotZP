@@ -10,6 +10,7 @@ namespace PVZGodotZP.Presentation.Actors;
 public sealed partial class PlantActor
 {
     private int _cobCannonVisualState = -1;
+    private bool _cobReadyFlashing;
 
     private bool ApplyCobCannonVisual()
     {
@@ -33,6 +34,22 @@ public sealed partial class PlantActor
             body.SeekFramePosition(0f);
             body.AutoAdvance = !isTickDriven;
             _cobCannonVisualState = state;
+        }
+        // R150: READY phase flashes the cannon (source CobCannon_cob track GetFlashingColor
+        // on mMainCounter,75). Approximate over the whole Cob reanim player with a deterministic
+        // triangle light pulse; arming/loading/firing restore white.
+        if (state == CobCannonComponent.StateReady)
+        {
+            var phase = Host.Tick % 75;
+            var wave = phase < 38 ? phase / 37f : (74 - phase) / 36f;
+            var brightness = 0.55f + 0.45f * Math.Clamp(wave, 0f, 1f);
+            body.SetColorOverride(new Color(brightness, brightness, brightness, 1f), Colors.Black);
+            _cobReadyFlashing = true;
+        }
+        else if (_cobReadyFlashing)
+        {
+            body.SetColorOverride(Colors.White, Colors.Black);
+            _cobReadyFlashing = false;
         }
         return true;
     }

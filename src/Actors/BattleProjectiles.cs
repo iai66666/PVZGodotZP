@@ -88,6 +88,9 @@ public abstract class BattleProjectile
     {
         Definition = definition ?? throw new ArgumentNullException(nameof(definition));
         Id = id;
+        // R150: owning actor handle for source impact particles routed as actor events.
+        // Host.SpawnProjectile fills from ActorProjectileRequest.OwnerActorId after Create.
+        // Manual/test projectiles leave 0 (no event owner).
         ProjectileId = definition.Id;
         X = x;
         Y = y;
@@ -104,6 +107,7 @@ public abstract class BattleProjectile
     }
 
     public int Id { get; }
+    public long OwnerHandle { get; set; }
     public ProjectileDefinition Definition { get; }
     public string ProjectileId { get; }
     public float X { get; set; }

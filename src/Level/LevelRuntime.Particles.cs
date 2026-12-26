@@ -287,6 +287,13 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void SpawnProjectileHitParticles(BattleProjectile projectile, float projectileX, ActorSnapshot zombie)
     {
+        // R150 P45: DoImpact WINTERMELON adds PARTICLE_WINTERMELON at lastPos+(30,30), renderOrder+1,
+        // on both direct and splash-only impact (independent of splat kind).
+        if (projectile.ProjectileId == "WINTER_MELON")
+            ReportOwnerParticle(projectile.OwnerHandle, "wintermelonimpact",
+                (projectile is LobbedProjectile wl ? wl.LastX : projectileX) + 30f,
+                (projectile is LobbedProjectile wl2 ? wl2.LastWorldY : projectile.Y) + 30f,
+                RowBandZ.Particle(projectile.Row) + 1);
         var kind = projectile.SplatKind;
         if (kind == ProjectileSplatKind.None)
             return;
@@ -311,6 +318,11 @@ public sealed partial class LevelRuntime
     /// <summary>Projectile::DoImpact else-branch (no zombie): world-space splat at mPos+12.</summary>
     private void SpawnProjectileHitParticles(BattleProjectile projectile, float projectileX)
     {
+        if (projectile.ProjectileId == "WINTER_MELON")
+            ReportOwnerParticle(projectile.OwnerHandle, "wintermelonimpact",
+                (projectile is LobbedProjectile wl ? wl.LastX : projectileX) + 30f,
+                (projectile is LobbedProjectile wl2 ? wl2.LastWorldY : projectile.Y) + 30f,
+                RowBandZ.Particle(projectile.Row) + 1);
         var kind = projectile.SplatKind;
         if (kind == ProjectileSplatKind.None)
             return;

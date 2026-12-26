@@ -5105,7 +5105,7 @@
             "damageRangeFlags": 9,
             "hitCue": "splat",
             "attackCue": "",
-            "cloudParticle": "",
+            "cloudParticle": "gloomcloud",
             "cloudOffsetX": 40,
             "cloudOffsetY": 40,
             "cloudTicks": [

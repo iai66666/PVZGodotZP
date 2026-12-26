@@ -53,6 +53,7 @@ public sealed partial class LevelRuntime
             request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay, rotation,
             Plan.Terrain, Plan.Rows, request.LobbedVelocityZ, request.LobbedAccelerationZ, rotationStart,
             request.TargetHandle, cobTargetX, cobTargetRow);
+        projectile.OwnerHandle = request.OwnerActorId;
         _projectiles.Add(projectile);
         SpawnProjectileTrail(projectile);
     }

@@ -130,6 +130,8 @@ public sealed class RuntimeSeedPacketRenderer
     public string LastBackgroundSource { get; private set; } = string.Empty;
     public int LastBackgroundTextureWidth { get; private set; }
     public int LastBackgroundVariantCel { get; private set; }
+    /// <summary>R150 P49: target identity used by the last Draw for an Imitater card.</summary>
+    public string LastImitaterTargetId { get; private set; } = string.Empty;
 
     /// <summary>
     /// Nominal sun price of a card: plants.json plants use the live GameData.PlantDef.Cost
@@ -303,13 +305,32 @@ public sealed class RuntimeSeedPacketRenderer
     /// non-Actor card ids ("EXPLODE_O_NUT") both resolve through CardCatalog.
     /// </summary>
     public void Draw(CanvasItem canvas, string cardId, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null, float alpha = 1f)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null, float alpha = 1f,
+        string imitaterTargetId = "")
     {
         if (canvas == null || string.IsNullOrWhiteSpace(cardId) || scale <= 0f || alpha <= 0f)
             return;
         if (_cards.TryGet(cardId, out var identity))
         {
-            DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect, alpha);
+            CardIdentity? imitationTarget = null;
+            LastImitaterTargetId = string.Empty;
+            if (string.Equals(identity.Id, "IMITATER", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(imitaterTargetId) &&
+                _cards.TryGet(imitaterTargetId, out var targetIdentity) &&
+                !string.Equals(targetIdentity.Id, "IMITATER", StringComparison.OrdinalIgnoreCase))
+            {
+                imitationTarget = targetIdentity;
+                LastImitaterTargetId = targetIdentity.Id;
+            }
+            DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect, alpha, imitationTarget);
+            if (imitationTarget is not null)
+            {
+                // R150: visual purple premium/imitater badge over the gray Imitater packet
+                // whose illustration, background cel0 and cost come from the chosen target.
+                var badge = new Rect2(origin.X + 2f * scale, origin.Y + 2f * scale, 10f * scale, 10f * scale);
+                DrawSolidRectClipped(canvas, badge, new Color(0.48f, 0.18f, 0.72f, Math.Clamp(alpha, 0f, 1f)), clipRect);
+                canvas.DrawRect(badge, new Color(0.92f, 0.78f, 1f, Math.Clamp(alpha, 0f, 1f)), false, MathF.Max(1f, scale));
+            }
             return;
         }
         // Unknown legacy id: keep the pre-r26 graceful fallback (base + live plant price if any).
@@ -403,8 +424,10 @@ public sealed class RuntimeSeedPacketRenderer
     }
 
     private void DrawCore(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect, float alpha = 1f)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect, float alpha = 1f,
+        CardIdentity? imitationTarget = null)
     {
+        var artIdentity = imitationTarget ?? identity;
         var x = origin.X;
         var y = origin.Y;
         var w = SeedPacketLayout.Width * scale;
@@ -459,13 +482,13 @@ public sealed class RuntimeSeedPacketRenderer
         Rect2 artRect = default;
         var artIsSheet = false;
         var sheetSource = default(Rect2);
-        if (identity.ArtKind == CardArtKind.Image)
+        if (artIdentity.ArtKind == CardArtKind.Image)
         {
-            var imageTexture = ResolveCardImage(identity.ImageFile);
+            var imageTexture = ResolveCardImage(artIdentity.ImageFile);
             if (imageTexture != null)
             {
                 artTexture = imageTexture;
-                artRect = ResolveImageRect(identity, imageTexture, x, y, scale);
+                artRect = ResolveImageRect(artIdentity, imageTexture, x, y, scale);
                 LastIllustrationSource = "image";
                 DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
             }
@@ -475,7 +498,7 @@ public sealed class RuntimeSeedPacketRenderer
                     $"SEEDPACKET r26 image missing card={identity.Id} file={identity.ImageFile}");
             }
         }
-        else if (identity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
+        else if (artIdentity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
         {
             // r115 user rule: packet art follows the Almanac/other packets, not r95's pre-baked
             // packet_plants.png cel. All reanimated cards use the cached reanim frame
@@ -485,16 +508,16 @@ public sealed class RuntimeSeedPacketRenderer
             // so those three 50x70 cels became blurry next to the other reanim-rendered cards.
             // A sheet is now only the last-resort fallback for an Actor with no usable reanim
             // cache (for example the original sheet-only cards). It never outranks a cached frame.
-            var allowOriginalSheet = identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
-                                     scale <= identity.SheetMaxScale + 1e-6f;
-            if (TryGetCardArt(identity, out var art) && art.HasPlant)
+            var allowOriginalSheet = artIdentity.ArtKind == CardArtKind.Actor && artIdentity.HasSheetArt &&
+                                     scale <= artIdentity.SheetMaxScale + 1e-6f;
+            if (TryGetCardArt(artIdentity, out var art) && art.HasPlant)
             {
                 // DrawCachedPlant: the 120x120 original cache has -20,-20 padding → at 1x
                 // default 60x60 at card-local (-5,-1), reanim origin (5,9). Actor card data
                 // (cards.json actorCardArt, original SeedPacket::DrawSeedPacket) supplies the
                 // scale/anchor for Chomper/Fume/Doom/Grave etc. ResolveActorArtLayout keeps
                 // every original layout and the last-resort CardArtFit rules unchanged.
-                var layout = ResolveActorArtLayout(identity, art);
+                var layout = ResolveActorArtLayout(artIdentity, art);
                 if (layout.Fitted)
                     WarnOnce($"fit:{identity.Id}:{layout.FitScale:0.####}",
                         $"SEEDPACKET r60 last-resort card fit card={identity.Id} scale={layout.FitScale:0.####} " +
@@ -578,9 +601,11 @@ public sealed class RuntimeSeedPacketRenderer
         // 32*scale, pure black in every state (native 1.0.0.1051 gray packet screenshot).
         // Price-less cards (CardIdentity.ShowPrice=false or Cost=null) draw no price at all;
         // callers also pass SeedPacketStyle.DrawCost=false for conveyor packets.
-        if (!style.DrawCost || priceFont == null || !identity.ShowPrice)
+        if (!style.DrawCost || priceFont == null || !artIdentity.ShowPrice)
             return;
-        var cost = FindCost(identity);
+        // R150: Imitater card displays target's dynamic cost (source Plant::GetCost uses
+        // mImitaterType); non-Imitater cards still use their own identity.
+        var cost = imitationTarget is not null ? FindCost(artIdentity) : FindCost(identity);
         if (cost is not { } value)
             return;
         var text = SeedPacketLayout.CostText(value);
