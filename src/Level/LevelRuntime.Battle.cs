@@ -100,7 +100,6 @@ public sealed partial class LevelRuntime
         InitializeModeBattle();
         PrepareGravesForBattle();
         ResetRoofSkyDropState();
-        PlaceRoofFlowerPots();
         GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
     }

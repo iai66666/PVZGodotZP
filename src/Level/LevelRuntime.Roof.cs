@@ -11,9 +11,10 @@ public sealed partial class LevelRuntime
 
     /// <summary>
     /// W5 M1: CutScene::AddFlowerPots (1036-1070) via the M0 FlowerPotRules cell table.
-    /// Called during battle initialization (after the same sky-sun init draw that Board::Initialize
-    /// does) and only on TerrainKind.Roof, so no old level RNG stream changes. Each pot is a
-    /// real NewPlant: Bridge.Spawn runs PlantInitialize's body-rate/blink rolls and its Pot reanim.
+    /// Called through the one-shot CutScene::PlaceLawnItems path (with PlaceRake), when the
+    /// original pan-left/preview begins — not at battle initialization. Only on TerrainKind.Roof,
+    /// so no old level RNG stream changes. Each pot is a real NewPlant: Bridge.Spawn runs
+    /// PlantInitialize's body-rate/blink rolls and its Pot reanim; AddFlowerPots is silent.
     /// </summary>
     private void PlaceRoofFlowerPots()
     {

@@ -776,11 +776,13 @@ public sealed partial class LevelRuntime
     // ---- RAKE (optional store item; ALL levels after Round8) -------------------------------
     private bool _rakeLawnItemsPlaced;
 
-    /// <summary>Round8 CutScene::PlaceLawnItems 594-612 mPlacedLawnItems: one-shot per board.</summary>
+    /// <summary>Round8 CutScene::PlaceLawnItems 594-612 mPlacedLawnItems: one-shot per board.
+    /// Original order is AddFlowerPots then PlaceRake (mowers were already initialised).</summary>
     private void EnsureCutSceneRakePlaced()
     {
         if (_rakeLawnItemsPlaced) return;
         _rakeLawnItemsPlaced = true;
+        PlaceRoofFlowerPots();
         PlaceRake();
     }
 

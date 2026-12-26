@@ -120,9 +120,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Data = data;
         Definition = definition;
         Plan = plan;
-        // r141 Round8: profile.StorePurchases["RAKE"] (0..3 charges) feeds Board::PlaceRake on
-        // EVERY level, not only ScaryPotter; Board::PlaceRake 1564-1614 consumes one charge
-        // when CutScene::PlaceLawnItems calls it. Non-RAKE levels capture 0 (WhenWritingDefault).
+        // r141/R161 Round8: profile.StorePurchases["RAKE"] (0..1 single-use charge) feeds Board::PlaceRake on
+        // EVERY level, not only ScaryPotter; Board::PlaceRake 1564-1614 consumes the charge
+        // when CutScene::PlaceLawnItems calls it, and the next store visit requires a repurchase.
+        // Non-RAKE levels capture 0 (WhenWritingDefault).
         _scaryPotterRakeChargesAtStart = Math.Max(0, rakeCharges);
         _scaryPotterRakeCharges = _scaryPotterRakeChargesAtStart;
         Assets = assets;

@@ -12,7 +12,7 @@ public enum StoreItemKind
     Permanent,
     /// <summary>Extra seed slots: ++mPurchases[PACKET_UPGRADE] 0..4, cost from CoinRules.GetPacketUpgradeCost.</summary>
     PacketUpgrade,
-    /// <summary>Sets mPurchases[RAKE] = rakeCharges (3); sold out while nonzero; consumable by a future board.</summary>
+    /// <summary>Sets mPurchases[RAKE] = rakeCharges (1); sold out while nonzero; one board use consumes it.</summary>
     Rake,
     /// <summary>Offset inventory: value&lt;offset ? offset : value; value += unitsPerPurchase; sold out at soldOutAtOrAbove.</summary>
     Inventory,
@@ -107,7 +107,7 @@ public sealed class StoreItemDefinition
     /// <summary>Internal coin units (display through CoinRules.GetMoneyString which multiplies by 10).</summary>
     public int Cost { get; set; }
     public int MaxTiers { get; set; } = 4;
-    public int RakeCharges { get; set; } = 3;
+    public int RakeCharges { get; set; } = 1;
     public int UnitsPerPurchase { get; set; } = 1;
     public int SoldOutAtOrAbove { get; set; }
     public bool ShowX5 { get; set; }
