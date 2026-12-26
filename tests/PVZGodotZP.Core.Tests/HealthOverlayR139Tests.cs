@@ -151,45 +151,58 @@ public class HealthOverlayR139Tests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
-    public void RowHealthLayers_AreSeparateDedicatedBands_AboveSameRowCore_AndBelowNextRow(int row)
+    public void HealthLayers_AreGlobalTopBands_AboveAllPlantProjectiles_AndBelowTopEffects(int row)
     {
-        // Expanded round30: plant HP slot80, zombie HP slot82 in the stride100 row band.
-        Assert.Equal(RowBandZ.PlantHealth(row), HealthOverlayRules.PlantHealthLayerZ(row));
-        Assert.Equal(RowBandZ.ZombieHealth(row), HealthOverlayRules.ZombieHealthLayerZ(row));
-        Assert.Equal(5 + RowBandZ.PlantHealth(row), HealthOverlayRules.PlantHealthEffectiveZ(row));
-        Assert.Equal(5 + RowBandZ.ZombieHealth(row), HealthOverlayRules.ZombieHealthEffectiveZ(row));
+        // R145 follow-up: all rows share global plant HP rel583/eff588 and zombie HP rel584/eff589.
+        Assert.Equal(583, HealthOverlayRules.PlantHealthLayerZ(row));
+        Assert.Equal(584, HealthOverlayRules.ZombieHealthLayerZ(row));
+        Assert.Equal(588, HealthOverlayRules.PlantHealthEffectiveZ(row));
+        Assert.Equal(589, HealthOverlayRules.ZombieHealthEffectiveZ(row));
+        Assert.Equal(RowBandZ.GlobalPlantHealth(row), HealthOverlayRules.PlantHealthLayerZ(row));
+        Assert.Equal(RowBandZ.GlobalZombieHealth(row), HealthOverlayRules.ZombieHealthLayerZ(row));
         Assert.True(HealthOverlayRules.ZombieAbovePlant(row));
         Assert.True(HealthOverlayRules.AboveSameRowCoreAndDust(row));
-        // above every same-row plant/ordinary/Dancer body/head/arm/projectile/mower/hit/particle/dust
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Plant(row));
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.ZombieBody(row));
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.DancerArm(row));
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Projectile(row));
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Mower(row));
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.HitParticle(row));
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Particle(row));
-        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Dust(row));
-        // below next row's ice slot and every next-row core layer
-        Assert.True(HealthOverlayRules.BelowNextRowGroundAndCore(row));
-        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowFirstBoardSlotZ(row));
-        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowPlantZ(row));
-        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowZombieZ(row));
-        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowProjectileZ(row));
-        // existing same-row highest effects (fire/fwoosh slot85) stay above the health layers
-        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < RowBandZ.HighestEffect(row));
+        Assert.True(HealthOverlayRules.AboveAllPlantProjectiles(row));
+        Assert.True(HealthOverlayRules.BelowTopEffectsAndHud(row));
+        // Above EVERY plant row / zombie row / legacy projectile effect / mower / particles / dust,
+        // and strictly above the r145 global plant-projectile bodies (rel579/eff584).
+        foreach (var r in Enumerable.Range(0, HealthOverlayRules.MaxRows))
+        {
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Plant(r));
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.ZombieBody(r));
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.DancerArm(r));
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Projectile(r));
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Mower(r));
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.HitParticle(r));
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Particle(r));
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Dust(r));
+            Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) > RowBandZ.GlobalPlantHealth(r));
+            Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) > ProjectileRowLayerRules.GlobalPlantProjectileZ);
+            Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > ProjectileRowLayerRules.GlobalPlantProjectileZ);
+            Assert.True(HealthOverlayRules.PlantHealthEffectiveZ(row) > ProjectileRowLayerRules.EffectiveRowLayerZ(r));
+            Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(row) > ProjectileRowLayerRules.EffectiveRowLayerZ(r));
+        }
+        // The old row-local below-next-row contract is intentionally superseded by the global band.
+        if (row < 5) Assert.False(HealthOverlayRules.BelowNextRowGroundAndCore(row)); // top row coincidentally below virtual row6
+        // Still below top-row fwoosh/fire impact (rel585/eff590), preview591, Fog593, Hud595.
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < RowBandZ.HighestEffect(5));
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(row) < 590);
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(row) < 591);
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(row) < 595);
     }
 
     [Fact]
     public void Row5_HealthLayersStayBelowCursorPreviewAndHud()
     {
         Assert.False(HealthOverlayRules.HasNextRow(5));
-        Assert.Equal(585, HealthOverlayRules.PlantHealthEffectiveZ(5));
-        Assert.Equal(587, HealthOverlayRules.ZombieHealthEffectiveZ(5));
-        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 590); // HighestBoardZ
+        Assert.Equal(588, HealthOverlayRules.PlantHealthEffectiveZ(5));
+        Assert.Equal(589, HealthOverlayRules.ZombieHealthEffectiveZ(5));
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 590); // HighestBoardZ (and top fwoosh rel585/eff590)
         Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 591); // CursorPreview
-        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 592); // TopUi/Hud
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 595); // TopUi/Hud
         Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 612); // Pause (TopUi+20)
         Assert.True(HealthOverlayRules.PlantHealthEffectiveZ(5) < HealthOverlayRules.ZombieHealthEffectiveZ(5));
+        Assert.True(HealthOverlayRules.PlantHealthEffectiveZ(5) > ProjectileRowLayerRules.EffectiveRowLayerZ(0));
     }
 
     [Theory]
@@ -203,7 +216,8 @@ public class HealthOverlayR139Tests
         Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > raisedRel);
         Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) > raisedRel);
         Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > RowBandZ.Dust(row));
-        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowFirstBoardSlotZ(row));
+        Assert.True(HealthOverlayRules.AboveAllPlantProjectiles(row));
+        Assert.True(HealthOverlayRules.BelowTopEffectsAndHud(row));
     }
 
     [Fact]

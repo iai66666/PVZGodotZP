@@ -62,6 +62,16 @@ public static class RowBandZ
     public const int PlantHealthLayerOffset = 80;
     public const int ZombieHealthLayerOffset = 82;
     public const int HighestRowOffset = 85;
+    // R145 follow-up: health overlays are no longer row-local slots. All plant-projectile
+    // bodies share global rel579/eff584, so every row's plant health must sit above that.
+    // Use the two free top-row slots 83/84 (rel583/584, eff588/589): strictly above every
+    // projectile (eff584), below top-row fwoosh/fire-impact rel585/eff590, below preview591,
+    // Fog593, AboveFog594 and Hud/TopUi595. Plant rows share the plant-kind z and zombie kind z
+    // is exactly one above; both remain strictly below HUD. No existing row-core slot changes.
+    public const int GlobalPlantHealthOffset = 83;
+    public const int GlobalZombieHealthOffset = 84;
+    public static int GlobalPlantHealth(int row) => At(BoardGeometry.MaxRows - 1, GlobalPlantHealthOffset);
+    public static int GlobalZombieHealth(int row) => At(BoardGeometry.MaxRows - 1, GlobalZombieHealthOffset);
 
     public static int At(int row, int slot) => row * Stride + slot;
     public static int Ice(int row) => At(row, IceOffset);
@@ -78,8 +88,9 @@ public static class RowBandZ
     public static int HitParticle(int row) => At(row, HitParticleSlot);
     public static int Particle(int row) => At(row, ParticleSlot);
     public static int Dust(int row) => At(row, DustSlot);
-    public static int PlantHealth(int row) => At(row, PlantHealthLayerOffset);
-    public static int ZombieHealth(int row) => At(row, ZombieHealthLayerOffset);
+    // R145 follow-up: canonical live health-layer z is global (above every plant projectile).
+    public static int PlantHealth(int row) => GlobalPlantHealth(row);
+    public static int ZombieHealth(int row) => GlobalZombieHealth(row);
     public static int HighestEffect(int row) => At(row, HighestRowOffset);
     public static int NextRowFirstBoardSlot(int row) => Ice(row + 1);
 

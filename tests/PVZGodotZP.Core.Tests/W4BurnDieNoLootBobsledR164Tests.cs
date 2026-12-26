@@ -1079,7 +1079,11 @@ public class W4BurnDieNoLootBobsledR164Tests
         Assert.True(RowBandZ.Particle(row) > RowBandZ.Mower(row));
         Assert.True(RowBandZ.Dust(row) > RowBandZ.Particle(row));
         Assert.True(RowBandZ.PlantHealth(row) > RowBandZ.Dust(row));
-        Assert.True(RowBandZ.HighestEffect(row) > RowBandZ.ZombieHealth(row));
+        // R145 follow-up: canonical health z is global above projectiles; only top-row
+        // fwoosh/fire-impact rel585/eff590 remains above the global zombie-health rel584/eff589.
+        Assert.True(RowBandZ.PlantHealth(row) == 583 && RowBandZ.ZombieHealth(row) == 584);
+        if (row == 5) Assert.True(RowBandZ.HighestEffect(row) > RowBandZ.ZombieHealth(row));
+        else Assert.True(RowBandZ.HighestEffect(row) < RowBandZ.ZombieHealth(row));
         Assert.True(RowBandZ.Ice(row + 1) > RowBandZ.HighestEffect(row));
     }
 }

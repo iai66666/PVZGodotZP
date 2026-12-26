@@ -35,9 +35,17 @@
 
 - 根因：`LevelProjectileLayer.EnableRowLayers` 每行子层 Z=RowBandZ.Projectile(row)=row*100+50；row0 Star=rel50/eff55，在row1..5植物(100..500)/僵尸之上之下交错时被下面一行植物盖住。
 - `ProjectileRowLayerRules`新增 `GlobalPlantProjectileZ = PlantHealthLayerOffset+(RowCount-1)*Stride-1 = 579`；`RowLayerZ(row)`不再按row返回旧50+100r，统一返回579；子层相对旧controller44的Z均535 → actual `5+44+535=584`。`FireReanimZ(row)`也沿用RowLayerZ，所以激光/火豌豆（REANIM_FIRE_PEA）、投手lobbed、Star/Peas/Snow/Puff/Spike在共享主层同一规则；`ProjectileRowLayerRules.Draws`按原Row过滤不变（Row是碰撞/伤害归属，不改伤害）。
-- 实际真窗 `R145ProjectileLayerProbe`（真实3-1 Battle）读 `_projectileLayer`：6个 RowFilter0..5 child `ZIndex=[535x6]`, controller44, parent EntityRoot5 → effective `[584x6]`；`maxPlantRel=500`(plant row5, eff505) / `bulletRel579(eff584)` / plantHealth top row5 rel580(eff585) / zombieHealth row5 rel582(eff587) / highestEffect row5 rel585 / CursorPreview591 / Hud595；PASS、截图 `projectile/projectile_layer_ready.png`。
+- 实际真窗 `R145ProjectileLayerProbe`（真实3-1 Battle）读 `_projectileLayer`：6个 RowFilter0..5 child `ZIndex=[535x6]`, controller44, parent EntityRoot5 → effective `[584x6]`；`maxPlantRel=500`(plant row5, eff505) / `bulletRel579(eff584)` / highestEffect row5 rel585 eff590 / CursorPreview591 / Hud595。**初次交付时只低于最高行plant health580；后续follow-up已把全部health层抬到全局583/584，见5b最新真窗结果和`healthlift/`。** 初版截图 `projectile/projectile_layer_ready.png`。
 - 保持不变：`RowBandZ.Projectile(row)`旧slot仍用于hit/chew等row-local效果，未全改；r134 hit effects/粒子层低于新的全局子弹；row5最高fwoosh/火impact(585)仍高于子弹；HUD/preview/Fog不变；伤害/RNG不改。
-- 注意边界：本轮把子弹放到**最高row5 plant-health层下方**，满足“高于所有植物且低于（最高）植物血量层”；但row0..4原有的per-row植物血量层(80..480)低于全局弹层，因此这些低行health文字可能被全局弹道盖住。若要求每行health label都高于子弹，需要另行把所有HealthOverlay层迁到全局顶部带（会改R139/141健康层z契约），本轮未偷改；请lead决定是否接follow-up。Core原projectile行层测试已按新全局规则更新，并新增 `AllProjectileKindsShareTheGlobalPlantTier_row0StarAboveRow5Plant`（row0Star与row5同z、Row/Damage20保持）。
+- 初版限制已在R145 follow-up解决：当时低行health(80..480)在弹道之下；follow-up将**所有**植物/zombie health层迁到全局顶部带，全部植物弹道 < 全部植物血量 < 顶部UI。详见下节5b（已覆盖本条旧限制）。Core原projectile行层测试已按新全局规则更新，并新增 `AllProjectileKindsShareTheGlobalPlantTier_row0StarAboveRow5Plant`（row0Star与row5同z、Row/Damage20保持）。
+
+## 5b) R145 follow-up（commit7074847之后）：全部行health抬到全局弹道之上 — 已修，未commit
+
+- 用户要求落实“植物子弹 < 全部植物血量”，不再只保最高行。`RowBandZ`新增 `GlobalPlantHealthOffset=83` / `GlobalZombieHealthOffset=84`（top row stride → rel **583/584**, 加 EntityRoot5 → eff **588/589**）；canonical `RowBandZ.PlantHealth(row)`/`ZombieHealth(row)`与`HealthOverlayRules.PlantHealthLayerZ(row)`/`ZombieHealthLayerZ(row)`都返回全局kind band（全部row相同kind z）。
+- 实际场景不新建/删除node、不改健康文字/逻辑/可见开关、不改ActorSceneBridge与标签坐标；只z改由规则返回。植物health eff588、zombiehealth eff589：**所有植物弹道584 < 全部6个plantHP节点588 < 全部6个zombieHP节点589 < top-row fwoosh/fire impact590 < CursorPreview/TopParticle591 < Fog593/AboveFog594 < Hud/TopUi595**。同kind多row共享z，tree row顺序处理罕见跨行标签重叠；不同kind严格错开1。伤害/弹道Row/RNG不改。
+- `HealthOverlayRules`新增 `AboveAllPlantProjectiles(row)`、`BelowTopEffectsAndHud(row)`；旧`BelowNextRowGroundAndCore`仅保留函数并用于断言旧row-local契约已废止（更低行返回false）。Core健康层测试更新为全局band并逐row断言所有植物/僵尸/旧effect/mower/dust < 两端health、所有plant/zombie health > 全局弹道、<590/591/595；其它dancer测试对应最高effect仅row5仍高于health。
+- 真窗补测：`R145ProjectileLayerProbe`最新 `healthlift.log`（真实3-1 Battle）：projectile six layers eff=[584,584,584,584,584,584]；**实际6个 `HealthOverlayPlantLayer_0..5` rel=[583×6] eff=[588×6]；实际6个 `HealthOverlayZombieLayer_0..5` rel=[584×6] eff=[589×6]**；PASS **1/0**；截图`healthlift/projectile_layer_ready.png`。
+- Core follow-up：**2029/0**；LevelScene默认设置selftest **239/0**（`selftest_healthlift.log`）。未commit。
 
 ## 6) 紫卡/Imitater卡包清晰度核查 — 实测全部同绿卡HD50 mip；无代码改动；仅卡面，不是植物实现
 
@@ -71,7 +79,7 @@
 | R145MowerPoolProbe | exit0；基线/全图/overlay实测 center248.5==248.5；未改代码 |
 | R145PogoPreviewProbe | **3/0** exit0 |
 | R145BigSunProbe | **3/0** exit0 |
-| R145ProjectileLayerProbe | **1/0** exit0 |
+| R145ProjectileLayerProbe | **1/0** exit0；follow-up `healthlift.log` 实测 health nodes 588/589 > bullets584 PASS |
 | R142HdSeedProbe --purple / HDMIP诊断 | 4/0、variant widths[3,6,12,25,50,100]、cel2/1/0 scale1均50x70 |
 | R142ChooserStoreProbe | 36/1（唯一fail旧LilyPad警告交互；非音频断言） |
 | R116World3SquashProbe | 78/7（7旧历史断言）；新增水落地cue/0dB Check PASS |

@@ -15,21 +15,19 @@ namespace PVZGodotZP.Core;
 /// A zero/max-zero armor pool is omitted, so a plain zombie is just "270/270" and a conehead
 /// is "一类：xxx/xxx\n270/270". EN uses the same order with "Class 2: " / "Class 1: ".
 ///
-/// r141 row-layer contract (replaces r139's per-actor child label):
-///   Every battle row owns TWO dedicated CanvasItems that are direct children of EntityRoot(z=5):
-///     HealthOverlayPlantLayer_{row}  ZIndex = row*10 + 5  -> effective 10 + row*10
-///     HealthOverlayZombieLayer_{row} ZIndex = row*10 + 6  -> effective 11 + row*10
-///   Labels are children of those layer nodes (local ZIndex=0), so ALL health texts of a row share
-///   one band independent of Actor tree order. Above the row's whole core and effects up to dust:
-///     plant actor row*10+0, zombie +1, mower/hit/projectile +2, raised Squash/grave-rise +3, dust +4
-///   Plant HP layer (+5) is above every one of them; zombie HP layer (+6) is one slot above plant HP.
-///   +7 is the next row's first ground/ice/crater slot ((row+1)*10-3) and +8 is fwoosh/fire impact,
-///   so +5/+6 also keeps those existing higher effects above the readout. Next row's real plant
-///   (+10 rel), zombie (+11) and projectile (+12) are all above both health layers.
-///   Row 5 (last board row) tops out at effective 60 (plant) / 61 (zombie), still below
-///   HighestBoardZ 63, CursorPreview 64, HUD 65 and pause. Nothing is clamped to a HUD safe line:
-///   labels are drawn centred on the actor body and may legitimately overlap each other or HUD area
-///   (the HUD remains above by z, as before); overlapping labels are never moved or skipped.
+/// r141 row-layer nodes, revised R145 follow-up for global plant projectiles:
+///   Every battle row still owns TWO dedicated CanvasItems that are direct children of EntityRoot
+///   (z=5), but health is now a GLOBAL TOP band because all plant bullets (r145) share global z579
+///   relative / eff584 and must be below every plant health label, not only the top row's:
+///     HealthOverlayPlantLayer_{row}  ZIndex = 583 rel / eff588 (all rows share plant-kind band)
+///     HealthOverlayZombieLayer_{row} ZIndex = 584 rel / eff589 (one above all plant health)
+///   Labels remain children of their row/kind nodes (local z=0). This is strictly above every
+///   plant/zombie core, mower/hit effect, all plant-projectile bodies (FIRE_PEA/lobbed at rel579/
+///   eff584), and dust/raised Squash. It stays below top-row fwoosh/fire impact rel585/eff590,
+///   HighestBoardZ590, CursorPreview/TopParticle591, Fog593, AboveFog594 and Hud/TopUi595 (pause
+///   higher). Same-kind rows share a z; row tree order resolves rare cross-row overlaps. Nothing
+///   is clamped to a HUD safe line: labels remain centred on actor bodies and may overlap each
+///   other or HUD area (HUD remains above by z, as before).
 ///
 /// Text size is one step smaller than the FPS/TPS readout: the same face/colour pages are drawn at
 /// 0.8 logical glyph scale with a 1 logical-pixel outline (outline offsets are NOT scaled down).
@@ -72,10 +70,12 @@ public static class HealthOverlayRules
     public static string PlantHealthLayerName(int row) => PlantHealthLayerPrefix + row;
     public static string ZombieHealthLayerName(int row) => ZombieHealthLayerPrefix + row;
 
-    /// <summary>ZIndex of the plant health row layer RELATIVE to EntityRoot (add EntityRootEffectiveZ=5 for CanvasItem effective z).</summary>
-    public static int PlantHealthLayerZ(int row) => RowBandZ.PlantHealth(row);
-    /// <summary>ZIndex of the zombie health row layer RELATIVE to EntityRoot.</summary>
-    public static int ZombieHealthLayerZ(int row) => RowBandZ.ZombieHealth(row);
+    /// <summary>R145 follow-up: global plant-health band relative to EntityRoot (583); every
+    /// row shares it so all rows clear the global plant-projectile tier rel579.</summary>
+    public static int PlantHealthLayerZ(int row) => RowBandZ.GlobalPlantHealth(row);
+    /// <summary>R145 follow-up: coordinated global zombie-health band (584), exactly one above
+    /// plant health for every row, still below fwoosh/preview/Fog/HUD.</summary>
+    public static int ZombieHealthLayerZ(int row) => RowBandZ.GlobalZombieHealth(row);
     public static int PlantHealthEffectiveZ(int row) => EntityRootEffectiveZ + PlantHealthLayerZ(row);
     public static int ZombieHealthEffectiveZ(int row) => EntityRootEffectiveZ + ZombieHealthLayerZ(row);
     public static int SameRowCoreTopZ(int row) => RowBandZ.At(row, SameRowCoreTopOffset);
@@ -85,6 +85,19 @@ public static class HealthOverlayRules
     public static int NextRowZombieZ(int row) => RowBandZ.ZombieBody(row + 1);
     public static int NextRowProjectileZ(int row) => RowBandZ.Projectile(row + 1);
     public static bool HasNextRow(int row) => row >= 0 && row < MaxRows - 1;
+
+    /// <summary>R145 follow-up: both global health bands (plant eff588, zombie eff589) sit
+    /// strictly above every plant-projectile body rel579 (eff584) and below HUD/TopUi eff595.</summary>
+    public static bool AboveAllPlantProjectiles(int row) =>
+        row >= 0 && row < MaxRows &&
+        PlantHealthLayerZ(row) > ProjectileRowLayerRules.GlobalPlantProjectileZ &&
+        ZombieHealthLayerZ(row) > ProjectileRowLayerRules.GlobalPlantProjectileZ;
+
+    /// <summary>Both health bands remain below top-row fwoosh/fire impact rel585 and preview/HUD.</summary>
+    public static bool BelowTopEffectsAndHud(int row) =>
+        row >= 0 && row < MaxRows &&
+        ZombieHealthLayerZ(row) < RowBandZ.HighestEffect(MaxRows - 1) &&
+        ZombieHealthLayerZ(row) + EntityRootEffectiveZ < 595;
 
     /// <summary>Both health layers are above every same-row plant/zombie/mower/hit/projectile, raised Squash and dust.</summary>
     public static bool AboveSameRowCoreAndDust(int row) =>
