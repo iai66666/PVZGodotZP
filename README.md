@@ -17,7 +17,7 @@
 
 GitHub 官方可能对含疑似版权游戏素材的仓库执行 DMCA 下架。为避免整个源代码仓库被误封，**原版素材不放在本仓库中**，改为单独的网盘资源包提供。
 
-**资源文件下载链接：** [百度网盘](https://pan.baidu.com/s/1ul-fdpLkumLJNazqtEdN2Q?pwd=dvxn)　提取码：`dvxn`  
+**资源文件下载链接：** [百度网盘](https://pan.baidu.com/s/1FVl1G95-rbGgpbo5_yXsjA?pwd=i66t)　提取码：`i66t`  
 文件名：`PVZGodotZP-resources.zip`
 
 下载后请把 zip **解压到本仓库根目录**，解压后的目录应为：
