@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.UI;
@@ -33,6 +34,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private Intro10Definition _data = null!;
     private LevelAssets _assets = null!;
     private ActorSceneBridge _bridge = null!;
+    // R154 B: real 3-1 Pool runtime is the only actor/projectile/damage authority.
+    private LevelRuntime _runtime = null!;
+    private LevelAudioBridge _audio = null!;
     private TerrainKind _terrainKind = TerrainKind.Pool;
     private int _rows = 6;
 
@@ -41,6 +45,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private LevelProjectileLayer _projectileLayer = null!;
     private GroundShadowLayer _projectileShadowLayer = null!;
     private readonly List<GroundShadowItem> _projectileShadowItems = new();
+    private ProjectileParticleLayer[] _hitParticleRowLayers = Array.Empty<ProjectileParticleLayer>();
     private StartupAssets? _startupAssets;
     private StartupIntroOverlay? _cutsceneOverlay;
     private Texture2D? _peaTexture;
@@ -128,7 +133,15 @@ public partial class Intro10Scene : Control, IActorSceneHost
         _peaTexture = _assets.Texture("ProjectilePea.png");
         _bridge = new ActorSceneBridge(_assets);
         EnsureLayers();
-        _bridge.Initialize(_entityLayer, this);
+        // R154 B: construct the same real 3-1 pool runtime as LevelScene. Its public actor
+        // bridge is the presentation bridge created by EnsureLayers; no private IActorSceneHost
+        // or simplified projectile list is a simulation authority anymore.
+        var gameData=GameDataLoader.LoadEmbedded();
+        var poolDefinition=LevelLoader.Load().Find("3-1") ?? throw new InvalidOperationException("R154 Intro10 requires real level3-1 definition");
+        var poolPlan=LevelInterpreter.Interpret(poolDefinition,gameData);
+        _audio=new LevelAudioBridge(this);
+        _runtime=new LevelRuntime(gameData,poolDefinition,poolPlan,_assets,_audio,_bridge,_entityLayer,
+            seed:0x1A10u,deferStartupAudio:true,poolCleanerOwned:true);
 
         if (_selfTest)
         {
@@ -172,7 +185,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
             // R15-D01/M04(e): above all diorama actors through row5 (body510/Dancer514); below
             // the cutscene foreground lifted above the expanded board band.
             ZIndex = RowBandZ.Projectile(5),
-            Source = () => _projectiles,
+            // R154: draw the real runtime's projectile list (the old private list is no
+            // longer advanced by Intro10).
+            Source = () => _runtime?.Projectiles ?? _projectiles,
             Texture = _peaTexture,
         };
         _entityRoot.AddChild(_projectileLayer);
@@ -189,6 +204,11 @@ public partial class Intro10Scene : Control, IActorSceneHost
             Source = BuildProjectileShadowItems,
         };
         _entityRoot.AddChild(_projectileShadowLayer);
+        // R154 B: draw the REAL LevelRuntime projectile hit/splat particle system in the same
+        // row-banded slots as LevelScene. Runtime.UpdateProjectiles creates the particles and
+        // its Audio bridge plays the hit cues; Intro10 no longer owns any hit simulation.
+        _hitParticleRowLayers = ProjectileParticleLayerInstaller.InstallRowLayers(
+            _entityLayer, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
     }
 
     private void StartCutsceneOverlay()
@@ -306,13 +326,11 @@ public partial class Intro10Scene : Control, IActorSceneHost
             return;
         GD.Print($"INTRO10 LoadIntroBoard timeMs={_cutsceneTimeMs} nativePlants={_data.NativePlantCount} nativeZombies={_data.NativeZombieCount} " +
                  $"implementedPlants={_data.Plants.Count} implementedZombies={_data.Zombies.Count} deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count}");
-        SpawnPrelude();
-        _boardLoaded = true;
-        for (var i = 0; i < _data.Intro.PreUpdateTicks; i++)
-        {
-            StepBoardTick();
-            _preUpdateTicksRun++;
-        }
+        // R154 B: spawn +100 real pre-updates go through LevelRuntime.PrepareIntro10Diorama;
+        // its Bridge is the same real ActorSceneBridge used for presentation.
+        _runtime.PrepareIntro10Diorama(_data);
+        _boardLoaded = true; _boardTicks = _runtime.Tick; _preUpdateTicksRun = _runtime.Intro10PreUpdateTicks;
+        _shotsFired = _runtime.ProjectileRequests.Count; _hits = _runtime.Intro10Hits; _damageEvents = _runtime.Intro10DamageEvents;
         GD.Print($"INTRO10 preUpdate done ticks={_preUpdateTicksRun} boardTicks={_boardTicks} actors={ActiveActorCount} " +
                  $"plantsAlive={AlivePlantCount} zombiesAlive={AliveZombieCount} shots={_shotsFired} hits={_hits} damage={_damageEvents}");
         GD.Print($"INTRO10 diorama fixed state actors={ActiveActorCount} plants={DescribeActors(true)} zombies={DescribeActors(false)}");
@@ -411,13 +429,15 @@ public partial class Intro10Scene : Control, IActorSceneHost
 
     private void StepBoardTick()
     {
-        _boardTicks++;
-        _bridge.Tick(_boardTicks);
-        UpdateProjectiles();
-        // UpdateProjectiles mutates the pool the _Draw callback reads. CanvasItem caches its
-        // draw list, so without re-queueing here the layer only ever painted the first
-        // snapshot taken when the diorama became visible (two frozen peas at t=5900).
+        // R154 B: the real LevelRuntime.Tick → Bridge.Tick → UpdateBattle's real projectile
+        // collision/damage/effect system. No local AdvanceMotion/Overlap/ApplyDamage loop.
+        _runtime.Step();
+        _boardTicks = _runtime.Tick;
+        _shotsFired = _runtime.ProjectileRequests.Count;
+        _hits = _runtime.Intro10Hits; _damageEvents = _runtime.Intro10DamageEvents;
         _projectileLayer.QueueRedraw();
+        _projectileShadowLayer.QueueRedraw();
+        foreach (var hitLayer in _hitParticleRowLayers) hitLayer.QueueRedraw();
     }
 
     private void UpdateActorPresentation()
@@ -498,7 +518,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private IReadOnlyList<GroundShadowItem> BuildProjectileShadowItems()
     {
         _projectileShadowItems.Clear();
-        foreach (var projectile in _projectiles)
+        foreach (var projectile in _runtime?.Projectiles ?? _projectiles)
         {
             if (!projectile.TryGroundShadowAnchor(_terrainKind, out var anchor))
                 continue;

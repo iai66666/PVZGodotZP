@@ -63,6 +63,15 @@ public sealed partial class LevelRuntime
             return;
         }
         Tick++;
+        if (_intro10Diorama)
+        {
+            // R154 B: real bridge actor tick + real projectile collision/damage/effect systems.
+            if (BoardGeometry.HasPool(Plan.Terrain) && _boardIceTrapCounter == 0) PoolEffectCounter++;
+            Bridge.Tick(Tick);
+            (Bridge as ActorSceneBridge)?.RefreshHighGroundStates(Plan.Terrain);
+            StepIntro10Diorama();
+            return;
+        }
         // EffectSystem::Update (Board.cpp:5760) advances live rain splash/circle reanims before
         // this tick's Challenge::Update spawns new ones; newly spawned effects first advance
         // next tick. Runs for every non-paused simulated phase.

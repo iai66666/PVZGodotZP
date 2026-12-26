@@ -44,7 +44,12 @@ public partial class StoreScreenOverlay : Control
     public const int StoreScreenWidth = 800;
     public const int StoreScreenHeight = 600;
     public const int ItemSize = 74;
-    public const int StoreOpenTicks = 120;
+    // R154 C: source wooden sign drop is 60 ticks; it must start together with the other
+    // entrance elements (storeTime0), not after an extra50-tick delay. Input becomes ready
+    // when that real opening animation completes; other Dave/hatch/prewarm timing untouched.
+    public const int StoreOpenTicks = 60;
+    public const int StoreSignStartTicks = 0;
+    public const int StoreSignDropTicks = 60;
     public const int HatchFlipTicks = 50;
     public static readonly Vector2 ItemRow1Origin = new(422f, 206f);
     public static readonly Vector2 ItemRow2Origin = new(372f, 310f);
@@ -1038,8 +1043,9 @@ public partial class StoreScreenOverlay : Control
 
         DrawCar(canvas);
 
-        // StoreScreen Draw: sign drops in from y=-150 to 0 over ticks 50..110 (ease in/out).
-        var signT = Mathf.Clamp((_storeTimeTicks - 50f) / 60f, 0f, 1f);
+        // R154 C: keep the original 60-tick smoothstep drop speed/duration, but align its
+        // start with the other entrance elements at storeTime0 (was late ticks50..110).
+        var signT = Mathf.Clamp((_storeTimeTicks - StoreSignStartTicks) / (float)StoreSignDropTicks, 0f, 1f);
         var signEase = signT * signT * (3f - 2f * signT);
         var signY = Mathf.Lerp(-150f, 0f, signEase);
         if (_texSign != null)
