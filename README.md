@@ -48,7 +48,7 @@ $env:PVZ_STARTUP_ASSET_ROOT = "D:\all\项目\PVZGodotZP\assets_local\generated\s
 & "D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64.exe" --path .
 ```
 
-请把示例路径换成你自己的仓库/Godot 路径。Godot 4.8 mono 的 `--headless --import` 可能崩溃；资源导入应使用窗口化编辑器。源码中已不包含开发期 probes/tests/tools/SavePresets。
+请把示例路径换成你自己的仓库/Godot 路径。Godot 4.8 mono 的 `--headless --import` 可能崩溃；资源导入应使用窗口化编辑器。
 
 ## 当前内容
 
