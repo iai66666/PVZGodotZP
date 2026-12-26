@@ -887,10 +887,14 @@ public sealed class ActorCatalog
         // mZombieAttackRect=Rect(0,0,0,0) 339. Its bodyLeft may be negative and attack width zero;
         // all other zombies keep the ordinary positive attack/body-left contract.
         var bungeeMelee = actor.Kind == ActorKind.Zombie && actor.HasComponent("bungee");
+        // R152 F-09: source ZOMBIE_BOSS mZombieAttackRect=Rect(0,0,0,0) (Zombie.cpp694-695);
+        // bodyLeft700 is intentionally far right in the boss coordinate system. Allow the
+        // zero attack width only for this data component, like Bungee's zero attack rect.
+        var zeroAttackWidthMelee = bungeeMelee || (actor.Kind == ActorKind.Zombie && actor.HasComponent("boss"));
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } melee &&
             (melee.Width <= 0f || melee.BodyWidth <= 0f || !float.IsFinite(melee.BodyTop) ||
              !float.IsFinite(melee.BodyLeft) || !float.IsFinite(melee.AttackLeft) || !float.IsFinite(melee.AttackWidth) ||
-             (bungeeMelee ? melee.AttackWidth < 0f : melee.AttackWidth <= 0f)))
+             (zeroAttackWidthMelee ? melee.AttackWidth < 0f : melee.AttackWidth <= 0f)))
             errors.Add($"{actor.Id} melee rect dimensions must be positive and bodyLeft >= 0 / attackLeft >= -20.");
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } squashMelee &&
             (!float.IsFinite(squashMelee.SquashOverlapThreshold) || !float.IsFinite(squashMelee.SquashTargetShift)))

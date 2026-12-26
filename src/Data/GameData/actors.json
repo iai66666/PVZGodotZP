@@ -4979,7 +4979,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "R146 implemented; R151 re-audit: TWIN_SUNFLOWER cost150/recharge5000/HP300/NORMAL launchRate1500 with interval2500; one FOLEY_SPAWN_SUN then two COIN_SUN (value25) at same origin; initial/reset counter ranges verified; TwinSunFlower anim_face/blink data; upgrade from SUNFLOWER.",
+      "evidence": "R146 implemented; R151 re-audit: TWIN_SUNFLOWER cost150/recharge5000/HP300/NORMAL launchRate2500 with interval2500; one FOLEY_SPAWN_SUN then two COIN_SUN (value25) at same origin; initial/reset counter ranges verified; TwinSunFlower anim_face/blink data; upgrade from SUNFLOWER.",
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
@@ -5044,7 +5044,7 @@
         "wakeRateThresholdFps": 2,
         "wakeRateMinFps": 10,
         "wakeRateMaxFps": 15,
-        "evidence": "r59 / R57-A04: GOTY Plant.cpp:187-188 and 533-603, local EN FUN_0045e860 (ghidra_r21_plantall.txt:1222-1316). Original IsNocturnal(GLOOM_SHROOM) Plant.cpp:5081-5094. On a day board PlantInitialize calls SetSleeping(true) after the body rate/blink draws and before launch counters: REANIM_SLEEPING Z at (mX+50,mY+40)+special, animRate=RandRangeFloat(6,8), mAnimTime=RandRangeFloat(0,0.9); body keeps its rolled rate on anim_sleep Gloom-shroom special offset aPosY -= 12 (GOTY Plant.cpp:547-548 / EN FUN_0045e860 line 1259-1262). DataOnly plant: original IsNocturnal includes GLOOMSHROOM; reanim/runtime body is not yet implemented."
+        "evidence": "r59 / R57-A04 / R152: GOTY Plant.cpp187-188,533-603; EN FUN_0045e860. GLOOM_SHROOM IsNocturnal true; on day board PlantInitialize calls SetSleeping(true) after rate/blink RNG and before launch counters: REANIM_SLEEPING Z at (mX+50,mY+40)+special, animRate RandRangeFloat(6,8), mAnimTime RandRangeFloat(0,0.9); body keeps rolled rate on anim_sleep, Gloom special aPosY-=12 (Plant.cpp547-548). This plant is implemented (reanim GloomShroom, body/head runtime present); runtime visualization and body data are implemented."
       },
       "kind": "plant",
       "legacyId": "GLOOM_SHROOM",
@@ -5239,7 +5239,7 @@
         "evidence": "R147 P44 Board::CanPlantAt Cattail special: upgrade only on water LilyPad (the under slot is consumed; Cattail is the normal plant afterwards), requiresWater; hostsPumpkinWithoutLilypad 2823-2829 allows pumpkin shell without lilypad on Cattail. No shadow (Plant.cpp3812-3816 early return)."
       },
       "status": "implemented",
-      "evidence": "R147 implemented; R151 re-audit: CATTAIL cost225/recharge5000/HP300 aquatic shooter on LilyPad; initial launch counter random0..150; double launch cycle (extra shot at counter50) and anim_shooting30f counter50; FindTargetZombie targets any row, flags11, flying bonus10000, nearest weighted by rect center; homing PROJECTILE_HOMING_SPIKE damage20 speed2; collision only locked target; upgrade consumes LilyPad.",
+      "evidence": "R147 implemented; R151 re-audit: CATTAIL cost225/recharge5000/HP300 aquatic shooter on LilyPad; initial launch counter random0..150; double launch cycle (extra shot at counter50) and anim_shooting16f@30 counter50; FindTargetZombie targets any row, flags11, flying bonus10000, nearest weighted by rect center; homing PROJECTILE_HOMING_SPIKE damage20 speed2; collision only locked target; upgrade consumes LilyPad.",
       "bodyRate": {
         "initialMinFps": 10,
         "initialMaxFps": 15,
@@ -5701,7 +5701,7 @@
         "offsetY": 0,
         "hiddenTracks": [],
         "visibleTracks": [],
-        "evidence": "R149 P49 Imitater.json startup_slice: fps12; anim_idle (base), anim_blink3f, anim_face, anim_explode53..83=31f; body=Imitater."
+        "evidence": "R149 P49 Imitater.json startup_slice: format.fps=48 (not12); runtime anim_explode requested at26fps via rate26/baseFps48; anim_idle(base), anim_blink3f, anim_face, anim_explode53..83=31f; body=Imitater."
       },
       "attachment": null,
       "appearance": null,
@@ -14621,7 +14621,8 @@
         "bodyTop": 22,
         "attackLeft": 0,
         "attackWidth": 0,
-        "width": 120
+        "width": 120,
+        "bodyHeight": 94
       },
       "shadow": {
         "texture": "plantshadow.png",
@@ -15696,7 +15697,17 @@
         }
       ],
       "status": "implemented",
-      "evidence": "W5 M10 Z_26 BOSS implemented: Zombie.cpp691-710 adventure bodyHealth40000, rect(700,80,90,430), render TOP, Phase BossEnter78 Summon500 Head5000; GetBodyDamageIndex5819-5834 thresholds <80%=>1, <50%=>2; UpdateBoss10211-10464 states78..90; BossDie10466-10494; BossComponent mainline implements enter/idle/spawn/stomp/bungees/RV/head-spit fire/ice drive-over damage and Defeated at HP<=1; audio/anim variants/debris particles simplified(debt)."
+      "evidence": "W5 M10 Z_26 BOSS implemented: Zombie.cpp691-710 adventure bodyHealth40000, rect(700,80,90,430), render TOP, Phase BossEnter78 Summon500 Head5000; GetBodyDamageIndex5819-5834 thresholds <80%=>1, <50%=>2; UpdateBoss10211-10464 states78..90; BossDie10466-10494; BossComponent mainline implements enter/idle/spawn/stomp/bungees/RV/head-spit fire/ice drive-over damage and Defeated at HP<=1; audio/anim variants/debris particles simplified(debt).",
+      "melee": {
+        "width": 120,
+        "bodyLeft": 700,
+        "bodyWidth": 90,
+        "bodyTop": 80,
+        "bodyHeight": 430,
+        "attackLeft": 0,
+        "attackWidth": 0,
+        "evidence": "R152 F-09: Zombie.cpp691-694 ZOMBIE_BOSS mZombieRect=Rect(700,80,90,430), mZombieAttackRect=Rect(0,0,0,0)."
+      }
     },
     {
       "actorId": "Z_27",
@@ -16821,7 +16832,17 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO",
+      "melee": {
+        "width": 125,
+        "bodyLeft": -17,
+        "bodyWidth": 125,
+        "bodyTop": -38,
+        "attackLeft": -30,
+        "attackWidth": 89,
+        "evidence": "R152 F-09: Zombie.cpp416-426 REDEYE_GARGANTUAR shares GARGANTUAR rect(-17,-38,125,154), attack(-30,-38,89,154).",
+        "bodyHeight": 154
+      }
     }
   ]
 }

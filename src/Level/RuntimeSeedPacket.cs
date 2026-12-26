@@ -238,7 +238,9 @@ public sealed class RuntimeSeedPacketRenderer
         ArtCacheMisses++;
         try
         {
-            var pixels = Rasterize(resolved.Parts, NativeFrameSize, resolved.Tint,
+            var cacheW = resolved.CacheWidth > 0 ? resolved.CacheWidth : NativeFrameSize;
+            var cacheH = resolved.CacheHeight > 0 ? resolved.CacheHeight : NativeFrameSize;
+            var pixels = Rasterize(resolved.Parts, cacheW, cacheH, resolved.Tint,
                 resolved.CacheOriginX, resolved.CacheOriginY, resolved.CacheScaleX, resolved.CacheScaleY,
                 out var width, out var height);
             FindOpaqueBounds(pixels, width, height, out var contentLeft, out var contentTop,
@@ -250,7 +252,7 @@ public sealed class RuntimeSeedPacketRenderer
             // the screen when the original reanim cache exists. Rasterize the exact same
             // parts/placement/tint at 2x cache density; DrawCore maps it to the unchanged
             // layout rectangle, so positions/offsets/fits keep their original 1x data.
-            var hdPixels = Rasterize(resolved.Parts, HighResolutionFrameSize, resolved.Tint,
+            var hdPixels = Rasterize(resolved.Parts, cacheW * HighResolutionFrameScale, cacheH * HighResolutionFrameScale, resolved.Tint,
                 resolved.CacheOriginX * HighResolutionFrameScale, resolved.CacheOriginY * HighResolutionFrameScale,
                 resolved.CacheScaleX * HighResolutionFrameScale, resolved.CacheScaleY * HighResolutionFrameScale,
                 out var hdWidth, out var hdHeight);
@@ -383,8 +385,12 @@ public sealed class RuntimeSeedPacketRenderer
                         SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleX;
         var frameTop = SeedPacketLayout.PlantOffsetY + baseOffsetY -
                        SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleY;
-        var frameWidth = SeedPacketLayout.PlantFrameScreenWidth * baseScaleX;
-        var frameHeight = SeedPacketLayout.PlantFrameScreenHeight * baseScaleY;
+        // R152: baseScale is relative to120 (@.5 =>60px). Wide native buffers scale the
+        // actual frame:160@.35=56, 200@.26=52; frameWidth=60*relative*(native/120).
+        var nativeRatioX = Math.Max(1, art.NativeWidth) / (float)SeedPacketLayout.CachedFrameSize;
+        var nativeRatioY = Math.Max(1, art.NativeHeight) / (float)SeedPacketLayout.CachedFrameSize;
+        var frameWidth = SeedPacketLayout.PlantFrameScreenWidth * baseScaleX * nativeRatioX;
+        var frameHeight = SeedPacketLayout.PlantFrameScreenHeight * baseScaleY * nativeRatioY;
         var fitted = false;
         var fitScale = 1f;
         var hasAuthoredLayout = identity.HasActorArtOverride || identity.HasSheetArt;
@@ -960,6 +966,8 @@ public sealed class RuntimeSeedPacketRenderer
         public float CacheOriginY = SeedPacketLayout.CachedFramePadding;
         public float CacheScaleX = 1f;
         public float CacheScaleY = 1f;
+        public int CacheWidth = SeedPacketLayout.CachedFrameSize;
+        public int CacheHeight = SeedPacketLayout.CachedFrameSize;
     }
 
     private bool TryResolveParts(string cardId, out ResolvedParts resolved)
@@ -1149,7 +1157,8 @@ public sealed class RuntimeSeedPacketRenderer
         var cacheOriginY = float.IsFinite(identity.ActorArtCacheOriginY) ? identity.ActorArtCacheOriginY : SeedPacketLayout.CachedFramePadding;
         return CompleteResolved("actor", identity.Id + "|" + actor.Id, cardId, actor, bodyDef, bodyAnim,
             bodyTime, bodyFramePosition, headDef, headAnim, parts, identity.ArtTint,
-            cacheOriginX, cacheOriginY, cacheScaleX, cacheScaleY, out resolved);
+            cacheOriginX, cacheOriginY, cacheScaleX, cacheScaleY, out resolved,
+            identity.ActorArtCacheWidth, identity.ActorArtCacheHeight);
     }
 
     /// <summary>
@@ -1203,7 +1212,8 @@ public sealed class RuntimeSeedPacketRenderer
         return CompleteResolved("reanim", identity.Id, identity.Id, null, bodyDef, bodyAnim,
             bodyTime, bodyFramePosition, null, null, parts, identity.ArtTint,
             identity.ActorArtCacheOriginX, identity.ActorArtCacheOriginY,
-            MathF.Max(1e-4f, identity.ActorArtCacheScaleX), MathF.Max(1e-4f, identity.ActorArtCacheScaleY), out resolved);
+            MathF.Max(1e-4f, identity.ActorArtCacheScaleX), MathF.Max(1e-4f, identity.ActorArtCacheScaleY), out resolved,
+            identity.ActorArtCacheWidth, identity.ActorArtCacheHeight);
     }
 
     /// <summary>
@@ -1214,7 +1224,8 @@ public sealed class RuntimeSeedPacketRenderer
         ReanimDefinition bodyDef, ReanimAnimation bodyAnim, float bodyTime, float bodyFramePosition,
         ReanimDefinition? headDef, ReanimAnimation? headAnim, List<Part> parts, CardTint tint,
         float cacheOriginX, float cacheOriginY, float cacheScaleX, float cacheScaleY,
-        out ResolvedParts resolved)
+        out ResolvedParts resolved, int cacheWidth = SeedPacketLayout.CachedFrameSize,
+        int cacheHeight = SeedPacketLayout.CachedFrameSize)
     {
         resolved = new ResolvedParts();
         if (parts.Count == 0)
@@ -1232,7 +1243,8 @@ public sealed class RuntimeSeedPacketRenderer
         if (headDef != null && headAnim != null)
             key.Append('|').Append(headDef.Name).Append('|').Append(headAnim.Name).Append('@').Append(headAnim.StartFrame);
         key.Append("|cache=").Append(F(cacheOriginX)).Append(',').Append(F(cacheOriginY))
-            .Append(',').Append(F(cacheScaleX)).Append(',').Append(F(cacheScaleY));
+            .Append(',').Append(F(cacheScaleX)).Append(',').Append(F(cacheScaleY))
+            .Append("|frame=").Append(cacheWidth).Append('x').Append(cacheHeight);
         foreach (var part in parts)
         {
             key.Append('|').Append(part.Symbol).Append(':').Append(part.Info.Texture.GetInstanceId())
@@ -1261,6 +1273,8 @@ public sealed class RuntimeSeedPacketRenderer
             CacheOriginY = cacheOriginY,
             CacheScaleX = cacheScaleX,
             CacheScaleY = cacheScaleY,
+            CacheWidth = cacheWidth,
+            CacheHeight = cacheHeight,
         };
         return true;
     }
@@ -1352,13 +1366,15 @@ public sealed class RuntimeSeedPacketRenderer
     // ---------------------------------------------------------------------
     // Software rasterizer (ReanimatorCache::MakeCachedPlantFrame equivalent)
     // ---------------------------------------------------------------------
-    private float[] Rasterize(List<Part> parts, int size, CardTint tint,
+    private float[] Rasterize(List<Part> parts, int width, int height, CardTint tint,
         float cacheOriginX, float cacheOriginY, float cacheScaleX, float cacheScaleY,
-        out int width, out int height)
+        out int outWidth, out int outHeight)
     {
-        width = size;
-        height = size;
-        var buffer = new float[size * size * 4];
+        outWidth = width;
+        outHeight = height;
+        // R152: native cache is not always120x120. Source GetPlantImageSize gives Melon/
+        // Winter160x120 offsetX-40 and Cob200x120; rasterize into that actual wide buffer.
+        var buffer = new float[width * height * 4];
         // Reanimation::OverrideScale × ReanimationInitializeType position: cache pixel =
         // origin + scale * trackPoint. Defaults (20,20,1,1) are the old r21/r26 placement.
         var placement = new Transform2D(new Vector2(cacheScaleX, 0f), new Vector2(0f, cacheScaleY),
@@ -1389,9 +1405,9 @@ public sealed class RuntimeSeedPacketRenderer
             var minY = MathF.Min(MathF.Min(c0.Y, c1.Y), MathF.Min(c2.Y, c3.Y));
             var maxY = MathF.Max(MathF.Max(c0.Y, c1.Y), MathF.Max(c2.Y, c3.Y));
             var x0 = Math.Max(0, (int)MathF.Floor(minX));
-            var x1 = Math.Min(size - 1, (int)MathF.Ceiling(maxX));
+            var x1 = Math.Min(width - 1, (int)MathF.Ceiling(maxX));
             var y0 = Math.Max(0, (int)MathF.Floor(minY));
-            var y1 = Math.Min(size - 1, (int)MathF.Ceiling(maxY));
+            var y1 = Math.Min(height - 1, (int)MathF.Ceiling(maxY));
 
             for (var py = y0; py <= y1; py++)
             for (var px = x0; px <= x1; px++)
@@ -1425,7 +1441,7 @@ public sealed class RuntimeSeedPacketRenderer
                 sa *= part.Alpha;
                 if (sa <= 0f)
                     continue;
-                var di = (py * size + px) * 4;
+                var di = (py * width + px) * 4;
                 var da = buffer[di + 3];
                 var outA = sa + da * (1f - sa);
                 if (outA <= 0f)

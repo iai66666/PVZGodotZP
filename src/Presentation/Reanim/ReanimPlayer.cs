@@ -1120,6 +1120,19 @@ public partial class ReanimPlayer : Node2D
     /// luminance/saturation approximation (not a palette bake); called again after clip material
     /// refreshes so all active body/head draw layers carry the filter.</summary>
     public ShaderMaterial? ImitaterFilterMaterial => _imitaterFilterMaterial;
+    /// <summary>R152 N-01: clear the washed filter from this player and all track layers
+    /// when a cached cursor/preview pose is reused by an ordinary card. Restores normal
+    /// additive/clip materials; never leaves a previous Imitater ghost tinted.</summary>
+    public void ClearImitaterWashedOutFilter()
+    {
+        if (_imitaterFilterMaterial == null) return;
+        if (ReferenceEquals(Material, _imitaterFilterMaterial)) Material = null;
+        for (var i = 0; i < _trackLayers.Count; i++)
+            if (GodotObject.IsInstanceValid(_trackLayers[i]) && ReferenceEquals(_trackLayers[i].Material, _imitaterFilterMaterial))
+                _trackLayers[i].Material = null;
+        RefreshClipMaterials();
+        QueueRedraw();
+    }
     public void ApplyImitaterWashedOutFilter(bool lessWashedOut)
     {
         _ = EnsureTrackLayersSafe();

@@ -124,6 +124,26 @@ public static class PlantStackRules
         return PlantStackSlot.Normal;
     }
 
+    /// <summary>R152 F-05: source Board.cpp 2189-2192 substitutes mImitaterType for the live
+    /// Imitater template when classifying its slot. Before morph it has no target components;
+    /// its spawn-captured target flags supply the same slot. After morph IsImitaterCopy actors
+    /// are the real target species and use their own definition.</summary>
+    public static bool IsImitaterTemplate(ActorInstance plant) =>
+        plant.IsPlant && !plant.IsImitaterCopy && !string.IsNullOrEmpty(plant.ImitaterTargetId) &&
+        plant.GetComponent<ImitaterComponent>() != null;
+
+    public static PlantStackSlot SlotOf(ActorInstance plant)
+    {
+        if (IsImitaterTemplate(plant))
+        {
+            if (plant.ImitaterTargetIsPumpkinPlant) return PlantStackSlot.Pumpkin;
+            if (plant.ImitaterTargetIsBasePlant) return PlantStackSlot.Under;
+            if (plant.ImitaterTargetIsFlyingPlant) return PlantStackSlot.Flying;
+            return PlantStackSlot.Normal;
+        }
+        return SlotOf(plant.Definition);
+    }
+
     /// <summary>Plant::CalcRenderOrder PLANT_ORDER enum (Plant.h:121-128): LILYPAD 0,
     /// NORMAL 1, PUMPKIN 2, FLYER 3, CHERRYBOMB 4. The pumpkin data carries its enum value.</summary>
     public static int PlantOrder(ActorDefinition definition)
@@ -235,7 +255,7 @@ public static class PlantStackRules
             if (plant is null || !plant.IsPlant || !plant.IsAlive) continue;
             if (plant.Row != row || CellColumn(plant) != column) continue;
             if (IsNotOnGround(plant)) continue;
-            switch (SlotOf(plant.Definition))
+            switch (SlotOf(plant))
             {
                 case PlantStackSlot.Flying: flying ??= plant; break;
                 case PlantStackSlot.Under: under ??= plant; break;

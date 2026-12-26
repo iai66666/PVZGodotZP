@@ -71,6 +71,14 @@ public partial class LevelPlantPoseView : Node2D
         foreach (var extraHead in _extraHeads) extraHead.ApplyImitaterWashedOutFilter(lessWashedOut);
     }
 
+    /// <summary>R152 N-01: remove Imitater variation filter from the reused cached pose.</summary>
+    public void ClearImitaterCopyFilter()
+    {
+        Body?.ClearImitaterWashedOutFilter();
+        Head?.ClearImitaterWashedOutFilter();
+        foreach (var extraHead in _extraHeads) extraHead.ClearImitaterWashedOutFilter();
+    }
+
     public void ClearPose()
     {
         if (Body != null) { Body.QueueFree(); Body = null; }

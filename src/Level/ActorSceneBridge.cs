@@ -369,6 +369,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             _stagingEventsSink = null;
             actor.State.IsPreview = request.IsPreview;
             actor.State.AiEnabled = request.AiEnabled;
+            // R152 F-09: assign live mOnHighGround from the source board predicate at spawn.
+            if (_host is LevelRuntime spawnRuntime)
+            {
+                actor.State.OnHighGround = actor.State.IsZombie
+                    ? BoardGeometry.IsZombieOnHighGround(actor.State.X, actor.State.Row, spawnRuntime.Plan.Terrain)
+                    : actor.State.IsPlant && BoardGeometry.IsHighGround(spawnRuntime.Plan.Terrain,
+                        PlantStackRules.CellColumn(actor.State), actor.State.Row);
+                actor.State.OnHighGroundUpdates++;
+            }
             if (!string.IsNullOrEmpty(request.ImitaterTargetId))
             {
                 actor.State.ImitaterTargetId = request.ImitaterTargetId;
@@ -380,6 +389,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                     {
                         actor.State.ImitaterTargetIsBasePlant = targetDef.Placement?.IsAquaticBase == true || targetDef.HasComponent("flowerPot");
                         actor.State.ImitaterTargetIsPumpkinPlant = targetDef.HasComponent("pumpkin");
+                        actor.State.ImitaterTargetIsFlyingPlant = targetDef.PlantFlying;
                     }
                 }
             }
@@ -1780,6 +1790,23 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.Definition.Melee?.BodyHeight ?? 115f, state.OnHighGround);
     }
 
+    /// <summary>R152 F-09: source Plant::IsOnHighGround(mPlantCol,row) and
+    /// Zombie::IsOnHighGround(PixelToGridX(mX+75,row)); assign ActorInstance.OnHighGround after
+    /// each bridge tick. Retail tables currently resolve false for every cell, but this is now
+    /// a real board-derived value consumed by snapshots/Gloom/Cob instead of an unset default.</summary>
+    public void RefreshHighGroundStates(TerrainKind terrain)
+    {
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor)) continue;
+            var state = actor.State;
+            state.OnHighGround = state.IsZombie
+                ? BoardGeometry.IsZombieOnHighGround(state.X, state.Row, terrain)
+                : state.IsPlant && BoardGeometry.IsHighGround(terrain, PlantStackRules.CellColumn(state), state.Row);
+            state.OnHighGroundUpdates++;
+        }
+    }
+
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
     {
         var index = 0;
@@ -1801,6 +1828,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     // without its per-field EqualityComparer calls or constructing a throw-away snapshot.
     private static bool MatchesCached(ActorSnapshot s, ActorInstance state)
     {
+        var imitaterTemplate = state.IsPlant && !state.IsImitaterCopy && !string.IsNullOrEmpty(state.ImitaterTargetId) &&
+            state.GetComponent<ImitaterComponent>() != null;
+        var expectedBaseLayer = imitaterTemplate ? state.ImitaterTargetIsBasePlant :
+            state.Definition.Placement?.IsAquaticBase == true || state.Definition.HasComponent("flowerPot");
+        var expectedPumpkinLayer = imitaterTemplate ? state.ImitaterTargetIsPumpkinPlant : state.Definition.HasComponent("pumpkin");
         if (s.Handle != (int)state.Handle ||
             !string.Equals(s.ActorId, state.ActorId.Value, StringComparison.Ordinal) ||
             s.IsZombie != state.IsZombie || s.IsPlant != state.IsPlant ||
@@ -1813,14 +1845,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.ExcludeFromWaveHealth != state.Definition.ExcludeFromWaveHealth ||
             s.MindControlled != state.MindControlled || s.IceTrapTicks != state.IceTrapTicks ||
             s.Phase != state.Phase ||
-            s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true || state.Definition.HasComponent("flowerPot")) ||
+            s.IsBasePlant != expectedBaseLayer ||
             s.SourceSubmerged != state.IsSubmergedForDamage ||
             s.FireResistant != state.IsFireResistant ||
             !s.Altitude.Equals(state.Altitude) ||
             s.Flying != state.Flying ||
             s.Underground != state.Underground || s.OffGroundOnly != state.OffGroundOnly ||
             s.StarEarlyDiggerSkip != (state.Definition.Digger is not null) ||
-            s.IsPumpkinPlant != state.Definition.HasComponent("pumpkin") ||
+            s.IsPumpkinPlant != expectedPumpkinLayer ||
             s.IsBobsledTeamWithSled != state.IsBobsledTeamWithSled ||
             s.GraveRising != state.GraveRising || s.InPool != state.InPool ||
             s.IsTangleKelpTarget != state.IsTangleKelpTarget ||
@@ -1831,7 +1863,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune ||
             s.OnBungeeState != state.OnBungeeState || !s.BodyTopOffset.Equals(state.BodyTopOffset) ||
             s.Sleeping != state.Sleeping || s.WakeUpCounter != state.WakeUpCounter ||
-            s.ImpThrownImmune != (state.IsZombie && state.State is 71 or 72))
+            s.ImpThrownImmune != (state.IsZombie && state.State is 71 or 72) ||
+            !s.BodyHeight.Equals(state.Definition.Melee?.BodyHeight ?? 115f) || s.OnHighGround != state.OnHighGround)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

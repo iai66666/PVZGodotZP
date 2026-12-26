@@ -774,7 +774,7 @@ public sealed partial class LevelRuntime
                     // Projectile.cpp 280-292: strict vertical containment in target zombie rect
                     // + inclusive horizontal GetRectOverlap; never tests any other zombie.
                     if (!homingHit.OverlapsLockedTarget(snapshot.X, snapshot.Y, snapshot.Altitude,
-                            snapshot.BodyTopOffset, snapshot.Body))
+                            snapshot.BodyTopOffset, snapshot.Body, snapshot.BodyHeight))
                         continue;
                 }
                 else if (!projectile.OverlapsZombieBody(snapshot.X, snapshot.Body))

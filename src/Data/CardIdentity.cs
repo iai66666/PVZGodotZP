@@ -177,6 +177,10 @@ public sealed class CardIdentity
     /// <summary>MakeCachedPlantFrame graphics scale applied around the cache origin (default 1).</summary>
     public float ActorArtCacheScaleX { get; init; } = 1f;
     public float ActorArtCacheScaleY { get; init; } = 1f;
+    /// <summary>R152: source ReanimatorCache::GetPlantImageSize width/height. Normal120x120;
+    /// Melon/Winter160x120 (offsetX-40); Cob200x120 (width+80).</summary>
+    public int ActorArtCacheWidth { get; init; } = 120;
+    public int ActorArtCacheHeight { get; init; } = 120;
 
     /// <summary>MakeCachedPlantFrame reanim position inside the 120x120 cache (default 20,20 padding).</summary>
     public float ActorArtCacheOriginX { get; init; } = 20f;

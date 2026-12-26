@@ -18,7 +18,7 @@ public static class MelonSplashRules
         var pLeft = lob.X + 20f; var pRight = pLeft + 60f;
         var pTop = (float)lob.CollisionY; var pBottom = pTop + 40f;
         var zLeft = zombie.X + zombie.Body.Left; var zRight = zLeft + zombie.Body.Width;
-        var zTop = zombie.Y - zombie.Altitude + zombie.BodyTopOffset; var zBottom = zTop + 115f;
+        var zTop = zombie.Y - zombie.Altitude + zombie.BodyTopOffset; var zBottom = zTop + zombie.BodyHeight; // R152 F-09 live GetZombieRect height
         return MathF.Min(pRight, zRight) - MathF.Max(pLeft, zLeft) >= 0f &&
                MathF.Min(pBottom, zBottom) - MathF.Max(pTop, zTop) >= 0f;
     }

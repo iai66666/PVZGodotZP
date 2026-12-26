@@ -34,6 +34,7 @@ public sealed partial class ActorInstance
     // the template still has the Imitater component; after morph the real target uses its own.
     public bool ImitaterTargetIsBasePlant { get; set; }
     public bool ImitaterTargetIsPumpkinPlant { get; set; }
+    public bool ImitaterTargetIsFlyingPlant { get; set; }
     public bool IsImitaterCopy { get; set; }
     public bool ImitaterLessWashed => ImitaterTargetId is "HYPNOSHROOM" or "HYPNO_SHROOM" or "SQUASH"
         or "POTATOMINE" or "POTATO_MINE" or "GARLIC" or "LILYPAD" or "LILY_PAD";
@@ -109,6 +110,8 @@ public sealed partial class ActorInstance
     public float BodyTopOffset { get; set; }
     /// <summary>R151 F-09: source mOnHighGround; default false because no board assigns high-ground cells.</summary>
     public bool OnHighGround { get; set; }
+    /// <summary>R152 diagnostic: how many times board-derived OnHighGround was assigned (spawn/ticks).</summary>
+    public int OnHighGroundUpdates { get; set; }
     /// <summary>Zombie::UpdateZombiePogo 1456-1461: phaseCounter==7 resets the anim_pogo cursor
     /// to 0 and its loop type to PLAY_ONCE_AND_HOLD. Presentation consumes it once per visual sync.</summary>
     public bool PogoAnimationResetPending { get; set; }

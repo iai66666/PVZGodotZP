@@ -541,12 +541,13 @@ public sealed class HomingSpikeProjectile : SpikeProjectile
         Row = BoardGeometry.PixelToGridYKeepOnBoard((int)MathF.Truncate(X), (int)MathF.Truncate(Y), _terrain, _rows);
     }
 
-    /// <summary>Projectile.cpp 280-292: target-only top/bottom strict test + inclusive horizontal
-    /// rect overlap. zombieRect top = zombie.Y - altitude + bodyTopOffset; height115.</summary>
-    public bool OverlapsLockedTarget(float zombieX, float zombieY, float altitude, float topOffset, ZombieBodySpan body)
+    /// <summary>R152 F-09: Projectile.cpp 280-292 target-only strict vertical containment plus
+    /// inclusive horizontal rect overlap using live GetZombieRect top and BodyHeight (not115).</summary>
+    public bool OverlapsLockedTarget(float zombieX, float zombieY, float altitude, float topOffset, ZombieBodySpan body,
+        float bodyHeight = 115f)
     {
         var top = zombieY - altitude + topOffset;
-        return Y > top && Y < top + 115f && OverlapsZombieBody(zombieX, body);
+        return Y > top && Y < top + bodyHeight && OverlapsZombieBody(zombieX, body);
     }
 }
 

@@ -2509,6 +2509,14 @@ public partial class LevelScene : Control
             _plantCursorGhost.ApplyImitaterCopyFilter(lessWashed);
             _plantGridPreview.ApplyImitaterCopyFilter(lessWashed);
         }
+        else
+        {
+            // R152 N-01: EnsurePlantPose may reuse the ordinary card's identical target pose
+            // key after an Imitater ghost; explicitly clear the washed material every time a
+            // non-Imitater/ordinary card owns these views.
+            _plantCursorGhost.ClearImitaterCopyFilter();
+            _plantGridPreview.ClearImitaterCopyFilter();
+        }
         if (!_plantCursorGhost.IsConfigured)
         {
             _plantCursorGhost.Visible = false;

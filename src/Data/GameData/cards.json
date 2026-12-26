@@ -126,11 +126,15 @@
       "sheetColumn": 7,
       "sheetRow": 0,
       "sheetMaxScale": 1,
-      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel7 for SEED_COBCANNON at g.scale<=1. Original >1x cached path uses aScale=.26, aOffset(6,22) on a 200x120 cache (offsetX -20, width +80); that larger cache geometry is not enabled here, the generic CardArtFit still bounds any fallback art. R151: added the original cached-path aScale=0.26 aOffset(6,22) explicitly so ReanimatorCache-first renderer uses the authored layout instead of generic 1/(5,9).",
-      "scaleX": 0.26,
-      "scaleY": 0.26,
-      "offsetX": 6,
-      "offsetY": 22
+      "evidence": "SeedPacketDrawSeed <=1x uses packet_plants cel but port renders ReanimatorCache for HD. R152 source-wide-cache geometry: ReanimationLawn.cpp GetPlantImageSize 200x120 cache origin(20,20); SeedPacket.cpp absolute aScale=0.26 + aOffset(6,22) => relative 0.52 and equivalent anchor delta(1,13). Rasterizer actually builds wide buffer; opaque bbox pinned to original packet sheet.",
+      "scaleX": 0.52,
+      "scaleY": 0.52,
+      "offsetX": 1,
+      "offsetY": 13,
+      "cacheWidth": 200,
+      "cacheHeight": 120,
+      "cacheOriginX": 20,
+      "cacheOriginY": 20
     },
     {
       "id": "CABBAGE_PULT",
@@ -162,11 +166,15 @@
       "sheetColumn": 10,
       "sheetRow": 0,
       "sheetMaxScale": 1,
-      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel10 for SEED_MELONPULT at g.scale<=1. Original >1x cached path uses aScale=.35, aOffset(18,19) on a 160x120 cache (offsetX -40, width +40); that larger cache geometry is not enabled here, the generic CardArtFit still bounds any fallback art. R151: added the original cached-path aScale=0.35 aOffset(18,19) explicitly so ReanimatorCache-first renderer uses the authored layout instead of generic 1/(5,9).",
-      "scaleX": 0.35,
-      "scaleY": 0.35,
-      "offsetX": 18,
-      "offsetY": 19
+      "evidence": "SeedPacketDrawSeed <=1x uses packet_plants cel but port renders ReanimatorCache for HD. R152 source-wide-cache geometry: ReanimationLawn.cpp GetPlantImageSize 160x120 cache origin(40,20); SeedPacket.cpp absolute aScale=0.35 + aOffset(18,19) => relative 0.7 and equivalent anchor delta(6,10). Rasterizer actually builds wide buffer; opaque bbox pinned to original packet sheet.",
+      "scaleX": 0.7,
+      "scaleY": 0.7,
+      "offsetX": 6,
+      "offsetY": 10,
+      "cacheWidth": 160,
+      "cacheHeight": 120,
+      "cacheOriginX": 40,
+      "cacheOriginY": 20
     },
     {
       "id": "WINTER_MELON",
@@ -174,11 +182,15 @@
       "sheetColumn": 11,
       "sheetRow": 0,
       "sheetMaxScale": 1,
-      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel11 for SEED_WINTERMELON at g.scale<=1. Original >1x cached path uses aScale=.35, aOffset(18,19) on a 160x120 cache (offsetX -40, width +40); that larger cache geometry is not enabled here, the generic CardArtFit still bounds any fallback art. R151: added the original cached-path aScale=0.35 aOffset(18,19) explicitly so ReanimatorCache-first renderer uses the authored layout instead of generic 1/(5,9).",
-      "scaleX": 0.35,
-      "scaleY": 0.35,
-      "offsetX": 18,
-      "offsetY": 19
+      "evidence": "SeedPacketDrawSeed <=1x uses packet_plants cel but port renders ReanimatorCache for HD. R152 source-wide-cache geometry: ReanimationLawn.cpp GetPlantImageSize 160x120 cache origin(40,20); SeedPacket.cpp absolute aScale=0.35 + aOffset(18,19) => relative 0.7 and equivalent anchor delta(6,10). Rasterizer actually builds wide buffer; opaque bbox pinned to original packet sheet.",
+      "scaleX": 0.7,
+      "scaleY": 0.7,
+      "offsetX": 6,
+      "offsetY": 10,
+      "cacheWidth": 160,
+      "cacheHeight": 120,
+      "cacheOriginX": 40,
+      "cacheOriginY": 20
     },
     {
       "id": "SPIKEROCK",

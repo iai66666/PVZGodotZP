@@ -93,7 +93,11 @@ public class ChomperR41Tests
         Assert.Equal(legacyIndex, def.LegacyIndex);
         var host = new ChomperHost(43);
         var chomper = ActorSimulation.Spawn(Catalog, Plant("P_07"), 7100, 200f, 277f, 2, 2, true, host);
-        var target = NewZombie(host, zombieId, 7200, 250f);
+        // R152 F-09: source Boss mPosX0 world rect starts700 (Rect700,80,90,430); the old test
+        // put it at x250 where its body is far beyond the Chomper. Place Boss x=-450 so its
+        // real rect700..790 overlaps the same chomper region for this no-swallow check.
+        var targetX = zombieId == "Z_26" ? -450f : 250f;
+        var target = NewZombie(host, zombieId, 7200, targetX);
         host.Tick++;
         ActorSimulation.Step(chomper, host);
         Assert.Equal(MeleeConsumeComponent.StateBiting, chomper.State);

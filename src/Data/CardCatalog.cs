@@ -33,6 +33,9 @@ public sealed class ActorCardArtEntry
     public float? AnimTime { get; set; }
     public float CacheScaleX { get; set; } = 1f;
     public float CacheScaleY { get; set; } = 1f;
+    /// <summary>R152 source wide ReanimatorCache frame dimensions (default120x120).</summary>
+    public int CacheWidth { get; set; } = 120;
+    public int CacheHeight { get; set; } = 120;
     public float CacheOriginX { get; set; } = 20f;
     public float CacheOriginY { get; set; } = 20f;
     public float ScaleX { get; set; } = 1f;
@@ -259,6 +262,8 @@ public sealed class CardCatalog
                 ActorArtAnimTime = art?.AnimTime,
                 ActorArtCacheScaleX = art?.CacheScaleX ?? 1f,
                 ActorArtCacheScaleY = art?.CacheScaleY ?? 1f,
+                ActorArtCacheWidth = art?.CacheWidth ?? 120,
+                ActorArtCacheHeight = art?.CacheHeight ?? 120,
                 ActorArtCacheOriginX = art?.CacheOriginX ?? 20f,
                 ActorArtCacheOriginY = art?.CacheOriginY ?? 20f,
                 ActorArtScaleX = art?.ScaleX ?? 1f,
@@ -396,6 +401,8 @@ public sealed class CardCatalog
             ActorArtAnimTime = raw.ActorArtAnimTime,
             ActorArtCacheScaleX = raw.ActorArtCacheScaleX,
             ActorArtCacheScaleY = raw.ActorArtCacheScaleY,
+            ActorArtCacheWidth = raw.ActorArtCacheWidth,
+            ActorArtCacheHeight = raw.ActorArtCacheHeight,
             ActorArtCacheOriginX = raw.ActorArtCacheOriginX,
             ActorArtCacheOriginY = raw.ActorArtCacheOriginY,
             ActorArtScaleX = raw.ActorArtScaleX,

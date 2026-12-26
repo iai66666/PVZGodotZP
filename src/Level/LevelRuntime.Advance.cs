@@ -108,6 +108,9 @@ public sealed partial class LevelRuntime
         // seeds stay later in UpdateBattle. The list is empty for levels without a placed rake.
         UpdateScaryPotterRakes();
         Bridge.Tick(Tick);
+        // R152 F-09: refresh real mOnHighGround after zombie movement using the same grid
+        // predicates as Plant::IsOnHighGround / Zombie::IsOnHighGround.
+        (Bridge as ActorSceneBridge)?.RefreshHighGroundStates(Plan.Terrain);
         CleanupLaddersWithoutPlants();
         AdvanceMowers();
 

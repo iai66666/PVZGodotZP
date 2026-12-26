@@ -738,6 +738,8 @@ public sealed class ShadowStageScaleDefinition
 public sealed class ReanimVisualDefinition
 {
     public string Body { get; set; } = string.Empty;
+    /// <summary>R152: preserve nested cards/reanim evidence text for audit/tests (non-functional).</summary>
+    public string Evidence { get; set; } = string.Empty;
 
     /// <summary>Empty means the head layer uses the same definition as the body.</summary>
     public string Head { get; set; } = string.Empty;
