@@ -775,12 +775,8 @@ public sealed partial class LevelRuntime
             if (n > 0)
             {
                 var prev = _host._battleCards[n - 1];
-                // R157: the old +40 fallback put a new card 90px (50 base stride + 40)
-                // to the right of the previous one, wider than the 50px SeedPacket. With
-                // the dense 4-10 belt (spacing25, spawn100, slide4) equal offsets give
-                // a packed 50px card pitch. Legacy slow belts almost never hit this clamp.
                 if (offset < prev.OffsetX)
-                    offset = prev.OffsetX;
+                    offset = prev.OffsetX + 40f;
             }
             _host._battleCards.Add(new BattleCardState
             {
@@ -819,11 +815,7 @@ public sealed partial class LevelRuntime
             _battleCards[i].Slot = i;
         if (wasConveyor && _conveyor != null)
         {
-            // Removing a packet moves every later packet down one 50px slot; add that
-            // base stride back into OffsetX to keep its screen X continuous. For legacy
-            // spacing51 the source +51 behavior is kept; R157 4-10 spacing25 uses the
-            // 50px base stride instead of jumping 25px left on every card use.
-            var spacing = MathF.Max((float)_conveyor.SpacingPx, 50f);
+            var spacing = (float)_conveyor.SpacingPx;
             for (var i = slot; i < _battleCards.Count; i++)
                 _battleCards[i].OffsetX += spacing;
         }

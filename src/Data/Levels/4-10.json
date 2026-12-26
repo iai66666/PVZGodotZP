@@ -488,25 +488,25 @@
     "free": true,
     "slotCapacity": 10,
     "initialCards": [],
-    "startCountdownTicks": 100,
+    "startCountdownTicks": 200,
     "speedMultiplier": 1,
     "spawnIntervalTicks": {
       "byOnBeltCount": [
         {
           "max": 4,
-          "ticks": 100
+          "ticks": 400
         },
         {
           "max": 6,
-          "ticks": 100
+          "ticks": 425
         },
         {
           "max": 8,
-          "ticks": 100
+          "ticks": 500
         },
         {
           "max": 10,
-          "ticks": 100
+          "ticks": 1000
         }
       ]
     },
@@ -519,10 +519,6 @@
           "maxCount": 18,
           "endWeight": 1
         }
-      },
-      {
-        "cardId": "PEASHOOTER",
-        "weight": 20
       },
       {
         "cardId": "SEA_SHROOM",
@@ -558,8 +554,8 @@
       "minCountFor1": 4
     },
     "lastCardHalfWeight": true,
-    "entryOffsetX": 225,
-    "spacingPx": 25,
+    "entryOffsetX": 515,
+    "spacingPx": 51,
     "slideTicksPerPixel": 4
   },
   "stormyNight": {
