@@ -578,6 +578,10 @@ public sealed partial class LevelRuntime
                                 }
                                 else
                                 {
+                                    // Projectile.cpp 614-620: BASKETBALL hitting a plant sets
+                                    // mEatenFlashCountdown=max(old,25) before applying the damage.
+                                    // Same 25-tick white flash counter as the original plant hit.
+                                    hpActor?.RefreshEatenFlash(25, Tick);
                                     combat.ApplyDamageToActor(hp.Handle, lob.Damage, DamageKind.Normal,
                                         lob.DamageFlagsOnHit(false));
                                     GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={hp.Handle} health={hp.Health}");

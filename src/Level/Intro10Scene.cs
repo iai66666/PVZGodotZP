@@ -190,6 +190,10 @@ public partial class Intro10Scene : Control
             Texture = _peaTexture,
         };
         _entityRoot.AddChild(_projectileLayer);
+        // R160: same per-definition resolver as LevelScene — PEA/SNOW_PEA/CABBAGE/BASKETBALL
+        // and other projectile Image/Tint fields, not the single pea fallback texture.
+        _projectileLayer.Visuals = new ProjectileVisualCatalog(
+            ActorCatalog.LoadEmbedded(), _assets.Texture, _peaTexture);
         // Board::Draw RENDER_LAYER_GROUND+3: pea shadows are ground decals, not children of
         // the projectile. ActorSceneBridge only feeds its own GroundShadowLayer from
         // LevelRuntime projectiles, and Intro10Scene is not a LevelRuntime, so the diorama
