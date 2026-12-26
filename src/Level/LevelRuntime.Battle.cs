@@ -561,6 +561,10 @@ public sealed partial class LevelRuntime
                 NormalIsAsleep = false,      // only consulted for IsFlying seeds (Coffee Bean, M4)
                 NormalIsWaking = false,
                 NormalGrabbedByBungee = normalPlant is { OnBungeeState: 1 },
+                NormalIsUpgradeBase = normalDefinition is not null &&
+                    !string.IsNullOrWhiteSpace(actorDefinition.Placement?.UpgradeFrom) &&
+                    string.Equals(actorDefinition.Placement!.UpgradeFrom, normalDefinition.LegacyId,
+                        StringComparison.OrdinalIgnoreCase),
             };
             var traits = new FlowerPotSeedTraits
             {
@@ -569,6 +573,7 @@ public sealed partial class LevelRuntime
                 IsAquaticOnly = actorDefinition.Placement?.RequiresWater == true,
                 IsSpikeweed = actorDefinition.HasComponent("spikeweed"),
                 IsPumpkin = actorDefinition.HasComponent("pumpkin"),
+                IsUpgrade = !string.IsNullOrWhiteSpace(actorDefinition.Placement?.UpgradeFrom),
             };
             return FlowerPotRules.CanPlant(state, traits) == PlantingReason.Ok;
         }
@@ -582,7 +587,9 @@ public sealed partial class LevelRuntime
             pumpkinPlant != null,
             normalPlant != null,
             normalDefinition?.Placement?.BlocksPumpkin == true,
-            normalDefinition?.Placement?.HostsPumpkinWithoutLilypad == true);
+            normalDefinition?.Placement?.HostsPumpkinWithoutLilypad == true,
+            actorDefinition.Placement?.UpgradeFrom ?? string.Empty,
+            normalDefinition?.LegacyId ?? string.Empty);
     }
 
     public bool TryPlant(int slot, int gridX, int gridY)
@@ -595,6 +602,25 @@ public sealed partial class LevelRuntime
         Bridge.TryGetActorDefinition(card.ActorId, out var plantedDefinition);
         var plantedIsBase = plantedDefinition?.Placement?.IsAquaticBase == true ||
                             plantedDefinition?.HasComponent("flowerPot") == true;
+        // R146 P0 generic upgrade replacement: CanPlantAt already verified the matching
+        // placement.upgradeFrom. Source Board::Planting runs normal.Die() BEFORE AddPlant;
+        // apply the same immediate shovel-style removal (no loot/sun/score), then spawn the
+        // upgraded actor on the same cell. Gloom inherits Fume's asleep/wake state below.
+        // Special Cattail (LilyPad) and Cob (two Kernel-pults) placements stay out of P0.
+        ActorSnapshot? upgradeBase = null;
+        var upgradeFrom = plantedDefinition?.Placement?.UpgradeFrom ?? string.Empty;
+        if (upgradeFrom.Length > 0)
+        {
+            FindPlantsAtCell(plantX, gridY, out _, out _, out var upgradeNormal);
+            if (upgradeNormal is { } oldPlant &&
+                string.Equals(SnapshotDefinition(oldPlant).LegacyId, upgradeFrom, StringComparison.OrdinalIgnoreCase))
+                upgradeBase = oldPlant;
+            if (upgradeBase is { } replacing && Bridge is IActorCombatBridge upgradeCombat)
+            {
+                upgradeCombat.ApplyDamageToActor(replacing.Handle, 1_000_000, DamageKind.Shovel);
+                GD.Print($"LEVEL upgrade replace old={replacing.ActorId} handle={replacing.Handle} new={card.ActorId} from={upgradeFrom}");
+            }
+        }
         // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
         // PlantDrawHeightOffset is presentation-only (ActorSprite), not part of State.Y.
         // Source PlantInitialize mPos = (GridToPixelX(theGridX), GridToPixelY(theGridX,theRow)).
@@ -609,6 +635,15 @@ public sealed partial class LevelRuntime
             true, false, string.Empty, Array.Empty<string>()));
         if (handle.Id == 0)
             return false;
+        if (upgradeBase is { } inherited && Bridge is ActorSceneBridge liveBridge &&
+            liveBridge.TryGetActorState(handle.Id) is { } newState)
+        {
+            // Plant::Planting 3819-3823 / 3877-3885: only Gloom inherits its base's sleep state;
+            // setting these before the next presentation sync also preserves wakeUpCounter for
+            // the existing AwakeChewImmune / wake-up pipeline.
+            newState.Sleeping = inherited.Sleeping;
+            newState.WakeUpCounter = inherited.WakeUpCounter;
+        }
 
         _plantHandles.Add(handle);
         _battleSun -= card.Cost;

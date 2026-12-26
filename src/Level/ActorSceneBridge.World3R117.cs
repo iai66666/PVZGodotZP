@@ -66,4 +66,37 @@ public sealed partial class ActorSceneBridge
         }
         return new SpikeweedAttackResult(hits, vehicleHits, destroys);
     }
+
+    /// <summary>R146 P43 GLOOM_SHROOM: 3-row (plant row ±1), 240x240 strict full-rect overlap,
+    /// EffectedByDamage(rangeFlags=9). Applies damage in board order and invokes onHit right
+    /// after each hit (FOLEY_SPLAT per victim, no FOLEY_FUME end cue).</summary>
+    public int GloomAreaDamageRequest(ActorInstance source, in GloomAreaDamageSpec spec, Action? onHit)
+    {
+        if (source is null) return 0;
+        var hits = 0;
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive) continue;
+            if (!snapshot.EffectedByDamage(spec.RangeFlags)) continue;
+            if (!GloomAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row,
+                    snapshot.Body, snapshot.Altitude, snapshot.BodyTopOffset)) continue;
+            ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
+            hits++;
+            onHit?.Invoke();
+        }
+        return hits;
+    }
+
+    public bool GloomAreaHasTarget(ActorInstance source, in GloomAreaDamageSpec spec)
+    {
+        if (source is null) return false;
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive) continue;
+            if (!snapshot.EffectedByDamage(spec.RangeFlags)) continue;
+            if (GloomAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row,
+                    snapshot.Body, snapshot.Altitude, snapshot.BodyTopOffset)) return true;
+        }
+        return false;
+    }
 }

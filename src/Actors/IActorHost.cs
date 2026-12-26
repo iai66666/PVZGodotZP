@@ -216,6 +216,12 @@ public interface IActorHost
     /// real pipeline override this overload and invoke <paramref name="onHit"/> immediately after
     /// each ApplyDamageToActor. Bare/mocked hosts inherit the legacy count then N callback order.
     /// </summary>
+    /// <summary>R146 P43 GLOOM_SHROOM 3-row strict-rectangle damage; real bridge overrides.</summary>
+    int GloomAreaDamageRequest(ActorInstance source, in GloomAreaDamageSpec spec, Action? onHit) => 0;
+
+    /// <summary>R146 P43 GLOOM_SHROOM FindTargetZombie gate: any eligible zombie in the 3-row rect.</summary>
+    bool GloomAreaHasTarget(ActorInstance source, in GloomAreaDamageSpec spec) => false;
+
     int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec, Action? onHit)
     {
         var hits = RowAreaDamageRequest(source, in spec);

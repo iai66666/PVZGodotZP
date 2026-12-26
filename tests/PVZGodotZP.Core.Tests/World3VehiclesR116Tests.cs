@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -215,7 +215,7 @@ public class World3VehiclesR116Tests
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
         Assert.Equal(25, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M10: + Z_26 BOSS
-        Assert.Equal(40, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M9: + P_40 MELON_PULT
+        Assert.Equal(45, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // R146 P1: + P_41 P_42 P_43 P_45 P_47
     }
 
     private sealed class BurnHost : NullActorHost

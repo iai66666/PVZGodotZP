@@ -36,6 +36,13 @@ public sealed class RowAreaAttackComponent : IActorComponent
     private readonly float _cloudOffsetX;
     private readonly float _cloudOffsetY;
     private readonly int _cloudZIndex;
+    // R146 P43 GLOOM_SHROOM extensions (empty/zero defaults preserve Fume exactly):
+    // fireTicks/cloudTicks are elapsed ShotTick values; attackOffsetY/Height make the hit
+    // test a rectangle instead of a same-row horizontal span.
+    private readonly int[] _fireTicks;
+    private readonly int[] _cloudTicks;
+    private readonly float _attackOffsetY;
+    private readonly float _attackHeight;
     private int _firedShotGeneration;
 
     public RowAreaAttackComponent(ComponentDefinition definition, ActorDefinition actor)
@@ -66,6 +73,10 @@ public sealed class RowAreaAttackComponent : IActorComponent
         _cloudOffsetX = definition.GetFloat("cloudOffsetX", 85f);
         _cloudOffsetY = definition.GetFloat("cloudOffsetY", 31f);
         _cloudZIndex = definition.GetInt("cloudParticleZIndex", 45);
+        _fireTicks = definition.GetIntList("fireTicks").ToArray();
+        _cloudTicks = definition.GetIntList("cloudTicks").ToArray();
+        _attackOffsetY = definition.GetFloat("attackOffsetY", 0f);
+        _attackHeight = definition.GetFloat("attackHeight", 0f);
     }
 
     public string Type => "rowAreaAttack";
@@ -80,9 +91,21 @@ public sealed class RowAreaAttackComponent : IActorComponent
     public int CloudParticleZIndex => _cloudZIndex;
 
     /// <summary>Original FindTargetZombie against the same row-area attack rect that Fire() damages.</summary>
-    internal bool HasTargetInAttackRect(ActorInstance actor, ActorContext context) =>
-        context.Host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
+    internal bool HasTargetInAttackRect(ActorInstance actor, ActorContext context)
+    {
+        if (_attackHeight > 0f)
+            return context.Host.GloomAreaHasTarget(actor, GloomSpec(actor, 0));
+        return context.Host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
             actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _);
+    }
+
+    private GloomAreaDamageSpec GloomSpec(ActorInstance actor, int damage)
+    {
+        var left = actor.X + _attackOffsetX;
+        var top = actor.Y + _attackOffsetY;
+        return new GloomAreaDamageSpec(actor.Handle, actor.Row, left, top, left + _attackWidth,
+            top + _attackHeight, damage <= 0 ? _damage : damage, _flags, _kind, _rangeFlags);
+    }
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
@@ -148,10 +171,17 @@ public sealed class RowAreaAttackComponent : IActorComponent
         // Plant::UpdateShooting: mShootingCounter-- then (FUME) when it equals 15 add the
         // attached FumeCloud at (mX+85, mY+31) on the PARTICLE row0 render order. The
         // counter starts at 50 (shoot.Counter), so it hits 15 on the 35th update.
-        if (_cloudParticle.Length > 0 && _cloudTick > 0 && actor.ShotTick == _cloudTick)
+        var emitCloud = _cloudTicks.Length > 0 ? Array.IndexOf(_cloudTicks, actor.ShotTick) >= 0
+                                                : _cloudTick > 0 && actor.ShotTick == _cloudTick;
+        if (_cloudParticle.Length > 0 && emitCloud)
             context.ReportParticle(_cloudParticle, actor.X + _cloudOffsetX, actor.Y + _cloudOffsetY, RowBandZ.Particle(actor.Row));
-        // mShootingCounter decrements to 1 on elapsed tick Counter-1 -> Fire().
-        if (_firedShotGeneration != actor.ShotGeneration && actor.ShotTick >= shoot.FireTick)
+        // R146 GLOOM: four fire ticks inside one anim_shooting generation; legacy Fume keeps
+        // the single FireTick (elapsed Counter-1) path unchanged.
+        if (_fireTicks.Length > 0)
+        {
+            if (Array.IndexOf(_fireTicks, actor.ShotTick) >= 0) Fire(actor, context);
+        }
+        else if (_firedShotGeneration != actor.ShotGeneration && actor.ShotTick >= shoot.FireTick)
         {
             _firedShotGeneration = actor.ShotGeneration;
             Fire(actor, context);
@@ -171,6 +201,18 @@ public sealed class RowAreaAttackComponent : IActorComponent
     {
         var left = actor.X + _attackOffsetX;
         var right = left + _attackWidth;
+        if (_attackHeight > 0f)
+        {
+            var rectSpec = GloomSpec(actor, _damage);
+            var rectHits = context.Host.GloomAreaDamageRequest(actor, in rectSpec, () =>
+            {
+                if (_hitCue.Length > 0) context.Cue(_hitCue);
+            });
+            if (_attackCue.Length > 0) context.Cue(_attackCue);
+            actor.ShotsFired++;
+            context.Report(ActorEventType.Shot, 0, rectHits, _damage, (int)_flags, left, right);
+            return;
+        }
         var spec = new RowAreaDamageSpec(actor.Handle, actor.Row, left, right, _damage, _flags, _kind, _rangeFlags);
         // Plant::DoRowAreaDamage: for each same-row eligible zombie in board order it calls
         // TakeDamage(20, flags 2) and IMMEDIATELY PlayFoley(FOLEY_SPLAT) inside the loop. The

@@ -1283,6 +1283,13 @@ public sealed partial class PlantActor : Actor
             }
         }
         _blinkInlineLayerIndex = layerIndex;
+        // R146 P42 TWIN_SUNFLOWER: source AttachBlinkAnim chooses clip and its host track
+        // together (anim_blink -> anim_face; anim_blink2 -> anim_face2). A non-empty per-clip
+        // AttachTrack overrides the definition default for this blink instance.
+        var chosenClip = definition.Clips.FirstOrDefault(c =>
+            string.Equals(c.Animation, animation, StringComparison.OrdinalIgnoreCase));
+        if (chosenClip is { AttachTrack.Length: > 0 })
+            _blinkAttachTrack = chosenClip.AttachTrack;
         // AttachBlinkAnim targets the body anim_face by default (anim_idle for Sunflower/Lilypad)
         // or the head reanim's anim_face for the pea family. Draw the overlay inline at that
         // host track; the host's ordered leaf layers then place it below every later track.

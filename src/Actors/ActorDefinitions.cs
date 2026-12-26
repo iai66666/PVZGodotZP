@@ -2117,6 +2117,10 @@ public sealed class ActorPlacementDefinition
     public bool HostsPumpkinWithoutLilypad { get; set; }
     /// <summary>W5 P_36 INSTANT_COFFEE: Plant::IsFlying true (Roof pot gate exemption; needs asleep target).</summary>
     public bool IsFlying { get; set; }
+    /// <summary>R146 P0 generic upgrade relation (Plant::IsUpgradableTo): legacy seed id of the
+    /// normal plant this seed replaces, e.g. REPEATER -> GATLING_PEA, MELON_PULT -> WINTER_MELON.
+    /// Empty = not an upgrade. Cattail/Cob special placement rules remain outside this field.</summary>
+    public string UpgradeFrom { get; set; } = string.Empty;
 }
 
 /// <summary>Original Plant::GetPlantRect horizontal span relative to the plant mX
@@ -2605,6 +2609,10 @@ public sealed class BlinkClipDefinition
     /// PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD duration ceil(frames / RateFps * 100) from it.
     /// </summary>
     public int Frames { get; set; }
+
+    /// <summary>R146 P42 TWIN_SUNFLOWER: optional per-clip host track override (anim_blink on
+    /// anim_face, anim_blink2 on anim_face2). Empty = use BlinkDefinition.AttachTrack.</summary>
+    public string AttachTrack { get; set; } = string.Empty;
 }
 
 /// <summary>

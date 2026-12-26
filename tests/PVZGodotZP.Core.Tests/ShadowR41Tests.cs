@@ -22,6 +22,8 @@ public class ShadowR41Tests
         "SUN_SHROOM" => (-3f, 42f),
         "PUFF_SHROOM" => (-3f, 42f),
         "FUME_SHROOM" => (-3f, 47f),
+        "GLOOM_SHROOM" => (-3f, 47f),
+        "WINTER_MELON" => (-3f, 47f),
         "SCAREDY_SHROOM" => (-9f, 55f),
         // r116 3-2: raw DrawShadow 51 + the SEED_SQUASH +5 ground compensation = 56 at rest.
         "SQUASH" => (-3f, 56f),
@@ -48,7 +50,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(40, implemented.Count); // W5 M9: + P_40 MELON_PULT
+        Assert.Equal(45, implemented.Count); // R146 P1: + P_41 P_42 P_43 P_45 P_47
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -62,6 +64,8 @@ public class ShadowR41Tests
                 "TANGLE_KELP" => 24f,
                 // r116 3-7: Spikeweed static board=null PlantDrawHeightOffset 15 (source 3664-3667).
                 "SPIKEWEED" => 15f,
+                // R146 P47 Spikerock: base +21, row5 col0..6=18, col7..8=7.
+                "SPIKEROCK" => 21f,
                 // W4 4-1: SEASHROOM PlantDrawHeightOffset +28 (source 3599-3602); live doFloating
                 // is an additional runtime sine term not in the static shadow data.
                 "SEA_SHROOM" => 28f,
@@ -93,14 +97,17 @@ public class ShadowR41Tests
         Assert.Equal(12f, Catalog.Get("P_22").PlantDrawHeightOffsetAt(5, 3));
         Assert.Equal(1f, Catalog.Get("P_22").PlantDrawHeightOffsetAt(5, 7));
         Assert.Equal(15f, Catalog.Get("P_22").PlantDrawHeightOffsetAt(4, 3));
-        Assert.Null(Catalog.Get("P_47").PlantDrawHeightOffsetY);
+        Assert.Equal(21f, Catalog.Get("P_47").PlantDrawHeightOffsetY);
+        Assert.Equal(18f, Catalog.Get("P_47").PlantDrawHeightOffsetAt(5, 3));
+        Assert.Equal(7f, Catalog.Get("P_47").PlantDrawHeightOffsetAt(5, 7));
+        Assert.Equal(21f, Catalog.Get("P_47").PlantDrawHeightOffsetAt(4, 3));
     }
 
     [Fact]
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(30, shadowed.Count); // W5 M1: + P_33 CABBAGE_PULT (-3,51) + P_34 FLOWER_POT (-4,46); R99: + P_35 KERNEL_PULT reward art (0,47); r155 26: + P_32
+        Assert.Equal(34, shadowed.Count); // R146 P1: + P_41 P_42 P_43 P_45 shadows (P_47 no shadow)
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -111,6 +118,7 @@ public class ShadowR41Tests
             {
                 "PUFF_SHROOM" => 0.5f,
                 "FUME_SHROOM" => 1.3f,
+                "GLOOM_SHROOM" => 1.3f,
                 "TALL_NUT" => 1.3f,
                 // r153 P_31 PUMPKIN: DrawShadow 3896-3900 aScale=1.4.
                 "PUMPKIN" => 1.4f,
@@ -218,6 +226,12 @@ public class ShadowR41Tests
                 Assert.Equal(1f, shadow.ScaleX);
                 Assert.Equal(1f, shadow.ScaleY);
                 Assert.Equal(0f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId is "GLOOM_SHROOM" or "WINTER_MELON")
+            {
+                // R146 P43/P45 source DrawShadow branches raw (-3,47); Gloom scale1.3, Winter scale1.
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(47f, shadow.OffsetY);
             }
             else
             {

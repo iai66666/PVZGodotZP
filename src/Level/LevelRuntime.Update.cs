@@ -580,8 +580,18 @@ public sealed partial class LevelRuntime
                             foreach (var t in melonTargets)
                             {
                                 var dmg = t.Handle == lobZombie.Handle ? lob.Damage : splashDamage;
-                                combat.ApplyDamageToActor(t.Handle, dmg, DamageKind.Normal,
+                                var damaged = combat.ApplyDamageToActor(t.Handle, dmg, DamageKind.Normal,
                                     lob.DamageFlagsOnHit(t.FireResistant));
+                                // R146 P45 WINTERMELON: damage flags include DAMAGE_FREEZE in the
+                                // source, so every target that actually takes this hit is chilled
+                                // (direct80 and each splash26). Only first 0->positive plays frozen.
+                                if (lob.Definition.ChillTicks > 0)
+                                {
+                                    var newlyChilled = combat.ApplyChillToActor(t.Handle, lob.Definition.ChillTicks,
+                                        lob.Definition.ChillSpeedFactor);
+                                    if (newlyChilled && !string.IsNullOrWhiteSpace(lob.Definition.ChillCue))
+                                        Audio.PlayCue(lob.Definition.ChillCue);
+                                }
                                 GD.Print($"LEVEL melon splash target={t.Handle} damage={dmg} splash={t.Handle != lobZombie.Handle} row={t.Row} x={t.X:F1}");
                             }
                         }
@@ -622,8 +632,15 @@ public sealed partial class LevelRuntime
                             var splashDamage = MelonSplashRules.SplashForOthers(lob, melonTargets.Count);
                             foreach (var t in melonTargets)
                             {
-                                combat.ApplyDamageToActor(t.Handle, splashDamage, DamageKind.Normal,
+                                var damaged = combat.ApplyDamageToActor(t.Handle, splashDamage, DamageKind.Normal,
                                     lob.DamageFlagsOnHit(t.FireResistant));
+                                if (lob.Definition.ChillTicks > 0)
+                                {
+                                    var newlyChilled = combat.ApplyChillToActor(t.Handle, lob.Definition.ChillTicks,
+                                        lob.Definition.ChillSpeedFactor);
+                                    if (newlyChilled && !string.IsNullOrWhiteSpace(lob.Definition.ChillCue))
+                                        Audio.PlayCue(lob.Definition.ChillCue);
+                                }
                                 GD.Print($"LEVEL melon ground splash target={t.Handle} damage={splashDamage} row={t.Row} x={t.X:F1}");
                             }
                         }

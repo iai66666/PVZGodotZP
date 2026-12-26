@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -201,7 +201,7 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(0.4f, fire.ImpactReanimScaleY);
         Assert.True(fire.ClearColdOnHit);
         Assert.Equal(DamageRangeFlags.Ground, fire.RangeFlags);
-        Assert.Equal(13, cat.ProjectileDefinitions.Count); // W5 M9: + MELON
+        Assert.Equal(14, cat.ProjectileDefinitions.Count); // R146 P1: + WINTER_MELON
         // r116 3-9: P_24 TALL_NUT is implemented now (reanim/award-card metadata kept).
         var tall = cat.Get("P_24");
         Assert.Equal(ActorImplementationStatus.Implemented, tall.Status);

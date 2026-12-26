@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
@@ -88,7 +88,7 @@ public sealed class World5M2CoreTests
         Assert.Equal(new[] { "health", "shooter" }, p35.Components.Select(c => c.Type).ToArray()); Assert.True(p35.HasComponent("shooter"));
         Assert.Equal(30, p35.Shoot!.Counter); Assert.Equal(24, p35.Shoot.StartFrame); Assert.Equal(57, p35.Shoot.EndFrame);
         Assert.Equal("BUTTER", p35.FindComponent("shooter")!.GetString("secondaryProjectile", "")); Assert.Equal(4, p35.FindComponent("shooter")!.GetInt("butterRollModulus", 0));
-        Assert.Equal(40, catalog.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
+        Assert.Equal(45, catalog.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
         var d = data.GetLevel(42).Definition; Assert.Equal("KERNEL_PULT", Assert.Single(d.Reward.Seeds));
         Assert.DoesNotContain("KERNEL_PULT", d.SeedBank.Chooser!.Pool); Assert.Equal(34, d.SeedBank.Chooser.Pool.Count);
         var next = data.GetLevel(43).Definition; Assert.Equal(3, next.SchemaVersion); Assert.True(LevelSceneRoute.IsImplemented(next, data));

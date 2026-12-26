@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -237,9 +237,9 @@ public class World3SeaShroomR120Tests
 
         var baseline = Data;
         // W5 M4: COFFEE_BEAN P_36 is implemented; GARLIC P_37 is the still-dataOnly gate subject.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("GATLING_PEA");
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("CATTAIL");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("GATLING_PEA", StringComparison.Ordinal) && i.Message.Contains("P_41", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("CATTAIL", StringComparison.Ordinal) && i.Message.Contains("P_44", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using PVZGodotZP.Actors;
@@ -438,6 +438,28 @@ public class World3SpikeweedR117Tests
         Assert.False(leader.HasBodySpanOverride);
         Assert.Equal(0f, leader.Altitude);
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Particle && e.Text.StartsWith("zamboni_explosion"));
+    }
+
+    [Fact]
+    public void Spikerock_AttacksAtCountdown70And32_AndVehicleHitCosts50AndRestartsAttack()
+    {
+        var host = new SpikeHost(0x464701u) { HasTarget = true, NextSpikeweedResult = new SpikeweedAttackResult(1, 1, true) };
+        var rock = SpawnPlant(host, "P_47", column: 1, row: 4);
+        Assert.Equal(450, rock.Health);
+        Step(host, rock); // StartAttack: countdown100, request not yet
+        Assert.Equal(SpikeweedComponent.StateAttacking, rock.State);
+        Assert.Empty(host.SpikeweedAttackRequests);
+        for (var i = 0; i < 30; i++) Step(host, rock); // countdown70 => first hit
+        Assert.Single(host.SpikeweedAttackRequests);
+        Assert.Equal(400, rock.Health); // vehicle hit: SpikeRockTakeDamage -50
+        Assert.Equal(2, rock.SpikeweedAttackCount); // SpikeRockTakeDamage restarts SpikeweedAttack
+        Assert.Equal(100, rock.StateTimer);
+        host.NextSpikeweedResult = new SpikeweedAttackResult(1, 0, false);
+        for (var i = 0; i < 68; i++) Step(host, rock); // restarted countdown100 -> 32 = second hit
+        // Re-enter at countdown100 after the vehicle hit: pc70 fires once more, then pc32.
+        Assert.Equal(3, host.SpikeweedAttackRequests.Count);
+        Assert.Equal(400, rock.Health); // ordinary zombie hits do not self-damage
+        Assert.Equal(2, rock.SpikeweedAttackCount);
     }
 
     private sealed class SpikeHost : NullActorHost, IActorHost

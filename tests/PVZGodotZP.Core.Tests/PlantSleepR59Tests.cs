@@ -442,33 +442,20 @@ public class PlantSleepR59Tests
     }
 
     [Fact]
-    public void DaySpawn_DataOnlyNocturnalPlants_StillConsumeTheTwoFloatSleepContract()
+    public void GloomShroom_IsImplemented_WithNocturnalBodyAndBlinkMetadata()
     {
-        // r116 3-10: P_25 SEA_SHROOM gained presentation-only award reanim/bodyRate/blink metadata
-        // (still dataOnly). The no-body-reanim dataOnly nocturnal plants left are P_32 PLANTERN and
-        // P_43 but their generic body-rate/blink contract is covered by PlantRateRngR56/BlinkClipsR58.
-        var ids = new[] { "P_43" }; // r155: P_32 MAGNET_SHROOM implemented; P_43 GLOOM_SHROOM is the remaining DataOnly nocturnal bodyless plant
-        for (var index = 0; index < ids.Length; index++)
-        {
-            var id = ids[index];
-            var definition = Catalog.Get(id);
-            Assert.Equal(ActorImplementationStatus.DataOnly, definition.Status);
-            var seed = 0x59C600u + (uint)index;
-            var host = new NullActorHost(seed) { IsNight = false };
-            var reference = new Mt19937(seed);
-            var sleep = definition.PlantSleep!;
-            var expectedRate = sleep.ReanimRateMinFps + (float)reference.NextFloatRange(sleep.ReanimRateMaxFps - sleep.ReanimRateMinFps);
-            var expectedStart = sleep.ReanimStartTimeMin + (float)reference.NextFloatRange(sleep.ReanimStartTimeMax - sleep.ReanimStartTimeMin);
-            host.Advance();
-            var plant = ActorSimulation.Spawn(Catalog, definition, 1, 200f, 277f, 2, 2, true, host);
-            Assert.True(plant.Sleeping, id);
-            Assert.Equal(expectedRate, plant.SleepAnimationRateFps, 5);
-            Assert.Equal(expectedStart, plant.SleepAnimationStartTime, 5);
-            Assert.Equal(200f + sleep.ReanimOffsetX, plant.SleepReanimX);
-            Assert.Equal(277f + sleep.ReanimOffsetY, plant.SleepReanimY);
-            Assert.Equal(0f, plant.BodyAnimationRateFps);
-            Assert.Null(plant.PlantBlink);
-            Assert.Equal(reference.StateHash(), host.Rng.StateHash());
-        }
+        // R146 P43: GLOOM_SHROOM is no longer a bodyless DataOnly nocturnal placeholder.
+        var definition = Catalog.Get("P_43");
+        Assert.Equal(ActorImplementationStatus.Implemented, definition.Status);
+        Assert.Equal("GloomShroom", definition.Reanim!.Body);
+        Assert.NotNull(definition.BodyRate);
+        Assert.NotNull(definition.Blink);
+        var host = new NullActorHost(0x59C600u) { IsNight = false };
+        var plant = ActorSimulation.Spawn(Catalog, definition, 1, 200f, 277f, 2, 2, true, host);
+        Assert.True(plant.Sleeping);
+        Assert.True(plant.BodyAnimationRateFps > 0f);
+        Assert.NotNull(plant.PlantBlink);
+        Assert.Equal(200f + definition.PlantSleep!.ReanimOffsetX, plant.SleepReanimX);
+        Assert.Equal(277f + definition.PlantSleep!.ReanimOffsetY, plant.SleepReanimY);
     }
 }

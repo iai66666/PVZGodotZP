@@ -51,6 +51,8 @@ public readonly record struct FlowerPotCellState
     /// <summary>Normal plant mWakeUpCounter &gt; 0.</summary>
     public bool NormalIsWaking { get; init; }
     public bool NormalGrabbedByBungee { get; init; }
+    /// <summary>R146 P0: the existing normal plant's legacy id matches seed.upgradeFrom.</summary>
+    public bool NormalIsUpgradeBase { get; init; }
 
     /// <summary>Board.cpp 2776-2786: a bungee-grabbed under plant is not a live pot/lily.</summary>
     public bool HasLiveFlowerPot => HasUnderPlant && UnderIsFlowerPot && !UnderGrabbedByBungee;
@@ -73,6 +75,8 @@ public readonly record struct FlowerPotSeedTraits
     /// <summary>Spikeweed / Spikerock: needs solid ground and no under plant (2814-2820).</summary>
     public bool IsSpikeweed { get; init; }
     public bool IsPumpkin { get; init; }
+    /// <summary>R146 P0: this seed replaces an existing normal plant (placement.upgradeFrom).</summary>
+    public bool IsUpgrade { get; init; }
 }
 
 /// <summary>
@@ -205,8 +209,12 @@ public static class FlowerPotRules
         // an existing normal plant, so an empty shell/pot-only cell accepts it).
         if (seed.IsPumpkin) return cell.HasPumpkinPlant ? PlantingReason.NotHere : PlantingReason.Ok;
 
-        // 2889-2911: an existing normal plant rejects a second normal seed (no upgrades here).
-        if (cell.HasNormalPlant) return PlantingReason.NotHere;
+        // 2889-2911: normal plant occupied -> only a matching upgrade is accepted; an
+        // upgrade on an empty cell needs its base (R146 P0; legacy callers IsUpgrade=false keep NotHere).
+        if (cell.HasNormalPlant)
+            return seed.IsUpgrade ? (cell.NormalIsUpgradeBase ? PlantingReason.Ok : PlantingReason.NeedsUpgrade)
+                                  : PlantingReason.NotHere;
+        if (seed.IsUpgrade) return PlantingReason.NeedsUpgrade;
         return PlantingReason.Ok;
     }
 

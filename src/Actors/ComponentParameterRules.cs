@@ -55,7 +55,7 @@ public static class ComponentParameterRules
                 I("helmetHealth"), I("shieldHealth"), I("helmetType"), I("shieldType")),
             ["shooter"] = Specs(
                 I("burstCount"), I("launchRate"), I("launchResetJitter"), B("holdShotAfterRelease"),
-                N("attackOffsetX"), N("attackWidth"), I("damageRangeFlags"),
+                IntL("shotCounters"), N("attackOffsetX"), N("attackWidth"), I("damageRangeFlags"),
                 // W5 M3 P_35 KERNEL_PULT: Rand(4)==0 butter weapon selection at launch.
                 S("secondaryProjectile"), I("butterRollModulus"),
                 // r116 3-3 P19 THREEPEATER multi-row fire (LaunchThreepeater/Fire).
@@ -66,7 +66,7 @@ public static class ComponentParameterRules
                 I("intervalMinTicks"), I("intervalMaxTicks"), I("initialMinTicks"), I("initialMaxTicks"),
                 I("productionGlowTicks"), I("sunValue"), I("grownSunValue"), I("growthTicks"),
                 I("growAnimationTicks"), S("growCue"), N("sunOffsetX"), N("sunOffsetY"),
-                LegacyBool("nocturnal")),
+                I("sunCount"), LegacyBool("nocturnal")),
             ["fuseExplosion"] = Specs(
                 I("fuseTicks"), I("damage"), N("centerOffsetX"), N("centerOffsetY"),
                 N("radiusPixels"), I("rowSpan"), S("fuseCue"), StringL("detonationCues"),
@@ -106,6 +106,7 @@ public static class ComponentParameterRules
                 N("attackWidth"), I("damage"), I("damageFlagsRaw"), B("explosiveDamage"),
                 S("hitCue"), S("attackCue"), I("damageRangeFlags"), S("cloudParticle"), I("cloudTick"),
                 N("cloudOffsetX"), N("cloudOffsetY"), I("cloudParticleZIndex"),
+                IntL("fireTicks"), IntL("cloudTicks"), N("attackOffsetY"), N("attackHeight"),
                 LegacyBool("nocturnal")),
             ["squash"] = Specs(
                 I("lookTicks"), I("preLaunchTicks"), I("risingTicks"), I("fallingTicks"),
@@ -168,7 +169,9 @@ public static class ComponentParameterRules
                 I("attackTicks"), I("damageAtCountdown"), I("damage"), I("damageFlagsRaw"),
                 I("damageRangeFlags"), N("attackOffsetX"), N("attackWidth"), S("attackAnimation"),
                 N("attackRateFps"), I("attackAnimationFrames"), N("idleRateMinFps"),
-                N("idleRateMaxFps"), S("attackCue"), S("hitCue"), I("attackBlendTicks")),
+                N("idleRateMaxFps"), S("attackCue"), S("hitCue"), I("attackBlendTicks"),
+                IntL("damageAtCountdowns"), I("vehicleSelfDamage"),
+                StringL("hiddenTracksBelow300"), StringL("hiddenTracksBelow150")),
             // r116 3-8 P_23 TORCHWOOD (Plant.cpp UpdateTorchwood 1378-1403 / GetPlantAttackRect 5180)
             ["torchwood"] = Specs(
                 N("attackOffsetX"), N("attackWidth"), N("attackHeight"), S("peaProjectile"),

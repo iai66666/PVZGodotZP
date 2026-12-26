@@ -210,6 +210,41 @@ public readonly record struct RowAreaDamageSpec(
     /// <summary>Original source weapon damage-range flags (Fume-shroom = 9).</summary>
     DamageRangeFlags RangeFlags = DamageRangeFlags.All);
 
+/// <summary>R146 P43 GLOOM_SHROOM: Plant::DoRowAreaDamage with row deviation ±1 and a
+/// 240×240 attack rectangle at the plant's (X-80,Y-80). DamageFlags=2 (shield+body), range
+/// flags=9 (ground|dog). Eligibility: |zombieRow - plantRow| <= 1, EffectedByDamage(9), and
+/// the zombie's full 115px GetZombieRect rect has STRICTLY positive overlap with the rect.
+/// The host applies each hit and invokes the per-hit callback in board order.</summary>
+public readonly record struct GloomAreaDamageSpec(
+    long SourceHandle,
+    int Row,
+    float AttackLeft,
+    float AttackTop,
+    float AttackRight,
+    float AttackBottom,
+    int Damage,
+    DamageFlags Flags = DamageFlags.HitsShieldAndBody,
+    DamageKind Kind = DamageKind.Normal,
+    DamageRangeFlags RangeFlags = (DamageRangeFlags)9);
+
+public static class GloomAreaDamageFilter
+{
+    public static bool Hits(in GloomAreaDamageSpec spec, float zombieX, float zombieY, int zombieRow,
+        ZombieBodySpan body, float altitude = 0f, float bodyTopOffset = 0f)
+    {
+        if (spec.Damage <= 0 || spec.AttackRight <= spec.AttackLeft || spec.AttackBottom <= spec.AttackTop)
+            return false;
+        if (Math.Abs(zombieRow - spec.Row) > 1) return false;
+        var left = MathF.Truncate(zombieX) + body.Left;
+        var right = left + body.Width;
+        var top = zombieY - altitude + bodyTopOffset;
+        var bottom = top + 115f;
+        var ox = MathF.Min(spec.AttackRight, right) - MathF.Max(spec.AttackLeft, left);
+        var oy = MathF.Min(spec.AttackBottom, bottom) - MathF.Max(spec.AttackTop, top);
+        return ox > 0f && oy > 0f;
+    }
+}
+
 public static class RowAreaDamageFilter
 {
     /// <summary>Same-row strict horizontal overlap against the ordinary (default) zombie body.</summary>

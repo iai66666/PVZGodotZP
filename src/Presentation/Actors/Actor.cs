@@ -289,6 +289,15 @@ public abstract partial class Actor : Node2D
             }
         }
         ApplyArmorAppearance();
+        // R146 P47 Spikerock SpikeRockTakeDamage: at <=300 HP hide bigspike3, at <=150 hide
+        // bigspike2 (source AssignRenderGroupToTrack HIDDEN). Data names live on spikeweed params.
+        if (State.IsPlant && State.Definition.FindComponent("spikeweed") is { } spikerockStyle)
+        {
+            if (State.Health <= 300)
+                foreach (var track in spikerockStyle.GetStringList("hiddenTracksBelow300")) Sprite?.HideTrack(track);
+            if (State.Health <= 150)
+                foreach (var track in spikerockStyle.GetStringList("hiddenTracksBelow150")) Sprite?.HideTrack(track);
+        }
         // R124 source DetachShield 8859-8868: after a LADDER shield leaves (damage depletion,
         // AddALadder placement success, mower/death/any path clearing ShieldHealth), the
         // Zombie_outerarm prefix returns to RENDER_GROUP_NORMAL. Do this after armor depletion

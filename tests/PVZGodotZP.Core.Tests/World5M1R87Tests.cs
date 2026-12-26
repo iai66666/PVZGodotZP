@@ -69,14 +69,14 @@ public sealed class World5M1R87Tests
         // Static coverage: all twelve implemented shooting plant definitions (11 Plant::Fire
         // callers incl. Fume's row-area Fire + Starfruit direct bypass). Fume consumes no
         // projectile/muzzle originY; its row-area geometry is X only and has no -5 site.
-        Assert.Equal(new[] { "CABBAGE_PULT", "CACTUS", "FUME_SHROOM", "KERNEL_PULT", "MELON_PULT", "PEASHOOTER", "PUFF_SHROOM", "REPEATER",
-            "SCAREDY_SHROOM", "SEA_SHROOM", "SNOW_PEA", "SPLIT_PEA", "STARFRUIT", "THREEPEATER" }, implementedShooters);
+        Assert.Equal(new[] { "CABBAGE_PULT", "CACTUS", "FUME_SHROOM", "GATLING_PEA", "GLOOM_SHROOM", "KERNEL_PULT", "MELON_PULT", "PEASHOOTER", "PUFF_SHROOM", "REPEATER",
+            "SCAREDY_SHROOM", "SEA_SHROOM", "SNOW_PEA", "SPLIT_PEA", "STARFRUIT", "THREEPEATER", "WINTER_MELON" }, implementedShooters);
         var fireCallers = implementedShooters.Where(id => id != "STARFRUIT").ToArray();
-        Assert.Equal(13, fireCallers.Length); // W5 M9 adds MELON_PULT
+        Assert.Equal(16, fireCallers.Length); // R146 P1 adds GATLING_PEA GLOOM_SHROOM WINTER_MELON
         Assert.Contains("FUME_SHROOM", fireCallers);
         var fireDefs = cat.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented &&
             (p.Shoot is not null || p.Components.Any(c => c.Type == "splitpea")) && p.LegacyId != "STARFRUIT").ToArray();
-        Assert.Equal(13, fireDefs.Length); Assert.Contains(fireDefs, d => d.LegacyId == "FUME_SHROOM");
+        Assert.Equal(16, fireDefs.Length); Assert.Contains(fireDefs, d => d.LegacyId == "FUME_SHROOM");
         foreach (var def in fireDefs)
         {
             var fireId = def.Id;

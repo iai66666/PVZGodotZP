@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -447,13 +447,13 @@ public class DataCrossValidatorTests
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
         // W5 M4: P_36 COFFEE_BEAN is now implemented; P_40 MARIGOLD is a still-dataOnly gate subject.
-        level.Definition.SeedBank.Seeds.Add("GATLING_PEA");
+        level.Definition.SeedBank.Seeds.Add("CATTAIL");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("GATLING_PEA", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_41", StringComparison.Ordinal));
+            issue.Message.Contains("CATTAIL", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_44", StringComparison.Ordinal));
     }
 
     [Fact]

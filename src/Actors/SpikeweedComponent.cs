@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Actors;
@@ -30,6 +31,10 @@ public sealed class SpikeweedComponent : IActorComponent
     public const int StateAttacking = 1;
     private readonly int _attackTicks;
     private readonly int _damageAtCountdown;
+    // R146 P47 SPIKEROCK: two hits per attack at countdown 70 and 32; each spike reaction
+    // vehicle hit calls SpikeRockTakeDamage (restart attack + lose 50 HP) instead of Die.
+    private readonly int[] _damageAtCountdowns;
+    private readonly int _selfDamagePerVehicleHit;
     private readonly int _damage;
     private readonly DamageFlags _flags;
     private readonly DamageRangeFlags _rangeFlags;
@@ -48,6 +53,10 @@ public sealed class SpikeweedComponent : IActorComponent
     {
         _attackTicks = Math.Max(1, definition.GetInt("attackTicks", 100));
         _damageAtCountdown = Math.Clamp(definition.GetInt("damageAtCountdown", 75), 1, _attackTicks);
+        var countdowns = definition.GetIntList("damageAtCountdowns");
+        _damageAtCountdowns = countdowns.Count > 0 ? countdowns.Where(c => c > 0 && c <= _attackTicks).Distinct().ToArray()
+                                                    : new[] { _damageAtCountdown };
+        _selfDamagePerVehicleHit = Math.Max(0, definition.GetInt("vehicleSelfDamage", 0));
         _damage = Math.Max(0, definition.GetInt("damage", 20));
         _flags = (DamageFlags)definition.GetInt("damageFlagsRaw", 33);
         _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", 1);
@@ -103,7 +112,7 @@ public sealed class SpikeweedComponent : IActorComponent
             {
                 actor.State = StateNotReady;
             }
-            else if (actor.StateTimer == _damageAtCountdown)
+            else if (Array.IndexOf(_damageAtCountdowns, actor.StateTimer) >= 0)
             {
                 HitRow(actor, context);
             }
@@ -146,6 +155,20 @@ public sealed class SpikeweedComponent : IActorComponent
             context.Cue(_attackCue);
     }
 
+    /// <summary>Plant::SpikeRockTakeDamage 647-667: re-enter SpikeweedAttack (new countdown100)
+    /// then lose 50 HP; death at <=0 requests immediate removal. Also used by the Gargantuar
+    /// SMASH special (it takes 20 spike damage in exchange for one 50 HP rock charge).</summary>
+    public void SpikeRockTakeDamage(ActorInstance actor, int amount, IActorHost host)
+    {
+        StartAttack(actor, new ActorContext(actor, host));
+        actor.ApplyDamage(amount, DamageKind.Normal);
+        if (actor.Health <= 0 || !actor.IsAlive)
+        {
+            actor.SpikeweedSelfDestructed = true;
+            actor.RequestRemove();
+        }
+    }
+
     private void HitRow(ActorInstance actor, ActorContext context)
     {
         var left = actor.X + _attackOffsetX;
@@ -154,6 +177,16 @@ public sealed class SpikeweedComponent : IActorComponent
         var result = context.Host.SpikeweedAttackRequest(actor, in spec);
         actor.SpikeweedHitCount += result.Hits;
         actor.SpikeweedVehicleHitCount += result.VehicleHits;
+        if (_selfDamagePerVehicleHit > 0)
+        {
+            // Plant::SpikeRockTakeDamage 647-667 called inside the per-victim DoRowAreaDamage
+            // loop for every reaction hit: restart SpikeweedAttack (state/countdown100), then
+            // lose 50 HP. Hidden bigspike tracks at <=300/<=150 are applied presentation-side
+            // from SpikeweedDefinition params. Never use reaction.DestroysPlant for Spikerock.
+            for (var i = 0; i < result.VehicleHits; i++)
+                SpikeRockTakeDamage(actor, _selfDamagePerVehicleHit, context.Host);
+            return;
+        }
         if (result.DestroysPlant)
         {
             // Plant::DoRowAreaDamage 703-710: plain Spikeweed Die() after the 1800-damage vehicle hit.

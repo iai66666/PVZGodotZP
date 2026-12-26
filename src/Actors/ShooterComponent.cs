@@ -55,6 +55,10 @@ public sealed class ShooterComponent : IActorComponent
     private readonly float _offRowShadowOffsetY;
     private readonly int[] _headRowOffsets;
     private bool _multiRowFired;
+    // R146 P41 GATLING_PEA: Plant::UpdateShooting 3230-3236 fires four PEA within one
+    // anim_shooting at mShootingCounter 68/51/35/18. Data supplies those counters; convert to
+    // elapsed ShotTick (Counter - counter = 32/49/65/82). Empty = legacy single FireTick path.
+    private readonly int[] _salvoFireTicks;
 
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
@@ -82,6 +86,11 @@ public sealed class ShooterComponent : IActorComponent
             }
         }
         _burstCount = Math.Max(1, definition.GetInt("burstCount", 1));
+        var shotCounters = definition.GetIntList("shotCounters");
+        _salvoFireTicks = _shoot is not null && shotCounters.Count > 0
+            ? shotCounters.Where(c => c >= 0 && c <= _shoot.Counter)
+                .Select(c => _shoot.Counter - c).Distinct().OrderBy(t => t).ToArray()
+            : Array.Empty<int>();
         _launchRate = Math.Max(1, definition.GetInt("launchRate", actor.AttackInterval));
         _launchResetJitter = Math.Max(1, definition.GetInt("launchResetJitter", 15));
         _secondaryLaunchCounter = _shoot is { SecondaryStartDelayTicks: > 0 }
@@ -325,7 +334,30 @@ public sealed class ShooterComponent : IActorComponent
 
         actor.ShotTick++;
         actor.ShotFrame = actor.ShotTick * _shoot.Rate / 100f;
-        if (actor.ShotFrame >= _shoot.FireFrame &&
+        if (_salvoFireTicks.Length > 0)
+        {
+            // R146 GATLING: one generation, four independent owed releases at elapsed ticks
+            // 32/49/65/82 (counter 68/51/35/18). Never fall through to the ordinary single
+            // FireTick (that would add a fifth shot at counter1).
+            if (actor.ShotReleasePending && actor.PendingShotTick < actor.ShotTick &&
+                actor.PendingShotGeneration == actor.ShotGeneration)
+            {
+                // A slow render frame skipped the prior owed release; flush it before the next
+                // salvo tick so no pea is lost. Normal 60 FPS play releases in SyncVisualFrame.
+                ActorSimulation.ReleaseShot(actor, context.Host, actor.MuzzleLocalX, actor.MuzzleLocalY);
+            }
+            if (Array.IndexOf(_salvoFireTicks, actor.ShotTick) >= 0 && !actor.ShotReleasePending)
+            {
+                actor.ShotReleasePending = true;
+                actor.PendingShotTick = actor.ShotTick;
+                actor.PendingShotFrame = actor.ShotFrame;
+                actor.PendingShotGeneration = actor.ShotGeneration;
+                context.Report(ActorEventType.ShotFrameReached, 0, actor.PendingShotTick,
+                    (int)(actor.PendingShotFrame * 100f), 0,
+                    actor.X + actor.MuzzleLocalX, actor.Y + actor.MuzzleLocalY);
+            }
+        }
+        else if (actor.ShotFrame >= _shoot.FireFrame &&
             _releasedShotGeneration != actor.ShotGeneration &&
             !(actor.ShotReleasePending && actor.PendingShotGeneration == actor.ShotGeneration))
         {

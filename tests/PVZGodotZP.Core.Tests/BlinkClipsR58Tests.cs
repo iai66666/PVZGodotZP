@@ -39,7 +39,7 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27", "P_29", "P_30", "P_32", "P_33", "P_35", "P_37", "P_38", "P_40"
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25", "P_26", "P_27", "P_29", "P_30", "P_32", "P_33", "P_35", "P_37", "P_38", "P_40", "P_41", "P_42", "P_43", "P_45", "P_47"
         }, visible); // W5 M1: P_33 Cabbagepult anim_blink 5f; R99: P_35 Kernel-pult reward art (anim_blink 5f, attach anim_face)
         // Original reanims without an anim_blink layer have no overlay. P_19 is now in the list:
         // r118 A-15 wires its three per-head anim_blink1/2/3 clips and Rand(3).
@@ -84,7 +84,19 @@ public class BlinkClipsR58Tests
         ("P_37", "anim_blink", 3, "head", "anim_face"),
         // W5 M7 P_38 UMBRELLA_LEAF: Umbrellaleaf.json anim_blink 0..3 4f, head anim_face.
         ("P_38", "anim_blink", 4, "head", "anim_face"),
+        // R146 P1 GatlingPea/GloomShroom/WinterMelon/SpikeRock single blink clips.
+        ("P_41", "anim_blink", 3, "head", "anim_face"),
+        ("P_43", "anim_blink", 5, "body", "anim_face"),
+        ("P_45", "anim_blink", 5, "body", "anim_face"),
+        ("P_47", "anim_blink", 3, "body", "anim_face"),
         };
+        // R146 P42 TwinSunflower: Rand(2) chooses clip AND face track (anim_blink on anim_face
+        // or anim_blink2 on anim_face2); intentionally excluded from the single-clip loop.
+        var twin = catalog.Get("P_42").Blink!;
+        Assert.Equal(2, twin.ClipRoll);
+        Assert.Equal(new[] { "anim_blink", "anim_blink2" }, twin.Clips.Select(c => c.Animation));
+        Assert.Equal(new[] { 5, 4 }, twin.Clips.Select(c => c.Frames));
+        Assert.Equal(new[] { "anim_face", "anim_face2" }, twin.Clips.Select(c => c.AttachTrack));
         foreach (var e in expected)
         {
             var blink = catalog.Get(e.Id).Blink!;
@@ -192,7 +204,7 @@ public class BlinkClipsR58Tests
             Assert.Equal(1, blink.CompletedBlinks);
             Assert.Equal(quietHash, host.Rng.StateHash()); // clip progress / EndBlink never draw
         }
-        Assert.Equal(25, checkedCount); // W5 M1: + P_33 CABBAGE_PULT anim_blink 5f; R99: + P_35 KERNEL_PULT reward art (still dataOnly) (r155 20: + P_32)
+        Assert.Equal(29, checkedCount); // R146 P1 adds four single-clip premium blink plants (Twin uses the 2-clip roll)
     }
 
     [Fact]

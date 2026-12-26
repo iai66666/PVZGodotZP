@@ -2023,9 +2023,22 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
             if (MathF.Abs(snapshot.X - gridPixelX) >= 30f) continue;
             // SquishAllInSquare 6491-6494: DRIVE_OVER skips IsSpiky plants in the cell.
-            if (_actors.TryGetValue(snapshot.Handle, out var cellActor) &&
-                GodotObject.IsInstanceValid(cellActor) && cellActor.State.Definition.HasComponent("spikeweed"))
+            // R146 P47 Gargantuar SMASH special (Zombie.cpp 2105-2120): before the squish, a
+            // Spikerock (not plain Spikeweed) costs Garg 20 spike damage + one 50 HP rock charge.
+            if (_actors.TryGetValue(snapshot.Handle, out var cellActor) && GodotObject.IsInstanceValid(cellActor) &&
+                cellActor.State.Definition.HasComponent("spikeweed"))
+            {
+                var rock = cellActor.State;
+                var sp = rock.Definition.FindComponent("spikeweed");
+                if (source.Definition.HasComponent("gargantuar") && sp is not null && sp.GetInt("vehicleSelfDamage", 0) > 0 &&
+                    rock.GetComponent<SpikeweedComponent>() is { } rockComponent)
+                {
+                    var dmg = sp.GetInt("gargantuarCounterDamage", 20);
+                    if (dmg > 0) ApplyDamageToActor((int)source.Handle, dmg, DamageKind.Normal, DamageFlags.Spike);
+                    rockComponent.SpikeRockTakeDamage(rock, sp.GetInt("vehicleSelfDamage", 50), this);
+                }
                 continue;
+            }
             handles.Add(snapshot.Handle);
         }
         var squished = 0;

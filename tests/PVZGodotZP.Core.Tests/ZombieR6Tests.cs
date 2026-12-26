@@ -170,6 +170,23 @@ public class ZombieR6Tests
                 Assert.Equal(1f, plant.Shadow.ScaleY, 3);
                 continue;
             }
+            if (plant.LegacyId == "GLOOM_SHROOM")
+            {
+                // R146 P43 Gloom: same source branch as Fume, shadow parameter (-3,47) scale1.3.
+                Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(47f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1.3f, plant.Shadow.ScaleX, 3);
+                Assert.Equal(1.3f, plant.Shadow.ScaleY, 3);
+                continue;
+            }
+            if (plant.LegacyId == "WINTER_MELON")
+            {
+                // R146 P45 Winter Melon: Plant::DrawShadow MELONPULT branch (-3,47) scale1.
+                Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(47f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1f, plant.Shadow.ScaleX, 3);
+                continue;
+            }
             if (plant.LegacyId is "SUN_SHROOM" or "PUFF_SHROOM" or "FUME_SHROOM" or "SCAREDY_SHROOM")
             {
                 // r54/r56 source-specific Plant::DrawShadow offsets (see ShadowR41Tests).

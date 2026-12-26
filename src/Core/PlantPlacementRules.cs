@@ -1,3 +1,5 @@
+using System;
+
 namespace PVZGodotZP.Core;
 
 /// <summary>
@@ -15,8 +17,12 @@ public static class PlantPlacementRules
 {
     public static bool CanPlant(bool waterCell, bool requiresWater, bool isAquaticBase,
         bool onlyOnGround, bool isPumpkinSeed, bool hasUnder, bool hasPumpkin, bool hasNormal,
-        bool pumpkinBlockedByNormal = false, bool pumpkinHostWithoutLilypad = false)
+        bool pumpkinBlockedByNormal = false, bool pumpkinHostWithoutLilypad = false,
+        string upgradeFrom = "", string normalPlantLegacyId = "")
     {
+        var isUpgrade = !string.IsNullOrWhiteSpace(upgradeFrom);
+        var upgradeMatchesNormal = isUpgrade && hasNormal &&
+            string.Equals(upgradeFrom, normalPlantLegacyId, StringComparison.OrdinalIgnoreCase);
         // 2801-2809: LilyPad / TangleKelp / SeaShroom: pool square, no normal and no under
         // plant (a pumpkin alone does not block these: source checks aNormalPlant||aUnderPlant).
         if (isAquaticBase || requiresWater)
@@ -39,8 +45,12 @@ public static class PlantPlacementRules
             // purchase not present in this port (aAidPurchased is always false here).
             return !hasPumpkin;
         }
-        // 2889-2911: an existing normal plant rejects the seed (no upgrades / first aid).
+        // 2889-2911: an existing normal plant accepts ONLY an upgrade of its own kind
+        // (Plant::IsUpgradableTo). R146 P0 generic relation comes from placement.upgradeFrom;
+        // a wrong base and an empty-cell upgrade are rejected (NeedsUpgrade in CanPlantSeedAt).
+        if (hasNormal) return isUpgrade && upgradeMatchesNormal;
+        if (isUpgrade) return false;
         // A cell that only has a pumpkin shell accepts an ordinary plant inside it (338-340).
-        return !hasNormal;
+        return true;
     }
 }

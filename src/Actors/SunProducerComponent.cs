@@ -25,6 +25,9 @@ public sealed class SunProducerComponent : IActorComponent
     private readonly int _productionGlowTicks;
     private readonly int _value;
     private readonly int _grownValue;
+    // R146 P42 TWIN_SUNFLOWER: Plant::UpdateProductionPlant MakesSun branch does AddCoin twice,
+    // both at the same mX,mY with value25 after one FOLEY_SPAWN_SUN and one interval reset.
+    private readonly int _sunCount;
     private readonly int _growthTicks;
     private readonly int _growAnimationTicks;
     private readonly string _growCue;
@@ -44,6 +47,7 @@ public sealed class SunProducerComponent : IActorComponent
         _firstMaxTicks = Math.Max(_firstMinTicks, definition.GetInt("initialMaxTicks", originalFirstMax));
         _productionGlowTicks = Math.Max(0, definition.GetInt("productionGlowTicks", 100));
         _value = definition.GetInt("sunValue", 25);
+        _sunCount = Math.Max(1, definition.GetInt("sunCount", 1));
         // Sun-shroom (Plant::UpdateSunShroom, GOTY Plant.cpp:1077-1103): SMALL for 12000
         // ticks -> anim_grow (12 frames @12fps = 100 ticks) -> BIG. Small AddCoin is
         // COIN_SMALLSUN=15, grown coins are COIN_SUN=25. Generic optional growth contract:
@@ -147,7 +151,12 @@ public sealed class SunProducerComponent : IActorComponent
         var value = _growthTicks > 0 && actor.State == StateSmall ? _value : _grownValue;
         var sunX = actor.X + _sunOffsetX;
         var sunY = actor.Y + _sunOffsetY;
-        context.Host.SunRequest(actor, value, sunX, sunY);
-        context.Report(ActorEventType.SunProduced, 0, value, 0, 0, sunX, sunY);
+        // Twin Sunflower: two independent FROM_PLANT coins, same value/origin, one cue and
+        // one reset already consumed above. No extra RNG draw between the two requests.
+        for (var i = 0; i < _sunCount; i++)
+        {
+            context.Host.SunRequest(actor, value, sunX, sunY);
+            context.Report(ActorEventType.SunProduced, 0, value, 0, 0, sunX, sunY);
+        }
     }
 }
