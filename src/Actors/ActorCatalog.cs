@@ -77,6 +77,7 @@ public sealed class ActorCatalog
         "pogo",
         "yeti",
         "magnetShroom",
+        "goldMagnet",
         "flowerpot",
         "bungee",
         "ladder",

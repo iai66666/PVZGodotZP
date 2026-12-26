@@ -46,7 +46,8 @@ public sealed partial class LevelRuntime
         var projectile = BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
             request.Row, request.VelocityX, request.Damage, shadowY, onHighGround, request.RangeFlags,
             request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay, rotation,
-            Plan.Terrain, Plan.Rows, request.LobbedVelocityZ, request.LobbedAccelerationZ, rotationStart);
+            Plan.Terrain, Plan.Rows, request.LobbedVelocityZ, request.LobbedAccelerationZ, rotationStart,
+            request.TargetHandle);
         _projectiles.Add(projectile);
         SpawnProjectileTrail(projectile);
     }

@@ -20,6 +20,9 @@ public enum ProjectileMotionKind
     /// <summary>W5 P_33: MOTION_LOBBED (Projectile.cpp 511-640; Plant::Fire 4682-4723): mVelZ += accZ;
     /// mPosX += velX; mPosY += velY; mPosZ += velZ; collisions ignore rising/net-zero Z early.</summary>
     Lobbed = 5,
+    /// <summary>R147 P44 CATTAIL PROJECTILE_HOMING_SPIKE: only the locked target handle is
+    /// collided; steering adds unit-to-target * 0.001*age then normalizes total velocity to 2.</summary>
+    Homing = 6,
 }
 
 /// <summary>
@@ -244,9 +247,13 @@ public abstract class BattleProjectile
         float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
         float velocityY = 0f, bool threepeaterMotion = false, float velocityYDecay = 0.97f,
         float rotationSpeed = 0f, TerrainKind terrain = TerrainKind.Day, int rows = 5,
-        float lobbedVelocityZ = 0f, float lobbedAccelerationZ = 0f, float lobbedRotationStart = 0f)
+        float lobbedVelocityZ = 0f, float lobbedAccelerationZ = 0f, float lobbedRotationStart = 0f,
+        long targetHandle = 0)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (definition.Motion == ProjectileMotionKind.Homing)
+            return new HomingSpikeProjectile(id, definition, x, y, row, velocityX, damage, shadowY,
+                shadowOnHighGround, rangeFlags, targetHandle, terrain, rows);
         if (definition.Motion == ProjectileMotionKind.Lobbed)
             return new LobbedProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround,
                 rangeFlags, velocityY, lobbedVelocityZ, lobbedAccelerationZ, rotationSpeed, lobbedRotationStart,
@@ -429,7 +436,7 @@ public sealed class SnowPeaProjectile : PeaProjectile
 /// The runtime owns the generic hit/damage/audio path; this class only supplies the geometry,
 /// splat kind, shadow style and Torchwood opt-out.
 /// </summary>
-public sealed class SpikeProjectile : PeaProjectile
+public class SpikeProjectile : PeaProjectile
 {
     private static readonly ProjectileShadow.Style SpikeShadowStyle = new(0f, 1f, 1f);
 
@@ -448,6 +455,89 @@ public sealed class SpikeProjectile : PeaProjectile
 
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
         ProjectileShadow.TryAnchor(SpikeShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
+}
+
+/// <summary>
+/// R147 P44 CATTAIL PROJECTILE_HOMING_SPIKE (Projectile.cpp 648-672,280-292; Plant.cpp
+/// 4752-4757,5186): same 65x40 SPIKE collision rect/image/damage20, range flags 11. Initial
+/// velX=2,velY=0. Each tick when the locked target is still present and EffectedByDamage(11):
+/// toTarget=normalize(targetCenter - pos); velocity += toTarget*(0.001*age); normalize to2;
+/// rotation=-atan2(velY,velX). pos += velocity; shadowY += velY; row recomputed from pos.
+/// Collision only with the locked handle (not any other zombie), with strict vertical
+///   zombieRect.top &lt; Y &lt; zombieRect.top+115 and the usual inclusive horizontal overlap.
+/// Target death/ineligibility freezes steering (keeps current velocity), never retargets; the
+/// shot then leaves the board bounds and Dies normally. No ground torchwood conversion.
+/// </summary>
+public sealed class HomingSpikeProjectile : SpikeProjectile
+{
+    private readonly TerrainKind _terrain;
+    private readonly int _rows;
+
+    public HomingSpikeProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
+        long targetHandle, TerrainKind terrain, int rows)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+        TargetHandle = targetHandle;
+        _terrain = terrain;
+        _rows = Math.Max(1, rows);
+    }
+
+    public long TargetHandle { get; }
+    public float VelocityY { get; private set; }
+    public float RotationRadians { get; private set; }
+    public bool HasTarget { get; private set; }
+    public float TargetCenterX { get; private set; }
+    public float TargetCenterY { get; private set; }
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Homing;
+    public override float DrawRotationRadians => RotationRadians;
+
+    public void SetTargetCenter(float x, float y)
+    {
+        TargetCenterX = x;
+        TargetCenterY = y;
+        HasTarget = true;
+    }
+
+    public void ClearTarget() => HasTarget = false;
+
+    public override void AdvanceMotion()
+    {
+        if (Dead)
+            return;
+        AgeTicks++;
+        if (HasTarget)
+        {
+            var dx = TargetCenterX - X;
+            var dy = TargetCenterY - Y;
+            var distance = MathF.Sqrt(dx * dx + dy * dy);
+            if (distance > 0f)
+            {
+                var pull = 0.001f * AgeTicks;
+                VelocityX += dx / distance * pull;
+                VelocityY += dy / distance * pull;
+            }
+            var speed = MathF.Sqrt(VelocityX * VelocityX + VelocityY * VelocityY);
+            if (speed > 0f)
+            {
+                VelocityX = VelocityX / speed * 2f;
+                VelocityY = VelocityY / speed * 2f;
+            }
+            RotationRadians = -MathF.Atan2(VelocityY, VelocityX);
+        }
+        X += VelocityX;
+        Y += VelocityY;
+        ShadowY += VelocityY;
+        Row = BoardGeometry.PixelToGridYKeepOnBoard((int)MathF.Truncate(X), (int)MathF.Truncate(Y), _terrain, _rows);
+    }
+
+    /// <summary>Projectile.cpp 280-292: target-only top/bottom strict test + inclusive horizontal
+    /// rect overlap. zombieRect top = zombie.Y - altitude + bodyTopOffset; height115.</summary>
+    public bool OverlapsLockedTarget(float zombieX, float zombieY, float altitude, float topOffset, ZombieBodySpan body)
+    {
+        var top = zombieY - altitude + topOffset;
+        return Y > top && Y < top + 115f && OverlapsZombieBody(zombieX, body);
+    }
 }
 
 /// <summary>W4 P_29: PROJECTILE_PEA with MOTION_BACKWARDS (Plant.cpp 4744-4747;

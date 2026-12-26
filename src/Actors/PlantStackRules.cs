@@ -320,7 +320,11 @@ public static class PlantStackRules
         // or a FlowerPot in the cell. Ordinary land Spikeweed is never a chew target.
         if (plant.Definition.HasComponent("spikeweed"))
         {
+            // R147: source IsSpiky target exemption also includes Gargantuar/Redeye. Its SMASH
+            // can target Spikerock (bridge applies the source 20 counterdamage + rock 50 HP);
+            // plain Spikeweed is squished by the CHEW square. Keep data-driven (gargantuar).
             var allowed = zombie.Definition.HasComponent("zamboni") ||
+                          zombie.Definition.HasComponent("gargantuar") ||
                           host.IsWaterRow(plant.Row) || HasFlowerPotInCell(plants, plant);
             if (!allowed) return false;
         }

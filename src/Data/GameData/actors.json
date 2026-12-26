@@ -334,6 +334,22 @@
       "chillTicks": 1000,
       "chillSpeedFactor": 0.4,
       "chillCue": "frozen"
+    },
+    {
+      "id": "CATTAIL_SPIKE",
+      "family": "spike",
+      "damage": 20,
+      "speed": 2,
+      "hitRadius": 30,
+      "maxX": 800,
+      "damageRangeFlags": 11,
+      "image": "images/ProjectileCactus.png",
+      "tint": "#FFFFFFFF",
+      "fireCues": [
+        "throw"
+      ],
+      "evidence": "R147 P44 CATTAIL_SPIKE (PROJECTILE_HOMING_SPIKE, not Cactus straight SPIKE): Plant.cpp4752-4757 Fire origin mX+20,mY-3 PROJECTILE_SPIKE damage20 velX2 velY0 mMotionType=MOTION_HOMING mTargetZombieID=target mDamageRangeFlags=11; Projectile.cpp648-672,280-292 homing: if target valid EffectedByDamage11, targetCenter=(ZombieTargetLeadX(0), zombieRect.mY+115/2), toTarget normalize, velocity+=unit*(.001*age), normalize to2, rotation=-atan2(velY,velX), pos+=vel, shadowY+=velY,row=PixelToGridYKeepOnBoard; only tests locked target handle; vertical strict zombieRect.top<Y<top+115 plus horizontal GetRectOverlap; no retarget on death; out-of-board dies. GetProjectileRect SPIKE=mX-25,mY,w65,h40 (1189-1192); image ProjectileCactus.png; default SPIKE scaled/ground shadow; flags11=ground|flying|dog.",
+      "motion": "homing"
     }
   ],
   "plants": [
@@ -5110,7 +5126,8 @@
         "attachTrack": "anim_face"
       },
       "placement": {
-        "upgradeFrom": "FUME_SHROOM"
+        "upgradeFrom": "FUME_SHROOM",
+        "inheritSleepOnUpgrade": true
       }
     },
     {
@@ -5126,23 +5143,91 @@
       "speedMin": 0,
       "speedMax": 0,
       "attackInterval": 150,
-      "projectile": "SPIKE",
+      "projectile": "CATTAIL_SPIKE",
       "muzzle": null,
-      "shoot": null,
-      "reanim": null,
+      "shoot": {
+        "layer": "body",
+        "animation": "anim_shooting",
+        "startFrame": 24,
+        "endFrame": 39,
+        "frameCount": 16,
+        "rate": 30,
+        "counter": 50,
+        "originX": 20,
+        "originY": -3,
+        "evidence": "R147 P44 Plant.cpp781-785 FindTargetAndFire body anim_shooting ONCE_HOLD blend20 rate30 counter50; Cattail.json anim_shooting24..39=16f; Fire4574-4578 origin mX+20,mY-3; UpdateShooting3237-3247 at counter19 (elapsed ShotTick31)."
+      },
+      "reanim": {
+        "body": "Cattail",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "anim_shooting",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "R147 P44 Cattail.json (startup_slice, 13 textures): fps12; anim_blink0..4(5f), anim_idle5..23(19f), anim_face5..39(35f), anim_shooting24..39(16f); body=Cattail; draws floating in pool."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "shooter",
+          "params": {
+            "burstCount": 1,
+            "launchRate": 150,
+            "launchResetJitter": 15,
+            "shotCounters": [
+              19
+            ],
+            "holdShotAfterRelease": true,
+            "extraLaunchCounter": 50,
+            "attackOffsetX": 60,
+            "attackWidth": 800,
+            "damageRangeFlags": 11
+          }
         }
       ],
       "placement": {
+        "requiresWater": true,
         "hostsPumpkinWithoutLilypad": true,
-        "evidence": "Board::CanPlantAt 2823-2829: pool + no LilyPad + seed PUMPKINSHELL is allowed when aNormalPlant is CATTAIL. Cattail itself stays dataOnly (its planting upgrades are not modelled)."
+        "upgradeFrom": "LILY_PAD",
+        "upgradesUnderPlant": true,
+        "evidence": "R147 P44 Board::CanPlantAt Cattail special: upgrade only on water LilyPad (the under slot is consumed; Cattail is the normal plant afterwards), requiresWater; hostsPumpkinWithoutLilypad 2823-2829 allows pumpkin shell without lilypad on Cattail. No shadow (Plant.cpp3812-3816 early return)."
       },
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "R147 P44 CATTAIL implemented: cost225/recharge5000/SHOOTER/150/HP300, aquatic; initial launchCounter RandRangeInt(0,150); UpdateShooter946-998 resets150-Rand15 then FindTargetAndFire and also fires again at launchCounter==50 (two shots per136..150 cycle, interval86..100); FindTargetAndFire anim_shooting rate30 counter50; UpdateShooting releases only at counter19/elapsed31; missing target lets clip finish silently; FindTargetZombie Cattail special skips row filter, flags11, weight=-Distance2D(plant+40,targetRectCenter)+flying?10000 picks first strict max; Fire origin+20,-3, PROJECTILE_HOMING_SPIKE damage20 velX2 velY0 targetHandle; homing steers only locked target (target center, +=unit*0.001*age, normalize2, rotation=-atan2, shadowY+=velY,row from pos); collision only locked target with strict vertical containment; dead target no retarget exits bounds. No shadow, existing 2px pool floating. Upgrade consumes LilyPad.",
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-844 / GOTY Plant.cpp:162-168): every in-play plant with a body reanim draws RandRangeFloat(10,15) for the body mAnimRate first."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 5
+          }
+        ],
+        "evidence": "R147 P44 Cattail.json anim_blink 5f; default body face attach anim_face at15fps; Plant.cpp184 countdown400+Rand400; no head, generic bodyRate10..15 only.",
+        "attachTrack": "anim_face",
+        "attachTo": "body"
+      }
     },
     {
       "actorId": "P_45",
@@ -5261,16 +5346,86 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "GoldMagnet",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "R147 P46 GoldMagnet.json (startup_slice,17 textures): blink1..3(3f), idle5..51(47f), face5..82(78f), attract52..82(31f); body=GoldMagnet, no head/shoot."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "goldMagnet",
+          "params": {
+            "maxItems": 5,
+            "suckRateFps": 12,
+            "suckAnimationFrames": 31,
+            "timedEventTicks": 40,
+            "chargeMinTicks": 200,
+            "chargeMaxTicks": 300,
+            "idleRateFps": 14,
+            "cue": "magnetshroom",
+            "coinCue": "coin_collected",
+            "suckBlendTicks": 20
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "R147 P46 GOLD_MAGNET implemented: cost50/recharge5000/NORMAL/HP300/launchRate0, NOT nocturnal (plantSleep none), shadow default; upgrade from MAGNET_SHROOM. UpdateGoldMagnetShroom2238-2307: 5 magnet slots; each tick coin item pos += vector to (mX+DestOffsetX,mY+DestOffsetY) * curve(distance30..0,.02..05), dist<20 credits value via AddCoins+mCoinsCollected (Silver1/Gold5/Diamond100), FOLEY_COIN, clear slot; no mLevelCoinsCollected/diamonds/score-flight. CHARGING countdown0->READY only. SUCKING anim_attract31f@12 (259 ticks) timed event0.4=40t -> FOLEY_MAGNETSHROOM+GoldMagnetFindTargets fill all empty slots; anim done and no coin remaining -> idle14fps, CHARGING countdown RandRangeInt200..300. else READY: IsAGoldMagnetAboutToSuck gate (gold magnet alive non-notground SUCKING animTime<.5 ~50 ticks), then Rand(50)==0 and FindGoldMagnetTarget !=null -> ShowCoinBank, SUCKING anim_attract ONCE_HOLD blend20 rate12. FindGoldMagnetTarget scans live coins: not dead, money kind silver/gold/diamond, not FromPresent, not collected, age>=50, nearest center distance to plant mX+40,mY+40 strict< keeps first. GoldMagnetFindTargets: per coin remove via Die (no score), slot pos coin top-left+15, destOffsetX RandRangeFloat20..40, destOffsetY RandRangeFloat(-20..0)+20, itemType18/19/20; max5 slots. Presentation money items use coin_silver_dollar/coin_gold_dollar/Diamond scale1.0.",
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-844 / GOTY Plant.cpp:162-168): every in-play plant with a body reanim draws RandRangeFloat(10,15) for the body mAnimRate first."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "R147 P46 GoldMagnet.json anim_blink1..3(3f), body anim_face; default 400+Rand400 blink at15fps; bodyRate generic10..15 no override.",
+        "attachTrack": "anim_face",
+        "attachTo": "body",
+        "hideTrackPrefix": "anim_eye"
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "layer": "actor",
+        "evidence": "R147 P46 Plant::DrawShadow default (-3,51) scale1; PlantDrawHeightOffset0."
+      },
+      "placement": {
+        "upgradeFrom": "MAGNET_SHROOM",
+        "evidence": "R147 P46 Plant.cpp IsUpgrade GOLD_MAGNET <- MAGNET_SHROOM generic normal upgrade; not aquatic, not nocturnal, no shadow exceptions."
+      },
+      "nocturnal": false
     },
     {
       "actorId": "P_47",

@@ -867,8 +867,8 @@
   "actors": {
     "plants": {
       "total": 49,
-      "implemented": 45,
-      "dataOnly": 4,
+      "implemented": 47,
+      "dataOnly": 2,
       "implementedIds": [
         "P_01",
         "P_02",
@@ -913,12 +913,12 @@
         "P_41",
         "P_42",
         "P_43",
+        "P_44",
         "P_45",
+        "P_46",
         "P_47"
       ],
       "dataOnlyIds": [
-        "P_44",
-        "P_46",
         "P_48",
         "P_49"
       ]

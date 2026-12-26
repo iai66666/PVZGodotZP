@@ -132,7 +132,7 @@ public class CapabilityReportTests
             Path.Combine(FindRepoRoot(), CapabilityReportBuilder.SnapshotRelativePath)));
         var committed = document.RootElement.GetProperty("actors");
 
-        AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 45, expectedTotal: 49); // R146 P1: + P_41 P_42 P_43 P_45 P_47
+        AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 47, expectedTotal: 49); // R147 P2: + P_44 P_46
         AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 25, expectedTotal: 33); // W5 M10: + Z_26 BOSS
     }
 

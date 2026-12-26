@@ -651,6 +651,26 @@ public sealed partial class LevelRuntime
                 }
                 continue;
             }
+            if (projectile is HomingSpikeProjectile homingSteer)
+            {
+                // R147 P44 steering uses only the locked handle while it is alive and damage-
+                // eligible (range flags 11). Target centre = zombieRect centre; no retarget.
+                var targetValid = false;
+                foreach (var locked in combat.SnapshotActors())
+                {
+                    if (locked.Handle != homingSteer.TargetHandle)
+                        continue;
+                    if (locked.IsZombie && locked.IsAlive && locked.EffectedByDamage(projectile.RangeFlags))
+                    {
+                        homingSteer.SetTargetCenter(
+                            locked.X + locked.Body.Left + locked.Body.Width / 2f,
+                            locked.Y - locked.Altitude + locked.BodyTopOffset + 57.5f);
+                        targetValid = true;
+                    }
+                    break;
+                }
+                if (!targetValid) homingSteer.ClearTarget();
+            }
             projectile.AdvanceMotion();
             // r118: Pre-check against the real-view window (4:3 = original 0..800; 16:9 = the
             // visible world span + 50px right margin) so a projectile is not culled inside the
@@ -680,9 +700,15 @@ public sealed partial class LevelRuntime
             }
 
             ActorSnapshot? hit = null;
+            var homingHit = projectile as HomingSpikeProjectile;
             foreach (var snapshot in combat.SnapshotActors())
             {
-                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
+                // R147 P44 MOTION_HOMING only collides with its locked handle (all rows allowed).
+                if (!snapshot.IsZombie || !snapshot.IsAlive ||
+                    (homingHit is null && snapshot.Row != projectile.Row))
+                    continue;
+                if (homingHit is not null &&
+                    (!homingHit.HasTarget || snapshot.Handle != homingHit.TargetHandle))
                     continue;
                 // r60 Zombie::EffectedByDamage(mDamageRangeFlags): Ground flags cannot reach a
                 // mid-vault zombie; mind-controlled zombies only for OnlyMindControlled sources.
@@ -696,7 +722,15 @@ public sealed partial class LevelRuntime
                 // GetProjectileRect() vs GetZombieRect(): the subclass owns the collision rect
                 // (pea family extends 15 px left; Puff is a plain 40x40 rect, no left extend).
                 // Touch (overlap == 0) counts, as in the original >= 0 test.
-                if (!projectile.OverlapsZombieBody(snapshot.X, snapshot.Body))
+                if (homingHit is not null)
+                {
+                    // Projectile.cpp 280-292: strict vertical containment in target zombie rect
+                    // + inclusive horizontal GetRectOverlap; never tests any other zombie.
+                    if (!homingHit.OverlapsLockedTarget(snapshot.X, snapshot.Y, snapshot.Altitude,
+                            snapshot.BodyTopOffset, snapshot.Body))
+                        continue;
+                }
+                else if (!projectile.OverlapsZombieBody(snapshot.X, snapshot.Body))
                     continue;
                 if (hit is { } previous && snapshot.X >= previous.X)
                     continue;

@@ -18,11 +18,13 @@ public sealed partial class PlantActor
     }
 
     private int _magnetVisualState = -1;
+    private int _goldMagnetVisualState = -1;
     private readonly List<MagnetItemVisual> _magnetItemVisuals = new();
 
     private void ResetMagnetVisualState()
     {
         _magnetVisualState = -1;
+        _goldMagnetVisualState = -1;
         for (var i = 0; i < _magnetItemVisuals.Count; i++)
         {
             var node = _magnetItemVisuals[i].Node;
@@ -111,17 +113,74 @@ public sealed partial class PlantActor
         Sprite.ApplyShadowStage(State.State, body.SourceAnimTime);
     }
 
+    /// <summary>R147 P46 GOLD_MAGNET: source only gives SUCKING its tick-driven
+    /// anim_attract (ONCE_AND_HOLD blend20 @12fps); other states are ordinary idle at the
+    /// comp's 14fps rate. Coin item sprites share the MagnetShroom slot engine.</summary>
+    private bool ApplyGoldMagnetVisual(GoldMagnetComponent comp)
+    {
+        UpdateMagnetItemVisualsFor(comp.Items);
+        if (Sprite?.Body is not { } body || Sprite.BodyDefinition is not { } bodyDefinition)
+            return false;
+        if (State.IsPreview)
+            return false;
+        var baseFps = MathF.Max(0.001f, bodyDefinition.Fps);
+        if (State.State == GoldMagnetComponent.StateSucking)
+        {
+            var speed = comp.SuckRateFps / baseFps;
+            if (_goldMagnetVisualState != State.State ||
+                !string.Equals(body.CurrentAnimation?.Name, comp.SuckAnimation, StringComparison.OrdinalIgnoreCase))
+            {
+                body.StartBlend(comp.SuckBlendTicks);
+                Sprite.PlayBody(comp.SuckAnimation, false, speed, force: true);
+                body.SeekFramePosition(0f);
+            }
+            body.AutoAdvance = false;
+            if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+            _goldMagnetVisualState = State.State;
+            return true;
+        }
+        if (_goldMagnetVisualState == GoldMagnetComponent.StateSucking)
+        {
+            // SUCKING ended (CHARGING or READY): PlayIdleAnim(14.0f).
+            body.StartBlend(20);
+            Sprite.PlayBody("anim_idle", true, comp.IdleRateFps / baseFps, force: true);
+            body.SeekFramePosition(0f);
+            body.AutoAdvance = true;
+        }
+        _goldMagnetVisualState = State.State;
+        return false;
+    }
+
+    private void AdvanceGoldMagnetVisualTick()
+    {
+        if (State.IsPreview || !State.AiEnabled || !State.IsAlive)
+            return;
+        if (State.State != GoldMagnetComponent.StateSucking)
+            return;
+        if (Sprite?.Body is not { } body || body.AutoAdvance)
+            return;
+        body.Advance(0.01f);
+        Sprite.ApplyShadowStage(State.State, body.SourceAnimTime);
+    }
+
     private void UpdateMagnetItemVisuals(MagnetShroomDefinition spec)
     {
-        var component = State.GetComponent<MagnetShroomComponent>();
-        if (component is null || State.IsPreview || !State.IsAlive)
+        _ = spec;
+        UpdateMagnetItemVisualsFor(State.GetComponent<MagnetShroomComponent>()?.Items);
+    }
+
+    private void UpdateGoldMagnetItemVisuals(GoldMagnetComponent component) =>
+        UpdateMagnetItemVisualsFor(component.Items);
+
+    private void UpdateMagnetItemVisualsFor(IReadOnlyList<MagnetItemState>? items)
+    {
+        if (items is null || State.IsPreview || !State.IsAlive)
         {
             for (var i = 0; i < _magnetItemVisuals.Count; i++)
                 if (_magnetItemVisuals[i].Node is { } hidden && GodotObject.IsInstanceValid(hidden))
                     hidden.Visible = false;
             return;
         }
-        var items = component.Items;
         for (var i = 0; i < items.Count; i++)
         {
             if (_magnetItemVisuals.Count <= i)
@@ -159,7 +218,10 @@ public sealed partial class PlantActor
                         {
                             node.RegionEnabled = false;
                         }
-                        node.Scale = new Vector2(0.8f, 0.8f);
+                        // R147 P46 Plant.cpp 3789-3799: coin items 18..20 draw at scale1.0;
+                        // every equipment/armor item keeps the original 0.8.
+                        var itemScale = item.ItemType is MagnetItemType.SilverCoin or MagnetItemType.GoldCoin or MagnetItemType.Diamond ? 1f : 0.8f;
+                        node.Scale = new Vector2(itemScale, itemScale);
                         node.Visible = true;
                     }
                 }
@@ -195,6 +257,10 @@ public sealed partial class PlantActor
             case MagnetItemType.Ladder3: file = "reanim/Zombie_ladder_1_damage2.png"; return true;
             case MagnetItemType.LadderPlaced: file = "reanim/Zombie_ladder_5.png"; return true;
             case MagnetItemType.PickAxe: file = "reanim/Zombie_digger_pickaxe.png"; return true;
+            // R147 P46 GOLD_MAGNET money items (scale is set to 1.0 by the caller).
+            case MagnetItemType.SilverCoin: file = "reanim/coin_silver_dollar.png"; return true;
+            case MagnetItemType.GoldCoin: file = "reanim/coin_gold_dollar.png"; return true;
+            case MagnetItemType.Diamond: file = "reanim/Diamond.png"; return true;
             default: return false;
         }
     }

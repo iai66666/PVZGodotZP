@@ -120,7 +120,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(50, known.Count); // W5 M10: + boss
+        Assert.Equal(51, known.Count); // R147 P2: + goldMagnet
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -151,7 +151,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(50, ComponentParameterRules.KnownComponentTypes.Count()); // W5 M10: + boss
+        Assert.Equal(51, ComponentParameterRules.KnownComponentTypes.Count()); // R147 P2: + goldMagnet
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -447,13 +447,13 @@ public class DataCrossValidatorTests
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
         // W5 M4: P_36 COFFEE_BEAN is now implemented; P_40 MARIGOLD is a still-dataOnly gate subject.
-        level.Definition.SeedBank.Seeds.Add("CATTAIL");
+        level.Definition.SeedBank.Seeds.Add("COB_CANNON");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("CATTAIL", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_44", StringComparison.Ordinal));
+            issue.Message.Contains("COB_CANNON", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_48", StringComparison.Ordinal));
     }
 
     [Fact]

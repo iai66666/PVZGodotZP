@@ -589,7 +589,9 @@ public sealed partial class LevelRuntime
             normalDefinition?.Placement?.BlocksPumpkin == true,
             normalDefinition?.Placement?.HostsPumpkinWithoutLilypad == true,
             actorDefinition.Placement?.UpgradeFrom ?? string.Empty,
-            normalDefinition?.LegacyId ?? string.Empty);
+            normalDefinition?.LegacyId ?? string.Empty,
+            actorDefinition.Placement?.UpgradesUnderPlant == true,
+            underPlant is { } underForPlacement ? SnapshotDefinition(underForPlacement).LegacyId : string.Empty);
     }
 
     public bool TryPlant(int slot, int gridX, int gridY)
@@ -611,12 +613,20 @@ public sealed partial class LevelRuntime
         var upgradeFrom = plantedDefinition?.Placement?.UpgradeFrom ?? string.Empty;
         if (upgradeFrom.Length > 0)
         {
-            FindPlantsAtCell(plantX, gridY, out _, out _, out var upgradeNormal);
-            if (upgradeNormal is { } oldPlant &&
+            ActorSnapshot? candidate;
+            if (plantedDefinition?.Placement?.UpgradesUnderPlant == true)
+                FindPlantsAtCell(plantX, gridY, out candidate, out _, out _);
+            else
+            {
+                FindPlantsAtCell(plantX, gridY, out _, out _, out candidate);
+            }
+            if (candidate is { } oldPlant &&
                 string.Equals(SnapshotDefinition(oldPlant).LegacyId, upgradeFrom, StringComparison.OrdinalIgnoreCase))
                 upgradeBase = oldPlant;
             if (upgradeBase is { } replacing && Bridge is IActorCombatBridge upgradeCombat)
             {
+                // R147 Cattail consumes the LilyPad in the same immediate pre-Spawn Die path;
+                // the pool cell keeps its normal Cattail afterwards (pumpkin slot untouched).
                 upgradeCombat.ApplyDamageToActor(replacing.Handle, 1_000_000, DamageKind.Shovel);
                 GD.Print($"LEVEL upgrade replace old={replacing.ActorId} handle={replacing.Handle} new={card.ActorId} from={upgradeFrom}");
             }
@@ -635,8 +645,8 @@ public sealed partial class LevelRuntime
             true, false, string.Empty, Array.Empty<string>()));
         if (handle.Id == 0)
             return false;
-        if (upgradeBase is { } inherited && Bridge is ActorSceneBridge liveBridge &&
-            liveBridge.TryGetActorState(handle.Id) is { } newState)
+        if (upgradeBase is { } inherited && plantedDefinition?.Placement?.InheritSleepOnUpgrade == true &&
+            Bridge is ActorSceneBridge liveBridge && liveBridge.TryGetActorState(handle.Id) is { } newState)
         {
             // Plant::Planting 3819-3823 / 3877-3885: only Gloom inherits its base's sleep state;
             // setting these before the next presentation sync also preserves wakeUpCounter for

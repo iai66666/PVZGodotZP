@@ -573,7 +573,7 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "SPIKE",
+      "projectile": "CATTAIL_SPIKE",
       "packetBackgroundCel": 1
     },
     {

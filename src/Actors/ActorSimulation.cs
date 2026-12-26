@@ -1617,7 +1617,19 @@ public static partial class ActorSimulation
         var shotFrame = actor.PendingShotFrame;
         var pendingGeneration = actor.PendingShotGeneration;
         var lobbedShot = false;
-        if (projectile.Motion == ProjectileMotionKind.Lobbed && actor.GetComponent<ShooterComponent>() is { } lobbed)
+        var homingFired = true;
+        if (projectile.Motion == ProjectileMotionKind.Homing)
+        {
+            // R147 P44 CATTAIL UpdateShooting 3237-3247: at mShootingCounter==19 (ShotTick31)
+            // FindTargetZombie(row,PRIMARY) runs the Cattail all-row/flying-priority special
+            // (not a row scan). Only a found target produces Fire(aZombie); a miss still lets
+            // the already-started anim_shooting clip finish but has no Shot / throw cue.
+            if (host.TryGetCattailTarget(actor, projectile.RangeFlags, out var homingTarget))
+                host.SpawnHomingProjectileRequest(actor, projectile, x, y, actor.Row, homingTarget.Handle);
+            else
+                homingFired = false;
+        }
+        else if (projectile.Motion == ProjectileMotionKind.Lobbed && actor.GetComponent<ShooterComponent>() is { } lobbed)
         {
             // R52 Plant.cpp 4543 PlayFoley(THROW) runs BEFORE AddProjectile 4679 and its
             // ProjectileInitialize rotation RandRangeFloat (-0.08,-0.02) in LevelRuntime.Host.
@@ -1634,13 +1646,16 @@ public static partial class ActorSimulation
             host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1, pendingRangeFlags);
         else
             host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1);
-        host.ReportActorEvent(new ActorEvent(
-            ActorEventType.Shot, actor.Handle, actor.ActorId, 0, shotTick, (int)(shotFrame * 100f),
-            0, x, y));
-        if (!lobbedShot)
+        if (homingFired)
         {
-            foreach (var cue in ShooterComponent.CuesFor(projectile))
-                host.PlayCue(cue);
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Shot, actor.Handle, actor.ActorId, 0, shotTick, (int)(shotFrame * 100f),
+                0, x, y));
+            if (!lobbedShot)
+            {
+                foreach (var cue in ShooterComponent.CuesFor(projectile))
+                    host.PlayCue(cue);
+            }
         }
         // r60 Plant::Fire seed 8 (Puff-shroom): AddPvzpParticle(originX+18, originY+13,
         // RENDER_LAYER_LAWN_MOWER row1, PARTICLE_PUFFSHROOM_MUZZLE); Scaredy-shroom uses
@@ -1672,7 +1687,8 @@ public static partial class ActorSimulation
             // rolled body rate. (Scaredy holds its clip; its own sentinel path handles it.)
             PlantAnimationRates.OnBodyShootingClipCompleted(actor);
         }
-        actor.ShotsFired++;
+        if (homingFired)
+            actor.ShotsFired++;
     }
 
     public static void Remove(ActorInstance actor, IActorHost host)

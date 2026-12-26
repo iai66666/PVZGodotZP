@@ -2121,6 +2121,12 @@ public sealed class ActorPlacementDefinition
     /// normal plant this seed replaces, e.g. REPEATER -> GATLING_PEA, MELON_PULT -> WINTER_MELON.
     /// Empty = not an upgrade. Cattail/Cob special placement rules remain outside this field.</summary>
     public string UpgradeFrom { get; set; } = string.Empty;
+    /// <summary>R147 P44 CATTAIL: upgrade target is the water under-plant (LilyPad) rather
+    /// than the normal plant slot. upgradeFrom must still equal that under definition's id.</summary>
+    public bool UpgradesUnderPlant { get; set; }
+    /// <summary>R147 correction: only source Gloom-shroom inherits the Fume base's asleep /
+    /// wake counter on upgrade. Other upgrade plants start awake (GoldMagnet is not nocturnal).</summary>
+    public bool InheritSleepOnUpgrade { get; set; }
 }
 
 /// <summary>Original Plant::GetPlantRect horizontal span relative to the plant mX

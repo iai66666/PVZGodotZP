@@ -18,11 +18,18 @@ public static class PlantPlacementRules
     public static bool CanPlant(bool waterCell, bool requiresWater, bool isAquaticBase,
         bool onlyOnGround, bool isPumpkinSeed, bool hasUnder, bool hasPumpkin, bool hasNormal,
         bool pumpkinBlockedByNormal = false, bool pumpkinHostWithoutLilypad = false,
-        string upgradeFrom = "", string normalPlantLegacyId = "")
+        string upgradeFrom = "", string normalPlantLegacyId = "",
+        bool upgradesUnderPlant = false, string underPlantLegacyId = "")
     {
         var isUpgrade = !string.IsNullOrWhiteSpace(upgradeFrom);
         var upgradeMatchesNormal = isUpgrade && hasNormal &&
             string.Equals(upgradeFrom, normalPlantLegacyId, StringComparison.OrdinalIgnoreCase);
+        // R147 P44 CATTAIL: the target slot is the water under-plant (LilyPad), not the normal
+        // slot. Data placement.upgradesUnderPlant + upgradeFrom="LILYPAD" selects this source
+        // special; it still consumes the LilyPad and leaves only the normal Cattail.
+        if (upgradesUnderPlant)
+            return isUpgrade && waterCell && !hasNormal && hasUnder &&
+                   string.Equals(upgradeFrom, underPlantLegacyId, StringComparison.OrdinalIgnoreCase);
         // 2801-2809: LilyPad / TangleKelp / SeaShroom: pool square, no normal and no under
         // plant (a pumpkin alone does not block these: source checks aNormalPlant||aUnderPlant).
         if (isAquaticBase || requiresWater)

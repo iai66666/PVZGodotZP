@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/R147P2Probe.cs" id="1_r147p"]
+
+[node name="R147P2Probe" type="Node2D"]
+script = ExtResource("1_r147p")

@@ -56,6 +56,7 @@ public static class ComponentParameterRules
             ["shooter"] = Specs(
                 I("burstCount"), I("launchRate"), I("launchResetJitter"), B("holdShotAfterRelease"),
                 IntL("shotCounters"), N("attackOffsetX"), N("attackWidth"), I("damageRangeFlags"),
+                I("extraLaunchCounter"),
                 // W5 M3 P_35 KERNEL_PULT: Rand(4)==0 butter weapon selection at launch.
                 S("secondaryProjectile"), I("butterRollModulus"),
                 // r116 3-3 P19 THREEPEATER multi-row fire (LaunchThreepeater/Fire).
@@ -249,6 +250,8 @@ public static class ComponentParameterRules
             // W4 Z_19 POGO / P_32 MAGNET_SHROOM: all behaviour data lives in the top-level blocks.
             ["pogo"] = Specs(),
             ["magnetShroom"] = Specs(),
+            ["goldMagnet"] = Specs(I("maxItems"), I("suckRateFps"), I("suckAnimationFrames"), I("timedEventTicks"),
+                I("chargeMinTicks"), I("chargeMaxTicks"), N("idleRateFps"), S("cue"), S("coinCue"), I("suckBlendTicks")),
             // W4 Z_20 YETI: all behaviour data lives in ActorDefinition.Yeti's top-level block.
             ["yeti"] = Specs(),
         };

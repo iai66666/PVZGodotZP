@@ -763,6 +763,55 @@ public sealed partial class LevelRuntime
         }
     }
 
+    /// <summary>R147 P46: host view for GoldMagnet FindGoldMagnetTarget. All currently live
+    /// money coins in creation order; sun tokens are in a separate _suns list and never appear.</summary>
+    public IReadOnlyList<GoldMagnetCoinInfo> GoldMagnetCoins()
+    {
+        var list = new List<GoldMagnetCoinInfo>(_coins.Count);
+        for (var i = 0; i < _coins.Count; i++)
+        {
+            var coin = _coins[i];
+            list.Add(new GoldMagnetCoinInfo(coin.Id, coin.Kind, coin.Value, coin.X, coin.Y, coin.Age,
+                coin.FromPresent, coin.Collected));
+        }
+        return list;
+    }
+
+    /// <summary>R147 P46 Coin::Die without ScoreCoin: the magnet item owns the coin now; no
+    /// wallet/score/counter effect occurs at absorption time.</summary>
+    public bool GoldMagnetTakeCoin(int coinId)
+    {
+        for (var i = 0; i < _coins.Count; i++)
+        {
+            if (_coins[i].Id != coinId) continue;
+            _coins.RemoveAt(i);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>R147 P46 UpdateGoldMagnetShroom item arrival: AddCoins(value) and
+    /// mCoinsCollected += value only. Deliberately not ScoreCoin: no mLevelCoinsCollected /
+    /// mDiamondsCollected and no coin flight. Replay reproduces the board counter but does
+    /// not credit the already-persisted wallet a second time (same contract as ScoreCoin).</summary>
+    public void GoldMagnetCreditRequest(int value)
+    {
+        if (value <= 0) return;
+        _coinsCollected += value;
+        if (_replayingResume)
+            return;
+        var profile = UserProfileStore.LoadOrCreate();
+        UserProfileStore.AddCoins(profile, value);
+        UserProfileStore.Save(profile);
+        _walletCoins = profile.Coins;
+        _coinsEarnedTotal = profile.CoinsEarnedTotal;
+        GD.Print($"LEVEL gold magnet credit value={value} wallet={_walletCoins} collected={_coinsCollected} " +
+                 $"levelCoins={_levelCoinsCollected} diamonds={_diamondsCollected}");
+    }
+
+    /// <summary>R147 P46 Board::ShowCoinBank at GoldMagnet entering SUCKING: fade count=1000.</summary>
+    public void GoldMagnetShowBankRequest() => _coinBankFadeTicks = CoinRules.CoinBankFadeTicks;
+
     /// <summary>Coin::ScoreCoin for money: Die(); AddCoins(GetCoinValue); mCoinsCollected += value;
     /// mLevelCoinsCollected++ for silver/gold; mDiamondsCollected++ for diamond. The wallet is
     /// persisted immediately on a live run. During deterministic resume replay, counters are

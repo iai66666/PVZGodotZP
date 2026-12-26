@@ -1374,6 +1374,67 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return true;
     }
 
+    /// <summary>R147 P44 Plant::FindTargetZombie CATTAIL special 4771-4906: all rows; only
+    /// EffectedByDamage(11) gates; weight=-Distance2D(plant+40, zombieRect centre) with a
+    /// +10000 flying bonus; strict > means ties keep the first actor in board order.</summary>
+    public bool TryGetCattailTarget(ActorInstance actor, DamageRangeFlags flags, out ActorTarget target)
+    {
+        target = default;
+        ActorSnapshot? best = null;
+        var bestWeight = float.NegativeInfinity;
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive || !snapshot.EffectedByDamage(flags))
+                continue;
+            var cx = snapshot.X + snapshot.Body.Left + snapshot.Body.Width / 2f;
+            var cy = snapshot.Y - snapshot.Altitude + snapshot.BodyTopOffset + 57.5f;
+            var dx = (actor.X + 40f) - cx;
+            var dy = (actor.Y + 40f) - cy;
+            var weight = -MathF.Sqrt(dx * dx + dy * dy) + (snapshot.Flying ? 10000f : 0f);
+            if (best is null || weight > bestWeight)
+            {
+                best = snapshot;
+                bestWeight = weight;
+            }
+        }
+        if (best is not { } pick)
+            return false;
+        target = new ActorTarget(pick.Handle, new ActorId(pick.ActorId), pick.X, pick.Y, pick.Row, pick.Health, null);
+        return true;
+    }
+
+    public void SpawnHomingProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        int row, long targetHandle)
+    {
+        _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
+            projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue,
+            projectile.RangeFlags, projectile, TargetHandle: targetHandle));
+    }
+
+    /// <summary>R147 P46 host coin view for Gold Magnet: live _coins list in creation order.</summary>
+    public IReadOnlyList<GoldMagnetCoinInfo> GoldMagnetCoins()
+    {
+        if (_host is LevelRuntime runtime) return runtime.GoldMagnetCoins();
+        return Array.Empty<GoldMagnetCoinInfo>();
+    }
+
+    public bool GoldMagnetTakeCoin(int coinId)
+    {
+        if (_host is LevelRuntime runtime) return runtime.GoldMagnetTakeCoin(coinId);
+        return false;
+    }
+
+    public void GoldMagnetCreditRequest(int value)
+    {
+        if (_host is LevelRuntime runtime) runtime.GoldMagnetCreditRequest(value);
+    }
+
+    public void GoldMagnetShowBankRequest()
+    {
+        if (_host is LevelRuntime runtime) runtime.GoldMagnetShowBankRequest();
+    }
+
     public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind)
     {
         if (_actors.TryGetValue(target.Handle, out var victim) && GodotObject.IsInstanceValid(victim))
@@ -2030,14 +2091,22 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             {
                 var rock = cellActor.State;
                 var sp = rock.Definition.FindComponent("spikeweed");
-                if (source.Definition.HasComponent("gargantuar") && sp is not null && sp.GetInt("vehicleSelfDamage", 0) > 0 &&
+                var gargantuar = source.Definition.HasComponent("gargantuar");
+                if (gargantuar && sp is not null && sp.GetInt("vehicleSelfDamage", 0) > 0 &&
                     rock.GetComponent<SpikeweedComponent>() is { } rockComponent)
                 {
                     var dmg = sp.GetInt("gargantuarCounterDamage", 20);
                     if (dmg > 0) ApplyDamageToActor((int)source.Handle, dmg, DamageKind.Normal, DamageFlags.Spike);
                     rockComponent.SpikeRockTakeDamage(rock, sp.GetInt("vehicleSelfDamage", 50), this);
+                    // Sprite still alive: Gargantuar is held by the surviving rock. When the rock
+                    // dies, source falls through to SquishAllInSquare(CHEW) for the cell.
+                    if (rock.IsAlive) continue;
                 }
-                continue;
+                else if (!gargantuar)
+                {
+                    continue; // original non-Garg skip for IsSpiky plants
+                }
+                // Gargantuar + plain Spikeweed or just-killed Spikerock: allow normal CHEW squish.
             }
             handles.Add(snapshot.Handle);
         }

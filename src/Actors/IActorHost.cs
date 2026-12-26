@@ -222,6 +222,33 @@ public interface IActorHost
     /// <summary>R146 P43 GLOOM_SHROOM FindTargetZombie gate: any eligible zombie in the 3-row rect.</summary>
     bool GloomAreaHasTarget(ActorInstance source, in GloomAreaDamageSpec spec) => false;
 
+    /// <summary>R147 P44 CATTAIL FindTargetZombie special: all rows, EffectedByDamage(flags),
+    /// weight = -Distance2D(actor.X+40,actor.Y+40,zombie body center) + flying?10000:0;
+    /// strict > keeps first board-order target on ties. Bare hosts have no zombie target.</summary>
+    bool TryGetCattailTarget(ActorInstance actor, DamageRangeFlags flags, out ActorTarget target)
+    {
+        target = default;
+        return false;
+    }
+
+    /// <summary>R147 P44: spawn PROJECTILE_HOMING_SPIKE with locked target handle. Initial
+    /// VelocityX=2, VelocityY=0, range flags 11; the runtime steers only this locked target.</summary>
+    void SpawnHomingProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        int row, long targetHandle) { }
+
+    /// <summary>R147 P46: current live money coin view in creation order (no sun tokens).</summary>
+    IReadOnlyList<GoldMagnetCoinInfo> GoldMagnetCoins() => Array.Empty<GoldMagnetCoinInfo>();
+
+    /// <summary>Coin::Die without scoring: remove the absorbed coin from the live coin list.</summary>
+    bool GoldMagnetTakeCoin(int coinId) => false;
+
+    /// <summary>Gold magnet item arrival: AddCoins(value) + mCoinsCollected += value;
+    /// FOLEY_COIN is requested by the component. Must NOT increment mLevelCoinsCollected.</summary>
+    void GoldMagnetCreditRequest(int value) { }
+
+    /// <summary>Board::ShowCoinBank: mCoinBankFadeCount = 1000.</summary>
+    void GoldMagnetShowBankRequest() { }
+
     int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec, Action? onHit)
     {
         var hits = RowAreaDamageRequest(source, in spec);

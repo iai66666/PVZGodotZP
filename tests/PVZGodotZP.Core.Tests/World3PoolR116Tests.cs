@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
@@ -72,7 +72,7 @@ public class World3PoolR116Tests
         // r116 3-4: TANGLE_KELP joins the water-only placement set but is NOT a base layer:
         // source CanPlantAt returns NOT_HERE on any cell that already has a normal or under plant.
         // W4 4-1: P_25 SEA_SHROOM joins the water-only placement set (Plant.cpp IsAquatic/CanPlantAt).
-        Assert.Equal(new[] { "P_17", "P_20", "P_25" },
+        Assert.Equal(new[] { "P_17", "P_20", "P_25", "P_44" },
             Catalog.Plants.Where(p => p.Placement?.RequiresWater == true).Select(p => p.Id).OrderBy(id => id));
         Assert.Single(Catalog.Plants.Where(p => p.Placement?.IsAquaticBase == true));
         Assert.True(Catalog.Get("P_20").Placement?.RequiresWater == true);

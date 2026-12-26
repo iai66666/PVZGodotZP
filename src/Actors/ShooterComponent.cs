@@ -26,6 +26,9 @@ public sealed class ShooterComponent : IActorComponent
     // fires 25 ticks later when UpdateShooting decrements counter 26 to 1. There is no
     // ShotActive/prior-primary gate in the original. burstIntervalTicks is dead data.
     private readonly int _secondaryLaunchCounter;
+    // R147 P44 CATTAIL: UpdateShooter 983-986 calls FindTargetAndFire again when the decremented
+    // launch counter reaches 50 (0x32), independently of burstCount. extraLaunchCounter supplies it.
+    private readonly int _extraLaunchCounter;
     // Scaredy-shroom: FoundTargetAndFire sets mShootingCounter=25 but UpdateShooting keeps
     // the counter at 1 until anim_shooting completes (loopCount>0), so the plant cannot
     // start hiding during the tail of its shot clip. The generic flag keeps ShotActive
@@ -96,6 +99,7 @@ public sealed class ShooterComponent : IActorComponent
         _secondaryLaunchCounter = _shoot is { SecondaryStartDelayTicks: > 0 }
             ? Math.Max(1, _launchRate - _shoot.SecondaryStartDelayTicks)
             : 0;
+        _extraLaunchCounter = Math.Max(0, definition.GetInt("extraLaunchCounter", 0));
         _holdShotAfterRelease = definition.GetBool("holdShotAfterRelease", false) && _shoot is not null;
         _shotClipTicks = _shoot is null
             ? 0
@@ -127,6 +131,11 @@ public sealed class ShooterComponent : IActorComponent
     internal bool HasTargetInAttackRect(ActorInstance actor, ActorContext context) =>
         context.Host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
             actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _);
+
+    private bool HasLaunchTarget(ActorInstance actor, ActorContext context) =>
+        _projectile.Motion == ProjectileMotionKind.Homing
+            ? context.Host.TryGetCattailTarget(actor, _rangeFlags, out _)
+            : HasTargetInAttackRect(actor, context);
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
@@ -205,7 +214,7 @@ public sealed class ShooterComponent : IActorComponent
             // restarts it here for the next launch. Gating on ShotActive/ShotReleasePending
             // silently swallowed the primary launch for visual-bound actors because their
             // release happens after Step in Actor.SyncVisualFrame.
-            if (HasTargetInAttackRect(actor, context))
+            if (HasLaunchTarget(actor, context))
                 StartShot(actor, context);
         }
 
@@ -217,11 +226,19 @@ public sealed class ShooterComponent : IActorComponent
         // animation then fires on its own mShootingCounter==1, 25 ticks later.
         if (_burstCount > 1 && _secondaryLaunchCounter > 0 &&
             actor.AttackCooldown == _secondaryLaunchCounter &&
-            HasTargetInAttackRect(actor, context))
+            HasLaunchTarget(actor, context))
         {
             if (actor.BurstRemaining > 0)
                 actor.BurstRemaining--;
             StartShot(actor, context, secondary: true);
+        }
+        // R147 P44 CATTAIL UpdateShooter 983-986: a second independent FindTargetAndFire at
+        // mLaunchCounter==50 (44 ticks after the primary for the 136..150 reset range). It
+        // starts its own shooting animation/counter; no BurstRemaining is involved.
+        if (_extraLaunchCounter > 0 && actor.AttackCooldown == _extraLaunchCounter &&
+            HasLaunchTarget(actor, context))
+        {
+            StartShot(actor, context);
         }
     }
 
