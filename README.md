@@ -8,6 +8,7 @@
 ## 重要声明
 
 - 本项目是**非盈利同人项目**，与 PopCap Games / Electronic Arts 无任何关联，也未获其授权。
+- 本项目的所有代码均为AI产物，开发者仅进行纠错和方向上的引导。
 - 本仓库**不包含**任何《植物大战僵尸》原版素材（图片、音频、字体、文本等）。从源码运行需要另行下载下面的资源文件包。
 - 本项目源代码以 **GNU GPL v3.0** 发布（见 [LICENSE](LICENSE)）；《植物大战僵尸》及其素材、商标归其权利人所有。
 - 严禁将资源用于商业用途，或把资源重新提交到 GitHub 等公开托管平台。
@@ -77,3 +78,5 @@ docs/              架构与素材政策
 - 第三方组件、宽屏贴图署名：见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 架构说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；素材政策：[docs/ASSET_POLICY.md](docs/ASSET_POLICY.md)。
 - 《植物大战僵尸》原版素材、角色、名称与商标归 PopCap/EA 所有；本项目不使用原版素材来授予任何权利，也不以任何方式暗示官方认可。
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
