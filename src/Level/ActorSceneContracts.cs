@@ -89,7 +89,11 @@ public readonly record struct ActorSpawnRequest(
     float ZombieScale = 1f,
     int ZombieHealthDivisor = 1,
     float GroanPitchMin = 0f,
-    float GroanPitchMax = 0f);
+    float GroanPitchMax = 0f,
+    /// <summary>R149 P49: initial Imitater actor carries its chosen target canonical seed id;
+    /// morphed target actor carries the same id with IsImitaterCopy=true.</summary>
+    string ImitaterTargetId = "",
+    bool IsImitaterCopy = false);
 
 public readonly record struct ActorSceneHandle(
     int Id,

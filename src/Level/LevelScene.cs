@@ -5994,7 +5994,7 @@ public partial class LevelScene : Control
         }
         try
         {
-            if (!_runtime.TryCaptureMidlevelSnapshot(out var snapshot, out var error, _chooserSelection))
+            if (!_runtime.TryCaptureMidlevelSnapshot(out var snapshot, out var error, _chooserSelection, ChooserImitaterTargetId))
             {
                 GD.PushWarning($"LEVEL resume capture failed reason={reason}: {error}");
                 return false;

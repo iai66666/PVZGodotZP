@@ -25,6 +25,12 @@ public sealed partial class ActorInstance
     /// column (mX moves but mPlantCol is invariant); ActorInstance.Column is the legacy bridge
     /// parameter and remains 0 for real cards. -1 for previews/non-plants.</summary>
     public int PlantCellColumn { get; set; } = -1;
+    /// <summary>R149 P49: canonical target seed id. On the initial Imitater actor this is the
+    /// chosen mimic (mImitaterType); on the morphed target actor it records the copy target
+    /// while IsImitaterCopy=true preserves the source SEED_IMITATER origin.</summary>
+    public string ImitaterTargetId { get; set; } = string.Empty;
+    public bool IsImitaterCopy { get; set; }
+    public bool ImitaterLessWashed => ImitaterTargetId is "HYPNOSHROOM" or "SQUASH" or "POTATOMINE" or "GARLIC" or "LILYPAD";
 
     public int MaxHealth { get; private set; }
     public int Health { get; private set; }

@@ -107,12 +107,14 @@ public class DataCrossValidatorTests
         // W5 M9: 5-9 opened with MELON_PULT implemented; only metadata-only 5-10 remains and its chooser pool has no dataOnly plant.
         Assert.DoesNotContain(baseline.Data.Levels.Where(level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)),
             level => level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
-        Assert.Contains(baseline.Actors.Plants, p => p.Status == ActorImplementationStatus.DataOnly);
+        // R149 P3b: all 49 plants are implemented; no naturally dataOnly plant remains.
+        Assert.Empty(dataOnlyPlants);
+        Assert.All(baseline.Actors.Plants, p => Assert.Equal(ActorImplementationStatus.Implemented, p.Status));
         // W5 M8: all allowed zombies of the remaining legacy levels are implemented; dataOnly BOSS stays in catalog.
         Assert.DoesNotContain(baseline.Data.Levels.Where(level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)),
             level => level.Definition.AllowedZombies.Any(dataOnlyZombies.Contains));
         Assert.Contains(baseline.Actors.Zombies, z => z.LegacyId == "ZOMBIE_PEA_HEAD" && dataOnlyZombies.Contains(z.LegacyId));
-        Assert.Contains(baseline.Almanac.Plants, plant => dataOnlyPlants.Contains(plant.Id));
+        Assert.All(baseline.Almanac.Plants, plant => Assert.Contains(baseline.Actors.Plants, actor => actor.LegacyId == plant.Id && actor.Status == ActorImplementationStatus.Implemented));
         Assert.Contains(baseline.Almanac.Zombies, zombie => dataOnlyZombies.Contains(zombie.Id));
     }
 
@@ -120,7 +122,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(52, known.Count); // R148 P3a: + cobCannon
+        Assert.Equal(53, known.Count); // R149 P3b: + imitater
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -151,7 +153,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(52, ComponentParameterRules.KnownComponentTypes.Count()); // R148 P3a: + cobCannon
+        Assert.Equal(53, ComponentParameterRules.KnownComponentTypes.Count()); // R149 P3b: + imitater
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -446,7 +448,9 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // W5 M4: P_36 COFFEE_BEAN is now implemented; P_40 MARIGOLD is a still-dataOnly gate subject.
+        // R149 P3b: all shipped plants are implemented; force the IMITATER actor to DataOnly
+        // in the test-local catalog to keep exercising the routed-level dataOnly gate.
+        baseline.Actors.Get("P_49").Status = ActorImplementationStatus.DataOnly;
         level.Definition.SeedBank.Seeds.Add("IMITATER");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);

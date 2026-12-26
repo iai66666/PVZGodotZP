@@ -255,6 +255,8 @@ public static class ComponentParameterRules
             ["cobCannon"] = Specs(S("projectileId"), I("armingTicks"), I("reloadTicks"), I("fireCounter"),
                 I("chargeFrames"), I("fireFrames"), N("chargeRateFps"), N("fireRateFps"), I("chargeCueTicks"),
                 I("launchCueTicks"), N("originX"), N("originY"), S("chargeCue"), S("launchCue")),
+            ["imitater"] = Specs(I("morphCountdownTicks"), S("explodeAnimation"), I("explodeFrames"),
+                N("explodeRateFps"), I("timedEventTicks")),
             // W4 Z_20 YETI: all behaviour data lives in ActorDefinition.Yeti's top-level block.
             ["yeti"] = Specs(),
         };

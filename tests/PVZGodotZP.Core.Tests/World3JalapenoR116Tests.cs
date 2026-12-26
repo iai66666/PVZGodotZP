@@ -283,7 +283,9 @@ public class World3JalapenoR116Tests
         var baseline = Data;
         // W5 M4: COFFEE_BEAN P_36 is implemented; GARLIC P_37 is still dataOnly.
         baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("IMITATER");
-        var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
+        // R149 all plants implemented: test-local forced DataOnly keeps the route gate covered.
+        var forcedDataOnly = ActorCatalog.LoadEmbedded(); forcedDataOnly.Get("P_49").Status = ActorImplementationStatus.DataOnly;
+        var issues2 = DataCrossValidator.Validate(baseline, forcedDataOnly, AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
         Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("IMITATER", StringComparison.Ordinal));
     }
 

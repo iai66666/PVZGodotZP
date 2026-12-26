@@ -254,6 +254,10 @@ public interface IActorHost
     void SpawnCobProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
         float clickTargetX, float clickTargetY) { }
 
+    /// <summary>R149 P49 Plant::ImitaterMorph: remove this Imitater Die() and AddPlant the
+    /// chosen target at the same cell with mImitaterType=SEED_IMITATER marker/filter.</summary>
+    void ReplaceImitaterRequest(ActorInstance actor) { }
+
     int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec, Action? onHit)
     {
         var hits = RowAreaDamageRequest(source, in spec);

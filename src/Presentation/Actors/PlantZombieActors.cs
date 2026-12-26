@@ -169,6 +169,8 @@ public sealed partial class PlantActor : Actor
     {
         if (Sprite is null)
             return;
+        // R149 P49: morphed target actor carries the washed-out body/head filter.
+        ApplyImitaterCopyFilter();
         ApplyPlantBodyOffset();
         ApplyBungeePlantFollow();
         ApplyPlantShakeOffset();
@@ -284,6 +286,9 @@ public sealed partial class PlantActor : Actor
             return;
         // R148 P48 COB_CANNON: state-driven unarmed/charge/ready/shooting body clips.
         if (State.GetComponent<CobCannonComponent>() is not null && ApplyCobCannonVisual())
+            return;
+        // R149 P49 IMITATER: anim_explode tick-driven during STATE_IMITATER_MORPHING.
+        if (State.Definition.FindComponent("imitater") is not null && ApplyImitaterVisual())
             return;
         if (ApplyStateAnimation())
             return;
@@ -1155,6 +1160,7 @@ public sealed partial class PlantActor : Actor
         if (State.Definition.MagnetShroom is not null) AdvanceMagnetVisualTick();
         if (State.Definition.HasComponent("goldMagnet")) AdvanceGoldMagnetVisualTick();
         if (State.Definition.HasComponent("cobCannon")) AdvanceCobCannonVisualTick();
+        if (State.Definition.HasComponent("imitater")) AdvanceImitaterVisualTick();
         // r59: the REANIM_SLEEPING Z reanim is a non-attached effect updated once per 100 Hz
         // plant update (Reanimation::Update). Drive it from the fixed tick, not render delta;
         // speed is the shared-RNG rolled 6..8 fps and the start frame is the rolled 0..0.9 time.

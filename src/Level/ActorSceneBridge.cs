@@ -369,6 +369,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             _stagingEventsSink = null;
             actor.State.IsPreview = request.IsPreview;
             actor.State.AiEnabled = request.AiEnabled;
+            if (!string.IsNullOrEmpty(request.ImitaterTargetId))
+            {
+                actor.State.ImitaterTargetId = request.ImitaterTargetId;
+                actor.State.IsImitaterCopy = request.IsImitaterCopy;
+            }
             // r46 / critic-r45-a R45A-03: the preview position resolver (street-grid Y/X
             // jitter) runs inside Actor.Spawn before Actor.Bind, after this preview's
             // Zombie::Initialize draws. That resolved State is the only valid presentation
@@ -1433,6 +1438,13 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public void GoldMagnetShowBankRequest()
     {
         if (_host is LevelRuntime runtime) runtime.GoldMagnetShowBankRequest();
+    }
+
+    /// <summary>R149 P49: host morph request delegates to the runtime so the new target actor is
+    /// also registered in _plantHandles (same battle card/cost/cooldown already spent).</summary>
+    public void ReplaceImitaterRequest(ActorInstance actor)
+    {
+        if (_host is LevelRuntime runtime) runtime.ReplaceImitaterActor(actor);
     }
 
     public void SpawnCobProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,

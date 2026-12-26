@@ -291,13 +291,19 @@ public sealed partial class LevelRuntime
         EnterReadyOrBattle();
     }
 
-    public void ConfirmChooser(IReadOnlyList<string> selected)
+    public void ConfirmChooser(IReadOnlyList<string> selected) => ConfirmChooser(selected, string.Empty);
+
+    /// <summary>R149 P49: same as ConfirmChooser but carries the IMITATER chosen target id
+    /// (only used if selected contains IMITATER; seedIndex must be in 0..39). Old callers with
+    /// no Imitater remain source/RNG-identical.</summary>
+    public void ConfirmChooser(IReadOnlyList<string> selected, string imitaterTargetId)
     {
         if (Phase != LevelPhase.Chooser)
             return;
+        _chooserImitaterTargetId = NormalizeImitaterTarget(selected, imitaterTargetId);
         _chooserSelected.Clear();
         _chooserSelected.AddRange(selected);
-        LogResumeAction("chooser", items: selected);
+        LogResumeAction("chooser", items: selected, imitaterTargetId: _chooserImitaterTargetId);
         // Let's Rock: resume the SAME CutScene timeline from the 4250 ms checkpoint.
         // 4260..4500 holds the street preview while the panel slides off; 4500..6000 pans
         // left via the intro camera track, 4750..6000 shifts the bank 0->10 and darkens

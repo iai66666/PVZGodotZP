@@ -33,10 +33,9 @@ public class R146PurpleP1Tests
             Assert.Equal(x.BaseLegacy, Cat.Plants.Single(p => p.LegacyId == x.BaseLegacy).LegacyId);
             Assert.NotNull(d.Reanim); Assert.NotNull(d.BodyRate); Assert.NotNull(d.Blink);
         }
-        // R148 P3a implemented P48 CobCannon; only P49 Imitater remains dataOnly.
-        foreach (var id in new[] { "P_49" })
-            Assert.Equal(ActorImplementationStatus.DataOnly, Cat.Get(id).Status);
-        Assert.Equal(48, Cat.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
+        // R149 P3b implemented P49 Imitater: all 49 plants are now implemented.
+        Assert.Equal(49, Cat.Plants.Count(p => p.Status == ActorImplementationStatus.Implemented));
+        Assert.All(Cat.Plants, p => Assert.Equal(ActorImplementationStatus.Implemented, p.Status));
     }
 
     [Theory]

@@ -33,8 +33,8 @@ public class R148PurpleP3aTests
         Assert.Equal(ProjectileFamily.CobBig,p.Family); Assert.Equal(ProjectileMotionKind.Lobbed,p.Motion); Assert.Equal(300,p.Damage);
         Assert.Equal(-40f,p.LobbedGroundZ); Assert.Equal(-60f,p.LobbedMinCollisionZ); Assert.Equal(MathF.PI/2f,p.LobbedRotationStart,4); Assert.Equal(0f,p.LobbedAccelerationZ); Assert.Equal(-8f,p.LobbedVelocityZBase);
         Assert.Equal(127,(int)p.RangeFlags); Assert.EndsWith("CobCannon_cob.png",p.Image);
-        Assert.Equal(16,Cat.ProjectileDefinitions.Count); Assert.Equal(48,Cat.Plants.Count(x=>x.Status==ActorImplementationStatus.Implemented));
-        Assert.Equal(ActorImplementationStatus.DataOnly,Cat.Get("P_49").Status); // Imitater remains untouched P3b
+        Assert.Equal(16,Cat.ProjectileDefinitions.Count); Assert.Equal(49,Cat.Plants.Count(x=>x.Status==ActorImplementationStatus.Implemented));
+        Assert.Equal(ActorImplementationStatus.Implemented,Cat.Get("P_49").Status); // R149 P3b Imitater
         var bhost=new CobHost(0x14801u); var cob=ActorSimulation.Spawn(Cat,c,81,400,300,2,3,true,bhost);
         var excl=typeof(BungeeComponent).GetMethod("BungeeTargetExcluded",BindingFlags.NonPublic|BindingFlags.Static)!;
         Assert.True((bool)excl.Invoke(null,new object[]{cob})!); // legacy COB_CANNON spelling now excluded via cobCannon component

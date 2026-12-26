@@ -39,6 +39,8 @@ public partial class LevelScene
         public int SeedIndexInBank;
         /// <summary>W5 M2: SeedChooserScreen::CrazyDavePickSeeds auto-picked card (locked in bank).</summary>
         public bool CrazyDavePicked;
+        /// <summary>R149 P49: chosen IMITATER target canonical seed id (empty otherwise).</summary>
+        public string ImitaterTargetId = string.Empty;
     }
 
     private readonly List<ChooserSeed> _chooserSeeds = new();
@@ -50,6 +52,8 @@ public partial class LevelScene
     private bool _chooserAlmanacUnlocked;
     private bool _chooserSevenRows;
     private bool _chooserHasImitater;
+    private bool _chooserImitaterDialogOpen;
+    private string _chooserImitaterDialogHover = string.Empty;
     private int _chooserAgeTicks;
     private int _chooserCloseStartTick;
     // R103: last runtime SimClock.Tick consumed by the chooser UI logical clock.
@@ -103,6 +107,7 @@ public partial class LevelScene
     private int _chooserReselectLaunched;
     private int _chooserReselectPlanned;
 
+    private string ChooserImitaterTargetId => ChooserFindSeed(SeedChooserLayout.ImitaterSeedIndex)?.ImitaterTargetId ?? string.Empty;
     private bool IsChooserUiVisible => _chooserUiPhase != ChooserUiPhase.None;
     private bool IsChooserInteractive => _chooserUiPhase == ChooserUiPhase.Interactive;
     // r97: user-requested — Let's Rock accepts any non-empty subset of the chooser capacity
@@ -128,6 +133,8 @@ public partial class LevelScene
         _chooserStoreUnlocked = false;
         _chooserSevenRows = false;
         _chooserHasImitater = false;
+        _chooserImitaterDialogOpen = false;
+        _chooserImitaterDialogHover = string.Empty;
         _chooserAgeTicks = 0;
         _chooserCloseStartTick = 0;
         _chooserUiClockTick = 0;
@@ -246,7 +253,7 @@ public partial class LevelScene
         if (_runtime.ChooserAdventureReplay && _runtime.RestoredChooserSelection.Count == 0)
             ApplyCrazyDaveChooserPicks();
         if (_runtime.Phase == LevelPhase.Chooser && _runtime.RestoredChooserSelection.Count > 0)
-            RestoreChooserSelection(_runtime.RestoredChooserSelection);
+            RestoreChooserSelection(_runtime.RestoredChooserSelection, _runtime.RestoredChooserImitaterTargetId);
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
                  $"grid={(_chooserSevenRows ? 6 : 5)}x8 slots={SeedChooserLayout.GridSlotCount(_chooserSevenRows)} " +
                  $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +
@@ -289,7 +296,7 @@ public partial class LevelScene
     /// lockstep); every saved card is placed straight into InBank at its final slot with zero
     /// flight timers, so a resumed chooser never repeats the fly-to-bank animation and normal
     /// pick / cancel / Let's Rock handling continues from the restored bank.</summary>
-    private void RestoreChooserSelection(IReadOnlyList<string> selection)
+    private void RestoreChooserSelection(IReadOnlyList<string> selection, string imitaterTargetId = "")
     {
         var required = RequiredChooserCount();
         var slot = 0;
@@ -311,6 +318,8 @@ public partial class LevelScene
             var (bankX, bankY) = SeedChooserLayout.BankPosition(slot, required);
             match.State = ChooserSeedState.InBank;
             match.SeedIndexInBank = slot;
+            if (match.SeedIndex == SeedChooserLayout.ImitaterSeedIndex)
+                match.ImitaterTargetId = imitaterTargetId ?? string.Empty;
             match.StartX = match.EndX = match.X = ChooserAnchorXi(bankX);
             match.StartY = match.EndY = match.Y = bankY;
             match.TimeStartMotion = 0;
@@ -761,6 +770,9 @@ public partial class LevelScene
     {
         if (seed.State != ChooserSeedState.InChooser)
             return;
+        // R149: the Imitater can only be banked after its dialog picked a target seed.
+        if (seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex && string.IsNullOrEmpty(seed.ImitaterTargetId))
+            return;
         var required = RequiredChooserCount();
         if (_chooserSeedsInBank >= required)
             return;
@@ -823,6 +835,8 @@ public partial class LevelScene
         _chooserSeedsInBank = Math.Max(0, _chooserSeedsInBank - 1);
         _chooserSeedsInFlight++;
         _chooserSelection.Remove(seed.SeedId);
+        // SeedChooserScreen::MouseUp bank cancel: clear mImitaterType and restore button.
+        if (seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex) seed.ImitaterTargetId = string.Empty;
         _audio.PlaySfx("tap.ogg", -8f);
         GD.Print($"LEVEL chooser cancel seed={seed.SeedId} index={seed.SeedIndex} slot={oldSlot} " +
                  $"bank={_chooserSeedsInBank}/{required} return=({seed.StartX},{seed.StartY})->({homeX},{homeY}) " +
@@ -855,6 +869,12 @@ public partial class LevelScene
         if (!string.IsNullOrEmpty(_chooserWarningKey))
         {
             HandleChooserWarningDialogPress(position);
+            return true;
+        }
+        // R149 P49: the ImitaterDialog is a modal child: its target grid consumes all presses first.
+        if (_chooserImitaterDialogOpen)
+        {
+            HandleChooserImitaterDialogPress(position);
             return true;
         }
         if (_chooserPressedButton != ChooserButton.None)
@@ -897,6 +917,22 @@ public partial class LevelScene
             {
                 _chooserPressedButton = ChooserButton.Reselect;
                 _audio.PlaySfx("tap.ogg", -8f);
+            }
+            return true;
+        }
+        // R149 P49 SeedChooserScreen.cpp 1011-1020: Imitater button (464,515,50x70) opens the
+        // modal dialog only while the bank is not full and Imitater is still in the chooser.
+        // When the packet has flown to the bank the button is disabled; a bank packet itself is
+        // cancelled by the normal seed hit test below (clearing its target).
+        if (_chooserHasImitater && ChooserImitaterRect().HasPoint(position))
+        {
+            var imitaterButtonSeed = ChooserFindSeed(SeedChooserLayout.ImitaterSeedIndex);
+            if (imitaterButtonSeed is not null && imitaterButtonSeed.State == ChooserSeedState.InChooser &&
+                _chooserSeedsInBank != required)
+            {
+                _chooserImitaterDialogOpen = true;
+                _audio.PlaySfx("tap.ogg", -8f);
+                GD.Print($"LEVEL chooser IMITATER_DIALOG open bank={_chooserSeedsInBank}/{required}");
             }
             return true;
         }
@@ -944,7 +980,7 @@ public partial class LevelScene
     private bool HandleChooserPointerUp(Vector2 position)
     {
         // r123: swallow releases during the reselect convoy too (no re-entry).
-        if (IsChooserStoreOpen || _chooserReselectActive)
+        if (IsChooserStoreOpen || _chooserReselectActive || _chooserImitaterDialogOpen)
             return true;
         // R97 W5M2R4-AUDIO-01 LawnDialog BUTTONS_YES_NO: MouseDown plays gravebutton once and
         // records the pressed button; MouseUp only fires ButtonDepress when still over the same
@@ -1325,7 +1361,7 @@ public partial class LevelScene
             return;
         EnsureChooserState();
         var interactive = _chooserUiPhase == ChooserUiPhase.Interactive;
-        _runtime.ConfirmChooser(selection);
+        _runtime.ConfirmChooser(selection, ChooserImitaterTargetId);
         if (interactive)
             PersistChooserLastPicks(selection);
         _chooserPressedButton = ChooserButton.None;
@@ -1484,7 +1520,11 @@ public partial class LevelScene
                     // bank while the chooser panel slides out after Let's Rock. r108: they also
                     // ride the bank's own slide-in Y (restored Continue Game picks previously
                     // stayed at their resting Y=8 while the bank dropped from -87, floating alone).
-                    DrawChooserPacket(canvas, seed.SeedId,
+                    // R149 P49: a banked Imitater shows its chosen target packet (dynamic target
+                    // cost/recharge come from the same target Data plant); empty target never banks.
+                    DrawChooserPacket(canvas,
+                        seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex && seed.ImitaterTargetId.Length > 0
+                            ? seed.ImitaterTargetId : seed.SeedId,
                         new Vector2(seed.X, ChooserInBankPacketDrawY(seed, bankOffsetY)), ghost: false);
             }
         }
@@ -1516,7 +1556,10 @@ public partial class LevelScene
         foreach (var seed in _chooserSeeds)
         {
             if (seed.State is ChooserSeedState.FlyingToBank or ChooserSeedState.FlyingToChooser)
-                DrawChooserPacket(canvas, seed.SeedId, new Vector2(seed.X, seed.Y + offsetY), ghost: false);
+                DrawChooserPacket(canvas,
+                    seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex && seed.ImitaterTargetId.Length > 0
+                        ? seed.ImitaterTargetId : seed.SeedId,
+                    new Vector2(seed.X, seed.Y + offsetY), ghost: false);
         }
 
         DrawChooserStartButton(canvas, offsetY);
@@ -1531,6 +1574,68 @@ public partial class LevelScene
         DrawChooserReselectButton(canvas, offsetY);
         DrawChooserTooltip(canvas, offsetY);
         DrawChooserWarningDialog(canvas);
+        // R149 P49 modal Imitater target picker is drawn above the chooser.
+        DrawChooserImitaterDialog(canvas);
+    }
+
+    // ---------------------------------------------------------------------
+    // R149 P49 ImitaterDialog (source ImitaterDialog.cpp 1-188): modal500x600,
+    // 8 columns x5 rows of seed packets for indices0..39, 50x70 each at local
+    // (col*54+40,row*71+112); title CHOOSE_SEED_TO_COPY. Targets not recommended are
+    // dimmed; clicking one stores chosenSeed[IMITATER].mImitaterType, marks it in
+    // chooser and flies it to the bank. Only targets already in the unlocked chooser
+    // roster (HasSeedType) and index<40 are shown.
+    // ---------------------------------------------------------------------
+    private Rect2 ChooserImitaterDialogRect => new(150f, 0f, 500f, 600f);
+    private Vector2 ChooserImitaterDialogSeedPosition(int seedIndex) =>
+        new(150f + 40f + (seedIndex % 8) * 54f, 112f + (seedIndex / 8) * 71f);
+    private int ChooserImitaterDialogRecflags(ChooserSeed seed) =>
+        (int)SeedChooserAdvisor.NotRecommendedToPick(_runtime.Definition, seed.SeedId, _chooserSelection);
+    private ChooserSeed? ChooserImitaterDialogHitTest(Vector2 position)
+    {
+        var local = position - ChooserImitaterDialogRect.Position;
+        foreach (var seed in _chooserSeeds)
+        {
+            if (seed.SeedIndex >= 40) continue;
+            var x = 40f + (seed.SeedIndex % 8) * 54f;
+            var y = 112f + (seed.SeedIndex / 8) * 71f;
+            if (local.X >= x && local.X < x + SeedPacketWidth && local.Y >= y && local.Y < y + SeedPacketHeight)
+                return seed;
+        }
+        return null;
+    }
+    private void DrawChooserImitaterDialog(CanvasItem canvas)
+    {
+        if (!_chooserImitaterDialogOpen) return;
+        var rect = ChooserImitaterDialogRect;
+        canvas.DrawRect(rect, new Color(0.19f, 0.13f, 0.09f, 0.98f));
+        canvas.DrawRect(rect, new Color(0.78f, 0.62f, 0.32f, 1f), false, 4f);
+        var title = _loc.Text("CHOOSE_SEED_TO_COPY", "CHOOSE SEED TO COPY!");
+        var font = _assets.Font("DwarvenTodcraft18Yellow") ?? _fontHint;
+        DrawFontBaselineCentered(canvas, font, title, rect.Position.X + 250f, 84f, 1f, Colors.White);
+        var hover = ChooserImitaterDialogHitTest(_chooserPointer);
+        foreach (var seed in _chooserSeeds)
+        {
+            if (seed.SeedIndex >= 40) continue;
+            var pos = ChooserImitaterDialogSeedPosition(seed.SeedIndex);
+            DrawChooserPacket(canvas, seed.SeedId, pos, ghost: false);
+            if (ChooserImitaterDialogRecflags(seed) != 0)
+                canvas.DrawRect(new Rect2(pos, new Vector2(SeedPacketWidth, SeedPacketHeight)), new Color(0.08f, 0.08f, 0.08f, 0.58f));
+            if (hover is not null && hover.SeedIndex == seed.SeedIndex)
+                canvas.DrawRect(new Rect2(pos - new Vector2(2f, 2f), new Vector2(SeedPacketWidth + 4f, SeedPacketHeight + 4f)), new Color(0.95f, 0.86f, 0.42f, 0.95f), false, 2f);
+        }
+    }
+    private void HandleChooserImitaterDialogPress(Vector2 position)
+    {
+        var target = ChooserImitaterDialogHitTest(position);
+        if (target is null) return;
+        var imitater = ChooserFindSeed(SeedChooserLayout.ImitaterSeedIndex);
+        if (imitater is null || imitater.State != ChooserSeedState.InChooser || _chooserSeedsInBank >= RequiredChooserCount()) return;
+        imitater.ImitaterTargetId = target.SeedId;
+        _chooserImitaterDialogOpen = false;
+        _audio.PlaySfx("tap.ogg", -8f);
+        GD.Print($"LEVEL chooser IMITATER_DIALOG target={target.SeedId} index={target.SeedIndex} gray={ChooserImitaterDialogRecflags(target)}");
+        ChooserPickSeed(imitater);
     }
 
     private void DrawChooserPacket(CanvasItem canvas, string seedId, Vector2 topLeft, bool ghost)

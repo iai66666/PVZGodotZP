@@ -62,6 +62,7 @@ public static class ActorComponentFactory
             "magnetshroom" => new MagnetShroomComponent(definition, actor),
             "goldmagnet" => new GoldMagnetComponent(definition, actor),
             "cobcannon" => new CobCannonComponent(definition, actor, catalog),
+            "imitater" => new ImitaterComponent(definition),
             "flowerpot" => new FlowerPotComponent(),
             "bungee" => new BungeeComponent(definition),
             "ladder" => new LadderComponent(definition, actor),

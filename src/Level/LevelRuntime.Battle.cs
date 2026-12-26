@@ -39,7 +39,8 @@ public sealed partial class LevelRuntime
         {
             foreach (var seedId in _chooserSelected)
             {
-                AddBattleCard(index++, seedId);
+                AddBattleCard(index++, seedId,
+                    string.Equals(seedId, "IMITATER", StringComparison.OrdinalIgnoreCase) ? _chooserImitaterTargetId : string.Empty);
             }
         }
         else
@@ -104,13 +105,33 @@ public sealed partial class LevelRuntime
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
     }
 
-    private void AddBattleCard(int slot, string seedId)
+    private void AddBattleCard(int slot, string seedId, string imitaterTargetId = "")
     {
         if (string.IsNullOrWhiteSpace(seedId))
             return;
         try
         {
             var plant = Data.GetPlant(seedId);
+            var target = string.Empty;
+            var cost = plant.Cost;
+            var recharge = plant.RechargeTicks;
+            if (string.Equals(plant.Id, "IMITATER", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(imitaterTargetId))
+                {
+                    GD.PushWarning("LEVEL battle card IMITATER missing target; skipped");
+                    return;
+                }
+                var targetPlant = Data.GetPlant(imitaterTargetId);
+                if (targetPlant.SeedIndex < 0 || targetPlant.SeedIndex > 39)
+                {
+                    GD.PushWarning($"LEVEL battle card IMITATER invalid target '{imitaterTargetId}'");
+                    return;
+                }
+                target = targetPlant.Id;
+                cost = targetPlant.Cost;         // Plant::GetCost: imitater uses mImitaterType
+                recharge = targetPlant.RechargeTicks; // Plant::GetRefreshTime
+            }
             Bridge.TryGetActorIdForSeed(plant.SeedIndex, out var actorId);
             _battleCards.Add(new BattleCardState
             {
@@ -119,8 +140,9 @@ public sealed partial class LevelRuntime
                 SeedId = plant.Id,
                 SeedIndex = plant.SeedIndex,
                 ActorId = actorId,
-                Cost = plant.Cost,
-                RechargeTicks = plant.RechargeTicks,
+                Cost = cost,
+                RechargeTicks = recharge,
+                ImitaterTargetId = target,
                 ShowPrice = true,
             });
         }
@@ -421,8 +443,9 @@ public sealed partial class LevelRuntime
         if (Phase != LevelPhase.Battle || _selectedCard < 0 || _selectedCard >= _battleCards.Count)
             return string.Empty;
         var card = _battleCards[_selectedCard];
-        if (string.IsNullOrEmpty(card.ActorId) ||
-            !Bridge.TryGetActorDefinition(card.ActorId, out var definition))
+        var adviceActorId = EffectivePlacementActorId(card);
+        if (string.IsNullOrEmpty(adviceActorId) ||
+            !Bridge.TryGetActorDefinition(adviceActorId, out var definition))
             return string.Empty;
         if (gridX < 0 || gridX >= BoardGeometry.Columns || gridY < 0 || gridY >= Plan.Rows)
             return string.Empty;
@@ -503,7 +526,8 @@ public sealed partial class LevelRuntime
         // r80: same shared gate as SelectBattleCard, including sun already in bank flight.
         if (GetCardPickupResult(slot) != CardPickupResult.Ok)
             return false;
-        return CanPlantSeedAt(card.ActorId, gridX, gridY);
+        // R149 P49: Board::CanPlantAt receives GetSeedTypeInCursor -> mImitaterType for Imitater.
+        return CanPlantSeedAt(EffectivePlacementActorId(card), gridX, gridY);
     }
 
     /// <summary>Generic Board::CanPlantAt predicate for a seed actor, shared by seed-bank cards
@@ -624,7 +648,13 @@ public sealed partial class LevelRuntime
         var card = _battleCards[slot];
 
         var plantX = BoardGeometry.GridToPixelX(gridX);
-        Bridge.TryGetActorDefinition(card.ActorId, out var plantedDefinition);
+        // R149 P49: placement/upgrade/target rules are read from the copied target definition;
+        // the actual spawn below is still card.ActorId (P_49 Imitater template).
+        var placementActorId = EffectivePlacementActorId(card);
+        Bridge.TryGetActorDefinition(placementActorId, out var plantedDefinition);
+        Bridge.TryGetActorDefinition(card.ActorId, out var spawnedDefinition);
+        var imitaterTargetId = string.Equals(card.SeedId, "IMITATER", StringComparison.OrdinalIgnoreCase)
+            ? card.ImitaterTargetId : string.Empty;
         var plantedIsBase = plantedDefinition?.Placement?.IsAquaticBase == true ||
                             plantedDefinition?.HasComponent("flowerPot") == true;
         // R146 P0 generic upgrade replacement: CanPlantAt already verified the matching
@@ -675,7 +705,8 @@ public sealed partial class LevelRuntime
         // flying plants keep FOLEY_PLANT (7).  The check is terrain/grid based, never level id.
         var plantedInPool = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, plantX, rowY, gridY,
-            true, false, string.Empty, Array.Empty<string>()));
+            true, false, string.Empty, Array.Empty<string>(), ImitaterTargetId: imitaterTargetId,
+            IsImitaterCopy: false));
         if (handle.Id == 0)
             return false;
         if (upgradeBase is { } inherited && plantedDefinition?.Placement?.InheritSleepOnUpgrade == true &&

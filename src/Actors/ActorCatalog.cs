@@ -79,6 +79,7 @@ public sealed class ActorCatalog
         "magnetShroom",
         "goldMagnet",
         "cobCannon",
+        "imitater",
         "flowerpot",
         "bungee",
         "ladder",

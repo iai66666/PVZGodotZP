@@ -87,6 +87,15 @@ public partial class ReanimPlayer : Node2D
         // Godot 4 fragment COLOR already contains texture(TEXTURE, UV) * vertex color; assigning
         // texture * COLOR again would square the texture (r79-colour regression). Keep the default.
         "void fragment() { if (world_y > clip_bottom) { discard; } }");
+    // R149 P49 ImitaterMorph FilterEffect washed-out HSL approximation on the final canvas
+    // colour: lum'=clamp(lum*lum_mul); saturation blended by sat_mul (.2 normal/.3 less).
+    private static Shader? _imitaterFilterShader;
+    private ShaderMaterial? _imitaterFilterMaterial;
+    private string _imitaterFilterKey = string.Empty;
+    private const string ImitaterFilterShaderCode =
+        "shader_type canvas_item;\n" +
+        "uniform float lum_mul = 1.8; uniform float sat_mul = 0.2;\n" +
+        "void fragment(){ float lum = dot(COLOR.rgb, vec3(0.299,0.587,0.114)); vec3 washed = mix(vec3(lum), COLOR.rgb, sat_mul) * lum_mul; COLOR.rgb = clamp(washed, 0.0, 1.0); }";
     private static readonly string ClipAddShaderCode = string.Join("\n",
         "shader_type canvas_item;",
         "render_mode blend_add;",
@@ -1082,6 +1091,22 @@ public partial class ReanimPlayer : Node2D
         QueueRedraw();
     }
 
+    /// <summary>R149 P49: apply the source washed-out filter to every draw layer of this reanim.
+    /// NORMAL = lum*1.8,sat*0.2; LESS_WASHED_OUT = lum*1.2,sat*0.3. This is a fragment-level
+    /// luminance/saturation approximation (not a palette bake); called again after clip material
+    /// refreshes so all active body/head draw layers carry the filter.</summary>
+    public ShaderMaterial? ImitaterFilterMaterial => _imitaterFilterMaterial;
+    public void ApplyImitaterWashedOutFilter(bool lessWashedOut)
+    {
+        _ = EnsureTrackLayersSafe();
+        _imitaterFilterShader ??= new Shader { Code = ImitaterFilterShaderCode };
+        _imitaterFilterMaterial ??= new ShaderMaterial { Shader = _imitaterFilterShader };
+        _imitaterFilterMaterial.SetShaderParameter("lum_mul", lessWashedOut ? 1.2f : 1.8f);
+        _imitaterFilterMaterial.SetShaderParameter("sat_mul", lessWashedOut ? 0.3f : 0.2f);
+        for (var i = 0; i < _trackLayers.Count; i++) _trackLayers[i].Material = _imitaterFilterMaterial;
+    }
+    private bool EnsureTrackLayersSafe() { if (_trackLayers.Count == 0) EnsureTrackLayers(); return true; }
+
     /// <summary>One ordered normal/additive CanvasItem pair per non-marker reanim track.</summary>
     private void EnsureTrackLayers()
     {
@@ -1158,6 +1183,9 @@ public partial class ReanimPlayer : Node2D
             }
         }
         RefreshClipMaterials();
+        // R149: track layers may be built lazily on first draw after the filter was requested.
+        if (_imitaterFilterMaterial is not null)
+            for (var fi = 0; fi < _trackLayers.Count; fi++) _trackLayers[fi].Material = _imitaterFilterMaterial;
     }
 
     /// <summary>Ordered normal/additive leaf layers for one attached reanim, after its host track.</summary>

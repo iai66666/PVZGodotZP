@@ -272,6 +272,16 @@ public abstract partial class Actor : Node2D
 
         ApplyPoolFloatingOffset();
         ApplyVisualState();
+        // R149 P49: ImitaterMorph washed-out filter is re-applied after all animation/clip
+        // materials are assigned each visual sync (body + head + attached extra heads).
+        if (State.IsImitaterCopy && Sprite is not null)
+        {
+            if (Sprite.Body is { } washedBody) washedBody.ApplyImitaterWashedOutFilter(State.ImitaterLessWashed);
+            if (Sprite.Head is { } washedHead) washedHead.ApplyImitaterWashedOutFilter(State.ImitaterLessWashed);
+            if (Sprite.ExtraHeads is { Count: > 0 } washedExtras)
+                for (var hi = 0; hi < washedExtras.Count; hi++)
+                    washedExtras[hi]?.ApplyImitaterWashedOutFilter(State.ImitaterLessWashed);
+        }
         SyncButterOverlay();
         // W5 M3 Plant.cpp 798-809/3288-3302: STATE_KERNELPULT_BUTTER shows Cornpult_butter
         // and hides Cornpult_kernal during the shooting clip; Fire resets to kernel tracks.

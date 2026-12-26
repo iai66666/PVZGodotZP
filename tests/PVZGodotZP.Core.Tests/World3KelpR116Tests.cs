@@ -111,7 +111,7 @@ public class World3KelpR116Tests
         Assert.Equal("body", blink.AttachTo);
         Assert.Equal("anim_face", blink.AttachTrack);
         Assert.Equal("anim_eye", blink.HideTrackPrefix);
-        Assert.Equal(52, ActorCatalog.KnownComponentTypes.Count); // R148 P3a: + cobCannon
+        Assert.Equal(53, ActorCatalog.KnownComponentTypes.Count); // R149 P3b: + imitater
         Assert.Contains("tangleKelp", ActorCatalog.KnownComponentTypes);
         Assert.Contains("zamboni", ActorCatalog.KnownComponentTypes);
         Assert.Contains("bobsled", ActorCatalog.KnownComponentTypes);

@@ -16,11 +16,16 @@ public sealed class LevelResumeAction
     public float X { get; set; }
     public float Y { get; set; }
     public List<string> Items { get; set; } = new();
+    /// <summary>R149 P49: chosen mimic seed id for a chooser action containing IMITATER;
+    /// omitted when empty so old snapshots/actions remain byte-identical.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ImitaterTargetId { get; set; }
 
     public LevelResumeAction Clone() => new()
     {
         AtTick = AtTick, Kind = Kind, A = A, B = B, C = C, X = X, Y = Y,
         Items = new List<string>(Items ?? new List<string>()),
+        ImitaterTargetId = ImitaterTargetId,
     };
 }
 
@@ -154,6 +159,10 @@ public sealed class LevelMidlevelSnapshot
     /// the fly-to-bank flight. Older payloads omit this optional property and default to an empty
     /// list (normal chooser with no picks, Start disabled).</summary>
     public List<string> ChooserSelection { get; set; } = new();
+    /// <summary>R149 P49: Imitater chosen target seed id while saving in chooser; empty for
+    /// all older snapshots and non-Imitater choosers (omitted so legacy JSON unchanged).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChooserImitaterTargetId { get; set; }
     /// <summary>r109: same-wave spawn stagger interval (100Hz ticks) the captured run used.
     /// Missing/0 in every older payload = legacy same-tick whole-wave spawn (exact old replay).
     /// Omitted from JSON when 0 so legacy recaptures stay byte-identical (golden behaviorHash).</summary>

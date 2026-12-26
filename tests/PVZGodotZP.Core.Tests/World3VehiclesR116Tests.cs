@@ -215,7 +215,7 @@ public class World3VehiclesR116Tests
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
         Assert.Equal(25, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // W5 M10: + Z_26 BOSS
-        Assert.Equal(48, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // R148 P3a: + P_48 COB_CANNON
+        Assert.Equal(49, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // R149 P3b: + P_49 IMITATER (all49)
     }
 
     private sealed class BurnHost : NullActorHost

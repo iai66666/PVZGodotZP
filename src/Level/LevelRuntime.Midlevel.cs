@@ -44,7 +44,7 @@ public sealed partial class LevelRuntime
     /// is the scene's ordered pending pick list while Phase == Chooser (r90); other phases store
     /// an empty list.</summary>
     public bool TryCaptureMidlevelSnapshot(out LevelMidlevelSnapshot snapshot, out string error,
-        IReadOnlyList<string>? chooserSelection = null)
+        IReadOnlyList<string>? chooserSelection = null, string chooserImitaterTargetId = "")
     {
         snapshot = null!;
         error = string.Empty;
@@ -90,6 +90,9 @@ public sealed partial class LevelRuntime
             ChooserSelection = Phase == LevelPhase.Chooser && chooserSelection != null
                 ? chooserSelection.ToList()
                 : new List<string>(),
+            ChooserImitaterTargetId = Phase == LevelPhase.Chooser
+                ? (NormalizeImitaterTarget(chooserSelection ?? Array.Empty<string>(), chooserImitaterTargetId) is { Length: > 0 } chooserTarget ? chooserTarget : null)
+                : null,
             // r109: record the same-wave stagger this run actually used (0 for a legacy replay).
             WaveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0 : _waveSpawnStaggerTicks,
             BattleUpdateOnTransitionTick = _battleUpdateOnTransitionTick,
@@ -111,6 +114,7 @@ public sealed partial class LevelRuntime
     {
         error = string.Empty;
         _restoredChooserSelection.Clear();
+        _restoredChooserImitaterTargetId = string.Empty;
         if (_replayingResume)
         {
             error = "already replaying a resume";
@@ -424,6 +428,8 @@ public sealed partial class LevelRuntime
         {
             _restoredChooserSelection.Clear();
             _restoredChooserSelection.AddRange(snapshot.ChooserSelection);
+            _restoredChooserImitaterTargetId = NormalizeImitaterTarget(snapshot.ChooserSelection,
+                snapshot.ChooserImitaterTargetId ?? string.Empty);
         }
         if (_battleMusicStarted)
         {
@@ -555,7 +561,7 @@ public sealed partial class LevelRuntime
                     break;
                 case "chooser":
                     ok = Phase == LevelPhase.Chooser && action.Items.Count > 0;
-                    if (ok) ConfirmChooser(action.Items);
+                    if (ok) ConfirmChooser(action.Items, action.ImitaterTargetId ?? string.Empty);
                     ok = ok && Phase != LevelPhase.Chooser;
                     break;
                 case "skipintro":
@@ -591,7 +597,7 @@ public sealed partial class LevelRuntime
     }
 
     private void LogResumeAction(string kind, int a = 0, int b = 0, int c = 0, float x = 0f, float y = 0f,
-        IEnumerable<string>? items = null)
+        IEnumerable<string>? items = null, string imitaterTargetId = "")
     {
         if (!_resumeRecording || _replayingResume)
             return;
@@ -605,6 +611,7 @@ public sealed partial class LevelRuntime
             X = x,
             Y = y,
             Items = items == null ? new List<string>() : new List<string>(items),
+            ImitaterTargetId = string.IsNullOrEmpty(imitaterTargetId) ? null : imitaterTargetId,
         });
     }
 }

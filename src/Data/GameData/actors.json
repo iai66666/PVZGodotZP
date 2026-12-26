@@ -5684,16 +5684,78 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Imitater",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "",
+        "shoot": "",
+        "walk": "",
+        "eat": "",
+        "death": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "R149 P49 Imitater.json startup_slice: fps12; anim_idle (base), anim_blink3f, anim_face, anim_explode53..83=31f; body=Imitater."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "imitater",
+          "params": {
+            "morphCountdownTicks": 200,
+            "explodeAnimation": "anim_explode",
+            "explodeFrames": 31,
+            "explodeRateFps": 26,
+            "timedEventTicks": 80
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "R149 P49 IMITATER implemented template: cost0/recharge750 display template, actual battle card Cost/Recharge from chosen target seed (0..39); HP300/body Imitater/bodyRate generic10..15 overwritten25..30, blink3f. Chooser dialog targets seedIndex0..39 only, target in BattleCardState + ChooserSeed + resume. Spawn is Imitater actor with ImitaterTargetId; countdown200 -> STATE_IMITATER_MORPHING42 anim_explode31f@26fps -> timed0.8s particle event -> at120 tick morph: Die old, target actor spawn same cell with IsImitaterCopy=true + targetId preserved; same card cooldown/cost not charged again. Target rules used for TryPlant (0..39 only). Washed-out filter target presentation; less-washed for HYPNOSHROOM/SQUASH/POTATOMINE/GARLIC/LILYPAD.",
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "overrideMinFps": 25,
+        "overrideMaxFps": 30,
+        "evidence": "R149 P49 original Plant.cpp316-320: generic PlantInitialize RandRangeFloat(10,15) first, then SEED_IMITATER switch overrides body mAnimRate=RandRangeFloat(25,30); sharedRNG token order generic then25..30 after blink."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTo": "body",
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "hideTrackPrefix": "anim_eye",
+        "evidence": "R149 P49 Imitater.json anim_blink3f body anim_face at15fps; generic PlantInitialize blink countdown400+Rand400; no head."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "layer": "actor",
+        "evidence": "R149 P49 original Plant::DrawShadow default(-3,51) scale1 before morph; morphed target actor uses target definition shadow."
+      }
     }
   ],
   "zombies": [
