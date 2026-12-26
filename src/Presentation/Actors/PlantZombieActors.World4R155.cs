@@ -230,6 +230,34 @@ public sealed partial class ZombieActor
         }
         var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
         var speed = spec.BounceAnimationRateFps / baseFps;
+        if (State.IsPreview)
+        {
+            // R145 chooser preview: source anim_pogo is tick-driven at 40 fps. It is held on
+            // Initialize (mAnimTime=1), reset to 0 by UpdateZombiePogo at pc==7, then advanced
+            // by Zombie::Animate once per 100 Hz preview tick. Deterministic seek from the
+            // preview tick cursor (never wall-clock auto-advance); altitude comes from
+            // PogoComponent.TickPreview's UpdateZombiePogo equivalent.
+            if (!_pogoAnimInitialized || State.PogoAnimationResetPending)
+            {
+                _pogoAnimInitialized = true;
+                State.PogoAnimationResetPending = false;
+                Sprite.PlayBody(spec.BounceAnimation, false, speed, force: true);
+            }
+            body.AutoAdvance = false;
+            if (!body.AutoAdvance && MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+            var frameCount = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
+            if (State.PogoPreviewAnimationTicks < 0)
+                body.SeekNormalized(1.0f);
+            else
+            {
+                // Reanimation::Update: mAnimTime += rate*0.01/frameCount; GetFrameTime span
+                // = frameCount-1 for PLAY_ONCE_AND_HOLD; clamp at the held last frame.
+                var cursor = State.PogoPreviewAnimationTicks * spec.BounceAnimationRateFps * 0.01f
+                             * (frameCount - 1) / frameCount;
+                body.SeekFramePosition(MathF.Min(cursor, frameCount - 1f));
+            }
+            return true;
+        }
         if (!_pogoAnimInitialized)
         {
             _pogoAnimInitialized = true;

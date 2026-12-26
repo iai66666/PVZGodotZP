@@ -788,7 +788,11 @@ public partial class AudioDirector : Node
         ["balloon_pop"] = new(new[] { "balloon_pop.ogg" }, 0f),
         // r116 3-2 Plant::UpdateSquash water landing: PlayFoley(FOLEY_SPLAT) is the shared-RNG
         // `splat` row above; PlaySample(SOUND_ZOMBIESPLASH) stays on the non-Foley sample path.
-        ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, -4f),
+        // R145 feedback: the old -4dB made this the quietest part of the splash, heard as
+        // missing next to FOLEY_SPLAT. Original PlaySample -> SexyAppBase::PlaySample ->
+        // SoundInstance::Play(false,true) applies no extra attenuation; this is a default
+        // full-volume sample like plantern/boing/blover/balloon_pop. Use 0 dB.
+        ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, 0f),
         // r118: "zombiesplash" is only Plant::UpdateSquash's PlaySample(SOUND_ZOMBIESSPLASH)
         // (Plant.cpp:1558; a plain sample, not a Foley row).  The five r116 water/jump/torchwood
         // names below it used to live here as non-Foley samples; they are original PlayFoley
@@ -963,6 +967,12 @@ public partial class AudioDirector : Node
     /// <summary>r48: tick-live slots released before the guard of the last Foley request (normal pending pause-ended slots or replay journal directives).</summary>
     public int LastFoleyReleasedFinished { get; private set; }
     public float LastFoleyVolumeDb { get; private set; }
+    // R145: diagnostics for original PlaySample (non-Foley) rows; used to verify that Squash's
+    // SOUND_ZOMBIESPLASH reaches the real Sfx voice at full/default gain.
+    public string LastNonFoleyCue { get; private set; } = string.Empty;
+    public string LastNonFoleyFile { get; private set; } = string.Empty;
+    public float LastNonFoleyVolumeDb { get; private set; }
+    public bool LastNonFoleyStarted { get; private set; }
 
     private AudioStreamPlayer _musicA = null!;
     private AudioStreamPlayer _musicB = null!;
@@ -1722,6 +1732,10 @@ public partial class AudioDirector : Node
         var stream = LoadSfxStream(file);
         if (stream == null) return;
         var pitch = def.PitchJitter > 0f ? 1f + _rng.RandfRange(-def.PitchJitter, def.PitchJitter) : 1f;
+        LastNonFoleyCue = cue;
+        LastNonFoleyFile = file;
+        LastNonFoleyVolumeDb = def.VolumeDb;
+        LastNonFoleyStarted = true;
         if (AudioVerbose)
             GD.Print($"[AUDIO] cue={cue} file={file} stream={stream != null} vol={def.VolumeDb:F1}dB");
         if (cue is "huge_wave" or "lose")

@@ -435,6 +435,7 @@ public partial class R116World3SquashProbe : Node2D
 
             // --- water-row Squash attack ends with splash/Die at landing, no hold
             var beforeW = Snap(rt).Where(s => s.IsZombie).Select(s => s.Handle).ToHashSet();
+            var waterCueStart = rt.Audio.CueLog.Count;
             int? waterZ = SpawnFrozen(scene, rt, "Z_01", 500, 2);
             Check("frozen water-row target Z_01 at x500", waterZ.HasValue);
             rt.Step();
@@ -447,6 +448,14 @@ public partial class R116World3SquashProbe : Node2D
             for (var i = 0; i < 5; i++) rt.Step();
             Check("WATER LANDING T+185: original IsPoolSquare branch removes immediately (no DONE hold): splash+Die at Y=258", !ws.IsAlive && ws.SquashRemovedOnWaterLanding && ws.X == 517 && ws.Y == 258 && ws.State == SquashComponent.StateFalling,
                 $"alive={ws.IsAlive} removedOnWater={ws.SquashRemovedOnWaterLanding} state={ws.State} timer={ws.StateTimer} x={ws.X} y={ws.Y}");
+            var waterCues = rt.Audio.CueLog.Skip(waterCueStart).ToList();
+            var ad = GetNodeOrNull<PVZGodotZP.UI.Audio.AudioDirector>("/root/AudioDirector");
+            GD.Print($"R145 SQUASH WATERLOG cues=[{string.Join(",", waterCues)}] nonFoleyCue={ad?.LastNonFoleyCue} file={ad?.LastNonFoleyFile} vol={ad?.LastNonFoleyVolumeDb:F1}dB started={ad?.LastNonFoleyStarted}");
+            Check("R145 Squash water landing CueLog order: squash_hmm, splat, zombiesplash; SOUND_ZOMBIESPLASH direct sample runs at 0dB",
+                waterCues.SequenceEqual(new[] { "squash_hmm", "splat", "zombiesplash" }) && ad != null &&
+                ad.LastNonFoleyCue == "zombiesplash" && ad.LastNonFoleyFile == "zombiesplash.ogg" &&
+                ad.LastNonFoleyVolumeDb == 0f && ad.LastNonFoleyStarted,
+                $"cues=[{string.Join(",", waterCues)}] cue={ad?.LastNonFoleyCue} file={ad?.LastNonFoleyFile} vol={ad?.LastNonFoleyVolumeDb:F1} started={ad?.LastNonFoleyStarted}");
             var splashNodes = scene.FindChildren("ParticleEffect_pool_splash*", "", true, false);
             Check("water landing requests PoolSplash particle at actor+(-11,+20), z=row*10+1=21; particle node exists", splashNodes.Count > 0 && !Snap(rt).Any(s => s.Handle == wSnap.Handle && s.IsAlive), $"poolSplashNodes={splashNodes.Count}");
             for (var d = 0; d < 8; d++) rt.Step(); // let the PoolSplash particle expand; Squash is already gone

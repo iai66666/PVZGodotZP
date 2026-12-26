@@ -68,13 +68,26 @@ public static class ProjectileRowLayerRules
 
     public static bool IsBattleRow(int row) => row >= 0 && row < RowCount;
 
-    /// <summary>EntityRoot-relative ZIndex of the projectile layer that draws this row's projectiles. Add LevelLayerZ.EntityRoot(5) for the effective value.</summary>
-    public static int RowLayerZ(int row) => RowBandZ.Projectile(row);
+    // R145 USER-ORDERED LAYER FIX: every plant projectile body is globally above ALL plant
+    // rows, not just its own. r134's row band put a row0 Star low (rel50) under row1..5 plants
+    // (rel100..500), so a cross-row star vanished behind lower plants. All battle projectile
+    // layers now share one global slot immediately below the highest row's PlantHealth slot:
+    //   relative EntityRoot 579 / effective 584 > highest plant rel500/eff505.
+    // Main cel layers and FIRE_PEA (ReanimPlayer) use this same rule. RowFilter/Row stay the
+    // projectile's own row (damage/collision untouched); ties between row layers are harmless
+    // because each layer only draws its filtered row. Health labels remain higher (row5 is
+    // rel580/eff585; zombie rel582/eff587), while preview591/Fog/HUD stay above this band.
+    // RowBandZ.Projectile(row) is retained for the other row-local effects (hit splat/chew
+    // particle) so their old same-row semantics are unchanged.
+    public const int GlobalPlantProjectileZ = RowBandZ.PlantHealthLayerOffset + (RowCount - 1) * RowStride - 1; // 80 + 500 - 1 = 579
 
-    /// <summary>ZIndex of the row layer child relative to the legacy controller at Z=LegacyGlobalZ(44): 44+that = RowLayerZ(row).</summary>
+    /// <summary>EntityRoot-relative ZIndex of every battle plant-projectile body layer (global above all plants, below top-row health).</summary>
+    public static int RowLayerZ(int row) => GlobalPlantProjectileZ;
+
+    /// <summary>ZIndex of each row-filtered layer child relative to the legacy controller at Z=LegacyGlobalZ(44): 44+that = RowLayerZ.</summary>
     public static int ChildZRelativeToLegacyController(int row) => RowLayerZ(row) - LegacyGlobalZ;
 
-    /// <summary>Effective (absolute CanvasItem) ZIndex for a row layer: EntityRoot(5) + RowBandZ.Projectile(row).</summary>
+    /// <summary>Effective (absolute CanvasItem) ZIndex for a battle projectile layer: EntityRoot(5) + GlobalPlantProjectileZ(579) = 584.</summary>
     public static int EffectiveRowLayerZ(int row) => 5 + RowLayerZ(row);
 
     /// <summary>A row layer only draws projectiles whose Row equals its own row (no cross-row bleed; out-of-band rows are drawn by no layer).</summary>

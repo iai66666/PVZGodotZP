@@ -148,8 +148,27 @@ public partial class StoreScreenOverlay : Control
     private AudioStream? _sndBleep;
     private StoreBackdropLayer? _backdrop;
     private ReanimPlayer? _dave;
+    // R145: chooser entry pays the synchronous image/font/packet/sound load before switching
+    // screens. _Ready reuses these prepared fields so AddChild no longer blocks the audio start.
+    private bool _visualsWarmed;
 
     // ---------------------------------------------------------------- lifecycle
+    /// <summary>R145 chooser prewarm: load the expensive immutable resources while the chooser
+    /// is still the visible screen. _Ready then skips Load* and only builds the live tree.
+    /// Safe/idempotent; profile-owned StoreState is still built fresh in _Ready.</summary>
+    public void PrewarmVisuals()
+    {
+        if (_visualsWarmed) return;
+        _catalog ??= StoreCatalog.LoadEmbedded();
+        _chinese = Localization?.IsChinese == true;
+        LoadFonts();
+        LoadStrings();
+        LoadTextures();
+        LoadSounds();
+        LoadPacketRenderer();
+        _visualsWarmed = true;
+    }
+
     public override void _Ready()
     {
         Position = Vector2.Zero;
@@ -164,11 +183,15 @@ public partial class StoreScreenOverlay : Control
         _state = BuildState(_profile);
         _chinese = Localization?.IsChinese == true;
         _introMode = IntroDialogue; // r137: only the car-key Award entry sets this before AddChild
-        LoadFonts();
-        LoadStrings();
-        LoadTextures();
-        LoadSounds();
-        LoadPacketRenderer();
+        if (!_visualsWarmed)
+        {
+            LoadFonts();
+            LoadStrings();
+            LoadTextures();
+            LoadSounds();
+            LoadPacketRenderer();
+            _visualsWarmed = true;
+        }
         _backdrop = new StoreBackdropLayer { Name = "Backdrop", DrawAction = DrawBackdrop };
         AddChild(_backdrop);
         TrySetupWide(); // r137: 16:9 backdrop + wide hatchback when the wide store overlay is installed

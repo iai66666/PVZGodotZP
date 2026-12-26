@@ -17,8 +17,9 @@ namespace PVZGodotZP.Level;
 /// <summary>
 /// 1-0 原版固定泳池 diorama（GAMEMODE_INTRO），独立于 1-1 LevelScene。
 /// 原版 CutScene::UpdateIntro：time==10 调 LoadIntroBoard 装载固定 28 植物/16 僵尸并预 Update 100 次；
-/// 已实现子集 P_01×4 + Z_01×8 在原坐标/行实例化，其余原版条目 deferred；固定演员和原版 diorama 一样
-/// 由 100Hz Board::Update 持续驱动（AI 常开），time==13890 直接走 PreNewGame(ADVENTURE) 的等价 1-1 交接。
+/// R145: all 28 plants / 16 zombies now instantiate as real actors in exact original
+/// CutScene::LoadIntroBoard call order/coordinates/rows (zero deferred). They are driven by
+/// 100Hz Board::Update with AI enabled; time==13890 hands off to 1-1 (PreNewGame ADVENTURE).
 /// 无 HUD/种子卡/阳光/种植物/放僵尸/重置/键盘或鼠标操作/自动 demo。
 /// 视觉 presents/logo/board/pan/flash/fade 复用 StartupIntroOverlay 的绘制资源，但在 Initialize 后把其
 /// IntroCutsceneData 恢复成 source-r16 的原版精确常量（5500/5900、5890-11890、10890-11890、13890），
@@ -138,9 +139,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
             return;
         }
 
-        GD.Print($"INTRO10 ready mode=fixed-diorama-subset id={_data.Id} schema={_data.SchemaVersion} terrain={_terrainKind} rows={_rows} " +
+        GD.Print($"INTRO10 ready mode=fixed-diorama-full id={_data.Id} schema={_data.SchemaVersion} terrain={_terrainKind} rows={_rows} " +
                  $"nativePlants={_data.NativePlantCount} nativeZombies={_data.NativeZombieCount} activePlants={_data.Plants.Count} activeZombies={_data.Zombies.Count} " +
-                 $"deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count} implementedSubset=true " +
+                 $"deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count} fullNative=true " +
                  $"loadMs={_data.Intro.BoardLoadMs} preUpdateTicks={_data.Intro.PreUpdateTicks} panStartMs={_data.Intro.PanStartMs} panEndMs={_data.Intro.PanEndMs} " +
                  $"boardVisibleMs={_data.Intro.BoardVisibleMs} fadeOutStartMs={_data.Intro.FadeOutStartMs} endMs={_data.Intro.EndMs} next={_data.NextLevel} fps={_maxFps?.ToString() ?? Engine.MaxFps.ToString()}");
         StartCutsceneOverlay();
@@ -227,7 +228,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
                  $"presents={_data.Intro.PresentsStartMs}-{_data.Intro.PresentsFadeOutEndMs} logo={_data.Intro.LogoStartMs}-{_data.Intro.LogoEndMs} " +
                  $"boardVisibleMs={_data.Intro.BoardVisibleMs} panStartMs={_data.Intro.PanStartMs} panEndMs={_data.Intro.PanEndMs} " +
                  $"fadeOut={_data.Intro.FadeOutStartMs}-{_data.Intro.FadeOutEndMs} endMs={_data.Intro.EndMs} " +
-                 $"fixedDioramaActors={_data.Plants.Count + _data.Zombies.Count} implementedSubset=true deferred={_data.Deferred.Plants.Count + _data.Deferred.Zombies.Count}");
+                 $"fixedDioramaActors={_data.Plants.Count + _data.Zombies.Count} fullNative=true deferred={_data.Deferred.Plants.Count + _data.Deferred.Zombies.Count}");
     }
 
     /// <summary>
@@ -294,8 +295,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
     }
 
     /// <summary>
-    /// CutScene::LoadIntroBoard @0x43dba0: fixed table (implemented P_01×4 + Z_01×8 here;
-    /// other native entries stay deferred), then exactly 100 Board::Update pre-updates.
+    /// CutScene::LoadIntroBoard @0x43dba0: fixed original table of all 28 plants + 16 zombies
+    /// in exact source call order (1-0.json), then exactly 100 Board::Update pre-updates.
     /// The actors are real on-board actors with AI enabled, exactly like GAMEMODE_INTRO's
     /// ShouldRunUpsellBoard path; they are not preview poses and never wait for player input.
     /// </summary>
@@ -692,15 +693,21 @@ public partial class Intro10Scene : Control, IActorSceneHost
         Check("pool terrain has 6 rows", _terrainKind == TerrainKind.Pool && _rows == 6);
         Check("native source counts 28/16", _data.NativePlantCount == 28 && _data.NativeZombieCount == 16,
             $"plants={_data.NativePlantCount} zombies={_data.NativeZombieCount}");
-        Check("implemented prelude only P_01/Z_01", _data.Plants.All(p => p.ActorId == "P_01" && p.Native == "PEASHOOTER") &&
-            _data.Zombies.All(z => z.ActorId == "Z_01" && z.Native == "NORMAL") && _data.Plants.Count == 4 && _data.Zombies.Count == 8,
-            $"activePlants={_data.Plants.Count} activeZombies={_data.Zombies.Count}");
-        Check("deferred native actors kept 24/8", _data.Deferred.Plants.Count == 24 && _data.Deferred.Zombies.Count == 8,
+        Check("full native prelude has all 28 plants / 16 zombies, mapped to real actor types",
+            _data.Plants.Count == 28 && _data.Zombies.Count == 16 &&
+            _data.Plants.All(p => p.ActorId == Intro10Definition.ActorIdForPlantNative(p.Native)) &&
+            _data.Zombies.All(z => z.ActorId == Intro10Definition.ActorIdForZombieNative(z.Native)) &&
+            _data.Plants.Select(p => p.ActorId).Distinct().Count() == 6 &&
+            _data.Zombies.Select(z => z.ActorId).Distinct().OrderBy(x => x).SequenceEqual(new[] { "Z_01", "Z_02", "Z_03", "Z_08", "Z_12", "Z_23" }),
+            $"activePlants={_data.Plants.Count} activeZombies={_data.Zombies.Count} plantTypes={string.Join(",", _data.Plants.Select(p => p.ActorId).Distinct())} zombieTypes={string.Join(",", _data.Zombies.Select(z => z.ActorId).Distinct())}");
+        Check("zero deferred native actors after R145 full cast", _data.Deferred.Plants.Count == 0 && _data.Deferred.Zombies.Count == 0,
             $"deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count}");
-        Check("source P_01 cells", string.Join(";", _data.Plants.Select(p => p.GridX + "," + p.GridY)) == "0,2;0,3;2,1;2,3");
-        Check("source Z_01 placements",
-            string.Join(";", _data.Zombies.Select(z => z.X.ToString(CultureInfo.InvariantCulture) + "," + z.Row)) ==
-            "460,0;810,0;740,1;880,1;500,2;600,4;780,4;590,5");
+        Check("all 28 plants preserve exact source CutScene::LoadIntroBoard call order/cells/types",
+            string.Join(";", _data.Plants.Select(p => p.Native + "@" + p.GridX + "," + p.GridY)) ==
+            "THREEPEATER@0,1;LILYPAD@0,2;PEASHOOTER@0,2;LILYPAD@0,3;PEASHOOTER@0,3;SUNFLOWER@0,4;THREEPEATER@1,0;SUNFLOWER@1,1;LILYPAD@1,2;SUNFLOWER@1,2;THREEPEATER@1,4;THREEPEATER@1,5;SUNFLOWER@2,0;PEASHOOTER@2,1;LILYPAD@2,3;PEASHOOTER@2,3;SUNFLOWER@2,4;SUNFLOWER@2,5;TORCHWOOD@3,0;THREEPEATER@3,4;LILYPAD@4,2;TORCHWOOD@4,2;TORCHWOOD@5,1;TORCHWOOD@5,4;TORCHWOOD@5,5;SPIKEWEED@6,0;SPIKEWEED@6,4;SPIKEWEED@7,1");
+        Check("all 16 zombies preserve exact source CutScene::LoadIntroBoard call order/x/row/types",
+            string.Join(";", _data.Zombies.Select(z => z.Native + "@" + z.X.ToString(CultureInfo.InvariantCulture) + "," + z.Row)) ==
+            "NORMAL@460,0;FOOTBALL@680,0;TRAFFIC_CONE@730,0;NORMAL@810,0;TRAFFIC_CONE@670,1;NORMAL@740,1;NORMAL@880,1;NORMAL@500,2;TRAFFIC_CONE@680,2;PAIL@604,3;SNORKEL@880,3;NORMAL@600,4;PAIL@690,4;NORMAL@780,4;CATAPULT@730,5;NORMAL@590,5");
         Check("retail exact cutscene timing load10/visible5900/pan5890-11890/fade10890-11890/end13890",
             _data.Intro.BoardLoadMs == 10 && _data.Intro.BoardVisibleMs == 5900 && _data.Intro.LogoStartMs == 5500 &&
             _data.Intro.LogoEndMs == 5900 && _data.Intro.FlashMs == 5900 && _data.Intro.PreUpdateTicks == 100 &&
@@ -732,22 +739,26 @@ public partial class Intro10Scene : Control, IActorSceneHost
         var overlayForegroundMinZ = foregroundItems.Count > 0 ? foregroundItems.Min(c => c.ZIndex) : int.MaxValue;
         Check("projectile layer is a diorama child above measured shooter actors and below lifted cutscene foreground",
             _projectileLayer.GetParent() == _entityRoot && _projectileLayer.ZIndex == RowBandZ.Projectile(5) && _projectileLayer.ZAsRelative &&
-            dioramaActors.Count == 12 && dioramaActors.Any(a => a.State.IsPlant) &&
+            dioramaActors.Count == 44 && dioramaActors.Count(a => a.State.IsPlant) == 28 && dioramaActors.Count(a => a.State.IsZombie) == 16 &&
             projectileEffectiveZ > maxShooterActorZ && projectileEffectiveZ < overlayForegroundMinZ &&
             maxDioramaActorZ < overlayForegroundMinZ && foregroundItems.Count >= 4,
             $"projectileEffZ={projectileEffectiveZ} maxShooterActorEffZ={maxShooterActorZ} maxActorEffZ={maxDioramaActorZ} overlayForegroundMinZ={overlayForegroundMinZ} foregroundCount={foregroundItems.Count}");
         Check("LoadIntroBoard runs at time==10ms", _boardLoaded && _cutsceneTimeMs == 10 && _cutsceneTicks == 1,
             $"timeMs={_cutsceneTimeMs} tick={_cutsceneTicks}");
-        Check("fixed prelude spawned 12 on-board actors", _bridge.ActiveCount == 12 && _preludeHandles.Count == 12 &&
-            _bridge.SpawnRequests.Count == 12 && _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview && r.ActorId is "P_01" or "Z_01" && r.HideTracks.Count == 0),
+        Check("fixed prelude spawned all44 on-board actors (28 plants+16 zombies)", _bridge.ActiveCount == 44 && _preludeHandles.Count == 44 &&
+            _bridge.SpawnRequests.Count == 44 && _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview && r.HideTracks.Count == 0) &&
+            _bridge.SpawnRequests.Take(28).All(r => r.ActorId.StartsWith("P_", StringComparison.Ordinal)) &&
+            _bridge.SpawnRequests.Skip(28).All(r => r.ActorId.StartsWith("Z_", StringComparison.Ordinal)),
             $"active={_bridge.ActiveCount} handles={_preludeHandles.Count} requests={_bridge.SpawnRequests.Count}");
-        var plantRequestsOk = _data.Plants.All(p => _bridge.SpawnRequests.Any(r =>
-            r.ActorId == "P_01" && r.Row == p.GridY && Mathf.IsEqualApprox(r.WorldX, BoardGeometry.GridToPixelX(p.GridX)) &&
-            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, p.GridY, _terrainKind))));
-        var zombieRequestsOk = _data.Zombies.All(z => _bridge.SpawnRequests.Any(r =>
-            r.ActorId == "Z_01" && r.Row == z.Row && Mathf.IsEqualApprox(r.WorldX, z.X) &&
-            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GetZombiePosYBasedOnRow(z.X, z.Row, _terrainKind))));
-        Check("fixed actors spawned at original LoadIntroBoard coordinates", plantRequestsOk && zombieRequestsOk,
+        var plantRequestsOk = _data.Plants.Select((p, i) => (p, i)).All(x =>
+            _bridge.SpawnRequests[x.i].ActorId == x.p.ActorId && _bridge.SpawnRequests[x.i].Row == x.p.GridY &&
+            Mathf.IsEqualApprox(_bridge.SpawnRequests[x.i].WorldX, BoardGeometry.GridToPixelX(x.p.GridX)) &&
+            Mathf.IsEqualApprox(_bridge.SpawnRequests[x.i].WorldY, BoardGeometry.GridToPixelY(0, x.p.GridY, _terrainKind)));
+        var zombieRequestsOk = _data.Zombies.Select((z, i) => (z, i)).All(x =>
+            _bridge.SpawnRequests[28 + x.i].ActorId == x.z.ActorId && _bridge.SpawnRequests[28 + x.i].Row == x.z.Row &&
+            Mathf.IsEqualApprox(_bridge.SpawnRequests[28 + x.i].WorldX, x.z.X) &&
+            Mathf.IsEqualApprox(_bridge.SpawnRequests[28 + x.i].WorldY, BoardGeometry.GetZombiePosYBasedOnRow(x.z.X, x.z.Row, _terrainKind)));
+        Check("all44 actors spawned in original CutScene::LoadIntroBoard order at source coordinates/rows", plantRequestsOk && zombieRequestsOk,
             string.Join(";", _bridge.SpawnRequests.Select(r => $"{r.ActorId}:{r.WorldX:F0}/{r.WorldY:F0}:r{r.Row}")));
         Check("exactly 100 Board::Update pre-updates ran inside LoadIntroBoard",
             _preUpdateTicksRun == 100 && _cutsceneTimeMs == 10,
@@ -776,13 +787,13 @@ public partial class Intro10Scene : Control, IActorSceneHost
         // Robust check against the original coordinate multiset by row (two row-0 zombies exist).
         var zombiesWalkedRobust = _data.Zombies.All(z => afterPre.Any(s => s.IsZombie && s.IsAlive && s.Row == z.Row &&
             s.X < z.X - 5f && s.X > z.X - 150f));
-        Check("pre-update actually stepped the diorama: Z_01 walked left", afterPre.Count(s => s.IsZombie && s.IsAlive) == 8 && zombiesWalkedRobust,
+        Check("pre-update actually stepped the diorama: all16 zombies walked left", afterPre.Count(s => s.IsZombie && s.IsAlive) == 16 && zombiesWalkedRobust,
             $"zombies={afterPre.Count(s => s.IsZombie && s.IsAlive)} x={string.Join(",", afterPre.Where(s => s.IsZombie).OrderBy(s => s.Handle).Select(s => s.X.ToString("F1", CultureInfo.InvariantCulture)))}");
         var plantsStayed = _data.Plants.All(p => afterPre.Any(s => s.IsPlant && s.IsAlive && s.Row == p.GridY &&
             Mathf.IsEqualApprox(s.X, BoardGeometry.GridToPixelX(p.GridX))));
         Check("pre-update P_01 stay on their original cells", plantsStayed);
         Check("diorama actors remain AI-enabled (no player activation step)",
-            _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview) && afterPre.Count(s => s.IsAlive) == 12);
+            _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview) && afterPre.Count(s => s.IsAlive) == 44 && afterPre.Count(s => s.IsPlant && s.IsAlive) == 28);
 
         // Presentation contract shared with the overlay's original-constant board window (5890-11890 pan, 5900 first visible).
         _presentationElapsed = 5.899;
@@ -817,7 +828,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
         GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(400f, 122f) });
         GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = new Vector2(500f, 122f) });
         Check("R/1/left/right input cannot plant, deploy or reset", _boardTicks == ticksBeforeInput && _cutsceneTimeMs == timeBeforeInput &&
-            _bridge.ActiveCount == actorsBeforeInput && _bridge.SpawnRequests.Count == 12 && _shotsFired == shotsBeforeInput,
+            _bridge.ActiveCount == actorsBeforeInput && _bridge.SpawnRequests.Count == 44 && _shotsFired == shotsBeforeInput,
             $"boardTicks={_boardTicks}/{ticksBeforeInput} requests={_bridge.SpawnRequests.Count} actors={_bridge.ActiveCount}/{actorsBeforeInput}");
 
         // Run the rest of the original cutscene clock tick-by-tick; no interaction, no auto-demo.
@@ -839,7 +850,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
             $"finished={_finished} timeMs={_cutsceneTimeMs} boardTicks={_boardTicks} stepped={guard} cutsceneTicks={_cutsceneTicks}");
         Check("fixed diorama kept simulating on its own (shots/hits/damage)", _shotsFired > 0 && _hits > 0 && _damageEvents > 0,
             $"shots={_shotsFired} hits={_hits} damage={_damageEvents} actors={ActiveActorCount} projectiles={_projectiles.Count}");
-        Check("only the original 12 actors were ever spawned", _bridge.SpawnRequests.Count == 12 && _preludeHandles.Count == 12,
+        Check("only the original44 actors (28 plants+16 zombies) were ever spawned", _bridge.SpawnRequests.Count == 44 && _preludeHandles.Count == 44,
             $"requests={_bridge.SpawnRequests.Count} handles={_preludeHandles.Count} active={ActiveActorCount}");
         var transition = StartupTransition.Instance;
         Check("TimeIntro_End hands pending 1-1 to ADVENTURE/LevelScene and cannot loop to 1-0",

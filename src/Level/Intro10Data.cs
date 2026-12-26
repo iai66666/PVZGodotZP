@@ -11,9 +11,9 @@ namespace PVZGodotZP.Level;
 
 /// <summary>
 /// 1-0 原版固定泳池 diorama 的唯一数据源（src/Data/Intro/1-0.json，schemaVersion 3）。
-/// 普通首通入口不是可玩关卡：LoadIntroBoard 只装载固定的 28 植物 / 16 僵尸，
-/// 已有 actor 的 P_01×4 / Z_01×8 先实例化，其余原版条目留在 deferred；
-/// cutscene endMs 到点直接切 ADVENTURE(1-1)。没有种子卡 / 阳光 / 可玩模式 / 自由放置。
+/// R145: all original 28 plants / 16 zombies are now real actors in exact source
+/// CutScene::LoadIntroBoard call order (no deferred leftovers); cutscene endMs hands to
+/// ADVENTURE(1-1). No cards/sun/playable mode/free placement.
 /// </summary>
 public sealed class Intro10Definition
 {
@@ -106,23 +106,31 @@ public sealed class Intro10Definition
             problems.Add("zombies must not be empty");
 
         var seenCells = new HashSet<(int X, int Y)>();
+        var seenLily = new HashSet<(int X, int Y)>();
         foreach (var plant in Plants)
         {
-            if (!string.Equals(plant.ActorId, "P_01", StringComparison.Ordinal))
-                problems.Add($"plant actor '{plant.ActorId}' is not implemented for r16 1-0 (only P_01)");
-            if (!string.Equals(plant.Native, "PEASHOOTER", StringComparison.Ordinal))
-                problems.Add($"active plant native '{plant.Native}' must be PEASHOOTER");
+            var expected = ActorIdForPlantNative(plant.Native);
+            if (expected.Length == 0)
+                problems.Add($"plant native '{plant.Native}' is not in the 1-0 native map");
+            else if (!string.Equals(plant.ActorId, expected, StringComparison.Ordinal))
+                problems.Add($"plant native '{plant.Native}' must map to actor '{expected}' (got '{plant.ActorId}')");
             if (plant.GridX is < 0 or >= BoardGeometry.Columns || plant.GridY < 0 || plant.GridY >= Rows)
                 problems.Add($"plant cell ({plant.GridX},{plant.GridY}) out of bounds");
-            if (!seenCells.Add((plant.GridX, plant.GridY)))
-                problems.Add($"duplicate plant cell ({plant.GridX},{plant.GridY})");
+            if (string.Equals(plant.Native, "LILYPAD", StringComparison.Ordinal))
+            {
+                if (!seenLily.Add((plant.GridX, plant.GridY)))
+                    problems.Add($"duplicate lilypad cell ({plant.GridX},{plant.GridY})");
+            }
+            else if (!seenCells.Add((plant.GridX, plant.GridY)))
+                problems.Add($"duplicate land plant cell ({plant.GridX},{plant.GridY})");
         }
         foreach (var zombie in Zombies)
         {
-            if (!string.Equals(zombie.ActorId, "Z_01", StringComparison.Ordinal))
-                problems.Add($"zombie actor '{zombie.ActorId}' is not implemented for r16 1-0 (only Z_01)");
-            if (!string.Equals(zombie.Native, "NORMAL", StringComparison.Ordinal))
-                problems.Add($"active zombie native '{zombie.Native}' must be NORMAL");
+            var expected = ActorIdForZombieNative(zombie.Native);
+            if (expected.Length == 0)
+                problems.Add($"zombie native '{zombie.Native}' is not in the 1-0 native map");
+            else if (!string.Equals(zombie.ActorId, expected, StringComparison.Ordinal))
+                problems.Add($"zombie native '{zombie.Native}' must map to actor '{expected}' (got '{zombie.ActorId}')");
             if (zombie.Row < 0 || zombie.Row >= Rows)
                 problems.Add($"zombie row {zombie.Row} out of bounds");
             if (zombie.X < 0f || zombie.X > 1100f)
@@ -140,18 +148,19 @@ public sealed class Intro10Definition
                 problems.Add($"deferred zombie '{pending.Native}' at ({pending.X},{pending.Row}) is invalid");
         }
 
-        if (Plants.Count != 4 || Zombies.Count != 8)
-            problems.Add($"implemented prelude must be P_01 x4 and Z_01 x8 (got {Plants.Count}/{Zombies.Count})");
-        if (Deferred.Plants.Count != 24 || Deferred.Zombies.Count != 8)
-            problems.Add($"deferred native entries must be 24 plants / 8 zombies (got {Deferred.Plants.Count}/{Deferred.Zombies.Count})");
+        if (Plants.Count != 28 || Zombies.Count != 16)
+            problems.Add($"full native prelude must be 28 plants / 16 zombies (got {Plants.Count}/{Zombies.Count})");
+        if (Deferred.Plants.Count != 0 || Deferred.Zombies.Count != 0)
+            problems.Add($"R145 has no deferred native entries (got {Deferred.Plants.Count}/{Deferred.Zombies.Count})");
         if (NativePlantCount != 28 || NativeZombieCount != 16)
             problems.Add($"native source totals must be 28 plants / 16 zombies (got {NativePlantCount}/{NativeZombieCount})");
         if (Source.NativePlants != NativePlantCount || Source.NativeZombies != NativeZombieCount)
-            problems.Add("source.nativePlants/nativeZombies must match the active + deferred totals");
-        if (!Source.Fidelity.StartsWith("implemented-subset", StringComparison.Ordinal))
-            problems.Add("source.fidelity must mark this as an implemented-subset (P) of the native 28/16 board");
-        if (Source.ImplementedActors.Count != 2 || !Source.ImplementedActors.Contains("P_01") || !Source.ImplementedActors.Contains("Z_01"))
-            problems.Add("source.implementedActors must be exactly P_01 and Z_01 (others stay deferred)");
+            problems.Add("source.nativePlants/nativeZombies must match the active totals");
+        if (!Source.Fidelity.StartsWith("full-native", StringComparison.Ordinal))
+            problems.Add("source.fidelity must mark the complete native 28/16 board");
+        var expectedActors = Plants.Select(p => p.ActorId).Concat(Zombies.Select(z => z.ActorId)).Distinct().OrderBy(x => x).ToArray();
+        if (Source.ImplementedActors.Count == 0 || !Source.ImplementedActors.OrderBy(x => x).SequenceEqual(expectedActors))
+            problems.Add("source.implementedActors must list every active actor type used by the full 1-0 board");
 
         // 原版 CutScene::UpdateIntro 精确常量（source-r16 A 级）：mCutsceneTime 每 100Hz Update +10。
         // t==10 LoadIntroBoard(+100 次 Board::Update 预更新，时间仍在 10)；1000-4590 presents；
@@ -181,6 +190,29 @@ public sealed class Intro10Definition
 
     public int NativePlantCount => Plants.Count + Deferred.Plants.Count;
     public int NativeZombieCount => Zombies.Count + Deferred.Zombies.Count;
+
+    /// <summary>R145: source 1-0 native SeedType names -> implemented actor definitions.</summary>
+    public static string ActorIdForPlantNative(string native) => native switch
+    {
+        "PEASHOOTER" => "P_01",
+        "SUNFLOWER" => "P_02",
+        "LILYPAD" => "P_17",
+        "THREEPEATER" => "P_19",
+        "SPIKEWEED" => "P_22",
+        "TORCHWOOD" => "P_23",
+        _ => string.Empty,
+    };
+
+    public static string ActorIdForZombieNative(string native) => native switch
+    {
+        "NORMAL" => "Z_01",
+        "TRAFFIC_CONE" => "Z_02",
+        "PAIL" => "Z_03",
+        "FOOTBALL" => "Z_08",
+        "SNORKEL" => "Z_12",
+        "CATAPULT" => "Z_23",
+        _ => string.Empty,
+    };
 }
 
 public sealed class Intro10PresentationData
@@ -267,6 +299,6 @@ public sealed class Intro10SourceData
     public int NativePlants { get; set; }
     public int NativeZombies { get; set; }
     public List<string> ImplementedActors { get; set; } = new();
-    /// <summary>P 子集说明：只有已实现 actor 会实例化，不是原版 28/16 全量视觉/统计。</summary>
-    public string Fidelity { get; set; } = "implemented-subset";
+    /// <summary>R145: complete native 28/16 board; all actors instantiate in source order.</summary>
+    public string Fidelity { get; set; } = "full-native";
 }

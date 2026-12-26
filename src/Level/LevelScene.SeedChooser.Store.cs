@@ -148,12 +148,23 @@ public partial class LevelScene
                 return;
             ApplyChooserStoreClosed(overlay);
         };
+        // R145 first-note sync: pay the large synchronous texture/font/packet/sound load while
+        // the chooser is still on screen, then register music before AddChild. _Ready reuses
+        // the warmed fields, so the new store frame and tune start in the same main-thread turn
+        // instead of the old AddChild(load block) -> PlayStoreMusic-after-it ordering.
+        var prewarmWatch = System.Diagnostics.Stopwatch.StartNew();
+        overlay.PrewarmVisuals();
+        var prewarmMs = prewarmWatch.ElapsedMilliseconds;
+        prewarmWatch.Restart();
+        _audio.PlayStoreMusic();
+        var musicCallMs = prewarmWatch.ElapsedMilliseconds;
         AddChild(overlay);
         _chooserStoreOverlay = overlay;
+        var addChildMs = prewarmWatch.ElapsedMilliseconds - musicCallMs;
+        GD.Print($"LEVEL chooser STORE audio_sync prewarmMs={prewarmMs} musicBeforeAddChild=true musicCallMs={musicCallMs} addChildMs={addChildMs}");
         // StoreScreen ctor MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME).
         // The existing overlay only does this for its Award IntroDialogue mode, so the
         // chooser entry supplies the same tune; closing restores chooseyourseeds below.
-        _audio.PlayStoreMusic();
         GD.Print($"LEVEL chooser STORE opened age={_chooserAgeTicks} bank={_chooserSeedsInBank} " +
                  $"level={profile.Level} coins={profile.Coins} intro=false wide={overlay.IsWideStore} night={overlay.Night}");
         return true;

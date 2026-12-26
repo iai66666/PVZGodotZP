@@ -6781,7 +6781,10 @@ public partial class LevelScene : Control
 
             if (_fontSun != null)
             {
-                var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : LevelRuntime.EffectiveSunValue(_plan.StartingSun);
+                // R145: Big Sun doubles only produced sun values, never the initial wallet/display.
+                // Before Battle the bank shows the raw level startingSun (e.g 50, not BigSun's 100).
+                // Battle runtime.Sun is seeded raw and grows only from EffectiveSunValue productions.
+                var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : _plan.StartingSun;
                 // Board::SeedBank::Draw shows std::max(mSunMoney,0); spending pending sun can
                 // briefly drive the bank negative while that collected sun is still in flight.
                 var sunText = Math.Max(sun, 0).ToString(CultureInfo.InvariantCulture);

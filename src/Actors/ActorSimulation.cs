@@ -229,6 +229,8 @@ public static partial class ActorSimulation
         if (actor is null || !actor.IsPreview || !actor.IsAlive)
             return;
         actor.GetComponent<BungeeComponent>()?.TickPreview(actor);
+        // R145: original off-board Zombie::Update still runs UpdateZombiePogo for previews.
+        actor.GetComponent<PogoComponent>()?.TickPreview(actor);
     }
 
     public static void Step(ActorInstance actor, IActorHost host)

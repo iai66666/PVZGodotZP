@@ -133,12 +133,40 @@ public sealed class PogoComponent : IActorComponent
         actor.SetAttackRectOverride(_spec.InitialAttackLeft, _spec.InitialAttackWidth);
         actor.BodyTopOffset = _spec.InitialBodyTop;
         actor.PogoAnimationResetPending = false;
+        actor.PogoPreviewAnimationTicks = -1; // Initialize: mAnimTime=1.0 held last frame
         actor.ShadowAddsAltitude = true;
         if (!actor.IsPreview && actor.Row >= 0)
         {
             actor.RowYOffset = _spec.RowYOffset;
             actor.Y += _spec.RowYOffset;
         }
+    }
+
+    /// <summary>R145 chooser preview half of Zombie::Update 4325-4375: off-board previews set
+    /// doUpdate=true (IsOnBoard false), decrement mPhaseCounter and call UpdateZombiePogo even
+    /// though UpdatePlaying is skipped. No host context, no rewards/cues, no horizontal walk
+    /// and no shared RNG: just phase timer, source altitude curve, pc==7 anim reset, and the
+    /// pc==0 no-plant branch (back to BOUNCING 80, speed .45). This is why the preview moves
+    /// in the original; the former preview clock only ticked Bungee and left Pogo on held pose.</summary>
+    public void TickPreview(ActorInstance actor)
+    {
+        if (actor.IsPreview != true || !actor.IsAlive || !IsBouncingState(actor.State))
+            return;
+        if (actor.StateTimer > 0) actor.StateTimer--;
+        actor.Altitude = BounceAltitude(actor.StateTimer, _spec.DefaultHeight, _spec);
+        if (actor.StateTimer == _spec.AnimationResetPhaseCounter)
+        {
+            actor.PogoAnimationResetPending = true;
+            // Same tick's trailing Zombie::Animate advances mAnimTime once after the reset.
+            actor.PogoPreviewAnimationTicks = 1;
+        }
+        else if (actor.PogoPreviewAnimationTicks >= 0)
+            actor.PogoPreviewAnimationTicks++;
+        if (actor.StateTimer != 0) return;
+        // Off-board has no plant target: UpdateZombiePogo pc==0 takes the no-plant branch.
+        actor.State = _spec.BouncingState;
+        actor.Speed = _spec.BounceSpeed;
+        actor.StateTimer = _spec.BounceTime;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)

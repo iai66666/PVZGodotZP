@@ -98,6 +98,10 @@ public sealed partial class ActorInstance
     /// <summary>Zombie::UpdateZombiePogo 1456-1461: phaseCounter==7 resets the anim_pogo cursor
     /// to 0 and its loop type to PLAY_ONCE_AND_HOLD. Presentation consumes it once per visual sync.</summary>
     public bool PogoAnimationResetPending { get; set; }
+    /// <summary>R145 chooser preview: source Zombie::Animate advances the Pogo bounce clip on
+    /// every 100 Hz off-board Zombie::Update after the pc==7 reset. -1 means the Initialize
+    /// state mAnimTime=1.0 (held last frame); >=0 is the tick cursor since that reset.</summary>
+    public int PogoPreviewAnimationTicks { get; set; } = -1;
     /// <summary>Zombie::DrawShadow 9533/9545-9556 adds mAltitude to the shadow parameter while
     /// IsFlying() || mZombieHeight==HEIGHT_FALLING (the generic GroundShadowWorldY subtracts it).</summary>
     public bool ShadowAddsAltitude { get; set; }

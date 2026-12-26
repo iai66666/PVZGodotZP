@@ -27,34 +27,52 @@ public class ProjectileRowLayerR134Tests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
-    public void ProjectileRowLayerSitsAboveOwnActors_AndBelowNextRowAndRowEffects(int row)
+    public void ProjectileRowLayer_isGlobalAboveEveryPlant_AndBelowTopPlantHealth(int row)
     {
         var rel = ProjectileRowLayerRules.RowLayerZ(row);
-        Assert.Equal(RowBandZ.Projectile(row), rel);
-        Assert.Equal(5 + RowBandZ.Projectile(row), ProjectileRowLayerRules.EffectiveRowLayerZ(row));
+        const int globalZ = RowBandZ.PlantHealthLayerOffset + (BoardGeometry.MaxRows - 1) * RowBandZ.Stride - 1;
+        Assert.Equal(579, globalZ);
+        Assert.Equal(globalZ, ProjectileRowLayerRules.GlobalPlantProjectileZ);
+        Assert.Equal(globalZ, rel);
+        Assert.Equal(5 + globalZ, ProjectileRowLayerRules.EffectiveRowLayerZ(row));
 
-        // Expanded source order: ordinary actors < Dancer head/body/arm < projectile50 < mower60 < hit65 < particle70.
-        Assert.True(rel > RowBandZ.Plant(row));
-        Assert.True(rel > RowBandZ.ZombieBody(row));
-        Assert.True(rel > RowBandZ.ZombieLimb(row));
-        Assert.True(rel > RowBandZ.DancerHead(row));
-        Assert.True(rel > RowBandZ.DancerBody(row));
-        Assert.True(rel > RowBandZ.DancerArm(row));
-        Assert.True(rel > RowBandZ.HitParticle(row));
-        Assert.True(rel < RowBandZ.Mower(row));
-        Assert.True(ProjectileParticleLayerRules.RowLayerZ(row) < rel);
+        // R145 user rule: every plant bullet is above EVERY plant row, not just its own row.
+        foreach (var r in Rows)
+        {
+            Assert.True(rel > RowBandZ.Plant(r));
+            Assert.True(rel > RowBandZ.ZombieBody(r));
+            Assert.True(rel > RowBandZ.ZombieLimb(r));
+            Assert.True(rel > RowBandZ.DancerHead(r));
+            Assert.True(rel > RowBandZ.DancerBody(r));
+            Assert.True(rel > RowBandZ.DancerArm(r));
+            Assert.True(rel > RowBandZ.Mower(r));
+            Assert.True(rel > RowBandZ.Particle(r));
+            Assert.True(rel > RowBandZ.Dust(r));
+            if (r < 5) Assert.True(rel > RowBandZ.HighestEffect(r));
+            Assert.True(rel > RowBandZ.Projectile(r)); // r134 legacy same-row slot still used by hit/chew rows
+            Assert.True(ProjectileParticleLayerRules.RowLayerZ(r) < rel);
+        }
+        Assert.True(rel > RowBandZ.Plant(5));
         Assert.True(ProjectileRowLayerRules.AboveSameRowActors(row));
-
-        // Never the next row: next row starts at its ice slot.
-        Assert.True(rel < RowBandZ.Ice(row + 1));
-        Assert.True(rel < RowBandZ.Plant(row + 1));
-        Assert.True(rel < RowBandZ.ZombieBody(row + 1));
-        Assert.Equal(RowBandZ.Ice(row + 1), ProjectileRowLayerRules.NextRowFirstZ(row));
-        Assert.True(rel < RowBandZ.Particle(row)); // grave-rise / rising Squash
-        Assert.True(rel < RowBandZ.Dust(row)); // dust / stage particles
-        Assert.True(rel < RowBandZ.HighestEffect(row)); // fire impact / fwoosh
-        Assert.True(ProjectileRowLayerRules.StaysInsideOwnRowBand(row));
+        if (row < 5) Assert.False(ProjectileRowLayerRules.StaysInsideOwnRowBand(row)); // no longer row-isolated (top-row happens to stay below virtual row6)
         Assert.True(ProjectileRowLayerRules.IsBattleRow(row));
+    }
+
+    [Fact]
+    public void AllProjectileKindsShareTheGlobalPlantTier_row0StarAboveRow5Plant()
+    {
+        var row0 = ProjectileRowLayerRules.RowLayerZ(0);
+        var row5Plant = RowBandZ.Plant(5);
+        Assert.True(5 + row0 > 5 + row5Plant);
+        Assert.True(row0 < RowBandZ.PlantHealth(5)); // highest plant-health label layer stays above the bullet
+        foreach (var row in Rows)
+            Assert.Equal(row0, ProjectileRowLayerRules.RowLayerZ(row));
+        // Cross-row Star keeps its own Row for collision/damage; only layer painting is global.
+        var starDef = new ProjectileDefinition { Id = "STAR", Damage = 20 };
+        var star = new StarProjectile(501, starDef, 120f, 120f, 0, 3f, -2f, 20, 167f, false, DamageRangeFlags.Ground, 0f, TerrainKind.Day, 6);
+        Assert.Equal(0, star.Row);
+        Assert.Equal(ProjectileRowLayerRules.RowLayerZ(star.Row), ProjectileRowLayerRules.RowLayerZ(5));
+        Assert.Equal(20, star.Damage);
     }
 
     [Fact]
@@ -69,11 +87,14 @@ public class ProjectileRowLayerR134Tests
         for (var row = 0; row < 4; row++)
             Assert.True(entityRoot + ProjectileRowLayerRules.LegacyGlobalZ > entityRoot + (row + 1) * 10 + 1);
 
-        // after: row5 projectile is slot550 rel / 555 eff, above ordinary & Dancer actors and below mower/hit/particle.
-        Assert.Equal(550, ProjectileRowLayerRules.RowLayerZ(5));
-        Assert.Equal(555, ProjectileRowLayerRules.EffectiveRowLayerZ(5));
+        // R145: every bullet row is rel579 / eff584, above every plant including row5 (505 eff), and
+        // strictly below the top plant-health slot rel580/eff585 (zombie health rel582/eff587).
+        Assert.Equal(579, ProjectileRowLayerRules.RowLayerZ(5));
+        Assert.Equal(584, ProjectileRowLayerRules.EffectiveRowLayerZ(5));
         Assert.True(entityRoot + ProjectileRowLayerRules.RowLayerZ(5) > entityRoot + RowBandZ.DancerArm(5));
         Assert.True(entityRoot + ProjectileRowLayerRules.RowLayerZ(5) > entityRoot + RowBandZ.Plant(5));
+        Assert.True(ProjectileRowLayerRules.RowLayerZ(5) < RowBandZ.PlantHealth(5));
+        Assert.True(ProjectileRowLayerRules.RowLayerZ(5) < RowBandZ.ZombieHealth(5));
 
         // expanded board/UI seam: HighestBoardZ=590, CursorPreview=591, TopUi/Hud=592.
         const int highestBoardZ = entityRoot + 5 * RowBandZ.Stride + RowBandZ.HighestRowOffset;
@@ -89,9 +110,9 @@ public class ProjectileRowLayerR134Tests
             Assert.True(eff < cursorPreview);
             Assert.True(eff < hud);
         }
-        Assert.Equal(555, Rows.Max(ProjectileRowLayerRules.EffectiveRowLayerZ));
-        Assert.Equal(new[] { 55, 155, 255, 355, 455, 555 }, Rows.Select(ProjectileRowLayerRules.EffectiveRowLayerZ).ToArray());
-        Assert.Equal(new[] { 50, 150, 250, 350, 450, 550 }, Rows.Select(ProjectileRowLayerRules.RowLayerZ).ToArray());
+        Assert.Equal(584, Rows.Max(ProjectileRowLayerRules.EffectiveRowLayerZ));
+        Assert.Equal(Enumerable.Repeat(584, 6), Rows.Select(ProjectileRowLayerRules.EffectiveRowLayerZ).ToArray());
+        Assert.Equal(Enumerable.Repeat(579, 6), Rows.Select(ProjectileRowLayerRules.RowLayerZ).ToArray());
     }
 
     [Fact]
@@ -100,7 +121,7 @@ public class ProjectileRowLayerR134Tests
         // The old _projectileLayer controller keeps Z=44 for old probes; its row children carry a
         // negative relative z. effective = EntityRoot(5) + controller(44) + childZ = 7..57.
         Assert.Equal(44, ProjectileRowLayerRules.LegacyGlobalZ);
-        Assert.Equal(new[] { 6, 106, 206, 306, 406, 506 }, Rows.Select(ProjectileRowLayerRules.ChildZRelativeToLegacyController).ToArray());
+        Assert.Equal(Enumerable.Repeat(579 - 44, 6), Rows.Select(ProjectileRowLayerRules.ChildZRelativeToLegacyController).ToArray());
         foreach (var row in Rows)
         {
             var childZ = ProjectileRowLayerRules.ChildZRelativeToLegacyController(row);
@@ -108,7 +129,8 @@ public class ProjectileRowLayerR134Tests
             Assert.Equal(ProjectileRowLayerRules.RowLayerZ(row), ProjectileRowLayerRules.LegacyGlobalZ + childZ);
             Assert.Equal(ProjectileRowLayerRules.EffectiveRowLayerZ(row), 5 + 44 + childZ);
             // The legacy controller itself would be at eff49 (the old bug value) but it no longer draws.
-            Assert.InRange(childZ, 6, 506);
+            Assert.Equal(535, childZ);
+            Assert.InRange(childZ, -4096, 4096);
         }
         Assert.Equal("ProjectileLayerRow_", ProjectileRowLayerRules.RowLayerPrefix);
         Assert.Equal(6, ProjectileRowLayerRules.RowCount);
@@ -121,12 +143,13 @@ public class ProjectileRowLayerR134Tests
         foreach (var row in Rows)
         {
             Assert.Equal(ProjectileRowLayerRules.RowLayerZ(row), ProjectileRowLayerRules.FireReanimZ(row));
-            Assert.Equal(5 + RowBandZ.Projectile(row), 5 + ProjectileRowLayerRules.FireReanimZ(row));
+            Assert.Equal(5 + ProjectileRowLayerRules.GlobalPlantProjectileZ, 5 + ProjectileRowLayerRules.FireReanimZ(row));
             Assert.NotEqual(44, ProjectileRowLayerRules.FireReanimZ(row));
         }
-        // row5 FIRE_PEA visual: 550 rel/555 eff > all actors, below mower560/hit565/particle570, preview591/HUD592.
-        Assert.Equal(550, ProjectileRowLayerRules.FireReanimZ(5));
+        // R145: FIRE_PEA shares the global 579 rel / 584 eff tier with peas/lobbed/star, above all plants and below plant-health row5 585.
+        Assert.Equal(579, ProjectileRowLayerRules.FireReanimZ(5));
         Assert.True(5 + ProjectileRowLayerRules.FireReanimZ(5) > 5 + RowBandZ.DancerArm(5));
+        Assert.True(5 + ProjectileRowLayerRules.FireReanimZ(5) < 5 + RowBandZ.PlantHealth(5));
         Assert.True(5 + ProjectileRowLayerRules.FireReanimZ(5) < 591);
         Assert.True(5 + ProjectileRowLayerRules.FireReanimZ(5) < 592);
     }
@@ -213,8 +236,8 @@ public class ProjectileRowLayerR134Tests
         // 3-1 / 3-10 are 6-row pool boards: water rows 2/3 use the exact same band as land rows.
         foreach (var waterRow in new[] { 2, 3 })
         {
-            Assert.Equal(RowBandZ.Projectile(waterRow), ProjectileRowLayerRules.RowLayerZ(waterRow));
-            Assert.True(ProjectileRowLayerRules.StaysInsideOwnRowBand(waterRow));
+            Assert.Equal(ProjectileRowLayerRules.GlobalPlantProjectileZ, ProjectileRowLayerRules.RowLayerZ(waterRow));
+            Assert.False(ProjectileRowLayerRules.StaysInsideOwnRowBand(waterRow)); // R145 intentional global tier
         }
         // every rule method is a pure function of row: same row => same value every call.
         Assert.Equal(ProjectileRowLayerRules.RowLayerZ(5), ProjectileRowLayerRules.RowLayerZ(5));
