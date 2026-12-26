@@ -502,8 +502,14 @@ public class W4SplitStarDiggerR150Tests
         p.AdvanceMotion();
         Assert.Equal(moved + 1.665f, p.Y, 3);
 
-        // CheckForCollision 295-299: star dies above 600 / below 40.
-        var top = Assert.IsType<StarProjectile>(BattleProjectile.Create(2, star, 300f, 41f, 1,
+        // R155 user: top recycle moved outside the real 600px viewport (was Y<40 while
+        // still visible), bottom600 unchanged. In 16:9 the vertical bound is the same.
+        var visibleTop = Assert.IsType<StarProjectile>(BattleProjectile.Create(20, star, 300f, 41f, 1,
+            0f, 20, 200f, false, DamageRangeFlags.Ground, -1f, false, 0.97f, 0f, TerrainKind.Fog, 6));
+        visibleTop.AdvanceMotion();
+        Assert.False(visibleTop.ExpiredAfterMotion(ProjectileDespawnWindow.Legacy));
+        Assert.False(visibleTop.ExpiredAfterMotion(new ProjectileDespawnWindow(-133f, 933f)));
+        var top = Assert.IsType<StarProjectile>(BattleProjectile.Create(2, star, 300f, -79f, 1,
             0f, 20, 200f, false, DamageRangeFlags.Ground, -3.33f, false, 0.97f, 0f, TerrainKind.Fog, 6));
         top.AdvanceMotion();
         Assert.True(top.ExpiredAfterMotion(ProjectileDespawnWindow.Legacy));

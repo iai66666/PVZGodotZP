@@ -26,7 +26,15 @@
 ## 继续收尾（第二轮）
 - Intro10 EnsureLayers 现调用 ProjectileParticleLayerInstaller.InstallRowLayers(_entityLayer,... ()=>_runtime.ProjectileParticles.RenderItems)，每Step QueueRedraw 真实runtime命中粒子层；音频由传入的真实 LevelAudioBridge 在真实 UpdateProjectiles/命中 cue 路径间接调用（未逐cue真窗测）。
 - headless smoke3（build0）：prepared 28/28+16/16；t5900 shots85 hits147；t11890 shots164 hits358；t13890 shots193 hits520 damage520；无unhandled/exception；至1-1后后台进程已主动终止。
-- 此轮未新增真窗800/1280截图或听音探针；旧死代码仍未删。Core/validate/selftest再跑仍沿用上一轮门禁（上轮build0/Core2064/validate0/selftest239），这轮仅build0+headless smoke；剩余换页/绿色/cull/点击probe均未完成。
+- 此轮未新增真窗800/1280截图或听音探针；旧死代码仍未删。
+
+## Round155 收尾补充（未commit）
+- 商店确认弹窗按钮：DrawDialogButton标签色由Colors.White改为StoreDialogButtonTextColor=(0,1,0)，normal/hover/OK/YES/NO及中文共用，按钮底图不改；未真窗截图。
+- 商店换页：审查现码已存在完整 Next/Prev `HitChromeButton`/`OnChromePressed`→`ChangePage`→`StoreRules.StepVisiblePage`、VisiblePages页数、slots/GetStatus按_page、售罄status；非空实现。本轮未改、未补真窗换页验证，不能声称实装新功能。
+- 子弹顶部边界：StarProjectile.ExpiredAfterMotion Y<40→Y<-80（中心远出600px视口顶部；16:9纵向同界），底部Y>600及命中/落地判定顺序未改。Core旧R150 pin更新为Y41/42仍存活，-79→-82.33才回收，并测16:9 window不提前；Core2066/0含新增2 pricing tests。
+- SurvivalEndlessPricing（Core新规则入口）：仅isUpgradePlant&&isSurvivalEndless时 `GetCurrentPlantCost=baseCost+alreadyPlantedSameType*50`，普通Adventure永远baseCost；显式flags不读取不存在模式。测试覆盖正常升级/非升级/普通关。未接实际生存模式（项目无可玩生存），未改变普通关价格。
+- 未完成仍：Intro10旧sim死代码删除与真窗800/1280粒子/音频/受击验证；C点击probe/旧store probes；换页真窗；绿色真窗；cull真窗探针。
+- 最后门禁：build0，Core2066/0。
 
 ## Gates
 build0; Core2064/0; validate0 crossIssues0; LevelScene selftest239/0; git diff --check0。

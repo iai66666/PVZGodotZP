@@ -1455,7 +1455,7 @@ public partial class StoreScreenOverlay : Control
     }
 
     /// <summary>DrawStoneButton (GameButton.cpp): tiled stone button images, button_down_* +1px while
-    /// pressed, DwarvenTodcraft18GreenInset / BrightGreenInset (hover) white label; baseline formula</summary>
+    /// pressed, DwarvenTodcraft18GreenInset / BrightGreenInset (hover) ORIGINAL GREEN label; baseline formula</summary>
     private void DrawDialogButton(Rect2 rect, string label, bool hovered, bool pressed)
     {
         var prefix = pressed ? "button_down_" : "button_";
@@ -1485,8 +1485,12 @@ public partial class StoreScreenOverlay : Control
         var textW = (int)MathF.Round(measureFont.Measure(label, 1f));
         var textX = bx + ((int)rect.Size.X - textW) / 2 + 1;
         var textBaseline = by + ((int)rect.Size.Y - ascent / 6 - 1 + ascent) / 2 - 4;
-        DrawStoreFontBaselineLeft(this, font, label, textX, textBaseline, 1f, Colors.White);
+        // R155: original confirmation/OK/YES/NO text is bright green on both normal and hover
+        // faces (CN uses the same green). Previously modulated White, which lost the green.
+        DrawStoreFontBaselineLeft(this, font, label, textX, textBaseline, 1f, StoreDialogButtonTextColor);
     }
+
+    private static readonly Color StoreDialogButtonTextColor = new(0f, 1f, 0f, 1f);
 
     private static void DrawStoreFontBaselineLeft(CanvasItem canvas, MenuFont? font, string text, float x,
         float baselineY, float scale, Color color)
