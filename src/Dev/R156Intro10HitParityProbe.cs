@@ -156,7 +156,9 @@ public partial class R156Intro10HitParityProbe : Node2D
             // pea splat particle, so they never increment ProjectileHitCount. In UpdateProjectiles
             // a FIRE_PEA can only leave by ApplyFireballImpact (normal or fire-resistant target) or
             // the right boundary; Torchwood conversion replaces the PEA in place (same numeric Id).
-            var igniteNow = audio.CueLog.Count(c => c == "ignite");
+            // R158: runtime audio is silent again, so attribute Fireball hits by the real runtime's
+            // cumulative fire-impact EffectSystem serial (equivalent to _nextFireImpactSerial++).
+            var igniteNow = (int)(typeof(LevelRuntime).GetField("_nextFireImpactSerial", BF)?.GetValue(rt) ?? 0);
             var igniteDelta = igniteNow - prevFireCues;
             prevFireCues = igniteNow;
             var missing = prev.Keys.Where(id => !curIds.Contains(id)).OrderByDescending(id => prev[id].X).ToList();
@@ -196,11 +198,11 @@ public partial class R156Intro10HitParityProbe : Node2D
         Check("real projectile hit particles were live and captured in the real window",
             shotHitFirst && activeParticleFrames > 0 && particlesSpawned > 0 && particleTextures.Count > 0 && rowLayers.Length == 6 && rowLayers.All(l => l.Source != null),
             $"firstShot={shotHitFirst} activeFrames={activeParticleFrames} maxActive={maxActive} particlesSpawned={particlesSpawned} textures=[{string.Join(",", particleTextures.OrderBy(x => x))}]");
-        var allowed = new[] { "hit", "plastichit", "shield_hit", "ignite" };
-        var impactCues = audio.CueLog.Where(c => allowed.Contains(c)).ToList();
-        Check("real LevelAudioBridge recorded the same projectile impact cues used by LevelScene 3-1",
-            impactCues.Count > 0 && cueHist.ContainsKey("hit") && cueHist.ContainsKey("ignite") && cueHist.ContainsKey("firepea") && cueHist.ContainsKey("shoot") && projHits > 0,
-            $"impactCues={impactCues.Count} projHits={projHits} hist=[{string.Join(",", cueHist.Select(kv => kv.Key + ":" + kv.Value))}]");
+        // R158 user: original 1-0 has NO battle/plant/impact SFX. The probe now pins the silent bridge.
+        var bridgeSilent = (bool)(typeof(LevelAudioBridge).GetField("_silentOutput", BF)!.GetValue(audio) ?? false);
+        Check("R158: Intro10 runtime audio bridge stays silent for the whole cutscene (CueLog empty, no shoot/hit/plant/impact cues)",
+            audio.CueLog.Count == 0 && bridgeSilent && projHits > 0,
+            $"cueLog={audio.CueLog.Count} silent={bridgeSilent} projHits={projHits} hist=[{string.Join(",", cueHist.Select(kv => kv.Key + ":" + kv.Value))}]");
         Check("no projectile disappeared early while the board was visible (only hit/fireball hit or real-window exit)",
             unexplained == 0 && hitRemoved > 0 && finalTicks >= 12000,
             $"removedByHit={hitRemoved} hitDeltaTotal={hitDeltaTotal} removedByFireball={fireHitRemoved}(convertedSameFrameHit={convertedHitSameFrame},resistant={resistantFireHits}) basketballImpact={basketballRemoved} boundaryExit={boundaryExit} unexplained={unexplained} cutsceneMs={finalTicks} shotsAtEnd={shotsAtEnd}");

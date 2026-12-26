@@ -135,11 +135,13 @@ public partial class Intro10Scene : Control
         var poolDefinition=LevelLoader.Load().Find("3-1") ?? throw new InvalidOperationException("R154 Intro10 requires real level3-1 definition");
         var poolPlan=LevelInterpreter.Interpret(poolDefinition,gameData);
         _audio=new LevelAudioBridge(this);
-        // R156 B: deferStartupAudio would set the whole LevelAudioBridge silent. Retail 1-0
-        // hits must use the same projectile impact cues as 3-1, so the real bridge output stays
-        // live (the overlay owns music; the gated diorama never calls wave/ready/music paths).
+        // R158 user: original 1-0 has NO plant/zombie/planting/impact SFX. The R156 change to
+        // deferStartupAudio:false let the real LevelRuntime start its chooseyourseeds preview
+        // music at construction and exposed live battle cues (shoot/hit/etc). Keep the whole
+        // LevelAudioBridge silent: no preview/chooser music, no combat cues; overlay music and
+        // its original timeline still play directly through AudioDirector.
         _runtime=new LevelRuntime(gameData,poolDefinition,poolPlan,_assets,_audio,_bridge,_entityLayer,
-            seed:0x1A10u,deferStartupAudio:false,poolCleanerOwned:true);
+            seed:0x1A10u,deferStartupAudio:true,poolCleanerOwned:true);
 
         if (_selfTest)
         {
@@ -326,6 +328,7 @@ public partial class Intro10Scene : Control
         // R154 B: spawn +100 real pre-updates go through LevelRuntime.PrepareIntro10Diorama;
         // its Bridge is the same real ActorSceneBridge used for presentation.
         _runtime.PrepareIntro10Diorama(_data);
+        SyncFirePeaNodes(); SyncFireImpactNodes();
         _boardLoaded = true; _boardTicks = _runtime.Tick; _preUpdateTicksRun = _runtime.Intro10PreUpdateTicks;
         _shotsFired = _runtime.ProjectileRequests.Count; _hits = _runtime.Intro10Hits; _damageEvents = _runtime.Intro10DamageEvents;
         GD.Print($"INTRO10 preUpdate done ticks={_preUpdateTicksRun} boardTicks={_boardTicks} actors={ActiveActorCount} " +
@@ -399,6 +402,10 @@ public partial class Intro10Scene : Control
         _projectileLayer.QueueRedraw();
         _projectileShadowLayer.QueueRedraw();
         foreach (var hitLayer in _hitParticleRowLayers) hitLayer.QueueRedraw();
+        // R158: FirePeaProjectile has no static texture cel; mirror LevelScene's live FIRE_PEA
+        // reanim body + fireball impact reanim on the same visible entity root.
+        SyncFirePeaNodes();
+        SyncFireImpactNodes();
     }
 
     private void UpdateActorPresentation()

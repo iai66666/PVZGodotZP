@@ -1,5 +1,7 @@
 # W5 R156 收尾验证报告（未 commit，HEAD=467a16f + 工作树修改）
 
+> **R158 更正**：用户实玩后指出原版 1-0 没有战斗/种植/命中音效（本报告 b 项把 runtime audio 改为 live 属错误），且火焰豌豆/命中火球表现缺失。R158 已恢复 runtime audio 静音并补齐 FIRE_PEA/FireImpact 渲染，详见 `W5_INTRO10_AUDIO_RENDER_R158.md`；本文件仅作历史记录。
+
 范围：遵循 R154 PLAN 的 (a)→(b)→(c)(d)(e)(f)，并纳入本轮用户追加反馈。**没有 commit。**
 
 ## 汇总表
