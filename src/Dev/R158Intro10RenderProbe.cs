@@ -151,13 +151,16 @@ public partial class R158Intro10RenderProbe : Node2D
                     {
                         Engine.TimeScale = 0.0; scene.ProcessMode = ProcessModeEnum.Disabled; await Frames(2);
                         var imgWith = await Shot("fire_impact_visible");
-                        var firstImpact = impactPlayers[0];
+                        // R159: FireImpactEffects now advance and expire, so pick the YOUNGEST live
+                        // impact (largest visible flames); oldest may be on its last tiny frame.
+                        var youngState = impacts.OrderBy(s => s.AgeTicks).First();
+                        var firstImpact = impactPlayers.FirstOrDefault(p => p.Name == $"FireballImpact_{youngState.Serial}") ?? impactPlayers[0];
                         firstImpact.Visible = false;
                         await Frames(2);
                         var imgWithout = await Shot("fire_impact_hidden");
                         firstImpact.Visible = true;
                         impactDiff = Diff(imgWith, imgWithout, out var ix0, out var iy0, out var ix1, out var iy1);
-                        impactDetail = $"t={t} runtimeImpacts={impacts.Count} nodeCount={impactPlayers.Count} first={firstImpact.Name}:{firstImpact.CurrentAnimation?.Name}:{firstImpact.CurrentAnimation?.FrameCount}f:pos={firstImpact.Position} scale={firstImpact.Scale} diffPx={impactDiff} bbox=({ix0},{iy0})-({ix1},{iy1})";
+                        impactDetail = $"t={t} runtimeImpacts={impacts.Count} nodeCount={impactPlayers.Count} pick={firstImpact.Name} age={youngState.AgeTicks} animTime={youngState.AnimTime:F3}:{firstImpact.CurrentAnimation?.Name}:{firstImpact.CurrentAnimation?.FrameCount}f:pos={firstImpact.Position} scale={firstImpact.Scale} cursor={firstImpact.Cursor:F2} diffPx={impactDiff} bbox=({ix0},{iy0})-({ix1},{iy1})";
                         GD.Print("R158R IMPACTFRAME " + impactDetail);
                         if (impactDiff > 0) impactTested = true;
                         scene.ProcessMode = ProcessModeEnum.Always; Engine.TimeScale = 1.0; await Frames(1);

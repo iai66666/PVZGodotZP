@@ -69,6 +69,12 @@ public sealed partial class LevelRuntime
     private void StepIntro10Diorama()
     {
         BattleTick++;
+        // R159: normal UpdateBattle calls AdvanceFireImpacts() before the effect systems.
+        // Without it the Intro10 diorama created FireImpactEffect states (AnimTime=.25) but
+        // never advanced them: REANIM_JALAPENO_FIRE froze on its first frame forever and
+        // never retired (dozens of static flame sprites on screen). Advance once per real
+        // 100Hz Step exactly like LevelScene; SyncFireImpactNodes then seeks the live cursor.
+        AdvanceFireImpacts();
         AdvanceSplashEffects(); _plantingParticles.Advance(); AdvancePoolPlantingParticles();
         AdvanceProjectileParticles(); AdvanceGraveRiseParticles();
         UpdateProjectiles();
