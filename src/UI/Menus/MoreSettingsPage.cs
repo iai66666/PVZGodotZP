@@ -25,9 +25,10 @@ public partial class MoreSettingsPage : Control
     // r109: four checkbox rows now share the same column (50px pitch, 46x45 native checkbox
     // size) leaving room for the original-stone Hotkeys entry above the unchanged Back slab.
     public static readonly Rect2 WidescreenCheckboxRect = new(471f, 162f, 46f, 45f);
-    /// <summary>r107: HD texture mode checkbox, second data-driven row below 16:9 (same checkbox size,
-    /// 10px gap, well above the original Back slab at y=432).</summary>
-    public static readonly Rect2 HdTexturesCheckboxRect = new(471f, 212f, 46f, 45f);
+    /// <summary>r160 "Extra Balance Adjustments" checkbox on the exact row of the r107 HD texture
+    /// option removed in r144: second data-driven row below 16:9 (same 46x45 checkbox, 50px pitch,
+    /// well above the original Back slab at y=432).</summary>
+    public static readonly Rect2 ExtraBalanceCheckboxRect = new(471f, 212f, 46f, 45f);
     /// <summary>r109 "Big Sun" checkbox (default OFF).</summary>
     public static readonly Rect2 BigSunCheckboxRect = new(471f, 262f, 46f, 45f);
     /// <summary>r109 "Auto Collect" checkbox (default OFF).</summary>
@@ -157,6 +158,7 @@ public partial class MoreSettingsPage : Control
     public bool ShowPerformanceStatsSetting => MenuSettings.ShowPerformanceStats;
     public bool ScreenShakeSetting => MenuSettings.ScreenShakeEnabled;
     public bool ExplosionFlashSetting => MenuSettings.ExplosionFlashEnabled;
+    public bool ExtraBalanceAdjustmentsSetting => MenuSettings.ExtraBalanceAdjustments;
 
     /// <summary>Which background the page is drawing: original_challenge_9slice_1066,
     /// original_800 or fallback_color. Read by the real-window probe.</summary>
@@ -268,6 +270,17 @@ public partial class MoreSettingsPage : Control
             Read = () => MenuSettings.Widescreen16x9,
             Toggle = ToggleWidescreen,
         });
+        // r160: "Extra Balance Adjustments" takes the slot freed by the removed r144 HD option:
+        // directly below 16:9 (471,212). Default ON keeps the port's previous behaviour.
+        _rows.Add(new SettingRow
+        {
+            Id = "extraBalance",
+            Rect = ExtraBalanceCheckboxRect,
+            LabelKey = "OPTIONS_EXTRA_BALANCE_ADJUSTMENTS",
+            LabelFallback = chinese ? "额外平衡性调整" : "Extra Balance Adjustments",
+            Read = () => MenuSettings.ExtraBalanceAdjustments,
+            Toggle = ToggleExtraBalanceAdjustments,
+        });
         // r144: user removed the More Settings HD Textures option.
         _rows.Add(new SettingRow
         {
@@ -291,7 +304,8 @@ public partial class MoreSettingsPage : Control
         var viewport = GetViewport();
         if (viewport != null)
             viewport.SizeChanged += OnViewportSizeChanged;
-        GD.Print($"MORE SETTINGS open rows={_rows.Count} bigSun={MenuSettings.BigSun} autoCollect={MenuSettings.AutoCollect} " +
+        GD.Print($"MORE SETTINGS open rows={_rows.Count} extraBalance={MenuSettings.ExtraBalanceAdjustments} " +
+                 $"bigSun={MenuSettings.BigSun} autoCollect={MenuSettings.AutoCollect} " +
                  $"fpsLimit={MenuSettings.PerformanceFpsLimit} showStats={MenuSettings.ShowPerformanceStats} " +
                  $"cjkFallback={(chinese ? _cjkFallback.HasChar('键') + "/" + _cjkFallback.HasChar('捷') : "na")} " +
                  $"background={BackgroundKind} hd={HdTexturePack.Describe()} {WidescreenLayout.DescribeState()} " +
@@ -321,6 +335,22 @@ public partial class MoreSettingsPage : Control
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9, resizeWindow: true);
         GD.Print($"MORE SETTINGS widescreen16x9 toggled: {MenuSettings.Widescreen16x9} {WidescreenLayout.DescribeState()} " +
                  $"background={BackgroundKind}");
+        QueueRedraw();
+    }
+
+    /// <summary>
+    /// r160 "Extra Balance Adjustments": master switch for the port-only balance changes
+    /// (currently the Threepeater edge-lane compensation). Persisted immediately to
+    /// gameplay/extra_balance_adjustments; the rules read the live switch, so the next volley
+    /// already obeys the new value. ON = port compensation, OFF = original game.
+    /// </summary>
+    private void ToggleExtraBalanceAdjustments()
+    {
+        MenuSettings.ExtraBalanceAdjustments = !MenuSettings.ExtraBalanceAdjustments;
+        SaveSettingsQuiet("extraBalance");
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS extraBalance toggled: {MenuSettings.ExtraBalanceAdjustments} " +
+                 $"cfg=gameplay/extra_balance_adjustments={(MenuSettings.ExtraBalanceAdjustments ? "true" : "false")}");
         QueueRedraw();
     }
 

@@ -157,7 +157,8 @@ public sealed partial class LevelRuntime
             _progressMeterWidth++;
     }
 
-    private void UpdateSuns()
+    /// <summary>R160: existingsun-token motion only (Coin::Update for suns), split out of UpdateSuns so Intro10 can animate produced suns without UpdateSunSpawning's sky-sun roll (source UpdateSunSpawning returns for GAMEMODE_INTRO).</summary>
+    private void AdvanceSunTokens()
     {
         for (var i = _suns.Count - 1; i >= 0; i--)
         {
@@ -299,6 +300,12 @@ public sealed partial class LevelRuntime
                 sun = sun with { FadeTicks = SunCoinRules.SunFadeTicks };
             _suns[i] = sun;
         }
+
+    }
+
+    private void UpdateSuns()
+    {
+        AdvanceSunTokens();
 
         // Tutorial PICK_UP/PLANT before the first plant: no random sky sun.
         if (_tutorialBlocks && _plantsPlaced == 0 &&
@@ -556,6 +563,14 @@ public sealed partial class LevelRuntime
                                             plantStates.Add(ps);
                                             if (ps.Handle == hp.Handle) hpActor = ps;
                                         }
+                                    // R160: the fixed Intro10 diorama keeps its on-board plants in
+                                    // Intro10Handles, not the player's _plantHandles list; hp.Handle is
+                                    // still a live bridge handle, so resolve its state directly here.
+                                    if (hpActor is null && ubScene.TryGetActorState(hp.Handle) is { IsPlant: true, IsAlive: true } directPlant)
+                                    {
+                                        hpActor = directPlant;
+                                        plantStates.Add(directPlant);
+                                    }
                                 }
                                 var umbrella = hpActor is not null
                                     ? UmbrellaComponent.FindUmbrellaPlant(plantStates, PlantStackRules.CellColumn(hpActor), hp.Row)

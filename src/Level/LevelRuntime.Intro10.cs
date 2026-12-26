@@ -32,7 +32,7 @@ public sealed partial class LevelRuntime
             foreach (var preview in _previewHandles.ToArray()) previews.Remove(preview);
         _previewHandles.Clear(); _previewRemoved = true;
         _projectileRequests.Clear(); _actorEvents.Clear();
-        _intro10Handles.Clear(); _intro10Diorama = true;
+        _intro10Handles.Clear(); _plantHandles.Clear(); _intro10Diorama = true;
         BattleTick = 0; TimelineTick = 0;
         Intro10PreUpdateTicks = 0; Intro10Hits = 0; Intro10DamageEvents = 0;
         foreach (var plant in data.Plants)
@@ -40,7 +40,14 @@ public sealed partial class LevelRuntime
             var x = BoardGeometry.GridToPixelX(plant.GridX);
             var y = BoardGeometry.GridToPixelY(0, plant.GridY, Plan.Terrain);
             var h = Bridge.Spawn(new ActorSpawnRequest(plant.ActorId, x, y, plant.GridY, true, false, string.Empty, Array.Empty<string>()));
-            if (h.Id != 0) { _intro10Handles.Add(h); Intro10ConfiguredPlants++; }
+            if (h.Id != 0)
+            {
+                _intro10Handles.Add(h);
+                // R160: the shared runtime's basketball-hit flash/umbrella lookup reads the
+                // ordinary player-plant list; the fixed diorama's plants are real plants too.
+                _plantHandles.Add(h);
+                Intro10ConfiguredPlants++;
+            }
         }
         foreach (var zombie in data.Zombies)
         {
@@ -69,14 +76,30 @@ public sealed partial class LevelRuntime
     private void StepIntro10Diorama()
     {
         BattleTick++;
+        // R160 parity: follow LevelRuntime.UpdateBattle / Step's effect-order for every
+        // visual system that can hold live state on the 1-0 pool board. Wave/reward/loss/
+        // sky-sun-spawn remain gated (original GAMEMODE_INTRO also skips wave+sky spawning).
+        AdvancePoolSparkly();
+        AdvanceCraters();
+        AdvanceIce();
+        AdvanceFwoosh();
+        AdvanceCobCannonTargeting();
         // R159: normal UpdateBattle calls AdvanceFireImpacts() before the effect systems.
         // Without it the Intro10 diorama created FireImpactEffect states (AnimTime=.25) but
         // never advanced them: REANIM_JALAPENO_FIRE froze on its first frame forever and
         // never retired (dozens of static flame sprites on screen). Advance once per real
         // 100Hz Step exactly like LevelScene; SyncFireImpactNodes then seeks the live cursor.
         AdvanceFireImpacts();
-        AdvanceSplashEffects(); _plantingParticles.Advance(); AdvancePoolPlantingParticles();
+        AdvanceSplashEffects();
+        // R160: sunflowers on the fixed board really produce suns; animate the existing sun
+        // tokens exactly like UpdateBattle (UpdateSunSpawning's sky roll is INTRO-gated in
+        // source and stays out of this path). Money coins drop from real zombie loot.
+        AdvanceSunTokens();
+        UpdateCoins();
+        if (_coinBankFadeTicks > 0) _coinBankFadeTicks--;
+        _plantingParticles.Advance(); AdvancePoolPlantingParticles();
         AdvanceProjectileParticles(); AdvanceGraveRiseParticles();
+        AdvanceProjectileTrails();
         UpdateProjectiles();
         // ActorEvents are reports from the same real bridge event stream used by LevelScene.
         for (var i = 0; i < _actorEvents.Count; i++) if (string.Equals(_actorEvents[i].Kind, "Damaged", StringComparison.Ordinal)) { Intro10Hits++; Intro10DamageEvents++; }

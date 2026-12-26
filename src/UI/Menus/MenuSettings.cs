@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
@@ -30,6 +31,18 @@ public static class MenuSettings
     /// <summary>r109: "Auto Collect" option. Default OFF. While ON, suns and money coins spawned
     /// in Battle immediately enter the original collected-flight state (same sound/animation).</summary>
     public static bool AutoCollect { get; set; }
+    /// <summary>r160: "Extra Balance Adjustments" — master switch for the non-original,
+    /// balance-only changes added by this port (currently the Threepeater edge-lane
+    /// compensation). Default ON preserves the previous always-on behaviour; OFF restores the
+    /// original game (the out-of-range outward head is skipped, so an edge volley is two peas).
+    /// Persisted as gameplay/extra_balance_adjustments. The live value is held by
+    /// ExtraBalanceOptions so the pure simulation rules can read it without a Godot dependency;
+    /// this property is the persisted menu-side facade (load/save/toggle).</summary>
+    public static bool ExtraBalanceAdjustments
+    {
+        get => ExtraBalanceOptions.Enabled;
+        set => ExtraBalanceOptions.Enabled = value;
+    }
     // r111: persisted frame-rate cap (30/60/120/240; default 60) and the global
     // bottom-left FPS/TPS readout toggle (default OFF). Applied by PerformanceDisplay.
     public static int PerformanceFpsLimit { get; set; } = PerformancePreferences.DefaultFpsLimit;
@@ -150,6 +163,8 @@ public static class MenuSettings
         HdTextures = false;
         BigSun = config.GetValue("gameplay", "big_sun", BigSun).AsBool();
         AutoCollect = config.GetValue("gameplay", "auto_collect", AutoCollect).AsBool();
+        // r160: old menu_settings.cfg files predate this key -> default ON (previous behaviour).
+        ExtraBalanceAdjustments = config.GetValue("gameplay", "extra_balance_adjustments", ExtraBalanceAdjustments).AsBool();
         var savedFpsLimit = config.GetValue("video", "max_fps", PerformancePreferences.DefaultFpsLimit);
         // Accept an integer or numeric-text value; unknown/corrupt tiers normalize to the
         // default 60 cap instead of becoming unlimited or crashing startup.
@@ -225,6 +240,7 @@ public static class MenuSettings
         config.SetValue("video", "explosion_flash", ExplosionFlashEnabled);
         config.SetValue("gameplay", "big_sun", BigSun);
         config.SetValue("gameplay", "auto_collect", AutoCollect);
+        config.SetValue("gameplay", "extra_balance_adjustments", ExtraBalanceAdjustments);
         for (var i = 0; i < HotkeyActionCount; i++)
             config.SetValue("hotkeys", s_hotkeyConfigKeys[i], (long)s_hotkeys[i]);
         var error = config.Save(ConfigPath);
