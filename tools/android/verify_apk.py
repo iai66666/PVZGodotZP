@@ -137,6 +137,10 @@ def main() -> int:
     imported_entries = [n for n in names if n.startswith('assets/.godot/imported/')]
     check(not local_entries, 'no assets/assets_local entries in APK (%d)' % len(local_entries))
     check(not imported_entries, 'no assets/.godot/imported entries in APK (%d)' % len(imported_entries))
+    build_junk = [n for n in names if n.startswith('assets/src/') and ('/obj/' in n or '/bin/' in n or 'sourcelink' in n.lower())]
+    if build_junk:
+        print('  build artifact entries:', build_junk[:10])
+    check(not build_junk, 'no C# obj/bin/sourcelink build artifacts under assets/src (%d)' % len(build_junk))
 
     print('--- native libraries / ABI ---')
     libs = [i for i in infos if i.filename.startswith('lib/')]

@@ -34,7 +34,10 @@ def build_layer(src: str, dst: str):
         os.makedirs(out_root, exist_ok=True)
         for name in files:
             # .import are Godot import descriptors, not runtime bytes.
-            if name.lower().endswith('.import'):
+            # A concurrent editor import may leave/rename transient *.import<id>.tmp
+            # sidecars in the source tree; they are never runtime assets either.
+            lower = name.lower()
+            if lower.endswith('.import') or lower.endswith('.tmp'):
                 continue
             s = os.path.join(root, name)
             d = os.path.join(out_root, name + SUFFIX)

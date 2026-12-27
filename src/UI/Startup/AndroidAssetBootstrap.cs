@@ -58,9 +58,14 @@ public static class AndroidAssetBootstrap
             {
                 var source = PayloadRoot + "/" + layer;
                 string[] rootFiles;
+                string[] rootDirectories;
                 try { rootFiles = DirAccess.GetFilesAt(source); }
                 catch { rootFiles = Array.Empty<string>(); }
-                if (rootFiles.Length == 0)
+                try { rootDirectories = DirAccess.GetDirectoriesAt(source); }
+                catch { rootDirectories = Array.Empty<string>(); }
+                // widescreen_16x9 has no root-level files: every file sits under main_menu/,
+                // store/ or title/. A layer therefore exists when it has root files OR folders.
+                if (rootFiles.Length == 0 && rootDirectories.Length == 0)
                 {
                     GD.PushWarning("ANDROID assets package missing: " + source);
                     missing++;
