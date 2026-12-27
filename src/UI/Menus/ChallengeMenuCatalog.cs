@@ -10,6 +10,8 @@ public enum ChallengeMenuPage
     Minigames,
     Puzzle,
     Survival,
+    /// <summary>Original ChallengePage.CHALLENGE_PAGE_LIMBO: every cell is a locked R165 placeholder.</summary>
+    Limbo,
 }
 
 /// <summary>One visible cell of the original ChallengeScreen page (ChallengeScreen.cpp).</summary>
@@ -43,8 +45,49 @@ public static class ChallengeMenuCatalog
     public const string PageMinigames = "minigames";
     public const string PagePuzzle = "puzzle";
     public const string PageSurvival = "survival";
+    public const string PageLimbo = "limbo";
 
-    public static readonly IReadOnlyList<string> PageIds = new[] { PageMinigames, PagePuzzle, PageSurvival };
+    public static readonly IReadOnlyList<string> PageIds = new[] { PageMinigames, PagePuzzle, PageSurvival, PageLimbo };
+
+    /// <summary>Original enum order (ConstEnums.h ChallengePage): SURVIVAL=0, CHALLENGE=1,
+    /// LIMBO=2, PUZZLE=3. ChallengeScreen.cpp 138-153 builds mPageButton in this order at
+    /// (200+100*index, 540, 100, 75); the label is [PAGE_X] with the enum index, except LIMBO
+    /// which uses GetString("LIMBO_PAGE_BUTTON", "Limbo Page") (the key has no LawnStrings row,
+    /// so the source fallback "Limbo Page" is what the original renders).</summary>
+    public static readonly IReadOnlyList<string> PageTabOrder = new[] { PageSurvival, PageMinigames, PageLimbo, PagePuzzle };
+    public const int PageTabCount = 4;
+    public const string LimboPageLabel = "Limbo Page";
+
+    public static Rect2 PageTabRect(int index) => new(200f + 100f * index, 540f, 100f, 75f);
+
+    public static string PageTabLabel(int index, bool chinese)
+    {
+        if (index == 2) return LimboPageLabel;
+        var template = ChallengeMenuStrings.Get("PAGE_X", chinese, "PAGE {PAGE}");
+        return template.Replace("{PAGE}", index.ToString(), StringComparison.Ordinal);
+    }
+
+    public static bool IsPageTabCurrent(int index, string page) =>
+        index >= 0 && index < PageTabOrder.Count &&
+        string.Equals(PageTabOrder[index], NormalizePage(page), StringComparison.Ordinal);
+
+    /// <summary>Original ChallengeScreen::ShowPageButtons() (retail 1.0.0.1051: mTodCheatKeys &amp;&amp;
+    /// page != SURVIVAL &amp;&amp; page != PUZZLE; same as mCheatKeys in the portable reference).
+    /// With cheat keys off — normal play — NO page button is ever visible.</summary>
+    public static bool ShowPageButtons(bool cheatKeys, string page)
+    {
+        var normalized = NormalizePage(page);
+        return cheatKeys && (normalized == PageMinigames || normalized == PageLimbo);
+    }
+
+    /// <summary>Original UpdateButtons SetVisible for one mPageButton (portable 360-378):
+    /// CHALLENGE button iff cheat paging is enabled; LIMBO button iff cheat paging is enabled
+    /// or the 5-click limbo unlock is set. SURVIVAL and PUZZLE buttons are never shown in retail.</summary>
+    public static bool IsPageTabVisible(int index, string page, bool cheatKeys, bool limboUnlocked = false)
+    {
+        var cheatPaging = ShowPageButtons(cheatKeys, page);
+        return (index == 1 && cheatPaging) || (index == 2 && (cheatPaging || limboUnlocked));
+    }
 
     // Declaration order matters: C# runs static field initializers in textual order.
     private static readonly string[] SurvivalLevelIds =
@@ -59,9 +102,30 @@ public static class ChallengeMenuCatalog
         "SURVIVAL_DAY_HARD", "SURVIVAL_NIGHT_HARD", "SURVIVAL_POOL_HARD", "SURVIVAL_FOG_HARD", "SURVIVAL_ROOF_HARD",
     };
 
+    // Original gChallengeDefs CHALLENGE_PAGE_LIMBO cells, row-major. Source lines in the
+    // portable ChallengeScreen.cpp: 75-89, 110-111. R2C3 holds both SQUIRREL and INTRO in the
+    // original table (same icon 10, both would be a locked "?" placeholder here), so the 20
+    // unique cells use SQUIRREL. None of these is implemented in the R165 scope -> all locked.
+    private static readonly int[] LimboIcons =
+    {
+        0, 1, 2, 3, 4,
+        5, 6, 7, 8, 11,
+        10, 13, 9, 10, 10,
+        10, 10, 10, 10, 10,
+    };
+
+    private static readonly string[] LimboNameKeys =
+    {
+        "ART_CHALLENGE_WALL_NUT", "SUNNY_DAY", "UNSODDED", "BIG_TIME", "ART_CHALLENGE_SUNFLOWER",
+        "AIR_RAID", "ICE_LEVEL", "ZEN_GARDEN", "HIGH_GRAVITY", "GRAVE_DANGER",
+        "CAN_YOU_DIG_IT", "DARK_STORMY_NIGHT", "BUNGEE_BLITZ", "Squirrel", "Tree of Wisdom",
+        "SURVIVAL_DAY_ENDLESS", "SURVIVAL_NIGHT_ENDLESS", "SURVIVAL_FOG_ENDLESS", "SURVIVAL_ROOF_ENDLESS", "Upsell",
+    };
+
     private static readonly ChallengeMenuEntry[] MinigamesEntries = BuildMinigames();
     private static readonly ChallengeMenuEntry[] PuzzleEntries = BuildPuzzle();
     private static readonly ChallengeMenuEntry[] SurvivalEntries = BuildSurvival();
+    private static readonly ChallengeMenuEntry[] LimboEntries = BuildLimbo();
 
     private static ChallengeMenuEntry[] BuildMinigames()
     {
@@ -145,6 +209,26 @@ public static class ChallengeMenuCatalog
         return list.ToArray();
     }
 
+    private static ChallengeMenuEntry[] BuildLimbo()
+    {
+        var list = new List<ChallengeMenuEntry>();
+        for (var i = 0; i < 20; i++)
+        {
+            list.Add(new ChallengeMenuEntry
+            {
+                Page = ChallengeMenuPage.Limbo,
+                Row = i / 5,
+                Col = i % 5,
+                IconIndex = LimboIcons[i],
+                NameKey = LimboNameKeys[i],
+                LevelId = string.Empty,
+                Playable = false,
+                IsEndless = false,
+            });
+        }
+        return list.ToArray();
+    }
+
     public static string NormalizePage(string? page)
     {
         var key = (page ?? string.Empty).Trim().ToLowerInvariant();
@@ -153,6 +237,7 @@ public static class ChallengeMenuCatalog
             "minigame" or "mini-games" or "minigames" or "challenge" or "challenges" => PageMinigames,
             "puzzle" or "puzzles" or "vasebreaker" or "scary_potter" or "scary-potter" => PagePuzzle,
             "survival" => PageSurvival,
+            "limbo" or "limbo_page" or "limbo-page" or "limbo page" => PageLimbo,
             _ => string.Empty,
         };
     }
@@ -161,6 +246,7 @@ public static class ChallengeMenuCatalog
     {
         PagePuzzle => ChallengeMenuPage.Puzzle,
         PageSurvival => ChallengeMenuPage.Survival,
+        PageLimbo => ChallengeMenuPage.Limbo,
         _ => ChallengeMenuPage.Minigames,
     };
 
@@ -169,6 +255,7 @@ public static class ChallengeMenuCatalog
         PagePuzzle => PuzzleEntries,
         PageSurvival => SurvivalEntries,
         PageMinigames => MinigamesEntries,
+        PageLimbo => LimboEntries,
         _ => Array.Empty<ChallengeMenuEntry>(),
     };
 

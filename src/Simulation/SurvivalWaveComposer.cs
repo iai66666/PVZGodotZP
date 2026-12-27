@@ -177,12 +177,17 @@ public static class SurvivalWaveComposer
         var allowedList = allowed.OrderBy(type => type).ToArray();
         var flagsCompleted = FlagsCompletedDuringPick(stage, wavesPerStage);
         var waves = new List<IReadOnlyList<int>>(wavesPerStage);
+        // R165 review2: ZombiePickerInit (Board.cpp 620-621, 541-547) zeroes mAllWavesZombieTypeCount
+        // ONCE before the wave loop. ZombiePickerInitForWave (630) only clears the per-wave
+        // mZombieTypeCount; mAllWavesZombieTypeCount accumulates the whole stage via
+        // PutZombieInWave (559) incl. flag-wave picks. PickZombieType's non-flag Redeye cap
+        // (2483-2490) compares against this stage-wide total, so it must NOT be re-created per wave.
+        var allWavesCounts = new int[NumZombieTypes];
 
         for (var wave = 0; wave < wavesPerStage; wave++)
         {
             var list = new List<int>();
             var counts = new int[NumZombieTypes];
-            var allWavesCounts = new int[NumZombieTypes];
             var isFlagWave = wave % 10 == 9;
 
             // Board::PickZombieWaves 653-660 (survival branch).

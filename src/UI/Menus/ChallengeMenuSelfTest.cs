@@ -73,6 +73,39 @@ public static class ChallengeMenuSelfTest
         Check(ChallengeMenuCatalog.TileRect(sv[0]) == new Rect2(38f, 125f, 104f, 115f), "survival.first.rect=38,125,104,115");
         Check(sv[5].Row == 1 && sv[5].IconIndex == 5 && sv[5].NameKey == "SURVIVAL_DAY_HARD", "survival.hard.row1");
 
+        var lb = ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PageLimbo);
+        Check(lb.Count == 20, "limbo.entries=20");
+        var limboAllLocked = true;
+        for (var i = 0; i < lb.Count; i++)
+        {
+            limboAllLocked &= !lb[i].Playable && lb[i].IsPlaceholder && string.IsNullOrEmpty(lb[i].LevelId);
+            Check(lb[i].Page == ChallengeMenuPage.Limbo && lb[i].Row == i / 5 && lb[i].Col == i % 5, $"limbo.tile{i}.rowCol");
+            Check(ChallengeMenuCatalog.TileRect(lb[i]) == new Rect2(38f + (i % 5) * 155f, 93f + (i / 5) * 119f, 104f, 115f), $"limbo.tile{i}.rect");
+        }
+        Check(limboAllLocked, "limbo.all20.lockedPlaceholder");
+        Check(lb[0].IconIndex == 0 && lb[4].IconIndex == 4 && lb[9].IconIndex == 11 && lb[10].IconIndex == 10 && lb[11].IconIndex == 13 && lb[12].IconIndex == 9 && lb[14].IconIndex == 10 && lb[15].IconIndex == 10 && lb[19].IconIndex == 10, "limbo.iconCels");
+        Check(lb[14].NameKey == "Tree of Wisdom" && lb[13].NameKey == "Squirrel" && lb[19].NameKey == "Upsell" && lb[15].NameKey == "SURVIVAL_DAY_ENDLESS" && lb[18].NameKey == "SURVIVAL_ROOF_ENDLESS", "limbo.nameKeys");
+        Check(ChallengeMenuCatalog.TitleKeyFor("limbo") == "PICK_CHALLENGE", "limbo.titleKey=PICK_CHALLENGE");
+        Check(ChallengeMenuCatalog.TrophyTotalFor("limbo") == 0 && ChallengeMenuCatalog.TrophiesGot("limbo", null) == 0, "limbo.trophies=0");
+        Check(ChallengeMenuCatalog.NormalizePage("limbo") == "limbo", "page.normalize.limbo");
+        Check(string.Join(",", ChallengeMenuCatalog.PageTabOrder) == "survival,minigames,limbo,puzzle", "pageTabs.order=originalEnum");
+        Check(ChallengeMenuCatalog.PageTabCount == 4, "pageTabs.count=4");
+        Check(ChallengeMenuCatalog.PageTabRect(0) == new Rect2(200f, 540f, 100f, 75f) && ChallengeMenuCatalog.PageTabRect(1) == new Rect2(300f, 540f, 100f, 75f) && ChallengeMenuCatalog.PageTabRect(2) == new Rect2(400f, 540f, 100f, 75f) && ChallengeMenuCatalog.PageTabRect(3) == new Rect2(500f, 540f, 100f, 75f), "pageTabs.rects.200+100i,540,100,75");
+        Check(ChallengeMenuCatalog.PageTabLabel(0, false) == "PAGE 0" && ChallengeMenuCatalog.PageTabLabel(1, false) == "PAGE 1" && ChallengeMenuCatalog.PageTabLabel(2, false) == "Limbo Page" && ChallengeMenuCatalog.PageTabLabel(3, false) == "PAGE 3", "pageTabs.labels.en");
+        Check(ChallengeMenuCatalog.PageTabLabel(0, true) == "第 0 页" && ChallengeMenuCatalog.PageTabLabel(1, true) == "第 1 页" && ChallengeMenuCatalog.PageTabLabel(2, true) == "Limbo Page" && ChallengeMenuCatalog.PageTabLabel(3, true) == "第 3 页", "pageTabs.labels.cn");
+        Check(ChallengeMenuCatalog.IsPageTabCurrent(2, "limbo") && ChallengeMenuCatalog.IsPageTabCurrent(0, "survival") && !ChallengeMenuCatalog.IsPageTabCurrent(0, "limbo"), "pageTabs.currentTab");
+        Check(!ChallengeMenuCatalog.ShowPageButtons(false, "minigames") && !ChallengeMenuCatalog.ShowPageButtons(false, "limbo") && !ChallengeMenuCatalog.ShowPageButtons(false, "survival") && !ChallengeMenuCatalog.ShowPageButtons(false, "puzzle"), "pageTabs.showPageButtons.cheatKeysFalse=defaultHidden");
+        Check(ChallengeMenuCatalog.ShowPageButtons(true, "minigames") && ChallengeMenuCatalog.ShowPageButtons(true, "limbo") && !ChallengeMenuCatalog.ShowPageButtons(true, "survival") && !ChallengeMenuCatalog.ShowPageButtons(true, "puzzle"), "pageTabs.showPageButtons.cheatOnlyOnChallengeOrLimbo");
+        var anyDefaultTabVisible = false;
+        foreach (var page in ChallengeMenuCatalog.PageIds)
+            for (var tab = 0; tab < 4; tab++)
+                anyDefaultTabVisible |= ChallengeMenuCatalog.IsPageTabVisible(tab, page, false);
+        Check(!anyDefaultTabVisible, "pageTabs.defaultNoneVisibleOnEveryPage");
+        Check(!ChallengeMenuCatalog.IsPageTabVisible(0, "minigames", true) && ChallengeMenuCatalog.IsPageTabVisible(1, "minigames", true) && ChallengeMenuCatalog.IsPageTabVisible(2, "minigames", true) && !ChallengeMenuCatalog.IsPageTabVisible(3, "minigames", true), "pageTabs.cheatOnChallenge=[1,2]");
+        Check(!ChallengeMenuCatalog.IsPageTabVisible(0, "limbo", true) && ChallengeMenuCatalog.IsPageTabVisible(1, "limbo", true) && ChallengeMenuCatalog.IsPageTabVisible(2, "limbo", true) && !ChallengeMenuCatalog.IsPageTabVisible(3, "limbo", true), "pageTabs.cheatOnLimbo=[1,2]");
+        Check(!ChallengeMenuCatalog.IsPageTabVisible(1, "minigames", false, true) && ChallengeMenuCatalog.IsPageTabVisible(2, "minigames", false, true), "pageTabs.limboUnlockOnlyShowsLimbo");
+        Check(ChallengeMenuCatalog.IsPageTabVisible(2, "puzzle", false, true) && !ChallengeMenuCatalog.IsPageTabVisible(1, "puzzle", false, true), "pageTabs.limboUnlockOnlyOnAnyPage");
+
         foreach (var page in ChallengeMenuCatalog.PageIds)
         {
             var missing = new List<string>();

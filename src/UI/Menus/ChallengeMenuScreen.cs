@@ -39,6 +39,11 @@ public partial class ChallengeMenuScreen : Control
     private static readonly Color RedTextColor = new(1f, 0f, 0f, 1f);
     private static readonly Color TooltipBackColor = new(1f, 1f, 200f / 255f, 1f);
     private static readonly Color PaperFallback = new(0.96f, 0.83f, 0.56f, 1f);
+    // ChallengeScreen.cpp 151-152: page button label (255,240,0), hover (220,220,0);
+    // UpdateButtons 376-377: current page label (64,64,64) and the current page is disabled.
+    private static readonly Color PageLabelColor = new(255f / 255f, 240f / 255f, 0f, 1f);
+    private static readonly Color PageLabelHoverColor = new(220f / 255f, 220f / 255f, 0f, 1f);
+    private static readonly Color PageLabelSelectedColor = new(64f / 255f, 64f / 255f, 64f / 255f, 1f);
     private const float AutoWrapChars = 13f;
     private const float TooltipWrapWidth = 100f;
 
@@ -55,8 +60,15 @@ public partial class ChallengeMenuScreen : Control
     private bool _activating;
     private bool _probeHoverForced;
     private int _probeHoverIndex = -1;
+    private int _probeHoverPageIndex = -1;
     private int _hoverIndex = -1;
     private int _pressedIndex = -1;
+    private int _hoverPageIndex = -1;
+    private int _pressedPageIndex = -1;
+    /// <summary>Explicit debug only (--challenge-cheat-pages): emulates the retail cheat-key
+    /// paging that makes ShowPageButtons() true. Default false = original normal play, where
+    /// every page button is hidden.</summary>
+    private bool _cheatPageTabs;
     private bool _backDown;
     private Vector2 _hoverLocal;
 
@@ -93,12 +105,22 @@ public partial class ChallengeMenuScreen : Control
     public bool IsChinese => _chinese;
     public int HoverIndex => _hoverIndex;
     public int PressedIndex => _pressedIndex;
+    public int HoverPageIndex => _hoverPageIndex;
+    public int PressedPageIndex => _pressedPageIndex;
+    public bool CheatPageTabsEnabled => _cheatPageTabs;
+    /// <summary>Original ShowPageButtons/UpdateButtons visibility for the current page.</summary>
+    public bool IsPageTabVisible(int index) =>
+        ChallengeMenuCatalog.IsPageTabVisible(index, Page, _cheatPageTabs, false);
     public bool BackDown => _backDown;
+    public static int PageTabCount => ChallengeMenuCatalog.PageTabCount;
+    public static Rect2 PageTabRectAt(int index) => ChallengeMenuCatalog.PageTabRect(index);
+    public string PageTabLabelAt(int index) => ChallengeMenuCatalog.PageTabLabel(index, _chinese);
     public string? LastRequestedLevelId { get; private set; }
     public string PageTitle => ChallengeMenuStrings.Get(ChallengeMenuCatalog.TitleKeyFor(Page), _chinese);
     public int TrophiesTotal => ChallengeMenuCatalog.TrophyTotalFor(Page);
     public int TrophiesGot => ChallengeMenuCatalog.TrophiesGot(Page, Profile?.ChallengeRecords);
-    public string TrophyText => $"{TrophiesGot}/{TrophiesTotal}";
+    /// <summary>ChallengeScreen::Draw draws the count only for totals &gt; 0 (LIMBO has 0).</summary>
+    public string TrophyText => TrophiesTotal > 0 ? $"{TrophiesGot}/{TrophiesTotal}" : string.Empty;
     public string BackLabel => ChallengeMenuStrings.Get(BackLabelKey, _chinese);
     public string HoverNoticeText
     {
@@ -193,13 +215,45 @@ public partial class ChallengeMenuScreen : Control
 
     private void ParseProbeArgs()
     {
+        var challengePageProbe = false;
         foreach (var raw in OS.GetCmdlineUserArgs())
         {
-            if (!raw.StartsWith("--challenge-hover=", StringComparison.OrdinalIgnoreCase))
+            if (raw.StartsWith("--challenge-page=", StringComparison.OrdinalIgnoreCase))
+            {
+                challengePageProbe = true;
                 continue;
-            var value = raw["--challenge-hover=".Length..].Trim();
-            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index))
-                ProbeHover(index);
+            }
+            if (raw.StartsWith("--challenge-hover=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = raw["--challenge-hover=".Length..].Trim();
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index))
+                    ProbeHover(index);
+            }
+            else if (raw.StartsWith("--challenge-hover-tab=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = raw["--challenge-hover-tab=".Length..].Trim();
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index))
+                    ProbeHoverTab(index);
+            }
+            else if (raw.StartsWith("--challenge-cheat-pages", StringComparison.OrdinalIgnoreCase))
+            {
+                // Explicit cheat/debug switch only. Default false: original retail page buttons
+                // are hidden (ShowPageButtons = mTodCheatKeys && page != SURVIVAL && page != PUZZLE).
+                var equalsIndex = raw.IndexOf('=');
+                var flagValue = equalsIndex >= 0 ? raw[(equalsIndex + 1)..].Trim() : "true";
+                _cheatPageTabs = !flagValue.Equals("false", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        // --challenge-page is the deterministic evidence-capture hook. In that mode freeze hover
+        // to "none" unless an explicit --challenge-hover / --challenge-hover-tab was supplied,
+        // so the host's physical cursor cannot leak a random hover state into a screenshot.
+        if (challengePageProbe && !_probeHoverForced)
+        {
+            _probeHoverForced = true;
+            _probeHoverIndex = -1;
+            _probeHoverPageIndex = -1;
+            _hoverIndex = -1;
+            _hoverPageIndex = -1;
         }
     }
 
@@ -213,10 +267,31 @@ public partial class ChallengeMenuScreen : Control
         return -1;
     }
 
+    /// <summary>ChallengeScreen.cpp 138-153 mPageButton cells: (200+100*i, 540, 100, 75).
+    /// The bottom 25px of these rectangles overlap the last tile row on the full 5x4 pages;
+    /// the original tile rectangles stay authoritative there (a tile hit wins), so a page tab
+    /// is picked only where no challenge tile is under the pointer (its text band, y&gt;565).</summary>
+    private int HitPageTab(Vector2 point)
+    {
+        if (!_cheatPageTabs) return -1;
+        if (HitIndex(point) >= 0) return -1;
+        for (var i = 0; i < ChallengeMenuCatalog.PageTabCount; i++)
+            if (IsPageTabVisible(i) && ChallengeMenuCatalog.PageTabRect(i).HasPoint(point))
+                return i;
+        return -1;
+    }
+
     private void SetHover(int index)
     {
         if (_hoverIndex == index) return;
         _hoverIndex = index;
+        QueueRedraw();
+    }
+
+    private void SetHoverPage(int index)
+    {
+        if (_hoverPageIndex == index) return;
+        _hoverPageIndex = index;
         QueueRedraw();
     }
 
@@ -225,6 +300,8 @@ public partial class ChallengeMenuScreen : Control
     {
         _probeHoverForced = index >= -1;
         _probeHoverIndex = index;
+        _probeHoverPageIndex = -1;
+        _hoverPageIndex = -1;
         if (index >= 0 && index < _entries.Count)
         {
             _hoverLocal = ChallengeMenuCatalog.TileRect(_entries[index]).GetCenter();
@@ -237,17 +314,30 @@ public partial class ChallengeMenuScreen : Control
         QueueRedraw();
     }
 
+    /// <summary>Deterministic hover used by evidence captures; mirrors the pointer over a page tab.</summary>
+    public void ProbeHoverTab(int index)
+    {
+        _probeHoverForced = true;
+        _probeHoverIndex = -1;
+        _probeHoverPageIndex = index >= 0 && index < ChallengeMenuCatalog.PageTabCount ? index : -1;
+        _hoverIndex = -1;
+        _hoverPageIndex = _probeHoverPageIndex;
+        QueueRedraw();
+    }
+
     public override void _Process(double delta)
     {
         if (_probeHoverForced)
         {
             SetHover(_probeHoverIndex);
+            SetHoverPage(_probeHoverPageIndex >= 0 && IsPageTabVisible(_probeHoverPageIndex) ? _probeHoverPageIndex : -1);
             return;
         }
         var local = GetLocalMousePosition();
         var inside = local.X >= 0f && local.Y >= 0f && local.X < SurfaceWidth && local.Y < SurfaceHeight;
         _hoverLocal = local;
         SetHover(inside ? HitIndex(local) : -1);
+        SetHoverPage(inside ? HitPageTab(local) : -1);
     }
 
     public override void _GuiInput(InputEvent @event)
@@ -256,7 +346,11 @@ public partial class ChallengeMenuScreen : Control
         if (@event is InputEventMouseMotion motion)
         {
             _hoverLocal = motion.Position;
-            if (!_probeHoverForced) SetHover(HitIndex(motion.Position));
+            if (!_probeHoverForced)
+            {
+                SetHover(HitIndex(motion.Position));
+                SetHoverPage(HitPageTab(motion.Position));
+            }
             AcceptEvent();
             return;
         }
@@ -282,6 +376,18 @@ public partial class ChallengeMenuScreen : Control
         if (index >= 0 && !_entries[index].IsPlaceholder)
         {
             _pressedIndex = index;
+            _pressedPageIndex = -1;
+            MenuAudio.PlayClick();
+            QueueRedraw();
+            return;
+        }
+        var pageIndex = HitPageTab(point);
+        if (pageIndex >= 0 && ChallengeMenuCatalog.PageTabOrder[pageIndex] != Page)
+        {
+            // ButtonWidget::MouseDown -> ChallengeScreen::ButtonPress: SOUND_BUTTONCLICK for the
+            // page buttons too (the current page button is disabled and never gets here).
+            _pressedPageIndex = pageIndex;
+            _pressedIndex = -1;
             MenuAudio.PlayClick();
             QueueRedraw();
         }
@@ -297,12 +403,47 @@ public partial class ChallengeMenuScreen : Control
             if (inside) CloseFromBack();
             return;
         }
+        if (_pressedPageIndex >= 0)
+        {
+            var pressedPage = _pressedPageIndex;
+            _pressedPageIndex = -1;
+            QueueRedraw();
+            if (pressedPage == HitPageTab(point))
+                SwitchPage(pressedPage);
+            return;
+        }
         if (_pressedIndex < 0) return;
         var pressed = _pressedIndex;
         _pressedIndex = -1;
         QueueRedraw();
         if (pressed == HitIndex(point))
             ActivateEntry(pressed);
+    }
+
+    /// <summary>
+    /// ChallengeScreen::ButtonDepress PAGE: mPageIndex = aPageIndex; UpdateButtons();
+    /// (no screen rebuild, no animation). Same instance redraws the new page. LIMBO is part of
+    /// the original ChallengePage enum order, but every LIMBO cell is an R165 locked placeholder.
+    /// </summary>
+    public void SwitchPage(int pageTabIndex)
+    {
+        if (pageTabIndex < 0 || pageTabIndex >= ChallengeMenuCatalog.PageTabCount) return;
+        var target = ChallengeMenuCatalog.PageTabOrder[pageTabIndex];
+        if (target == Page) return;
+        Page = target;
+        _entries.Clear();
+        _entries.AddRange(ChallengeMenuCatalog.EntriesFor(Page));
+        _hoverIndex = -1;
+        _pressedIndex = -1;
+        _hoverPageIndex = -1;
+        _pressedPageIndex = -1;
+        _backDown = false;
+        _probeHoverForced = false;
+        _probeHoverIndex = -1;
+        _probeHoverPageIndex = -1;
+        LastRequestedLevelId = null;
+        GD.Print($"CHALLENGE tab page={Page} entries={_entries.Count} playable={PlayableCount} trophies={TrophyText}");
+        QueueRedraw();
     }
 
     private void ActivateEntry(int index)
@@ -378,8 +519,42 @@ public partial class ChallengeMenuScreen : Control
         DrawHeader();
         for (var i = 0; i < _entries.Count; i++)
             DrawEntry(i);
+        DrawPageTabs();
         DrawBackButton();
         DrawTooltip();
+    }
+
+    /// <summary>
+    /// ChallengeScreen.cpp 138-153 + UpdateButtons 365-378 + ButtonWidget::Draw:
+    /// four text-only buttons (IMAGE_BLANK for normal/over/down) at (200+100*i, 540, 100, 75),
+    /// FONT_BRIANNETOD12 centered, baseline = (75 + ascent - ascent/6 - 1)/2, label colors
+    /// (255,240,0) normal / (220,220,0) hover / (64,64,64) selected current page. Pressed text
+    /// is nudged +1,+1. Order is original enum order SURVIVAL, CHALLENGE, LIMBO, PUZZLE, labels
+    /// PAGE 0 / PAGE 1 / Limbo Page / PAGE 3. VISIBILITY stays original: ShowPageButtons() is
+    /// mTodCheatKeys &amp;&amp; page != SURVIVAL &amp;&amp; page != PUZZLE (false in normal play, so
+    /// all page buttons are hidden); only the explicit --challenge-cheat-pages debug flag turns
+    /// cheat paging on and then UpdateButtons' visibility rule is applied per button.
+    /// </summary>
+    private void DrawPageTabs()
+    {
+        var font = _fontName;
+        if (font == null) return;
+        if (!_cheatPageTabs) return; // original normal play: ShowPageButtons() is false
+        var ascent = font.Base;
+        for (var i = 0; i < ChallengeMenuCatalog.PageTabCount; i++)
+        {
+            if (!IsPageTabVisible(i)) continue;
+            var rect = ChallengeMenuCatalog.PageTabRect(i);
+            var isCurrent = ChallengeMenuCatalog.PageTabOrder[i] == Page;
+            var hover = !isCurrent && _hoverPageIndex == i;
+            var down = hover && _pressedPageIndex == i;
+            var color = isCurrent ? PageLabelSelectedColor : (hover ? PageLabelHoverColor : PageLabelColor);
+            var label = ChallengeMenuCatalog.PageTabLabel(i, _chinese);
+            var width = (int)font.Measure(label, 1f);
+            var x = rect.Position.X + ((int)rect.Size.X - width) / 2 + (down ? 1 : 0);
+            var y = rect.Position.Y + ((int)rect.Size.Y + ascent - ascent / 6 - 1) / 2 + (down ? 1 : 0);
+            DrawBaseline(this, font, label, x, y, color);
+        }
     }
 
     private void DrawEntry(int index)
