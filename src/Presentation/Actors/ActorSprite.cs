@@ -538,9 +538,10 @@ public abstract partial class ActorSprite : Node2D
         var maxX = float.MinValue;
         var maxY = float.MinValue;
         var spriteTransform = Transform;
-        foreach (var child in GetChildren())
+        var childCount = GetChildCount();
+        for (var childIndex = 0; childIndex < childCount; childIndex++)
         {
-            if (child is not ReanimPlayer player)
+            if (GetChild(childIndex) is not ReanimPlayer player)
                 continue;
             if (!player.TryGetCurrentInkBoundsLocal(out var local))
                 continue;

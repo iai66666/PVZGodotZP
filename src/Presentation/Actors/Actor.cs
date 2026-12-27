@@ -885,7 +885,46 @@ public abstract partial class Actor : Node2D
         Host = host ?? throw new ArgumentNullException(nameof(host));
         AdvanceWaveSpawnFadeTick();
         ActorSimulation.Step(State, Host);
-        SyncVisualFrame();
+        if (State is null || _animationsFrozen)
+        {
+            OnSimulationTick();
+            return;
+        }
+        ApplyVisualState();
+        // The bridge runs this at 100 Hz, while _Process runs full visual sync once per
+        // rendered frame. Keep the simulation-visible shot release and the one state field
+        // that simulation reads back from presentation on every tick; the rest of the
+        // sprite/tint/health-overlay presentation is coalesced into the render frame.
+        // (Headless Tick() below still runs the full visual sync for deterministic probes.)
+        var shoot = State.ActiveShoot ?? State.Definition.Shoot;
+        var headRowAllowed = MultiHeadRowAllowed(shoot);
+        if (Sprite is not null && shoot is not null && State.ShotReleasePending &&
+            Sprite.SeekShootFrame(shoot, State.PendingShotFrame, State.PendingShotGeneration, headRowAllowed))
+        {
+            var hasMuzzle = Sprite.TryGetMuzzleLocal(out var releaseMuzzle);
+            var hasFixedOrigin = shoot.OriginX is not null && shoot.OriginY is not null;
+            if (hasMuzzle || hasFixedOrigin)
+            {
+                if (hasMuzzle) State.SetVisualMuzzle(releaseMuzzle.X, releaseMuzzle.Y);
+                ActorSimulation.ReleaseShot(State, Host,
+                    hasMuzzle ? releaseMuzzle.X : 0f, hasMuzzle ? releaseMuzzle.Y : 0f);
+            }
+        }
+        if (State.ShotActive && shoot is not null && Sprite is not null)
+            Sprite.SeekShootFrame(shoot, State.ShotFrame, State.ShotGeneration, headRowAllowed);
+        else if (_wasShotActive && Sprite is not null)
+            Sprite.EndShootSeek(shoot);
+        _wasShotActive = State.ShotActive && shoot is not null;
+        if (Sprite is not null && Sprite.TryGetMuzzleLocal(out var muzzle))
+        {
+            State.SetVisualMuzzle(muzzle.X, muzzle.Y);
+            if (State.ShotReleasePending)
+                ActorSimulation.ReleaseShot(State, Host, muzzle.X, muzzle.Y);
+        }
+        // ZombieActor.ApplyCatapultVisual writes this simulation-read ownership flag as a
+        // side effect of visual sync. Preserve the exact tick-time value for catapults.
+        if (State.IsCatapultZombie)
+            State.ComponentOwnsWalk = State.State is CatapultComponent.StateLaunching or CatapultComponent.StateReloading;
         OnSimulationTick();
     }
 

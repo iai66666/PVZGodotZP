@@ -33,6 +33,29 @@ public partial class ReanimPlayer : Node2D
     // drawn by an ordered pair of leaf CanvasItems: normal, additive, normal, additive...
     private readonly List<ReanimTrackLayer> _trackLayers = new();
     private bool _layersActive;
+    // Combined one-layer additive fast path: one CanvasItem per drawable track draws its
+    // normal + extra-additive contributions in a single premultiplied canvas pass.
+    private bool _combinedLayersMode;
+    private ShaderMaterial? _combinedBaseMaterial;
+    private ShaderMaterial? _combinedShieldMaterial;
+    private bool _combinedColorsValid;
+    private Vector3 _combinedBaseMix;
+    private Vector3 _combinedShieldMix;
+    private float _combinedBaseTintAlpha = 1f;
+    private float _combinedShieldTintAlpha = 1f;
+    private static Shader? s_combinedLayerShader;
+    private const string CombinedLayerShaderCode = @"shader_type canvas_item;
+render_mode blend_premul_alpha;
+uniform vec3 mix_rgb = vec3(1.0);
+uniform float tint_alpha = 1.0;
+varying vec4 vertex_color;
+void vertex() { vertex_color = COLOR; }
+void fragment() {
+    vec4 tex = texture(TEXTURE, UV);
+    float a = tex.a * vertex_color.a * tint_alpha;
+    COLOR = vec4(tex.rgb * a * mix_rgb.rgb * vertex_color.rgb, a);
+}
+";
     // r60-layers: Reanimation::AttachToAnotherReanimation draws the attached reanim inline
     // at its host attachment track (Reanimation::DrawRenderGroup flushes the pending quads,
     // then draws the attachment before continuing with later tracks). Plant::UpdatePotato
@@ -188,7 +211,18 @@ public partial class ReanimPlayer : Node2D
     }
 
     /// <summary>Multiplied into every track's alpha/RGB.</summary>
-    public Color Tint { get; set; } = Colors.White;
+    private Color _tint = Colors.White;
+    public Color Tint
+    {
+        get => _tint;
+        set
+        {
+            if (_tint == value)
+                return;
+            _tint = value;
+            RefreshCombinedMaterialColors();
+        }
+    }
 
     /// <summary>Extra global opacity in [0,1].</summary>
     public float Opacity { get; set; } = 1f;
@@ -1020,19 +1054,38 @@ public partial class ReanimPlayer : Node2D
     /// </summary>
     public void SetExtraAdditiveColor(Color color)
     {
-        _extraAdditiveColor = new Color(Mathf.Clamp(color.R, 0f, 1f), Mathf.Clamp(color.G, 0f, 1f),
+        var next = new Color(Mathf.Clamp(color.R, 0f, 1f), Mathf.Clamp(color.G, 0f, 1f),
             Mathf.Clamp(color.B, 0f, 1f), Mathf.Clamp(color.A, 0f, 1f));
+        if (next == _extraAdditiveColor)
+            return;
+        _extraAdditiveColor = next;
         SyncAdditivePass();
     }
 
     /// <summary>Original color override (normal pass tint) plus optional additive copy color.</summary>
     public void SetColorOverride(Color tint, Color extraAdditiveColor)
     {
-        Tint = new Color(Mathf.Clamp(tint.R, 0f, 1f), Mathf.Clamp(tint.G, 0f, 1f),
+        var nextTint = new Color(Mathf.Clamp(tint.R, 0f, 1f), Mathf.Clamp(tint.G, 0f, 1f),
             Mathf.Clamp(tint.B, 0f, 1f), Mathf.Clamp(tint.A, 0f, 1f));
-        SetExtraAdditiveColor(extraAdditiveColor);
-        SyncAdditivePass();
-        QueueRedraw();
+        var nextAdditive = new Color(Mathf.Clamp(extraAdditiveColor.R, 0f, 1f), Mathf.Clamp(extraAdditiveColor.G, 0f, 1f),
+            Mathf.Clamp(extraAdditiveColor.B, 0f, 1f), Mathf.Clamp(extraAdditiveColor.A, 0f, 1f));
+        var tintChanged = nextTint != Tint;
+        var additiveChanged = nextAdditive != _extraAdditiveColor;
+        if (!tintChanged && !additiveChanged)
+            return;
+        if (tintChanged)
+            Tint = nextTint;
+        if (additiveChanged)
+        {
+            _extraAdditiveColor = nextAdditive;
+            SyncAdditivePass();
+            if (!_layersActive)
+                QueueRedraw();
+        }
+        else if (tintChanged)
+        {
+            QueueRedraw();
+        }
     }
 
     /// <summary>
@@ -1109,7 +1162,7 @@ public partial class ReanimPlayer : Node2D
             foreach (var layer in _trackLayers)
             {
                 layer.Visible = true;
-                layer.SetProcess(true);
+                layer.SetProcess(false);
             }
         }
         QueueRedraw();
@@ -1148,11 +1201,81 @@ public partial class ReanimPlayer : Node2D
     }
     private bool EnsureTrackLayersSafe() { if (_trackLayers.Count == 0) EnsureTrackLayers(); return true; }
 
+    private bool CanUseCombinedTrackLayers()
+    {
+        if (_definition == null || _inlineAttachments.Count != 0 || _trackParticles.Count != 0 ||
+            _clipBottomLocal.HasValue || _trackColorOverrides.Count != 0 || _imitaterFilterMaterial != null)
+            return false;
+        if (IgnoreColorOverrideTracks.Count != IgnoreExtraAdditiveTracks.Count)
+            return false;
+        foreach (var name in IgnoreColorOverrideTracks)
+            if (!IgnoreExtraAdditiveTracks.Contains(name))
+                return false;
+        return true;
+    }
+
+    private void EnsureCombinedMaterials()
+    {
+        if (s_combinedLayerShader == null)
+            s_combinedLayerShader = new Shader { Code = CombinedLayerShaderCode };
+        _combinedBaseMaterial ??= new ShaderMaterial { Shader = s_combinedLayerShader };
+        _combinedShieldMaterial ??= new ShaderMaterial { Shader = s_combinedLayerShader };
+    }
+
+    private void RefreshCombinedMaterialColors()
+    {
+        if (!_combinedLayersMode || _combinedBaseMaterial == null || _combinedShieldMaterial == null)
+            return;
+        var baseMix = CombinedMix(_tint, _extraAdditiveColor);
+        var shieldMix = CombinedMix(_shieldTint, _shieldAdditiveColor);
+        if (!_combinedColorsValid || baseMix != _combinedBaseMix || _tint.A != _combinedBaseTintAlpha)
+        {
+            _combinedBaseMaterial.SetShaderParameter("mix_rgb", baseMix);
+            _combinedBaseMaterial.SetShaderParameter("tint_alpha", _tint.A);
+            _combinedBaseMix = baseMix;
+            _combinedBaseTintAlpha = _tint.A;
+        }
+        if (!_combinedColorsValid || shieldMix != _combinedShieldMix || _shieldTint.A != _combinedShieldTintAlpha)
+        {
+            _combinedShieldMaterial.SetShaderParameter("mix_rgb", shieldMix);
+            _combinedShieldMaterial.SetShaderParameter("tint_alpha", _shieldTint.A);
+            _combinedShieldMix = shieldMix;
+            _combinedShieldTintAlpha = _shieldTint.A;
+        }
+        _combinedColorsValid = true;
+    }
+
+    private static Vector3 CombinedMix(Color tint, Color additive) => new(
+        tint.R + additive.R * additive.A,
+        tint.G + additive.G * additive.A,
+        tint.B + additive.B * additive.A);
+
     /// <summary>One ordered normal/additive CanvasItem pair per non-marker reanim track.</summary>
     private void EnsureTrackLayers()
     {
-        if (_trackLayers.Count > 0 || _definition == null)
+        var wantCombined = CanUseCombinedTrackLayers();
+        if (_trackLayers.Count > 0)
+        {
+            if (_combinedLayersMode == wantCombined)
+                return;
+            // Additive mode changed (clip/filter/inline attachment): dispose the old topology
+            // and rebuild it for the new mode. The caller reactivates via SyncAdditivePass.
+            _layersActive = false;
+            foreach (var oldLayer in _trackLayers)
+            {
+                if (!GodotObject.IsInstanceValid(oldLayer)) continue;
+                oldLayer.Visible = false;
+                oldLayer.SetProcess(false);
+                oldLayer.QueueFree();
+            }
+            _trackLayers.Clear();
+            _layerTrackOrder.Clear();
+        }
+        if (_definition == null)
             return;
+        _combinedLayersMode = wantCombined;
+        if (wantCombined)
+            EnsureCombinedMaterials();
         // Draw order is the original render-group order: all base-group tracks by index, then
         // the shield group, then the over-shield group. For plants every track is base-group,
         // so the historical ascending-index order is unchanged.
@@ -1168,22 +1291,43 @@ public partial class ReanimPlayer : Node2D
                 if (HasDrawableCel(track))
                 {
                     _layerTrackOrder.Add(trackIndex);
-                    for (var pass = 0; pass < 2; pass++)
+                    if (wantCombined)
                     {
-                        var additive = pass == 1;
+                        var normalOnly = IgnoreColorOverrideTracks.Contains(track.Name);
                         var layer = new ReanimTrackLayer
                         {
-                            Name = $"Track_{trackIndex:00}_{(additive ? "Add" : "Norm")}",
+                            Name = $"Track_{trackIndex:00}_{(normalOnly ? "Norm" : "Combined")}",
                             OwnerPlayer = this,
                             TrackIndex = trackIndex,
-                            AdditivePass = additive,
+                            AdditivePass = false,
+                            Combined = !normalOnly,
                             Visible = false,
                         };
-                        if (additive)
-                            layer.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                        if (!normalOnly)
+                            layer.Material = group == RenderGroupShield ? _combinedShieldMaterial : _combinedBaseMaterial;
                         AddChild(layer);
                         layer.SetProcess(false);
                         _trackLayers.Add(layer);
+                    }
+                    else
+                    {
+                        for (var pass = 0; pass < 2; pass++)
+                        {
+                            var additive = pass == 1;
+                            var layer = new ReanimTrackLayer
+                            {
+                                Name = $"Track_{trackIndex:00}_{(additive ? "Add" : "Norm")}",
+                                OwnerPlayer = this,
+                                TrackIndex = trackIndex,
+                                AdditivePass = additive,
+                                Visible = false,
+                            };
+                            if (additive)
+                                layer.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                            AddChild(layer);
+                            layer.SetProcess(false);
+                            _trackLayers.Add(layer);
+                        }
                     }
                 }
                 // r60-layers: an inline attachment is drawn immediately after its host
@@ -1224,6 +1368,8 @@ public partial class ReanimPlayer : Node2D
             }
         }
         RefreshClipMaterials();
+        if (wantCombined)
+            RefreshCombinedMaterialColors();
         // R149: track layers may be built lazily on first draw after the filter was requested.
         if (_imitaterFilterMaterial is not null)
             for (var fi = 0; fi < _trackLayers.Count; fi++) _trackLayers[fi].Material = _imitaterFilterMaterial;
@@ -1280,7 +1426,10 @@ public partial class ReanimPlayer : Node2D
         foreach (var layer in _trackLayers)
         {
             layer.Visible = active;
-            layer.SetProcess(active);
+            // The owner's _Process/Advance already calls SyncAdditivePass and queues every
+            // active layer. Letting each leaf also run _Process doubled node dispatch for up
+            // to ~1,300 active layers per frame; the owner-driven redraw is equivalent.
+            layer.SetProcess(false);
         }
         QueueRedraw();
     }
@@ -1304,11 +1453,11 @@ public partial class ReanimPlayer : Node2D
             SetTrackLayersActive(false);
             return;
         }
-        if (_trackLayers.Count == 0)
-            EnsureTrackLayers();
+        EnsureTrackLayers();
         if (_trackLayers.Count == 0)
             return;
         SetTrackLayersActive(true);
+        RefreshCombinedMaterialColors();
         foreach (var layer in _trackLayers)
         {
             if (GodotObject.IsInstanceValid(layer))
@@ -1815,7 +1964,7 @@ public partial class ReanimPlayer : Node2D
     }
 
     internal int RenderTrackLayer(ReanimTrackLayer layer, int trackIndex, bool additive) =>
-        DrawTrackOn(layer, trackIndex, additive) ? 1 : 0;
+        DrawTrackOn(layer, trackIndex, additive, null, layer.Combined) ? 1 : 0;
 
     /// <summary>Draw one track of an inline attachment into the host's ordered leaf layer.
     /// r92: an inline-attached reanim keeps its own Visible flag; hiding the child (probe /
@@ -1828,7 +1977,7 @@ public partial class ReanimPlayer : Node2D
     /// the same transform/alpha but the flat grey Reanimation::mExtraAdditiveColor on a
     /// CanvasItemMaterial(Add), mirroring DrawTrack's immediate second quad.
     /// </summary>
-    private bool DrawTrackOn(CanvasItem canvas, int trackIndex, bool additive, Transform2D? parentOverlay = null)
+    private bool DrawTrackOn(CanvasItem canvas, int trackIndex, bool additive, Transform2D? parentOverlay = null, bool combined = false)
     {
         if (_definition == null || _animation == null)
             return false;
@@ -1840,7 +1989,7 @@ public partial class ReanimPlayer : Node2D
         // only the shield group uses its own tint / additive / recoil.
         var tint = EffectiveTintForTrack(track.Name);
         var extraAdditive = EffectiveAdditiveForTrack(track.Name);
-        if (additive && extraAdditive.R <= 0f && extraAdditive.G <= 0f && extraAdditive.B <= 0f)
+        if (!combined && additive && extraAdditive.R <= 0f && extraAdditive.G <= 0f && extraAdditive.B <= 0f)
             return false;
 
         var (before, after, fraction) = CurrentPair();
@@ -1915,11 +2064,22 @@ public partial class ReanimPlayer : Node2D
         var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
         var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);
         canvas.DrawSetTransformMatrix((parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad);
-        var color = additive
-            ? new Color(extraAdditive.R, extraAdditive.G, extraAdditive.B,
-                alpha * extraAdditive.A)
-            : new Color(tint.R, tint.G, tint.B, alpha);
-        canvas.DrawTextureRectRegion(info.Texture, destination, source, color);
+        if (combined)
+        {
+            // The layer's ShaderMaterial (blend_premul_alpha) folds this track's normal and
+            // immediate extra-additive passes into one quad. alpha already contains tint.A;
+            // the shader's tint_alpha uniform supplies that factor again.
+            var vertexAlpha = tint.A > 0.0001f ? alpha / tint.A : 0f;
+            canvas.DrawTextureRectRegion(info.Texture, destination, source, new Color(1f, 1f, 1f, vertexAlpha));
+        }
+        else
+        {
+            var color = additive
+                ? new Color(extraAdditive.R, extraAdditive.G, extraAdditive.B,
+                    alpha * extraAdditive.A)
+                : new Color(tint.R, tint.G, tint.B, alpha);
+            canvas.DrawTextureRectRegion(info.Texture, destination, source, color);
+        }
         canvas.DrawSetTransformMatrix(Transform2D.Identity);
         return true;
     }
@@ -1965,6 +2125,7 @@ internal partial class ReanimTrackLayer : Node2D
     public ReanimPlayer? AttachmentPlayer;
     public int TrackIndex;
     public bool AdditivePass;
+    public bool Combined;
     /// <summary>r123: index into ReanimPlayer.TrackParticles when this leaf draws an attached particle system (not a reanim track).</summary>
     public int ParticleAttachmentIndex = -1;
 
