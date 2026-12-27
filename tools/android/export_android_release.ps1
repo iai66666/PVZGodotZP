@@ -93,9 +93,10 @@ $aapt2 = Join-Path $AndroidSdk ('build-tools\' + $BuildTools + '\aapt2.exe')
 $badging = (& $aapt2 dump badging $OutFile 2>&1 | Out-String)
 $badging | Set-Content (Join-Path $StageLogs 'aapt2-badging.txt') -Encoding UTF8
 if ($badging -notmatch "package: name='([^']+)' versionCode='($VersionCode)' versionName='([^']+)'") { throw 'aapt2 badging header not understood' }
+$packageName = $Matches[1]
 if ($Matches[2] -ne $VersionCode -or $Matches[3] -ne $Version) { throw "badging version mismatch: code=$($Matches[2]) name=$($Matches[3]) expected $VersionCode/$Version" }
 if ($badging -notmatch "native-code: 'arm64-v8a'") { throw 'APK has no arm64-v8a native code' }
-Write-Host ("  package={0} versionName={1} versionCode={2} arm64-v8a" -f $Matches[1], $Version, $VersionCode)
+Write-Host ("  package={0} versionName={1} versionCode={2} arm64-v8a" -f $packageName, $Version, $VersionCode)
 
 if (-not $SkipVerify) {
     Write-Host '[5/6] verify_apk.py (payload sha256, sparse PCK, ELF, managed DLL)...'

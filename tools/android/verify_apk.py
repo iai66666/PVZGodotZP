@@ -140,7 +140,7 @@ def main() -> int:
 
     print('--- native libraries / ABI ---')
     libs = [i for i in infos if i.filename.startswith('lib/')]
-    abis = sorted(set(i.filename.split('/')[1] for i in libs if i.filename.count('/') >= 3))
+    abis = sorted(set(i.filename.split('/')[1] for i in libs if i.filename.count('/') >= 2))
     print('ABIs:', abis)
     check(abis == ['arm64-v8a'], 'only arm64-v8a native libraries')
     for i in libs:
