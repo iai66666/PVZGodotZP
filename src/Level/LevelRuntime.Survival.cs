@@ -114,7 +114,7 @@ public sealed partial class LevelRuntime
         _survivalAllowedTypes = composition.AllowedZombieTypes;
         _waveZombiePlan = composition.Waves;
         GD.Print($"LEVEL survival stage plan stage={stage} kind={s.Kind} waves={composition.WaveCount} levelSeed={SurvivalLevelRandSeed(stage)} playerId={_survivalPlayerId} " +
-                 $"flagsAtStart={composition.FlagsCompletedAtStageStart} allowed=[{string.Join(",", composition.AllowedZombieTypeIndices)}] " +
+                 $"flagsDuringPick={composition.FlagsCompletedAtStageStart} allowed=[{string.Join(",", composition.AllowedZombieTypeIndices)}] " +
                  $"counts=[{string.Join(",", composition.Waves.Select(w => w.Count))}] seed={_seed}");
     }
 

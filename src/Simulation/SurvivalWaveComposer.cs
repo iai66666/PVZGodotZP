@@ -8,7 +8,11 @@ public sealed class SurvivalStageComposition
 {
     public int Stage { get; init; }
     public int WaveCount { get; init; }
+    // R165 review1B: this is the value Board::GetSurvivalFlagsCompleted() returned while
+    // PickZombieType ran during InitZombieWaves (mCurrentWave still == 20): 2*stage+1 for W=20
+    // stage>0. Name kept for existing logs; new code should use FlagsCompletedDuringPick.
     public int FlagsCompletedAtStageStart { get; init; }
+    public int FlagsCompletedDuringPick => FlagsCompletedAtStageStart;
     public IReadOnlyList<IReadOnlyList<int>> Waves { get; init; } = Array.Empty<IReadOnlyList<int>>();
     public IReadOnlyList<int> AllowedZombieTypeIndices { get; init; } = Array.Empty<int>();
     public IReadOnlySet<int> AllowedZombieTypes { get; init; } = new HashSet<int>();
@@ -124,7 +128,7 @@ public static class SurvivalWaveComposer
         if (rng.NextBelow(5) == 0) allowed.Add(ZombieNewspaper);
         else allowed.Add(ZombieCone);
 
-        var flagsCompleted = stage * (isNormal ? 1 : 2);
+        var flagsCompleted = FlagsCompletedDuringPick(stage, isNormal ? NormalWavesPerStage : HardWavesPerStage);
         var capacity = Math.Min(stage + 1, 9);
         while (capacity > 0)
         {
@@ -171,7 +175,7 @@ public static class SurvivalWaveComposer
         var allowed = BuildAllowedPool(isNormal, isEndless, stage, gameModeIndex, boardSeed,
             stageHasPool, stageHasRoof, stageHasGraveStones);
         var allowedList = allowed.OrderBy(type => type).ToArray();
-        var flagsCompleted = SurvivalRulesFlags(stage, wavesPerStage);
+        var flagsCompleted = FlagsCompletedDuringPick(stage, wavesPerStage);
         var waves = new List<IReadOnlyList<int>>(wavesPerStage);
 
         for (var wave = 0; wave < wavesPerStage; wave++)
@@ -227,7 +231,19 @@ public static class SurvivalWaveComposer
         };
     }
 
-    private static int SurvivalRulesFlags(int stage, int wavesPerStage) => stage * (wavesPerStage / 10);
+    /// <summary>R165 review1B (B): Board::GetSurvivalFlagsCompleted as observed DURING InitZombieWaves.
+    /// InitSurvivalStage calls InitZombieWaves before mCurrentWave is reset; it is still the previous
+    /// stage's mNumWaves (20). IsFlagWave(19) is true, mBoardFadeOutCounter &lt; 0 and
+    /// mNextSurvivalStageCounter == 0, so Board.cpp 5140-5145 subtracts the just-spawned flag:
+    /// aCurrentWave = 19 -> 19/10 = 1. Completion formula: stage*(W/10) + (W-1)/10.
+    /// W=20 &amp; stage&gt;0 -> 2*stage+1 (stage4=9, 5=11, 6=13, 7=15, 8=17); W=10 -> stage (no
+    /// numerical change); stage 0 (initial InitLevel, mCurrentWave==0) -> 0. Every PickZombieType
+    /// call and InitZombieWavesSurvival's Redeye gate see this same value throughout the pick.</summary>
+    public static int FlagsCompletedDuringPick(int stage, int wavesPerStage)
+    {
+        if (stage <= 0) return 0;
+        return stage * (wavesPerStage / 10) + (wavesPerStage - 1) / 10;
+    }
 
     /// <summary>Board::PickZombieType 2446-2542, only the survival branches.</summary>
     private static int PickZombieType(
