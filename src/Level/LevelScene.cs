@@ -398,6 +398,9 @@ public partial class LevelScene : Control
     private bool _keepOpen;
     private bool _selfTest;
     private bool _selfTestChooser;
+    private bool _selfTestModeUnlock;
+    private bool _r166PresentDemo;
+    private bool _r166PresentDemoRan;
     private bool _autoDemo;
     private bool _autoChooser;
     // --chooser-policy=<unlock-count|first-time>：本次运行的全局选卡策略覆盖（空=数据/环境/默认）。
@@ -3167,6 +3170,19 @@ public partial class LevelScene : Control
             TryCaptureScreenshot();
             return;
         }
+        // R166 evidence probe only (--r166-present-demo with --level=3-2|4-6 --start-phase=battle):
+        // drive the real first-time battle runtime to wave 6 and make the one original loot call
+        // so TrySpawnModeUnlockPresent drops the real unlock present in the live window. This
+        // never sets a profile flag; only a later real present pickup does.
+        if (_r166PresentDemo && !_r166PresentDemoRan && _runtime != null && _runtime.Phase == LevelPhase.Battle)
+        {
+            _r166PresentDemoRan = true;
+            MenuSettings.EnsureLoaded();
+            MenuSettings.AutoCollect = false;
+            _runtime.SetWaveIndexForTest(ModeUnlockRules.MidwaveThreshold + 1);
+            _runtime.RequestLootPiece(400f, 300f, 100, PVZGodotZP.Actors.ZombieLootReason.NormalDeath);
+            GD.Print($"R166 PRESENT DEMO requested level={_definition.Id} index={_definition.Index} wave={_runtime.WaveIndex}");
+        }
         _frames++;
         SyncWidescreenStageState();
         SyncHudCollectTargets();
@@ -4315,6 +4331,8 @@ public partial class LevelScene : Control
                 // to 1 in UserProfileStore) so CanSpawnYetis' clears>=2 branch is real.
                 profile.AdventureClears = MiniGameChallengeRules.AdventureClearsAfterFinalClear(
                     previousFinished, profile.AdventureClears);
+                // R166: HasFinishedAdventure() opens all three mode flags in GameSelector::SyncProfile.
+                ModeUnlockRules.UnlockAll(profile);
             }
             // r141 4-4 Taco (LawnApp::UpdatePlayerProfileForFinishingLevel 1323-1326): a taco-kind
             // reward completed before the adventure has been finished sets mNeedsMagicTacoReward.
@@ -8423,6 +8441,13 @@ public partial class LevelScene : Control
                 case "selftest-chooser":
                     _selfTest = true;
                     _selfTestChooser = true;
+                    break;
+                case "selftest-mode-unlock":
+                    _selfTest = true;
+                    _selfTestModeUnlock = true;
+                    break;
+                case "r166-present-demo":
+                    _r166PresentDemo = true;
                     break;
                 case "chooser-policy":
                     _chooserPolicyOverride = value.Trim();

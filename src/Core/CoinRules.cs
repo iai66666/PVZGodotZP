@@ -16,6 +16,11 @@ public enum CoinKind
     AwardBagDiamond = 4,
     AwardPresent = 5,
     AwardChocolate = 6,
+    // R166 original CoinType COIN_PRESENT_MINIGAMES / COIN_PRESENT_PUZZLE_MODE: first-time
+    // Adventure 3-2 (level index 22) / 4-6 (index 36) unlock presents. Same Present.png art as
+    // AwardPresent; collecting them sets PlayerInfo.mHasUnlockedMinigames / mHasUnlockedPuzzleMode.
+    PresentMinigames = 7,
+    PresentPuzzleMode = 8,
 }
 
 /// <summary>Pure outcome of one Board::DropLootPiece classification. None = no physical drop.</summary>
@@ -140,7 +145,11 @@ public static class CoinRules
     /// <summary>R165 original COIN_AWARD_MONEY_BAG / COIN_AWARD_BAG_DIAMOND / COIN_AWARD_PRESENT /
     /// COIN_AWARD_CHOCOLATE: zero-value level-award items with their own collection result.</summary>
     public static bool IsAwardItem(CoinKind kind) => kind is CoinKind.AwardMoneyBag or CoinKind.AwardBagDiamond
-        or CoinKind.AwardPresent or CoinKind.AwardChocolate;
+        or CoinKind.AwardPresent or CoinKind.AwardChocolate or CoinKind.PresentMinigames or CoinKind.PresentPuzzleMode;
+
+    /// <summary>R166 COIN_PRESENT_MINIGAMES / COIN_PRESENT_PUZZLE_MODE: mode unlock presents.</summary>
+    public static bool IsModeUnlockPresent(CoinKind kind) =>
+        kind is CoinKind.PresentMinigames or CoinKind.PresentPuzzleMode;
 
     public static bool IsMoneyOutcome(CoinDropOutcome outcome) =>
         outcome is CoinDropOutcome.Silver or CoinDropOutcome.Gold or CoinDropOutcome.Diamond;

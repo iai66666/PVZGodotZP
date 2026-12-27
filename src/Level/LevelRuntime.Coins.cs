@@ -322,6 +322,11 @@ public sealed partial class LevelRuntime
             return;
         if (!CanDropLoot || dropFactor <= 0)
             return;
+        // R166 Board::DropLootPiece 9118-9131: first-time Adventure, mLevel 22 (3-2) or 36 (4-6),
+        // mCurrentWave > 5, flag not set and no unlock present on the board -> the unlock present
+        // replaces the whole regular loot roll (returns BEFORE the shared Rand(30000) draw).
+        if (TrySpawnModeUnlockPresent(posX, posY))
+            return;
         var rule = Definition.CoinDropRule;
         var guaranteeActive = rule?.FirstCoinGuaranteeAfterWave is { } guaranteeWave &&
                               !_droppedFirstCoin && _waveIndex > guaranteeWave;
@@ -386,6 +391,61 @@ public sealed partial class LevelRuntime
         GD.Print($"LEVEL coin loot MONEY kind={kind} value={CoinRules.GetCoinValue(kind)} hit={dropHit} " +
                  $"v={dropFactor} upgrades={_packetUpgrades} id={id} pos=({posX:F1},{posY:F1}) " +
                  $"bouncy={bouncyArrow} reason={reason} roll=#{_coinDropRollCount}");
+    }
+
+    /// <summary>
+    /// R166 COIN_PRESENT_MINIGAMES / COIN_PRESENT_PUZZLE_MODE drop (Board.cpp 9120-9131,
+    /// Coin.cpp 1089-1116). First-time Adventure only; level index 22 (3-2) → minigames present,
+    /// 36 (4-6) → puzzle present; _waveIndex > 5 (mCurrentWave); flag not already set; no same
+    /// present currently on the board. Uses the existing Present.png / CoinSprite award-present
+    /// path (CoinKind values 7/8 are IsAwardItem). No RNG is drawn here before AddCoin; the caller
+    /// returns immediately on true so the normal Rand(30000) is skipped, as in the source.
+    /// Collecting the present (ResolveVasebreakerAwardCoin cases) is what sets and persists the
+    /// profile flag.
+    /// </summary>
+    private bool TrySpawnModeUnlockPresent(float posX, float posY)
+    {
+        if (_daveAdventureFinished || Definition.Type != "adventure")
+            return false;
+        if (_waveIndex <= ModeUnlockRules.MidwaveThreshold)
+            return false;
+        if (ModeUnlockRules.MidwavePresentKind(Definition.Index) is not { } presentKind)
+            return false;
+        var mode = ModeUnlockRules.KindForPresent(presentKind);
+        var profile = UserProfileStore.LoadOrCreate();
+        if (ModeUnlockRules.IsModeUnlocked(profile, mode))
+            return false;
+        if (HasPresentCoinOnBoard(presentKind))
+            return false;
+        var id = AddCoin(presentKind, (int)posX, (int)posY, CoinSpawnMotion.Coin);
+        GD.Print($"LEVEL MODE PRESENT spawn kind={presentKind} mode={mode} index={Definition.Index} " +
+                 $"wave={_waveIndex} pos=({posX:F1},{posY:F1}) coinId={id} rand30000=NONE");
+        return true;
+    }
+
+    private bool HasPresentCoinOnBoard(CoinKind kind)
+    {
+        for (var i = 0; i < _coins.Count; i++)
+            if (_coins[i].Kind == kind)
+                return true;
+        return false;
+    }
+
+    /// <summary>Coin::Collect 1089-1116: collecting COIN_PRESENT_MINIGAMES/PUZZLE_MODE sets
+    /// PlayerInfo.mHasUnlockedMinigames / mHasUnlockedPuzzleMode immediately (persisted).</summary>
+    private void UnlockModeFromPresent(ModeUnlockKind mode)
+    {
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            ModeUnlockRules.SetUnlocked(profile, mode);
+            UserProfileStore.Save(profile);
+            GD.Print($"LEVEL MODE UNLOCKED mode={mode} flagPersisted=true");
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL MODE UNLOCKED save failed mode={mode}: {exception.Message}");
+        }
     }
 
     private bool IsLastZombieAwardPending()
@@ -540,7 +600,7 @@ public sealed partial class LevelRuntime
             // drawn/hit at mPosY-20. Moneybag small art is 91x78, Present 80x80, chocolate 57x66.
             var (w, h, offsetY) = coin.Kind switch
             {
-                CoinKind.AwardPresent => (80f, 80f, -20f),
+                CoinKind.AwardPresent or CoinKind.PresentMinigames or CoinKind.PresentPuzzleMode => (80f, 80f, -20f),
                 CoinKind.AwardChocolate => (57f, 66f, 0f),
                 _ => (91f, 78f, 0f),
             };
@@ -670,6 +730,10 @@ public sealed partial class LevelRuntime
     public int SpawnCoinForTest(CoinKind kind, int topLeftX, int topLeftY,
         CoinSpawnMotion motion = CoinSpawnMotion.Coin) =>
         AddCoin(kind, topLeftX, topLeftY, motion);
+
+    /// <summary>R166 selftest only: set the current wave counter (mCurrentWave) without playing
+    /// to wave 6. Production gameplay still advances _waveIndex only through UpdateWaves.</summary>
+    public void SetWaveIndexForTest(int waveIndex) => _waveIndex = waveIndex;
 
     /// <summary>Coin::FanOutCoins helper (used by money-bag reward support and probes).</summary>
     public int FanOutCoinsForTest(CoinKind kind, int count, float originX, float originY)
@@ -881,6 +945,14 @@ public sealed partial class LevelRuntime
                 _vasebreakerChocolatesWon++;
                 PersistVasebreakerReward(CoinKind.AwardChocolate);
                 ShowBoardAdvice("ADVICE_FOUND_CHOCOLATE");
+                break;
+            // R166 first-time Adventure unlock presents (COIN_PRESENT_MINIGAMES / PUZZLE_MODE).
+            // Coin::Collect 1089-1116 sets the flag on the pick itself; no wallet value, no bank flight.
+            case CoinKind.PresentMinigames:
+                UnlockModeFromPresent(ModeUnlockKind.Minigames);
+                break;
+            case CoinKind.PresentPuzzleMode:
+                UnlockModeFromPresent(ModeUnlockKind.Puzzle);
                 break;
         }
         GD.Print($"LEVEL vasebreaker AWARD ITEM collected kind={coin.Kind} id={coin.Id} " +

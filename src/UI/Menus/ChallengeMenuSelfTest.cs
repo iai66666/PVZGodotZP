@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.Core;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -178,6 +179,63 @@ public static class ChallengeMenuSelfTest
             var legacy = UserProfileStore.LoadOrCreate();
             Check(legacy.Name == "Old" && legacy.Level == 11 && legacy.ChallengeRecords != null && legacy.ChallengeRecords.Count == 0, "record.legacy.normalizes.empty");
             Check(legacy.AdventureFinished && legacy.AdventureClears == 1, "adventureClears.legacyJsonFinished");
+
+            // ---------------- R166 mode unlock flags / legacy Unlocks tokens ----------------
+            var r166Fresh = new UserProfile();
+            Check(!r166Fresh.HasUnlockedMinigames && !r166Fresh.HasUnlockedPuzzleMode && !r166Fresh.HasUnlockedSurvivalMode,
+                "r166.fresh.flagsAllFalse");
+            Check(!ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Minigames) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Puzzle) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Survival), "r166.fresh.allLocked");
+            r166Fresh.HasUnlockedMinigames = true;
+            Check(ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Minigames) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Puzzle) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Survival), "r166.flag.minigamesOnly");
+            r166Fresh.HasUnlockedPuzzleMode = true;
+            Check(ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Puzzle) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Survival), "r166.flag.puzzleOnlyAdds");
+            r166Fresh.HasUnlockedSurvivalMode = true;
+            Check(ModeUnlockRules.IsModeUnlocked(r166Fresh, ModeUnlockKind.Survival), "r166.flag.survival");
+            var r166Finished = new UserProfile { AdventureFinished = true };
+            Check(ModeUnlockRules.IsModeUnlocked(r166Finished, ModeUnlockKind.Minigames) &&
+                  ModeUnlockRules.IsModeUnlocked(r166Finished, ModeUnlockKind.Puzzle) &&
+                  ModeUnlockRules.IsModeUnlocked(r166Finished, ModeUnlockKind.Survival), "r166.finished.unlocksAll");
+            var r166SeedOnly = new UserProfile { Unlocks = new List<string> { "SUNFLOWER", "SLOT_UPGRADE", "TREE_OF_WISDOM" } };
+            Check(!ModeUnlockRules.IsModeUnlocked(r166SeedOnly, ModeUnlockKind.Minigames) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166SeedOnly, ModeUnlockKind.Puzzle) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166SeedOnly, ModeUnlockKind.Survival), "r166.tokens.ordinarySeedsDoNotUnlock");
+            var r166Tokens = new UserProfile { Unlocks = new List<string> { "minigames", "PUZZLE_MODE" } };
+            Check(ModeUnlockRules.IsModeUnlocked(r166Tokens, ModeUnlockKind.Minigames) &&
+                  ModeUnlockRules.IsModeUnlocked(r166Tokens, ModeUnlockKind.Puzzle) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166Tokens, ModeUnlockKind.Survival), "r166.tokens.caseInsensitiveMatch");
+            Check(ModeUnlockRules.PromoteLegacyUnlockTokens(r166Tokens) && r166Tokens.HasUnlockedMinigames &&
+                  r166Tokens.HasUnlockedPuzzleMode && !r166Tokens.HasUnlockedSurvivalMode, "r166.tokens.promotedToFlags");
+            Check(!ModeUnlockRules.PromoteLegacyUnlockTokens(r166Tokens), "r166.tokens.promotionIdempotent");
+            File.WriteAllText(temp, "{\"Version\":1,\"Current\":\"Old\",\"NextProfileId\":2,\"NextUseSeq\":2,\"Profiles\":[{\"Name\":\"Old\",\"Language\":\"en\",\"Level\":23,\"Unlocks\":[\"MINIGAMES\",\"SURVIVAL_MODE\"],\"AdventureFinished\":false,\"Id\":1,\"UseSeq\":1}]}");
+            var r166TokenLegacy = UserProfileStore.LoadOrCreate();
+            Check(r166TokenLegacy.HasUnlockedMinigames && r166TokenLegacy.HasUnlockedSurvivalMode &&
+                  !r166TokenLegacy.HasUnlockedPuzzleMode, "r166.legacyJson.tokensPromotedIntoFlags");
+            Check(ModeUnlockRules.IsModeUnlocked(r166TokenLegacy, ModeUnlockKind.Minigames) &&
+                  ModeUnlockRules.IsModeUnlocked(r166TokenLegacy, ModeUnlockKind.Survival) &&
+                  !ModeUnlockRules.IsModeUnlocked(r166TokenLegacy, ModeUnlockKind.Puzzle), "r166.legacyJson.modeLocks");
+            UserProfileStore.Save(r166TokenLegacy);
+            var r166Reload = UserProfileStore.LoadOrCreate();
+            Check(r166Reload.HasUnlockedMinigames && r166Reload.HasUnlockedSurvivalMode &&
+                  !r166Reload.HasUnlockedPuzzleMode, "r166.roundtrip.flagPersistence");
+            var r166Clone = r166Reload.Clone();
+            r166Clone.HasUnlockedMinigames = false;
+            Check(r166Reload.HasUnlockedMinigames && !r166Clone.HasUnlockedMinigames && r166Clone.HasUnlockedSurvivalMode,
+                "r166.clone.copiesFlagsIndependently");
+            Check(ModeUnlockRules.MidwavePresentKind(ModeUnlockRules.MinigamesAdventureIndex) == CoinKind.PresentMinigames &&
+                  ModeUnlockRules.MidwavePresentKind(ModeUnlockRules.PuzzleAdventureIndex) == CoinKind.PresentPuzzleMode &&
+                  ModeUnlockRules.MidwavePresentKind(21) == null && ModeUnlockRules.MidwavePresentKind(23) == null,
+                "r166.present.onlyLevels22and36");
+            Check(ModeUnlockRules.KindForPresent(CoinKind.PresentMinigames) == ModeUnlockKind.Minigames &&
+                  ModeUnlockRules.KindForPresent(CoinKind.PresentPuzzleMode) == ModeUnlockKind.Puzzle &&
+                  ModeUnlockRules.KindForPresent(CoinKind.AwardPresent) == ModeUnlockKind.None, "r166.present.kindMapping");
+            Check(CoinRules.IsAwardItem(CoinKind.PresentMinigames) && CoinRules.IsAwardItem(CoinKind.PresentPuzzleMode) &&
+                  CoinRules.IsModeUnlockPresent(CoinKind.PresentMinigames) && CoinRules.IsModeUnlockPresent(CoinKind.PresentPuzzleMode) &&
+                  !CoinRules.IsModeUnlockPresent(CoinKind.AwardPresent), "r166.present.coinRulesClassification");
         }
         catch (Exception exception)
         {

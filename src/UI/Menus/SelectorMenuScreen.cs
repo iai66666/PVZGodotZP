@@ -143,6 +143,8 @@ public partial class SelectorMenuScreen : Control
     private OptionsOverlay? _options;
     private HelpNoteOverlay? _helpOverlay;
     private ChallengeMenuScreen? _challengeMenu;
+    private ModeLockedDialog? _modeLockedDialog;
+    private string _lockedDialogArg = string.Empty;
     private string _challengePageArg = string.Empty;
     private bool _challengeSelfTest;
     private ProfileDialogOverlay? _profileDialog;
@@ -310,6 +312,11 @@ public partial class SelectorMenuScreen : Control
             OpenChallengeMenu(pendingChallengePage);
         else if (!string.IsNullOrEmpty(_challengePageArg))
             OpenChallengeMenu(_challengePageArg);
+
+        // R166 screenshot probe only: --locked-dialog=<minigames|puzzle|survival> shows the same
+        // ModeLockedDialog that a real locked stone press opens. Normal play never passes this.
+        if (!string.IsNullOrEmpty(_lockedDialogArg) && !IsChallengeMenuOpen())
+            ShowLocked(_lockedDialogArg);
     }
 
     private void ParseStartupArgs()
@@ -357,6 +364,9 @@ public partial class SelectorMenuScreen : Control
                 case "challenge-selftest":
                     _challengeSelfTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     break;
+                case "locked-dialog":
+                    _lockedDialogArg = value;
+                    break;
             }
         }
         ParseStorePreviewArgs();
@@ -386,11 +396,20 @@ public partial class SelectorMenuScreen : Control
     /// </summary>
     private void ApplyProfileModeLocks(UserProfile? profile)
     {
-        // R165 (lead-confirmed scope exception): the three mode stones are always open, also for
-        // a fresh profile, so Mini-Games / Puzzle / Survival can be entered without finishing
-        // Adventure. --startup-modes=locked still explicitly calls SetAllModesUnlocked(false)
-        // for parity probes (it is applied in ParseStartupArgs before this method is skipped).
-        SetAllModesUnlocked(true);
+        // R166: restore the original 1.0.0.1051 rules (R165's "all directly selectable" scope
+        // exception ends here). GameSelector::SyncProfile 508-521: HasFinishedAdventure() opens
+        // all three; otherwise PlayerInfo's mHasUnlockedMinigames / mHasUnlockedPuzzleMode /
+        // mHasUnlockedSurvivalMode open their own stone. Legacy R165 Unlocks tokens are honoured
+        // by ModeUnlockRules.IsModeUnlocked. A fresh profile has all three locked.
+        if (profile == null)
+        {
+            SetAllModesUnlocked(false);
+            return;
+        }
+        _minigamesLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Minigames);
+        _puzzleLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Puzzle);
+        _survivalLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Survival);
+        _modesUnlocked = !_minigamesLocked && !_puzzleLocked && !_survivalLocked;
     }
 
     private void SetAllModesUnlocked(bool unlocked)
@@ -788,7 +807,7 @@ public partial class SelectorMenuScreen : Control
                     ?? _assets.Texture("images/SelectorScreen_Survival_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, _minigamesLocked,
                 MiniGameHitPolygon, MiniGameHitSize);
-            mini.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageMinigames);
+            mini.Pressed += () => { if (_minigamesLocked) ShowLocked("Mini-Games"); else OpenChallengeMenu(ChallengeMenuCatalog.PageMinigames); };
             _buttons.Add(mini);
         }
         if (puzzleTexture != null)
@@ -798,7 +817,7 @@ public partial class SelectorMenuScreen : Control
                     ?? _assets.Texture("images/SelectorScreen_Challenges_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, _puzzleLocked,
                 PuzzleHitPolygon, PuzzleHitSize);
-            puzzle.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PagePuzzle);
+            puzzle.Pressed += () => { if (_puzzleLocked) ShowLocked("Puzzle"); else OpenChallengeMenu(ChallengeMenuCatalog.PagePuzzle); };
             _buttons.Add(puzzle);
         }
         if (survivalTexture != null)
@@ -808,7 +827,7 @@ public partial class SelectorMenuScreen : Control
                     ?? _assets.Texture("images/SelectorScreen_vasebreaker_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, _survivalLocked,
                 SurvivalHitPolygon, SurvivalHitSize);
-            survival.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageSurvival);
+            survival.Pressed += () => { if (_survivalLocked) ShowLocked("Survival"); else OpenChallengeMenu(ChallengeMenuCatalog.PageSurvival); };
             _buttons.Add(survival);
         }
 
@@ -1332,20 +1351,50 @@ public partial class SelectorMenuScreen : Control
         }
     }
 
+    /// <summary>
+    /// R166: original GameSelector::ButtonDepress locked branches (1180-1196) show the modal
+    /// LawnMessageBox(DIALOG_MESSAGE, [MODE_LOCKED], [MINIGAME/PUZZLE/SURVIVAL_LOCKED_MESSAGE],
+    /// [DIALOG_BUTTON_OK], "", BUTTONS_FOOTER) and return. No toast; the button's own Pressed
+    /// handler already played the single SOUND_GRAVEBUTTON (ButtonPress 1058-1070); the dialog's
+    /// OK press plays the same grave button, never MenuAudio.PlayClick.
+    /// </summary>
     private void ShowLocked(string mode)
     {
-        var modeKey = mode switch
+        var kind = mode switch
         {
-            "Mini-Games" => "MODE_MINIGAMES",
-            "Puzzle" => "MODE_PUZZLE",
-            "Survival" => "MODE_SURVIVAL",
-            _ => string.Empty,
+            "Mini-Games" or "MiniGames" or "minigames" or "Minigames" => ModeUnlockKind.Minigames,
+            "Puzzle" or "puzzle" => ModeUnlockKind.Puzzle,
+            "Survival" or "survival" => ModeUnlockKind.Survival,
+            _ => ModeUnlockKind.None,
         };
-        var localizedMode = string.IsNullOrEmpty(modeKey) ? mode : (_localization?.Get(modeKey) ?? mode);
-        var template = _localization?.Get("MENU_MODE_LOCKED") ?? "{MODE} locked — progress further in Adventure.";
-        _toast?.ShowMessage(template.Replace("{MODE}", localizedMode, StringComparison.Ordinal));
-        GD.Print("STARTUP selector locked mode: " + mode);
+        if (kind == ModeUnlockKind.None) return;
+        if (IsLockedDialogOpen() || IsChallengeMenuOpen() || _transitioning) return;
+        var dialog = new ModeLockedDialog
+        {
+            Name = "ModeLockedDialog",
+            Assets = _assets,
+            Localization = _localization,
+            Mode = kind,
+            PlayGraveButton = () => PlaySound(_grave),
+        };
+        dialog.Closed = () =>
+        {
+            _modeLockedDialog = null;
+            UpdateChangeUserHotspot();
+            UpdateChangeUserVisual();
+            QueueRedraw();
+        };
+        AddChild(dialog);
+        _modeLockedDialog = dialog;
+        MoveChild(dialog, GetChildCount() - 1);
+        UpdateChangeUserHotspot();
+        GD.Print($"STARTUP selector locked mode dialog: {mode} kind={kind}");
     }
+
+    public bool IsLockedDialogOpen() =>
+        _modeLockedDialog != null && GodotObject.IsInstanceValid(_modeLockedDialog) && _modeLockedDialog.IsOpen;
+
+    public ModeLockedDialog? ActiveLockedDialog => IsLockedDialogOpen() ? _modeLockedDialog : null;
 
     private void OpenOptions()
     {
@@ -1518,6 +1567,7 @@ public partial class SelectorMenuScreen : Control
     private bool HasOpenDialog() =>
         (_profileDialog != null && GodotObject.IsInstanceValid(_profileDialog)) ||
         (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay)) ||
+        IsLockedDialogOpen() ||
         IsChallengeMenuOpen() ||
         IsMoreSettingsOpen() ||
         IsAlmanacOverlayOpen() ||
@@ -1673,6 +1723,8 @@ public partial class SelectorMenuScreen : Control
             MoveChild(_moreSettingsPage!, GetChildCount() - 1);
         if (IsChallengeMenuOpen())
             MoveChild(_challengeMenu!, GetChildCount() - 1);
+        if (IsLockedDialogOpen())
+            MoveChild(_modeLockedDialog!, GetChildCount() - 1);
         UpdateChangeUserHotspot();
         UpdateChangeUserVisual();
         QueueRedraw();

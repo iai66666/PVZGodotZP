@@ -140,8 +140,10 @@ public partial class CoinSprite : Node2D
             // AWARD_CHOCOLATE draws glow at (-56,-50) + chocolate.png at mPos; MONEY_BAG and
             // BAG_DIAMOND draw moneybag_hi_res.png centred at half scale (mPos + (-mWidth/2,-mHeight/2)).
             var awardTint = new Color(1f, 1f, 1f, alpha);
-            if (coin.Kind == CoinKind.AwardPresent)
+            if (coin.Kind == CoinKind.AwardPresent || CoinRules.IsModeUnlockPresent(coin.Kind))
             {
+                // R166: original COIN_PRESENT_MINIGAMES / COIN_PRESENT_PUZZLE_MODE also use
+                // IMAGE_PRESENT at (mPosX, mPosY-20), exactly like COIN_AWARD_PRESENT.
                 if (_awardPresent != null) DrawPvzpCenterScaled(_awardPresent, new Vector2(coin.X, coin.Y - 20f), scale, awardTint);
             }
             else if (coin.Kind == CoinKind.AwardChocolate)

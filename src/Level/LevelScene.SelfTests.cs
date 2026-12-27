@@ -901,6 +901,11 @@ public partial class LevelScene
 
     private void RunSelfTest()
     {
+        if (_selfTestModeUnlock)
+        {
+            RunModeUnlockSelfTest();
+            return;
+        }
         if (_selfTestChooser)
         {
             RunChooserPolicySelfTest();

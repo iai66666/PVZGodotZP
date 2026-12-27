@@ -19,11 +19,19 @@ public partial class MainMenuScreen : Control
     private OptionsOverlay? _options;
     private MoreSettingsPage? _moreSettingsPage;
     private ChallengeMenuScreen? _challengeMenu;
+    private ModeLockedDialog? _modeLockedDialog;
+    private StartupAssets? _lockedDialogStartup;
+    private AudioStream? _graveCue;
+    private AudioStreamPlayer? _gravePlayer;
     private bool _navigating;
 
     /// <summary>R165: legacy MainMenuScreen also opens the original ChallengeScreen pages.</summary>
     public bool IsChallengeMenuOpen() =>
         _challengeMenu != null && GodotObject.IsInstanceValid(_challengeMenu) && _challengeMenu.IsOpen;
+
+    /// <summary>R166: legacy MainMenuScreen also shows the original locked-mode LawnMessageBox.</summary>
+    public bool IsLockedDialogOpen() =>
+        _modeLockedDialog != null && GodotObject.IsInstanceValid(_modeLockedDialog) && _modeLockedDialog.IsOpen;
 
     public bool IsMoreSettingsOpen() =>
         _moreSettingsPage != null && GodotObject.IsInstanceValid(_moreSettingsPage);
@@ -159,17 +167,22 @@ public partial class MainMenuScreen : Control
             new Vector2(405f, 79f), new Vector2(330f, 120f), "ADVENTURE", locked: false);
         adventure.Pressed += OnAdventure;
 
+        // R166: restore original per-profile mode locks (fresh profile: all three locked).
+        var profile = UserProfileStore.GetCurrentProfile() ?? UserProfileStore.LoadOrCreate();
+        var minigamesLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Minigames);
+        var puzzleLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Puzzle);
+        var survivalLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Survival);
         var minigames = CreateButton("MiniGamesButton", "menu_btn_minigames.png", "menu_btn_minigames_hl.png",
-            new Vector2(406f, 173f), new Vector2(326f, 133f), "MINI-GAMES", locked: false);
-        minigames.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageMinigames);
+            new Vector2(406f, 173f), new Vector2(326f, 133f), "MINI-GAMES", locked: minigamesLocked);
+        minigames.Pressed += () => { if (minigamesLocked) ShowLocked("Mini-Games"); else OpenChallengeMenu(ChallengeMenuCatalog.PageMinigames); };
 
         var puzzle = CreateButton("PuzzleButton", "menu_btn_puzzle.png", "menu_btn_puzzle_hl.png",
-            new Vector2(410f, 257f), new Vector2(286f, 122f), "PUZZLE", locked: false);
-        puzzle.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PagePuzzle);
+            new Vector2(410f, 257f), new Vector2(286f, 122f), "PUZZLE", locked: puzzleLocked);
+        puzzle.Pressed += () => { if (puzzleLocked) ShowLocked("Puzzle"); else OpenChallengeMenu(ChallengeMenuCatalog.PagePuzzle); };
 
         var survival = CreateButton("SurvivalButton", "menu_btn_survival.png", "menu_btn_survival_hl.png",
-            new Vector2(413f, 328f), new Vector2(266f, 123f), "SURVIVAL", locked: false);
-        survival.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageSurvival);
+            new Vector2(413f, 328f), new Vector2(266f, 123f), "SURVIVAL", locked: survivalLocked);
+        survival.Pressed += () => { if (survivalLocked) ShowLocked("Survival"); else OpenChallengeMenu(ChallengeMenuCatalog.PageSurvival); };
 
         var options = CreateLabelButton("OptionsBag", "menu_label_options.png", "menu_label_options_hl.png",
             new Vector2(548f, 440f), new Vector2(90f, 100f), new Vector2(16f, 50f), "OPTIONS");
@@ -275,12 +288,60 @@ public partial class MainMenuScreen : Control
         transition.RequestBattle("1-1");
     }
 
+    /// <summary>R166: legacy MainMenuScreen locked-mode feedback is the same original modal
+    /// LawnMessageBox as the animated Selector: [MODE_LOCKED] + mode message + [DIALOG_BUTTON_OK].
+    /// One SOUND_GRAVEBUTTON (gravebutton.ogg) for the button press; never MenuAudio.PlayClick.</summary>
     private void ShowLocked(string mode)
     {
-        // Kept for the explicit --startup-modes=locked parity run only.
-        MenuAudio.PlayClick();
-        _toast.ShowMessage($"{mode} locked — progress further in Adventure.");
-        GD.Print($"MENU locked mode clicked: {mode}");
+        var kind = mode switch
+        {
+            "Mini-Games" or "MiniGames" or "minigames" => ModeUnlockKind.Minigames,
+            "Puzzle" or "puzzle" => ModeUnlockKind.Puzzle,
+            "Survival" or "survival" => ModeUnlockKind.Survival,
+            _ => ModeUnlockKind.None,
+        };
+        if (kind == ModeUnlockKind.None || IsLockedDialogOpen() || IsChallengeMenuOpen()) return;
+        var startup = _lockedDialogStartup ??= new StartupAssets();
+        if (!startup.Validate())
+        {
+            GD.PrintErr("MENU legacy locked dialog: startup assets invalid");
+            return;
+        }
+        // Legacy screen text is hard-coded English, but follow the current profile's language for
+        // the original localized LawnMessageBox (same strings as the animated Selector).
+        var profile = UserProfileStore.GetCurrentProfile();
+        if (!string.IsNullOrWhiteSpace(profile?.Language))
+            startup.LoadLocalization(profile.Language);
+        else
+            startup.LoadLocalization(StartupLanguage.DetectOsLanguage());
+        var dialog = new ModeLockedDialog
+        {
+            Name = "ModeLockedDialog",
+            Assets = startup,
+            Localization = startup.Localization,
+            Mode = kind,
+            PlayGraveButton = () => PlayLegacyGrave(startup),
+        };
+        dialog.Closed = () => { _modeLockedDialog = null; };
+        AddChild(dialog);
+        _modeLockedDialog = dialog;
+        PlayLegacyGrave(startup);
+        GD.Print($"MENU locked mode dialog: {mode} kind={kind}");
+    }
+
+    private void PlayLegacyGrave(StartupAssets startup)
+    {
+        if (_gravePlayer == null || !GodotObject.IsInstanceValid(_gravePlayer))
+        {
+            _gravePlayer = new AudioStreamPlayer { Name = "LegacyGraveSfx" };
+            AddChild(_gravePlayer);
+        }
+        _graveCue ??= startup.Sound("gravebutton.ogg");
+        if (_graveCue == null) return;
+        GD.Print("MENU locked gravebutton cue");
+        _gravePlayer.Stop();
+        _gravePlayer.Stream = _graveCue;
+        _gravePlayer.Play();
     }
 
     /// <summary>R165: Mini-Games / Puzzle / Survival open the same original ChallengeScreen pages
@@ -356,7 +417,7 @@ public partial class MainMenuScreen : Control
             return;
         if (key.Keycode != Key.Escape)
             return;
-        if (IsChallengeMenuOpen())
+        if (IsChallengeMenuOpen() || IsLockedDialogOpen())
             return;
         if (_options != null && GodotObject.IsInstanceValid(_options))
             return;

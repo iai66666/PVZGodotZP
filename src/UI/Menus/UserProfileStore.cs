@@ -82,6 +82,15 @@ public sealed class UserProfile
     /// </summary>
     public int AdventureClears { get; set; }
 
+    /// <summary>R166: original PlayerInfo::mHasUnlockedMinigames / mHasUnlockedPuzzleMode /
+    /// mHasUnlockedSurvivalMode. Fresh profiles start locked (false). The first-time Adventure
+    /// 3-2 / 4-6 unlock presents set the first two (Coin::Collect), finishing Adventure opens
+    /// all three (GameSelector::SyncProfile HasFinishedAdventure). Legacy R165 Unlocks tokens
+    /// (MINIGAMES / PUZZLE / SURVIVAL ...) are promoted by NormalizeProfile.</summary>
+    public bool HasUnlockedMinigames { get; set; }
+    public bool HasUnlockedPuzzleMode { get; set; }
+    public bool HasUnlockedSurvivalMode { get; set; }
+
     /// <summary>r141: 原版 PlayerInfo::mNeedsMagicTacoReward (+0x340). 4-4 的 COIN_TACO/AwardScreen
     /// 之后保留到下一关入口商店对话（CRAZY_DAVE_603）才清掉并换 1 枚 COIN_DIAMOND。旧档缺省 false。</summary>
     public bool NeedsMagicTacoReward { get; set; }
@@ -190,6 +199,9 @@ public sealed class UserProfile
         Unlocks = new List<string>(Unlocks ?? new List<string>()),
         AdventureFinished = AdventureFinished,
         AdventureClears = AdventureClears,
+        HasUnlockedMinigames = HasUnlockedMinigames,
+        HasUnlockedPuzzleMode = HasUnlockedPuzzleMode,
+        HasUnlockedSurvivalMode = HasUnlockedSurvivalMode,
         NeedsMagicTacoReward = NeedsMagicTacoReward,
         MagicTacoRewardLevel = MagicTacoRewardLevel,
         Purchases = Purchases,
@@ -528,6 +540,9 @@ public static class UserProfileStore
         profile.Unlocks = new List<string>(record.Unlocks);
         profile.AdventureFinished = record.AdventureFinished;
         profile.AdventureClears = record.AdventureClears;
+        profile.HasUnlockedMinigames = record.HasUnlockedMinigames;
+        profile.HasUnlockedPuzzleMode = record.HasUnlockedPuzzleMode;
+        profile.HasUnlockedSurvivalMode = record.HasUnlockedSurvivalMode;
         profile.NeedsMagicTacoReward = record.NeedsMagicTacoReward;
         profile.MagicTacoRewardLevel = record.MagicTacoRewardLevel;
         profile.Purchases = record.Purchases;
@@ -1204,6 +1219,11 @@ public static class UserProfileStore
             profile.AdventureClears = adventureClears;
             changed = true;
         }
+        // R166 mode unlock flags: promote old R165 Unlocks tokens (MINIGAMES / PUZZLE / SURVIVAL ...)
+        // into the dedicated bool flags; fresh profiles stay locked. AdventureFinished is read
+        // separately by ModeUnlockRules.IsModeUnlocked (HasFinishedAdventure opens all three).
+        if (ModeUnlockRules.PromoteLegacyUnlockTokens(profile))
+            changed = true;
         // R165 ChallengeScreen records: null from an older save -> empty map; keys trimmed and
         // case-insensitively merged with max(); negative / zero entries are dropped.
         if (profile.ChallengeRecords == null)
