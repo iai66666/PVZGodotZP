@@ -23,6 +23,10 @@ docs/evidence/
 *.pck
 *.zip
 
+# Android export: generated raw asset payload (local copyrighted assets) and Gradle build dir
+/android_payload/
+/android/
+
 # Python tools
 __pycache__/
 *.py[cod]

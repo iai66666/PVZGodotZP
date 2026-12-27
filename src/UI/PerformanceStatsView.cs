@@ -133,6 +133,24 @@ public partial class PerformanceStatsView : Control
 
     private float BlockHeightLogical => _font == null ? 0f : _font.LineHeight * 2f + LineGapLogical;
 
+    /// <summary>v1.0.0: height of the two-line readout block in logical pixels (0 when no font).</summary>
+    public float StatsBlockHeightLogical => BlockHeightLogical;
+
+    /// <summary>
+    /// v1.0.0: physical top edge of the FPS/TPS block including its 1px outline. The mobile
+    /// speed button is anchored above this line: bottom = StatsTopPhysical - StatsMarginLogical * scale.
+    /// </summary>
+    public float StatsTopPhysical
+    {
+        get
+        {
+            if (PhysicalSize.Y <= 0f)
+                return 0f;
+            var s = LayoutScale;
+            return PhysicalSize.Y - StatsMarginLogical * s - BlockHeightLogical * s - OutlinePixelsLogical * s;
+        }
+    }
+
     /// <summary>Physical-pixel ink rect of the two text lines, including the 1px logical outline.</summary>
     public Rect2 InkRectPhysical
     {

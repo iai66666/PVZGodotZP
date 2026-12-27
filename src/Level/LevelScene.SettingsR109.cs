@@ -48,6 +48,37 @@ public sealed partial class LevelScene
     /// <summary>r138 expected simulated TPS at 100 Hz for the selected stage (100/30/200).</summary>
     public int SpeedCycleTargetTps => _speedCycle.TargetTps;
 
+    /// <summary>
+    /// v1.0.0: read-only TAB-equivalent gate used by the mobile speed toggle button. True
+    /// exactly while PressSpeedCycleHotkey would accept a press: Battle phase, not paused,
+    /// no resume prompt, no in-level Almanac and the cycle not suspended. Chooser (not
+    /// Battle) and every pause state are therefore closed.
+    /// </summary>
+    public bool SpeedCycleToggleAvailable =>
+        _runtime != null && _runtime.Phase == LevelPhase.Battle &&
+        !_paused && !_resumePrompt && !_inLevelAlmanacOpen && !_speedCycle.Suspended;
+
+    /// <summary>v1.0.0 read-only gate description for logs and probes.</summary>
+    public string SpeedCycleToggleGate => _runtime == null
+        ? "no-runtime"
+        : $"phase={_runtime.Phase} paused={_paused} resumePrompt={_resumePrompt} " +
+          $"almanac={_inLevelAlmanacOpen} suspended={_speedCycle.Suspended}";
+
+    /// <summary>
+    /// v1.0.0: the mobile-only 切换流速 button calls this one entry point. It goes through the
+    /// same PressSpeedCycleHotkey gate/handler as the Tab key (Battle only; pause, resume
+    /// prompt and in-level Almanac ignored; 100 -> 30 -> 200 -> 100, same Engine.TimeScale).
+    /// </summary>
+    public void PressSpeedCycleFromMobileButton()
+    {
+        if (!SpeedCycleToggleAvailable)
+        {
+            GD.Print($"LEVEL speed cycle ignored source=mobile-toggle gate {SpeedCycleToggleGate}");
+            return;
+        }
+        PressSpeedCycleHotkey("mobile-toggle");
+    }
+
     /// <summary>r109 compat: true while the 30 TPS (0.3x) stage is selected (also while paused).</summary>
     public bool SlowModeActive => _speedCycle.Stage == SpeedStage.Slow;
     /// <summary>True while this scene currently owns Engine.TimeScale=0.3.</summary>

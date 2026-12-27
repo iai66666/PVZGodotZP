@@ -4,6 +4,7 @@ using System.IO;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI;
 
@@ -80,9 +81,21 @@ public static class WidescreenArt
             if (_root != null)
                 return _root;
             var env = OS.GetEnvironment(AssetRootEnvironmentVariable);
-            _root = string.IsNullOrWhiteSpace(env)
-                ? ProjectSettings.GlobalizePath(DefaultRoot)
-                : MenuAssets.ToAbsolutePath(env);
+            if (!string.IsNullOrWhiteSpace(env))
+            {
+                _root = MenuAssets.ToAbsolutePath(env);
+            }
+            else if (AndroidAssetBootstrap.IsAndroid)
+            {
+                // The APK ships the wide layer as raw bytes under android_payload; after the
+                // one-time bootstrap it sits beside the extracted startup_slice in user://.
+                AndroidAssetBootstrap.EnsureExtracted();
+                _root = AndroidAssetBootstrap.ExtractedRoot(AndroidAssetBootstrap.WidescreenLayer);
+            }
+            else
+            {
+                _root = ProjectSettings.GlobalizePath(DefaultRoot);
+            }
             return _root;
         }
     }

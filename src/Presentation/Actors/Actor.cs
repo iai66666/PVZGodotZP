@@ -440,11 +440,11 @@ public abstract partial class Actor : Node2D
             _healthOverlayLastShieldHealth = state.ShieldHealth;
             _healthOverlayLastShieldMaxHealth = state.ShieldMaxHealth;
         }
-        label.Visible = true;
-        UpdateHealthOverlayPlacement(label, isZombie, overlayHost);
+        var labelVisible = UpdateHealthOverlayPlacement(label, isZombie, overlayHost);
+        label.Visible = labelVisible;
     }
 
-    private void UpdateHealthOverlayPlacement(HealthOverlayLabel label, bool isZombie, IActorHealthOverlayHost overlayHost)
+    private bool UpdateHealthOverlayPlacement(HealthOverlayLabel label, bool isZombie, IActorHealthOverlayHost overlayHost)
     {
         // r141: overlay ON the actor body. Use the centre of the live visible ink AABB (body/head/
         // companion/extra layers all share the same Sprite transform). NOT above the head, no HUD
@@ -460,6 +460,18 @@ public abstract partial class Actor : Node2D
             centerX = 40f;
             centerY = 40f;
         }
+        // v1.0.0 user: the throwers' animated arm/basket ink made the number wobble on every attack.
+        // Cabbage/Kernel/Melon/Winter Melon now use the fixed body-core point (the 80x80 cell centre)
+        // mapped through the Sprite's current DRAW transform. The Sprite root carries only the static
+        // height/roof offset plus any real body-following offset (e.g. Bungee lifting the plant); it
+        // never contains the arm animation, so the label stays pinned to the body through the throw.
+        else if (!isZombie && HealthOverlayRules.UsesStablePultBodyCoreAnchor(State.Definition.LegacyId))
+        {
+            var core = new Vector2(HealthOverlayRules.PlantBodyCoreCenterX, HealthOverlayRules.PlantBodyCoreCenterY);
+            var mapped = Sprite != null ? Sprite.Transform * core : core;
+            centerX = mapped.X;
+            centerY = mapped.Y;
+        }
         else if (Sprite != null && Sprite.TryGetCurrentInkBounds(out var ink) && ink.Size.X > 0.5f && ink.Size.Y > 0.5f)
         {
             centerX = ink.Position.X + ink.Size.X * 0.5f;
@@ -473,23 +485,20 @@ public abstract partial class Actor : Node2D
         var inkRect = label.LocalInkRect;
         var halfWidth = inkRect.Size.X * 0.5f;
         var halfHeight = inkRect.Size.Y * 0.5f;
+        // v1.0.0: Bungee carrier / still-carried sky-drop cargo use their real drawn centre while in
+        // the air. Their label must not be clamped to the viewport edges (the old top clamp turned an
+        // off-screen altitude -3000 actor into a "ghost" at the top-right) and is hidden until its
+        // own ink block actually overlaps the visible area. Grounded phases keep the old placement.
+        var actualScreenPosition = isZombie &&
+            HealthOverlayRules.IsBungeeAirborneForHealthOverlay(State.IsBungeeZombie, State.Altitude, State.BungeeDropImmune);
         // Horizontal limits follow the LIVE visible span: 4:3 = [2,798], 16:9 wide = [-131,931].
-        // Vertical limit is only anti-offscreen at the 800x600 edges; top-row blocks are never
-        // pushed down to a HUD safe line (labels may overlap HUD/other labels by design).
-        var safeLeft = overlayHost.HealthOverlayLeftLimit;
-        var safeRight = overlayHost.HealthOverlayRightLimit;
-        if (!(safeRight - safeLeft > 1f))
-        {
-            safeLeft = HealthOverlayRules.DefaultLeftLimit;
-            safeRight = HealthOverlayRules.DefaultRightLimit;
-        }
-        var minCenterX = safeLeft + halfWidth;
-        var maxCenterX = MathF.Max(minCenterX, safeRight - halfWidth);
-        var worldCenterX = Mathf.Clamp(State.X + centerX, minCenterX, maxCenterX);
-        var minCenterY = HealthOverlayRules.DefaultTopLimit + halfHeight;
-        var maxCenterY = MathF.Max(minCenterY, HealthOverlayRules.DefaultBottomLimit - halfHeight);
-        var worldCenterY = Mathf.Clamp(State.Y + centerY, minCenterY, maxCenterY);
-        label.PlaceCentered(new Vector2(worldCenterX, worldCenterY));
+        // Vertical limit is derived from the same 2..598 visible area. Normal actors are clamped to
+        // it for anti-offscreen; pults stay on their fixed body core; airborne Bungee is gated above.
+        var placement = HealthOverlayRules.PlaceHealthLabel(
+            State.X + centerX, State.Y + centerY, halfWidth, halfHeight,
+            overlayHost.HealthOverlayLeftLimit, overlayHost.HealthOverlayRightLimit, actualScreenPosition);
+        label.PlaceCentered(new Vector2(placement.CenterX, placement.CenterY));
+        return placement.Visible;
     }
 
     /// <summary>r123: called at the very end of SyncVisualFrame after every sprite cursor, pose,

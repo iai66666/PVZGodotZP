@@ -155,4 +155,65 @@ public static class HealthOverlayRules
         if (isPlant == isZombie) return false; // kinds are exclusive; corrupt both/neither never shows
         return isPlant ? plantDisplayEnabled : zombieDisplayEnabled;
     }
+
+    // v1.0.0 health-anchor: whole-body throw-arm plants (投手). Their live silhouette AABB is swept by
+    // the animated arm/basket, so a centroid of that ink makes the number chase the arm. Pin the
+    // readout to the 80x80 cell's body core instead (expressed in the neutral actor/sprite space).
+    public const float PlantBodyCoreCenterX = 40f;
+    public const float PlantBodyCoreCenterY = 40f;
+
+    /// <summary>Only the four lobbed-thrower plants are moved to the fixed body-core anchor.
+    /// Cattail keeps its own R156 root anchor in Actor (not touched by this rule).</summary>
+    public static bool UsesStablePultBodyCoreAnchor(string? legacyId) =>
+        legacyId?.ToUpperInvariant() switch
+        {
+            "CABBAGE_PULT" or "KERNEL_PULT" or "MELON_PULT" or "WINTER_MELON" => true,
+            _ => false,
+        };
+
+    /// <summary>v1.0.0: the Bungee carrier (Diving / DivingScreaming / Rising while its mAltitude is
+    /// positive) and its still-carried sky-drop cargo (BungeeDropImmune) are drawn at mPosY - mAltitude.
+    /// They can therefore start thousands of pixels above the visible viewport. Grounded phases
+    /// (AtBottom / Grabbing at altitude 0, and the tick a falling Bungee reaches the ground) keep the
+    /// normal live-ink anchor and edge clamp.</summary>
+    public static bool IsBungeeAirborneForHealthOverlay(bool isBungeeZombie, float altitude, bool bungeeDropImmune) =>
+        bungeeDropImmune || (isBungeeZombie && altitude > 0f);
+
+    /// <summary>The block rectangle (centre +/- half extents, matching label ink including outline) overlaps
+    /// the visible content area. leftLimit/rightLimit are the host's live span limits and already include
+    /// ScreenEdgeMarginLogical; top/bottom use the same 2..598 limits as the r141 clamp.</summary>
+    public static bool LabelOverlapsVisibleArea(float centerX, float centerY, float halfWidth, float halfHeight,
+        float leftLimit, float rightLimit) =>
+        centerX + halfWidth >= leftLimit && centerX - halfWidth <= rightLimit &&
+        centerY + halfHeight >= DefaultTopLimit && centerY - halfHeight <= DefaultBottomLimit;
+
+    /// <summary>v1.0.0 health block placement. Normal actors keep the r141 anti-offscreen clamp.
+    /// actualScreenPosition is the Bungee-in-air path: never clamp its real position (that produced
+    /// the top-right ghost before it entered the screen); the block is visible only while its own
+    /// rectangle overlaps the live visible area. Returns the raw position even when hidden so the
+    /// next sync can reveal it without a jump.</summary>
+    public static HealthLabelPlacement PlaceHealthLabel(
+        float anchorX, float anchorY, float halfWidth, float halfHeight,
+        float leftLimit, float rightLimit, bool actualScreenPosition)
+    {
+        if (!(rightLimit - leftLimit > 1f))
+        {
+            leftLimit = DefaultLeftLimit;
+            rightLimit = DefaultRightLimit;
+        }
+        if (actualScreenPosition)
+            return new HealthLabelPlacement(anchorX, anchorY,
+                LabelOverlapsVisibleArea(anchorX, anchorY, halfWidth, halfHeight, leftLimit, rightLimit));
+        var minCenterX = leftLimit + halfWidth;
+        var maxCenterX = MathF.Max(minCenterX, rightLimit - halfWidth);
+        var minCenterY = DefaultTopLimit + halfHeight;
+        var maxCenterY = MathF.Max(minCenterY, DefaultBottomLimit - halfHeight);
+        return new HealthLabelPlacement(
+            Math.Clamp(anchorX, minCenterX, maxCenterX),
+            Math.Clamp(anchorY, minCenterY, maxCenterY),
+            true);
+    }
 }
+
+/// <summary>v1.0.0: resolved health block centre and whether the block should be visible at all.</summary>
+public readonly record struct HealthLabelPlacement(float CenterX, float CenterY, bool Visible);
