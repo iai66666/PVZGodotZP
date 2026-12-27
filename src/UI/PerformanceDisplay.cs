@@ -45,9 +45,6 @@ public partial class PerformanceDisplay : CanvasLayer
     private Vector2 _lastLayoutPhysical;
     private Vector2 _lastLayoutVisible;
     private Transform2D _appliedInverseFinal = Transform2D.Identity;
-    private MobileSpeedToggleButton _mobileToggle = null!;
-    private bool _mobileToggleWanted;
-    private int _mobileToggleVisibilityChanges;
 
     // ------------------------- probe/read-only state -------------------------
     public bool StatsVisible => _view != null && _view.Visible;
@@ -66,26 +63,14 @@ public partial class PerformanceDisplay : CanvasLayer
     public Vector2 StatsLogicalVisibleSize => _view?.LogicalSize ?? Vector2.Zero;
     public Rect2 StatsInkRectPhysical => _view?.InkRectPhysical ?? default;
     public float StatsMarginPixels => (_view?.LayoutScale ?? 1f) * PerformanceStatsView.StatsMarginLogical;
+    /// <summary>v1.0.2: logical height of the FPS/TPS block for the current locale font.</summary>
+    public float StatsBlockHeightLogical => _view?.StatsBlockHeightLogical ?? 0f;
+    /// <summary>v1.0.2: physical top edge of the FPS/TPS ink block (incl. outline).</summary>
+    public float StatsTopPhysical => _view?.StatsTopPhysical ?? 0f;
     public bool IsSimulationTpsSource => _statsShown && _isSimulationTpsSource;
     public bool FpsLimitAppliedBySettings => _limitOwnedBySettings;
     public int AppliedFpsLimit => _appliedFpsLimit;
     public string FpsLimitSkipReason => _limitSkipReason;
-
-    // ------------------- v1.0.0 mobile speed toggle probes -------------------
-    public bool MobileSpeedOsDetected => MobilePlatform.IsMobileOs;
-    public string MobileSpeedOsName => MobilePlatform.OsName;
-    public string MobileSpeedOsTestOverride => MobilePlatform.TestOsOverride;
-    public bool MobileSpeedToggleVisible => _mobileToggleWanted && _mobileToggle != null && _mobileToggle.Visible;
-    public string MobileSpeedToggleLabel => MobileSpeedToggleButton.Caption;
-    public int MobileSpeedToggleActivatedCount => _mobileToggle?.ActivatedCount ?? 0;
-    public bool MobileSpeedToggleHovered => _mobileToggle?.Hovered ?? false;
-    public bool MobileSpeedToggleDown => _mobileToggle?.Down ?? false;
-    public float MobileSpeedToggleUiScale => _mobileToggle?.UiScale ?? 0f;
-    public string MobileSpeedToggleFontName => _mobileToggle?.CaptionFontName ?? "missing";
-    public int MobileSpeedToggleVisibilityChanges => _mobileToggleVisibilityChanges;
-    /// <summary>v1.0.0 read-only: last physical window-pixel rect of the mobile speed button.</summary>
-    public Rect2 MobileSpeedToggleRectPhysical => _mobileToggle == null ? default :
-        new Rect2(_mobileToggle.Position, _mobileToggle.Size);
 
     public override void _Ready()
     {
@@ -97,10 +82,9 @@ public partial class PerformanceDisplay : CanvasLayer
         _view = new PerformanceStatsView { Name = "StatsView", Visible = false };
         AddChild(_view);
         _view.Configure(_assets);
-        _mobileToggle = new MobileSpeedToggleButton { Name = "MobileSpeedToggleButton", Visible = false };
-        AddChild(_mobileToggle);
-        _mobileToggle.Configure(_assets);
-        _mobileToggle.Activated += OnMobileSpeedToggleActivated;
+        // v1.0.2: load the readout locale/font even when the stats are OFF (the default): the
+        // LevelScene HUD mobile buttons anchor above the readout block using its real height.
+        PollLocale(NowUs(), force: true);
         LevelRuntime.SimulationTicksAdvanced += OnSimulationTicksAdvanced;
         ApplySettingsFpsLimit("startup");
         SyncStatsVisibility("startup");
@@ -109,15 +93,12 @@ public partial class PerformanceDisplay : CanvasLayer
                  $"engineMaxFps={Engine.MaxFps} owned={_limitOwnedBySettings} skip={_limitSkipReason} " +
                  $"engineArgs=[{string.Join(' ', OS.GetCmdlineArgs())}] " +
                  $"processFixedFps={PerformancePreferences.HasCommandLineSwitch(System.Environment.GetCommandLineArgs(), "--fixed-fps")} " +
-                 $"userArgs=[{string.Join(' ', OS.GetCmdlineUserArgs())}] " +
-                 $"mobileOs={MobilePlatform.IsMobileOs} os={MobilePlatform.OsName} testOs=\"{MobilePlatform.TestOsOverride}\"");
+                 $"userArgs=[{string.Join(' ', OS.GetCmdlineUserArgs())}]");
     }
 
     public override void _ExitTree()
     {
         LevelRuntime.SimulationTicksAdvanced -= OnSimulationTicksAdvanced;
-        if (_mobileToggle != null)
-            _mobileToggle.Activated -= OnMobileSpeedToggleActivated;
         if (ReferenceEquals(Instance, this))
             Instance = null;
     }
@@ -210,19 +191,14 @@ public partial class PerformanceDisplay : CanvasLayer
     {
         if (MenuSettings.ShowPerformanceStats != _statsShown)
             SyncStatsVisibility("settings");
-        var now = NowUs();
-        if (_statsShown)
-        {
-            _frameTimes.Add(now);
-            Prune(_frameTimes, now - WindowUs);
-        }
-        var toggleChanged = SyncMobileSpeedToggle();
-        if (_statsShown || MobileSpeedToggleVisible)
-            UpdateLayout(force: toggleChanged);
-        if (MobileSpeedToggleVisible)
-            LayoutMobileSpeedToggle();
+        // v1.0.2: keep the readout layout metrics fresh even while the text is hidden (default
+        // OFF); the HUD-layer mobile buttons read the same ink top / LayoutScale.
+        UpdateLayout(force: false);
         if (!_statsShown)
             return;
+        var now = NowUs();
+        _frameTimes.Add(now);
+        Prune(_frameTimes, now - WindowUs);
         var simulationActive = IsSimulationActive();
         if (simulationActive != _isSimulationTpsSource)
             SwitchTpsSource(simulationActive);
@@ -241,77 +217,6 @@ public partial class PerformanceDisplay : CanvasLayer
         Prune(tpsSource, updateNow - WindowUs);
         var tps = RateFromWindow(tpsSource, updateNow);
         _view.SetStats(fps, tps, _isSimulationTpsSource ? "simulation" : "physics");
-    }
-
-    /// <summary>
-    /// v1.0.0: the only visibility rule of the mobile speed button: an OS-level mobile
-    /// platform (Android/iOS) AND a live LevelScene whose TAB speed-cycle gate is open
-    /// (Battle, not paused, no resume prompt, no in-level Almanac, cycle not suspended).
-    /// On desktop MobilePlatform.IsMobileOs is false, so it is never shown.
-    /// </summary>
-    private bool SyncMobileSpeedToggle()
-    {
-        var want = false;
-        LevelScene? level = null;
-        if (MobilePlatform.IsMobileOs)
-        {
-            level = FindActiveLevel();
-            want = level != null && level.SpeedCycleToggleAvailable;
-        }
-        var changed = want != _mobileToggleWanted;
-        if (changed)
-        {
-            _mobileToggleWanted = want;
-            _mobileToggle.Visible = want;
-            _mobileToggleVisibilityChanges++;
-            if (!want)
-                _mobileToggle.ResetPointerState();
-            GD.Print($"PERF mobile_toggle visible={want} os={MobilePlatform.OsName} " +
-                     $"testOs=\"{MobilePlatform.TestOsOverride}\" mobileOs={MobilePlatform.IsMobileOs} " +
-                     $"level={(level != null ? level.Name : "none")} " +
-                     $"gate={(level != null ? level.SpeedCycleToggleGate : "no-level")}");
-        }
-        return changed;
-    }
-
-    private LevelScene? FindActiveLevel()
-    {
-        if (!IsInsideTree())
-            return null;
-        foreach (var node in GetTree().GetNodesInGroup(PerformancePreferences.SimulationGroup))
-        {
-            if (node is LevelScene level && GodotObject.IsInstanceValid(level))
-                return level;
-        }
-        return null;
-    }
-
-    /// <summary>Place the 117x46 button directly above the FPS/TPS ink block, same left margin.</summary>
-    private void LayoutMobileSpeedToggle()
-    {
-        var s = _view.LayoutScale;
-        if (s <= 0f || !float.IsFinite(s))
-            s = 1f;
-        var margin = PerformanceStatsView.StatsMarginLogical * s;
-        var width = MobileSpeedToggleButton.LogicalWidth * s;
-        var height = MobileSpeedToggleButton.LogicalHeight * s;
-        var top = _view.StatsTopPhysical;
-        var y = MathF.Max(0f, top - margin - height);
-        _mobileToggle.ApplyLayout(new Rect2(margin, y, width, height), s);
-    }
-
-    private void OnMobileSpeedToggleActivated()
-    {
-        var level = FindActiveLevel();
-        GD.Print($"PERF mobile_toggle click count={_mobileToggle.ActivatedCount} os={MobilePlatform.OsName} " +
-                 $"testOs=\"{MobilePlatform.TestOsOverride}\" stageBefore={(level != null ? level.BattleSpeedStage.ToString() : "none")} " +
-                 $"timeScale={Engine.TimeScale:F1}");
-        if (level == null)
-            return;
-        level.PressSpeedCycleFromMobileButton();
-        GD.Print($"PERF mobile_toggle click result stage={level.BattleSpeedStage} " +
-                 $"targetTps={level.SpeedCycleTargetTps} timeScale={Engine.TimeScale:F1} " +
-                 $"gate={level.SpeedCycleToggleGate}");
     }
 
     private void OnSimulationTicksAdvanced(int count)

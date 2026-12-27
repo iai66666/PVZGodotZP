@@ -18,8 +18,13 @@ public static class MenuSettings
     public static float SfxVolume { get; set; } = 0.7f;
     public static bool FullScreen { get; set; }
     public static bool Acceleration3D { get; set; } = true;
-    /// <summary>r102: false = classic 4:3 (800x600, keep/fractional, black bars); true = 16:9 expand (content centered, side stage).</summary>
-    public static bool Widescreen16x9 { get; set; }
+    /// <summary>
+    /// v1.0.2: default ON only when the setting has never been saved (no config file / no
+    /// video/widescreen16x9 key): a fresh install starts in 16:9. An existing config with an
+    /// explicit video/widescreen16x9=false is always honoured — the value is read once at
+    /// load and never force-enabled again. false = classic 4:3 (800x600); true = 16:9.
+    /// </summary>
+    public static bool Widescreen16x9 { get; set; } = true;
     /// <summary>r107: replace original startup_slice textures with the local HD repair pack mirror.
     /// Default OFF. Changing it is persisted here; a newly entered screen/level resolves the new
     /// mode (the main menu also rebuilds its assets when the More Settings page closes).</summary>
@@ -158,6 +163,8 @@ public static class MenuSettings
         SfxVolume = Mathf.Clamp((float)config.GetValue("audio", "sfx", SfxVolume).AsDouble(), 0f, 1f);
         FullScreen = config.GetValue("video", "fullscreen", FullScreen).AsBool();
         Acceleration3D = config.GetValue("video", "acceleration3d", Acceleration3D).AsBool();
+        // v1.0.2: only a missing key falls back to the new default (true). A saved false from
+        // any previous version is a user choice and stays OFF on every launch.
         Widescreen16x9 = config.GetValue("video", "widescreen16x9", Widescreen16x9).AsBool();
         // r144: the More Settings HD Textures option was removed; old saved hd_textures values are ignored.
         HdTextures = false;

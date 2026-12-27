@@ -3970,6 +3970,15 @@ public partial class LevelScene : Control
             _hudLayer.QueueRedraw();
             _tooltipLayer.QueueRedraw();
             _overlayLayer.QueueRedraw();
+            UpdateMobileHudPointer(motion.Position);
+            return;
+        }
+        // v1.0.2: the mobile-only HUD stone buttons (植物显血/僵尸显血/切换流速) live in the
+        // same _hudLayer band as the top-right Menu button and own their own press/release.
+        if (@event is InputEventMouseButton mobileHudButton && mobileHudButton.ButtonIndex == MouseButton.Left &&
+            TryHandleMobileHudButtonMouse(mobileHudButton))
+        {
+            AcceptEvent();
             return;
         }
         if (@event is not InputEventMouseButton button)
@@ -7395,6 +7404,11 @@ public partial class LevelScene : Control
         }
 
         canvas.DrawSetTransform(Vector2.Zero);
+        // v1.0.2: mobile-only 植物显血 / 僵尸显血 / 切换流速 stone buttons on the SAME HudLayer
+        // as the top-right Menu button (drawn just above the FPS/TPS readout, below the
+        // overlay advice bands / tooltips / pause / dialogs). Non-Battle and cutscene states
+        // already returned above; DrawMobileHudButtons also re-checks the OS and hotkey gate.
+        DrawMobileHudButtons(canvas, leftShift);
         var hintBand = _definition.Presentation?.HintBand;
         if (hintBand != null && _fontHint != null &&
             !(hintBand.HideAfterFirstZombie && _runtime.AliveZombieCount > 0))

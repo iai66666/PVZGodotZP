@@ -13,9 +13,13 @@ namespace PVZGodotZP.UI.Menus;
 /// </summary>
 public static class StoneButtonArt
 {
-    public static void Draw(CanvasItem canvas, Rect2 rect, string label, bool down, bool hover, bool chinese,
-        Func<string, Texture2D?> texture, Func<string, MenuFont?> font,
-        Color cnGreen, Color cnGreenHover, float? cnPenXOverride = null)
+    /// <summary>
+    /// v1.0.2: the original three-slice stone background only (button_* / button_down_*).
+    /// StoneButtonArt.Draw uses it for the standard caption; the mobile HUD health buttons
+    /// draw the same slices and supply their own cn19 caption pass because the shipped
+    /// cn19 subset has no 血 glyph (see LevelScene.MobileButtons.cs).
+    /// </summary>
+    public static void DrawSlices(CanvasItem canvas, Rect2 rect, bool down, Func<string, Texture2D?> texture)
     {
         var prefix = down ? "button_down_" : "button_";
         var left = texture(prefix + "left.png");
@@ -38,6 +42,13 @@ public static class StoneButtonArt
         {
             canvas.DrawRect(rect, new Color(0.3f, 0.31f, 0.4f));
         }
+    }
+
+    public static void Draw(CanvasItem canvas, Rect2 rect, string label, bool down, bool hover, bool chinese,
+        Func<string, Texture2D?> texture, Func<string, MenuFont?> font,
+        Color cnGreen, Color cnGreenHover, float? cnPenXOverride = null)
+    {
+        DrawSlices(canvas, rect, down, texture);
 
         if (chinese)
         {

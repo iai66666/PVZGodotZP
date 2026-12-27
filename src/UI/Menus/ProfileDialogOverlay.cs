@@ -93,6 +93,14 @@ public partial class ProfileDialogOverlay : Control
     private List<DialogButtonInfo> _bgButtons = new();
     private bool _caretVisible = true;
     private ulong _caretForceUntil;
+    // v1.0.2: mobile OS soft-keyboard session for the custom-drawn name box (Android/iOS).
+    // _mobileKeyboardShown: Show was requested and neither Hide nor an OS dismissal ended it.
+    // _mobileKeyboardOpen: get_height() confirmed the keyboard is actually on screen.
+    private bool _mobileKeyboardShown;
+    private bool _mobileKeyboardOpen;
+    private bool _mobileKeyboardHeightSeen;
+    private bool _mobileKeyboardZeroPending;
+    private ulong _mobileKeyboardZeroSince;
     // r108: the profile dialog is click-only: no DialogDrag state (drag is opt-in, default off).
 
     // fonts
@@ -142,6 +150,8 @@ public partial class ProfileDialogOverlay : Control
 
     public override void _ExitTree()
     {
+        // v1.0.2: never leave the system keyboard on top of a following screen if this overlay is freed directly.
+        HideMobileKeyboard();
         s_liveDialogs.Remove(this);
     }
 
@@ -332,6 +342,9 @@ public partial class ProfileDialogOverlay : Control
         _caretForceUntil = Time.GetTicksMsec() + 600;
         ComputeLayout();
         UpdateHoverFromMouse();
+        // v1.0.2: entering NEW USER / RENAME USER focuses the single name box; leaving it (roster,
+        // confirm, message) or closing the dialog drops the soft keyboard. Desktop is a no-op.
+        SyncMobileKeyboardToMode();
         QueueRedraw();
     }
 
@@ -346,6 +359,7 @@ public partial class ProfileDialogOverlay : Control
     {
         if (_closed)
             return;
+        HideMobileKeyboard();
         _closed = true;
         GD.Print("PROFILE ui closed");
         Closed?.Invoke();
@@ -819,11 +833,25 @@ public partial class ProfileDialogOverlay : Control
 
     private void OnMouseDown(Vector2 position, bool doubleClick)
     {
+        // v1.0.2: on mobile OS a tap/focus on the visible name box raises the system keyboard.
+        // Button taps are allowed to finish their normal press/release Activate path first; that
+        // mode transition calls HideMobileKeyboard() so no mid-click keyboard reflow can eat the release.
+        if ((_mode is Mode.CreateUser or Mode.RenameUser) && EditBoxHitRect.Grow(1f).HasPoint(position))
+        {
+            ShowMobileKeyboard();
+            return;
+        }
         _hoverAction = HitButton(position);
         if (_hoverAction != DialogAction.None)
         {
             _pressedAction = _hoverAction;
             QueueRedraw();
+            return;
+        }
+        if (_mode is Mode.CreateUser or Mode.RenameUser)
+        {
+            // Focus left the name box: drop the keyboard, keep the name text and the edit mode.
+            HideMobileKeyboard();
             return;
         }
         if (_mode == Mode.UserList)
@@ -904,7 +932,9 @@ public partial class ProfileDialogOverlay : Control
 
     private bool HandleEditKey(InputEventKey key)
     {
-        if (key.Keycode is Key.Enter or Key.KpEnter)
+        // Soft keyboards on Android deliver Return via the IME action as Key.Enter and Backspace as
+        // Key.Backspace; accept the raw Unicode control codes too in case a keyboard only emits them.
+        if (key.Keycode is Key.Enter or Key.KpEnter || key.Unicode is 10 or 13)
         {
             Activate(DialogAction.Ok);
             return true;
@@ -914,7 +944,7 @@ public partial class ProfileDialogOverlay : Control
             Activate(DialogAction.Cancel);
             return true;
         }
-        if (key.Keycode == Key.Backspace)
+        if (key.Keycode == Key.Backspace || key.Unicode == 8)
         {
             if (_editText.Length > 0)
             {
@@ -968,10 +998,114 @@ public partial class ProfileDialogOverlay : Control
         }
     }
 
+    // ------------------------------------------------------------------ v1.0.2 mobile OS virtual keyboard
+
+    private const ulong KeyboardDismissGraceMs = 150;
+
+    /// <summary>v1.0.2: visible name box bounds (border included) in dialog-local coordinates.</summary>
+    private Rect2 EditBoxHitRect => new(_editRect.Position - new Vector2(8f, 4f), _editRect.Size + new Vector2(16f, 8f));
+
+    /// <summary>v1.0.2: the name box in global canvas coordinates, the counterpart of LineEdit::get_global_rect().</summary>
+    private Rect2 EditBoxGlobalRect()
+    {
+        var box = EditBoxHitRect.Grow(1f);
+        var transform = GetGlobalTransformWithCanvas();
+        var topLeft = transform * box.Position;
+        var bottomRight = transform * box.End;
+        return new Rect2(topLeft, bottomRight - topLeft);
+    }
+
+    /// <summary>v1.0.2: wake/refresh the OS soft keyboard for the name box. Android/iOS only; desktop is a no-op.</summary>
+    private void ShowMobileKeyboard()
+    {
+        if (_closed || !IsEditingName || !MobileVirtualKeyboard.IsSupported)
+            return;
+        var cursor = _editText.Length;
+        MobileVirtualKeyboard.Show(_editText, EditBoxGlobalRect(), DisplayServer.VirtualKeyboardType.Default,
+            EditMaxChars, cursor, cursor);
+        _mobileKeyboardShown = true; // Show requested; actual visibility is confirmed via get_height() in _Process.
+        _mobileKeyboardOpen = false;
+        _mobileKeyboardHeightSeen = false;
+        _mobileKeyboardZeroPending = false;
+        _mobileKeyboardZeroSince = 0;
+        _caretForceUntil = Time.GetTicksMsec() + 600;
+        QueueRedraw();
+    }
+
+    /// <summary>v1.0.2: hide the OS soft keyboard for the current name-edit session (no-op on desktop).</summary>
+    private void HideMobileKeyboard()
+    {
+        var wasShown = _mobileKeyboardShown;
+        _mobileKeyboardShown = false;
+        _mobileKeyboardOpen = false;
+        _mobileKeyboardHeightSeen = false;
+        _mobileKeyboardZeroPending = false;
+        _mobileKeyboardZeroSince = 0;
+        if (wasShown && MobileVirtualKeyboard.IsSupported)
+            MobileVirtualKeyboard.Hide();
+    }
+
+    /// <summary>v1.0.2: keep keyboard ownership aligned with the dialog mode (name edit &lt;-&gt; roster/message/close).</summary>
+    private void SyncMobileKeyboardToMode()
+    {
+        if (_mode is Mode.CreateUser or Mode.RenameUser)
+            ShowMobileKeyboard();
+        else
+            HideMobileKeyboard();
+    }
+
+    /// <summary>
+    /// v1.0.2: Android/iOS can dismiss the soft keyboard without a Godot key event (system Back
+    /// or the IME hide button). virtual_keyboard_get_height() is &gt; 0 while it is visible and 0
+    /// while hidden. After a positive height was seen, a stable zero (past the hide animation
+    /// grace) ends the session: the dialog stays in its name edit mode with its text intact and
+    /// the next tap on the name box calls Show again. Android 7/8 may report 0 on the first
+    /// opening frames, so a session that has never reported a positive height stays shown.
+    /// </summary>
+    private void PollMobileKeyboard()
+    {
+        if (!_mobileKeyboardShown)
+            return;
+        if (!MobileVirtualKeyboard.IsSupported)
+        {
+            _mobileKeyboardShown = false;
+            _mobileKeyboardOpen = false;
+            _mobileKeyboardHeightSeen = false;
+            _mobileKeyboardZeroPending = false;
+            return;
+        }
+        if (MobileVirtualKeyboard.GetHeight() > 0)
+        {
+            _mobileKeyboardHeightSeen = true;
+            _mobileKeyboardOpen = true;
+            _mobileKeyboardZeroPending = false;
+            return;
+        }
+        if (!_mobileKeyboardHeightSeen)
+            return;
+        var now = Time.GetTicksMsec();
+        if (!_mobileKeyboardZeroPending)
+        {
+            _mobileKeyboardZeroPending = true;
+            _mobileKeyboardZeroSince = now;
+            return;
+        }
+        if (now - _mobileKeyboardZeroSince < KeyboardDismissGraceMs)
+            return;
+        // OS-initiated dismissal: keep the name text and edit mode, only forget the keyboard session.
+        _mobileKeyboardShown = false;
+        _mobileKeyboardOpen = false;
+        _mobileKeyboardHeightSeen = false;
+        _mobileKeyboardZeroPending = false;
+        _mobileKeyboardZeroSince = 0;
+        QueueRedraw();
+    }
+
     public override void _Process(double delta)
     {
         if (_closed)
             return;
+        PollMobileKeyboard();
         if (_mode is Mode.CreateUser or Mode.RenameUser)
         {
             var visible = Time.GetTicksMsec() < _caretForceUntil || (Time.GetTicksMsec() / 530UL) % 2UL == 0UL;
@@ -1238,6 +1372,13 @@ public partial class ProfileDialogOverlay : Control
     public Rect2 ScreenDialogRect => new(_origin, new Vector2(_dialogW, _dialogH));
     public Rect2 ProbeListRect => _listRect;
     public Rect2 ProbeEditRect => _editRect;
+    // v1.0.2 mobile keyboard read-only probes (no platform side effects).
+    public bool ProbeMobileKeyboardSupported => MobileVirtualKeyboard.IsSupported;
+    public bool ProbeMobileKeyboardShown => _mobileKeyboardShown;
+    public bool ProbeMobileKeyboardOpen => _mobileKeyboardOpen;
+    public bool ProbeMobileKeyboardHeightSeen => _mobileKeyboardHeightSeen;
+    public Rect2 ProbeEditBoxHitRect => EditBoxHitRect;
+    public Rect2 ProbeEditBoxGlobalRect => EditBoxGlobalRect();
     public IReadOnlyList<string> ProbeButtons
     {
         get
