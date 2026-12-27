@@ -113,5 +113,10 @@ $Final = Join-Path $OutDir ("PVZGodotZP-v$Version.apk")
 Copy-Item $OutFile $Final -Force
 $h1 = (Get-FileHash $OutFile -Algorithm SHA256).Hash; $h2 = (Get-FileHash $Final -Algorithm SHA256).Hash
 if ($h1 -ne $h2) { throw 'copied APK hash mismatch' }
+# Retain only the newest versioned APK in the release folder (user policy: no old APKs).
+$resolvedFinal = [IO.Path]::GetFullPath($Final)
+Get-ChildItem -LiteralPath $OutDir -File -Filter 'PVZGodotZP-v*.apk' |
+    Where-Object { [IO.Path]::GetFullPath($_.FullName) -ine $resolvedFinal } |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force; Write-Host "  removed old APK: $($_.Name)" }
 if (-not $KeepStage) { Write-Host "  (staging kept at $StageRoot for logs; delete it if space is needed)" }
 Write-Host "OK APK=$Final bytes=$((Get-Item $Final).Length) sha256=$h2 exit=$exportCode"
