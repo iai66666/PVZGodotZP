@@ -23,15 +23,16 @@ public static class ReanimDefinitionLoader
         AllowTrailingCommas = true,
     };
 
-    public static ReanimDefinition LoadFile(string path, string? name = null)
+    public static ReanimDefinition LoadFile(string path, string? name = null, List<string>? warnings = null)
     {
         if (!File.Exists(path))
             throw new FileNotFoundException($"reanim JSON not found: {path}", path);
         var stem = name ?? Path.GetFileNameWithoutExtension(path);
-        return Parse(File.ReadAllText(path), stem, path);
+        return Parse(File.ReadAllText(path), stem, path, warnings);
     }
 
-    public static ReanimDefinition Parse(string json, string name, string sourcePath = "")
+    public static ReanimDefinition Parse(string json, string name, string sourcePath = "",
+        List<string>? warnings = null)
     {
         var doc = JsonSerializer.Deserialize<ReanimJsonDoc>(json, JsonOptions)
                   ?? throw new InvalidDataException($"empty reanim JSON: {sourcePath}");
@@ -50,7 +51,7 @@ public static class ReanimDefinitionLoader
             throw new InvalidDataException($"reanim '{name}' has no timeline frames");
         if (maxFrame >= timelineFrames)
         {
-            GD.PushWarning($"reanim '{name}': keyframe {maxFrame} is outside timeline {timelineFrames}; extending timeline");
+            Warn(warnings, $"reanim '{name}': keyframe {maxFrame} is outside timeline {timelineFrames}; extending timeline");
             timelineFrames = maxFrame + 1;
         }
 
@@ -63,12 +64,14 @@ public static class ReanimDefinitionLoader
         {
             var frames = new ReanimFrame[timelineFrames];
             var state = new ReanimFrame();
-            var byFrame = new Dictionary<int, ReanimJsonKeyframe>();
+            // v1.0.3: frame index array instead of one Dictionary per track. Reanimation frames
+            // are dense, so direct indexing removes hashing from the hottest expansion loop.
+            var byFrame = new ReanimJsonKeyframe?[timelineFrames];
             foreach (var kf in jsonTrack.Keyframes ?? new List<ReanimJsonKeyframe>())
             {
                 if (kf.Frame < 0 || kf.Frame >= timelineFrames)
                 {
-                    GD.PushWarning($"reanim '{name}' track '{jsonTrack.Name}': frame {kf.Frame} out of range, skipped");
+                    Warn(warnings, $"reanim '{name}' track '{jsonTrack.Name}': frame {kf.Frame} out of range, skipped");
                     continue;
                 }
                 byFrame[kf.Frame] = kf;
@@ -76,7 +79,8 @@ public static class ReanimDefinitionLoader
 
             for (var i = 0; i < timelineFrames; i++)
             {
-                if (byFrame.TryGetValue(i, out var kf))
+                var kf = byFrame[i];
+                if (kf != null)
                 {
                     if (kf.X.HasValue) state.X = kf.X.Value;
                     if (kf.Y.HasValue) state.Y = kf.Y.Value;
@@ -139,7 +143,7 @@ public static class ReanimDefinitionLoader
                 }
                 if (end < start)
                 {
-                    GD.PushWarning($"reanim '{name}': animation '{animName}' has invalid span {span.Start}..{span.End}");
+                    Warn(warnings, $"reanim '{name}': animation '{animName}' has invalid span {span.Start}..{span.End}");
                     continue;
                 }
                 animations.Add(new ReanimAnimation(animName, start, end));
@@ -167,7 +171,7 @@ public static class ReanimDefinitionLoader
 
         if (animations.Count == 0)
         {
-            GD.PushWarning($"reanim '{name}': no animations found, adding anim_all");
+            Warn(warnings, $"reanim '{name}': no animations found, adding anim_all");
             animations.Add(new ReanimAnimation("anim_all", 0, timelineFrames - 1));
         }
 
@@ -211,6 +215,17 @@ public static class ReanimDefinitionLoader
             return true;
         }
         return false;
+    }
+
+    /// <summary>v1.0.3: title preload collects warnings off the main thread instead of paying for
+    /// 15 native stack-trace prints while the loading bar is moving. Other callers keep the
+    /// historical GD.PushWarning behaviour.</summary>
+    private static void Warn(List<string>? warnings, string message)
+    {
+        if (warnings != null)
+            warnings.Add(message);
+        else
+            GD.PushWarning(message);
     }
 
     private sealed class ReanimJsonDoc

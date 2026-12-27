@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
@@ -304,6 +305,21 @@ public static class WidescreenArt
         }
         try
         {
+            // v1.0.3: StartupPreloader enumerates this whole directory asynchronously and stores
+            // decoded wide art in the shared raw cache. Keep validating the published dimensions
+            // here, but reuse the already-uploaded Texture2D on first use.
+            if (AssetCache.TryGetTexture(full, out var shared))
+            {
+                if (shared.GetWidth() != expectedWidth || shared.GetHeight() != expectedHeight)
+                {
+                    Cache[relative] = null;
+                    NoteOnce($"wrong dimensions {relative}: got {shared.GetWidth()}x{shared.GetHeight()} expected {expectedWidth}x{expectedHeight}");
+                    return null;
+                }
+                Cache[relative] = shared;
+                GD.Print($"WIDESCREEN art loaded {relative} {expectedWidth}x{expectedHeight}");
+                return shared;
+            }
             var image = Image.LoadFromFile(full);
             if (image == null || image.IsEmpty())
             {
@@ -318,6 +334,7 @@ public static class WidescreenArt
                 return null;
             }
             var texture = ImageTexture.CreateFromImage(image);
+            AssetCache.StoreTexture(full, texture);
             Cache[relative] = texture;
             GD.Print($"WIDESCREEN art loaded {relative} {expectedWidth}x{expectedHeight}");
             return texture;

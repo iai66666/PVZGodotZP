@@ -139,6 +139,23 @@ public sealed class MenuFont
         return font;
     }
 
+    /// <summary>v1.0.3: resolve the BMFont page from the .fnt header so the preloader can decode
+    /// the PNG on a worker; MenuFont.Load itself still parses metrics and validates the page.</summary>
+    public static string? FindPagePath(string fntPath)
+    {
+        var directory = Path.GetDirectoryName(fntPath) ?? ".";
+        foreach (var rawLine in File.ReadLines(fntPath))
+        {
+            var line = rawLine.Trim();
+            if (!line.StartsWith("page ", StringComparison.Ordinal))
+                continue;
+            var fields = ParseFields(line, line.IndexOf(' ') + 1);
+            if (fields.TryGetValue("file", out var file) && !string.IsNullOrWhiteSpace(file))
+                return Path.GetFullPath(Path.Combine(directory, file));
+        }
+        return null;
+    }
+
     public bool Covers(string text)
     {
         foreach (var character in text)

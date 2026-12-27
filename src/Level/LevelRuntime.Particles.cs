@@ -261,12 +261,25 @@ public sealed partial class LevelRuntime
 
     private void AdvanceProjectileParticles()
     {
-        if (_projectileParticles.ActiveEffects > 0 && Bridge is IActorCombatBridge combat)
+        if (_projectileParticles.ActiveEffects > 0)
         {
-            _projectileParticles.FollowAnchors(handle => ResolveParticleAnchor(combat, handle));
+            // The real bridge owns a handle -> ActorState dictionary. Resolve attached splat
+            // anchors through it instead of asking SnapshotActors() once per active effect:
+            // SnapshotActors validates every actor field on each call (O(actors * effects * tick)).
+            if (Bridge is ActorSceneBridge sceneBridge)
+                _projectileParticles.FollowAnchors(handle => ResolveParticleAnchor(sceneBridge, handle));
+            else if (Bridge is IActorCombatBridge combat)
+                _projectileParticles.FollowAnchors(handle => ResolveParticleAnchor(combat, handle));
         }
 
         _projectileParticles.Advance();
+    }
+
+    private static (float X, float Y)? ResolveParticleAnchor(ActorSceneBridge bridge, long handle)
+    {
+        if (bridge.TryGetActorState((int)handle) is { IsZombie: true, IsAlive: true } zombie)
+            return (zombie.X, zombie.Y);
+        return null;
     }
 
     private static (float X, float Y)? ResolveParticleAnchor(IActorCombatBridge combat, long handle)
@@ -322,8 +335,9 @@ public sealed partial class LevelRuntime
         ProjectileHitCount++;
         LastProjectileHit = new ProjectileHitRecord(projectile.Id, projectile.ProjectileId, projectileX,
             zombie.X, splatX, splatY, projectile.Row);
-        GD.Print($"LEVEL projectile hit id={projectile.Id} type={projectile.ProjectileId} " +
-                 $"pX={projectileX:F1} zX={zombie.X:F1} splat=({splatX:F1},{splatY:F1}) row={projectile.Row}");
+        if (CombatTrace.Enabled)
+            GD.Print($"LEVEL projectile hit id={projectile.Id} type={projectile.ProjectileId} " +
+                     $"pX={projectileX:F1} zX={zombie.X:F1} splat=({splatX:F1},{splatY:F1}) row={projectile.Row}");
     }
 
     /// <summary>Projectile::DoImpact else-branch (no zombie): world-space splat at mPos+12.</summary>

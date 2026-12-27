@@ -44,6 +44,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     private List<ActorSnapshot>? _snapshotCache;
     private List<ActorInstance>? _zombieInstancesCache;
     private List<ActorInstance>? _plantInstancesCache;
+    // Tick-scoped read cache used only by LevelRuntime.UpdateProjectiles. Unlike the public
+    // SnapshotActors() validity probe (which must notice direct external state mutations), this
+    // list is rebuilt when a bridge combat mutator invalidates it and at the start of each
+    // 100 Hz bridge tick. All callers in one projectile pass only read it.
+    private List<ActorSnapshot>? _tickSnapshotCache;
+    // Fast empty-board guard for TorchwoodZones(): counts anything on the entity layer that
+    // owns a torchwood component, regardless of aliveness. Rebuilt only on membership changes.
+    // A non-zero count keeps the original live scan so mid-tick death/removal semantics are exact.
+    private int _torchwoodComponentActorCount;
     // r102: direct children of the entity layer that are advanced by SyncTickDrivenLimbParticles.
     // Rebuilt whenever a child enters or leaves the layer (ChildEnteredTree/ChildExitingTree).
     private List<Node>? _tickDrivenChildren;
@@ -541,6 +550,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public void Tick(int tick)
     {
         _ = tick;
+        _tickSnapshotCache = null;
         _anyMindControlledZombie = false;
         foreach (var candidate in _actors.Values)
         {
@@ -716,6 +726,13 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     {
         _zombieInstancesCache = null;
         _plantInstancesCache = null;
+        var torchwoodCount = 0;
+        foreach (var actor in _actors.Values)
+        {
+            if (GodotObject.IsInstanceValid(actor) && actor.State.Definition.HasComponent("torchwood"))
+                torchwoodCount++;
+        }
+        _torchwoodComponentActorCount = torchwoodCount;
     }
 
     private void SyncTickDrivenLimbParticles(int tick)
@@ -1564,7 +1581,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         if (_actors.TryGetValue(target.Handle, out var victim) && GodotObject.IsInstanceValid(victim))
         {
             if (ActorSimulation.ApplyDamage(victim.State, damage, kind, this))
-                GD.Print($"LEVEL actor died handle={target.Handle} by {source.ActorId}");
+            {
+                if (CombatTrace.Enabled)
+                    GD.Print($"LEVEL actor died handle={target.Handle} by {source.ActorId}");
+            }
         }
         _host?.Report(new ActorSceneEvent("damage", (int)source.Handle, damage, source.ActorId.ToString()));
     }
@@ -1839,6 +1859,25 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         // therefore never modified and remain valid snapshots for their holders.
         if (_snapshotCache is { } cached && SnapshotMatchesCache(cached))
             return cached;
+        var list = BuildSnapshotList();
+        _snapshotCache = list;
+        return list;
+    }
+
+    /// <summary>
+    /// Fast, tick-scoped read-only snapshots for UpdateProjectiles. The public
+    /// SnapshotActors() below deliberately revalidates every field so direct external state
+    /// mutations remain visible; that costs O(actors) per projectile. This cache is cleared
+    /// at each Bridge.Tick and by every combat mutator used by the projectile pass, so its
+    /// contents match what SnapshotActors() would return at each read site.
+    /// </summary>
+    public IReadOnlyList<ActorSnapshot> TickScopedSnapshots() =>
+        _tickSnapshotCache ??= BuildSnapshotList();
+
+    public void InvalidateTickScopedSnapshots() => _tickSnapshotCache = null;
+
+    private List<ActorSnapshot> BuildSnapshotList()
+    {
         var list = new List<ActorSnapshot>(_actors.Count);
         foreach (var actor in _actors.Values)
         {
@@ -1846,7 +1885,6 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 continue;
             list.Add(MakeActorSnapshot(actor.State));
         }
-        _snapshotCache = list;
         return list;
     }
 
@@ -1975,7 +2013,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             return false;
         }
         var died = ActorSimulation.ApplyDamage(actor.State, damage, kind, this, flags);
-        if (died)
+        if (died && CombatTrace.Enabled)
             GD.Print($"LEVEL actor died handle={handle} damage={damage}");
         // R121 R16-DATA/MECH: DetachShield during LADDER eating raises EatRestartPending; source
         // applies PlayZombieReanim immediately in this projectile-impact tick (before any butter).
@@ -1985,6 +2023,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         // Sync then sees the guard and does not decrement again.
         if (actor.State.EatRestartPending)
             actor.SyncVisualFrame();
+        _tickSnapshotCache = null;
         return died;
     }
 
@@ -1992,7 +2031,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     {
         if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
             return 0;
-        return ActorSimulation.ApplyHelmetOnlyDamage(actor.State, damage, this);
+        var dealt = ActorSimulation.ApplyHelmetOnlyDamage(actor.State, damage, this);
+        _tickSnapshotCache = null;
+        return dealt;
     }
 
     public int ApplyShieldOnlyDamage(int handle, int damage)
@@ -2002,6 +2043,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         var dealt = ActorSimulation.ApplyShieldOnlyDamage(actor.State, damage, this);
         if (actor.State.EatRestartPending)
             actor.SyncVisualFrame(); // R121: same-tick DetachShield eating restart presentation
+        _tickSnapshotCache = null;
         return dealt;
     }
 
@@ -2127,6 +2169,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         if (!ActorSimulation.ApplyButter(actor.State, this))
             return false;
         actor.SyncVisualFrame();
+        _tickSnapshotCache = null;
         return true;
     }
 
@@ -2140,6 +2183,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         // Projectile::DoImpact → DrawReanim happen in the same update; reflect the new
         // countdown on the live reanim now rather than waiting for the next render frame.
         actor.SyncVisualFrame();
+        _tickSnapshotCache = null;
         return newlyChilled;
     }
 
@@ -2373,6 +2417,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// The component parameters are the only source of geometry (no actor id switch).</summary>
     public IReadOnlyList<TorchwoodZone> TorchwoodZones()
     {
+        // Every straight pea asks for zones once per 100 Hz tick. With no Torchwood on the
+        // board the original scan allocated an empty list and still walked every actor.
+        if (_torchwoodComponentActorCount == 0)
+            return Array.Empty<TorchwoodZone>();
         var zones = new List<TorchwoodZone>();
         foreach (var actor in _actors.Values)
         {
@@ -2417,6 +2465,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             return false;
         state.RemoveColdEffects();
         actor.SyncVisualFrame();
+        _tickSnapshotCache = null;
         return true;
     }
 }

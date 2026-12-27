@@ -29,9 +29,12 @@ public sealed partial class LevelRuntime
                 return rakeRow;
         var row = _rowPicker.PickWithRowFilter(_rng, _waveIndex, WaveCount,
             candidate => RowCanHaveZombieType(definition, candidate, _waveIndex, IsSurvivalMode));
-            GD.Print($"LEVEL host row pick actor={zombieActorId} row={row} wave={_waveIndex}/{WaveCount} " +
-                     $"mowerWave=[{MowerWaveSummary()}] raw=[{WeightSummary(_rowPicker.LastRawWeight)}] " +
-                     $"smooth=[{WeightSummary(_rowPicker.LastSmoothWeight)}]");
+            if (CombatTrace.Enabled)
+            {
+                GD.Print($"LEVEL host row pick actor={zombieActorId} row={row} wave={_waveIndex}/{WaveCount} " +
+                         $"mowerWave=[{MowerWaveSummary()}] raw=[{WeightSummary(_rowPicker.LastRawWeight)}] " +
+                         $"smooth=[{WeightSummary(_rowPicker.LastSmoothWeight)}]");
+            }
             return row;
         }
         // Malformed data: still consume exactly one row-pick draw like the original path.

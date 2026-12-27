@@ -485,6 +485,9 @@ public sealed partial class LevelRuntime
         return plan;
     }
 
+    private static IReadOnlyList<ActorSnapshot> ProjectileSnapshots(IActorCombatBridge combat) =>
+        combat is ActorSceneBridge liveBridge ? liveBridge.TickScopedSnapshots() : combat.SnapshotActors();
+
     private void UpdateProjectiles()
     {
         if (Bridge is not IActorCombatBridge combat)
@@ -511,7 +514,7 @@ public sealed partial class LevelRuntime
                     var clearedLadders = 0;
                     if (Bridge is ActorSceneBridge cobScene)
                     {
-                        foreach (var snap in combat.SnapshotActors())
+                        foreach (var snap in ProjectileSnapshots(combat))
                         {
                             // R151 M5/F-07: KillAllZombiesInRadius only skips mDead; Dying is
                             // still EffectedByDamage(127) and ApplyBurn handles it. Boss row
@@ -524,6 +527,7 @@ public sealed partial class LevelRuntime
                                 continue;
                             if (cobScene.TryGetActorState(snap.Handle) is not { } zState) continue;
                             ActorSimulation.ApplyBurn(zState, (IActorHost)cobScene);
+                            cobScene.InvalidateTickScopedSnapshots();
                             burned++;
                         }
                         // R151 M5/F-07 Board.cpp9404-9417: also GridItemDie every ladder in
@@ -541,7 +545,8 @@ public sealed partial class LevelRuntime
                     Audio.PlayCue("hit");
                     Audio.PlayCue("doomshroom");
                     RequestScreenShake(3, -4, 12);
-                    GD.Print($"LEVEL cob explosion id={cobBig.Id} center=({cx:F1},{cy:F1}) row={cobBig.TargetRow} hits={burned} laddersCleared={clearedLadders} flags={(int)cobBig.RangeFlags}");
+                    if (CombatTrace.Enabled)
+                        GD.Print($"LEVEL cob explosion id={cobBig.Id} center=({cx:F1},{cy:F1}) row={cobBig.TargetRow} hits={burned} laddersCleared={clearedLadders} flags={(int)cobBig.RangeFlags}");
                     _projectiles.RemoveAt(i);
                 }
                 continue;
@@ -564,7 +569,7 @@ public sealed partial class LevelRuntime
                         if (lob.HitGround)
                         {
                             ActorSnapshot? plantHit = null;
-                            foreach (var candidate in combat.SnapshotActors())
+                            foreach (var candidate in ProjectileSnapshots(combat))
                             {
                                 if (!candidate.IsPlant || !candidate.IsAlive || candidate.Row != lob.Row) continue;
                                 if (MathF.Abs(candidate.X - lob.X) > 70f) continue;
@@ -603,13 +608,17 @@ public sealed partial class LevelRuntime
                                     {
                                         // Reflecting: bounce particle + splat, projectile Dies, plant untouched.
                                         Audio.PlayCue("splat");
-                                        GD.Print($"LEVEL umbrella reflect type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle} state={umbrella.State}");
+                                        if (CombatTrace.Enabled)
+                                            GD.Print($"LEVEL umbrella reflect type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle} state={umbrella.State}");
                                     }
                                     else if (umbrella.State != UmbrellaComponent.StateTriggered)
                                     {
                                         Audio.PlayCue("boing");
                                         umbrella.GetComponent<UmbrellaComponent>()?.TryTrigger(umbrella);
-                                        GD.Print($"LEVEL umbrella trigger type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle}");
+                                        if (Bridge is ActorSceneBridge umbrellaBridge)
+                                            umbrellaBridge.InvalidateTickScopedSnapshots();
+                                        if (CombatTrace.Enabled)
+                                            GD.Print($"LEVEL umbrella trigger type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle}");
                                     }
                                     _projectiles.RemoveAt(i);
                                 }
@@ -619,22 +628,26 @@ public sealed partial class LevelRuntime
                                     // mEatenFlashCountdown=max(old,25) before applying the damage.
                                     // Same 25-tick white flash counter as the original plant hit.
                                     hpActor?.RefreshEatenFlash(25, Tick);
+                                    if (Bridge is ActorSceneBridge plantHitBridge)
+                                        plantHitBridge.InvalidateTickScopedSnapshots();
                                     combat.ApplyDamageToActor(hp.Handle, lob.Damage, DamageKind.Normal,
                                         lob.DamageFlagsOnHit(false));
-                                    GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={hp.Handle} health={hp.Health}");
+                                    if (CombatTrace.Enabled)
+                                        GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={hp.Handle} health={hp.Health}");
                                     _projectiles.RemoveAt(i);
                                 }
                             }
                             else
                             {
-                                GD.Print($"LEVEL lob ground id={lob.Id} type=BASKETBALL x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
+                                if (CombatTrace.Enabled)
+                                    GD.Print($"LEVEL lob ground id={lob.Id} type=BASKETBALL x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
                                 _projectiles.RemoveAt(i);
                             }
                         }
                         continue;
                     }
                     ActorSnapshot? lobHit = null;
-                    foreach (var candidate in combat.SnapshotActors())
+                    foreach (var candidate in ProjectileSnapshots(combat))
                     {
                         // R162 B09: Projectile::FindCollisionTarget 239 also accepts ZOMBIE_BOSS from any
                         // projectile row (aZombie->mZombieType == ZOMBIE_BOSS || aZombie->mRow == mRow);
@@ -663,7 +676,7 @@ public sealed partial class LevelRuntime
                         if (lob.Definition.Family == ProjectileFamily.Melon)
                         {
                             var melonTargets = new List<ActorSnapshot>();
-                            foreach (var cand in combat.SnapshotActors())
+                            foreach (var cand in ProjectileSnapshots(combat))
                                 if (MelonSplashRules.IsHit(cand, lob)) melonTargets.Add(cand);
                             var others = 0;
                             foreach (var t in melonTargets) if (t.Handle != lobZombie.Handle) others++;
@@ -683,7 +696,8 @@ public sealed partial class LevelRuntime
                                     if (newlyChilled && !string.IsNullOrWhiteSpace(lob.Definition.ChillCue))
                                         Audio.PlayCue(lob.Definition.ChillCue);
                                 }
-                                GD.Print($"LEVEL melon splash target={t.Handle} damage={dmg} splash={t.Handle != lobZombie.Handle} row={t.Row} x={t.X:F1}");
+                                if (CombatTrace.Enabled)
+                                    GD.Print($"LEVEL melon splash target={t.Handle} damage={dmg} splash={t.Handle != lobZombie.Handle} row={t.Row} x={t.X:F1}");
                             }
                         }
                         else
@@ -698,9 +712,10 @@ public sealed partial class LevelRuntime
                         // (lastX-38,lastY+23); zombie branch attaches it with the generic
                         // AddAttachedParticle offset (52, clamp20..100) and no LOBBED x-shift.
                         SpawnProjectileHitParticles(lob, lob.X, lobZombie);
-                        GD.Print($"LEVEL lob hit id={lob.Id} type={lob.ProjectileId} damage={lob.Damage} " +
-                                 $"flags={lob.DamageFlagsOnHit(lobZombie.FireResistant)} hitX={lob.CollisionX} hitY={lob.CollisionY} " +
-                                 $"zX={lobZombie.X:F1} zHelmet={lobZombie.HelmetHealth} zHealth={lobZombie.Health} row={lob.Row}");
+                        if (CombatTrace.Enabled)
+                            GD.Print($"LEVEL lob hit id={lob.Id} type={lob.ProjectileId} damage={lob.Damage} " +
+                                     $"flags={lob.DamageFlagsOnHit(lobZombie.FireResistant)} hitX={lob.CollisionX} hitY={lob.CollisionY} " +
+                                     $"zX={lobZombie.X:F1} zHelmet={lobZombie.HelmetHealth} zHealth={lobZombie.Health} row={lob.Row}");
                         _projectiles.RemoveAt(i);
                         continue;
                     }
@@ -718,7 +733,7 @@ public sealed partial class LevelRuntime
                             // DoImpact(nullptr): IsSplashDamage(MELON) is true, DoSplashDamage(nullptr)
                             // splashes every hit candidate with splash damage (no direct80).
                             var melonTargets = new List<ActorSnapshot>();
-                            foreach (var cand in combat.SnapshotActors())
+                            foreach (var cand in ProjectileSnapshots(combat))
                                 if (MelonSplashRules.IsHit(cand, lob)) melonTargets.Add(cand);
                             var splashDamage = MelonSplashRules.SplashForOthers(lob, melonTargets.Count);
                             foreach (var t in melonTargets)
@@ -732,10 +747,12 @@ public sealed partial class LevelRuntime
                                     if (newlyChilled && !string.IsNullOrWhiteSpace(lob.Definition.ChillCue))
                                         Audio.PlayCue(lob.Definition.ChillCue);
                                 }
-                                GD.Print($"LEVEL melon ground splash target={t.Handle} damage={splashDamage} row={t.Row} x={t.X:F1}");
+                                if (CombatTrace.Enabled)
+                                    GD.Print($"LEVEL melon ground splash target={t.Handle} damage={splashDamage} row={t.Row} x={t.X:F1}");
                             }
                         }
-                        GD.Print($"LEVEL lob ground id={lob.Id} type={lob.ProjectileId} x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
+                        if (CombatTrace.Enabled)
+                            GD.Print($"LEVEL lob ground id={lob.Id} type={lob.ProjectileId} x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
                         _projectiles.RemoveAt(i);
                         continue;
                     }
@@ -747,7 +764,7 @@ public sealed partial class LevelRuntime
                 // R147 P44 steering uses only the locked handle while it is alive and damage-
                 // eligible (range flags 11). Target centre = zombieRect centre; no retarget.
                 var targetValid = false;
-                foreach (var locked in combat.SnapshotActors())
+                foreach (var locked in ProjectileSnapshots(combat))
                 {
                     if (locked.Handle != homingSteer.TargetHandle)
                         continue;
@@ -802,7 +819,7 @@ public sealed partial class LevelRuntime
 
             ActorSnapshot? hit = null;
             var homingHit = projectile as HomingSpikeProjectile;
-            foreach (var snapshot in combat.SnapshotActors())
+            foreach (var snapshot in ProjectileSnapshots(combat))
             {
                 // R147 P44 MOTION_HOMING only collides with its locked handle (all rows allowed).
                 // R162 B: Projectile::FindCollisionTarget 239 accepts ZOMBIE_BOSS from any

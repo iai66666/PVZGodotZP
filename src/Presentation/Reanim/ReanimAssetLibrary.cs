@@ -27,13 +27,20 @@ public sealed class ReanimAssetLibrary
         public List<string> Warnings { get; init; } = null!;
     }
 
+    /// <summary>CPU-side reanim texture ready to be uploaded by the main thread.</summary>
+    public sealed class PreparedReanimTexture
+    {
+        public Image Image { get; init; } = null!;
+        public string OriginalPath { get; init; } = "";
+        public string LoadPath { get; init; } = "";
+    }
+
     // R167: indexing ~2650 files and parsing the reanim manifest/cel metadata is pure static
     // bundle information. Share it between the preloader, menus and LevelScene instances.
     private static readonly Dictionary<string, SharedIndex> SharedIndexes = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, ReanimDefinition> TemplateCache = new(StringComparer.OrdinalIgnoreCase);
     private static long _templateHits;
     private static long _templateMisses;
-
     private readonly Dictionary<string, string> _fileIndex;
     private readonly Dictionary<string, string> _basenameIndex;
     private readonly Dictionary<string, Texture2D> _texturesByPath = new(StringComparer.OrdinalIgnoreCase);
@@ -100,42 +107,79 @@ public sealed class ReanimAssetLibrary
     public static long TemplateCacheHits { get { lock (TemplateCache) return _templateHits; } }
     public static long TemplateCacheMisses { get { lock (TemplateCache) return _templateMisses; } }
 
-    public ReanimDefinition LoadDefinition(string name)
+    public ReanimDefinition LoadDefinition(string name, bool logLoaded = true)
     {
         if (_definitions.TryGetValue(name, out var cached))
             return cached;
+        var template = PrepareDefinitionTemplate(name);
+        return AttachPreparedDefinition(name, template, logLoaded);
+    }
 
+    /// <summary>
+    /// v1.0.3: thread-safe first half of LoadDefinition. Parses/expands JSON into the immutable
+    /// process-wide template cache but never touches this library's attached views or textures.
+    /// StartupPreloader runs this on background workers. TemplateCache is keyed by definition
+    /// path, so alias names (Repeater -> PeaShooter.json) share one expensive parse.
+    /// </summary>
+    public ReanimDefinition PrepareDefinitionTemplate(string name, List<string>? warnings = null)
+    {
         var path = FindDefinitionFile(name)
                    ?? throw new FileNotFoundException(
                        $"reanim definition '{name}.json' not found under {RootPath}");
-        // R167: JSON expansion is the expensive part. Parse it once per (path, name) and keep
-        // the immutable timeline as a process-wide template. Each library still gets its own
-        // lightweight attached view, because localization/aliases override textures per owner.
-        ReanimDefinition template;
-        var templateKey = path + "\n" + name.ToLowerInvariant();
+        ReanimDefinition canonical;
         lock (TemplateCache)
         {
-            if (!TemplateCache.TryGetValue(templateKey, out template!))
+            if (TemplateCache.TryGetValue(path, out var found))
             {
-                _templateMisses++;
-                template = ReanimDefinitionLoader.LoadFile(path, name);
-                TemplateCache[templateKey] = template;
+                _templateHits++;
+                return TemplateForName(found, name);
+            }
+        }
+        // Never hold the cache lock over JSON deserialization/expansion: the definition
+        // workers and any main-thread lookup can then parse different files concurrently.
+        var parsed = ReanimDefinitionLoader.LoadFile(path, Path.GetFileNameWithoutExtension(path), warnings);
+        lock (TemplateCache)
+        {
+            if (TemplateCache.TryGetValue(path, out var winner))
+            {
+                _templateHits++;
+                canonical = winner;
             }
             else
             {
-                _templateHits++;
+                _templateMisses++;
+                TemplateCache[path] = parsed;
+                canonical = parsed;
             }
         }
-        var definition = new ReanimDefinition(template.Name, template.SourcePath, template.Fps,
+        return TemplateForName(canonical, name);
+    }
+
+    private static ReanimDefinition TemplateForName(ReanimDefinition template, string requestedName)
+    {
+        if (string.Equals(template.Name, requestedName, StringComparison.Ordinal))
+            return template;
+        // Alias view only: the resolved tracks/animations are immutable and shared.
+        return new ReanimDefinition(requestedName, template.SourcePath, template.Fps,
             template.TimelineFrames, template.Tracks, template.Animations, template.ImageFiles);
+    }
+
+    /// <summary>Main-thread second half: attach already-cached textures to a lightweight view.</summary>
+    public ReanimDefinition AttachPreparedDefinition(string name, ReanimDefinition template, bool logLoaded = false)
+    {
+        if (_definitions.TryGetValue(name, out var cached))
+            return cached;
         // R164: R163 BossReanimRepair was retired. The original sparse Zombie_boss timeline
         // intentionally shows only legs/lowerbody upright and reveals the head/torso in the
         // authored head-enter/idle/attack clips; compositing frame382 into upright clips was a
         // non-original presentation deviation. Keep the original frames and fix the real alpha
         // data in ApplySourceAlphaFix instead.
+        var definition = new ReanimDefinition(template.Name, template.SourcePath, template.Fps,
+            template.TimelineFrames, template.Tracks, template.Animations, template.ImageFiles);
         AttachImages(definition);
         _definitions[name] = definition;
-        GD.Print($"REANIM loaded {definition} from {path}");
+        if (logLoaded)
+            GD.Print($"REANIM loaded {definition} from {template.SourcePath}");
         return definition;
     }
 
@@ -152,20 +196,48 @@ public sealed class ReanimAssetLibrary
         path = Path.GetFullPath(path);
         if (AssetCache.TryGetReanimTexture(path, out _))
             return true;
-        if (!File.Exists(path))
-            return false;
-        var image = Image.LoadFromFile(path);
+        var prepared = PrepareTexturePayload(path, path);
+        return prepared != null && CommitTexturePayload(prepared);
+    }
+
+    /// <summary>Directory/enumeration-time HD target for a reanim texture (main thread only).</summary>
+    public string ResolveTextureLoadPath(string originalPath)
+    {
+        var full = Path.GetFullPath(originalPath);
+        return HdTexturePack.ResolveUnderIfEnabled(HdTexturesEnabled, _assetRootPath, full) ?? full;
+    }
+
+    /// <summary>
+    /// v1.0.3 worker half: decode + source-alpha repair + edge sanding without creating any
+    /// RenderingServer resource. Runs on distinct Image instances off the main thread. The
+    /// caller supplies the load path resolved at plan time so HD routing stays on the main thread.
+    /// </summary>
+    public PreparedReanimTexture? PrepareTexturePayload(string originalPath, string loadPath)
+    {
+        originalPath = Path.GetFullPath(originalPath);
+        loadPath = Path.GetFullPath(loadPath);
+        if (!File.Exists(loadPath))
+            return null;
+        var image = Image.LoadFromFile(loadPath);
         if (image == null || image.IsEmpty())
-            return false;
-        var name = Path.GetFileName(path);
+            return null;
+        var name = Path.GetFileName(originalPath);
         var symbol = name.Equals("Zombie_boss_innerjaw.png", StringComparison.OrdinalIgnoreCase)
             ? "IMAGE_REANIM_ZOMBIE_BOSS_INNERJAW"
-            : Path.GetFileNameWithoutExtension(path);
-        ApplySourceAlphaFix(image, path, symbol);
+            : Path.GetFileNameWithoutExtension(originalPath);
+        ApplySourceAlphaFix(image, loadPath, symbol);
         SandAlphaEdges(image);
-        var texture = ImageTexture.CreateFromImage(image);
-        HdTexturePack.RegisterHotSwap(texture, image, path, _assetRootPath, SandAlphaEdges);
-        AssetCache.StoreReanimTexture(path, texture);
+        return new PreparedReanimTexture { Image = image, OriginalPath = originalPath, LoadPath = loadPath };
+    }
+
+    /// <summary>Main-thread half: upload once, register the live HD swap, then publish to AssetCache.</summary>
+    public bool CommitTexturePayload(PreparedReanimTexture prepared)
+    {
+        if (AssetCache.TryGetReanimTexture(prepared.LoadPath, out _))
+            return true;
+        var texture = ImageTexture.CreateFromImage(prepared.Image);
+        HdTexturePack.RegisterHotSwap(texture, prepared.Image, prepared.OriginalPath, _assetRootPath, SandAlphaEdges);
+        AssetCache.StoreReanimTexture(prepared.LoadPath, texture);
         return true;
     }
 
@@ -368,12 +440,15 @@ public sealed class ReanimAssetLibrary
     /// All other images already carry real PNG alpha and are left untouched.</summary>
     private static void ApplySourceAlphaFix(Image image, string path, string symbol)
     {
-        if (image.DetectAlpha() != Image.AlphaMode.None) return;
         if (string.Equals(symbol, "IMAGE_REANIM_ZOMBIE_BOSS_INNERJAW", StringComparison.OrdinalIgnoreCase))
         {
+            if (image.DetectAlpha() != Image.AlphaMode.None) return;
             ChromaKeyBlack(image);
             return;
         }
+        // v1.0.3: PNG alpha companions only apply to JPEG sources, and a decoded JPEG never
+        // has alpha. Avoid a full DetectAlpha scan for every one of the 1309 RGBA PNGs; the
+        // special innerjaw case above still probes actual alpha exactly as before.
         if (!path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) &&
             !path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)) return;
         var dir = Path.GetDirectoryName(path);
@@ -530,7 +605,7 @@ public sealed class ReanimAssetLibrary
     /// same-row neighbours are skipped), only neighbours with alpha != 0; if none exist
     /// it returns 0. Only RGB changes, alpha stays 0. One pass.
     /// </summary>
-    public static void SandAlphaEdges(Image image)
+    public static unsafe void SandAlphaEdges(Image image)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (image.IsCompressed())
@@ -543,48 +618,60 @@ public sealed class ReanimAssetLibrary
             return;
         var pixels = image.GetData();
         var stride = width * 4;
-        for (var y = 0; y < height; y++)
+        // v1.0.3: row pointers remove the per-pixel managed bounds checks that dominated
+        // this 1315-image pass. Neighbour order and integer truncation match the original:
+        // the row above is summed left-to-right, then the row below. Only RGB changes.
+        fixed (byte* origin = pixels)
         {
-            for (var x = 0; x < width; x++)
+            for (var y = 0; y < height; y++)
             {
-                var offset = y * stride + x * 4;
-                if (pixels[offset + 3] != 0)
-                    continue;
-                var red = 0;
-                var green = 0;
-                var blue = 0;
-                var count = 0;
-                for (var dy = -1; dy <= 1; dy++)
+                var row = origin + y * stride;
+                var above = y > 0 ? row - stride : null;
+                var below = y + 1 < height ? row + stride : null;
+                for (var x = 0; x < width; x++)
                 {
-                    if (dy == 0)
+                    var pixel = row + x * 4;
+                    if (pixel[3] != 0)
                         continue;
-                    var ny = y + dy;
-                    if ((uint)ny >= (uint)height)
-                        continue;
-                    for (var dx = -1; dx <= 1; dx++)
+                    var red = 0;
+                    var green = 0;
+                    var blue = 0;
+                    var count = 0;
+                    var left = x > 0 ? -4 : 0;
+                    var right = x + 1 < width ? 4 : 0;
+                    if (above != null)
                     {
-                        var nx = x + dx;
-                        if ((uint)nx >= (uint)width)
-                            continue;
-                        var neighbour = ny * stride + nx * 4;
-                        if (pixels[neighbour + 3] == 0)
-                            continue;
-                        red += pixels[neighbour];
-                        green += pixels[neighbour + 1];
-                        blue += pixels[neighbour + 2];
-                        count++;
+                        var rowStart = above + x * 4;
+                        for (var dx = left; dx <= right; dx += 4)
+                        {
+                            var neighbour = rowStart + dx;
+                            if (neighbour[3] == 0) continue;
+                            red += neighbour[0]; green += neighbour[1]; blue += neighbour[2];
+                            count++;
+                        }
+                    }
+                    if (below != null)
+                    {
+                        var rowStart = below + x * 4;
+                        for (var dx = left; dx <= right; dx += 4)
+                        {
+                            var neighbour = rowStart + dx;
+                            if (neighbour[3] == 0) continue;
+                            red += neighbour[0]; green += neighbour[1]; blue += neighbour[2];
+                            count++;
+                        }
+                    }
+                    if (count == 0)
+                    {
+                        pixel[0] = 0; pixel[1] = 0; pixel[2] = 0;
+                    }
+                    else
+                    {
+                        pixel[0] = (byte)(red / count);
+                        pixel[1] = (byte)(green / count);
+                        pixel[2] = (byte)(blue / count);
                     }
                 }
-                if (count == 0)
-                {
-                    pixels[offset] = 0;
-                    pixels[offset + 1] = 0;
-                    pixels[offset + 2] = 0;
-                    continue;
-                }
-                pixels[offset] = (byte)(red / count);
-                pixels[offset + 1] = (byte)(green / count);
-                pixels[offset + 2] = (byte)(blue / count);
             }
         }
         image.SetData(width, height, false, Image.Format.Rgba8, pixels);

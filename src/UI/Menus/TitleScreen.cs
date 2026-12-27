@@ -57,11 +57,13 @@ public partial class TitleScreen : Control
     private int _titleTicks = TitleIntroTicks;
     private float _titleElapsed;
     private float _barDrawnWidth;
-    private const float PreloadBudgetFrameFraction = 0.18f;
+    private const float PreloadBudgetFrameFraction = 0.42f;
     private const double PreloadBudgetMinMs = 0.5;
-    private const double PreloadBudgetMaxMs = 4.0;
+    private const double PreloadBudgetMaxMs = 8.0;
     private StartupPreloader? _preloader;
     private bool _preloadFinished;
+    private bool _preloadLogBuffering;
+    private readonly List<string> _preloadLogLines = new();
     private ulong _preloadStartUsec;
     private ulong _preloadEndUsec;
     private ulong _lastFrameUsec;
@@ -180,10 +182,16 @@ public partial class TitleScreen : Control
         // R167: the title bar is driven by this real plan, not by a decorative timer. Build
         // the plan only after the title itself exists, then pump it in short cooperative
         // slices while the PopCap logo / title intro play. Nothing below blocks for loading.
+        // v1.0.3: progress/slow-frame diagnostics used to call GD.Print from inside the
+        // loading frame. Console I/O made those telemetry lines real frame stalls (and a
+        // "slow frame" print could trigger the next slow-frame print). Buffer the complete
+        // preload trace and flush it once when the load finishes; event timestamps are still
+        // captured at the original moment.
+        _preloadLogBuffering = true;
         _preloader = new StartupPreloader(_assets, message => LogEvent(message));
         _preloadStartUsec = Time.GetTicksUsec();
         _lastFrameUsec = _preloadStartUsec;
-        GD.Print($"STARTUP title ready preloadTotal={_preloader.Total} captureReady={_captureReady} warnings={_assets.Warnings.Count}");
+        _preloadLogLines.Add($"STARTUP title ready preloadTotal={_preloader.Total} captureReady={_captureReady} warnings={_assets.Warnings.Count}");
         foreach (var warning in _assets.Warnings)
             GD.Print("STARTUP title warning: " + warning);
 
@@ -290,8 +298,9 @@ public partial class TitleScreen : Control
     {
         if (_preloader == null)
             return;
-        // Keep the cooperative slice at a fixed share of the current frame interval: at 60 fps
-        // that is ~4.2 ms, at 240 fps ~1 ms (clamped), so the UI stays responsive at any cap.
+        // v1.0.3: pure decoding now happens on workers, so main-thread work is only upload /
+        // attach / cache publication. Give those commits a larger share of the frame than the
+        // old synchronous slices while keeping a cap for slow frames (60 fps -> ~7 ms).
         var budgetMs = Mathf.Clamp(frameMs * PreloadBudgetFrameFraction,
             (float)PreloadBudgetMinMs, (float)PreloadBudgetMaxMs);
         _preloader.Pump(budgetMs);
@@ -319,6 +328,8 @@ public partial class TitleScreen : Control
                  $"cache_raw={AssetCache.RawTextureCount} cache_reanim={AssetCache.ReanimTextureCount} " +
                  $"cache_fonts={AssetCache.FontCount} cache_audio={AssetCache.AudioCount}");
         LogEvent("preload_summary " + p.KindSummary);
+        _preloadLogBuffering = false;
+        FlushPreloadLogs();
     }
 
     private void Tick()
@@ -674,8 +685,25 @@ public partial class TitleScreen : Control
         GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
     }
 
-    private void LogEvent(string message) =>
-        GD.Print($"STARTUP time_ms={Time.GetTicksMsec() - _readyMsec} event={message}");
+    private void LogEvent(string message)
+    {
+        var line = $"STARTUP time_ms={Time.GetTicksMsec() - _readyMsec} event={message}";
+        if (_preloadLogBuffering)
+        {
+            _preloadLogLines.Add(line);
+            return;
+        }
+        GD.Print(line);
+    }
+
+    private void FlushPreloadLogs()
+    {
+        if (_preloadLogLines.Count == 0)
+            return;
+        var lines = string.Join("\n", _preloadLogLines);
+        _preloadLogLines.Clear();
+        GD.Print(lines);
+    }
 
     private enum CurveType
     {

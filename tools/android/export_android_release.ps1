@@ -115,8 +115,27 @@ $h1 = (Get-FileHash $OutFile -Algorithm SHA256).Hash; $h2 = (Get-FileHash $Final
 if ($h1 -ne $h2) { throw 'copied APK hash mismatch' }
 # Retain only the newest versioned APK in the release folder (user policy: no old APKs).
 $resolvedFinal = [IO.Path]::GetFullPath($Final)
-Get-ChildItem -LiteralPath $OutDir -File -Filter 'PVZGodotZP-v*.apk' |
-    Where-Object { [IO.Path]::GetFullPath($_.FullName) -ine $resolvedFinal } |
-    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force; Write-Host "  removed old APK: $($_.Name)" }
+$oldApks = @(Get-ChildItem -LiteralPath $OutDir -File -Filter 'PVZGodotZP-v*.apk' |
+    Where-Object { [IO.Path]::GetFullPath($_.FullName) -ine $resolvedFinal })
+$cleanupFailed = @()
+foreach ($oldApk in $oldApks) {
+    $removedOld = $false
+    for ($attempt = 0; $attempt -lt 5 -and -not $removedOld; $attempt++) {
+        try {
+            Remove-Item -LiteralPath $oldApk.FullName -Force -ErrorAction Stop
+            $removedOld = $true
+            Write-Host "  removed old APK: $($oldApk.Name)"
+        } catch {
+            if ($attempt -lt 4) { Start-Sleep -Milliseconds 500 }
+        }
+    }
+    if (-not $removedOld) {
+        $cleanupFailed += $oldApk.Name
+        Write-Warning "old APK could not be removed (file is in use): $($oldApk.FullName) — close any file previewer and delete it manually. The new APK is valid; cleanup is non-fatal."
+    }
+}
+if ($cleanupFailed.Count -gt 0) {
+    Write-Warning "Old-APK cleanup left $($cleanupFailed -join ', '); successful export is not failed by this."
+}
 if (-not $KeepStage) { Write-Host "  (staging kept at $StageRoot for logs; delete it if space is needed)" }
 Write-Host "OK APK=$Final bytes=$((Get-Item $Final).Length) sha256=$h2 exit=$exportCode"
