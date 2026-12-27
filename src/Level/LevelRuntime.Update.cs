@@ -535,6 +535,10 @@ public sealed partial class LevelRuntime
                     // on the projectile band renderOrder+1 (not generic row particle band).
                     ReportOwnerParticle(cobBig.OwnerHandle, "blastmark", cx, cy, RowBandZ.Ground(cobBig.TargetRow, 2));
                     ReportOwnerParticle(cobBig.OwnerHandle, "popcorn_splash", cx, cy, RowBandZ.Projectile(cobBig.TargetRow) + 1);
+                    // R167 Projectile::DoImpact 813 PlayImpactSound(nullptr): COBBIG is not one of
+                    // the type overrides (KERNEL/BUTTER/MELON/FIREBALL), so the generic FOLEY_SPLAT
+                    // plays before the DoImpact particle/sound block's PlaySample(SOUND_DOOMSHROOM).
+                    Audio.PlayCue("hit");
                     Audio.PlayCue("doomshroom");
                     RequestScreenShake(3, -4, 12);
                     GD.Print($"LEVEL cob explosion id={cobBig.Id} center=({cx:F1},{cy:F1}) row={cobBig.TargetRow} hits={burned} laddersCleared={clearedLadders} flags={(int)cobBig.RangeFlags}");

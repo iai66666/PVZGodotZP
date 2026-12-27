@@ -242,6 +242,11 @@
    "columns": 9,
    "rows": 1
   },
+  "IMAGE_MELONPULT_PARTICLES": {
+   "file": "particles/Melonpult_particles.png",
+   "columns": 9,
+   "rows": 1
+  },
   "IMAGE_BLASTMARK": {
    "file": "particles/BlastMark.png",
    "columns": 1,
@@ -31724,6 +31729,352 @@
       "default": 0
      },
      "imageFile": "particles/PuffShroom_puff1.png"
+    }
+   ]
+  },
+  "melonimpact": {
+   "name": "melonimpact",
+   "sourceName": "MelonImpact",
+   "effectId": -1,
+   "sourceEntry": "compiled/particles/MelonImpact.xml.compiled",
+   "sourceEntrySha256": "7388db474e625b9cf512389e9eccb91c8e56bbcba398b5674926e8b134495412",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 0,
+     "imageFrames": 9,
+     "animated": 0,
+     "particleFlags": 1,
+     "emitterType": "EMITTER_CIRCLE",
+     "emitterTypeId": 0,
+     "image": "IMAGE_MELONPULT_PARTICLES",
+     "name": "",
+     "systemDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 50,
+        "hi": 50,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnRate": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 200,
+        "hi": 200,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMinActive": {
+      "nodes": [],
+      "default": -1
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1
+     },
+     "spawnMaxLaunched": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 15,
+        "hi": 15,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterRadius": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 5,
+        "hi": 30,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 50,
+        "hi": 50,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemAlpha": {
+      "nodes": [
+       {
+        "t": 0.7999999523162842,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "launchSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 100,
+        "hi": 200,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleFields": [
+      {
+       "fieldType": 1,
+       "x": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 0.029999999329447746,
+          "hi": 0.029999999329447746,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 0.029999999329447746,
+          "hi": 0.029999999329447746,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      },
+      {
+       "fieldType": 2,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 5,
+          "hi": 5,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      },
+      {
+       "fieldType": 6,
+       "x": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 0,
+          "hi": 0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         },
+         {
+          "t": 1,
+          "lo": 20,
+          "hi": 20,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 0,
+          "hi": 0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         },
+         {
+          "t": 1,
+          "lo": 10,
+          "hi": 10,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      }
+     ],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleAlpha": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleSpinSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -1120,
+        "hi": 1120,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1,
+        "lo": -300,
+        "hi": 300,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleScale": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleStretch": {
+      "nodes": [],
+      "default": 1
+     },
+     "collisionReflect": {
+      "nodes": [],
+      "default": 0
+     },
+     "collisionSpin": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "imageFile": "particles/Melonpult_particles.png"
     }
    ]
   },

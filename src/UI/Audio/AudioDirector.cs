@@ -5,6 +5,7 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.UI.Audio;
@@ -828,6 +829,8 @@ public partial class AudioDirector : Node
         // W5 M3 R108: KERNEL/BUTTER PlayImpactSound Foley rows (hit and targetless ground).
         ["kernel_splat"] = Foley("kernel_splat"),
         ["butter"] = Foley("butter"),
+        // R167 Projectile::PlayImpactSound 785-789: FOLEY_MELONIMPACT (TodFoley row 62, pitch -5).
+        ["melonimpact"] = Foley("melonimpact"),
         // r54 whack_a_zombie hammer: PlayFoley(FOLEY_SWING)/PlayFoley(FOLEY_BONK)/FOLEY_DIRT_RISE.
         ["swing"] = Foley("swing"),
         ["bonk"] = Foley("bonk"),
@@ -877,6 +880,9 @@ public partial class AudioDirector : Node
         ["snow_pea_sparkles"] = Foley("snow_pea_sparkles"),
         ["sun_collected"] = Foley("sun_collected"),
         ["coin_collected"] = Foley("coin_collected"),
+        ["art_challenge"] = Foley("art_challenge"), // R167 FOLEY_ART_CHALLENGE (15): unlock present drop
+        ["prize"] = Foley("prize"),                 // R167 FOLEY_PRIZE (71): unlock present pickup
+        ["chime"] = Foley("chime"),                 // R167 FOLEY_CHIME (94): unlock present Coin::PlayLaunchSound
         ["newspaper_rip"] = Foley("newspaper_rip"),
         ["newspaper_rarrgh"] = Foley("newspaper_rarrgh"),
         ["dancer"] = Foley("dancer"),
@@ -2563,7 +2569,8 @@ public partial class AudioDirector : Node
         try
         {
             var full = ToAbsolute(path);
-            var stream = AudioStreamOggVorbis.LoadFromFile(full);
+            // R167: streams decoded by title preloading are shared process-wide.
+            var stream = AssetCache.LoadAudioCached(full);
             if (stream == null) return null;
             _streams[key] = stream;
             return stream;

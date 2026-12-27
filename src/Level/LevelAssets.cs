@@ -1,4 +1,5 @@
 using Godot;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
@@ -162,7 +163,7 @@ public sealed class LevelAssets
                 continue;
             try
             {
-                var stream = AudioStreamOggVorbis.LoadFromFile(fullPath);
+                var stream = AssetCache.LoadAudioCached(fullPath);
                 if (stream != null)
                 {
                     _sounds[normalized] = stream;

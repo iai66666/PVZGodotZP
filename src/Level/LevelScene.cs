@@ -357,6 +357,7 @@ public partial class LevelScene : Control
     private Texture2D? _coinBankTexture;
     // R165 ENDLESS award item art (loaded straight from the original extracted PNGs).
     private Texture2D? _coinPresentTexture;
+    private Texture2D? _coinPresentOpenTexture;
     private Texture2D? _coinChocolateTexture;
     private Texture2D? _coinMoneyBagTexture;
 
@@ -401,6 +402,9 @@ public partial class LevelScene : Control
     private bool _selfTestModeUnlock;
     private bool _r166PresentDemo;
     private bool _r166PresentDemoRan;
+    private bool _r167AdviceDemo;
+    private bool _r167AdviceDemoPicked;
+    private bool _r167AdviceDemoCaptured;
     private bool _autoDemo;
     private bool _autoChooser;
     // --chooser-policy=<unlock-count|first-time>：本次运行的全局选卡策略覆盖（空=数据/环境/默认）。
@@ -3183,6 +3187,23 @@ public partial class LevelScene : Control
             _runtime.RequestLootPiece(400f, 300f, 100, PVZGodotZP.Actors.ZombieLootReason.NormalDeath);
             GD.Print($"R166 PRESENT DEMO requested level={_definition.Id} index={_definition.Index} wave={_runtime.WaveIndex}");
         }
+        if (_r167AdviceDemo && _r166PresentDemoRan && !_r167AdviceDemoPicked)
+        {
+            for (var ci = 0; ci < _runtime.Coins.Count; ci++)
+            {
+                var presentCoin = _runtime.Coins[ci];
+                if (!CoinRules.IsModeUnlockPresent(presentCoin.Kind) || presentCoin.Collected || !presentCoin.HitGround ||
+                    presentCoin.DisappearCounter < 24)
+                    continue;
+                var center = new Vector2(presentCoin.X + 40f, presentCoin.Y + 20f);
+                if (_runtime.CollectCoinAt(center))
+                {
+                    _r167AdviceDemoPicked = true;
+                    GD.Print($"R167 ADVICE DEMO auto pickup at ({center.X:F0},{center.Y:F0}) landedTicks={presentCoin.DisappearCounter}");
+                }
+                break;
+            }
+        }
         _frames++;
         SyncWidescreenStageState();
         SyncHudCollectTargets();
@@ -3282,6 +3303,16 @@ public partial class LevelScene : Control
 
         StartupFrameCapture.Mark(_runtime.Phase.ToString());
         StartupFrameCapture.Tick(this, delta);
+        if (_r167AdviceDemo && !_r167AdviceDemoPicked) _frames = Math.Min(_frames, _screenshotDelayFrames - 1);
+        if (_r167AdviceDemo && _r167AdviceDemoPicked && !_r167AdviceDemoCaptured && _runtime.BoardAdviceTallUnlock &&
+            _runtime.BoardAdviceTicksRemaining > 0)
+        {
+            _r167AdviceDemoCaptured = true;
+            // The viewport texture still shows the previous rendered frame here; capture on the
+            // next frame so the tall advice band is actually in that image.
+            _screenshotDelayFrames = _frames + 1;
+            GD.Print($"R167 ADVICE DEMO capture queued frame={_frames + 1} key={_runtime.BoardAdviceKey} ticks={_runtime.BoardAdviceTicksRemaining}");
+        }
         TryCaptureScreenshot();
         if (!_notified && _frames >= 2)
         {
@@ -3685,7 +3716,8 @@ public partial class LevelScene : Control
                 _coinLayer.AddChild(view);
                 view.Configure(coin, definition, _coinGlowTexture,
                     coin.Kind == CoinKind.Silver ? _coinSilverDollarTexture : _coinGoldDollarTexture,
-                    _coinAwardGlowTexture, _coinPresentTexture, _coinChocolateTexture, _coinMoneyBagTexture);
+                    _coinAwardGlowTexture, _coinPresentTexture, _coinChocolateTexture, _coinMoneyBagTexture,
+                    _assets.Texture("AwardPickupGlow.png"), _assets.Texture("DownArrow.png"), _coinPresentOpenTexture);
                 _coinViews[coin.Id] = view;
             }
             var coinDisplayPosition = new Vector2(coin.X, coin.Y);
@@ -3780,6 +3812,9 @@ public partial class LevelScene : Control
         // R165 ENDLESS reward art: original Present.png (80x80), chocolate.png (57x66) and
         // moneybag_hi_res.png (already in the slice, 182x171 at half-scale draw).
         _coinPresentTexture ??= _assets.Texture("Present.png");
+        // R167 original Coin::Draw 900-914 IsPresentWithAdvice collected art (PRESENTOPEN) +
+        // Coin::UpdateFall attached PARTICLE_AWARD_PICKUP_ARROW textures for landed presents.
+        _coinPresentOpenTexture ??= _assets.Texture("PresentOpen.png");
         _coinChocolateTexture ??= _assets.Texture("chocolate.png");
         _coinMoneyBagTexture ??= _assets.Texture("moneybag_hi_res.png");
         // Loaded straight from disk like the reanim textures: local-only coinbank.png has no
@@ -8447,6 +8482,13 @@ public partial class LevelScene : Control
                     _selfTestModeUnlock = true;
                     break;
                 case "r166-present-demo":
+                    _r166PresentDemo = true;
+                    break;
+                case "r167-advice-demo":
+                    // R167 evidence probe only: same real drop as --r166-present-demo, then one
+                    // real CollectCoinAt after the glow has been visible, and capture the screenshot
+                    // at the first frame the original tall unlock advice is active.
+                    _r167AdviceDemo = true;
                     _r166PresentDemo = true;
                     break;
                 case "chooser-policy":

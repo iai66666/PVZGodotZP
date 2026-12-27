@@ -93,12 +93,21 @@ public static class FoleyCueTable
     public const int Puff = 29;
     public const int Fume = 30;
     public const int Coin = 31;
+    // R167 unlock present rows from local 1.0.0.1051 Foley table (PvzpFoley.h enum order,
+    // PvzpFoley.cpp 48/104/127): 15 FOLEY_ART_CHALLENGE(SOUND_DIAMOND), 71 FOLEY_PRIZE
+    // (SOUND_PRIZE=prize.ogg), 94 FOLEY_CHIME(SOUND_CHIME=chime.ogg); all pitchRange 0, flags 0.
+    public const int ArtChallenge = 15;
+    public const int Prize = 71;
+    public const int Chime = 94;
     // W5 M3 R108 Projectile::PlayImpactSound 783-793: local/GOTY table row 32
     // FOLEY_KERNEL_SPLAT pitch10 candidates kernelpult/kernelpult2; row 43 FOLEY_BUTTER
     // pitch2 candidate butter.ogg (PvzpFoley.cpp 65/76; same enum order as local table).
     public const int KernelSplat = 32;
     public const int Digger = 33;
     public const int Butter = 43;
+    // R167: local TodFoley.h FOLEY_MELONIMPACT = 62 (between BIGCHOMP 61 and PLANTGROW 63);
+    // TodFoley.cpp row pitch -5.0, candidates SOUND_MELONIMPACT/MELONIMPACT2, flags 0.
+    public const int MelonImpact = 62;
     /// <summary>W4 Z_18: local 1.0.0.1051 FoleyType 0x53 (83) FOLEY_WAKEUP, pitch 0, one candidate wakeup.ogg.</summary>
     public const int Wakeup = 83;
     /// <summary>W5 M4: FOLEY_COFFEE row PvzpFoley.cpp:102 pitchRange0 one coffee.ogg (W5 startup slice).</summary>
@@ -183,6 +192,7 @@ public static class FoleyCueTable
     public static readonly FoleyCueSpec BowlingImpactSpec = new(BowlingImpact, new[] { "bowlingimpact.ogg" }, -3f);
     public static readonly FoleyCueSpec KernelSplatSpec = new(KernelSplat, new[] { "kernelpult.ogg", "kernelpult2.ogg" }, 10f);
     public static readonly FoleyCueSpec ButterSpec = new(Butter, new[] { "butter.ogg" }, 2f);
+    public static readonly FoleyCueSpec MelonImpactSpec = new(MelonImpact, new[] { "melonimpact.ogg", "melonimpact2.ogg" }, -5f);
 
     private static readonly Dictionary<string, FoleyCueSpec> ByCue = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -194,6 +204,7 @@ public static class FoleyCueTable
         // R108 Projectile::PlayImpactSound 783-793: KERNEL/BUTTER impact + targetless ground.
         ["kernel_splat"] = KernelSplatSpec,                // 0x20 FOLEY_KERNEL_SPLAT: RandFloat(10) then Rand(2)
         ["butter"] = ButterSpec,                          // 0x2B FOLEY_BUTTER: RandFloat(2) then Rand(1)
+        ["melonimpact"] = MelonImpactSpec,                 // 0x3E FOLEY_MELONIMPACT: pitch -5, 2 candidates (R167)
         ["shield_hit"] = ShieldHitSpec,                   // 0x2E FOLEY_SHIELD_HIT: RandFloat(10) then Rand(2)
         ["bowlingimpact"] = BowlingImpactSpec,            // 0x14 FOLEY_BOWLINGIMPACT: RandFloat(-3) then Rand(1)
         ["cherrybomb"] = CherryBombSpec,                  // 0x37 FOLEY_CHERRYBOMB: no pitch draw, Rand(1)
@@ -308,6 +319,11 @@ public static class FoleyCueTable
         // W5 Z_21 Zombie::BungeeLanding 1296 PlayFoley(FOLEY_BUNGEE_SCREAM): pitchRange 2.0,
         // three candidates bungee_scream.ogg / bungee_scream2.ogg / bungee_scream3.ogg.
         ["bungee_scream"] = new(BungeeScream, new[] { "bungee_scream.ogg", "bungee_scream2.ogg", "bungee_scream3.ogg" }, 2f),
+        // R167 Board::DropLootPiece 9122/9128 PlayFoley(FOLEY_ART_CHALLENGE) → Coin::PlayLaunchSound
+        // 1310-1321 PlayFoley(FOLEY_CHIME) → Coin::PlayCollectSound 1358-1366 FOLEY_PRIZE.
+        ["art_challenge"] = new(ArtChallenge, new[] { "diamond.ogg" }, 0f),
+        ["prize"] = new(Prize, new[] { "prize.ogg" }, 0f),
+        ["chime"] = new(Chime, new[] { "chime.ogg" }, 0f),
     };
 
     public static IReadOnlyDictionary<string, FoleyCueSpec> All => ByCue;

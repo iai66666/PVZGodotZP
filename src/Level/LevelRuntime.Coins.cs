@@ -89,6 +89,9 @@ public sealed partial class LevelRuntime
     private bool _droppedFirstCoin;
     private int _lastCoinDropHit = -1;
     private CoinDropOutcome _lastCoinDropOutcome = CoinDropOutcome.None;
+    // R167 unlock-present presentation state (IsPresentWithAdvice path only).
+    private bool _unlockPresentFlagPersistedThisBattle;
+    private bool _unlockModeAdviceShownThisBattle;
 
     /// <summary>Persisted wallet mirrored in memory for HUD and deterministic flow.</summary>
     public int WalletCoins => _walletCoins;
@@ -183,6 +186,8 @@ public sealed partial class LevelRuntime
         _droppedFirstCoin = false;
         _lastCoinDropHit = -1;
         _lastCoinDropOutcome = CoinDropOutcome.None;
+        _unlockPresentFlagPersistedThisBattle = false;
+        _unlockModeAdviceShownThisBattle = false;
         // _walletCoins / _coinsEarnedTotal / _packetUpgrades intentionally survive restart.
     }
 
@@ -417,6 +422,9 @@ public sealed partial class LevelRuntime
             return false;
         if (HasPresentCoinOnBoard(presentKind))
             return false;
+        // R167 Board.cpp 9122/9128: PlayFoley(FOLEY_ART_CHALLENGE) immediately before AddCoin.
+        // CoinInitialize will then PlayLaunchSound → FOLEY_CHIME (Coin.cpp 1310-1321/405-413).
+        Audio.PlayCue("art_challenge");
         var id = AddCoin(presentKind, (int)posX, (int)posY, CoinSpawnMotion.Coin);
         GD.Print($"LEVEL MODE PRESENT spawn kind={presentKind} mode={mode} index={Definition.Index} " +
                  $"wave={_waveIndex} pos=({posX:F1},{posY:F1}) coinId={id} rand30000=NONE");
@@ -536,7 +544,10 @@ public sealed partial class LevelRuntime
                 (float)CoinRules.GroundClampMin, (float)CoinRules.GroundClampMax);
         }
 
-        var arrow = bouncyArrow && kind is CoinKind.Silver or CoinKind.Gold;
+        // R167 Coin::CoinGetsBouncyArrow 1482-1496 returns true for IsPresentWithAdvice, so the
+        // landed unlock present owns PARTICLE_AWARD_PICKUP_ARROW (glow + bobbing down arrow).
+        var arrow = (bouncyArrow && kind is CoinKind.Silver or CoinKind.Gold) ||
+                    CoinRules.IsModeUnlockPresent(kind);
         var disappear = kind == CoinKind.Diamond || arrow || CoinRules.IsAwardItem(kind)
             ? CoinRules.ExtendedDisappearTicks
             : CoinRules.DefaultDisappearTicks;
@@ -549,7 +560,13 @@ public sealed partial class LevelRuntime
             AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder());
         // Coin::PlayLaunchSound: FOLEY_CHIME for diamond. Only the audible sample is available in
         // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
-        if ((kind == CoinKind.Diamond || kind is CoinKind.AwardPresent or CoinKind.AwardChocolate)
+        if (motion != CoinSpawnMotion.FromPresent && CoinRules.IsModeUnlockPresent(kind))
+        {
+            // R167 original PlayLaunchSound 1310-1321: FOLEY_CHIME for IsPresentWithAdvice (the
+            // real zero-pitch single-candidate foley row 94, shared board RNG).
+            Audio.PlayCue("chime");
+        }
+        else if ((kind == CoinKind.Diamond || kind is CoinKind.AwardPresent or CoinKind.AwardChocolate)
             && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
             Audio.PlaySfx("chime.ogg", -4f);
         if (motion == CoinSpawnMotion.LawnmowerCoin)
@@ -627,6 +644,8 @@ public sealed partial class LevelRuntime
         {
             if (coin.Kind is CoinKind.Silver or CoinKind.Gold)
                 Audio.PlayCue("coin_collected"); // FOLEY_COIN (shared RNG plan, muted during replay)
+            else if (CoinRules.IsModeUnlockPresent(coin.Kind))
+                Audio.PlayCue("prize"); // R167 Coin::PlayCollectSound 1358-1366 FOLEY_PRIZE (71)
             else if (!ResumeAudioSilent)
                 Audio.PlaySfx("chime.ogg", -3f); // SOUND_DIAMOND sample stand-in (see report)
         }
@@ -767,6 +786,13 @@ public sealed partial class LevelRuntime
         {
             var coin = _coins[i];
             coin = coin with { Age = coin.Age + 1 };
+            if (coin.Collected && CoinRules.IsModeUnlockPresent(coin.Kind))
+            {
+                // R167 Coin::UpdateCollected 608-731 IsPresentWithAdvice: unlike COIN_AWARD_*
+                // this opens the present, flies to (35,487), then shows the tall unlock advice.
+                UpdateUnlockPresentCollected(i, coin);
+                continue;
+            }
             if (coin.Collected && CoinRules.IsAwardItem(coin.Kind))
             {
                 // R165 Coin.cpp 1047-1247 Collect() for COIN_AWARD_*: present/chocolate grant
@@ -856,13 +882,28 @@ public sealed partial class LevelRuntime
                     if (coin.Kind == CoinKind.Gold && !ResumeAudioSilent)
                         Audio.PlaySfx("moneyfalls.ogg", -3f); // FOLEY_MONEYFALLS sample stand-in
                 }
-                coin = coin with
+                if (CoinRules.IsModeUnlockPresent(coin.Kind))
                 {
-                    Y = coin.GroundY, X = MathF.Round(coin.X),
-                    DisappearCounter = coin.DisappearCounter + 1,
-                };
-                if (coin.DisappearCounter >= coin.DisappearTicks)
-                    coin = coin with { FadeTicks = CoinRules.FadeTicks };
+                    // R167 Coin::UpdateFall 583 / Draw 817-822 / UpdateCollected 691-713:
+                    // IsPresentWithAdvice never counts down its disappear timer (it stays until
+                    // collected); DisappearCounter is reused here only as the landed-tick clock
+                    // driving the attached AwardPickupArrow glow/arrow bob.
+                    coin = coin with
+                    {
+                        Y = coin.GroundY, X = MathF.Round(coin.X),
+                        DisappearCounter = coin.DisappearCounter + 1,
+                    };
+                }
+                else
+                {
+                    coin = coin with
+                    {
+                        Y = coin.GroundY, X = MathF.Round(coin.X),
+                        DisappearCounter = coin.DisappearCounter + 1,
+                    };
+                    if (coin.DisappearCounter >= coin.DisappearTicks)
+                        coin = coin with { FadeTicks = CoinRules.FadeTicks };
+                }
             }
             _coins[i] = coin;
         }
@@ -918,6 +959,55 @@ public sealed partial class LevelRuntime
     public void GoldMagnetShowBankRequest() => _coinBankFadeTicks = CoinRules.CoinBankFadeTicks;
 
 
+    /// <summary>
+    /// R167 Coin::UpdateCollected 608-731 IsPresentWithAdvice branch for COIN_PRESENT_MINIGAMES /
+    /// COIN_PRESENT_PUZZLE_MODE. First tick after the click persists the mode flag; the opened
+    /// present (PRESENTOPEN art, -10,-10) flies toward (35,487) at abs(delta)/21 per axis. When the
+    /// pre-move collection distance first drops below 15 it calls Board::DisplayAdvice with
+    /// UNLOCKED_MINIGAMES / UNLOCKED_PUZZLE_MODE and MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE (500
+    /// ticks). It then remains at (35,487) until that advice ends or another advice replaces it,
+    /// then Die()s. A re-display is impossible because DisplayAdvice marks ADVICE_UNLOCKED_MODE
+    /// as already displayed (mimicked by _unlockModeAdviceShownThisBattle).
+    /// </summary>
+    private void UpdateUnlockPresentCollected(int index, CoinToken coin)
+    {
+        if (!_unlockPresentFlagPersistedThisBattle)
+        {
+            // R166 had this in ResolveVasebreakerAwardCoin; moving it here preserves the
+            // observed behavior: the click's next 100Hz Step persists the flag once.
+            UnlockModeFromPresent(ModeUnlockRules.KindForPresent(coin.Kind));
+            _unlockPresentFlagPersistedThisBattle = true;
+        }
+        const float destX = 35f;
+        const float destY = 487f;
+        var deltaX = MathF.Abs(coin.X - destX);
+        var deltaY = MathF.Abs(coin.Y - destY);
+        var nextX = coin.X;
+        var nextY = coin.Y;
+        if (coin.X > destX) nextX -= deltaX / 21f;
+        else if (coin.X < destX) nextX += deltaX / 21f;
+        if (coin.Y > destY) nextY -= deltaY / 21f;
+        else if (coin.Y < destY) nextY += deltaY / 21f;
+        var distance = MathF.Sqrt(deltaX * deltaX + deltaY * deltaY);
+        coin = coin with { X = nextX, Y = nextY, CollectionDistance = distance, HasCollectionDistance = true };
+        if (distance < 15f)
+        {
+            var adviceKey = coin.Kind == CoinKind.PresentMinigames ? "UNLOCKED_MINIGAMES" : "UNLOCKED_PUZZLE_MODE";
+            if (!_unlockModeAdviceShownThisBattle)
+            {
+                ShowUnlockModeAdvice(adviceKey);
+                _unlockModeAdviceShownThisBattle = true;
+            }
+            else if (BoardAdviceKey != adviceKey || BoardAdviceTicksRemaining <= 0)
+            {
+                _coins.RemoveAt(index);
+                GD.Print($"LEVEL unlock present advice finished kind={coin.Kind}; present removed");
+                return;
+            }
+        }
+        _coins[index] = coin;
+    }
+
     /// <summary>R165 Coin::Collect 1047-1247 for the four ENDLESS award item coins.
     /// COIN_AWARD_BAG_DIAMOND fans out 1 diamond; COIN_AWARD_MONEY_BAG fans out 5 gold;
     /// COIN_AWARD_PRESENT/CHOCOLATE grant their Zen-Garden item (counts persisted on the
@@ -945,14 +1035,6 @@ public sealed partial class LevelRuntime
                 _vasebreakerChocolatesWon++;
                 PersistVasebreakerReward(CoinKind.AwardChocolate);
                 ShowBoardAdvice("ADVICE_FOUND_CHOCOLATE");
-                break;
-            // R166 first-time Adventure unlock presents (COIN_PRESENT_MINIGAMES / PUZZLE_MODE).
-            // Coin::Collect 1089-1116 sets the flag on the pick itself; no wallet value, no bank flight.
-            case CoinKind.PresentMinigames:
-                UnlockModeFromPresent(ModeUnlockKind.Minigames);
-                break;
-            case CoinKind.PresentPuzzleMode:
-                UnlockModeFromPresent(ModeUnlockKind.Puzzle);
                 break;
         }
         GD.Print($"LEVEL vasebreaker AWARD ITEM collected kind={coin.Kind} id={coin.Id} " +

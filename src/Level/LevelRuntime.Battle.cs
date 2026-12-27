@@ -414,7 +414,11 @@ public sealed partial class LevelRuntime
     public int BoardAdviceShownCount { get; private set; }
     /// <summary>r141 MESSAGE_STYLE_HINT_STAY: the advice persists until replaced/cleared.</summary>
     public bool BoardAdviceSticky { get; private set; }
-    public const int BoardAdviceDurationTicks = 500; // MessageWidget.cpp:135-142 HINT_FAST
+    /// <summary>R167: true = original MessageStyle::MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE
+    /// (Coin::UpdateCollected 697-706 for COIN_PRESENT_MINIGAMES / PUZZLE_MODE): band y476 h100,
+    /// font HouseofTerror28, same (253,245,173)/black-128 band and 75-tick alpha pulse.</summary>
+    public bool BoardAdviceTallUnlock { get; private set; }
+    public const int BoardAdviceDurationTicks = 500; // MessageWidget.cpp:135-142 HINT_FAST / HINT_TALL_UNLOCKMESSAGE
 
     public void ShowBoardAdvice(string key, bool sticky = false)
     {
@@ -423,9 +427,25 @@ public sealed partial class LevelRuntime
         BoardAdviceKey = key;
         BoardAdviceText = string.Empty;
         BoardAdviceSticky = sticky;
+        BoardAdviceTallUnlock = false;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
+    }
+
+    /// <summary>R167 original Board::DisplayAdvice(key, MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE,
+    /// ADVICE_UNLOCKED_MODE): 500 ticks, tall band y476 h100. Only called by the unlock-present
+    /// UpdateCollected path (once per board, gated by the caller's _unlockModeAdviceShown flag).</summary>
+    public void ShowUnlockModeAdvice(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        BoardAdviceKey = key;
+        BoardAdviceText = string.Empty;
+        BoardAdviceSticky = false;
+        BoardAdviceTallUnlock = true;
+        BoardAdviceTicksRemaining = BoardAdviceDurationTicks; // HINT_TALL_UNLOCKMESSAGE = 500
+        BoardAdviceShownCount++;
+        GD.Print($"LEVEL board advice key={key} style=HINT_TALL_UNLOCKMESSAGE ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
     }
 
     /// <summary>R165: DisplayAdvice with a pre-replaced localized string (survival's
@@ -437,6 +457,7 @@ public sealed partial class LevelRuntime
         BoardAdviceKey = key;
         BoardAdviceText = text;
         BoardAdviceSticky = sticky;
+        BoardAdviceTallUnlock = false;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
@@ -448,6 +469,7 @@ public sealed partial class LevelRuntime
         BoardAdviceText = string.Empty;
         BoardAdviceTicksRemaining = 0;
         BoardAdviceSticky = false;
+        BoardAdviceTallUnlock = false;
     }
 
     /// <summary>r118: original Board::MouseDownWithPlant advice branch (Board.cpp:3639-3768)

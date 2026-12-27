@@ -206,7 +206,7 @@ public static class ProjectileParticleCatalog
     private static readonly ProjectileParticleProfile Star = new()
     {
         Id = "STAR",
-        SplatTexture = "Star_splats.png",
+        SplatTexture = "particles/Star_splats.png",
         SplatCelWidth = 24,
         SplatCelHeight = 24,
         SplatFrames = 4,
@@ -214,9 +214,11 @@ public static class ProjectileParticleCatalog
         SplatScale = new(new ParticleTrackNode(0f, 0.4f, 0.6f, true), new ParticleTrackNode(1f, 0.8f, 1.2f, true)),
         SplatAlpha = new(new ParticleTrackNode(0f, 0.9f, 0.9f, false),
             new ParticleTrackNode(0.7f, 0.9f, 0.9f, false), new ParticleTrackNode(1f, 0f, 0f, false)),
-        SplatOffsetX = 0f,
+        // R167 Projectile.cpp 833-834 + 871-874: the default splat position is mPosX+12,
+        // mPosY+12 and the STAR arm does not subtract like PEA/PUFF; offset X must be +12.
+        SplatOffsetX = 12f,
         SplatOffsetY = 12f,
-        BitsTexture = "Star_particles.png",
+        BitsTexture = "particles/Star_particles.png",
         BitsCelWidth = 11,
         BitsCelHeight = 11,
         BitsFrames = 3,
@@ -279,7 +281,7 @@ public static class ProjectileParticleCatalog
         Id = "BUTTER",
         SplatOffsetX = -20f,
         SplatOffsetY = 63f,
-        BitsTexture = "Star_particles.png",
+        BitsTexture = "particles/Star_particles.png",
         BitsCelWidth = 11,
         BitsCelHeight = 11,
         BitsFrames = 3,
@@ -652,15 +654,24 @@ public static class ProjectileHitParticles
     /// </summary>
     public static (float X, float Y) ZombieAttachedPosition(
         ProjectileSplatKind kind, float projectileX, float projectileY, float zombieX, float zombieY,
-        bool lobbed = false)
+        bool lobbed = false, bool backwards = false, bool poolWalking = false)
     {
         var (splatX, splatY) = WorldPosition(kind, projectileX, projectileY);
         var localX = splatX + 52f - zombieX;
-        // R106 Projectile.cpp 911-936: the -60 shift is suppressed for motion==LOBBED (all
-        // Cabbage/Kernel/Butter), not by a kind != Cabbage special case.
-        if (!lobbed && projectileX > zombieX + 40f)
+        // R167 Projectile.cpp 908-911: MOTION_BACKWARDS subtracts 80 from the attached local X
+        // (the else-if suppresses the normal -60 shift when the shot is already 40 px past the
+        // zombie). R106: the -60 shift is suppressed for motion==LOBBED (all Cabbage/Kernel/Butter).
+        if (backwards)
+            localX -= 80f;
+        else if (!lobbed && projectileX > zombieX + 40f)
             localX -= 60f;
-        var localY = Math.Clamp(splatY - zombieY, 20f, 100f);
+        // R167 Projectile.cpp 904-907: a zombie in PHASE_SNORKEL_WALKING_IN_POOL or
+        // PHASE_DOLPHIN_WALKING_IN_POOL gets +60 local Y before the 20..100 clamp (attached to
+        // the raised torso in water).
+        var localY = splatY - zombieY;
+        if (poolWalking)
+            localY += 60f;
+        localY = Math.Clamp(localY, 20f, 100f);
         return (zombieX + localX, zombieY + localY);
     }
 }

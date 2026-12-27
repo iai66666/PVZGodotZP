@@ -16,12 +16,30 @@ namespace PVZGodotZP.Presentation.Reanim;
 /// </summary>
 public sealed class ReanimAssetLibrary
 {
-    private readonly Dictionary<string, string> _fileIndex = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _basenameIndex = new(StringComparer.OrdinalIgnoreCase);
+    private sealed class SharedIndex
+    {
+        public Dictionary<string, string> FileIndex { get; init; } = null!;
+        public Dictionary<string, string> BasenameIndex { get; init; } = null!;
+        public Dictionary<string, string> ManifestDefinitionPaths { get; init; } = null!;
+        public Dictionary<string, int> CelColumns { get; init; } = null!;
+        public string? ImagePathTemplate { get; init; }
+        public string? ManifestAssetRoot { get; init; }
+        public List<string> Warnings { get; init; } = null!;
+    }
+
+    // R167: indexing ~2650 files and parsing the reanim manifest/cel metadata is pure static
+    // bundle information. Share it between the preloader, menus and LevelScene instances.
+    private static readonly Dictionary<string, SharedIndex> SharedIndexes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, ReanimDefinition> TemplateCache = new(StringComparer.OrdinalIgnoreCase);
+    private static long _templateHits;
+    private static long _templateMisses;
+
+    private readonly Dictionary<string, string> _fileIndex;
+    private readonly Dictionary<string, string> _basenameIndex;
     private readonly Dictionary<string, Texture2D> _texturesByPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ReanimDefinition> _definitions = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _manifestDefinitionPaths = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, int> _celColumns = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _manifestDefinitionPaths;
+    private readonly Dictionary<string, int> _celColumns;
     private readonly List<string> _warnings = new();
     private string? _imagePathTemplate;
     private string? _manifestAssetRoot;
@@ -36,9 +54,39 @@ public sealed class ReanimAssetLibrary
         _assetRootPath = Path.GetFullPath(Path.Combine(RootPath, ".."));
         if (!Directory.Exists(RootPath))
             throw new DirectoryNotFoundException($"asset root does not exist: {RootPath}");
-        BuildFileIndex();
-        LoadBundleManifest();
-        LoadCelColumns();
+        lock (SharedIndexes)
+        {
+            if (SharedIndexes.TryGetValue(RootPath, out var shared))
+            {
+                _fileIndex = shared.FileIndex;
+                _basenameIndex = shared.BasenameIndex;
+                _manifestDefinitionPaths = shared.ManifestDefinitionPaths;
+                _celColumns = shared.CelColumns;
+                _imagePathTemplate = shared.ImagePathTemplate;
+                _manifestAssetRoot = shared.ManifestAssetRoot;
+                _warnings.AddRange(shared.Warnings);
+            }
+            else
+            {
+                _fileIndex = new(StringComparer.OrdinalIgnoreCase);
+                _basenameIndex = new(StringComparer.OrdinalIgnoreCase);
+                _manifestDefinitionPaths = new(StringComparer.OrdinalIgnoreCase);
+                _celColumns = new(StringComparer.OrdinalIgnoreCase);
+                BuildFileIndex();
+                LoadBundleManifest();
+                LoadCelColumns();
+                SharedIndexes[RootPath] = new SharedIndex
+                {
+                    FileIndex = _fileIndex,
+                    BasenameIndex = _basenameIndex,
+                    ManifestDefinitionPaths = _manifestDefinitionPaths,
+                    CelColumns = _celColumns,
+                    ImagePathTemplate = _imagePathTemplate,
+                    ManifestAssetRoot = _manifestAssetRoot,
+                    Warnings = new List<string>(_warnings),
+                };
+            }
+        }
     }
 
     public string RootPath { get; }
@@ -48,6 +96,9 @@ public sealed class ReanimAssetLibrary
     public bool HdTexturesEnabled => HdTexturePack.Active;
     public IReadOnlyList<string> Warnings => _warnings;
     public int CachedTextureCount => _texturesByPath.Count;
+    public static int CachedTemplateCount { get { lock (TemplateCache) return TemplateCache.Count; } }
+    public static long TemplateCacheHits { get { lock (TemplateCache) return _templateHits; } }
+    public static long TemplateCacheMisses { get { lock (TemplateCache) return _templateMisses; } }
 
     public ReanimDefinition LoadDefinition(string name)
     {
@@ -57,7 +108,26 @@ public sealed class ReanimAssetLibrary
         var path = FindDefinitionFile(name)
                    ?? throw new FileNotFoundException(
                        $"reanim definition '{name}.json' not found under {RootPath}");
-        var definition = ReanimDefinitionLoader.LoadFile(path, name);
+        // R167: JSON expansion is the expensive part. Parse it once per (path, name) and keep
+        // the immutable timeline as a process-wide template. Each library still gets its own
+        // lightweight attached view, because localization/aliases override textures per owner.
+        ReanimDefinition template;
+        var templateKey = path + "\n" + name.ToLowerInvariant();
+        lock (TemplateCache)
+        {
+            if (!TemplateCache.TryGetValue(templateKey, out template!))
+            {
+                _templateMisses++;
+                template = ReanimDefinitionLoader.LoadFile(path, name);
+                TemplateCache[templateKey] = template;
+            }
+            else
+            {
+                _templateHits++;
+            }
+        }
+        var definition = new ReanimDefinition(template.Name, template.SourcePath, template.Fps,
+            template.TimelineFrames, template.Tracks, template.Animations, template.ImageFiles);
         // R164: R163 BossReanimRepair was retired. The original sparse Zombie_boss timeline
         // intentionally shows only legs/lowerbody upright and reveals the head/torso in the
         // authored head-enter/idle/attack clips; compositing frame382 into upright clips was a
@@ -67,6 +137,36 @@ public sealed class ReanimAssetLibrary
         _definitions[name] = definition;
         GD.Print($"REANIM loaded {definition} from {path}");
         return definition;
+    }
+
+    /// <summary>
+    /// R167: preloads one reanim PNG/JPG through the exact same alpha-companion + sanding
+    /// pipeline used by TryAttachImage, storing the finished Texture2D in the process-wide
+    /// reanim cache. TitleScreen calls this once per file as an individually budgeted task so
+    /// a boss-sized definition no longer attaches dozens of images in one main-thread frame.
+    /// </summary>
+    public bool PreloadTextureFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        path = Path.GetFullPath(path);
+        if (AssetCache.TryGetReanimTexture(path, out _))
+            return true;
+        if (!File.Exists(path))
+            return false;
+        var image = Image.LoadFromFile(path);
+        if (image == null || image.IsEmpty())
+            return false;
+        var name = Path.GetFileName(path);
+        var symbol = name.Equals("Zombie_boss_innerjaw.png", StringComparison.OrdinalIgnoreCase)
+            ? "IMAGE_REANIM_ZOMBIE_BOSS_INNERJAW"
+            : Path.GetFileNameWithoutExtension(path);
+        ApplySourceAlphaFix(image, path, symbol);
+        SandAlphaEdges(image);
+        var texture = ImageTexture.CreateFromImage(image);
+        HdTexturePack.RegisterHotSwap(texture, image, path, _assetRootPath, SandAlphaEdges);
+        AssetCache.StoreReanimTexture(path, texture);
+        return true;
     }
 
     public string? FindDefinitionFile(string name)
@@ -224,16 +324,26 @@ public sealed class ReanimAssetLibrary
         {
             if (!_texturesByPath.TryGetValue(path, out var texture))
             {
-                var image = Image.LoadFromFile(path);
-                if (image == null || image.IsEmpty())
-                    throw new InvalidDataException("Image.LoadFromFile returned an empty image");
-                ApplySourceAlphaFix(image, path, symbol);
-                SandAlphaEdges(image);
-                texture = ImageTexture.CreateFromImage(image);
+                Image? image = null;
+                if (AssetCache.TryGetReanimTexture(path, out var sharedTexture))
+                {
+                    texture = sharedTexture;
+                }
+                else
+                {
+                    image = Image.LoadFromFile(path);
+                    if (image == null || image.IsEmpty())
+                        throw new InvalidDataException("Image.LoadFromFile returned an empty image");
+                    ApplySourceAlphaFix(image, path, symbol);
+                    SandAlphaEdges(image);
+                    texture = ImageTexture.CreateFromImage(image);
+                    AssetCache.StoreReanimTexture(path, texture);
+                }
                 _texturesByPath[path] = texture;
                 // r108: same Texture2D instance is re-uploaded in place on a live HD toggle;
                 // re-apply the alpha-edge sanding pipeline to the replacement image.
-                HdTexturePack.RegisterHotSwap(texture, image, originalPath ?? path, _assetRootPath, SandAlphaEdges);
+                if (image != null)
+                    HdTexturePack.RegisterHotSwap(texture, image, originalPath ?? path, _assetRootPath, SandAlphaEdges);
             }
 
             definition.SetTexture(symbol,

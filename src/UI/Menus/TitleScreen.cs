@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI;
 using PVZGodotZP.UI.Audio;
@@ -55,9 +56,19 @@ public partial class TitleScreen : Control
     private int _bootTicks = BootLogoDurationTicks;
     private int _titleTicks = TitleIntroTicks;
     private float _titleElapsed;
-    private float _loadElapsed;
     private float _barDrawnWidth;
-    private float _loadingSeconds = 2.6f;
+    private const float PreloadBudgetFrameFraction = 0.18f;
+    private const double PreloadBudgetMinMs = 0.5;
+    private const double PreloadBudgetMaxMs = 4.0;
+    private StartupPreloader? _preloader;
+    private bool _preloadFinished;
+    private ulong _preloadStartUsec;
+    private ulong _preloadEndUsec;
+    private ulong _lastFrameUsec;
+    private float _maxPreloadFrameGapMs;
+    private int _slowPreloadFrames;
+    private float _barVelocity = 0.2f;
+    private int _lastProgressBucket = -1;
     private bool _loadingComplete;
     private int _nextTrigger;
     private float _breathTime;
@@ -165,12 +176,15 @@ public partial class TitleScreen : Control
         }
 
         StartupTransition.Instance?.EnsureMenuMusic(_titleTheme);
-        GD.Print($"STARTUP title ready loadingSeconds={_loadingSeconds:F2} captureReady={_captureReady} warnings={_assets.Warnings.Count}");
+        // R167: the title bar is driven by this real plan, not by a decorative timer. Build
+        // the plan only after the title itself exists, then pump it in short cooperative
+        // slices while the PopCap logo / title intro play. Nothing below blocks for loading.
+        _preloader = new StartupPreloader(_assets, message => LogEvent(message));
+        _preloadStartUsec = Time.GetTicksUsec();
+        _lastFrameUsec = _preloadStartUsec;
+        GD.Print($"STARTUP title ready preloadTotal={_preloader.Total} captureReady={_captureReady} warnings={_assets.Warnings.Count}");
         foreach (var warning in _assets.Warnings)
             GD.Print("STARTUP title warning: " + warning);
-
-        if (_captureReady)
-            ApplyCaptureReady();
 
         MenuCapture.Schedule(this);
     }
@@ -208,24 +222,18 @@ public partial class TitleScreen : Control
                             System.Globalization.CultureInfo.InvariantCulture, out var autoClick))
                         _autoClickSeconds = Mathf.Clamp(autoClick, 0f, 120f);
                     break;
-                case "startup-loading-seconds":
-                    if (float.TryParse(value, System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture, out var seconds))
-                        _loadingSeconds = Mathf.Clamp(seconds, 0.2f, 30f);
-                    break;
             }
         }
     }
 
     private void ApplyCaptureReady()
     {
-        _phase = Phase.Title;
+        // Test-only --startup-ready/--startup-phase=ready requests the final title pose AFTER
+        // the real preload and bar have honestly completed. It never marks loading complete.
+        if (!_loadingComplete)
+            return;
         _titleTicks = 0;
         _titleElapsed = 10f;
-        _loadingComplete = true;
-        _barDrawnWidth = BarWidth;
-        _loadElapsed = _loadingSeconds;
-        SpawnAllLoadEffects();
         if (_sodRoll != null)
             _sodRoll.Visible = false;
         QueueRedraw();
@@ -254,6 +262,22 @@ public partial class TitleScreen : Control
     {
         if (_phase == Phase.Error)
             return;
+        // R167: real frame-gap telemetry while the cooperative preloader is running. The gap
+        // between successive _Process starts includes the previous frame's slice and drawing.
+        var frameNowUsec = Time.GetTicksUsec();
+        if (_preloader != null && !_preloadFinished && _lastFrameUsec > 0 && frameNowUsec > _lastFrameUsec)
+        {
+            var gapMs = (float)((frameNowUsec - _lastFrameUsec) / 1000.0);
+            if (gapMs > _maxPreloadFrameGapMs)
+                _maxPreloadFrameGapMs = gapMs;
+            if (gapMs > 25f)
+            {
+                _slowPreloadFrames++;
+                if (_slowPreloadFrames <= 12)
+                    LogEvent($"preload_frame_slow ms={gapMs:F1} loaded={_preloader.Completed}/{_preloader.Total}");
+            }
+        }
+        _lastFrameUsec = frameNowUsec;
         UpdateWidescreenBackdrop();
         StartupFrameCapture.Tick(this, delta);
         _sceneElapsed += (float)delta;
@@ -265,6 +289,11 @@ public partial class TitleScreen : Control
             StartToMenu();
         }
         _breathTime += (float)delta;
+        // Real loading starts immediately: it runs behind the PopCap logo and the title rise.
+        if (_preloader != null && !_preloader.IsComplete)
+            PumpPreloader((float)delta * 1000f);
+        if (_preloader != null && !_preloadFinished && _preloader.IsComplete)
+            FinishPreload();
         _tickAccumulator += (float)delta * TickRate;
         var ticks = 0;
         while (_tickAccumulator >= 1f && ticks < 20)
@@ -274,6 +303,41 @@ public partial class TitleScreen : Control
             ticks++;
         }
         QueueRedraw();
+    }
+
+    private void PumpPreloader(float frameMs)
+    {
+        if (_preloader == null)
+            return;
+        // Keep the cooperative slice at a fixed share of the current frame interval: at 60 fps
+        // that is ~4.2 ms, at 240 fps ~1 ms (clamped), so the UI stays responsive at any cap.
+        var budgetMs = Mathf.Clamp(frameMs * PreloadBudgetFrameFraction,
+            (float)PreloadBudgetMinMs, (float)PreloadBudgetMaxMs);
+        _preloader.Pump(budgetMs);
+        var bucket = Mathf.FloorToInt(_preloader.Progress * 10f);
+        if (bucket > _lastProgressBucket)
+        {
+            _lastProgressBucket = bucket;
+            LogEvent($"preload_progress loaded={_preloader.Completed} total={_preloader.Total} " +
+                     $"percent={_preloader.Progress * 100f:F1} cpu_ms={_preloader.TotalCpuMs:F1} bar_px={_barDrawnWidth:F1}");
+        }
+    }
+
+    private void FinishPreload()
+    {
+        if (_preloader == null)
+            return;
+        _preloadFinished = true;
+        _preloadEndUsec = Time.GetTicksUsec();
+        var p = _preloader;
+        var wallMs = (_preloadEndUsec - _preloadStartUsec) / 1000.0;
+        LogEvent($"preload_done wall_ms={wallMs:F1} loaded={p.Loaded} failed={p.Failed} total={p.Total} " +
+                 $"slices={p.PumpCount} cpu_ms={p.TotalCpuMs:F1} pump_ms={p.TotalPumpMs:F1} " +
+                 $"max_item_ms={p.MaxItemMs:F1} max_pump_ms={p.MaxPumpMs:F1} " +
+                 $"max_frame_gap_ms={_maxPreloadFrameGapMs:F1} slow_frames={_slowPreloadFrames} " +
+                 $"cache_raw={AssetCache.RawTextureCount} cache_reanim={AssetCache.ReanimTextureCount} " +
+                 $"cache_fonts={AssetCache.FontCount} cache_audio={AssetCache.AudioCount}");
+        LogEvent("preload_summary " + p.KindSummary);
     }
 
     private void Tick()
@@ -287,7 +351,6 @@ public partial class TitleScreen : Control
                 _phase = Phase.Title;
                 _titleTicks = TitleIntroTicks;
                 _titleElapsed = 0f;
-                _loadElapsed = 0f;
                 StartupFrameCapture.Mark("title");
                 LogEvent("boot_logo_done");
             }
@@ -302,41 +365,92 @@ public partial class TitleScreen : Control
         {
             _titleTicks--;
             if (_titleTicks == 0)
+            {
+                _barVelocity = 0.2f;
                 LogEvent("title_intro_done; bar in place");
+            }
+            // Original TitleScreen::Update returns while the button/bar animation counter is
+            // still non-zero. Loading continues in the background, but the bar and its sprouts
+            // only start once the grass strip is actually in its final place.
+            return;
         }
         if (_loadingComplete)
             return;
+        UpdateLoadingBarTick();
+    }
 
-        // Loading begins while the bar is still rising: the sod roll/grass moves up
-        // with the dirt bar and only continues unrolling after the bar reaches its place.
-        _loadElapsed += 1f / TickRate;
-        var t = Mathf.Clamp(_loadElapsed / _loadingSeconds, 0f, 1f);
-        // TitleScreen.cpp: the loading bar's progress is CURVE_EASE_IN.
-        var progress = t * t;
-        _barDrawnWidth = BarWidth * progress;
+    private void UpdateLoadingBarTick()
+    {
+        if (_preloader == null)
+            return;
+        var progress = Mathf.Clamp(_preloader.Progress, 0f, 1f);
+        var loadDone = _preloader.IsComplete;
+        // TitleScreen.cpp: the loading bar target is CURVE_EASE_IN of the real loading
+        // fraction. While loading is still running the strip is capped at 99% as in source.
+        var target = BarWidth * progress * progress;
+        if (!loadDone)
+            target = Mathf.Min(target, BarWidth * 0.99f);
+        else
+            target = BarWidth;
+
+        var previousWidth = _barDrawnWidth;
+        // Original velocity integration (TitleScreen.cpp:341-385): ease the drawn strip toward
+        // the real target, with the original 0.2..0.01 minimum and 2 px/tick maximum.
+        var diff = target - _barDrawnWidth;
+        var acceleration = Mathf.Lerp(0.0001f, 0.00001f, progress);
+        if (loadDone)
+            acceleration = 0.0001f;
+        _barVelocity += diff * Mathf.Abs(diff) * acceleration;
+        var minVelocity = Mathf.Lerp(0.2f, 0.01f, progress);
+        _barVelocity = Mathf.Clamp(_barVelocity, minVelocity, 2f);
+        _barDrawnWidth += _barVelocity;
+        if (!loadDone)
+        {
+            // Do not let the smoothed strip claim more than the measured loaded fraction.
+            if (_barDrawnWidth > target)
+                _barDrawnWidth = target;
+            if (_barDrawnWidth > BarWidth * 0.99f)
+                _barDrawnWidth = BarWidth * 0.99f;
+        }
+        else if (_barDrawnWidth >= BarWidth)
+        {
+            _barDrawnWidth = BarWidth;
+        }
+
+        // Source trigger rule: a sprout only appears when the DRAWN grass strip crosses its
+        // 11/32/54/72/91% threshold. Never use the raw loading counter here, otherwise a sprout
+        // can play on bare dirt while the smoothed grass still lags behind.
         for (var i = _nextTrigger; i < LoadTriggers.Length; i++)
         {
-            if (progress < LoadTriggers[i])
+            var triggerX = LoadTriggers[i] * BarWidth;
+            if (_barDrawnWidth < triggerX)
                 break;
             SpawnLoadEffect(i);
             _nextTrigger = i + 1;
+            LogEvent($"loadbar_trigger index={i} threshold_px={triggerX:F2} grass_prev_px={previousWidth:F2} " +
+                     $"grass_px={_barDrawnWidth:F2} loaded={_preloader.Completed}/{_preloader.Total}");
         }
-        if (t >= 1f)
-        {
-            _loadingComplete = true;
-            _barDrawnWidth = BarWidth;
-            if (_sodRoll != null)
-                _sodRoll.Visible = false;
-            StartupFrameCapture.Mark("ready");
-            LogEvent($"loading_complete elapsed={_loadElapsed:F2}s absolute={_titleElapsed:F2}s");
-        }
+
+        if (loadDone && _barDrawnWidth >= BarWidth - 0.001f)
+            CompleteTitleLoading();
     }
 
-    private void SpawnAllLoadEffects()
+    private void CompleteTitleLoading()
     {
-        for (var i = _nextTrigger; i < LoadTriggers.Length; i++)
-            SpawnLoadEffect(i);
-        _nextTrigger = LoadTriggers.Length;
+        _loadingComplete = true;
+        _barDrawnWidth = BarWidth;
+        _barVelocity = 0f;
+        if (_sodRoll != null)
+            _sodRoll.Visible = false;
+        StartupFrameCapture.Mark("ready");
+        var p = _preloader;
+        var preloadMs = _preloadEndUsec > _preloadStartUsec
+            ? (_preloadEndUsec - _preloadStartUsec) / 1000.0
+            : 0.0;
+        LogEvent($"loading_complete loaded={p?.Loaded ?? 0} total={p?.Total ?? 0} failed={p?.Failed ?? 0} " +
+                 $"preload_ms={preloadMs:F1} max_frame_gap_ms={_maxPreloadFrameGapMs:F1} absolute={_titleElapsed:F2}s");
+        if (_captureReady)
+            ApplyCaptureReady();
     }
 
     private void SpawnLoadEffect(int index)

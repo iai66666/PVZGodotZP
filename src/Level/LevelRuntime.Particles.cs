@@ -287,10 +287,13 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void SpawnProjectileHitParticles(BattleProjectile projectile, float projectileX, ActorSnapshot zombie)
     {
-        // R150 P45: DoImpact WINTERMELON adds PARTICLE_WINTERMELON at lastPos+(30,30), renderOrder+1,
-        // on both direct and splash-only impact (independent of splat kind).
-        if (projectile.ProjectileId == "WINTER_MELON")
-            ReportOwnerParticle(projectile.OwnerHandle, "wintermelonimpact",
+        // R150 P45: DoImpact MELON adds PARTICLE_MELONSPLASH and WINTERMELON adds
+        // PARTICLE_WINTERMELON at lastPos+(30,30), renderOrder+1, on both direct and ground
+        // impact (independent of splat kind). R167: MELON was missing entirely (only WINTER_MELON
+        // was reported); the impact system is chosen by the melon definition's chill payload.
+        if (projectile.Definition.Family == ProjectileFamily.Melon)
+            ReportOwnerParticle(projectile.OwnerHandle,
+                projectile.ChillTicks > 0 ? "wintermelonimpact" : "melonimpact",
                 (projectile is LobbedProjectile wl ? wl.LastX : projectileX) + 30f,
                 (projectile is LobbedProjectile wl2 ? wl2.LastWorldY : projectile.Y) + 30f,
                 RowBandZ.Projectile(projectile.Row) + 1); // R151 V5: projectile mRenderOrder+1
@@ -303,9 +306,17 @@ public sealed partial class LevelRuntime
         var zombieOriginY = BoardGeometry.GetPosYBasedOnRow(zombie.X, projectile.Row, Plan.Terrain);
         var splatFromX = projectile is LobbedProjectile lob ? lob.LastX : projectileX;
         var splatFromY = projectile is LobbedProjectile lob2 ? lob2.LastWorldY : projectile.Y;
+        // R167 Projectile.cpp 904-911: the attached splat local offsets depend on pool-walking
+        // phases (+60 Y) and MOTION_BACKWARDS (-80 X).
+        var poolWalking = false;
+        if (Bridge is ActorSceneBridge sceneBridge && sceneBridge.TryGetActorState(zombie.Handle) is { } zstate)
+            poolWalking = zstate.SnorkelPhase == SnorkelPhase.WalkingInPool ||
+                          zstate.DolphinPhase == DolphinRiderPhase.WalkingInPool;
         var (splatX, splatY) = ProjectileHitParticles.ZombieAttachedPosition(
             kind, splatFromX, splatFromY, zombie.X, zombieOriginY,
-            lobbed: projectile.Motion == ProjectileMotionKind.Lobbed);
+            lobbed: projectile.Motion == ProjectileMotionKind.Lobbed,
+            backwards: projectile.Motion == ProjectileMotionKind.Backwards,
+            poolWalking: poolWalking);
         _projectileParticles.Spawn(kind, splatX, splatY, projectile.Row,
             zombie.Handle, zombie.X, zombie.Y);
         ProjectileHitCount++;
@@ -318,8 +329,9 @@ public sealed partial class LevelRuntime
     /// <summary>Projectile::DoImpact else-branch (no zombie): world-space splat at mPos+12.</summary>
     private void SpawnProjectileHitParticles(BattleProjectile projectile, float projectileX)
     {
-        if (projectile.ProjectileId == "WINTER_MELON")
-            ReportOwnerParticle(projectile.OwnerHandle, "wintermelonimpact",
+        if (projectile.Definition.Family == ProjectileFamily.Melon)
+            ReportOwnerParticle(projectile.OwnerHandle,
+                projectile.ChillTicks > 0 ? "wintermelonimpact" : "melonimpact",
                 (projectile is LobbedProjectile wl ? wl.LastX : projectileX) + 30f,
                 (projectile is LobbedProjectile wl2 ? wl2.LastWorldY : projectile.Y) + 30f,
                 RowBandZ.Projectile(projectile.Row) + 1); // R151 V5: projectile mRenderOrder+1

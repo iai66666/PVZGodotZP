@@ -84,6 +84,7 @@ public sealed partial class LevelRuntime
             {
                 BoardAdviceKey = string.Empty;
                 BoardAdviceText = string.Empty;
+                BoardAdviceTallUnlock = false;
             }
         }
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).

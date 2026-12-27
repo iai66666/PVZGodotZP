@@ -27,6 +27,11 @@ public partial class CoinSprite : Node2D
     private Texture2D? _awardPresent;
     private Texture2D? _awardChocolate;
     private Texture2D? _awardMoneyBag;
+    // R167: original COIN_PRESENT_* (IsPresentWithAdvice): attached AwardPickupArrow particle
+    // (AwardPickupGlow.png + DownArrow.png) while landed, PRESENTOPEN.png after Collect.
+    private Texture2D? _awardPickupGlow;
+    private Texture2D? _downArrow;
+    private Texture2D? _presentOpen;
     private bool _configured;
 
     public int CoinId => _coin.Id;
@@ -42,7 +47,8 @@ public partial class CoinSprite : Node2D
 
     public void Configure(in CoinToken coin, ReanimDefinition definition, Texture2D? coinGlow,
         Texture2D? dollar, Texture2D? awardGlow, Texture2D? awardPresent = null,
-        Texture2D? awardChocolate = null, Texture2D? awardMoneyBag = null)
+        Texture2D? awardChocolate = null, Texture2D? awardMoneyBag = null,
+        Texture2D? awardPickupGlow = null, Texture2D? downArrow = null, Texture2D? presentOpen = null)
     {
         if (_configured)
             return;
@@ -54,6 +60,9 @@ public partial class CoinSprite : Node2D
         _awardPresent = awardPresent;
         _awardChocolate = awardChocolate;
         _awardMoneyBag = awardMoneyBag;
+        _awardPickupGlow = awardPickupGlow;
+        _downArrow = downArrow;
+        _presentOpen = presentOpen;
         Position = Vector2.Zero;
         var fps = definition.Fps > 0f ? definition.Fps : 30f;
         // CoinInitialize mAnimRate is already in fps units (silver/gold base fps*0.6..1.0,
@@ -88,6 +97,17 @@ public partial class CoinSprite : Node2D
         if (_player is null)
             return;
         Position = visualPosition - new Vector2(coin.X, coin.Y);
+        if (CoinRules.IsModeUnlockPresent(coin.Kind))
+        {
+            // R167 IsPresentWithAdvice: Coin::GetColor keeps alpha 1 (not money/sun, never fades),
+            // mScale stays 1 through Collect/UpdateCollected. Do not borrow the money fade/scale.
+            AppliedAlpha = coin.FadeTicks > 0 ? Mathf.Clamp(coin.FadeTicks / (float)CoinRules.FadeTicks, 0f, 1f) : 1f;
+            AppliedScale = MathF.Max(0.01f, coin.Scale);
+            _player.Visible = false;
+            UsesDollarFace = false;
+            QueueRedraw();
+            return;
+        }
         // R81 REVIEW16: Collected with HasCollectionDistance=false is the source gap frame
         // before the first UpdateCollected. Keep old mScale (coin.Scale); alpha uses cd=0 → .35.
         var hasDistance = coin.Collected && coin.HasCollectionDistance;
@@ -140,10 +160,28 @@ public partial class CoinSprite : Node2D
             // AWARD_CHOCOLATE draws glow at (-56,-50) + chocolate.png at mPos; MONEY_BAG and
             // BAG_DIAMOND draw moneybag_hi_res.png centred at half scale (mPos + (-mWidth/2,-mHeight/2)).
             var awardTint = new Color(1f, 1f, 1f, alpha);
-            if (coin.Kind == CoinKind.AwardPresent || CoinRules.IsModeUnlockPresent(coin.Kind))
+            if (CoinRules.IsModeUnlockPresent(coin.Kind))
             {
-                // R166: original COIN_PRESENT_MINIGAMES / COIN_PRESENT_PUZZLE_MODE also use
-                // IMAGE_PRESENT at (mPosX, mPosY-20), exactly like COIN_AWARD_PRESENT.
+                // R167 Coin.cpp 802-828 / 900-914 / 691-713 for IsPresentWithAdvice only.
+                // While landed & uncollected: attached PARTICLE_AWARD_PICKUP_ARROW is drawn
+                // BEFORE the present (behind it): AwardPickupGlow.png at system origin+(0,62)
+                // then bobbing DownArrow.png at the origin. On Collect the attachment detaches
+                // and the present shows PRESENTOPEN.png at (mPosX-10, mPosY-10) while it flies.
+                if (coin.Collected)
+                {
+                    if (_presentOpen != null)
+                        DrawPvzpCenterScaled(_presentOpen, new Vector2(coin.X - 10f, coin.Y - 10f), scale, awardTint);
+                }
+                else
+                {
+                    if (coin.HitGround) DrawUnlockPresentPickupArrow(coin);
+                    if (_awardPresent != null)
+                        DrawPvzpCenterScaled(_awardPresent, new Vector2(coin.X, coin.Y - 20f), scale, awardTint);
+                }
+            }
+            else if (coin.Kind == CoinKind.AwardPresent)
+            {
+                // R165 original COIN_AWARD_PRESENT (not changed by R167).
                 if (_awardPresent != null) DrawPvzpCenterScaled(_awardPresent, new Vector2(coin.X, coin.Y - 20f), scale, awardTint);
             }
             else if (coin.Kind == CoinKind.AwardChocolate)
@@ -175,6 +213,29 @@ public partial class CoinSprite : Node2D
             DrawPvzpCenterScaled(_coinGlow, new Vector2(coin.X - 14f, coin.Y - 12f), scale, tint);
         if (_dollar != null)
             DrawPvzpCenterScaled(_dollar, new Vector2(coin.X + 8f, coin.Y + 10f), scale, tint);
+    }
+
+    /// <summary>R167 PARTICLE_AWARD_PICKUP_ARROW for an unlock present (IsPresentWithAdvice). Same
+    /// emitters as the level-award pickup arrow: Coin::UpdateFall adds it on landing at
+    /// mPos + (mWidth/2, mHeight/2 - 60 - 20) = coin + (40,-40) (Coin.cpp 536-539 -> 562).
+    /// AwardPickupGlow.png is 176x176 centred at origin+(0,62); DownArrow.png 32x26 centred at
+    /// origin with the 40-tick POSITION bob (0→10→0) and tint (1,0.9,0.4). Normal blend.
+    /// Drawn before the Present art, so the glow sits behind the box as in Coin::Draw's attachment.</summary>
+    private void DrawUnlockPresentPickupArrow(in CoinToken coin)
+    {
+        var origin = new Vector2(coin.X + 40f, coin.Y - 40f);
+        if (_awardPickupGlow != null)
+        {
+            var gs = _awardPickupGlow.GetSize();
+            var gc = origin + new Vector2(0f, LevelScene.AwardPickupGlowOffsetY);
+            DrawTextureRect(_awardPickupGlow, new Rect2(gc - gs * 0.5f, gs), false, Colors.White);
+        }
+        if (_downArrow != null)
+        {
+            var ds = _downArrow.GetSize();
+            var ac = origin + new Vector2(0f, LevelScene.SeedPacketArrowBobOffset(coin.DisappearCounter));
+            DrawTextureRect(_downArrow, new Rect2(ac - ds * 0.5f, ds), false, new Color(1f, 0.9f, 0.4f, 1f));
+        }
     }
 
     /// <summary>

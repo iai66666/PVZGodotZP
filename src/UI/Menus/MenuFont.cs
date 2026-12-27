@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Godot;
+using PVZGodotZP.Presentation;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -36,6 +37,11 @@ public sealed class MenuFont
     public static MenuFont Load(string fntPath, MenuAssets assets, Func<Color, Color>? pagePixelFilter = null,
         string? pagePathOverride = null)
     {
+        // R167: default BMFonts are immutable once parsed and their page PNG lives in the
+        // shared texture cache. Reuse the whole parsed font on later menu/level scenes.
+        var cacheable = pagePixelFilter == null && string.IsNullOrWhiteSpace(pagePathOverride);
+        if (cacheable && AssetCache.TryGetFont(fntPath, out var sharedFont))
+            return sharedFont;
         var directory = Path.GetDirectoryName(fntPath) ?? ".";
         var font = new MenuFont();
         var pageFile = string.Empty;
@@ -128,6 +134,8 @@ public sealed class MenuFont
         font.Name = face ?? Path.GetFileNameWithoutExtension(fntPath);
         font.LineHeight = Math.Max(1, lineHeight);
         font.Base = baseLine;
+        if (cacheable)
+            AssetCache.StoreFont(fntPath, font);
         return font;
     }
 

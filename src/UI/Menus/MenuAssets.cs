@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
 
@@ -74,6 +75,10 @@ public sealed class MenuAssets
         // RootPath and excluded prefixes (locale/**, fonts/**, previews/**, ...) never map.
         var hdPath = HdTexturePack.ResolveUnderIfEnabled(HdTexturesEnabled, RootPath, fullPath);
         var loadPath = hdPath ?? fullPath;
+        // R167: title preloading populates this process-wide cache; later menus/levels reuse
+        // the exact same Texture2D instead of decoding the PNG/JPG again on the main thread.
+        if (AssetCache.TryGetTexture(loadPath, out var sharedTexture))
+            return sharedTexture;
         if (!File.Exists(loadPath))
         {
             Warn($"missing texture: {loadPath}");
@@ -88,6 +93,7 @@ public sealed class MenuAssets
                 return null;
             }
             var texture = ImageTexture.CreateFromImage(image);
+            AssetCache.StoreTexture(loadPath, texture);
             // r108: let a later HD toggle re-upload THIS texture object in place (same pixels as
             // opening the screen after the toggle). Excluded prefixes / outside-root paths are ignored.
             HdTexturePack.RegisterHotSwap(texture, image, fullPath, RootPath);
@@ -138,7 +144,7 @@ public sealed class MenuAssets
         }
         try
         {
-            return AudioStreamOggVorbis.LoadFromFile(path);
+            return AssetCache.LoadAudioCached(path);
         }
         catch (Exception exception)
         {

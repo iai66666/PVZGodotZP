@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Godot;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
@@ -247,7 +248,7 @@ public sealed class StartupAssets
         {
             try
             {
-                stream = AudioStreamOggVorbis.LoadFromFile(path);
+                stream = AssetCache.LoadAudioCached(path);
             }
             catch (Exception exception)
             {

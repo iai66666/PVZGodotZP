@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Presentation.Actors;
@@ -102,6 +103,12 @@ public partial class ActorShadow : Node2D
                     return cached;
                 continue;
             }
+            // R167: preloaded raw image (same absolute path key as MenuAssets.TextureAbsolute).
+            if (AssetCache.TryGetTexture(path, out var shared))
+            {
+                TextureCache[path] = shared;
+                return shared;
+            }
 
             if (!File.Exists(path))
                 continue;
@@ -110,6 +117,7 @@ public partial class ActorShadow : Node2D
             TextureCache[path] = loaded;
             if (loaded is not null)
             {
+                AssetCache.StoreTexture(path, loaded);
                 // r108: a live HD toggle re-uploads this same object in place (also for already
                 // existing ActorShadow nodes that hold the Texture2D reference).
                 string? originalPath = null;

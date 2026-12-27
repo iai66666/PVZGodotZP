@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.Presentation;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
 
@@ -73,6 +74,12 @@ internal static class LimbParticleTextures
         // toggled mode can never be served a stale texture object.
         if (Cache.TryGetValue(path, out var cached))
             return cached;
+        // R167: title preloading loads every images/particles PNG into the raw texture cache.
+        if (AssetCache.TryGetTexture(path, out var shared))
+        {
+            Cache[path] = shared;
+            return shared;
+        }
 
         try
         {
@@ -80,6 +87,7 @@ internal static class LimbParticleTextures
             if (image == null || image.IsEmpty())
                 throw new InvalidDataException("Image.LoadFromFile returned an empty image");
             texture = ImageTexture.CreateFromImage(image);
+            AssetCache.StoreTexture(path, texture);
             // r108: same texture object is re-uploaded in place when HD is toggled mid-level.
             HdTexturePack.RegisterHotSwap(texture, image, originalPath, assetRoot);
         }

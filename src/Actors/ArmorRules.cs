@@ -57,6 +57,8 @@ public static class ArmorFoley
     public const string KernelSplatCue = "kernel_splat";
     /// <summary>R108 FOLEY_BUTTER (row43): BUTTER impact/ground base cue (helmet may follow).</summary>
     public const string ButterCue = "butter";
+    /// <summary>R167 FOLEY_MELONIMPACT (row62): MELON/WINTERMELON base cue; helmet may follow, never generic splat.</summary>
+    public const string MelonImpactCue = "melonimpact";
 
     /// <summary>Helmet-only impact cue chosen before damage (0x46deda..0x46df98).</summary>
     public static string? HelmetImpactCue(int helmetType) => helmetType switch
@@ -98,6 +100,17 @@ public static class ArmorFoley
         if (string.Equals(projectileId, "BUTTER", StringComparison.OrdinalIgnoreCase))
         {
             cues.Add(ButterCue);
+            var helmetCue = HelmetImpactCue(activeHelmetType);
+            if (helmetCue is not null) cues.Add(helmetCue);
+            return;
+        }
+        // R167 Projectile::PlayImpactSound 785-789 / 791-807: MELON and WINTERMELON play
+        // FOLEY_MELONIMPACT (not FOLEY_SPLAT), then the ordinary helmet cue when the zombie
+        // wears a helmet (aPlaySplatSound=false; helmet cue still uses aPlayHelmSound).
+        if (string.Equals(projectileId, "MELON", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(projectileId, "WINTER_MELON", StringComparison.OrdinalIgnoreCase))
+        {
+            cues.Add(MelonImpactCue);
             var helmetCue = HelmetImpactCue(activeHelmetType);
             if (helmetCue is not null) cues.Add(helmetCue);
             return;

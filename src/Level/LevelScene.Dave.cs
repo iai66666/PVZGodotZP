@@ -547,8 +547,11 @@ public partial class LevelScene
         if (string.IsNullOrEmpty(text))
             return;
         var font = _fontAdvice ?? _fontHint;
-        const int bandY = 527;
-        const int bandHeight = 55;
+        // R167 MessageWidget::Draw 398-407: MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE (unlock present
+        // advice) uses the tall band y476 h100; the regular HINT_FAST advice stays y527 h55.
+        var tallUnlock = _runtime.BoardAdviceTallUnlock;
+        var bandY = tallUnlock ? 476 : 527;
+        var bandHeight = tallUnlock ? 100 : 55;
         // r119: Board::DisplayAdvice is a plain message widget centred on the player's whole
         // screen, unlike Crazy Dave's r113 left-anchored portrait/bubble/tutorial copy. In the
         // content-root coordinate system the real visible span is symmetric around x=400 at
