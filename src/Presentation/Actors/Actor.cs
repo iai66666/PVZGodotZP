@@ -164,6 +164,16 @@ public abstract partial class Actor : Node2D
         _healthOverlayLabel = null;
     }
 
+    /// <summary>R165 original SEED_LEFTPEATER draw transform (Plant.cpp 2793-2797):
+    /// aOffsetX += 80*mScaleX; mScaleX *= -1. Mirrors the REPEATER reanim around actor.X+80.</summary>
+    public void ApplyLeftFacingShooterVisual()
+    {
+        if (Sprite is null || !State.LeftFacingShooter) return;
+        var scaleX = Sprite.Scale.X;
+        Sprite.Scale = new Vector2(-scaleX, Sprite.Scale.Y);
+        Sprite.Position += new Vector2(80f * scaleX, 0f);
+    }
+
     protected abstract ActorSprite CreateSprite();
 
     /// <summary>

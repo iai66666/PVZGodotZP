@@ -89,6 +89,10 @@ public sealed partial class LevelRuntime
             TryFinishScaryPotterIfComplete();
             UpdateScaryPotterEndSequence();
         }
+        // R165 survival: Board::UpdateLevelEndSequence mNextSurvivalStageCounter 500 -> 0
+        // (stage retire + next-stage chooser). Ticks after UpdateWaves like Challenge::Update.
+        if (IsSurvivalMode)
+            TickSurvivalStageCounter();
         // r141 review F-03: the conveyor is NOT ticked here anymore. Board::Update order is
         // UpdateGame(UpdateZombieSpawning)→UpdateFog→Challenge::Update(Stormy→Rain→Conveyor);
         // Step calls UpdateStormyNightTick/UpdateRainTick/TickConveyorAfterWaves after fog.

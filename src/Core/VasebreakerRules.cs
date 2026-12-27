@@ -16,7 +16,8 @@ public enum ScaryPotState
 /// <summary>One pot produced by Challenge::ScaryPotterPopulate. ContentTypeIndex is the seed
 /// index (kind seed) or zombie type index (kind zombie); ContentId is its stable data id.</summary>
 public readonly record struct ScaryPotPlacement(
-    int Column, int Row, bool IsSeed, int ContentTypeIndex, string ContentId, ScaryPotState State);
+    int Column, int Row, bool IsSeed, int ContentTypeIndex, string ContentId, ScaryPotState State,
+    bool IsSun = false, int SunCount = 0);
 
 /// <summary>
 /// Pure rules for 4-5 Vasebreaker / Scary Potter (1.0.0.1051 source: Challenge.cpp
@@ -92,9 +93,13 @@ public static class VasebreakerRules
                 weights[index] = 0;
                 var column = index / PotRows;
                 var row = index % PotRows;
+                // Challenge::ScaryPotterPlacePot 3496-3500: a SUN pot rolls mSunCount = Rand(3)+1
+                // immediately after its cell was picked, before the next pot's weighted pick.
+                var sunCount = group.IsSun ? rng.NextBelow(3) + 1 : 0;
                 placements.Add(new ScaryPotPlacement(column, row, group.IsSeed,
                     group.IsSeed ? group.SeedIndex : group.ZombieTypeIndex,
-                    group.IsSeed ? group.SeedId : group.ZombieId, ScaryPotState.Question));
+                    group.IsSeed ? group.SeedId : group.ZombieId, ScaryPotState.Question,
+                    group.IsSun, sunCount));
             }
         }
         var disguise = Math.Min(Math.Max(0, stage.LeafDisguises), placements.Count);
@@ -123,4 +128,52 @@ public static class VasebreakerRules
     public const int UsableSeedFadeTicks = 15;
     public const float UsableSeedStartScale = 0.4f;
     public static float UsableSeedGroundY(float posY, int rand20) => posY + 15f + rand20;
+
+    /// <summary>R165: resolves one stage plan. Adventure 4-5 keeps its three literal stages;
+    /// a Puzzle challenge uses its single stage; Vasebreaker ENDLESS reuses the base stage and
+    /// turns one ordinary zombie into a Gargantuar per full ExtraGargantuarsEveryStages group
+    /// (Challenge.cpp 3724-3742: extra=clamp(stage/10,0,8), NORMAL=8-extra, GARGANTUAR=1+extra).
+    /// The base stage is never mutated.</summary>
+    public static ScaryPotterStagePlan ResolveStage(ScaryPotterPlan plan, int stageIndex)
+    {
+        if (plan.Stages.Count == 0) throw new ArgumentException("scary potter plan has no stages", nameof(plan));
+        if (plan.Endless is not { Enabled: true } endless)
+            return plan.Stages[Math.Clamp(stageIndex, 0, plan.Stages.Count - 1)];
+        var baseStage = plan.Stages[0];
+        var extra = endless.ExtraGargantuarsEveryStages > 0
+            ? Math.Clamp(stageIndex / endless.ExtraGargantuarsEveryStages, 0, Math.Max(0, endless.MaxExtraGargantuars)) : 0;
+        if (extra == 0) return baseStage;
+        var pots = new List<ScaryPotterPotGroupPlan>(baseStage.Pots.Count);
+        foreach (var group in baseStage.Pots)
+        {
+            var count = group.Count;
+            if (!group.IsSeed && !group.IsSun && string.Equals(group.ZombieId, endless.DiminishingZombieId, StringComparison.OrdinalIgnoreCase))
+                count = Math.Max(0, count - extra);
+            else if (!group.IsSeed && !group.IsSun && string.Equals(group.ZombieId, endless.GrowingZombieId, StringComparison.OrdinalIgnoreCase))
+                count = count + extra;
+            pots.Add(count == group.Count ? group : new ScaryPotterPotGroupPlan
+            {
+                IsSeed = group.IsSeed, SeedIndex = group.SeedIndex, SeedId = group.SeedId,
+                ZombieTypeIndex = group.ZombieTypeIndex, ZombieId = group.ZombieId, IsSun = group.IsSun, Count = count,
+            });
+        }
+        return new ScaryPotterStagePlan { DisabledColumns = baseStage.DisabledColumns, Pots = pots, LeafDisguises = baseStage.LeafDisguises };
+    }
+
+    /// <summary>R165: true when a zero-based ENDLESS stage is an award stage (Challenge::
+    /// PuzzleIsAwardStage 3836: mSurvivalStage % 10 == 0 for GAMEMODE_SCARY_POTTER_ENDLESS).</summary>
+    public static bool IsEndlessAwardStage(ScaryPotterPlan plan, int zeroBasedStage) =>
+        plan.Endless is { Enabled: true } endless && endless.AwardEveryStages > 0 && zeroBasedStage % endless.AwardEveryStages == 0;
+
+    /// <summary>R165 Challenge::PuzzlePhaseComplete 3843-3856: one Rand(100) chooses the
+    /// ENDLESS item coin. &lt;15: present when available else money bag; &lt;30: chocolate when
+    /// available else money bag; otherwise bag-diamond. Availability mirrors ZenGarden
+    /// CanDropPottedPlantLoot/CanDropChocolate (AdventureFinished + garden not full; Stinky
+    /// purchased + chocolate count below 10 above the purchase offset).</summary>
+    public static CoinKind EndlessAwardKindFor(int roll, bool canPresent, bool canChocolate)
+    {
+        if (roll < 15) return canPresent ? CoinKind.AwardPresent : CoinKind.AwardMoneyBag;
+        if (roll < 30) return canChocolate ? CoinKind.AwardChocolate : CoinKind.AwardMoneyBag;
+        return CoinKind.AwardBagDiamond;
+    }
 }

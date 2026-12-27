@@ -541,7 +541,9 @@ public partial class LevelScene
         var key = _runtime.BoardAdviceKey;
         if (key.Length == 0 || _runtime.BoardAdviceTicksRemaining <= 0)
             return;
-        var text = _loc.Text(key, string.Empty);
+        var text = !string.IsNullOrEmpty(_runtime.BoardAdviceText)
+            ? _runtime.BoardAdviceText
+            : _loc.Text(key, string.Empty);
         if (string.IsNullOrEmpty(text))
             return;
         var font = _fontAdvice ?? _fontHint;

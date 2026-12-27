@@ -425,6 +425,7 @@ public sealed partial class LevelRuntime
         _waveCountdown = Math.Max(0, cfg.FirstWaveCountdown);
         _waveCountdownStart = _waveCountdown;
         _skySunCountdown = 0;
+        _miniWhackSeedBankY = -87f; // standalone Whack: hidden until first sun (Challenge.cpp 1925-1935)
     }
 
     /// <summary>Per-battle-tick mode work: hammer swing animation clock + grave-rise countdowns.</summary>
@@ -434,6 +435,7 @@ public sealed partial class LevelRuntime
             _whackSwingAge++;
         TickWhackRises();
         AdvanceWhackPows();
+        TickMiniGameWhackSeedBank();
     }
 
     /// <summary>

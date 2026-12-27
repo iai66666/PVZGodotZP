@@ -355,6 +355,10 @@ public partial class LevelScene : Control
     private Texture2D? _coinGoldDollarTexture;
     private Texture2D? _coinAwardGlowTexture;
     private Texture2D? _coinBankTexture;
+    // R165 ENDLESS award item art (loaded straight from the original extracted PNGs).
+    private Texture2D? _coinPresentTexture;
+    private Texture2D? _coinChocolateTexture;
+    private Texture2D? _coinMoneyBagTexture;
 
     // Main lawn.sodRoll plus optional lawn.extraSodRolls; all seek the same SodProgress.
     private readonly List<ReanimPlayer> _sodRollNodes = new();
@@ -657,6 +661,33 @@ public partial class LevelScene : Control
         // Empty id = the first loaded level (no 1-1 special case); otherwise lookup by data id.
         if (string.IsNullOrWhiteSpace(id))
             return _data.Levels.FirstOrDefault() ?? throw new InvalidOperationException("no levels loaded");
+        // R165 standalone MiniGames-page ids resolve to a programmatic data variant derived from
+        // their adventure base (the 50-entry adventure catalog is left untouched).
+        if (MiniGameCatalog.IsMiniGameLevelId(id))
+        {
+            // LawnApp::CanSpawnYetis 2422-2426: profile.AdventureFinished && (AdventureClears>=2 || profile.Level>=40).
+            // Only the Wall-nut Bowling variant adds ZOMBIE_YETI to its allowed pool (Challenge.cpp 2489-2490).
+            var canSpawnYetis = false;
+            try
+            {
+                var yetiProfile = UserProfileStore.LoadOrCreate();
+                canSpawnYetis = MiniGameChallengeRules.CanSpawnYetis(
+                    yetiProfile.AdventureFinished, yetiProfile.AdventureClears, yetiProfile.Level);
+            }
+            catch { /* resolver is also used by tooling without a profile; keep the normal 5-type pool */ }
+            var mini = MiniGameCatalog.ResolveDefinition(id, _data, canSpawnYetis)
+                       ?? throw new InvalidOperationException($"minigame variant {id} could not be built");
+            var zombieById = _data.Zombies.ToDictionary(zombie => zombie.Id, StringComparer.Ordinal);
+            return LevelProjection.ToLevelDef(mini, zombieById);
+        }
+        // R165 Survival: 11 definitions embedded in their own SurvivalCatalog (index 101..111).
+        if (SurvivalCatalog.IsSurvivalLevelId(id))
+        {
+            var survival = SurvivalCatalog.Find(id)
+                           ?? throw new InvalidOperationException($"survival level {id} could not be found");
+            var survivalZombiesById = _data.Zombies.ToDictionary(zombie => zombie.Id, StringComparer.Ordinal);
+            return LevelProjection.ToLevelDef(survival, survivalZombiesById);
+        }
         return _data.Levels.FirstOrDefault(level => string.Equals(level.Id, id, StringComparison.Ordinal))
                ?? _data.Levels.FirstOrDefault()
                ?? throw new InvalidOperationException("no levels loaded");
@@ -1295,6 +1326,25 @@ public partial class LevelScene : Control
         // 选卡开关/池/目标张数/自动卡统一来自 SeedChooserPolicy（profile -> decision）。
         // 默认 unlock-count；--chooser-policy / chooser.policy / PVZ_CHOOSER_POLICY 可切 first-time。
         var chooserProfile = UserProfileStore.LoadOrCreate();
+        var miniGamePreviouslyBeaten = IsMiniGameDefinition &&
+            MiniGameRecordCount(chooserProfile, _definition.ChallengeModeId) > 0;
+        var vasebreakerPreviouslyBeaten = VasebreakerNameKey(_definition.Id).Length > 0 &&
+            UserProfileStore.GetChallengeRecord(chooserProfile, _definition.Id) > 0;
+        var miniGameTrophiesBefore = IsMiniGameDefinition ? MiniGameTrophyCount(chooserProfile) : 0;
+        // R165 Survival: HasBeatenChallenge (normal >=5 flags, hard >=10; endless never) before
+        // this run, plus the pre-run trophy count for the 48-trophy gold sunflower rule.
+        var survivalEntry = _definition.Survival is { Enabled: true }
+            ? SurvivalCatalog.FindEntry(_definition.Id) : null;
+        var survivalPreviousRecord = survivalEntry == null
+            ? 0 : UserProfileStore.GetChallengeRecord(chooserProfile, survivalEntry.LevelId);
+        var survivalPreviouslyBeaten = survivalEntry != null &&
+            SurvivalCatalog.HasBeatenOriginal(survivalEntry, survivalPreviousRecord);
+        // Survival page trophy count only (normal >=5 flags / hard >=10; endless + other pages never
+        // count): ChallengeMenuCatalog.TrophiesGot("survival", ...) == original GetNumTrophies(SURVIVAL).
+        var survivalTrophiesBefore = survivalEntry == null
+            ? 0 : ChallengeMenuCatalog.TrophiesGot("survival", chooserProfile.ChallengeRecords);
+        if (survivalEntry != null)
+            _survivalFlagsPersisted = Math.Max(0, survivalPreviousRecord);
         var chooserPolicy = SeedChooserPolicy.ResolvePolicy(
             _definition.Chooser?.Policy,
             _chooserPolicyOverride,
@@ -1331,7 +1381,16 @@ public partial class LevelScene : Control
             // W5: Board::InitLawnMowers 1616-1637 requires STORE_ITEM_ROOF_CLEANER before any
             // roof mower exists. Default-absent purchase = zero mowers on the roof board.
             roofCleanerOwned: chooserProfile.StorePurchases.TryGetValue("ROOF_CLEANER", out var roofCleanerCount) &&
-                              roofCleanerCount > 0);
+                               roofCleanerCount > 0,
+            miniGamePreviouslyBeaten: miniGamePreviouslyBeaten,
+            miniGameAdventureFinished: chooserProfile.AdventureFinished,
+            miniGameTotalTrophiesBefore: miniGameTrophiesBefore,
+            survivalPreviouslyBeaten: survivalPreviouslyBeaten,
+            survivalTrophiesBefore: survivalTrophiesBefore,
+            survivalAdventureFinished: chooserProfile.AdventureFinished,
+            survivalPageTrophiesBefore: survivalTrophiesBefore,
+            vasebreakerPreviouslyBeaten: vasebreakerPreviouslyBeaten,
+            survivalPlayerId: chooserProfile.Id);
         // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
         _sawYetiFromRestart = false;
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
@@ -2211,19 +2270,77 @@ public partial class LevelScene : Control
         if (_runtime.Phase != LevelPhase.Lost)
             return;
         // r108: GameOverDialog is click-only again (no drag state / offset).
-        DrawNativeDialogFrame(canvas, GameOverDialogRect);
+        var survival = _runtime.IsSurvivalMode;
+        // Original GameOverDialog(message, true) for survival: header=challenge name, non-empty
+        // body -> CalcSize grows the dialog; the footer TRY_AGAIN / MAIN MENU stay at their
+        // fixed source rects. Use the space above those buttons for the original R173 message.
+        var dialogRect = survival ? new Rect2(240f, 108f, 320f, 319f) : GameOverDialogRect;
+        DrawNativeDialogFrame(canvas, dialogRect);
         var titleFont = _loc.IsChinese
             ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var title = (_loc.Text("GAME_OVER", _loc.IsChinese ? "游戏结束" : "GAME OVER") ?? "").Trim();
+        var title = survival
+            ? (_loc.Text(_runtime.SurvivalDefinition?.NameKey ?? string.Empty, _runtime.Definition.DisplayName) ?? string.Empty).Trim()
+            : (_loc.Text("GAME_OVER", _loc.IsChinese ? "游戏结束" : "GAME OVER") ?? "").Trim();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
-        var centerX = GameOverDialogRect.Position.X + GameOverDialogRect.Size.X * 0.5f;
+        var centerX = dialogRect.Position.X + dialogRect.Size.X * 0.5f;
         // contentInsets.top 35+15 (empty message) + 45 + ascent 27 = local baseline 122.
-        var baseline = GameOverDialogRect.Position.Y + 122f;
+        var baseline = survival ? dialogRect.Position.Y + 76f : GameOverDialogRect.Position.Y + 122f;
+        var titleScale = 1f;
+        if (survival && titleFont != null)
+        {
+            var measured = titleFont.Measure(title, 1f);
+            if (measured > dialogRect.Size.X - 40f) titleScale = MathF.Max(0.55f, (dialogRect.Size.X - 40f) / measured);
+        }
+        GameOverLastTitle = title;
+        GameOverLastBody = string.Empty;
         if (_loc.IsChinese)
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, baseline, 1f, ink, Colors.Black, 1);
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, baseline, titleScale, ink, Colors.Black, 1);
         else
-            DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, 1f, ink);
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, titleScale, ink);
+        if (survival)
+        {
+            // CutScene::UpdateZombiesWon LostTimeEnd: GameOverDialog(SURVIVAL_DEATH_MESSAGE, true)
+            // with {FLAGS} = Pluralize(GetSurvivalFlagsCompleted(), ONE_FLAG, COUNT_FLAGS).
+            var flags = _runtime.SurvivalFlagsCompleted;
+            var flagsWord = flags == 1 ? _loc.Text("ONE_FLAG", "1 flag")
+                : _loc.Text("COUNT_FLAGS", "{COUNT} flags").Replace("{COUNT}", flags.ToString());
+            var death = (_loc.Text("SURVIVAL_DEATH_MESSAGE", "You survived for {FLAGS}").Replace("{FLAGS}", flagsWord) ?? string.Empty).Trim();
+            GameOverLastBody = death;
+            var bodyFont = _loc.IsChinese
+                ? _assets.Font("cn19") ?? _loc.HintFont ?? _assets.Font("cn15") ?? _loc.SmallFont ?? _fontSmall
+                : _assets.Font("BrianneTod16") ?? _loc.SmallFont ?? _fontSmall;
+            if (bodyFont != null && death.Length > 0)
+            {
+                var lines = WrapChooserDialogText(bodyFont, death, dialogRect.Size.X - 44f)
+                    .Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
+                var lineHeight = Math.Max(1, bodyFont.LineHeight);
+                var bodyTop = dialogRect.Position.Y + 94f;
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    bodyFont.DrawCentered(canvas, lines[i],
+                        new Vector2(centerX, bodyTop + (i + 0.5f) * lineHeight), 1f, ink);
+                }
+            }
+            GD.Print($"LEVEL survival gameover title={title} body={death.Replace("\n", " ")} flags={flags} dialog={dialogRect.Position.X},{dialogRect.Position.Y},{dialogRect.Size.X},{dialogRect.Size.Y}");
+        }
+        else if (_runtime.IsVasebreakerEndless)
+        {
+            // Board.cpp 5113-5137: endless Scary Potter GameOverDialog body is
+            // ENDLESS_PUZZLE_DEATH_MESSAGE with {STREAK}=mSurvivalStage (completed stages).
+            var deathKey = "ENDLESS_PUZZLE_DEATH_MESSAGE";
+            var deathText = _loc.Text(deathKey, "You made it to a streak of {STREAK}")
+                .Replace("{STREAK}", Math.Max(0, _runtime.ScaryPotterClearedStages).ToString()).Trim();
+            if (deathText.Length > 0)
+            {
+                var bodyFont = _loc.IsChinese ? (_loc.HintFont ?? _fontSmall ?? titleFont) : (_fontSmall ?? titleFont);
+                var bodyBaseline = baseline + (_loc.IsChinese ? 32f : 30f);
+                if (_loc.IsChinese)
+                    DrawFontBaselineCenteredWithOutline(canvas, bodyFont, deathText, centerX, bodyBaseline, 0.9f, ink, Colors.Black, 1);
+                else
+                    DrawFontBaselineCentered(canvas, bodyFont, deathText, centerX, bodyBaseline, 0.85f, ink);
+            }
+        }
 
         var mouse = GetLocalMousePosition();
         var tryAgain = (_loc.Text("TRY_AGAIN", _loc.IsChinese ? "再次尝试" : "Try Again") ?? "").Trim();
@@ -2450,7 +2567,7 @@ public partial class LevelScene : Control
     {
         if (_awardScreenLayer == null)
             return;
-        var won = _runtime != null && _runtime.Phase == LevelPhase.Won;
+        var won = _runtime != null && _runtime.Phase == LevelPhase.Won && !_runtime.AdventureReplaySkipsAwardScreen;
         _awardScreenLayer.Visible = won;
         _awardButtonGlowLayer.Visible = won;
         _awardScreenPlantLayer.Visible = won;
@@ -2532,6 +2649,7 @@ public partial class LevelScene : Control
         }
 
         var seedId = usableInHand ? _runtime.UsableSeedInHandId : _runtime.BattleCards[selected].CardId;
+        if (usableInHand && string.Equals(seedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase)) seedId = "REPEATER";
         var actorId = usableInHand ? _runtime.UsableSeedInHandActorId : _runtime.BattleCards[selected].ActorId;
         // R150 P49: holding an Imitater shows the chosen target's held-plant ghost and its
         // target placement-cell preview; grid validity already uses target rules.
@@ -3055,6 +3173,8 @@ public partial class LevelScene : Control
         SyncWidescreenStageBounds();
         SyncHealthOverlayViewLimits();
         AdvanceRuntime(delta);
+        SyncVasebreakerProgress();
+        SyncSurvivalProgress();
         TickSlowModePhaseGuard();
         DrainAlmanacDefeats();
         UpdateChooserClock(delta);
@@ -3066,7 +3186,19 @@ public partial class LevelScene : Control
             // the board completes, before AwardScreen is shown (source-r12 §2.2). Persist
             // here so closing/re-entering after a clear cannot replay the cleared level.
             if (_runtime.Phase == LevelPhase.Won)
-                PersistLevelCompletion("won");
+            {
+                var persisted = PersistLevelCompletion("won");
+                if (persisted && _runtime.IsMiniGameMode)
+                    ContinueMiniGameAfterWin("won");
+                if (persisted && _runtime.IsVasebreakerPuzzleMode)
+                    ContinueVasebreakerAfterWin("won");
+                if (persisted && _runtime.IsSurvivalMode)
+                    ContinueSurvivalAfterWin("won");
+                // R165 finished-adventure replay (5-1..5-8): LawnApp::CheckForGameEnd
+                // 1453-1466 shows no AwardScreen -> PreNewGame -> next level directly.
+                if (persisted && _runtime.AdventureReplaySkipsAwardScreen)
+                    ActivateAwardScreenNext("replay-skip");
+            }
             ClearCurrentLevelResume(_runtime.Phase == LevelPhase.Won ? "won" : "lost");
         }
         if (!_resumePrompt)
@@ -3537,7 +3669,7 @@ public partial class LevelScene : Control
                 _coinLayer.AddChild(view);
                 view.Configure(coin, definition, _coinGlowTexture,
                     coin.Kind == CoinKind.Silver ? _coinSilverDollarTexture : _coinGoldDollarTexture,
-                    _coinAwardGlowTexture);
+                    _coinAwardGlowTexture, _coinPresentTexture, _coinChocolateTexture, _coinMoneyBagTexture);
                 _coinViews[coin.Id] = view;
             }
             var coinDisplayPosition = new Vector2(coin.X, coin.Y);
@@ -3629,6 +3761,11 @@ public partial class LevelScene : Control
         _coinSilverDollarTexture ??= LoadReanimFileTexture(library, "reanim/coin_silver_dollar.png");
         _coinGoldDollarTexture ??= LoadReanimFileTexture(library, "reanim/coin_gold_dollar.png");
         _coinAwardGlowTexture ??= LoadReanimFileTexture(library, "AwardPickupGlow.png");
+        // R165 ENDLESS reward art: original Present.png (80x80), chocolate.png (57x66) and
+        // moneybag_hi_res.png (already in the slice, 182x171 at half-scale draw).
+        _coinPresentTexture ??= _assets.Texture("Present.png");
+        _coinChocolateTexture ??= _assets.Texture("chocolate.png");
+        _coinMoneyBagTexture ??= _assets.Texture("moneybag_hi_res.png");
         // Loaded straight from disk like the reanim textures: local-only coinbank.png has no
         // committed .import sidecar (assets_local is git-ignored).
         // r107: images/coinbank.png follows the HD setting too (same relative key as the mirror).
@@ -3874,7 +4011,7 @@ public partial class LevelScene : Control
             GD.Print($"LEVEL game over MAIN_MENU click=({position.X:F0},{position.Y:F0})");
             _pauseLeftHeld = false;
             _audio.StopMusic(0.3f);
-            GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+            ReturnToModeSelectorOrMain("gameover-click");
         }
     }
 
@@ -3897,9 +4034,10 @@ public partial class LevelScene : Control
             ActivateAwardScreenMainMenu("click");
             return;
         }
-        if (!AwardPrimaryRectFor(_definition.Reward).HasPoint(position))
+        var screenReward = _runtime.AwardScreenReward;
+        if (!AwardPrimaryRectFor(screenReward).HasPoint(position))
             return;
-        var action = _definition.Reward?.EffectiveAwardAction ?? string.Empty;
+        var action = screenReward?.EffectiveAwardAction ?? string.Empty;
         var opensAlmanac = string.Equals(action, "openAlmanac", StringComparison.OrdinalIgnoreCase);
         var opensStore = string.Equals(action, "openStore", StringComparison.OrdinalIgnoreCase);
         GD.Print(opensAlmanac
@@ -3939,7 +4077,7 @@ public partial class LevelScene : Control
             ActivateAwardScreenMainMenu("key:Esc");
             return;
         }
-        var action = _definition.Reward?.EffectiveAwardAction ?? string.Empty;
+        var action = _runtime.AwardScreenReward?.EffectiveAwardAction ?? string.Empty;
         if (string.Equals(action, "openAlmanac", StringComparison.OrdinalIgnoreCase))
         {
             TriggerAwardAlmanac("key:" + keycode);
@@ -3963,6 +4101,8 @@ public partial class LevelScene : Control
         {
             if (_runtime == null || _runtime.Phase != LevelPhase.Won)
                 return false;
+            if (_runtime.IsMiniGameMode || _runtime.IsVasebreakerPuzzleMode || _runtime.IsSurvivalMode)
+                return false; // original non-adventure AwardScreen hides the top-right menu button
             int level;
             bool finished;
             if (_awardCompletionPersisted && _awardSavedLevel > 0)
@@ -4008,7 +4148,14 @@ public partial class LevelScene : Control
         _audio.StopMusic(0.2f);
         if (_selfTest)
             return;
-        GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+        if (_runtime.IsMiniGameMode)
+            ReturnToMiniGameSelectPage("award-main-menu:" + source);
+        else if (_runtime.IsVasebreakerPuzzleMode)
+            ReturnToVasebreakerSelectPage("award-main-menu:" + source);
+        else if (_runtime.IsSurvivalMode)
+            ReturnToSurvivalSelectPage("award-main-menu:" + source);
+        else
+            GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
     }
 
     /// <summary>r86 AwardScreen::StartButtonPressed almanac branch: open the in-level Almanac
@@ -4125,6 +4272,12 @@ public partial class LevelScene : Control
     {
         if (_awardCompletionPersisted)
             return true;
+        if (_runtime != null && _runtime.IsMiniGameMode)
+            return PersistMiniGameCompletion(source);
+        if (_runtime != null && _runtime.IsVasebreakerPuzzleMode)
+            return PersistVasebreakerCompletion(source);
+        if (_runtime != null && _runtime.IsSurvivalMode)
+            return PersistSurvivalCompletion(source);
         _awardSaveFailed = false;
         var nextLevelId = ResolveNextLevelId();
         var nextOrdinal = ResolveNextLevelOrdinal();
@@ -4140,7 +4293,10 @@ public partial class LevelScene : Control
             if (finalBossRestart) { profile.Level = 1; profile.AdventureFinished = true; }
             else if (nextOrdinal > profile.Level)
                 profile.Level = nextOrdinal;
-            foreach (var unlockId in _definition.Reward?.GetUnlockIds() ?? Array.Empty<string>())
+            // R165: a finished-adventure replay never grants first-clear unlocks again.
+            foreach (var unlockId in _runtime!.AdventureReplaySkipsAwardScreen
+                         ? Array.Empty<string>()
+                         : _definition.Reward?.GetUnlockIds() ?? Array.Empty<string>())
             {
                 var unlock = unlockId.Trim().ToUpperInvariant();
                 if (unlock.Length == 0 ||
@@ -4152,13 +4308,21 @@ public partial class LevelScene : Control
             // completion.finishesAdventure: generic level-data switch (no level id). Set before
             // Save so the bool round-trips through the profile roster like Level/Unlocks.
             if (finishesAdventure)
+            {
                 profile.AdventureFinished = true;
+                // LawnApp::UpdatePlayerProfileForFinishingLevel 1310-1317: FINAL_LEVEL increments
+                // mFinishedAdventure. Track it as AdventureClears (legacy finished saves normalize
+                // to 1 in UserProfileStore) so CanSpawnYetis' clears>=2 branch is real.
+                profile.AdventureClears = MiniGameChallengeRules.AdventureClearsAfterFinalClear(
+                    previousFinished, profile.AdventureClears);
+            }
             // r141 4-4 Taco (LawnApp::UpdatePlayerProfileForFinishingLevel 1323-1326): a taco-kind
             // reward completed before the adventure has been finished sets mNeedsMagicTacoReward.
             // The target ordinal is the next level (recorded with the flag so GameSelector never
             // hardcodes 35). After AdventureFinished a replay never raises the flag again.
             var magicTacoQueued = false;
-            if (TacoRewardRules.GrantsMagicTacoReward(_definition.Reward?.EffectiveKind, previousFinished))
+            if (!_runtime!.AdventureReplaySkipsAwardScreen &&
+                TacoRewardRules.GrantsMagicTacoReward(_definition.Reward?.EffectiveKind, previousFinished))
             {
                 profile.NeedsMagicTacoReward = true;
                 profile.MagicTacoRewardLevel = nextOrdinal;
@@ -4203,6 +4367,36 @@ public partial class LevelScene : Control
             return false;
         if (!PersistLevelCompletion(source))
             return false;
+        if (_runtime.IsMiniGameMode)
+        {
+            _awardNextLevelRequested = true;
+            GD.Print($"LEVEL minigame award PRIMARY source={source} level={_awardSavedLevel} -> MiniGames page");
+            GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+            _audio.StopMusic(0.2f);
+            if (!_selfTest)
+                ReturnToMiniGameSelectPage("award-primary:" + source);
+            return true;
+        }
+        if (_runtime.IsVasebreakerPuzzleMode)
+        {
+            _awardNextLevelRequested = true;
+            GD.Print($"LEVEL vasebreaker award PRIMARY source={source} key={_definition.Id} -> Puzzle page");
+            GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+            _audio.StopMusic(0.2f);
+            if (!_selfTest)
+                ReturnToVasebreakerSelectPage("award-primary:" + source);
+            return true;
+        }
+        if (_runtime.IsSurvivalMode)
+        {
+            _awardNextLevelRequested = true;
+            GD.Print($"LEVEL SURVIVAL award PRIMARY source={source} key={_definition.Id} -> Survival page");
+            GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+            _audio.StopMusic(0.2f);
+            if (!_selfTest)
+                ReturnToSurvivalSelectPage("award-primary:" + source);
+            return true;
+        }
         // Persisted routing target: normal levels use NextLevel; final boss resets to 1-1
         // even though NextLevel is intentionally empty. _awardNextLevelId is set by
         // PersistLevelCompletion and survives the already-persisted early return above.
@@ -4480,7 +4674,7 @@ public partial class LevelScene : Control
             if (key.Keycode == Key.Escape)
             {
                 _audio.StopMusic(0.3f);
-                GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+                ReturnToModeSelectorOrMain("gameover-key");
                 AcceptEvent();
                 return;
             }
@@ -6057,7 +6251,7 @@ public partial class LevelScene : Control
         SetPaused(false);
         // Main menu owns its own music; keep SFX click feedback.
         _audio.StopMusic(0.3f);
-        GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+        ReturnToModeSelectorOrMain("leave-game");
     }
 
     private void CancelLeaveGame()
@@ -6408,7 +6602,7 @@ public partial class LevelScene : Control
         _audio.PlaySfx("buttonclick.ogg", -6f);
         _audio.StopMusic(0.3f);
         GD.Print($"LEVEL resume CANCEL source={source} -> main menu (resume slot kept)");
-        GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+        ReturnToModeSelectorOrMain("resume-cancel");
     }
 
     /// <summary>
@@ -6980,7 +7174,9 @@ public partial class LevelScene : Control
         var bankOffset = _runtime.SeedBankSlideOffsetY;
         // r141 4-5: the seed bank (and its CHERRYBOMB packet/sun counter) is never visible:
         // mSunMoney stays 0 so Challenge::Update 1925-1935 never slides it down.
-        var bankVisible = !cutscene && bankOffset > -86.5f && !_runtime.ScaryPotterActive;
+        // r165 Puzzle Vasebreaker: the fixed CHERRYBOMB bank slides in once a sun pot raises
+        // sun > 0 (Challenge::Update 1925-1935). Adventure 4-5 has no sun pots: always hidden.
+        var bankVisible = !cutscene && bankOffset > -86.5f && (!_runtime.ScaryPotterActive || _runtime.IsVasebreakerPuzzleMode);
         if (bankVisible)
             canvas.DrawSetTransform(leftShift);
         if (bankVisible && _runtime.IsConveyorActive)
@@ -7099,10 +7295,35 @@ public partial class LevelScene : Control
         var ui = _definition.Ui;
         var labelName = meter ? ui.LabelArtMeter : ui.LabelArt;
         var label = _assets.Texture(labelName);
+        // Original Board::DrawLevel 6713-6719: Adventure draws [LEVEL] N-M, every Challenge
+        // mode draws the localised gChallengeDefs.mChallengeName instead (never the internal id).
+        string levelLabel;
+        if (_runtime.IsSurvivalMode)
+        {
+            // Board::DrawLevel 6813-6832: survival/challenge draws the local challenge name,
+            // appended with " - N completed flags" once at least one flag is completed.
+            levelLabel = _loc.Text(_runtime.SurvivalDefinition?.NameKey ?? string.Empty, _runtime.Definition.DisplayName);
+            var flagsDone = _runtime.SurvivalFlagsCompleted;
+            if (flagsDone > 0)
+            {
+                var flagsText = flagsDone == 1
+                    ? _loc.Text("ONE_FLAG", "1 flag")
+                    : _loc.Text("COUNT_FLAGS", "{COUNT} flags").Replace("{COUNT}", flagsDone.ToString());
+                levelLabel = $"{levelLabel} - " + _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed").Replace("{FLAGS}", flagsText);
+            }
+        }
+        else if (_runtime.IsMiniGameMode)
+            levelLabel = _loc.Text(MiniGameCatalog.FindPlayable(_runtime.ChallengeModeId)?.NameKey ?? string.Empty, _runtime.Definition.DisplayName);
+        else if (_runtime.IsVasebreakerPuzzleMode)
+            // Original ChallengeScreen CHALLENGE_PAGE_PUZZLE names SCARY_POTTER_1..9/ENDLESS;
+            // Board::DrawLevel draws the localised challenge name, never the internal level id.
+            levelLabel = _loc.Text(VasebreakerNameKey(_plan.Id), _plan.DisplayName);
+        else
+            levelLabel = _loc.LevelLabel(_plan.Id);
         if (_loc.IsChinese && _fontSmall != null)
         {
             var labelFont = _loc.HintFont ?? _fontSmall;
-            labelFont.DrawCenteredWithOutline(canvas, _loc.LevelLabel(_plan.Id),
+            labelFont.DrawCenteredWithOutline(canvas, levelLabel,
                 meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
                 new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
@@ -7115,7 +7336,7 @@ public partial class LevelScene : Control
             // Levels without extracted HUD label art (1-3/1-4 have no pak bitmap) still
             // show the localized data label; same anchor/scale as the Chinese text path.
             var fallbackLabelFont = _loc.HintFont ?? _fontSmall ?? _fontHint;
-            fallbackLabelFont?.DrawCenteredWithOutline(canvas, _loc.LevelLabel(_plan.Id),
+            fallbackLabelFont?.DrawCenteredWithOutline(canvas, levelLabel,
                 meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
                 new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
@@ -7643,6 +7864,7 @@ public partial class LevelScene : Control
             {
                 "VIEW_ALMANAC_BUTTON" => loc.IsChinese ? "查看图鉴" : "View Almanac",
                 "CONTINUE_BUTTON" => loc.IsChinese ? "继续" : "Continue",
+                "MAIN_MENU_BUTTON" or "AWARD_MAIN_MENU_BUTTON" => loc.IsChinese ? "主菜单" : "MAIN MENU",
                 _ => key,
             };
             return loc.Text(key, fallback);
@@ -7713,7 +7935,7 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Won)
             return;
-        var reward = _runtime.ActiveAwardReward ?? _definition.Reward;
+        var reward = _runtime.AwardScreenReward;
         if (reward is null)
         {
             DrawAwardNoRewardScreen(canvas);
@@ -7802,8 +8024,11 @@ public partial class LevelScene : Control
         {
             // Legacy generic non-seed page (trophy / note without named-item data): DropTexture + Text.
             DrawAwardIcon(canvas, reward, AwardPacketRect.GetCenter(), scaleCap: 2.5f);
-            if (!string.IsNullOrWhiteSpace(reward?.Text))
-                DrawAwardDescriptionBlock(canvas, descFont, reward!.Text);
+            var genericDescription = reward is null ? string.Empty : (!string.IsNullOrWhiteSpace(reward.EffectiveAwardDescriptionKey)
+                ? _loc.Text(reward.EffectiveAwardDescriptionKey, reward.Text)
+                : reward.Text);
+            if (!string.IsNullOrWhiteSpace(genericDescription))
+                DrawAwardDescriptionBlock(canvas, descFont, genericDescription);
         }
 
         DrawAwardPrimaryButton(canvas, reward);
@@ -7980,7 +8205,7 @@ public partial class LevelScene : Control
     /// <summary>GameButton hover overlay: normal image stays, additive Glow layered above.</summary>
     private void DrawAwardScreenGlow(CanvasItem canvas)
     {
-        var rect = AwardPrimaryRectFor(_definition.Reward);
+        var rect = AwardPrimaryRectFor(_runtime.AwardScreenReward);
         if (_runtime.Phase != LevelPhase.Won || _inLevelAlmanacOpen || IsAwardStoreOpen || !rect.HasPoint(GetLocalMousePosition()))
             return;
         var glow = _assets.Texture("SeedChooser_Button_Glow.png");

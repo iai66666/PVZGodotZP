@@ -335,9 +335,10 @@ public sealed partial class LevelRuntime
             error = "captured Dave variant '" + binding.CapturedVariantId + "' not found in level data";
             return false;
         }
-        if (binding.InitialShiftTicks != DaveTimeShiftTicks)
+        var expectedShiftTicks = DaveTimeShiftTicks + BossDaveExtraTicks;
+        if (binding.InitialShiftTicks != expectedShiftTicks)
         {
-            error = "initial Dave shift " + binding.InitialShiftTicks + " != " + DaveTimeShiftTicks;
+            error = "initial Dave shift " + binding.InitialShiftTicks + " != " + expectedShiftTicks;
             return false;
         }
         if (binding.InitialCoins < 0 || binding.InitialPurchases < 0 || binding.InitialDeclines < 0 ||
@@ -451,7 +452,8 @@ public sealed partial class LevelRuntime
         _daveVariant = variant;
         _davePendingStartKey = variant.StartKey;
         if (_daveShiftTicks == 0)
-            _daveShiftTicks = DaveTimeShiftTicks;
+            // R165 B3 CutScene 828-834: final boss adventure adds 4000 to mCrazyDaveTime.
+            _daveShiftTicks = DaveTimeShiftTicks + BossDaveExtraTicks;
         ExecuteDaveActions(variant.OnStart, null);
         SpawnDavePreseed(variant);
         GD.Print($"LEVEL dave variant={variant.Id} startKey={variant.StartKey} shift={_daveShiftTicks} " +

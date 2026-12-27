@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 3,
+  "index": 53,
+  "id": "P-SP-3",
+  "area": 4,
+  "sub": 3,
+  "type": "scary_potter",
+  "displayName": "Third Vase",
+  "capabilities": {
+    "levelScene": true
+  },
+  "terrain": {
+    "kind": "night",
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "startingSun": 0,
+  "coinDropEnabled": false,
+  "seedBank": {
+    "mode": "locked",
+    "capacity": 1,
+    "seeds": [
+      "CHERRY_BOMB"
+    ]
+  },
+  "allowedZombies": [
+    "ZOMBIE",
+    "BUCKETHEAD_ZOMBIE",
+    "DANCING_ZOMBIE",
+    "JACK_IN_THE_BOX_ZOMBIE"
+  ],
+  "isMinigame": true,
+  "minigameMode": "scary_potter",
+  "scaryPotter": {
+    "enabled": true,
+    "hammerReanim": "Hammer",
+    "hammerAnimation": "anim_open_pot",
+    "hammerAnimRate": 40,
+    "initialAdviceKey": "ADVICE_USE_SHOVEL_ON_POTS",
+    "destroyAdviceKey": "ADVICE_DESTROY_POTS_TO_FINISH_LEVEL",
+    "puzzleMode": true,
+    "stages": [
+      {
+        "disabledColumns": [
+          0,
+          1,
+          2
+        ],
+        "leafDisguises": 2,
+        "pots": [
+          {
+            "kind": "seed",
+            "seedId": "LEFTPEATER",
+            "count": 6
+          },
+          {
+            "kind": "seed",
+            "seedId": "SNOW_PEA",
+            "count": 4
+          },
+          {
+            "kind": "seed",
+            "seedId": "SQUASH",
+            "count": 2
+          },
+          {
+            "kind": "seed",
+            "seedId": "HYPNO_SHROOM",
+            "count": 3
+          },
+          {
+            "kind": "seed",
+            "seedId": "WALL_NUT",
+            "count": 3
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "ZOMBIE",
+            "count": 8
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "BUCKETHEAD_ZOMBIE",
+            "count": 2
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "DANCING_ZOMBIE",
+            "count": 1
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "JACK_IN_THE_BOX_ZOMBIE",
+            "count": 1
+          }
+        ]
+      }
+    ]
+  },
+  "waves": {
+    "mode": "script",
+    "count": 1,
+    "firstCountdown": 0,
+    "hugeWave": {
+      "warningTicks": 0,
+      "triggerAtCountdown": 0
+    },
+    "script": [
+      {
+        "countdown": 0,
+        "zombies": []
+      }
+    ]
+  },
+  "music": {
+    "track": "cerebrawl",
+    "loopOffsetSeconds": 0
+  },
+  "ui": {
+    "label": "Third Vase"
+  },
+  "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": true,
+    "seedBankSlots": 1
+  },
+  "background": {
+    "texture": "background2.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 0,
+    "mowerRows": []
+  },
+  "readySetPlant": {
+    "enabled": false
+  },
+  "reward": {
+    "kind": "trophy",
+    "text": "You got a trophy!",
+    "awardTitleKey": "GOT_TROPHY",
+    "awardNameKey": "TROPHY",
+    "awardDescriptionKey": "UNLOCKED_VASEBREAKER_LEVEL"
+  }
+}

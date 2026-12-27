@@ -129,8 +129,11 @@ public sealed class ShooterComponent : IActorComponent
 
     /// <summary>Original FindTargetZombie against GetPlantAttackRect [actor.X+offset, +width], range flags gate included.</summary>
     internal bool HasTargetInAttackRect(ActorInstance actor, ActorContext context) =>
-        context.Host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
-            actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _);
+        actor.LeftFacingShooter
+            // Plant::GetPlantAttackRect 5174 SEED_LEFTPEATER: Rect(0, mY, mX, mHeight).
+            ? context.Host.TryGetZombieTargetInAttackSpan(actor, 0f, actor.X, _rangeFlags, out _)
+            : context.Host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
+                actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _);
 
     private bool HasLaunchTarget(ActorInstance actor, ActorContext context) =>
         _projectile.Motion == ProjectileMotionKind.Homing

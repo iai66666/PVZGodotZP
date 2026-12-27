@@ -6,6 +6,7 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Simulation;
+using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Level;
 
@@ -22,6 +23,11 @@ public sealed class ScaryPotRuntime
     public int ZombieTypeIndex = -1;
     public string ZombieId = string.Empty;
     public ScaryPotState State = ScaryPotState.Question;
+    /// <summary>R165 SCARYPOT_SUN (ENDLESS only): opens into SunCount 25-sun coins.</summary>
+    public bool IsSun;
+    public int SunCount;
+    /// <summary>R165 GridItem::mTransparentCounter (0..50): Plantern reveal inside the 3x3 block.</summary>
+    public int TransparentCounter;
     public bool IsAlive = true;
 }
 
@@ -94,14 +100,36 @@ public sealed partial class LevelRuntime
     private int _scaryPotterLastAwardColumn;
     private int _scaryPotterLastAwardRow;
     private bool _scaryPotterStageClearFaded;
+    // R165 Puzzle-page Vasebreaker: cleared stage count, endless award-coin gate, last cleared cell.
+    private int _scaryPotterClearedStages;
+    private bool _scaryPotterEndlessPhaseDone;
+    private bool _scaryPotterEndlessAwardPending;
+    private int _scaryPotterEndlessAwardCoinId = -1;
+    private int _scaryPotterClearedColumn;
+    private int _scaryPotterClearedRow;
+    // R165 SP1 first-time Crazy Dave opening (original CutScene mCrazyDaveDialogStart=3000).
+    private bool _vasebreakerPreviouslyBeatenAtStart;
+    private bool _vasebreakerIntroDaveActive;
+    // R165 SP1..9 replay: original SpawnLevelAward drops COIN_AWARD_MONEY_BAG, not a trophy.
+    private bool _vasebreakerReplayAwardPending;
+    private int _vasebreakerReplayAwardCoinId = -1;
+    public bool VasebreakerReplayAwardPending => _vasebreakerReplayAwardPending;
 
     public bool ScaryPotterActive => Plan.MinigameMode == "scary_potter" && Plan.ScaryPotter is { Enabled: true };
+    /// <summary>R165 standalone CHALLENGE_PAGE_PUZZLE level (P-SP-1..9 / P-SP-ENDLESS), not adventure 4-5.</summary>
+    public bool IsVasebreakerPuzzleMode => ScaryPotterActive && Plan.ScaryPotter!.PuzzleMode;
+    /// <summary>Vasebreaker ENDLESS (Challenge.cpp 3724-3742 / 3836): stage never final, infinite stages.</summary>
+    public bool IsVasebreakerEndless => IsVasebreakerPuzzleMode && Plan.ScaryPotter!.Endless is { Enabled: true };
+    /// <summary>Number of stages completed by this run (ENDLESS streak while playing; SP1..9 is 0 or 1).</summary>
+    public int ScaryPotterClearedStages => _scaryPotterClearedStages;
+    /// <summary>True while ENDLESS waits for the stage%10 award coin to be collected before fading out.</summary>
+    public bool ScaryPotterEndlessAwardPending => _scaryPotterEndlessAwardPending;
     /// <summary>Board::UpdateMousePosition mHighlighted (pot id, -1 = none). Visual only.</summary>
     public int ScaryPotterHoveredPotId { get; private set; } = -1;
     public ScaryPotterPlan? ScaryPotterConfig => ScaryPotterActive ? Plan.ScaryPotter : null;
     public int ScaryPotterStage => _scaryPotterStage;
     public int ScaryPotterStageCount => Plan.ScaryPotter?.Stages.Count ?? 0;
-    public bool IsFinalScaryPotterStage => ScaryPotterActive &&
+    public bool IsFinalScaryPotterStage => ScaryPotterActive && !IsVasebreakerEndless &&
         _scaryPotterStage >= Math.Max(0, ScaryPotterStageCount - 1);
     public IReadOnlyList<ScaryPotRuntime> ScaryPots => _scaryPots;
     public int ScaryPotterPotCount
@@ -127,7 +155,10 @@ public sealed partial class LevelRuntime
     public bool ScaryPotterBattleDaveDialogueActive => _scaryPotterBattleDaveActive;
     public int ScaryPotterDaveMessageIndex => _scaryPotterBattleDaveActive ? _daveMessageIndex : -1;
     /// <summary>Board::IsScaryPotterDaveTalking: level scary + end-sequence counter &gt; 0 + Dave not OFF.</summary>
-    public bool ScaryPotterDaveTalking => ScaryPotterActive && _scaryPotterNextStageCounter > 0 && _davePhase != DavePhase.Off;
+    public bool ScaryPotterDaveTalking => ScaryPotterActive && ((_scaryPotterNextStageCounter > 0 && _davePhase != DavePhase.Off)
+        || _vasebreakerIntroDaveActive);
+    /// <summary>True while SP1's first-run opening Dave lines are on screen (blocks pot clicks).</summary>
+    public bool VasebreakerIntroDaveActive => _vasebreakerIntroDaveActive;
     public float ScaryPotterSeedBankY => _scaryPotterSeedBankY;
     public IReadOnlyList<UsableSeedPacketState> UsableSeedPackets => _usableSeedPackets;
     public bool UsableSeedInHand => _scaryPotterUsableInHandId >= 0 &&
@@ -167,6 +198,14 @@ public sealed partial class LevelRuntime
         _scaryPotterSpawnedZombies = 0;
         _scaryPotterShatterSpawnCount = 0;
         _scaryPotterStageClearFaded = false;
+        _scaryPotterClearedStages = 0;
+        _scaryPotterEndlessPhaseDone = false;
+        _scaryPotterEndlessAwardPending = false;
+        _scaryPotterEndlessAwardCoinId = -1;
+        _scaryPotterClearedColumn = 0;
+        _scaryPotterClearedRow = 0;
+        _vasebreakerReplayAwardPending = false;
+        _vasebreakerReplayAwardCoinId = -1;
         ScaryPotterPopulate();
     }
 
@@ -178,8 +217,9 @@ public sealed partial class LevelRuntime
         if (!ScaryPotterActive) return;
         var plan = Plan.ScaryPotter!;
         if (plan.Stages.Count == 0) return;
-        var stageIndex = Math.Clamp(_scaryPotterStage, 0, plan.Stages.Count - 1);
-        var placements = VasebreakerRules.Populate(plan.Stages[stageIndex], _rng);
+        // R165: ResolveStage selects the literal adventure stage, the single Puzzle stage, or the
+        // ENDLESS scaled stage (every 10 stages one more Gargantuar replaces one ordinary zombie).
+        var placements = VasebreakerRules.Populate(VasebreakerRules.ResolveStage(plan, _scaryPotterStage), _rng);
         foreach (var placement in placements)
         {
             _scaryPots.Add(new ScaryPotRuntime
@@ -188,12 +228,14 @@ public sealed partial class LevelRuntime
                 Column = placement.Column, Row = placement.Row,
                 IsSeed = placement.IsSeed, SeedIndex = placement.IsSeed ? placement.ContentTypeIndex : -1,
                 SeedId = placement.IsSeed ? placement.ContentId : string.Empty,
-                ZombieTypeIndex = placement.IsSeed ? -1 : placement.ContentTypeIndex,
-                ZombieId = placement.IsSeed ? string.Empty : placement.ContentId,
+                ZombieTypeIndex = placement.IsSeed || placement.IsSun ? -1 : placement.ContentTypeIndex,
+                ZombieId = placement.IsSeed || placement.IsSun ? string.Empty : placement.ContentId,
+                IsSun = placement.IsSun, SunCount = placement.SunCount,
                 State = placement.State, IsAlive = true,
             });
             if (placement.State == ScaryPotState.Leaf) _scaryPotterLeafCount++;
         }
+        _scaryPotterEndlessPhaseDone = false;
         GD.Print($"LEVEL scary potter populate stage={_scaryPotterStage} pots={placements.Count} " +
                  $"leaf={placements.Count(p => p.State == ScaryPotState.Leaf)} " +
                  $"cells=[{string.Join(";", placements.Select(p => $"({p.Column},{p.Row}){(p.IsSeed ? p.ContentId : p.ContentId)}"))}]");
@@ -306,6 +348,10 @@ public sealed partial class LevelRuntime
         {
             SpawnUsableSeedPacket(pixelX + 20, pixelY, pot.SeedIndex, pot.SeedId);
         }
+        else if (pot.IsSun)
+        {
+            SpawnScaryPotterSunCoins(pot, pixelX, pixelY);
+        }
         else
         {
             SpawnScaryPotZombie(pot, pixelX);
@@ -321,7 +367,7 @@ public sealed partial class LevelRuntime
             if (IsFinalScaryPotterStage)
                 ScaryPotterSpawnLevelAward(pot.Column, pot.Row);
             else
-                ScaryPotterPuzzlePhaseComplete();
+                ScaryPotterPuzzlePhaseComplete(pot.Column, pot.Row);
         }
 
         if (!ResumeAudioSilent) Audio.PlaySfx("bonk.ogg", 0f); // PlaySample(SOUND_BONK)
@@ -339,12 +385,33 @@ public sealed partial class LevelRuntime
     /// <summary>Challenge::ScaryPotterIsCompleted 3766-3779.</summary>
     public bool ScaryPotterIsCompleted() => ScaryPotterPotCount == 0 && AliveEnemyZombieCount == 0;
 
-    /// <summary>Challenge::PuzzlePhaseComplete -&gt; Board::FadeOutLevel for a non-final stage:
-    /// 500-tick counter, no win music, advice cleared (adventure).</summary>
-    private void ScaryPotterPuzzlePhaseComplete()
+    /// <summary>Challenge::PuzzlePhaseComplete 3840-3867. Adventure 4-5 non-final keeps its
+    /// 500-tick Dave sequence. Puzzle SP1..9 takes SpawnLevelAward instead. Vasebreaker ENDLESS
+    /// is never final: every 10th zero-based stage drops an award coin, the other stages call
+    /// FadeOutLevel (500 ticks + streak advice) then PuzzleNextStageClear + ScaryPotterPopulate
+    /// (Board::UpdateLevelEndSequence 1724-1736).</summary>
+    private void ScaryPotterPuzzlePhaseComplete(int gridX, int gridY)
     {
-        if (_scaryPotterNextStageCounter > 0)
+        if (_scaryPotterNextStageCounter > 0 || _scaryPotterEndlessPhaseDone)
             return;
+        _scaryPotterClearedColumn = gridX;
+        _scaryPotterClearedRow = gridY;
+        if (IsVasebreakerPuzzleMode)
+        {
+            _scaryPotterClearedStages++;
+            _scaryPotterEndlessPhaseDone = true;
+            if (IsVasebreakerEndless)
+            {
+                if (VasebreakerRules.IsEndlessAwardStage(Plan.ScaryPotter!, _scaryPotterStage))
+                {
+                    ScaryPotterSpawnEndlessAward(gridX, gridY);
+                    return;
+                }
+                ScaryPotterEndlessFadeOut();
+                return;
+            }
+            return;
+        }
         _scaryPotterNextStageCounter = ScaryPotterStageClearTicks;
         ClearBoardAdvice();
         _scaryPotterStageClearFaded = true;
@@ -352,14 +419,93 @@ public sealed partial class LevelRuntime
                  $"tick={BattleTick} stageFade={_scaryPotterStageClearFaded}");
     }
 
+    /// <summary>R165 ENDLESS: Board::FadeOutLevel 1844-1885 non-final ScaryPotter path. No win
+    /// music; nextStageCounter=500 and the streak advice is shown. The actual stage sweep and
+    /// re-populate happen at counter==0 in UpdateScaryPotterEndSequence.</summary>
+    private void ScaryPotterEndlessFadeOut()
+    {
+        _scaryPotterNextStageCounter = ScaryPotterStageClearTicks;
+        _scaryPotterStageClearFaded = true;
+        ClearBoardAdvice();
+        // Board::FadeOutLevel 1877-1883: ADVICE_MORE_SCARY_POTS with {STREAK} replaced by
+        // mSurvivalStage+1 (the just-finished zero-based stage -> completed count) and
+        // PuzzleSaveStreak before the displayed advice. BIG_MIDDLE is the original style;
+        // the port's Board advice band is the available plain-text channel.
+        var streak = _scaryPotterClearedStages;
+        var template = Assets.Localization.Text("ADVICE_MORE_SCARY_POTS",
+            "More vases incoming!\nCurrent Streak: {STREAK}");
+        ShowBoardAdviceText("ADVICE_MORE_SCARY_POTS", template.Replace("{STREAK}", streak.ToString()));
+        GD.Print($"LEVEL scary potter ENDLESS fade stage={_scaryPotterStage} streak={streak} " +
+                 $"nextStageCounter={_scaryPotterNextStageCounter} tick={BattleTick}");
+    }
+
+    /// <summary>R165 ENDLESS award stage (Challenge::PuzzlePhaseComplete 3840-3862 →
+    /// PuzzleIsAwardStage 3831-3838). One shared Rand(100): &lt;15 present when the Zen Garden
+    /// can drop potted-plant loot else money bag; &lt;30 chocolate when CanDropChocolate else
+    /// money bag; otherwise diamond bag. CanDropPottedPlantLoot = HasFinishedAdventure and
+    /// garden not full; CanDropChocolate = Stinky purchased and chocolate count &lt; 10 above
+    /// the purchase offset (ZenGarden.cpp 314-343). The port has no Zen Garden scene: rewards
+    /// are still given as items and their counts are stored on the profile. The coin must be
+    /// collected (or auto-collected by the option) before FadeOutLevel, exactly like the source.</summary>
+    private void ScaryPotterSpawnEndlessAward(int gridX, int gridY)
+    {
+        var hit = _rng.NextBelow(100);
+        var canPresent = false;
+        var canChocolate = false;
+        var chocolateCount = 0;
+        var stinky = false;
+        var adventureFinished = false;
+        var pottedPlants = 0;
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            adventureFinished = profile.AdventureFinished;
+            pottedPlants = profile.VasebreakerPottedPlants ?? 0;
+            chocolateCount = profile.VasebreakerChocolateCount ?? 0;
+            stinky = profile.StorePurchases.TryGetValue("STINKY_THE_SNAIL", out var stinkyCount) && stinkyCount > 0;
+            // Zen Garden full = 8x4 = 32 main-garden slots + dropped presents. This port stores
+            // delivered potted plants only, so 32 collected plants is the full-garden gate.
+            canPresent = adventureFinished && pottedPlants < 32;
+            canChocolate = stinky && chocolateCount < 10;
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL scary potter ENDLESS reward profile read failed: {exception.Message}");
+        }
+        var kind = VasebreakerRules.EndlessAwardKindFor(hit, canPresent, canChocolate);
+        var coinX = BoardGeometry.GridToPixelX(gridX) + 40;
+        var coinY = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40;
+        _scaryPotterEndlessAwardCoinId = SpawnCoinForTest(kind, coinX, coinY, CoinSpawnMotion.Coin);
+        _scaryPotterEndlessAwardPending = true;
+        GD.Print($"LEVEL scary potter ENDLESS AWARD stage={_scaryPotterStage} streak={_scaryPotterClearedStages} " +
+                 $"roll={hit} kind={kind} coinId={_scaryPotterEndlessAwardCoinId} at=({coinX},{coinY}) " +
+                 $"adventureFinished={adventureFinished} pottedPlants={pottedPlants} stinky={stinky} chocolate={chocolateCount} " +
+                 $"canPresent={canPresent} canChocolate={canChocolate} tick={BattleTick}");
+        // Source SpawnLevelAward / PuzzlePhaseComplete start the win result immediately; here
+        // the next-stage transition waits for the award coin collection below.
+    }
+
     /// <summary>Challenge::SpawnLevelAward(theGridX,theGridY) 2004-2037 (adventure final stage):
     /// COIN_FINAL_SEED_PACKET at GridToPixel+40, FOLEY_SPAWN_SUN handled by BeginLevelAward.</summary>
     private void ScaryPotterSpawnLevelAward(int column, int row)
     {
-        if (_levelAwardActive || _levelAwardCollecting)
+        if (_levelAwardActive || _levelAwardCollecting || _vasebreakerReplayAwardPending)
             return;
         _scaryPotterLastAwardColumn = column;
         _scaryPotterLastAwardRow = row;
+        if (IsVasebreakerPuzzleMode && !IsVasebreakerEndless && _vasebreakerPreviouslyBeatenAtStart)
+        {
+            // Challenge::SpawnLevelAward 2011-2013: IsAdventureMode() false and HasBeatenChallenge
+            // true -> COIN_AWARD_MONEY_BAG at GridToPixel+40 instead of COIN_TROPHY. The money
+            // bag's coin fan-out/collection calls FadeOutLevel (no classic GOT_TROPHY screen).
+            var replayX = BoardGeometry.GridToPixelX(column) + 40;
+            var replayY = BoardGeometry.GridToPixelY(column, row, Plan.Terrain) + 40;
+            _vasebreakerReplayAwardPending = true;
+            _vasebreakerReplayAwardCoinId = AddCoin(CoinKind.AwardMoneyBag, replayX, replayY, CoinSpawnMotion.Coin);
+            SpawnScaryPotterScreenFlash();
+            GD.Print($"LEVEL scary potter REPLAY award spawn kind=AwardMoneyBag grid=({column},{row}) pos=({replayX},{replayY}) coinId={_vasebreakerReplayAwardCoinId}");
+            return;
+        }
         var reward = Definition.Reward;
         if (reward is null || !reward.HasDrop)
         {
@@ -383,6 +529,17 @@ public sealed partial class LevelRuntime
         if (_scaryPotterNextStageCounter <= 0) return;
         if (ScaryPotterDaveTalking) return;
         _scaryPotterNextStageCounter--;
+        if (IsVasebreakerPuzzleMode)
+        {
+            // Board::UpdateLevelEndSequence 1724-1736 non-adventure ScaryPotter branch: after
+            // 500 ticks sweep the stage, increment mSurvivalStage and repopulate the next set.
+            if (_scaryPotterNextStageCounter == 0 && IsVasebreakerEndless)
+            {
+                ScaryPotterPuzzleNextStageClear();
+                ScaryPotterPopulate();
+            }
+            return;
+        }
         if (_scaryPotterNextStageCounter == ScaryPotterDaveTalkAtCounter)
         {
             ScaryPotterDaveEnterAndTalk(_scaryPotterStage == 0
@@ -417,6 +574,7 @@ public sealed partial class LevelRuntime
         if (!TryGetDaveRaw(next, out _))
         {
             _scaryPotterBattleDaveActive = false;
+            _vasebreakerIntroDaveActive = false;
             DaveLeave(musicFade: false); // CrazyDaveLeave; no intro/choose-seeds music switch
             GD.Print($"LEVEL scary potter battle dave leave after={_daveMessageIndex} tick={BattleTick}");
             return true;
@@ -470,6 +628,9 @@ public sealed partial class LevelRuntime
         foreach (var rake in _scaryPotterRakes) rake.IsAlive = false;
         _scaryPotterRakes.Clear();
         _scaryPotterStage++;
+        _scaryPotterEndlessAwardPending = false;
+        _scaryPotterEndlessAwardCoinId = -1;
+        _scaryPotterEndlessPhaseDone = false;
         ClearBoardAdvice();
         SpawnScaryPotterScreenFlash();
         GD.Print($"LEVEL scary potter PuzzleNextStageClear -> stage={_scaryPotterStage} tick={BattleTick} " +
@@ -481,7 +642,7 @@ public sealed partial class LevelRuntime
     private bool TryFinishScaryPotterIfComplete()
     {
         if (!ScaryPotterActive || Phase != LevelPhase.Battle) return false;
-        if (_scaryPotterNextStageCounter > 0 || _levelAwardActive || _levelAwardCollecting) return false;
+        if (_scaryPotterNextStageCounter > 0 || _levelAwardActive || _levelAwardCollecting || _vasebreakerReplayAwardPending) return false;
         if (!ScaryPotterIsCompleted()) return false;
         if (IsFinalScaryPotterStage)
         {
@@ -492,7 +653,10 @@ public sealed partial class LevelRuntime
         }
         else
         {
-            ScaryPotterPuzzlePhaseComplete();
+            var column = BoardGeometry.PixelToGridXKeepOnBoard((int)MathF.Floor(_lastZombieX + 55f));
+            var row = Math.Clamp((int)MathF.Floor((_lastZombieY - BoardGeometry.LawnYMin - 30f) /
+                BoardGeometry.RowHeightNormal), 0, Math.Max(0, Plan.Rows - 1));
+            ScaryPotterPuzzlePhaseComplete(column, row);
         }
         return true;
     }
@@ -506,6 +670,16 @@ public sealed partial class LevelRuntime
         UpdateUsableSeedPackets();
         AdvanceScaryPotterShatterParticles();
         TickScaryPotterMallet();
+        UpdateScaryPotterPlanternReveal();
+        if (_scaryPotterEndlessAwardPending && !_coins.Any(coin => coin.Id == _scaryPotterEndlessAwardCoinId))
+        {
+            // Coin::Collect -> Board::FadeOutLevel: only now may the next stage fade begin.
+            _scaryPotterEndlessAwardPending = false;
+            GD.Print($"LEVEL scary potter ENDLESS AWARD collected coinId={_scaryPotterEndlessAwardCoinId} " +
+                     $"stage={_scaryPotterStage} tick={BattleTick}");
+            _scaryPotterEndlessAwardCoinId = -1;
+            ScaryPotterEndlessFadeOut();
+        }
         // Challenge::Update 1925-1935: the seed bank only slides down when sun is available.
         if (_scaryPotterSeedBankY < 0f && SpendableSun > 0)
         {
@@ -521,10 +695,85 @@ public sealed partial class LevelRuntime
         _scaryPotterSeedBankY = -87f;
         _scaryPotterStageClearFaded = false;
         var plan = Plan.ScaryPotter;
-        if (plan is not null && !string.IsNullOrEmpty(plan.InitialAdviceKey))
+        // Source ScaryPotterStart 3758-3764: the HINT_STAY shovel advice is adventure 4-5 only; Challenge-page Vasebreaker has no initial advice.
+        if (plan is not null && !plan.PuzzleMode && !string.IsNullOrEmpty(plan.InitialAdviceKey))
             ShowBoardAdvice(plan.InitialAdviceKey, sticky: true);
+        // Original CutScene.cpp 812-815 sets mCrazyDaveDialogStart=3000 for SCARY_POTTER_1 only
+        // when !HasBeatenChallenge. In-battle DaveEnter/SetDaveMessage gives the same three
+        // opening lines (3000..3002) and blocks pot input until the last click dismisses him.
+        _vasebreakerIntroDaveActive = false;
+        if (plan is not null && IsVasebreakerPuzzleMode && plan.IntroDaveKey > 0 && !_vasebreakerPreviouslyBeatenAtStart)
+        {
+            DaveEnter();
+            if (SetDaveMessage(plan.IntroDaveKey))
+            {
+                _scaryPotterBattleDaveActive = true;
+                _vasebreakerIntroDaveActive = true;
+                GD.Print($"LEVEL vasebreaker SP1 first-clear intro dave key={plan.IntroDaveKey} tick={BattleTick}");
+            }
+            else
+            {
+                GD.PrintErr($"LEVEL vasebreaker intro dave missing text key={plan.IntroDaveKey}");
+                DaveLeave(musicFade: false);
+            }
+        }
     }
 
+
+    /// <summary>R165 GridItem::UpdateScaryPot 507-541: while a live Plantern is not in the
+    /// ground layer within Chebyshev distance 1 (|col|&lt;=1 &amp;&amp; |row|&lt;=1) of a pot, that
+    /// pot's mTransparentCounter rises by 1/tick up to 50; otherwise it falls by 1/tick to 0.
+    /// Purely presentational input consumed by DrawScaryPotRow (DrawScaryPot 324-387).</summary>
+    private void UpdateScaryPotterPlanternReveal()
+    {
+        if (_scaryPots.Count == 0) return;
+        var planterCells = new List<(int Column, int Row)>();
+        if (Bridge is IActorCombatBridge combat)
+        {
+            var planternSeed = Data.GetPlant("PLANTERN").SeedIndex;
+            if (Bridge.TryGetActorIdForSeed(planternSeed, out var planternActorId))
+            {
+                var snapshots = combat.SnapshotActors();
+                for (var i = 0; i < snapshots.Count; i++)
+                {
+                    var snapshot = snapshots[i];
+                    if (!snapshot.IsPlant || !snapshot.IsAlive) continue;
+                    if (!string.Equals(snapshot.ActorId, planternActorId, StringComparison.Ordinal)) continue;
+                    var column = BoardGeometry.PixelToGridX((int)MathF.Round(snapshot.X));
+                    if (column >= 0) planterCells.Add((column, snapshot.Row));
+                }
+            }
+        }
+        foreach (var pot in _scaryPots)
+        {
+            if (!pot.IsAlive) continue;
+            var revealed = false;
+            for (var i = 0; i < planterCells.Count; i++)
+            {
+                if (Math.Abs(planterCells[i].Column - pot.Column) <= 1 && Math.Abs(planterCells[i].Row - pot.Row) <= 1) { revealed = true; break; }
+            }
+            pot.TransparentCounter = revealed ? Math.Min(50, pot.TransparentCounter + 1) : Math.Max(0, pot.TransparentCounter - 1);
+        }
+    }
+
+    /// <summary>R165 Challenge::ScaryPotterOpenPot 3886-3893 SCARYPOT_SUN: AddCoin(COIN_SUN,
+    /// FROM_PLANT) at pot pixel (x+15*i,y) for i=0..SunCount-1. CoinInitialize FROM_PLANT
+    /// draws two RandRangeFloat and one Rand(20) per sun on the shared board RNG. SpawnProducedSun
+    /// stores the reanim centre: COIN_SUN top-left + (30,30). The coin values stay 25 base sun</summary>
+    private void SpawnScaryPotterSunCoins(ScaryPotRuntime pot, int pixelX, int pixelY)
+    {
+        for (var i = 0; i < pot.SunCount; i++)
+        {
+            var topLeftX = pixelX + 15 * i;
+            var topLeftY = pixelY;
+            // CoinInitialize 330-335: same three shared-RNG draws as the usable seed packet.
+            var velocityY = -1.7f - (float)_rng.NextFloatRange(1.7);
+            var velocityX = -0.4f + (float)_rng.NextFloatRange(0.8);
+            var groundY = topLeftY + 15f + _rng.NextBelow(20);
+            SpawnProducedSun(25, topLeftX + 30f, topLeftY + 30f, velocityX, velocityY, groundY, 0.4f);
+        }
+        GD.Print($"LEVEL scary potter sun pot opened id={pot.Id} count={pot.SunCount} grid=({pot.Column},{pot.Row}) pixel=({pixelX},{pixelY})");
+    }
     // ---- usable seed packet (COIN_USABLE_SEED_PACKET) ------------------------------------
     private void SpawnUsableSeedPacket(int topLeftX, int topLeftY, int seedIndex, string seedId)
     {
@@ -699,8 +948,10 @@ public sealed partial class LevelRuntime
             return false;
         var plantX = BoardGeometry.GridToPixelX(gridX);
         var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
+        var leftFacing = _usableSeedPackets.Any(p => p.Id == _scaryPotterUsableInHandId &&
+            string.Equals(p.SeedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase));
         var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, plantX, rowY, gridY,
-            true, false, string.Empty, Array.Empty<string>()));
+            true, false, string.Empty, Array.Empty<string>(), LeftFacingShooter: leftFacing));
         if (handle.Id == 0) return false;
         _plantHandles.Add(handle);
         _plantsPlaced++;

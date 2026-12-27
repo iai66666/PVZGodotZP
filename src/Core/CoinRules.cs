@@ -9,6 +9,13 @@ public enum CoinKind
     Silver = 0,
     Gold = 1,
     Diamond = 2,
+    // R165 Vasebreaker ENDLESS level-award item coins (original CoinType COIN_AWARD_*).
+    // They carry no direct wallet value: collection either fans out currency or grants
+    // a potted-plant / chocolate reward (Coin.cpp 1047-1247).
+    AwardMoneyBag = 3,
+    AwardBagDiamond = 4,
+    AwardPresent = 5,
+    AwardChocolate = 6,
 }
 
 /// <summary>Pure outcome of one Board::DropLootPiece classification. None = no physical drop.</summary>
@@ -129,6 +136,11 @@ public static class CoinRules
     };
 
     public static bool IsMoney(CoinKind kind) => kind is CoinKind.Silver or CoinKind.Gold or CoinKind.Diamond;
+
+    /// <summary>R165 original COIN_AWARD_MONEY_BAG / COIN_AWARD_BAG_DIAMOND / COIN_AWARD_PRESENT /
+    /// COIN_AWARD_CHOCOLATE: zero-value level-award items with their own collection result.</summary>
+    public static bool IsAwardItem(CoinKind kind) => kind is CoinKind.AwardMoneyBag or CoinKind.AwardBagDiamond
+        or CoinKind.AwardPresent or CoinKind.AwardChocolate;
 
     public static bool IsMoneyOutcome(CoinDropOutcome outcome) =>
         outcome is CoinDropOutcome.Silver or CoinDropOutcome.Gold or CoinDropOutcome.Diamond;

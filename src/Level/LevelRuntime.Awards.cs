@@ -101,7 +101,28 @@ public sealed partial class LevelRuntime
     {
         if (Phase != LevelPhase.Battle || _levelAwardActive || _levelAwardCollecting)
             return;
-        var reward = Definition.Reward;
+        // R165 standalone MiniGames: no seed packet and no adventure reward. Zombie::TrySpawnLevelAward
+        // 7248-7261 drops a trophy (first clear) or a money bag (replay) on the shared award path.
+        if (IsMiniGameMode)
+        {
+            BeginMiniGameLevelAward();
+            return;
+        }
+        // R165 Survival: only the final normal/hard stage reaches WinLevel; the last zombie
+        // drops a trophy/money bag via the shared award path (Zombie::TrySpawnLevelAward).
+        // Non-final stages go through the 500-tick SurvivalBeginStageFadeOut path instead.
+        if (IsSurvivalMode)
+        {
+            if (IsFinalSurvivalStage)
+                BeginSurvivalFinalAward();
+            return;
+        }
+        // R165 finished-adventure replay: Zombie::TrySpawnLevelAward 7202-7206 -> COIN_AWARD_MONEY_BAG
+        // (5-1..5-8 drop money bag instead of the first-clear seed packet / watering can 5-4).
+        // 5-9 note and the 5-10 boss keep their own reward paths.
+        var reward = AdventureReplaySkipsAwardScreen
+            ? MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.MoneyBag)
+            : Definition.Reward;
         if (reward is null || !reward.HasDrop)
         {
             // r119: original 3-4 still has a level-award coin and runs Board::FadeOutLevel
@@ -297,8 +318,25 @@ public sealed partial class LevelRuntime
         // Coin.cpp:1203-1206: first-time adventure mLevel 24/34/44 play SOUND_TAP2 only, so the
         // taco (COIN_TACO, level 34 first-time) also has no SOUND_SEEDLIFT.
         var collectingKind = _levelAwardReward?.EffectiveKind ?? "seed";
-        if (!ResumeAudioSilent && collectingKind is not ("carkeys" or "taco")) Audio.PlaySfx("seedlift.ogg", -3f);
-        if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
+        if (IsMiniGameMode)
+        {
+            // Coin.cpp 1207-1216: MiniGame trophy/money bag fan out real collectible coins at
+            // Collect() time; their age-80 auto-collect credits the wallet through ScoreCoin.
+            ResolveMiniGameAwardCollection();
+        }
+        else if (collectingKind == "money_bag")
+        {
+            // R165 replay COIN_AWARD_MONEY_BAG: Coin.cpp Collect fan-out FOLEY_COIN + 5 gold,
+            // never the seed-lift/tap2 sounds of a seed packet.
+            ResolveMiniGameAwardCollection();
+        }
+        else
+        {
+            // Coin.cpp 1203-1206: first-time adventure 24/34/44 plays SOUND_TAP2 only -> the 5-4
+            // WATERING_CAN first clear (44) has no seed-lift sound either (taco=34, carkeys=24).
+            if (!ResumeAudioSilent && collectingKind is not ("carkeys" or "taco" or "watering_can")) Audio.PlaySfx("seedlift.ogg", -3f);
+            if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
+        }
         StartWinMusic();
         LogResumeAction("award");
         var collectReward = _levelAwardReward ?? Definition.Reward;
@@ -337,8 +375,17 @@ public sealed partial class LevelRuntime
         // ended before this tune begins.
         // The track is Reward.AwardMusic: null = paper note silent / all other awards zen_garden,
         // empty = explicitly silent (paper notes). No ordinal/level-id rule.
-        var reward = Definition.Reward;
-        var awardMusic = reward?.EffectiveAwardMusic ?? string.Empty;
+        // R165 MiniGame reward/music come from the dynamically selected trophy or money bag.
+        // R165: AwardScreenReward keeps the dropped item (e.g. 5-10 replay money bag) apart from the
+        // screen's reward record (credits note). MiniGame/Survival award drops are unchanged.
+        var reward = AwardScreenReward;
+        // Original only constructs AwardScreen when a new trophy is unlocked after AdventureFinished.
+        // The other MiniGame outcomes return to the select page without starting Zen Garden music.
+        // R165: finished-adventure replay (5-1..5-8) has NO AwardScreen -> no Zen Garden tune.
+        var awardMusic = IsMiniGameMode && !MiniGameAwardScreenExpected
+            ? string.Empty
+            : AdventureReplaySkipsAwardScreen ? string.Empty
+            : reward?.EffectiveAwardMusic ?? string.Empty;
         if (!ResumeAudioSilent)
         {
             if (!string.IsNullOrWhiteSpace(awardMusic))

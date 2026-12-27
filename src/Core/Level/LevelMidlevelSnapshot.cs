@@ -125,6 +125,12 @@ public sealed class LevelMidlevelSnapshot
     public int ScaryPotterRakeCharges { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ScaryPotterRakeCount { get; set; }
+    // R165 survival summary (Board::mChallenge->mSurvivalStage / mNextSurvivalStageCounter).
+    // Omitted when 0 so every adventure snapshot stays byte-identical.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int SurvivalStage { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int SurvivalNextStageCounter { get; set; }
     public int SunCollectedCount { get; set; }
     // r66: per-battle coin counters re-derived by deterministic replay. WalletCoinsAtCapture is
     // informational only (the persisted wallet is never credited by replay). Older snapshots

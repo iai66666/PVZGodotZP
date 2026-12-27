@@ -225,8 +225,15 @@ public static class SeedChooserPolicy
         var policy = policyOverride ?? ResolvePolicy(definition.Chooser?.Policy);
         var available = AvailableSeeds(data, profile.Unlocks);
         var configuredPool = definition.Chooser?.Pool;
+        // R165: finished-adventure replay uses the full unlocked pool (LawnApp::GetSeedsAvailable
+        // returns 49 once HasFinishedAdventure(); the per-level chooser.pool is first-run unlock
+        // data and must not filter a replay). Adventure only, never minigames/survival.
+        var finishedAdventureReplay = profile.AdventureFinished &&
+            string.Equals(definition.Type, "adventure", StringComparison.OrdinalIgnoreCase) &&
+            !definition.IsMinigame && string.IsNullOrEmpty(definition.ChallengeModeId) &&
+            definition.Survival is not { Enabled: true };
         IReadOnlyList<string> candidates = available;
-        if (configuredPool is { Count: > 0 })
+        if (!finishedAdventureReplay && configuredPool is { Count: > 0 })
         {
             var allowed = new HashSet<string>(configuredPool, StringComparer.OrdinalIgnoreCase);
             var filtered = available.Where(allowed.Contains).ToList();
@@ -237,6 +244,31 @@ public static class SeedChooserPolicy
         var effectiveCapacity = EffectiveCapacity(definition, profile.Purchases);
         var retailAvailable = RetailSeedsAvailable(profile);
         var purchases = Math.Max(0, profile.Purchases);
+
+        // R165 Survival: LawnApp::NewGame / Board::InitSurvivalStage ALWAYS calls
+        // ShowSeedChooserScreen (604-612, 1277-1306). There is no retail first-time
+        // adventure auto-fill for survival: the bank size is GetNumSeedsInBank() =
+        // min(6 + STORE_ITEM_PACKET_UPGRADE, GetSeedsAvailable()) (Board.cpp 8791-8846).
+        // The seed pool is the profile's unlocked plants; survival is not the unlock-count
+        // flow that skips the chooser when everything fits.
+        if (definition.Survival is { Enabled: true })
+        {
+            var survivalTarget = Math.Min(effectiveCapacity, candidates.Count);
+            return new SeedChooserDecision
+            {
+                Policy = policy,
+                ShowChooser = true,
+                Pool = candidates,
+                Required = survivalTarget,
+                AutoSeeds = Array.Empty<string>(),
+                AvailableCount = candidates.Count,
+                EffectiveCapacity = effectiveCapacity,
+                BaseCapacity = baseCapacity,
+                Purchases = purchases,
+                RetailSeedsAvailable = retailAvailable,
+                Reason = $"survival: chooser always, target min(cap {effectiveCapacity}, available {candidates.Count}) = {survivalTarget}",
+            };
+        }
 
         if (policy == SeedChooserPolicyKind.UnlockCount)
         {

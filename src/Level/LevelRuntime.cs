@@ -60,12 +60,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private readonly uint _seed;
     // r41/B17: original Board::InitLevel → PickZombieWaves (0x4092e0) fills the whole
     // mZombiesInWave[wave] table once before any battle RNG draw. SpawnWave only reads this.
-    private readonly IReadOnlyList<IReadOnlyList<int>> _waveZombiePlan;
+    private IReadOnlyList<IReadOnlyList<int>> _waveZombiePlan; // R165: survival recomposes it per stage
     // r160: effective wave schedule for this run: Plan.Waves normally; an AdventureFinished
     // profile with Level >= ZOMBIE_YETI.StartingLevel on a Stormy Stage replays the source
     // 30-wave schedule (index 15 Yeti). Runtime readers use this field; Plan.Waves stays the
     // immutable interpreter output.
-    private readonly LevelWaveSchedule _waveSchedule;
+    private LevelWaveSchedule _waveSchedule;
     // r160: Board::mKilledYeti (Zombie::DropLoot 7290-7293 sets it for a defeated Yeti).
     private bool _killedYeti;
     private readonly List<ActorSceneHandle> _previewHandles = new();
@@ -73,12 +73,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private readonly List<ActorSceneEvent> _actorEvents = new();
     private readonly List<string> _phaseLog = new();
     private readonly LevelSceneMath.CameraTrack? _cameraTrack;
-    private readonly int _introEndTick;
-    private readonly int _sodStartTick;
-    private readonly int _sodEndTick;
-    private readonly int _lawnEndTick;
-    private readonly int _readyStartTick;
-    private readonly int _battleStartTick;
+    // R165: non-readonly so the survival repick cutscene can recompute source timings
+    // (IsSurvivalRepick: no sod/graves/mower; ReadySetPlant still 1830; fog recalculated).
+    private int _introEndTick;
+    private int _sodStartTick;
+    private int _sodEndTick;
+    private int _lawnEndTick;
+    private int _readyStartTick;
+    private int _battleStartTick;
     private bool _previewSpawned;
     private bool _previewRemoved;
     private bool _previewFadeTriggered;
@@ -114,7 +116,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
         bool poolCleanerOwned = false,
         int rakeCharges = 0,
         bool sawYeti = false,
-        bool roofCleanerOwned = false)
+        bool roofCleanerOwned = false,
+        bool miniGamePreviouslyBeaten = false,
+        bool miniGameAdventureFinished = false,
+        int miniGameTotalTrophiesBefore = 0,
+        bool survivalPreviouslyBeaten = false,
+        int survivalTrophiesBefore = 0,
+        bool survivalAdventureFinished = false,
+        int survivalPageTrophiesBefore = 0,
+        bool vasebreakerPreviouslyBeaten = false,
+        int survivalPlayerId = 0)
     {
         PoolCleanerOwned = poolCleanerOwned;
         RoofCleanerOwned = roofCleanerOwned;
@@ -123,6 +134,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Data = data;
         Definition = definition;
         Plan = plan;
+        _miniGamePreviouslyBeatenAtStart = miniGamePreviouslyBeaten;
+        _miniGameAdventureFinishedAtStart = miniGameAdventureFinished || chooserProfile?.AdventureFinished == true;
+        _miniGameTotalTrophiesBefore = Math.Max(0, miniGameTotalTrophiesBefore);
+        _survivalPreviouslyBeatenAtStart = survivalPreviouslyBeaten;
+        _survivalTrophiesBeforeAtStart = Math.Max(0, survivalTrophiesBefore);
+        _survivalAdventureFinishedAtStart = survivalAdventureFinished || chooserProfile?.AdventureFinished == true;
+        _survivalPageTrophiesBeforeAtStart = Math.Max(0, survivalPageTrophiesBefore);
+        _vasebreakerPreviouslyBeatenAtStart = vasebreakerPreviouslyBeaten;
+        _survivalPlayerId = survivalPlayerId;
         // r141 Round8: profile.StorePurchases["RAKE"] (0..3 charges) feeds Board::PlaceRake on
         // EVERY level, not only ScaryPotter; Board::PlaceRake 1564-1614 consumes one charge
         // when CutScene::PlaceLawnItems calls it. Non-RAKE levels capture 0 (WhenWritingDefault).
@@ -163,6 +183,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var waveSchedule = Plan.Waves;
         if (WhackAZombieActive)
             _waveZombiePlan = Array.Empty<IReadOnlyList<int>>();
+        else if (IsSurvivalMode)
+        {
+            // R165 survival: stage 0 allowed pool is Normal+Cone (+Bucket for hard/endless),
+            // composed on the shared board RNG before previews exactly like InitZombieWaves ->
+            // PickZombieWaves. ApplySurvivalStageWaves replaces the interpreter budgets.
+            ApplySurvivalStageWaves(0);
+        }
         else
         {
             // r141 4-5: an AdventureFinished profile replays PickZombieWaves with 30 waves
@@ -191,10 +218,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // 30 waves, aWave*2/5+1 points and flags 9/19/29. The 4-5/4-10 branches above
             // retain their special pre-composition needs; this generic branch covers 5-2
             // (introduced=-1) without touching the introduced-BUNGEE 5-1 boundary.
+            // R165: finished-adventure replay for W5 (5-1..5-10 opt-in via finishedAdventureReplaySchedule).
+            // Board::PickZombieWaves replay: +10 waves, aWave*2/5+1 points, flags every 10; the
+            // introduced zombie is added at N/2 + final (5-1 BUNGEE 20 waves, 5-3 LADDER, 5-6
+            // CATAPULT, 5-8 GARGANTUAR 30 waves), 5-5 BungeeBlitz flag waves carry 5 BUNGEE and
+            // double points, 5-10's final wave adds GARGANTUAR beside the introduced BOSS.
             else if (chooserProfile?.AdventureFinished == true && Definition.FinishedAdventureReplaySchedule &&
                      !Plan.IsMinigame && string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase) &&
-                     Plan.Waves.Mode == WaveMode.Points && Plan.Waves.Points is { IntroducedZombieTypeIndex: < 0 })
-                waveSchedule = WaveReplayRules.BuildFinishedAdventureSchedule(Plan.Waves, Data);
+                     Plan.Waves.Mode == WaveMode.Points)
+                waveSchedule = WaveReplayRules.BuildFinishedAdventureSchedule(Plan.Waves, Data,
+                    bungeeBlitz: Definition.BungeeBlitz is { Enabled: true },
+                    finalBossLevel: Definition.Boss is { Enabled: true });
             _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(waveSchedule, Data, _rng);
         }
         _waveSchedule = waveSchedule;
@@ -282,6 +316,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
         ConfigureGraveReveal(graveRevealStart, graveRevealTicks);
         _lawnEndTick = (hasSod ? Math.Max(_introEndTick, _sodEndTick) : _introEndTick) +
                         graveRevealTicks + mowerEntryTicks + _fogShiftTicks;
+        // R165 B3 CutScene.cpp 848/1270-1287/1419: final boss mBossTime=4000 is added after
+        // the mower segment and before ReadySetPlant. PlayBossEnter fires at the OLD lawn end
+        // (TimeReadySetPlantStart + mLawnMowerTime + mCrazyDaveTime), then 4000 of boss entrance.
+        _bossIntroTicks = IsBossLevelActive ? BossIntroTimeTicks : 0;
+        _bossEnterTick = _bossIntroTicks > 0 ? _lawnEndTick : 0;
+        _lawnEndTick += _bossIntroTicks;
         _readyStartTick = _lawnEndTick;
         var ready = definition.ReadySetPlant;
         _battleStartTick = _readyStartTick + (ready is { Enabled: true } ? Math.Max(1, ready.DurationTicks) : 0);
@@ -291,6 +331,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _houseLabel = string.IsNullOrWhiteSpace(intro?.HouseLabel?.TextKey)
             ? string.Empty
             : assets.PlayerHouse(playerName);
+        // CutScene::Update 883-885: survival's house sign is the original challenge name.
+        if (IsSurvivalMode)
+            _houseLabel = assets.Localization.Text(SurvivalDefinition!.NameKey, Definition.DisplayName);
+        // CutScene.cpp 897-900: non-adventure scrolling cutscene uses the challenge title, not [PLAYERS_HOUSE].
+        // Little Trouble is the only MiniGame variant that keeps a scrolling intro (Wallnut/Whack cancel it).
+        if (IsMiniGameMode && intro?.HouseLabel is not null)
+            _houseLabel = assets.Localization.Text(intro.HouseLabel.TextKey, Definition.DisplayName);
 
         if (intro?.StreetZombies is { } street)
         {
@@ -374,8 +421,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int BattleTick { get; private set; }
     public uint Seed => _seed;
 
-    public IReadOnlyList<LevelSceneMath.StreetZombieSlot> StreetSlots { get; }
-    public StreetPreviewPlan? StreetPreview { get; }
+    // R165: private set so the survival repick cutscene can re-run CutScene::PlaceStreetZombies
+    // against the newly composed stage wave table.
+    public IReadOnlyList<LevelSceneMath.StreetZombieSlot> StreetSlots { get; private set; }
+    public StreetPreviewPlan? StreetPreview { get; private set; }
     public IReadOnlyList<ActorSceneHandle> PreviewHandles => _previewHandles;
     public IReadOnlyList<ActorProjectileRequest> ProjectileRequests => _projectileRequests;
     public IReadOnlyList<ActorSceneEvent> ActorEvents => _actorEvents;
@@ -392,7 +441,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool ChooserEnabled => _chooserDecision is { ShowChooser: true };
     /// <summary>W5 M2: finished-adventure adventure replay. Source SeedChooserScreen ctor runs
     /// CrazyDavePickSeeds only for IsAdventureMode() &amp;&amp; !IsFirstTimeAdventureMode().</summary>
-    public bool ChooserAdventureReplay => _chooserProfileSnapshot is { AdventureFinished: true } && Plan.Area != 5 && !Plan.IsMinigame &&
+    public bool ChooserAdventureReplay => _chooserProfileSnapshot is { AdventureFinished: true } && !Plan.IsMinigame &&
         string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase);
     /// <summary>R94: source IsFirstTimeAdventureMode() for chooser warning branches (first-time
     /// mLevel11/mLevel21 specially named warnings only; finished replay/other modes use generic).</summary>
@@ -407,21 +456,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private SeedChooserProfile? BuildEffectiveChooserProfile(SeedChooserProfile? profile)
     {
         if (profile == null) return null;
-        if (profile.AdventureFinished && Definition.Area == 5)
-        {
-            var firstRunUnlocks = Definition.SeedBank.Chooser is { Pool.Count: > 0 } firstRunChooser
-                ? firstRunChooser.Pool.ToArray() : Array.Empty<string>();
-            GD.Print($"LEVEL W5 finished-adventure replay DISABLED for first-run scope level={Definition.Id} fallbackPool={firstRunUnlocks.Length}; deferred replay/pool49 work after M9");
-            return new SeedChooserProfile
-            {
-                Unlocks = firstRunUnlocks,
-                AdventureFinished = false,
-                Purchases = Math.Clamp(profile.Purchases, 0, SeedChooserPolicy.MaxPurchasedSlots),
-                Level = profile.Level,
-                Coins = profile.Coins,
-                DidntPurchasePacketUpgrade = profile.DidntPurchasePacketUpgrade,
-            };
-        }
+        // R165: W5 finished-adventure replay restored (R96 first-run fallback removed): keep the
+        // real AdventureFinished flag and the profile's unlocked seeds so pool49 / Dave auto-pick /
+        // replay wave schedule / replay dialogue variants are reachable again for 5-1..5-10.
         return new SeedChooserProfile
         {
             Unlocks = profile.Unlocks.ToArray(),
@@ -813,14 +850,18 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         get
         {
+            // R165 survival repick cutscene: same CutScene track but IsScrolledLeftAtStart()==false
+            // so the opening plateau is 0 instead of -BOARD_OFFSET (board starts un-scrolled).
+            var cameraTrack = _survivalRepickCutscene && _survivalRepickCameraTrack != null
+                ? _survivalRepickCameraTrack : _cameraTrack;
             // Chooser levels freeze TimelineTick at 4250 (camera x=380, right-shifted street
             // preview). After Let's Rock the SAME track resumes: 4250..4500 holds 380, then
             // the keyframes pan-left 4500..6000 to the lawn x=0; Battle stays at 0.
-            if (_cameraTrack != null && ChooserEnabled)
-                return _cameraTrack.Evaluate(EffectiveCutsceneTick);
-            if (Phase == LevelPhase.Intro && _cameraTrack != null)
-                return _cameraTrack.Evaluate(EffectiveCutsceneTick);
-            return _cameraTrack?.Evaluate(Math.Max(0, _introEndTick - _daveShiftTicks)) ?? 0f;
+            if (cameraTrack != null && ChooserEnabled)
+                return cameraTrack.Evaluate(EffectiveCutsceneTick);
+            if (Phase == LevelPhase.Intro && cameraTrack != null)
+                return cameraTrack.Evaluate(EffectiveCutsceneTick);
+            return cameraTrack?.Evaluate(Math.Max(0, _introEndTick - _daveShiftTicks)) ?? 0f;
         }
     }
 
@@ -889,6 +930,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (ScaryPotterActive)
                 return Phase is LevelPhase.Intro or LevelPhase.Chooser ? -87f : _scaryPotterSeedBankY;
+            // R165 standalone Wallnut Bowling has its intro cancelled (CutScene::CancelIntro):
+            // the original fast-forward calls Move(..., 0) before battle, so the conveyor bank is
+            // already on screen on the first Battle tick. Without this, Intro=null would leave
+            // the bank off-screen for 250 battle ticks even though waves start at tick 200.
+            if (IsMiniGameMode && WallnutBowlingActive)
+                return 0f;
+            // R165 standalone Whack: Challenge::Update 1925-1935 keeps the bank off-screen after
+            // CancelIntro (IsChallengeWithoutSeedBank) and slides it up 2 px/tick only when sun>0.
+            if (IsMiniGameMode && WhackAZombieActive)
+                return _miniWhackSeedBankY;
             if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
                 return -87f;
             // CutScene::AnimateBoard: the bank is already on screen at y=0 throughout a

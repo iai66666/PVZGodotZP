@@ -142,6 +142,9 @@ public partial class SelectorMenuScreen : Control
     private MenuToast? _toast;
     private OptionsOverlay? _options;
     private HelpNoteOverlay? _helpOverlay;
+    private ChallengeMenuScreen? _challengeMenu;
+    private string _challengePageArg = string.Empty;
+    private bool _challengeSelfTest;
     private ProfileDialogOverlay? _profileDialog;
     private WoodSignHotspot? _changeUserHotspot;
     private bool _pressSymbolRegistered;
@@ -292,6 +295,21 @@ public partial class SelectorMenuScreen : Control
         foreach (var warning in _assets.Warnings)
             GD.Print("STARTUP selector warning: " + warning);
         MenuCapture.Schedule(this);
+
+        if (_challengeSelfTest)
+        {
+            GetTree().Quit(ChallengeMenuSelfTest.Run());
+            return;
+        }
+
+        // R165: a mode runtime returned to its select page (ChallengeMenuRoute.Remember... set by
+        // the tile click / ReturnToSelectPage). Reopen the same ChallengeScreen page on this load,
+        // mirroring the original DoBackToMain -> GameSelector/ChallengeScreen round trip.
+        var pendingChallengePage = ChallengeMenuRoute.ConsumePendingPage();
+        if (!string.IsNullOrEmpty(pendingChallengePage))
+            OpenChallengeMenu(pendingChallengePage);
+        else if (!string.IsNullOrEmpty(_challengePageArg))
+            OpenChallengeMenu(_challengePageArg);
     }
 
     private void ParseStartupArgs()
@@ -333,6 +351,12 @@ public partial class SelectorMenuScreen : Control
                             System.Globalization.CultureInfo.InvariantCulture, out var delay))
                         _autoAdventureDelay = Mathf.Clamp(delay, 0f, 120f);
                     break;
+                case "challenge-page":
+                    _challengePageArg = ChallengeMenuCatalog.NormalizePage(value);
+                    break;
+                case "challenge-selftest":
+                    _challengeSelfTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
             }
         }
         ParseStorePreviewArgs();
@@ -362,16 +386,11 @@ public partial class SelectorMenuScreen : Control
     /// </summary>
     private void ApplyProfileModeLocks(UserProfile? profile)
     {
-        if (profile == null)
-        {
-            SetAllModesUnlocked(false);
-            return;
-        }
-        var finished = profile.AdventureFinished;
-        _minigamesLocked = !finished && !ProfileHasUnlock(profile, MinigameUnlockTokens);
-        _puzzleLocked = !finished && !ProfileHasUnlock(profile, PuzzleUnlockTokens);
-        _survivalLocked = !finished && !ProfileHasUnlock(profile, SurvivalUnlockTokens);
-        _modesUnlocked = !_minigamesLocked && !_puzzleLocked && !_survivalLocked;
+        // R165 (lead-confirmed scope exception): the three mode stones are always open, also for
+        // a fresh profile, so Mini-Games / Puzzle / Survival can be entered without finishing
+        // Adventure. --startup-modes=locked still explicitly calls SetAllModesUnlocked(false)
+        // for parity probes (it is applied in ParseStartupArgs before this method is skipped).
+        SetAllModesUnlocked(true);
     }
 
     private void SetAllModesUnlocked(bool unlocked)
@@ -769,7 +788,7 @@ public partial class SelectorMenuScreen : Control
                     ?? _assets.Texture("images/SelectorScreen_Survival_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, _minigamesLocked,
                 MiniGameHitPolygon, MiniGameHitSize);
-            mini.Pressed += () => ShowLocked("Mini-Games");
+            mini.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageMinigames);
             _buttons.Add(mini);
         }
         if (puzzleTexture != null)
@@ -779,7 +798,7 @@ public partial class SelectorMenuScreen : Control
                     ?? _assets.Texture("images/SelectorScreen_Challenges_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, _puzzleLocked,
                 PuzzleHitPolygon, PuzzleHitSize);
-            puzzle.Pressed += () => ShowLocked("Puzzle");
+            puzzle.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PagePuzzle);
             _buttons.Add(puzzle);
         }
         if (survivalTexture != null)
@@ -789,7 +808,7 @@ public partial class SelectorMenuScreen : Control
                     ?? _assets.Texture("images/SelectorScreen_vasebreaker_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, _survivalLocked,
                 SurvivalHitPolygon, SurvivalHitSize);
-            survival.Pressed += () => ShowLocked("Survival");
+            survival.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageSurvival);
             _buttons.Add(survival);
         }
 
@@ -1499,9 +1518,55 @@ public partial class SelectorMenuScreen : Control
     private bool HasOpenDialog() =>
         (_profileDialog != null && GodotObject.IsInstanceValid(_profileDialog)) ||
         (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay)) ||
+        IsChallengeMenuOpen() ||
         IsMoreSettingsOpen() ||
         IsAlmanacOverlayOpen() ||
         IsStoreOverlayOpen();
+
+    /// <summary>R165: the ChallengeScreen-style select page currently covering the selector.</summary>
+    public bool IsChallengeMenuOpen() =>
+        _challengeMenu != null && GodotObject.IsInstanceValid(_challengeMenu) && _challengeMenu.IsOpen;
+
+    public ChallengeMenuScreen? ActiveChallengeMenu => IsChallengeMenuOpen() ? _challengeMenu : null;
+
+    /// <summary>
+    /// R165: Mini-Games / Puzzle / Survival stone buttons open the original ChallengeScreen page
+    /// as a full 800x600 overlay above the selector (the original hides the selector while the
+    /// challenge screen is up). Back/Escape frees the overlay and returns to the same selector.
+    /// </summary>
+    private void OpenChallengeMenu(string page)
+    {
+        if (IsChallengeMenuOpen() || _phase == Phase.Error || _transitioning)
+            return;
+        if (_options != null && GodotObject.IsInstanceValid(_options)) return;
+        if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay)) return;
+        if (_profileDialog != null && GodotObject.IsInstanceValid(_profileDialog)) return;
+        if (IsMoreSettingsOpen() || IsAlmanacOverlayOpen() || IsStoreOverlayOpen()) return;
+        var canonical = ChallengeMenuCatalog.NormalizePage(page);
+        if (canonical.Length == 0)
+            return;
+        var overlay = new ChallengeMenuScreen
+        {
+            Name = "ChallengeMenuScreen",
+            Assets = _assets,
+            Localization = _localization,
+            Profile = _userProfile,
+            Page = canonical,
+        };
+        overlay.Closed = () =>
+        {
+            _challengeMenu = null;
+            UpdateChangeUserHotspot();
+            UpdateChangeUserVisual();
+            QueueRedraw();
+            LogEvent("challenge_menu_close");
+        };
+        AddChild(overlay);
+        _challengeMenu = overlay;
+        MoveChild(overlay, GetChildCount() - 1);
+        UpdateChangeUserHotspot();
+        LogEvent($"challenge_menu_open page={canonical}");
+    }
 
     private void OnChangeUserPressed()
     {
@@ -1606,6 +1671,8 @@ public partial class SelectorMenuScreen : Control
             MoveChild(_options, GetChildCount() - 1);
         if (IsMoreSettingsOpen())
             MoveChild(_moreSettingsPage!, GetChildCount() - 1);
+        if (IsChallengeMenuOpen())
+            MoveChild(_challengeMenu!, GetChildCount() - 1);
         UpdateChangeUserHotspot();
         UpdateChangeUserVisual();
         QueueRedraw();

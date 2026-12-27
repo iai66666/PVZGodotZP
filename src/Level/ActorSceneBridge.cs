@@ -372,6 +372,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             _stagingEventsSink = null;
             actor.State.IsPreview = request.IsPreview;
             actor.State.AiEnabled = request.AiEnabled;
+            if (request.LeftFacingShooter)
+            {
+                actor.State.LeftFacingShooter = true;
+                actor.ApplyLeftFacingShooterVisual();
+            }
             // R152 F-09: assign live mOnHighGround from the source board predicate at spawn.
             if (_host is LevelRuntime spawnRuntime)
             {

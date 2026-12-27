@@ -75,6 +75,8 @@ public sealed partial class LevelRuntime
             ScaryPotterRakeChargesInitial = _scaryPotterRakeChargesAtStart,
             ScaryPotterRakeCharges = _scaryPotterRakeCharges,
             ScaryPotterRakeCount = _scaryPotterRakes.Count(r => r.IsAlive),
+            SurvivalStage = _survivalStage,
+            SurvivalNextStageCounter = _survivalNextStageCounter,
             SunCollectedCount = SunCollectedCount,
             CoinsCollected = _coinsCollected,
             LevelCoinsCollected = _levelCoinsCollected,
@@ -371,6 +373,15 @@ public sealed partial class LevelRuntime
                             $"rakeCount={_scaryPotterRakes.Count(r => r.IsAlive)}/{snapshot.ScaryPotterRakeCount}";
                     return false;
                 }
+            }
+            // R165 survival: the 500-tick stage-clear / repick chooser must replay to the same stage.
+            if (IsSurvivalMode && (_survivalStage != snapshot.SurvivalStage ||
+                                   _survivalNextStageCounter != snapshot.SurvivalNextStageCounter))
+            {
+                error = "resume replay survival state mismatch: " +
+                        $"stage={_survivalStage}/{snapshot.SurvivalStage} " +
+                        $"nextStageCounter={_survivalNextStageCounter}/{snapshot.SurvivalNextStageCounter}";
+                return false;
             }
             if (snapshot.Dave is { } daveCheck)
             {

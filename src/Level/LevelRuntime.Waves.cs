@@ -66,7 +66,24 @@ public sealed partial class LevelRuntime
         if (AliveEnemyZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0 &&
             _pendingWaveSpawns.Count == 0)
         {
-            WinLevel();
+            if (IsSurvivalMode) OnSurvivalAllEnemiesDefeated();
+            else WinLevel();
+            return;
+        }
+        if (IsSurvivalMode && _waveIndex >= WaveCount && WaveCount > 0)
+        {
+            // Board::UpdateZombieSpawning 5445-5469: after the last wave was spawned, a
+            // non-final stage keeps a 5499-tick countdown (ZOMBIE_COUNTDOWN_BEFORE_REPICK+1);
+            // clearing the wave's health shortens it to 200. Endless always takes this path;
+            // the final normal/hard stage waits for the last zombie's trophy award instead.
+            if (IsFinalSurvivalStage || _survivalNextStageCounter > 0 || _survivalFadeOutStarted)
+                return;
+            _waveCountdown--;
+            if (_waveCountdown > 200 && _waveCountdownStart - _waveCountdown > 400 &&
+                TotalZombiesHealthInWave(_waveIndex - 1) <= _zombieHealthToNextWave)
+                _waveCountdown = 200;
+            if (_waveCountdown <= 0)
+                SurvivalBeginStageFadeOut();
             return;
         }
         if (_waveIndex >= WaveCount)
@@ -151,7 +168,9 @@ public sealed partial class LevelRuntime
     {
         _waveIncomingCount++;
         var incoming = _waveIndex;
-        var isFinal = incoming + 1 >= WaveCount;
+        // Board::NextWaveComing 5350-5356: a survival stage with repick suppresses the FINAL WAVE
+        // banner/sound; only the final normal/hard stage (IsSurvivalStageWithRepick()==false) shows it.
+        var isFinal = incoming + 1 >= WaveCount && !(IsSurvivalMode && !IsFinalSurvivalStage);
         // Whack boards have no flag waves; NextWaveComing plays the siren for the wave
         // entering the final wave (mCurrentWave == mNumWaves - 1).
         var incomingFlag = WhackAZombieActive ? incoming == WaveCount - 1 : _waveSchedule.IsFlagWave(incoming);
@@ -228,12 +247,17 @@ public sealed partial class LevelRuntime
             return false;
         if (!Bridge.TryGetActorDefinition(actorId, out var definition))
             return Plan.PlayableRows.Contains(row);
-        return RowCanHaveZombieType(definition, row, _waveIndex);
+        return RowCanHaveZombieType(definition, row, _waveIndex, IsSurvivalMode);
     }
 
     private void SpawnWave(int waveIndex)
     {
         RecordBattleOrder("wave" + waveIndex);
+        // Challenge::SpawnZombieWave 3017-3025 (survival night final wave adds a grave when
+        // below the normal 8 / hard+endless 12 limit). Runs before the wave actors are created
+        // exactly like Board::SpawnZombieWave -> mChallenge->SpawnZombieWave().
+        if (IsSurvivalMode && Plan.Terrain == TerrainKind.Night && waveIndex == WaveCount - 1)
+            SurvivalNightFinalWaveGrave();
         // r41/B17: use the table precomposed at init (original PickZombieWaves / mZombiesInWave).
         // SpawnWave must not spend composition RNG: only row/x/threshold/countdown draws remain,
         // identical to the original battle consuming the already-filled wave table.
@@ -255,6 +279,12 @@ public sealed partial class LevelRuntime
         // per WaveSpawnStaggerTicks interval (PumpPendingWaveSpawns) so the wave walks in over
         // time instead of popping in as one batch. 0 = legacy same-tick whole wave (old saves).
         var stagedBridge = _waveSpawnStaggerTicks > 0 ? Bridge as IActorStagedSpawnBridge : null;
+        // R165: Challenge::SpawnZombieWave (Challenge.cpp 2760) at the top of Board::SpawnZombieWave:
+        // IsBungeeBlitzLevel() && aIsFlagWave -> DisplayAdvice("[ADVICE_BUNGEES_INCOMING]",
+        // MESSAGE_STYLE_HINT_FAST, ADVICE_NONE) (500 ticks). Adventure 5-5 is Bungee Blitz
+        // (LawnApp::IsBungeeBlitzLevel -> mLevel == 45), so its flag waves show the hint.
+        if (BungeeBlitzActive && isFlagWave)
+            ShowBoardAdvice("ADVICE_BUNGEES_INCOMING");
         if (BungeeBlitzActive)
             SpawnBungeeBlitzWave(waveIndex, typeIndices, spawned, spawnedRows);
         else
@@ -335,7 +365,7 @@ public sealed partial class LevelRuntime
             }
             else if (hasDefinition)
                 row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
-                    r => RowCanHaveZombieType(zombieDefinition, r, waveIndex));
+                    r => RowCanHaveZombieType(zombieDefinition, r, waveIndex, IsSurvivalMode));
             else
                 row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
             spawnedRows.Add(row);
@@ -417,6 +447,15 @@ public sealed partial class LevelRuntime
         }
         _waveCountdown = countdown;
         _waveCountdownStart = countdown;
+        if (IsSurvivalMode && _waveIndex == WaveCount)
+        {
+            // Board::UpdateZombieSpawning 5491-5495: after the stage's last wave is spawned,
+            // survival replaces the next-wave countdown with ZOMBIE_COUNTDOWN_BEFORE_REPICK+1
+            // (5500) and sets the health threshold to 0 (clear the wave -> floor 200).
+            _zombieHealthToNextWave = 0;
+            _waveCountdown = SurvivalWaveComposer.BeforeRepickCountdownTicks + 1;
+            _waveCountdownStart = _waveCountdown;
+        }
         GD.Print($"LEVEL wave battle={BattleTick} wave={_waveIndex}/{WaveCount} zombies={spawned.Count} " +
                  $"rows=[{string.Join(",", spawnedRows)}] " +
                  $"huge={isHuge || isFlag} health={_zombieHealthWaveStart} " +

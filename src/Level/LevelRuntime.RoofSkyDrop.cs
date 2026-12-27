@@ -62,7 +62,7 @@ public sealed partial class LevelRuntime
         }
         if (bungeeType < 0 || !Bridge.TryGetActorIdForZombie(bungeeType, out var bungeeId))
             return;
-        var candidates = Plan.PoolRiseZombies;
+        var candidates = IsSurvivalMode ? SurvivalRisingCandidates() : Plan.PoolRiseZombies;
         if (candidates.Count == 0)
         {
             GD.Print($"LEVEL sky drop no candidates levelIndex={Definition.Index} count={count}");

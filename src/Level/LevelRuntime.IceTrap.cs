@@ -74,7 +74,7 @@ public sealed partial class LevelRuntime
             return;
         }
         var count = Plan.PoolRiseCount;
-        var candidates = Plan.PoolRiseZombies;
+        var candidates = IsSurvivalMode ? SurvivalRisingCandidates() : Plan.PoolRiseZombies;
         if (count <= 0 || candidates.Count == 0)
             return;
         const int gridCount = 8;

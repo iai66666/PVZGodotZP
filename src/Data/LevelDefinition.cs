@@ -124,6 +124,20 @@ public sealed class LevelDefinition
     /// <summary>minigame 规则 id（空 = 普通冒险）；已知值见 LevelVocab.MinigameModes。</summary>
     public string MinigameMode { get; set; } = string.Empty;
 
+    /// <summary>R165: non-empty only on the standalone MiniGames-page variants built by MiniGameCatalog.
+    /// Unlike isMinigame/minigameMode (the board rule shared with adventure 1-5/2-5/3-5), this marks
+    /// the entry as a CHALLENGE-mode run: no adventure progression/seed reward, a challenge trophy
+    /// record on clear, and return to the MiniGames selector. [JsonIgnore] because the 50 adventure
+    /// JSON files keep their original semantics; variants are built programmatically from data.</summary>
+    [JsonIgnore] public string ChallengeModeId { get; set; } = string.Empty;
+
+    /// <summary>R165 survival: full definition for the 11 original Survival-page runs (5 normal, 5 hard,
+    /// 1 verified Endless = original GAMEMODE_SURVIVAL_ENDLESS_STAGE_3 pool). Null on adventure levels.
+    /// The block carries the original GameMode numeric (GetLevelRandSeed) and stage shape; the
+    /// wave table itself is recomposed per stage by Simulation.SurvivalWaveComposer from the
+    /// original Challenge::InitZombieWavesSurvival / Board::PickZombieWaves rules.</summary>
+    public LevelSurvivalDefinition? Survival { get; set; }
+
     /// <summary>卡牌供应模式：空 = seedBank；weighted_pool = 通用传送带。与 minigame 正交。</summary>
     public string ConveyorMode { get; set; } = string.Empty;
 
@@ -1624,6 +1638,31 @@ public sealed class LevelScaryPotterDefinition
 
     /// <summary>Adventure stages in mSurvivalStage order (0,1,2).</summary>
     public List<LevelScaryPotterStageDefinition> Stages { get; set; } = new();
+
+    /// <summary>R165: standalone CHALLENGE_PAGE_PUZZLE Vasebreaker level (P-SP-1..9/ENDLESS).
+    /// False for adventure 4-5. Puzzle levels have no mowers, no Dave stage link and their
+    /// completion is handled by the puzzle menu rules (ChallengeScreen.cpp 275-296).</summary>
+    public bool PuzzleMode { get; set; }
+
+    /// <summary>Vasebreaker ENDLESS scaling block (Challenge.cpp 3724-3742); null otherwise.</summary>
+    public LevelScaryPotterEndlessDefinition? Endless { get; set; }
+
+    /// <summary>R165 SP1 first-time Crazy Dave dialogue start key (original 3000; CutScene.cpp
+    /// 812-815 sets it only for SCARY_POTTER_1 and !HasBeatenChallenge). 0 = none.</summary>
+    public int IntroDaveKey { get; set; }
+}
+
+/// <summary>R165 Vasebreaker ENDLESS: the single base stage is scaled per run-stage.</summary>
+public sealed class LevelScaryPotterEndlessDefinition
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>Vasebreaker ENDLESS awards at mSurvivalStage % AwardEveryStages == 0 (source 3836).</summary>
+    public int AwardEveryStages { get; set; } = 10;
+    /// <summary>extra = clamp(stage / ExtraGargantuarsEveryStages, 0, MaxExtraGargantuars).</summary>
+    public int ExtraGargantuarsEveryStages { get; set; } = 10;
+    public int MaxExtraGargantuars { get; set; } = 8;
+    public string DiminishingZombieId { get; set; } = "ZOMBIE";
+    public string GrowingZombieId { get; set; } = "GARGANTUAR";
 }
 
 public sealed class LevelScaryPotterStageDefinition
@@ -1640,7 +1679,7 @@ public sealed class LevelScaryPotterStageDefinition
 
 public sealed class LevelScaryPotterPotGroupDefinition
 {
-    /// <summary>"seed" or "zombie" (SCARYPOT_SEED / SCARYPOT_ZOMBIE).</summary>
+    /// <summary>"seed", "zombie" or "sun" (SCARYPOT_SEED / SCARYPOT_ZOMBIE / SCARYPOT_SUN).</summary>
     public string Kind { get; set; } = "seed";
     /// <summary>Seed id for kind=seed (PEASHOOTER / SNOW_PEA / SQUASH / HYPNO_SHROOM).</summary>
     public string SeedId { get; set; } = string.Empty;
@@ -1654,7 +1693,7 @@ public static class LevelVocab
 {
     public static readonly string[] TerrainKinds = { "day", "night", "pool", "fog", "roof" };
 
-    public static readonly string[] LevelTypes = { "adventure", "tutorial" };
+    public static readonly string[] LevelTypes = { "adventure", "tutorial", "scary_potter", "survival" };
 
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
 
@@ -1709,4 +1748,43 @@ public static class LevelVocab
         value is not null && Array.Exists(values, item => string.Equals(item, value, StringComparison.Ordinal));
 
     public static string Allowed(string[] values) => string.Join(", ", values);
+}
+
+/// <summary>R165 original Survival page run definition (ChallengeScreen.cpp gChallengeDefs, CHALLENGE_PAGE_SURVIVAL).</summary>
+public sealed class LevelSurvivalDefinition
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>normal | hard | endless. Matches LawnApp::IsSurvivalNormal/Hard/Endless.</summary>
+    public string Kind { get; set; } = "normal";
+
+    /// <summary>1..5 = day/night/pool/fog/roof (PickBackground). Visible Endless is pool (3).</summary>
+    public int TerrainStage { get; set; } = 1;
+
+    /// <summary>Original GameMode enum value 1..15 (normal 1-5, hard 6-10, endless 11-15). Used by Board::GetLevelRandSeed.</summary>
+    public int GameModeIndex { get; set; } = 1;
+
+    /// <summary>Waves per stage: normal 10, hard/endless 20 (Board::GetNumWavesPerSurvivalStage).</summary>
+    public int WavesPerStage { get; set; } = 10;
+
+    /// <summary>Flags earned per completed stage: 1 normal, 2 hard/endless (W/10).</summary>
+    public int FlagsPerStage { get; set; } = 1;
+
+    /// <summary>Stages needed to finish: 5 for normal/hard; 0 = endless (IsFinalSurvivalStage always false).</summary>
+    public int StagesToWin { get; set; } = 5;
+
+    /// <summary>LawnStrings challenge name key, e.g. SURVIVAL_DAY_NORMAL.</summary>
+    public string NameKey { get; set; } = string.Empty;
+
+    /// <summary>ADVICE_SURVIVE_FLAGS (normal/hard) or ADVICE_SURVIVE_ENDLESS (endless) shown at stage 0.</summary>
+    public string AdviceKey { get; set; } = "ADVICE_SURVIVE_FLAGS";
+
+    /// <summary>Original ChallengeScreen page cell (row*5+col, icon cel from Survival_Thumbnails).</summary>
+    public int MenuRow { get; set; }
+    public int MenuCol { get; set; }
+    public int IconIndex { get; set; }
+
+    [JsonIgnore] public bool IsEndless => string.Equals(Kind, "endless", StringComparison.OrdinalIgnoreCase);
+    [JsonIgnore] public bool IsHard => string.Equals(Kind, "hard", StringComparison.OrdinalIgnoreCase);
+    [JsonIgnore] public bool IsNormal => string.Equals(Kind, "normal", StringComparison.OrdinalIgnoreCase);
 }

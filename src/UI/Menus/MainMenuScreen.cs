@@ -18,7 +18,12 @@ public partial class MainMenuScreen : Control
     private MenuToast _toast = null!;
     private OptionsOverlay? _options;
     private MoreSettingsPage? _moreSettingsPage;
+    private ChallengeMenuScreen? _challengeMenu;
     private bool _navigating;
+
+    /// <summary>R165: legacy MainMenuScreen also opens the original ChallengeScreen pages.</summary>
+    public bool IsChallengeMenuOpen() =>
+        _challengeMenu != null && GodotObject.IsInstanceValid(_challengeMenu) && _challengeMenu.IsOpen;
 
     public bool IsMoreSettingsOpen() =>
         _moreSettingsPage != null && GodotObject.IsInstanceValid(_moreSettingsPage);
@@ -155,16 +160,16 @@ public partial class MainMenuScreen : Control
         adventure.Pressed += OnAdventure;
 
         var minigames = CreateButton("MiniGamesButton", "menu_btn_minigames.png", "menu_btn_minigames_hl.png",
-            new Vector2(406f, 173f), new Vector2(326f, 133f), "MINI-GAMES", locked: true);
-        minigames.Pressed += () => ShowLocked("Mini-Games");
+            new Vector2(406f, 173f), new Vector2(326f, 133f), "MINI-GAMES", locked: false);
+        minigames.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageMinigames);
 
         var puzzle = CreateButton("PuzzleButton", "menu_btn_puzzle.png", "menu_btn_puzzle_hl.png",
-            new Vector2(410f, 257f), new Vector2(286f, 122f), "PUZZLE", locked: true);
-        puzzle.Pressed += () => ShowLocked("Puzzle");
+            new Vector2(410f, 257f), new Vector2(286f, 122f), "PUZZLE", locked: false);
+        puzzle.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PagePuzzle);
 
         var survival = CreateButton("SurvivalButton", "menu_btn_survival.png", "menu_btn_survival_hl.png",
-            new Vector2(413f, 328f), new Vector2(266f, 123f), "SURVIVAL", locked: true);
-        survival.Pressed += () => ShowLocked("Survival");
+            new Vector2(413f, 328f), new Vector2(266f, 123f), "SURVIVAL", locked: false);
+        survival.Pressed += () => OpenChallengeMenu(ChallengeMenuCatalog.PageSurvival);
 
         var options = CreateLabelButton("OptionsBag", "menu_label_options.png", "menu_label_options_hl.png",
             new Vector2(548f, 440f), new Vector2(90f, 100f), new Vector2(16f, 50f), "OPTIONS");
@@ -272,9 +277,38 @@ public partial class MainMenuScreen : Control
 
     private void ShowLocked(string mode)
     {
+        // Kept for the explicit --startup-modes=locked parity run only.
         MenuAudio.PlayClick();
         _toast.ShowMessage($"{mode} locked — progress further in Adventure.");
         GD.Print($"MENU locked mode clicked: {mode}");
+    }
+
+    /// <summary>R165: Mini-Games / Puzzle / Survival open the same original ChallengeScreen pages
+    /// the animated selector uses. This legacy MainMenuScreen is not the boot path but must not
+    /// keep its old locked placeholders.</summary>
+    private void OpenChallengeMenu(string page)
+    {
+        if (IsChallengeMenuOpen()) return;
+        if (_options != null && GodotObject.IsInstanceValid(_options)) return;
+        if (IsMoreSettingsOpen()) return;
+        var startup = new StartupAssets();
+        if (!startup.Validate())
+        {
+            GD.PrintErr("MENU legacy challenge menu: startup assets invalid");
+            return;
+        }
+        startup.LoadLocalization(StartupLanguage.DetectOsLanguage());
+        var overlay = new ChallengeMenuScreen
+        {
+            Name = "ChallengeMenuScreen",
+            Assets = startup,
+            Localization = startup.Localization,
+            Profile = UserProfileStore.GetCurrentProfile(),
+            Page = ChallengeMenuCatalog.NormalizePage(page),
+        };
+        overlay.Closed = () => _challengeMenu = null;
+        AddChild(overlay);
+        _challengeMenu = overlay;
     }
 
     private void OpenOptions(bool playClick = true)
@@ -321,6 +355,8 @@ public partial class MainMenuScreen : Control
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
         if (key.Keycode != Key.Escape)
+            return;
+        if (IsChallengeMenuOpen())
             return;
         if (_options != null && GodotObject.IsInstanceValid(_options))
             return;

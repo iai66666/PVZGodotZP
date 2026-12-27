@@ -43,7 +43,11 @@ public sealed partial class LevelRuntime
     /// </summary>
     private CoinToken AutoCollectCoinIfEnabled(CoinToken coin)
     {
-        if (!MenuSettings.AutoCollect || coin.Collected || Phase != LevelPhase.Battle)
+        // Coin::TryAutoCollectAfterLevelAward (Coin.cpp 1024-1045) explicitly excludes
+        // COIN_MOTION_FROM_PRESENT. R165 reward FanOutCoins are FROM_PRESENT sub-coins: they
+        // must arc out for their age-80 self-collect (Coin.cpp 484-496) rather than vanish on
+        // creation just because the user enabled Auto Collect.
+        if (!MenuSettings.AutoCollect || coin.Collected || Phase != LevelPhase.Battle || coin.FromPresent)
             return coin;
         return BeginCoinCollection(coin, playCollectSound: true);
     }

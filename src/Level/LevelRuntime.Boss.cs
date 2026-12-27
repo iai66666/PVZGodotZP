@@ -32,6 +32,9 @@ public sealed partial class LevelRuntime
     private void InitializeBossBattle()
     {
         if (!IsBossLevelActive) return;
+        // R165 B3: the boss already entered during the intro (PlayBossEnter at BossEnterTick);
+        // the InitializeBattle pass must not spawn a second Z_26.
+        if (_bossHandle != 0) return;
         var id = Definition.Boss!.ZombieActorId;
         var h = SpawnZombieActor(new ActorSpawnRequest(id, 700f, GetRowYForRow(Plan, 2, 700f), 2, true, false, string.Empty, Array.Empty<string>()));
         _bossHandle = h.Id; _bossDefeated = false; _bossWasFirstClear = false;
@@ -50,8 +53,21 @@ public sealed partial class LevelRuntime
             var diamonds = Math.Max(0, Definition.Boss!.FirstClearDiamonds);
             for (var i = 0; i < diamonds; i++) _ = SpawnCoinForTest(CoinKind.Diamond, 370 + i * 20, 100, CoinSpawnMotion.Coin);
         }
-        var reward = _bossWasFirstClear ? Definition.Reward : Definition.Boss!.ReplayReward;
-        GD.Print($"LEVEL boss defeated handle={_bossHandle} firstClear={_bossWasFirstClear} reward={(reward is null ? "none" : reward.EffectiveKind + ":" + reward.EffectiveAwardNameKey + ":" + reward.NoteId)} diamonds={(_bossWasFirstClear ? Definition.Boss!.FirstClearDiamonds : 0)}");
+        // R165: Zombie.cpp TrySpawnLevelAward 7199-7202: mLevel 50 first clear drops the silver
+        // sunflower award; a finished-adventure replay drops COIN_AWARD_MONEY_BAG instead while
+        // its AwardScreen is still AWARD_CREDITS_ZOMBIENOTE (Boss.ReplayReward credits note).
+        LevelRewardDefinition? reward;
+        if (_bossWasFirstClear)
+        {
+            reward = Definition.Reward;
+            _awardScreenRewardOverride = null;
+        }
+        else
+        {
+            reward = BuildReplayMoneyBagReward();
+            _awardScreenRewardOverride = Definition.Boss!.ReplayReward;
+        }
+        GD.Print($"LEVEL boss defeated handle={_bossHandle} firstClear={_bossWasFirstClear} reward={(reward is null ? "none" : reward.EffectiveKind + ":" + reward.EffectiveAwardNameKey + ":" + reward.NoteId)} screen={_awardScreenRewardOverride?.EffectiveKind ?? "default"} diamonds={(_bossWasFirstClear ? Definition.Boss!.FirstClearDiamonds : 0)}");
         if (reward is null) BeginNoRewardFadeOut(); else BeginLevelAward(reward, boss.X, boss.Y);
     }
     internal int CountEmptyFlowerPotsForBoss()

@@ -49,6 +49,17 @@ public sealed class LevelLocalization
         // R52 Board.cpp 3720-3729: first roof adventure / replay roof pot advice.
         ["ADVICE_PLANT_NEED_POT1"] = "You can only plant in flower pots",
         ["ADVICE_PLANT_NEED_POT2"] = "Plant a flower pot first",
+        // R165 survival fallbacks (matches original EN LawnStrings).
+        ["ADVICE_SURVIVE_FLAGS"] = "Can you survive for {FLAGS} flags?",
+        ["ADVICE_SURVIVE_ENDLESS"] = "How many flags can you survive?",
+        ["ADVICE_MORE_ZOMBIES"] = "More zombies approaching!",
+        // R165 5-5 Bungee Blitz flag-wave hint (original EN LawnStrings ADVICE_BUNGEES_INCOMING).
+        ["ADVICE_BUNGEES_INCOMING"] = "Bungees incoming!!!",
+        ["SURVIVAL_DEATH_MESSAGE"] = "You survived for {FLAGS}\nbefore dying a\nGRUESOME ZOMBIE DEATH!!!",
+        ["SUCCESSFULLY_DEFENDED"] = "Successfully defended {FLAGS}",
+        ["ONE_FLAG"] = "1 flag",
+        ["COUNT_FLAGS"] = "{COUNT} flags",
+        ["LONGEST_STREAK"] = "Longest\nStreak: {STREAK}",
     };
 
     private static readonly Dictionary<string, string> ChineseDefaults = new(StringComparer.OrdinalIgnoreCase)
@@ -86,6 +97,15 @@ public sealed class LevelLocalization
         ["ADVICE_PLANTING_NEEDS_GROUND"] = "地刺只能种在坚固的地面上",
         ["ADVICE_PLANT_NEED_POT1"] = "你只能种在花盆里",
         ["ADVICE_PLANT_NEED_POT2"] = "请先种花盆",
+        // R165 生存模式兜底文案（原版 CN LawnStrings 语义）。
+        ["ADVICE_SURVIVE_FLAGS"] = "你能坚持到第{FLAGS}波攻击吗？",
+        ["ADVICE_SURVIVE_ENDLESS"] = "你能守住多少波攻击？",
+        ["ADVICE_MORE_ZOMBIES"] = "更多的僵尸要来了！",
+        ["SURVIVAL_DEATH_MESSAGE"] = "你存活了{FLAGS}，现在接受可怕的僵尸死亡吧！！！",
+        ["SUCCESSFULLY_DEFENDED"] = "成功守住了 {FLAGS}",
+        ["ONE_FLAG"] = "1波",
+        ["COUNT_FLAGS"] = "{COUNT}波",
+        ["LONGEST_STREAK"] = "最长连胜：{STREAK}",
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);
@@ -97,6 +117,16 @@ public sealed class LevelLocalization
         "SHOVEL", "SHOVEL_DESCRIPTION",
         "SHOVEL_TOOLTIP",
         "NEXT_LEVEL_BUTTON", "AWARD_MAIN_MENU_BUTTON", "ADVICE_HUGE_WAVE",
+        // R165 Survival page + runtime advice/score strings (official EN almanac table keys).
+        "SURVIVAL_DAY_NORMAL", "SURVIVAL_NIGHT_NORMAL", "SURVIVAL_POOL_NORMAL",
+        "SURVIVAL_FOG_NORMAL", "SURVIVAL_ROOF_NORMAL", "SURVIVAL_DAY_HARD",
+        "SURVIVAL_NIGHT_HARD", "SURVIVAL_POOL_HARD", "SURVIVAL_FOG_HARD",
+        "SURVIVAL_ROOF_HARD", "SURVIVAL_POOL_ENDLESS", "SURVIVAL_DAY_ENDLESS",
+        "SURVIVAL_NIGHT_ENDLESS", "SURVIVAL_FOG_ENDLESS", "SURVIVAL_ROOF_ENDLESS",
+        "SURVIVAL_LOCKED_MESSAGE", "SURVIVAL_DEATH_MESSAGE", "SUCCESSFULLY_DEFENDED",
+        "ONE_FLAG", "COUNT_FLAGS", "LONGEST_STREAK", "FLAGS_COMPLETED", "ADVICE_MORE_ZOMBIES",
+        "TROPHY", "YOU_UNLOCKED_A_SURVIVAL", "YOU_UNLOCKED_ENDLESS_SURVIVAL",
+        "EARN_MORE_TROPHIES_FOR_ENDLESS_SURVIVAL",
         // r86: AwardScreen almanac reward + SeedChooser ALMANAC button (official EN table).
         "FOUND_SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC_DESCRIPTION",
         "VIEW_ALMANAC_BUTTON", "ALMANAC_BUTTON",

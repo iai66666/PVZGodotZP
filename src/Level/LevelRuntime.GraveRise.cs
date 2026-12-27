@@ -239,7 +239,7 @@ public sealed partial class LevelRuntime
             SpawnZombiesFromPool();
             return;
         }
-        var candidates = Plan.GraveRisingZombies;
+        var candidates = IsSurvivalMode ? SurvivalRisingCandidates() : Plan.GraveRisingZombies;
         var weights = new int[candidates.Count];
         var spawnedThisCall = 0;
         foreach (var grave in _graves)

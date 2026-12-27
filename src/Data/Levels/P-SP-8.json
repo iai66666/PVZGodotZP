@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 3,
+  "index": 58,
+  "id": "P-SP-8",
+  "area": 4,
+  "sub": 8,
+  "type": "scary_potter",
+  "displayName": "Another Chain Reaction",
+  "capabilities": {
+    "levelScene": true
+  },
+  "terrain": {
+    "kind": "night",
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "startingSun": 0,
+  "coinDropEnabled": false,
+  "seedBank": {
+    "mode": "locked",
+    "capacity": 1,
+    "seeds": [
+      "CHERRY_BOMB"
+    ]
+  },
+  "allowedZombies": [
+    "JACK_IN_THE_BOX_ZOMBIE",
+    "ZOMBIE",
+    "POGO_ZOMBIE"
+  ],
+  "isMinigame": true,
+  "minigameMode": "scary_potter",
+  "scaryPotter": {
+    "enabled": true,
+    "hammerReanim": "Hammer",
+    "hammerAnimation": "anim_open_pot",
+    "hammerAnimRate": 40,
+    "initialAdviceKey": "ADVICE_USE_SHOVEL_ON_POTS",
+    "destroyAdviceKey": "ADVICE_DESTROY_POTS_TO_FINISH_LEVEL",
+    "puzzleMode": true,
+    "stages": [
+      {
+        "disabledColumns": [
+          0,
+          1
+        ],
+        "leafDisguises": 2,
+        "pots": [
+          {
+            "kind": "seed",
+            "seedId": "PUFF_SHROOM",
+            "count": 7
+          },
+          {
+            "kind": "seed",
+            "seedId": "TALL_NUT",
+            "count": 3
+          },
+          {
+            "kind": "seed",
+            "seedId": "SQUASH",
+            "count": 5
+          },
+          {
+            "kind": "seed",
+            "seedId": "LEFTPEATER",
+            "count": 4
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "JACK_IN_THE_BOX_ZOMBIE",
+            "count": 8
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "ZOMBIE",
+            "count": 4
+          },
+          {
+            "kind": "zombie",
+            "zombieId": "POGO_ZOMBIE",
+            "count": 4
+          }
+        ]
+      }
+    ]
+  },
+  "waves": {
+    "mode": "script",
+    "count": 1,
+    "firstCountdown": 0,
+    "hugeWave": {
+      "warningTicks": 0,
+      "triggerAtCountdown": 0
+    },
+    "script": [
+      {
+        "countdown": 0,
+        "zombies": []
+      }
+    ]
+  },
+  "music": {
+    "track": "cerebrawl",
+    "loopOffsetSeconds": 0
+  },
+  "ui": {
+    "label": "Another Chain Reaction"
+  },
+  "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": true,
+    "seedBankSlots": 1
+  },
+  "background": {
+    "texture": "background2.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 0,
+    "mowerRows": []
+  },
+  "readySetPlant": {
+    "enabled": false
+  },
+  "reward": {
+    "kind": "trophy",
+    "text": "You got a trophy!",
+    "awardTitleKey": "GOT_TROPHY",
+    "awardNameKey": "TROPHY",
+    "awardDescriptionKey": "UNLOCKED_VASEBREAKER_LEVEL"
+  }
+}

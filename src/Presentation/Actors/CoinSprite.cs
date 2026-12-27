@@ -23,6 +23,10 @@ public partial class CoinSprite : Node2D
     private Texture2D? _coinGlow;
     private Texture2D? _dollar;
     private Texture2D? _awardGlow;
+    // R165 original ENDLESS award item art (Present.png / chocolate.png / moneybag_hi_res.png).
+    private Texture2D? _awardPresent;
+    private Texture2D? _awardChocolate;
+    private Texture2D? _awardMoneyBag;
     private bool _configured;
 
     public int CoinId => _coin.Id;
@@ -37,7 +41,8 @@ public partial class CoinSprite : Node2D
     public bool IsFrozen => _player?.IsFrozen ?? false;
 
     public void Configure(in CoinToken coin, ReanimDefinition definition, Texture2D? coinGlow,
-        Texture2D? dollar, Texture2D? awardGlow)
+        Texture2D? dollar, Texture2D? awardGlow, Texture2D? awardPresent = null,
+        Texture2D? awardChocolate = null, Texture2D? awardMoneyBag = null)
     {
         if (_configured)
             return;
@@ -46,6 +51,9 @@ public partial class CoinSprite : Node2D
         _coinGlow = coinGlow;
         _dollar = dollar;
         _awardGlow = awardGlow;
+        _awardPresent = awardPresent;
+        _awardChocolate = awardChocolate;
+        _awardMoneyBag = awardMoneyBag;
         Position = Vector2.Zero;
         var fps = definition.Fps > 0f ? definition.Fps : 30f;
         // CoinInitialize mAnimRate is already in fps units (silver/gold base fps*0.6..1.0,
@@ -92,6 +100,14 @@ public partial class CoinSprite : Node2D
             : MathF.Max(0.01f, coin.Scale);
         AppliedAlpha = alpha;
         AppliedScale = scale;
+        if (CoinRules.IsAwardItem(coin.Kind))
+        {
+            // R165 award items are flat textures (no attached reanim): CoinSprite._Draw paints them.
+            _player.Visible = false;
+            UsesDollarFace = false;
+            QueueRedraw();
+            return;
+        }
 
         // Coin::Update attachment position: silver/gold mPos+(9,9); diamond
         // mPos+(15-18*scale, 17-13*scale) (the +(-3,4) initial attach offset plus the
@@ -118,6 +134,27 @@ public partial class CoinSprite : Node2D
         var coin = _coin;
         var alpha = AppliedAlpha;
         var scale = AppliedScale;
+        if (CoinRules.IsAwardItem(coin.Kind))
+        {
+            // R165 Coin.cpp 889-925: AWARD_PRESENT draws Present at (mPosX, mPosY-20);
+            // AWARD_CHOCOLATE draws glow at (-56,-50) + chocolate.png at mPos; MONEY_BAG and
+            // BAG_DIAMOND draw moneybag_hi_res.png centred at half scale (mPos + (-mWidth/2,-mHeight/2)).
+            var awardTint = new Color(1f, 1f, 1f, alpha);
+            if (coin.Kind == CoinKind.AwardPresent)
+            {
+                if (_awardPresent != null) DrawPvzpCenterScaled(_awardPresent, new Vector2(coin.X, coin.Y - 20f), scale, awardTint);
+            }
+            else if (coin.Kind == CoinKind.AwardChocolate)
+            {
+                if (_awardGlow != null) DrawTexture(_awardGlow, new Vector2(coin.X - 56f, coin.Y - 50f), awardTint);
+                if (_awardChocolate != null) DrawPvzpCenterScaled(_awardChocolate, new Vector2(coin.X, coin.Y), scale, awardTint);
+            }
+            else if (_awardMoneyBag != null)
+            {
+                DrawPvzpCenterScaled(_awardMoneyBag, new Vector2(coin.X - 45.5f, coin.Y - 39f), scale * 0.5f, awardTint);
+            }
+            return;
+        }
         if (coin.Kind == CoinKind.Diamond)
         {
             // Coin::Draw: colorized IMAGE_AWARDPICKUPGLOW at mPos+(-56,-66) under the reanim.

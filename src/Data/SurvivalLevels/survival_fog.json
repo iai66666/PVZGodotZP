@@ -1,0 +1,383 @@
+{
+  "schemaVersion": 3,
+  "index": 104,
+  "id": "survival-fog",
+  "area": 0,
+  "sub": 1,
+  "type": "survival",
+  "capabilities": {
+    "levelScene": true
+  },
+  "terrain": {
+    "kind": "fog",
+    "rows": 6,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "poolRise": {
+    "count": 3
+  },
+  "startingSun": 50,
+  "coinDropEnabled": true,
+  "seedBank": {
+    "mode": "chooser",
+    "capacity": 10,
+    "chooser": {
+      "required": 10,
+      "pool": []
+    }
+  },
+  "allowedZombies": [
+    "ZOMBIE",
+    "CONEHEAD_ZOMBIE",
+    "POLE_VAULTING_ZOMBIE",
+    "BUCKETHEAD_ZOMBIE",
+    "NEWSPAPER_ZOMBIE",
+    "SCREEN_DOOR_ZOMBIE",
+    "FOOTBALL_ZOMBIE",
+    "DANCING_ZOMBIE",
+    "SNORKEL_ZOMBIE",
+    "ZOMBONI",
+    "ZOMBIE_BOBSLED_TEAM",
+    "DOLPHIN_RIDER_ZOMBIE",
+    "JACK_IN_THE_BOX_ZOMBIE",
+    "BALLOON_ZOMBIE",
+    "DIGGER_ZOMBIE",
+    "POGO_ZOMBIE",
+    "BUNGEE_ZOMBIE",
+    "LADDER_ZOMBIE",
+    "CATAPULT_ZOMBIE",
+    "GARGANTUAR",
+    "REDEYE_GARGANTUAR"
+  ],
+  "firstCountdownReplay": 0,
+  "waves": {
+    "mode": "points",
+    "count": 10,
+    "firstCountdown": 1800,
+    "points": {
+      "basePoints": 1,
+      "pointsEveryWaves": 3,
+      "pointsStep": 1,
+      "maxZombiesPerWave": 50,
+      "flagWaves": [
+        9
+      ],
+      "flagWaveEvery": 0,
+      "flagPointMultiplier": 2.5,
+      "flagPlainZombieCap": 8,
+      "flagPlainZombie": "ZOMBIE",
+      "flagZombie": "FLAG_ZOMBIE",
+      "finalWaveAddAllAllowed": false,
+      "introduction": {
+        "zombie": "",
+        "addAtHalf": false,
+        "addAtFinal": false
+      },
+      "countdown": {
+        "normal": 2500,
+        "randomRange": 600,
+        "afterFlag": 4500
+      },
+      "zombiePool": "allowedZombies",
+      "pointMultiplier": 1,
+      "budgets": [
+        {
+          "index": 0,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 1,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 2,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 3,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 4,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 5,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 6,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 7,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 8,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 9,
+          "isFlag": true,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        }
+      ]
+    },
+    "hugeWave": {
+      "warningTicks": 750,
+      "triggerAtCountdown": 5,
+      "warningTextKey": "ADVICE_HUGE_WAVE"
+    },
+    "healthAdvance": {
+      "minFraction": 0.5,
+      "maxFraction": 0.65,
+      "floorCountdown": 200,
+      "minElapsedTicks": 400
+    }
+  },
+  "music": {
+    "track": "fog_rigormormist",
+    "loopOffsetSeconds": 2.184127
+  },
+  "ui": {
+    "label": "Survival: Fog"
+  },
+  "presentation": {
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": true,
+    "background": "background4.jpg",
+    "backgroundOffsetX": -220,
+    "seedBankSlots": 0,
+    "shovelAccess": "always",
+    "showShovelInIntro": false
+  },
+  "background": {
+    "texture": "background4.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 8380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02",
+        "Z_03",
+        "Z_17",
+        "Z_19"
+      ],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ]
+    },
+    "houseLabel": {
+      "textKey": "SURVIVAL_FOG_NORMAL",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 6550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "fog": {
+    "enabled": true,
+    "leftColumn": 5
+  },
+  "handler": "survival",
+  "displayName": "Survival: Fog",
+  "survival": {
+    "enabled": true,
+    "kind": "normal",
+    "terrainStage": 4,
+    "gameModeIndex": 4,
+    "wavesPerStage": 10,
+    "flagsPerStage": 1,
+    "stagesToWin": 5,
+    "nameKey": "SURVIVAL_FOG_NORMAL",
+    "adviceKey": "ADVICE_SURVIVE_FLAGS",
+    "menuRow": 0,
+    "menuCol": 3,
+    "iconIndex": 3
+  }
+}

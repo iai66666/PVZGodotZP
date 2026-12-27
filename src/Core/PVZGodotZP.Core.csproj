@@ -30,6 +30,8 @@
     <EmbeddedResource Include="..\Data\GameData\store.json" LogicalName="PVZGodotZP.Data.store.json" />
     <!-- One JSON per level (src/Data/Levels/*.json). %(Filename) keeps the level id as the resource name. -->
     <EmbeddedResource Include="..\Data\Levels\*.json" LogicalName="PVZGodotZP.Data.Levels.%(Filename).json" />
+    <!-- R165 survival page level definitions live in their own embedded catalog. -->
+    <EmbeddedResource Include="..\Data\SurvivalLevels\*.json" LogicalName="PVZGodotZP.Data.SurvivalLevels.%(Filename).json" />
   </ItemGroup>
 
 </Project>

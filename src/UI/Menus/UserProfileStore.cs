@@ -73,6 +73,15 @@ public sealed class UserProfile
     public List<string> Unlocks { get; set; } = new();
     public bool AdventureFinished { get; set; }
 
+    /// <summary>
+    /// R165 Wall-nut rare Yeti (original LawnApp::CanSpawnYetis: AdventureFinished &amp;&amp;
+    /// (mFinishedAdventure &gt;= 2 || mLevel &gt;= 40)). Number of times the final boss has been
+    /// completed. Old JSON lacks it (0); NormalizeProfile lifts a legacy AdventureFinished=true
+    /// profile to at least 1. Each final-boss completion increments it separately from the
+    /// AdventureFinished boolean (minigame line owns that write in LevelScene).
+    /// </summary>
+    public int AdventureClears { get; set; }
+
     /// <summary>r141: 原版 PlayerInfo::mNeedsMagicTacoReward (+0x340). 4-4 的 COIN_TACO/AwardScreen
     /// 之后保留到下一关入口商店对话（CRAZY_DAVE_603）才清掉并换 1 枚 COIN_DIAMOND。旧档缺省 false。</summary>
     public bool NeedsMagicTacoReward { get; set; }
@@ -123,6 +132,25 @@ public sealed class UserProfile
     /// for the spawn-only trio on its debut level and for the "not encountered yet" description.</summary>
     public List<string> SeenZombies { get; set; } = new();
 
+    /// <summary>
+    /// R165 ChallengeScreen records (original PlayerInfo::mChallengeRecords[]). Key = R165
+    /// levelId (MG-* / P-SP-* / survival-*). Value = wins for mini-games and Scary Potter
+    /// (&gt;=1 = beaten/trophy), flags reached for Survival (normal 5 / hard 10 = beaten;
+    /// endless = best streak, never a trophy). Missing or 0 = no record.
+    /// </summary>
+    public Dictionary<string, int> ChallengeRecords { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>R165 ENDLESS Vasebreaker reward inventory: original COIN_AWARD_PRESENT adds
+    /// one potted plant to the Zen Garden. Zen Garden is outside this port's scope, so the
+    /// reward is counted here (null = never received, omitted from legacy profile JSON).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? VasebreakerPottedPlants { get; set; }
+
+    /// <summary>R165 ENDLESS Vasebreaker COIN_AWARD_CHOCOLATE count 0..10 (original
+    /// mPurchases[STORE_ITEM_CHOCOLATE] = PURCHASE_COUNT_OFFSET + count; null = none/legacy).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? VasebreakerChocolateCount { get; set; }
+
     /// <summary>r67-almanac: set once when level completion crosses the Almanac unlock
     /// (2-4 -> Level 15). The main menu opens the Almanac automatically the first time and clears it.</summary>
     public bool AlmanacPopupPending { get; set; }
@@ -161,6 +189,7 @@ public sealed class UserProfile
         Level = Level,
         Unlocks = new List<string>(Unlocks ?? new List<string>()),
         AdventureFinished = AdventureFinished,
+        AdventureClears = AdventureClears,
         NeedsMagicTacoReward = NeedsMagicTacoReward,
         MagicTacoRewardLevel = MagicTacoRewardLevel,
         Purchases = Purchases,
@@ -170,6 +199,9 @@ public sealed class UserProfile
         StorePurchases = new Dictionary<string, int>(StorePurchases ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase),
         SeenPlants = new List<string>(SeenPlants ?? new List<string>()),
         SeenZombies = new List<string>(SeenZombies ?? new List<string>()),
+        ChallengeRecords = new Dictionary<string, int>(ChallengeRecords ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase),
+        VasebreakerPottedPlants = VasebreakerPottedPlants,
+        VasebreakerChocolateCount = VasebreakerChocolateCount,
         AlmanacPopupPending = AlmanacPopupPending,
         Id = Id,
         UseSeq = UseSeq,
@@ -495,6 +527,7 @@ public static class UserProfileStore
         profile.Level = record.Level;
         profile.Unlocks = new List<string>(record.Unlocks);
         profile.AdventureFinished = record.AdventureFinished;
+        profile.AdventureClears = record.AdventureClears;
         profile.NeedsMagicTacoReward = record.NeedsMagicTacoReward;
         profile.MagicTacoRewardLevel = record.MagicTacoRewardLevel;
         profile.Purchases = record.Purchases;
@@ -504,6 +537,9 @@ public static class UserProfileStore
         profile.StorePurchases = new Dictionary<string, int>(record.StorePurchases, StringComparer.OrdinalIgnoreCase);
         profile.SeenPlants = new List<string>(record.SeenPlants);
         profile.SeenZombies = new List<string>(record.SeenZombies);
+        profile.ChallengeRecords = new Dictionary<string, int>(record.ChallengeRecords, StringComparer.OrdinalIgnoreCase);
+        profile.VasebreakerPottedPlants = record.VasebreakerPottedPlants;
+        profile.VasebreakerChocolateCount = record.VasebreakerChocolateCount;
         profile.AlmanacPopupPending = record.AlmanacPopupPending;
         profile.Id = record.Id;
         profile.UseSeq = record.UseSeq;
@@ -1157,6 +1193,58 @@ public static class UserProfileStore
                 changed = true;
             profile.StorePurchases = normalizedStore;
         }
+        // R165 rare Yeti counter (LawnApp::CanSpawnYetis). Clamp negatives; an old profile that
+        // only has AdventureFinished=true counts as at least one cleared adventure (old JSON
+        // lacks AdventureClears -> 0).
+        var adventureClears = Math.Max(0, profile.AdventureClears);
+        if (profile.AdventureFinished && adventureClears < 1)
+            adventureClears = 1;
+        if (adventureClears != profile.AdventureClears)
+        {
+            profile.AdventureClears = adventureClears;
+            changed = true;
+        }
+        // R165 ChallengeScreen records: null from an older save -> empty map; keys trimmed and
+        // case-insensitively merged with max(); negative / zero entries are dropped.
+        if (profile.ChallengeRecords == null)
+        {
+            profile.ChallengeRecords = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            changed = true;
+        }
+        else
+        {
+            var normalizedRecords = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in profile.ChallengeRecords)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key))
+                {
+                    changed = true;
+                    continue;
+                }
+                var recordKey = pair.Key.Trim();
+                var recordValue = Math.Max(0, pair.Value);
+                if (recordValue <= 0)
+                {
+                    changed = true;
+                    continue;
+                }
+                if (!string.Equals(recordKey, pair.Key, StringComparison.Ordinal))
+                    changed = true;
+                if (normalizedRecords.TryGetValue(recordKey, out var existingRecord) && existingRecord != recordValue)
+                {
+                    normalizedRecords[recordKey] = Math.Max(existingRecord, recordValue);
+                    changed = true;
+                }
+                else
+                {
+                    normalizedRecords[recordKey] = recordValue;
+                }
+            }
+            if (normalizedRecords.Count != profile.ChallengeRecords.Count ||
+                normalizedRecords.Any(pair => !profile.ChallengeRecords.TryGetValue(pair.Key, out var rawRecord) || rawRecord != pair.Value))
+                changed = true;
+            profile.ChallengeRecords = normalizedRecords;
+        }
         // r67-almanac persistent seen sets. Null from legacy JSON -> empty list; trim + de-dupe
         // case-insensitively. Nothing else in the profile (Coins/Unlocks/Purchases) is touched.
         if (profile.SeenPlants == null) { profile.SeenPlants = new List<string>(); changed = true; }
@@ -1256,4 +1344,59 @@ public static class UserProfileStore
         var index = FindRecordIndex(database, profile);
         return index >= 0 ? database.Profiles[index] : null;
     }
+
+    // ------------------------------------------------------- R165 ChallengeScreen records
+
+    /// <summary>Read the profile's ChallengeScreen record for a levelId (0 when absent).</summary>
+    public static int GetChallengeRecord(UserProfile? profile, string? levelId)
+    {
+        if (profile?.ChallengeRecords == null || string.IsNullOrWhiteSpace(levelId))
+            return 0;
+        return ChallengeMenuCatalog.TryGetRecord(profile.ChallengeRecords, levelId, out var value) ? value : 0;
+    }
+
+    /// <summary>
+    /// R165 mode runtimes: record a ChallengeScreen result on the CURRENT on-disk profile.
+    /// Maximum keeps the best (survival flags / endless streak); Add increments (win count).
+    /// Loads the latest profile then saves, so a stale caller snapshot cannot clobber other
+    /// fields. Returns the resulting stored value.
+    /// </summary>
+    public static int RecordChallenge(string levelId, int value, ChallengeRecordUpdate update = ChallengeRecordUpdate.Maximum)
+    {
+        if (string.IsNullOrWhiteSpace(levelId))
+            return 0;
+        var profile = LoadOrCreate();
+        var result = ApplyChallengeRecord(profile, levelId!, value, update);
+        Save(profile);
+        GD.Print($"PROFILE challenge_record key={levelId} value={result} update={update}");
+        return result;
+    }
+
+    /// <summary>Same update on an already loaded profile object; caller calls Save(profile).</summary>
+    public static int ApplyChallengeRecord(UserProfile profile, string levelId, int value, ChallengeRecordUpdate update = ChallengeRecordUpdate.Maximum)
+    {
+        if (profile == null) throw new ArgumentNullException(nameof(profile));
+        var key = levelId?.Trim() ?? string.Empty;
+        if (key.Length == 0) return 0;
+        profile.ChallengeRecords ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var current = ChallengeMenuCatalog.TryGetRecord(profile.ChallengeRecords, key, out var existing) ? existing : 0;
+        var next = update == ChallengeRecordUpdate.Add ? current + Math.Max(0, value) : Math.Max(current, value);
+        next = Math.Max(0, next);
+        // Remove differently-cased duplicates so the map has one canonical key.
+        var stale = new List<string>();
+        foreach (var pair in profile.ChallengeRecords)
+            if (!string.Equals(pair.Key, key, StringComparison.Ordinal) && string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+                stale.Add(pair.Key);
+        foreach (var duplicate in stale) profile.ChallengeRecords.Remove(duplicate);
+        if (next <= 0) profile.ChallengeRecords.Remove(key);
+        else profile.ChallengeRecords[key] = next;
+        return next;
+    }
+}
+
+/// <summary>How RecordChallenge combines the new value with the stored record.</summary>
+public enum ChallengeRecordUpdate
+{
+    Maximum,
+    Add,
 }

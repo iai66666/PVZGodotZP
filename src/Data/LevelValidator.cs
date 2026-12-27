@@ -354,7 +354,8 @@ public static class LevelValidator
                     if (group is null) continue;
                     var path = $"$.scaryPotter.stages[{stageIndex}].pots[{groupIndex}]";
                     var kind = (group.Kind ?? string.Empty).Trim().ToLowerInvariant();
-                    if (kind == "seed" && (!plants.ContainsKey(group.SeedId) || string.IsNullOrWhiteSpace(group.SeedId)))
+                    if (kind == "seed" && (!plants.ContainsKey(group.SeedId) || string.IsNullOrWhiteSpace(group.SeedId))
+                        && !string.Equals(group.SeedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase))
                         problems.Add(new LevelProblem(source, path + ".seedId", $"unknown seed id '{group.SeedId}'"));
                     else if (kind == "zombie" && (!zombies.ContainsKey(group.ZombieId) || string.IsNullOrWhiteSpace(group.ZombieId)))
                         problems.Add(new LevelProblem(source, path + ".zombieId", $"unknown zombie id '{group.ZombieId}'"));
@@ -2121,9 +2122,25 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.scaryPotter.initialAdviceKey", "must not be empty"));
         if (string.IsNullOrWhiteSpace(scary.DestroyAdviceKey))
             problems.Add(new LevelProblem(source, "$.scaryPotter.destroyAdviceKey", "must not be empty"));
-        if (scary.Stages is null || scary.Stages.Count != 3)
+        var expectedStages = scary.PuzzleMode ? 1 : 3;
+        if (scary.Stages is null || scary.Stages.Count != expectedStages)
             problems.Add(new LevelProblem(source, "$.scaryPotter.stages",
-                "adventure 4-5 has exactly three stages (mSurvivalStage 0..2; IsFinalScaryPotterStage == 2)"));
+                scary.PuzzleMode
+                    ? "puzzle Vasebreaker has one stage template (ENDLESS scales this base stage)"
+                    : "adventure 4-5 has exactly three stages (mSurvivalStage 0..2; IsFinalScaryPotterStage == 2)"));
+        if (scary.Endless is { } endlessRules)
+        {
+            if (!scary.PuzzleMode) problems.Add(new LevelProblem(source, "$.scaryPotter.endless", "only valid with scaryPotter.puzzleMode=true"));
+            if (!endlessRules.Enabled) problems.Add(new LevelProblem(source, "$.scaryPotter.endless.enabled", "must be true when present"));
+            if (endlessRules.AwardEveryStages < 1 || endlessRules.AwardEveryStages > 1000)
+                problems.Add(new LevelProblem(source, "$.scaryPotter.endless.awardEveryStages", "expected 1..1000"));
+            if (endlessRules.ExtraGargantuarsEveryStages < 1 || endlessRules.ExtraGargantuarsEveryStages > 1000)
+                problems.Add(new LevelProblem(source, "$.scaryPotter.endless.extraGargantuarsEveryStages", "expected 1..1000"));
+            if (endlessRules.MaxExtraGargantuars < 0 || endlessRules.MaxExtraGargantuars > 100)
+                problems.Add(new LevelProblem(source, "$.scaryPotter.endless.maxExtraGargantuars", "expected 0..100"));
+            if (string.IsNullOrWhiteSpace(endlessRules.DiminishingZombieId) || string.IsNullOrWhiteSpace(endlessRules.GrowingZombieId))
+                problems.Add(new LevelProblem(source, "$.scaryPotter.endless", "diminishingZombieId/growingZombieId must not be empty"));
+        }
         if (scary.Stages is null)
             return;
 
@@ -2157,12 +2174,13 @@ public static class LevelValidator
                     continue;
                 }
                 var kind = (group.Kind ?? string.Empty).Trim().ToLowerInvariant();
-                if (kind is not ("seed" or "zombie"))
+                if (kind is not ("seed" or "zombie" or "sun"))
                 {
-                    problems.Add(new LevelProblem(source, groupPath + ".kind",
-                        $"unknown pot kind '{group.Kind}' (adventure 4-5 has only seed/zombie; no SUN pot)"));
+                    problems.Add(new LevelProblem(source, groupPath + ".kind", $"unknown pot kind '{group.Kind}' (known: seed, zombie, sun)"));
                     continue;
                 }
+                if (kind == "sun" && !scary.PuzzleMode)
+                    problems.Add(new LevelProblem(source, groupPath + ".kind", "adventure 4-5 has only seed/zombie pots; SUN is a Puzzle Vasebreaker (ENDLESS) pot"));
                 if (group.Count < 1 || group.Count > VasebreakerRules.GridCellCount)
                     problems.Add(new LevelProblem(source, groupPath + ".count", $"count {group.Count} outside 1..{VasebreakerRules.GridCellCount}"));
                 if (kind == "seed")
@@ -2171,12 +2189,16 @@ public static class LevelValidator
                         problems.Add(new LevelProblem(source, groupPath + ".seedId", "seedId must not be empty for a seed pot"));
                     if (group.Count > 0) seedPots += group.Count;
                 }
-                else
+                else if (kind == "zombie")
                 {
                     if (string.IsNullOrWhiteSpace(group.ZombieId))
                         problems.Add(new LevelProblem(source, groupPath + ".zombieId", "zombieId must not be empty for a zombie pot"));
                     if (!string.IsNullOrWhiteSpace(group.SeedId))
                         problems.Add(new LevelProblem(source, groupPath + ".seedId", "seedId is only valid for kind=seed"));
+                }
+                else if (!string.IsNullOrWhiteSpace(group.SeedId) || !string.IsNullOrWhiteSpace(group.ZombieId))
+                {
+                    problems.Add(new LevelProblem(source, groupPath, "sun pots take no seedId/zombieId"));
                 }
                 if (group.Count > 0) totalPots += group.Count;
             }
@@ -2199,7 +2221,15 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.seedBank",
                 "scary_potter requires the hidden fixed seed bank: mode=locked, capacity=1, seeds=[CHERRY_BOMB]"));
         if (definition.Waves is { } waves && waves.Script.Count > 0)
-            problems.Add(new LevelProblem(source, "$.waves.script", "scary_potter must not declare normal script waves"));
+        {
+            // Vasebreaker spawns only from pots. Puzzle levels use a single empty script wave as
+            // a no-RNG wave-table carrier (zero countdown, zero zombies); any real script wave
+            // is still rejected for every Scary Potter level.
+            var hasAnyScriptZombie = false;
+            for (var i = 0; i < waves.Script.Count; i++) if (waves.Script[i].Zombies.Count > 0) hasAnyScriptZombie = true;
+            if (!scary.PuzzleMode || hasAnyScriptZombie)
+                problems.Add(new LevelProblem(source, "$.waves.script", "scary_potter must not declare normal script waves (Puzzle carrier may only be an empty script wave)"));
+        }
     }
 
     private static void ValidateWhackAZombie(

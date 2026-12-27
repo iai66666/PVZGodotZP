@@ -194,6 +194,10 @@ public sealed class LevelPlan
     /// <summary>规则变体（仅驱动 LevelRuntime 构造；不改变 adventure 存档/奖励语义）。</summary>
     public bool IsMinigame { get; init; }
     public string MinigameMode { get; init; } = string.Empty;
+    /// <summary>R165 standalone MiniGames-page variant key (empty on all adventure levels).</summary>
+    public string ChallengeModeId { get; init; } = string.Empty;
+    /// <summary>R165 survival block (null on every adventure/standalone-minigame definition).</summary>
+    public LevelSurvivalDefinition? Survival { get; init; }
     public string ConveyorMode { get; init; } = string.Empty;
 
     /// <summary>scary_potter（4-5 Vasebreaker）已解析的三阶段 pot 配置；其余模式为 null。</summary>
@@ -249,6 +253,23 @@ public sealed class ScaryPotterPlan
     public string InitialAdviceKey { get; init; } = "ADVICE_USE_SHOVEL_ON_POTS";
     public string DestroyAdviceKey { get; init; } = "ADVICE_DESTROY_POTS_TO_FINISH_LEVEL";
     public IReadOnlyList<ScaryPotterStagePlan> Stages { get; init; } = Array.Empty<ScaryPotterStagePlan>();
+    /// <summary>R165 Puzzle-page Vasebreaker level (not adventure 4-5).</summary>
+    public bool PuzzleMode { get; init; }
+    /// <summary>SP1 first-time Crazy Dave opening message key (0 = none).</summary>
+    public int IntroDaveKey { get; init; }
+    /// <summary>R165 ENDLESS scaling rules; null for every other Scary Potter level.</summary>
+    public ScaryPotterEndlessPlan? Endless { get; init; }
+}
+
+/// <summary>R165 Vasebreaker ENDLESS scaling (Challenge.cpp 3724-3742, 3836).</summary>
+public sealed class ScaryPotterEndlessPlan
+{
+    public bool Enabled { get; init; }
+    public int AwardEveryStages { get; init; } = 10;
+    public int ExtraGargantuarsEveryStages { get; init; } = 10;
+    public int MaxExtraGargantuars { get; init; } = 8;
+    public string DiminishingZombieId { get; init; } = "ZOMBIE";
+    public string GrowingZombieId { get; init; } = "GARGANTUAR";
 }
 
 public sealed class ScaryPotterStagePlan
@@ -265,6 +286,8 @@ public sealed class ScaryPotterPotGroupPlan
     public string SeedId { get; init; } = string.Empty;
     public int ZombieTypeIndex { get; init; } = -1;
     public string ZombieId { get; init; } = string.Empty;
+    /// <summary>SCARYPOT_SUN: Count suns 1..3 are rolled at population time, not here.</summary>
+    public bool IsSun { get; init; }
     public int Count { get; init; }
 }
 
@@ -482,6 +505,8 @@ public static class LevelInterpreter
             Cards = cards,
             IsMinigame = definition.IsMinigame,
             MinigameMode = minigameMode,
+            ChallengeModeId = definition.ChallengeModeId ?? string.Empty,
+            Survival = definition.Survival,
             ConveyorMode = conveyorMode,
             WhackAZombie = ResolveWhackAZombie(definition, data, minigameMode),
             LittleTrouble = ResolveLittleTrouble(definition, minigameMode),
@@ -1026,10 +1051,16 @@ public static class LevelInterpreter
                 var kind = (group.Kind ?? string.Empty).Trim().ToLowerInvariant();
                 if (kind == "seed")
                 {
-                    var plant = ResolvePlant(group.SeedId, data, definition.Id);
+                    // R165: original SEED_LEFTPEATER is the arrow-facing-mirrored twin of the
+                    // Repeater (Plant.cpp 102, 2793-2797, 5174): same art/data/attack except it
+                    // shoots left. It is a vase-only seed outside the 49-entry plant baseline, so
+                    // resolve its stats from REPEATER and keep the runtime content id for the flag.
+                    var leftPeater = string.Equals(group.SeedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase);
+                    var plant = ResolvePlant(leftPeater ? "REPEATER" : group.SeedId, data, definition.Id);
                     pots.Add(new ScaryPotterPotGroupPlan
                     {
-                        IsSeed = true, SeedIndex = plant.SeedIndex, SeedId = plant.Id, Count = group.Count,
+                        IsSeed = true, SeedIndex = plant.SeedIndex,
+                        SeedId = leftPeater ? "LEFTPEATER" : plant.Id, Count = group.Count,
                     });
                 }
                 else if (kind == "zombie")
@@ -1040,10 +1071,15 @@ public static class LevelInterpreter
                         IsSeed = false, ZombieTypeIndex = zombie.TypeIndex, ZombieId = zombie.Id, Count = group.Count,
                     });
                 }
+                else if (kind == "sun")
+                {
+                    // SCARYPOT_SUN (Challenge.cpp 3497-3500): mSunCount = Rand(3)+1 at populate time.
+                    pots.Add(new ScaryPotterPotGroupPlan { IsSun = true, Count = group.Count });
+                }
                 else
                 {
                     throw new LevelInterpretationException(definition.Id,
-                        $"scaryPotter pot kind '{group.Kind}' is not seed/zombie (adventure 4-5 has no SUN pot)");
+                        $"scaryPotter pot kind '{group.Kind}' is not seed/zombie/sun");
                 }
             }
             stages.Add(new ScaryPotterStagePlan
@@ -1062,6 +1098,19 @@ public static class LevelInterpreter
             InitialAdviceKey = cfg.InitialAdviceKey,
             DestroyAdviceKey = cfg.DestroyAdviceKey,
             Stages = stages,
+            PuzzleMode = cfg.PuzzleMode,
+            IntroDaveKey = Math.Max(0, cfg.IntroDaveKey),
+            Endless = cfg.Endless is { Enabled: true } endless
+                ? new ScaryPotterEndlessPlan
+                {
+                    Enabled = true,
+                    AwardEveryStages = endless.AwardEveryStages,
+                    ExtraGargantuarsEveryStages = endless.ExtraGargantuarsEveryStages,
+                    MaxExtraGargantuars = endless.MaxExtraGargantuars,
+                    DiminishingZombieId = endless.DiminishingZombieId,
+                    GrowingZombieId = endless.GrowingZombieId,
+                }
+                : null,
         };
     }
 

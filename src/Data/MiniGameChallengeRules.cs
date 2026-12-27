@@ -1,0 +1,104 @@
+using System;
+using System.Collections.Generic;
+
+namespace PVZGodotZP.Data;
+
+/// <summary>
+/// R165 MiniGames reward semantics (Zombie::TrySpawnLevelAward 7248-7261 and
+/// LawnApp::CheckForGameEnd 1485-1501 / AwardScreen start-button routing 497-501).
+/// A standalone Challenge clear never advances Adventure or unlocks a seed. First clear
+/// drops a trophy (or the gold sunflower when it is the 48th trophy); a repeat clear drops
+/// a money bag. The classic AwardScreen appears only when the win unlocks a new trophy AND
+/// Adventure is already finished; otherwise the game returns straight to the MiniGames page.
+/// </summary>
+public static class MiniGameChallengeRules
+{
+    public const string Trophy = "trophy";
+    public const string MoneyBag = "money_bag";
+    public const string GoldSunflower = "gold_sunflower";
+
+    /// <summary>Zombie.cpp 7248-7261 ordering: HasBeatenChallenge first, then 48th trophy, else trophy.</summary>
+    public static string SelectAwardKind(bool alreadyBeaten, int totalTrophiesBefore)
+    {
+        if (alreadyBeaten)
+            return MoneyBag;
+        if (Math.Max(0, totalTrophiesBefore) == 47)
+            return GoldSunflower;
+        return Trophy;
+    }
+
+    /// <summary>LawnApp.cpp 1489: a classic AwardScreen is shown only for a newly unlocked trophy after AdventureFinished.</summary>
+    public static bool ShouldShowClassicAwardScreen(bool firstClear, bool adventureFinished) =>
+        firstClear && adventureFinished;
+
+    /// <summary>LawnApp::CanSpawnYetis 2422-2426: HasFinishedAdventure &amp;&amp; (mFinishedAdventure &gt;= 2 || mLevel &gt;= 40).
+    /// AdventureClears is the persistent mFinishedAdventure count; old saves normalized by UserProfileStore have 1
+    /// when AdventureFinished is true. The second-playthrough term therefore means clears&gt;=2.</summary>
+    public static bool CanSpawnYetis(bool adventureFinished, int adventureClears, int profileLevel)
+    {
+        if (!adventureFinished) return false;
+        var clears = Math.Max(1, adventureClears);
+        return clears >= 2 || profileLevel >= 40;
+    }
+
+    /// <summary>UpdatePlayerProfileForFinishingLevel 1310-1317 for FINAL_LEVEL: mFinishedAdventure++.
+    /// Legacy save normalized to AdventureClears=1 means the already-finished run counts once.</summary>
+    public static int AdventureClearsAfterFinalClear(bool previouslyFinished, int previousClears) =>
+        Math.Max(Math.Max(previousClears, previouslyFinished ? 1 : 0) + 1, 1);
+
+    /// <summary>Reward record used by the generic runtime drop/AwardScreen presentation.</summary>
+    public static LevelRewardDefinition BuildAwardReward(string kind)
+    {
+        if (string.Equals(kind, MoneyBag, StringComparison.OrdinalIgnoreCase))
+        {
+            return new LevelRewardDefinition
+            {
+                Kind = MoneyBag,
+                DropTexture = "moneybag_hi_res.png",
+                DropScale = 0.5f,
+                DropPickupEffect = "award_pickup_arrow",
+                DropOffsetX = 25f,
+                DropOffsetY = 35f,
+                DropCollectCenterX = 25f,
+                DropCollectCenterY = 35f,
+                AwardButtonLabelKey = "MAIN_MENU_BUTTON",
+                AwardTitleKey = "GOT_TROPHY",
+                Text = "",
+            };
+        }
+        if (string.Equals(kind, GoldSunflower, StringComparison.OrdinalIgnoreCase))
+        {
+            // The original 48-trophy grand prize. Not reachable while only the 3 modes are
+            // playable, but the record stays data-complete so a future full roster can use it.
+            return new LevelRewardDefinition
+            {
+                Kind = GoldSunflower, // keep the kind distinct so FanOut selects 5 diamonds
+                DropTexture = "Sunflower_trophy_gold.png",
+                DropScale = 0.7f,
+                DropPickupEffect = "award_pickup_arrow",
+                DropCollectCenterX = 40f,
+                DropCollectCenterY = 40f,
+                AwardTitleKey = "BEAT_GAME_MESSAGE1",
+                AwardNameKey = "GOLD_SUNFLOWER_TROPHY",
+                AwardDescriptionKey = "BEAT_GAME_MESSAGE2",
+                AwardArt = "Sunflower_trophy_gold.png",
+                AwardArtScale = 0.7f,
+                AwardButtonLabelKey = "MAIN_MENU_BUTTON",
+            };
+        }
+        return new LevelRewardDefinition
+        {
+            Kind = Trophy,
+            DropTexture = "trophy_hi_res.png",
+            DropScale = 0.5f,
+            DropPickupEffect = "award_pickup_arrow",
+            DropOffsetX = 25f,
+            DropOffsetY = 35f,
+            DropCollectCenterX = 25f,
+            DropCollectCenterY = 35f,
+            AwardTitleKey = "GOT_TROPHY",
+            AwardDescriptionKey = "CHALLENGE_UNLOCKED", // <=17 trophies: original AwardScreen.cpp 337
+            AwardButtonLabelKey = "MAIN_MENU_BUTTON",
+        };
+    }
+}

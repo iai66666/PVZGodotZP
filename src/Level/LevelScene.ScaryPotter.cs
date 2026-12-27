@@ -32,6 +32,9 @@ public sealed partial class LevelScene
     private string _scaryPotterRakeAnimation = string.Empty;
     private int _scaryPotterRakeFrameCount;
     private bool _scaryPotterRakeViewMissingLogged;
+    // R165: one offscreen tight ReanimPlayer per revealed zombie pot content. Replaces the
+    // earlier simplified head icon with the actual original cached zombie pose.
+    private readonly Dictionary<string, SubViewport?> _scaryPotZombieViewports = new();
 
     private void EnsureRakeLayers()
     {
@@ -62,6 +65,63 @@ public sealed partial class LevelScene
 
     }
 
+
+    /// <summary>R165 original ReanimatorCache::DrawCachedZombie equivalent for Plantern pot reveal:
+    /// lazily builds a transparent SubViewport cropped to the actual zombie reanim's idle
+    /// pose and returns its texture. Only visual reveal uses it; spawned zombies/collision are unchanged.</summary>
+    private SubViewport? GetScaryPotterZombieViewport(string zombieId)
+    {
+        if (_scaryPotZombieViewports.TryGetValue(zombieId, out var cached)) return cached;
+        SubViewport? viewport = null;
+        try
+        {
+            _actorCatalog ??= ActorCatalog.LoadEmbedded();
+            if (_actorCatalog.TryGetByLegacyId(zombieId, out var actorDef) && actorDef.Reanim is { } visual && !string.IsNullOrWhiteSpace(visual.Body))
+            {
+                var definition = _assets.Reanim(visual.Body);
+                if (definition != null)
+                {
+                    var animName = visual.BodyIdle;
+                    if (definition.FindAnimation(animName) == null)
+                        animName = definition.FindAnimation("anim_idle") != null ? "anim_idle" : definition.FirstAnimation?.Name ?? string.Empty;
+                    if (animName.Length > 0)
+                    {
+                        viewport = new SubViewport
+                        {
+                            Name = "PotReveal_" + zombieId,
+                            Size = new Vector2I(300, 300),
+                            TransparentBg = true,
+                            Disable3D = true,
+                            GuiDisableInput = true,
+                            RenderTargetClearMode = SubViewport.ClearMode.Always,
+                            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                        };
+                        AddChild(viewport);
+                        var player = new ReanimPlayer { Name = "RevealZombie", AutoAdvance = false, Position = Vector2.Zero };
+                        viewport.AddChild(player);
+                        player.Configure(definition, animName, loop: true, speed: 0f);
+                        player.SeekNormalized(0f);
+                        if (player.TryGetCurrentInkBoundsLocal(out var bounds) && bounds.Size.X > 1f && bounds.Size.Y > 1f)
+                        {
+                            const float revealPad = 4f;
+                            var w = Mathf.Min(300, Mathf.CeilToInt(bounds.Size.X + revealPad * 2f));
+                            var h = Mathf.Min(300, Mathf.CeilToInt(bounds.Size.Y + revealPad * 2f));
+                            viewport.Size = new Vector2I(Math.Max(1, w), Math.Max(1, h));
+                            player.Position = new Vector2(revealPad - bounds.Position.X, revealPad - bounds.Position.Y);
+                        }
+                        player.QueueRedraw();
+                    }
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL scary potter zombie reveal viewport failed id={zombieId}: {exception.Message}");
+            viewport = null;
+        }
+        _scaryPotZombieViewports[zombieId] = viewport;
+        return viewport;
+    }
     private void EnsureScaryPotterLayers()
     {
         EnsureRakeLayers();
@@ -330,6 +390,55 @@ public sealed partial class LevelScene
             }
             if (potTexture == null) continue;
             var column = Math.Clamp((int)pot.State, 0, 2);
+            if (pot.TransparentCounter > 0)
+            {
+                // R165 GridItem::DrawScaryPot 324-387: when the Plantern's mTransparentCounter > 0,
+                // draw the back cel, then the revealed seed/zombie/sun content, then the front
+                // cel at alpha lerp(255 -> 58) over counter 0..50. This is the only gameplay use
+                // of Plantern in Vasebreaker; no state beyond the visual is revealed to the player.
+                canvas.DrawTextureRectRegion(potTexture, new Rect2(x, y, 80f, 101f),
+                    new Rect2(column * 80f, 0f, 80f, 101f), Colors.White);
+                if (pot.IsSeed)
+                {
+                    var seedArtId = string.Equals(pot.SeedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase)
+                        ? "REPEATER" : pot.SeedId;
+                    _packetRenderer.Draw(canvas, seedArtId, new Vector2(x + 23f, y + 33f), 0.7f,
+                        new SeedPacketStyle(0f, 255, false), _fontPrice);
+                }
+                else if (pot.IsSun)
+                {
+                    var sunTexture = _assets.Texture("reanim/textures/reanim/Sun1.png");
+                    if (sunTexture != null)
+                    {
+                        for (var i = 0; i < pot.SunCount; i++)
+                        {
+                            var ox = 42f; var oy = 62f;
+                            switch (i) { case 1: ox += 3; oy -= 20; break; case 2: ox -= 6; oy -= 10; break; case 3: ox += 6; oy -= 5; break; }
+                            canvas.DrawTextureRect(sunTexture, new Rect2(x + ox - 24f, y + oy - 24f, 48f, 48f), false, Colors.White);
+                        }
+                    }
+                }
+                else if (!string.IsNullOrEmpty(pot.ZombieId))
+                {
+                    // R165 proper original zombie illustration (not the earlier simplified head):
+                    // a tight SubViewport with the zombie's real ReanimPlayer body idle pose.
+                    var zombieViewport = GetScaryPotterZombieViewport(pot.ZombieId);
+                    if (zombieViewport != null)
+                    {
+                        var vpTex = zombieViewport.GetTexture();
+                        var vw = Math.Max(1, zombieViewport.Size.X);
+                        var vh = Math.Max(1, zombieViewport.Size.Y);
+                        var k = Math.Min(56f / vw, 58f / vh);
+                        k = Math.Min(k, 1f);
+                        var dw = vw * k; var dh = vh * k;
+                        canvas.DrawTextureRect(vpTex, new Rect2(x + 40f - dw * 0.5f, y + 54f - dh * 0.5f, dw, dh), false, Colors.White);
+                    }
+                }
+                var fade = 255f - 197f * Math.Clamp(pot.TransparentCounter / 50f, 0f, 1f);
+                canvas.DrawTextureRectRegion(potTexture, new Rect2(x, y, 80f, 101f),
+                    new Rect2(column * 80f, 101f, 80f, 101f), new Color(1f, 1f, 1f, fade / 255f));
+                continue;
+            }
             canvas.DrawTextureRectRegion(potTexture,
                 new Rect2(x, y, 80f, 101f),
                 new Rect2(column * 80f, 101f, 80f, 101f), Colors.White);
@@ -360,7 +469,11 @@ public sealed partial class LevelScene
                 : 1f;
             if (alpha <= 0.001f) continue;
             var style = new SeedPacketStyle(0f, grayness, false);
-            _packetRenderer.Draw(canvas, packet.SeedId, new Vector2(packet.X, packet.Y),
+            // R165 original SEED_LEFTPEATER uses the Repeater seed packet art (Plant.cpp 102,
+            // packetIndex 5); only the planted actor is mirrored. CardCatalog has no extra entry.
+            var packetArtId = string.Equals(packet.SeedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase)
+                ? "REPEATER" : packet.SeedId;
+            _packetRenderer.Draw(canvas, packetArtId, new Vector2(packet.X, packet.Y),
                 packet.Scale, style, _fontPrice, null, alpha);
         }
     }

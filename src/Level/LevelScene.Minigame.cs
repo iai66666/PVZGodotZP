@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using PVZGodotZP.Data;
+using PVZGodotZP.UI.Menus;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>R165 MiniGames: profile snapshot, challenge-only settlement and menu return.</summary>
+public sealed partial class LevelScene
+{
+    private static int MiniGameRecordCount(UserProfile profile, string key)
+    {
+        if (profile.ChallengeRecords is null || string.IsNullOrWhiteSpace(key)) return 0;
+        foreach (var pair in profile.ChallengeRecords)
+            if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+                return Math.Max(0, pair.Value);
+        return 0;
+    }
+
+    private static int MiniGameTrophyCount(UserProfile profile)
+    {
+        if (profile.ChallengeRecords is null) return 0;
+        return profile.ChallengeRecords.Values.Count(value => value > 0);
+    }
+
+    private bool IsMiniGameDefinition =>
+        _plan is not null && !string.IsNullOrWhiteSpace(_plan.ChallengeModeId);
+
+    /// <summary>
+    /// LawnApp::UpdatePlayerProfileForFinishingLevel 1365-1382 for the Challenge page:
+    /// increment mChallengeRecords[currentIndex] only. Do NOT advance profile.Level, do NOT add
+    /// seed unlocks/SeenPlants, do NOT finish Adventure, do NOT queue Almanac/Taco/store state.
+    /// </summary>
+    private bool PersistMiniGameCompletion(string source)
+    {
+        _awardSaveFailed = false;
+        var key = _runtime?.ChallengeModeId ?? string.Empty;
+        if (key.Length == 0)
+        {
+            _awardSaveFailed = true;
+            return false;
+        }
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            // Share mode-ui's canonical record update (Load latest -> Add -> Save).
+            var before = UserProfileStore.GetChallengeRecord(profile, key);
+            var after = UserProfileStore.ApplyChallengeRecord(profile, key, 1, ChallengeRecordUpdate.Add);
+            var previousLevel = profile.Level;
+            var previousFinished = profile.AdventureFinished;
+            UserProfileStore.Save(profile);
+            UserProfileStore.ClearMidlevelResume(profile);
+            _awardSavedLevel = profile.Level;
+            _awardSavedAdventureFinished = profile.AdventureFinished;
+            _awardCompletionPersisted = true;
+            _awardNextLevelId = string.Empty;
+            GD.Print($"LEVEL minigame COMPLETION saved source={source} key={key} record {before}->{after} " +
+                     $"adventureLevel {previousLevel}->{profile.Level} adventureFinished {previousFinished}->{profile.AdventureFinished} " +
+                     $"noSeedUnlock=true noAdventureAdvance=true path={ProjectSettings.GlobalizePath(UserProfileStore.ProfilePath)}");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _awardSaveFailed = true;
+            _awardCompletionPersisted = false;
+            GD.PrintErr($"LEVEL minigame COMPLETION save failed source={source}: {exception.Message}");
+            return false;
+        }
+    }
+
+    private void ReturnToMiniGameSelectPage(string source)
+    {
+        GD.Print($"LEVEL minigame RETURN source={source} page={MiniGameCatalog.PageId}");
+        ChallengeMenuRoute.ReturnToSelectPage(MiniGameCatalog.PageId);
+    }
+
+    /// <summary>All in-level "main menu" exits for a standalone MiniGame return to the MiniGames page.</summary>
+    private void ReturnToModeSelectorOrMain(string source)
+    {
+        if (_runtime != null && _runtime.IsSurvivalMode)
+        {
+            _audio.StopMusic(0.3f);
+            ReturnToSurvivalSelectPage(source);
+            return;
+        }
+        if (_runtime != null && _runtime.IsVasebreakerPuzzleMode)
+        {
+            _audio.StopMusic(0.3f);
+            ReturnToVasebreakerSelectPage(source);
+            return;
+        }
+        if (_runtime != null && _runtime.IsMiniGameMode)
+        {
+            _audio.StopMusic(0.3f);
+            ReturnToMiniGameSelectPage(source);
+            return;
+        }
+        GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+    }
+
+    /// <summary>Called right after the Won transition was persisted. Original CheckForGameEnd 1485-1501:
+    /// no classic AwardScreen for a repeat clear or for a clear before AdventureFinished; return to the
+    /// MiniGames select page directly. The first-new-trophy + AdventureFinished case stays on AwardScreen.
+    /// </summary>
+    private void ContinueMiniGameAfterWin(string source)
+    {
+        if (_runtime == null || !_runtime.IsMiniGameMode)
+            return;
+        if (_runtime.MiniGameAwardScreenExpected)
+        {
+            GD.Print($"LEVEL minigame first trophy + AdventureFinished source={source} -> classic AwardScreen");
+            return;
+        }
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+            return;
+        _awardNextLevelRequested = true;
+        GD.Print($"LEVEL minigame no-classic-award source={source} firstClear={_runtime.MiniGameFirstClearThisSession} " +
+                 $"adventureFinished={_runtime.MiniGameAdventureFinishedAtStart} -> MiniGames page");
+        GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+        _audio.StopMusic(0.2f);
+        if (_selfTest || !IsInsideTree())
+            return;
+        CallDeferred(nameof(ReturnAfterMiniGameWinNoAward));
+    }
+
+    private void ReturnAfterMiniGameWinNoAward()
+    {
+        if (!IsInsideTree() || _runtime == null || _runtime.Phase != LevelPhase.Won)
+            return;
+        ReturnToMiniGameSelectPage("no-classic-award");
+    }
+}

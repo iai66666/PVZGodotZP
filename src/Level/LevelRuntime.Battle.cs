@@ -407,6 +407,9 @@ public sealed partial class LevelRuntime
     /// Board-wide widget is what the original MouseDownWithPlant (Board.cpp 3640-3760) uses
     /// for the localized water planting hints. Presentation-only; no RNG / save state.</summary>
     public string BoardAdviceKey { get; private set; } = string.Empty;
+    /// <summary>R165: optional already-token-replaced advice text (survival {FLAGS} messages).
+    /// Empty = the renderer translates BoardAdviceKey through the normal localization table.</summary>
+    public string BoardAdviceText { get; private set; } = string.Empty;
     public int BoardAdviceTicksRemaining { get; private set; }
     public int BoardAdviceShownCount { get; private set; }
     /// <summary>r141 MESSAGE_STYLE_HINT_STAY: the advice persists until replaced/cleared.</summary>
@@ -418,15 +421,31 @@ public sealed partial class LevelRuntime
         if (string.IsNullOrEmpty(key))
             return;
         BoardAdviceKey = key;
+        BoardAdviceText = string.Empty;
         BoardAdviceSticky = sticky;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
     }
 
+    /// <summary>R165: DisplayAdvice with a pre-replaced localized string (survival's
+    /// ADVICE_SURVIVE_FLAGS substitutes {FLAGS} with 5/10 before SetLabel).</summary>
+    public void ShowBoardAdviceText(string key, string text, bool sticky = false)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(text))
+            return;
+        BoardAdviceKey = key;
+        BoardAdviceText = text;
+        BoardAdviceSticky = sticky;
+        BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
+        BoardAdviceShownCount++;
+        GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
+    }
+
     public void ClearBoardAdvice()
     {
         BoardAdviceKey = string.Empty;
+        BoardAdviceText = string.Empty;
         BoardAdviceTicksRemaining = 0;
         BoardAdviceSticky = false;
     }

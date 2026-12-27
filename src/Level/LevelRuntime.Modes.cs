@@ -242,7 +242,9 @@ public sealed partial class LevelRuntime
         public bool UsesStandardSeedBankHud => false;
         public bool UsesSunCounter => false;
         public bool UsesSkySun => false;
-        public bool UsesMowers => true;
+        // R165: Board::InitLawnMowers 1624-1634 gives mowers only to adventure 4-5 (mLevel==35).
+        // Every standalone Puzzle Vasebreaker level (SP1..9 + ENDLESS) has no mowers at all.
+        public bool UsesMowers => !_host.IsVasebreakerPuzzleMode;
         public bool UsesSeedChooser => false;
         public void InitializeBattle() => _host.InitializeScaryPotterBattle();
         public void Tick() => _host.TickScaryPotter();

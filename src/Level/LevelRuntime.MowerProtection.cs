@@ -27,8 +27,8 @@ public sealed partial class LevelRuntime
             // loop: it returns the rake row via PvzpUpdateSmoothArrayPick and draws no RNG.
             if (TryTakeRakeAttractedRow(definition, _waveIndex, out var rakeRow))
                 return rakeRow;
-            var row = _rowPicker.PickWithRowFilter(_rng, _waveIndex, WaveCount,
-                candidate => RowCanHaveZombieType(definition, candidate, _waveIndex));
+        var row = _rowPicker.PickWithRowFilter(_rng, _waveIndex, WaveCount,
+            candidate => RowCanHaveZombieType(definition, candidate, _waveIndex, IsSurvivalMode));
             GD.Print($"LEVEL host row pick actor={zombieActorId} row={row} wave={_waveIndex}/{WaveCount} " +
                      $"mowerWave=[{MowerWaveSummary()}] raw=[{WeightSummary(_rowPicker.LastRawWeight)}] " +
                      $"smooth=[{WeightSummary(_rowPicker.LastSmoothWeight)}]");

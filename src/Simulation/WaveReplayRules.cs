@@ -18,27 +18,48 @@ namespace PVZGodotZP.Simulation;
 ///   * final wave PutInMissingZombies: ascending type order, any allowed type not yet in the
 ///     wave (the forced list; this runs BEFORE the random spend loop), excluding YETI
 /// The generator only needs the wave *budgets*: random type picks remain WaveBudgetComposer's job.
-/// It deliberately refuses an introduced-zombie level (its special half/final placement rules
-/// differ by type and are outside the 4-5 replay scope).
+/// R165: also models the introduced zombie at N/2 + final wave, 5-5 BungeeBlitz flag waves
+/// (5 BUNGEE each, x2 points) and the 5-10 final boss/GARGANTUAR wave; random picks stay in
+/// WaveBudgetComposer.
 /// </summary>
 public static class WaveReplayRules
 {
     public const int ReplayWavesPerFlag = 10;
 
-    public static LevelWaveSchedule BuildFinishedAdventureSchedule(LevelWaveSchedule first, GameData data)
+    public static LevelWaveSchedule BuildFinishedAdventureSchedule(LevelWaveSchedule first, GameData data,
+        bool bungeeBlitz = false, bool finalBossLevel = false)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(data);
         if (first.Mode != WaveMode.Points || first.Points is null)
             throw new InvalidOperationException("replay schedule generator requires a points schedule");
         var rules = first.Points;
-        if (rules.IntroducedZombieTypeIndex >= 0)
-            throw new InvalidOperationException(
-                "finished-adventure schedule generator does not model an introduced zombie (4-5 has none)");
         var waveCount = first.WaveCount < 10 ? 20 : first.WaveCount + 10;
         var zombies = data.Zombies.ToDictionary(zombie => zombie.TypeIndex);
         var budgets = new List<PlannedWaveBudget>(waveCount);
         var flags = new bool[waveCount];
+        // R165: finished-adventure replay on W5 (source Board.cpp 640/724-739): the introduced
+        // zombie (GetIntroducedZombieType = first type with startingLevel == mLevel) is inserted
+        // at aWave == mNumWaves/2 and at the final wave (DUCKY_TUBE excluded; YETI/DIGGER/BALLOON
+        // never occur on W5). Value is charged to the same points balance.
+        var introType = rules.IntroducedZombieTypeIndex;
+        var introIsDucky = introType >= 0 && zombies.TryGetValue(introType, out var introDef) &&
+            string.Equals(introDef.Id, "DUCKY_TUBE_ZOMBIE", StringComparison.Ordinal);
+        var supportsIntro = introType >= 0 && !introIsDucky;
+        if (supportsIntro && !zombies.ContainsKey(introType))
+            throw new InvalidOperationException($"replay introduced zombie {introType} has no definition");
+        var bungeeType = -1;
+        if (bungeeBlitz)
+        {
+            bungeeType = data.Zombies.FirstOrDefault(zombie => string.Equals(zombie.Id, "BUNGEE_ZOMBIE", StringComparison.Ordinal))?.TypeIndex ?? -1;
+            if (bungeeType < 0) throw new InvalidOperationException("replay BungeeBlitz requires BUNGEE_ZOMBIE definition");
+        }
+        var gargType = -1;
+        if (finalBossLevel)
+        {
+            gargType = data.Zombies.FirstOrDefault(zombie => string.Equals(zombie.Id, "GARGANTUAR", StringComparison.Ordinal))?.TypeIndex ?? -1;
+            if (gargType < 0) throw new InvalidOperationException("replay level 50 requires GARGANTUAR definition");
+        }
         for (var wave = 0; wave < waveCount; wave++)
         {
             var isFlag = wave % ReplayWavesPerFlag == ReplayWavesPerFlag - 1;
@@ -47,50 +68,99 @@ public static class WaveReplayRules
             var points = basePoints;
             var plain = 0;
             var forced = new List<int>();
-            if (isFlag)
-            {
-                plain = Math.Min(points, rules.FlagPlainZombieCap);
-                points = (int)(points * rules.FlagPointMultiplier);
-                for (var n = 0; n < plain; n++)
-                {
-                    forced.Add(rules.FlagPlainZombieTypeIndex);
-                    points -= zombies[rules.FlagPlainZombieTypeIndex].Value;
-                }
-                forced.Add(rules.FlagZombieTypeIndex);
-                points -= zombies[rules.FlagZombieTypeIndex].Value;
-            }
             var afterFlag = points;
-            points = (int)(points * rules.PointMultiplier);
             var afterMultiply = points;
-            var missing = new List<int>();
-            if (wave == waveCount - 1 && rules.FinalWaveAddAllAllowed)
+            var afterMissing = points;
+            var introAdded = -1;
+            var bungeeSkip = false;
+            // Board::PickZombieWaves 648-657: adventure 5-5 BungeeBlitz adds 5 BUNGEE at the top of
+            // every flag wave. Non-final flag waves stop there. The points assignment after this
+            // block overwrites the picker balance, so the final flag wave continues from basePoints.
+            if (bungeeBlitz && isFlag)
             {
-                foreach (var typeIndex in rules.AllowedZombieTypeIndices.OrderBy(index => index))
+                for (var i = 0; i < 5; i++) forced.Add(bungeeType);
+                if (wave != waveCount - 1)
                 {
-                    if (forced.Contains(typeIndex)) continue;
-                    if (!zombies.TryGetValue(typeIndex, out var def)) continue;
-                    // PutInMissingZombies skips ZOMBIE_YETI.
-                    if (def.Id.Contains("YETI", StringComparison.OrdinalIgnoreCase)) continue;
-                    missing.Add(typeIndex);
-                    points -= def.Value;
+                    bungeeSkip = true;
                 }
             }
-            var afterMissing = points;
-            budgets.Add(new PlannedWaveBudget
+            if (!bungeeSkip)
             {
-                Index = wave,
-                IsFlag = isFlag,
-                BasePoints = basePoints,
-                PlainNormals = plain,
-                PointsAfterFlag = afterFlag,
-                PointMultiplier = rules.PointMultiplier,
-                PointsAfterMultiplier = afterMultiply,
-                IntroZombieTypeIndex = -1,
-                ForcedZombieTypeIndices = forced.ToArray(),
-                MissingZombieTypeIndices = missing.ToArray(),
-                PointsAfterMissing = afterMissing,
-                SpendBudget = points,
-            });
+                if (isFlag)
+                {
+                    plain = Math.Min(points, rules.FlagPlainZombieCap);
+                    points = (int)(points * rules.FlagPointMultiplier);
+                    for (var n = 0; n < plain; n++)
+                    {
+                        forced.Add(rules.FlagPlainZombieTypeIndex);
+                        points -= zombies[rules.FlagPlainZombieTypeIndex].Value;
+                    }
+                    forced.Add(rules.FlagZombieTypeIndex);
+                    points -= zombies[rules.FlagZombieTypeIndex].Value;
+                }
+                afterFlag = points;
+                points = (int)(points * rules.PointMultiplier);
+                afterMultiply = points;
+                var spawnIntro = supportsIntro && (wave == waveCount / 2 || wave == waveCount - 1);
+                if (spawnIntro)
+                {
+                    forced.Add(introType);
+                    points -= zombies[introType].Value;
+                    introAdded = introType;
+                }
+                if (finalBossLevel && wave == waveCount - 1)
+                {
+                    forced.Add(gargType);
+                    points -= zombies[gargType].Value;
+                }
+                var missing = new List<int>();
+                if (wave == waveCount - 1 && rules.FinalWaveAddAllAllowed)
+                {
+                    foreach (var typeIndex in rules.AllowedZombieTypeIndices.OrderBy(index => index))
+                    {
+                        if (forced.Contains(typeIndex)) continue;
+                        if (!zombies.TryGetValue(typeIndex, out var def)) continue;
+                        // PutInMissingZombies skips ZOMBIE_YETI.
+                        if (def.Id.Contains("YETI", StringComparison.OrdinalIgnoreCase)) continue;
+                        missing.Add(typeIndex);
+                        points -= def.Value;
+                    }
+                }
+                afterMissing = points;
+                budgets.Add(new PlannedWaveBudget
+                {
+                    Index = wave,
+                    IsFlag = isFlag,
+                    BasePoints = basePoints,
+                    PlainNormals = plain,
+                    PointsAfterFlag = afterFlag,
+                    PointMultiplier = rules.PointMultiplier,
+                    PointsAfterMultiplier = afterMultiply,
+                    IntroZombieTypeIndex = introAdded,
+                    ForcedZombieTypeIndices = forced.ToArray(),
+                    MissingZombieTypeIndices = missing.ToArray(),
+                    PointsAfterMissing = afterMissing,
+                    SpendBudget = Math.Max(0, points),
+                });
+            }
+            else
+            {
+                budgets.Add(new PlannedWaveBudget
+                {
+                    Index = wave,
+                    IsFlag = isFlag,
+                    BasePoints = basePoints,
+                    PlainNormals = 0,
+                    PointsAfterFlag = 0,
+                    PointMultiplier = rules.PointMultiplier,
+                    PointsAfterMultiplier = 0,
+                    IntroZombieTypeIndex = -1,
+                    ForcedZombieTypeIndices = forced.ToArray(),
+                    MissingZombieTypeIndices = Array.Empty<int>(),
+                    PointsAfterMissing = 0,
+                    SpendBudget = 0,
+                });
+            }
         }
         var replayRules = new ResolvedPointRules
         {
@@ -110,7 +180,7 @@ public static class WaveReplayRules
             FinalWaveAddAllAllowed = rules.FinalWaveAddAllAllowed,
             AddIntroducedAtHalf = rules.AddIntroducedAtHalf,
             AddIntroducedAtFinal = rules.AddIntroducedAtFinal,
-            IntroducedZombieTypeIndex = -1,
+            IntroducedZombieTypeIndex = supportsIntro ? introType : -1,
             NormalCountdown = rules.NormalCountdown,
             CountdownRandomRange = rules.CountdownRandomRange,
             AfterFlagCountdown = rules.AfterFlagCountdown,
@@ -126,7 +196,7 @@ public static class WaveReplayRules
             ScriptWaves = Array.Empty<PlannedWave>(),
             Points = replayRules,
             Flags = flags,
-            HugeWaves = flags,
+            HugeWaves = flags.ToArray(),
             HugeWaveWarningTicks = first.HugeWaveWarningTicks,
             HugeWaveTriggerCountdown = first.HugeWaveTriggerCountdown,
             HugeWaveWarningTextKey = first.HugeWaveWarningTextKey,

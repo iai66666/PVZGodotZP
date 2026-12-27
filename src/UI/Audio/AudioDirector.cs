@@ -70,6 +70,8 @@ public partial class AudioDirector : Node
         // W5 M0: Graze the Roof (Music.cpp ROOF tune order 0xB8, subsong 11); assets +
         // scheme are prepared but no level data references this track yet.
         "grazetheroof",
+        // R165: Brainiac Maniac (Music.cpp FINAL_BOSS order 0x9E=158, subsong 8); 5-10 battle theme.
+        "brainiac",
     };
 
     // Local PvzpFoley (0x515020 / 0x514fe0 / 0x514f70): every Foley type owns 8 instance

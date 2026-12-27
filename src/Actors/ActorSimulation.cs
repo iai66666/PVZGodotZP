@@ -1636,7 +1636,11 @@ public static partial class ActorSimulation
             return;
 
         var shoot = actor.ActiveShoot ?? actor.Definition.Shoot;
-        var x = shoot?.OriginX is { } originX ? actor.X + originX : actor.X + muzzleX;
+        // R165 SEED_LEFTPEATER (Plant.cpp 4596-4602): mirrored REPEATER head origin is
+        // mX - aOffsetX + 27 (vs +aOffsetX+24 right-facing); our sampled mirrored muzzle
+        // therefore maps back to original +27 offset as muzzleX-29 (see Plant.cpp 2793-2797).
+        var x = shoot?.OriginX is { } originX ? actor.X + originX
+            : actor.X + (actor.LeftFacingShooter ? muzzleX - 29f : muzzleX);
         var y = shoot?.OriginY is { } originY ? actor.Y + originY : actor.Y + muzzleY;
         // R87: one Plant::Fire tail for all callers (lob and straight/other non-lob alike).
         y = AdjustPlantFireOriginY(actor, host, y);
@@ -1674,9 +1678,9 @@ public static partial class ActorSimulation
             lobbedShot = true;
         }
         else if (actor.PendingShotRangeFlags is { } pendingRangeFlags)
-            host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1, pendingRangeFlags);
+            host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, actor.LeftFacingShooter ? -1 : 1, pendingRangeFlags);
         else
-            host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1);
+            host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, actor.LeftFacingShooter ? -1 : 1);
         if (homingFired)
         {
             host.ReportActorEvent(new ActorEvent(

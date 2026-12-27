@@ -93,7 +93,9 @@ public readonly record struct ActorSpawnRequest(
     /// <summary>R149 P49: initial Imitater actor carries its chosen target canonical seed id;
     /// morphed target actor carries the same id with IsImitaterCopy=true.</summary>
     string ImitaterTargetId = "",
-    bool IsImitaterCopy = false);
+    bool IsImitaterCopy = false,
+    /// <summary>R165 original SEED_LEFTPEATER (Vasebreaker-only): mirrored Repeater that shoots left.</summary>
+    bool LeftFacingShooter = false);
 
 public readonly record struct ActorSceneHandle(
     int Id,

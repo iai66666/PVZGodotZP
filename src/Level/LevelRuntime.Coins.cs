@@ -75,6 +75,13 @@ public sealed partial class LevelRuntime
     private int _coinsCollected;
     private int _levelCoinsCollected;
     private int _diamondsCollected;
+    // R165 Vasebreaker ENDLESS item rewards collected in this run (original Board::mPottedPlantsCollected
+    // / chocolate inventory). The persisted totals live in UserProfile.VasebreakerPottedPlants/
+    // VasebreakerChocolateCount; the live counters also let probes observe the exact branch.
+    private int _vasebreakerPottedPlantsWon;
+    private int _vasebreakerChocolatesWon;
+    public int VasebreakerPottedPlantsWon => _vasebreakerPottedPlantsWon;
+    public int VasebreakerChocolatesWon => _vasebreakerChocolatesWon;
     // Diagnostics / probe counters (not part of wallet).
     private int _coinDropRollCount;
     private int _coinDropMoneyCount;
@@ -168,6 +175,8 @@ public sealed partial class LevelRuntime
         _coinsCollected = 0;
         _levelCoinsCollected = 0;
         _diamondsCollected = 0;
+        _vasebreakerPottedPlantsWon = 0;
+        _vasebreakerChocolatesWon = 0;
         _coinDropRollCount = 0;
         _coinDropMoneyCount = 0;
         _coinDropSunBurstCount = 0;
@@ -431,12 +440,21 @@ public sealed partial class LevelRuntime
             animPhase = (float)_rng.NextFloatRange(0.99);
             animRateFps = 50f + (float)_rng.NextFloatRange(30f);
         }
-        else
+        else if (kind is CoinKind.Silver or CoinKind.Gold)
         {
             posX -= 10f;
             posY -= 8f;
             animPhase = (float)_rng.NextFloatRange(0.99);
             animRateFps = definitionFps * (0.6f + (float)_rng.NextFloatRange(0.4));
+        }
+        else
+        {
+            // R165 original COIN_AWARD_MONEY_BAG/BAG_DIAMOND/PRESENT/CHOCOLATE (CoinInitialize
+            // 201-314, 297-308): no position offset and no attached coin reanim, therefore no
+            // CoinInitialize animation RNG draws. Only the shared COIN_MOTION_COIN three draws
+            // below apply.
+            animPhase = 0f;
+            animRateFps = 0f;
         }
 
         float velocityX;
@@ -459,7 +477,7 @@ public sealed partial class LevelRuntime
         }
 
         var arrow = bouncyArrow && kind is CoinKind.Silver or CoinKind.Gold;
-        var disappear = kind == CoinKind.Diamond || arrow
+        var disappear = kind == CoinKind.Diamond || arrow || CoinRules.IsAwardItem(kind)
             ? CoinRules.ExtendedDisappearTicks
             : CoinRules.DefaultDisappearTicks;
         var id = _nextCoinId++;
@@ -471,7 +489,8 @@ public sealed partial class LevelRuntime
             AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder());
         // Coin::PlayLaunchSound: FOLEY_CHIME for diamond. Only the audible sample is available in
         // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
-        if (kind == CoinKind.Diamond && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
+        if ((kind == CoinKind.Diamond || kind is CoinKind.AwardPresent or CoinKind.AwardChocolate)
+            && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
             Audio.PlaySfx("chime.ogg", -4f);
         if (motion == CoinSpawnMotion.LawnmowerCoin)
         {
@@ -515,6 +534,19 @@ public sealed partial class LevelRuntime
     {
         if (coin.Collected)
             return false;
+        if (CoinRules.IsAwardItem(coin.Kind))
+        {
+            // Coin.cpp 1413-1455: award items use their source image width/height; present is
+            // drawn/hit at mPosY-20. Moneybag small art is 91x78, Present 80x80, chocolate 57x66.
+            var (w, h, offsetY) = coin.Kind switch
+            {
+                CoinKind.AwardPresent => (80f, 80f, -20f),
+                CoinKind.AwardChocolate => (57f, 66f, 0f),
+                _ => (91f, 78f, 0f),
+            };
+            return point.X >= coin.X && point.X < coin.X + w &&
+                   point.Y >= coin.Y + offsetY && point.Y < coin.Y + offsetY + h;
+        }
         var whack = WhackAZombieActive;
         var extraX = whack ? CoinRules.WhackExtraClickX : 0f;
         var extraBottom = whack ? CoinRules.WhackExtraClickHeight : 0f;
@@ -527,7 +559,9 @@ public sealed partial class LevelRuntime
         if (coin.Collected)
             return coin;
         coin = coin with { Collected = true, FadeTicks = 0 };
-        if (setBankFade)
+        // Original award item Collect() branches return before the money ShowCoinBank path:
+        // no coin-bank fade is armed for COIN_AWARD_* items.
+        if (setBankFade && !CoinRules.IsAwardItem(coin.Kind))
             _coinBankFadeTicks = CoinRules.CoinBankFadeTicks;
         if (playCollectSound)
         {
@@ -669,6 +703,13 @@ public sealed partial class LevelRuntime
         {
             var coin = _coins[i];
             coin = coin with { Age = coin.Age + 1 };
+            if (coin.Collected && CoinRules.IsAwardItem(coin.Kind))
+            {
+                // R165 Coin.cpp 1047-1247 Collect() for COIN_AWARD_*: present/chocolate grant
+                // their item immediately; bags fan out real coins. No bank flight occurs.
+                ResolveVasebreakerAwardCoin(i, coin);
+                continue;
+            }
             if (coin.FadeTicks > 0)
             {
                 coin = coin with { FadeTicks = coin.FadeTicks - 1 };
@@ -812,6 +853,73 @@ public sealed partial class LevelRuntime
     /// <summary>R147 P46 Board::ShowCoinBank at GoldMagnet entering SUCKING: fade count=1000.</summary>
     public void GoldMagnetShowBankRequest() => _coinBankFadeTicks = CoinRules.CoinBankFadeTicks;
 
+
+    /// <summary>R165 Coin::Collect 1047-1247 for the four ENDLESS award item coins.
+    /// COIN_AWARD_BAG_DIAMOND fans out 1 diamond; COIN_AWARD_MONEY_BAG fans out 5 gold;
+    /// COIN_AWARD_PRESENT/CHOCOLATE grant their Zen-Garden item (counts persisted on the
+    /// profile because Zen Garden is outside this port) and show the original advice.
+    /// Every collected ENDLESS award proceeds to FadeOutLevel, as the source does at 1083/1155/1227.</summary>
+    private void ResolveVasebreakerAwardCoin(int index, CoinToken coin)
+    {
+        _coins.RemoveAt(index);
+        switch (coin.Kind)
+        {
+            case CoinKind.AwardBagDiamond:
+                if (!ResumeAudioSilent) Audio.PlaySfx("chime.ogg", -3f); // SOUND_DIAMOND stand-in
+                FanOutCoinsForTest(CoinKind.Diamond, 1, coin.X, coin.Y);
+                break;
+            case CoinKind.AwardMoneyBag:
+                Audio.PlayCue("coin_collected"); // FOLEY_COIN
+                FanOutCoinsForTest(CoinKind.Gold, 5, coin.X, coin.Y);
+                break;
+            case CoinKind.AwardPresent:
+                _vasebreakerPottedPlantsWon++;
+                PersistVasebreakerReward(CoinKind.AwardPresent);
+                ShowBoardAdvice("ADVICE_FOUND_PLANT");
+                break;
+            case CoinKind.AwardChocolate:
+                _vasebreakerChocolatesWon++;
+                PersistVasebreakerReward(CoinKind.AwardChocolate);
+                ShowBoardAdvice("ADVICE_FOUND_CHOCOLATE");
+                break;
+        }
+        GD.Print($"LEVEL vasebreaker AWARD ITEM collected kind={coin.Kind} id={coin.Id} " +
+                 $"plants={_vasebreakerPottedPlantsWon} chocolate={_vasebreakerChocolatesWon} tick={BattleTick}");
+        if (_vasebreakerReplayAwardPending && _vasebreakerReplayAwardCoinId == coin.Id)
+        {
+            // Original Board::FadeOutLevel is called at the end of Coin::Collect for the award
+            // money bag; the board then enters the normal 600-tick fade -> Won (no AwardScreen).
+            _vasebreakerReplayAwardPending = false;
+            _vasebreakerReplayAwardCoinId = -1;
+            BeginNoRewardFadeOut();
+        }
+        if (_scaryPotterEndlessAwardPending && _scaryPotterEndlessAwardCoinId == coin.Id)
+        {
+            _scaryPotterEndlessAwardPending = false;
+            _scaryPotterEndlessAwardCoinId = -1;
+            ScaryPotterEndlessFadeOut();
+        }
+    }
+
+    /// <summary>Persist collected potted-plant/chocolate ENDLESS reward counts. Nullable profile
+    /// fields stay null for legacy saves; first reward sets them to 1.</summary>
+    private void PersistVasebreakerReward(CoinKind kind)
+    {
+        if (_replayingResume) return;
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            if (kind == CoinKind.AwardPresent)
+                profile.VasebreakerPottedPlants = Math.Max(0, profile.VasebreakerPottedPlants ?? 0) + 1;
+            else if (kind == CoinKind.AwardChocolate)
+                profile.VasebreakerChocolateCount = Math.Min(10, Math.Max(0, profile.VasebreakerChocolateCount ?? 0) + 1);
+            UserProfileStore.Save(profile);
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL vasebreaker reward save failed kind={kind}: {exception.Message}");
+        }
+    }
     /// <summary>Coin::ScoreCoin for money: Die(); AddCoins(GetCoinValue); mCoinsCollected += value;
     /// mLevelCoinsCollected++ for silver/gold; mDiamondsCollected++ for diamond. The wallet is
     /// persisted immediately on a live run. During deterministic resume replay, counters are

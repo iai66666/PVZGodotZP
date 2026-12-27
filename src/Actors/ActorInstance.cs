@@ -36,6 +36,9 @@ public sealed partial class ActorInstance
     public bool ImitaterTargetIsPumpkinPlant { get; set; }
     public bool ImitaterTargetIsFlyingPlant { get; set; }
     public bool IsImitaterCopy { get; set; }
+    /// <summary>R165 Vasebreaker SEED_LEFTPEATER: draws mirrored and fires to the left. Its
+    /// stats/sprite data are REPEATER's; this transient flag supplies the original seed variant.</summary>
+    public bool LeftFacingShooter { get; set; }
     public bool ImitaterLessWashed => ImitaterTargetId is "HYPNOSHROOM" or "HYPNO_SHROOM" or "SQUASH"
         or "POTATOMINE" or "POTATO_MINE" or "GARLIC" or "LILYPAD" or "LILY_PAD";
 

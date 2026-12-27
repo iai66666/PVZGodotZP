@@ -5,6 +5,7 @@
   "area": 5,
   "sub": 6,
   "type": "adventure",
+  "finishedAdventureReplaySchedule": true,
   "capabilities": {
     "levelScene": true
   },

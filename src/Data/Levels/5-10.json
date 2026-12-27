@@ -5,6 +5,7 @@
   "area": 5,
   "sub": 10,
   "type": "adventure",
+  "finishedAdventureReplaySchedule": true,
   "capabilities": {
     "levelScene": true
   },
@@ -121,6 +122,11 @@
       ],
       "flagWaveEvery": 0,
       "zombiePool": "allowedZombies",
+      "introduction": {
+        "zombie": "BOSS",
+        "addAtHalf": true,
+        "addAtFinal": true
+      },
       "budgets": [
         {
           "index": 0,
@@ -346,11 +352,13 @@
           "pointsAfterFlag": 6,
           "pointMultiplier": 1,
           "pointsAfterMultiplier": 6,
-          "introZombie": null,
-          "forcedZombies": [],
+          "introZombie": "BOSS",
+          "forcedZombies": [
+            "BOSS"
+          ],
           "missingZombies": [],
-          "pointsAfterMissing": 6,
-          "spendBudget": 6
+          "pointsAfterMissing": -4,
+          "spendBudget": 0
         },
         {
           "index": 16,
@@ -551,7 +559,7 @@
           "pointsAfterFlag": 16,
           "pointMultiplier": 1,
           "pointsAfterMultiplier": 16,
-          "introZombie": null,
+          "introZombie": "BOSS",
           "forcedZombies": [
             "ZOMBIE",
             "ZOMBIE",
@@ -562,6 +570,7 @@
             "ZOMBIE",
             "ZOMBIE",
             "FLAG_ZOMBIE",
+            "BOSS",
             "GARGANTUAR"
           ],
           "missingZombies": [
@@ -572,7 +581,7 @@
             "LADDER_ZOMBIE",
             "CATAPULT_ZOMBIE"
           ],
-          "pointsAfterMissing": -15,
+          "pointsAfterMissing": -25,
           "spendBudget": 0
         }
       ]
@@ -580,8 +589,8 @@
   },
   "firstCountdownReplay": 1800,
   "music": {
-    "track": "grazetheroof",
-    "loopOffsetSeconds": 3.999637188208617
+    "track": "brainiac",
+    "loopOffsetSeconds": 0
   },
   "ui": {
     "label": "Level 5-10"
@@ -708,6 +717,15 @@
     "fade": "white",
     "awardMusic": "",
     "text": "SILVER_SUNFLOWER_TROPHY"
+  },
+  "dave": {
+    "variants": [
+      {
+        "id": "boss-2300",
+        "startKey": 2300,
+        "hooks": []
+      }
+    ]
   },
   "boss": {
     "enabled": true,

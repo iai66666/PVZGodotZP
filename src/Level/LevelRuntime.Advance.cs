@@ -81,7 +81,10 @@ public sealed partial class LevelRuntime
         {
             BoardAdviceTicksRemaining--;
             if (BoardAdviceTicksRemaining == 0)
+            {
                 BoardAdviceKey = string.Empty;
+                BoardAdviceText = string.Empty;
+            }
         }
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
         // r118: Board::Update 5800 only advances it while mIceTrapCounter == 0 (the Ice-shroom
@@ -139,6 +142,7 @@ public sealed partial class LevelRuntime
                 if (!DaveTimelineFrozen)
                     ApplyDaveTimelineJump();
                 AdvanceAudioTimeline();
+                AdvanceBossIntroTimeline();
                 if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed &&
                     TimelineTick >= ChooserEntryTick)
                 {
@@ -156,6 +160,7 @@ public sealed partial class LevelRuntime
                 TimelineTick += 10;
                 cutsceneFogTick = true;
                 AdvanceAudioTimeline();
+                AdvanceBossIntroTimeline();
                 if (TimelineTick >= _lawnEndTick)
                     EnterReadyOrBattle();
                 break;
@@ -255,12 +260,21 @@ public sealed partial class LevelRuntime
         if (!_previewFadeTriggered && music != null && fadeStartTick >= 0 && TimelineTick >= fadeStartTick)
         {
             _previewFadeTriggered = true;
-            // FadeOutTicks is a 100 Hz tick count, exactly like the original Music::FadeOut
-            // counter (CutScene.cpp:1293 FadeOut(150); Music.cpp:543-552 decrements it once per
-            // 100 Hz update).  r118 fixes the previous /1000 (10x too short) conversion.
-            var fadeSeconds = Math.Max(0.05f, music.FadeOutTicks / 100f);
-            if (!ResumeAudioSilent) Audio.StopMusic(fadeSeconds);
-            GD.Print($"LEVEL preview music fade-out tick={TimelineTick} fade={fadeSeconds:F2}s");
+            if (IsBossLevelActive && _introBossMusicStarted)
+            {
+                // R165 B3 CutScene.cpp 1280-1294: on the final boss the theme was already switched
+                // to Brainiac Maniac at aTimeSeedBankOnStart and ReadySetPlant must NOT FadeOut it.
+                GD.Print($"LEVEL preview music fade-out skipped tick={TimelineTick} (final boss: theme already switched)");
+            }
+            else
+            {
+                // FadeOutTicks is a 100 Hz tick count, exactly like the original Music::FadeOut
+                // counter (CutScene.cpp:1293 FadeOut(150); Music.cpp:543-552 decrements it once per
+                // 100 Hz update).  r118 fixes the previous /1000 (10x too short) conversion.
+                var fadeSeconds = Math.Max(0.05f, music.FadeOutTicks / 100f);
+                if (!ResumeAudioSilent) Audio.StopMusic(fadeSeconds);
+                GD.Print($"LEVEL preview music fade-out tick={TimelineTick} fade={fadeSeconds:F2}s");
+            }
         }
 
         if (!_sodFoleyPlayed && HasSod && TimelineTick >= SodStartTick)
@@ -322,6 +336,17 @@ public sealed partial class LevelRuntime
         // 255->128; sod/mower/Ready use their existing absolute timeline ticks.
         _chooserConfirmed = true;
         _chooserConfirmTick = Tick;
+        if (IsSurvivalMode && _survivalRepickPending)
+        {
+            // CutScene::EndSeedChooser: mCutsceneTime returns to the 4250 checkpoint and the
+            // SAME timeline resumes -> 4250..4750 chooser slides off, 4500..6000 pan-left, then
+            // (fog time) READY SET PLANT 1830 ticks and Battle. Seed bank is rebuilt now.
+            _survivalRepickPending = false;
+            ApplySurvivalRepickCards();
+            Phase = LevelPhase.LawnLay;
+            LogPhase(Phase, "survival repick chooser confirmed -> resume cutscene pan-left");
+            return;
+        }
         if (HasLawnLay || (_cameraTrack != null && TimelineTick < _introEndTick))
         {
             Phase = LevelPhase.LawnLay;
@@ -383,6 +408,15 @@ public sealed partial class LevelRuntime
                     Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
                 GD.Print($"LEVEL battle music track={music.Track} loopOffset={music.LoopOffsetSeconds:F6}");
             }
+        }
+        if (IsSurvivalMode && _survivalStage == 0)
+            ShowSurvivalOpeningAdvice();
+        if (IsSurvivalMode && _survivalRepickCutscene)
+        {
+            _survivalRepickCutscene = false;
+            _survivalRepickCameraTrack = null;
+            StartSurvivalStageBattleMusic();
+            GD.Print($"LEVEL survival repick cutscene end -> battle stage={_survivalStage} timeline={TimelineTick}");
         }
     }
 
