@@ -1276,6 +1276,41 @@ void fragment() {
         _combinedLayersMode = wantCombined;
         if (wantCombined)
             EnsureCombinedMaterials();
+        if (wantCombined)
+        {
+            // Fast path: one CanvasItem per contiguous run of tracks sharing a material.
+            // All combined tracks of this player therefore often live in one draw layer,
+            // while preserving the original render-group / track order.
+            for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
+            {
+                List<int>? run = null;
+                var runNormalOnly = false;
+                for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+                {
+                    var track = _definition.Tracks[trackIndex];
+                    if (RenderGroupOf(track) != group || !HasDrawableCel(track))
+                        continue;
+                    _layerTrackOrder.Add(trackIndex);
+                    var normalOnly = IgnoreColorOverrideTracks.Contains(track.Name);
+                    if (run != null && normalOnly != runNormalOnly)
+                    {
+                        AppendCombinedBatchLayer(group, run, runNormalOnly);
+                        run = null;
+                    }
+                    if (run == null)
+                    {
+                        run = new List<int>();
+                        runNormalOnly = normalOnly;
+                    }
+                    run.Add(trackIndex);
+                }
+                if (run != null)
+                    AppendCombinedBatchLayer(group, run, runNormalOnly);
+            }
+            RefreshClipMaterials();
+            RefreshCombinedMaterialColors();
+            return;
+        }
         // Draw order is the original render-group order: all base-group tracks by index, then
         // the shield group, then the over-shield group. For plants every track is base-group,
         // so the historical ascending-index order is unchanged.
@@ -1373,6 +1408,28 @@ void fragment() {
         // R149: track layers may be built lazily on first draw after the filter was requested.
         if (_imitaterFilterMaterial is not null)
             for (var fi = 0; fi < _trackLayers.Count; fi++) _trackLayers[fi].Material = _imitaterFilterMaterial;
+    }
+
+    private void AppendCombinedBatchLayer(int group, List<int> indices, bool normalOnly)
+    {
+        if (indices.Count == 0)
+            return;
+        var layer = new ReanimTrackLayer
+        {
+            Name = $"Batch_{_trackLayers.Count:00}_G{group}_{(normalOnly ? "Norm" : "Combined")}",
+            OwnerPlayer = this,
+            TrackIndex = indices[0],
+            AdditivePass = false,
+            Combined = !normalOnly,
+            BatchTrackIndices = indices,
+            BatchGroup = group,
+            Visible = false,
+        };
+        if (!normalOnly)
+            layer.Material = group == RenderGroupShield ? _combinedShieldMaterial : _combinedBaseMaterial;
+        AddChild(layer);
+        layer.SetProcess(false);
+        _trackLayers.Add(layer);
     }
 
     /// <summary>Ordered normal/additive leaf layers for one attached reanim, after its host track.</summary>
@@ -1966,6 +2023,18 @@ void fragment() {
     internal int RenderTrackLayer(ReanimTrackLayer layer, int trackIndex, bool additive) =>
         DrawTrackOn(layer, trackIndex, additive, null, layer.Combined) ? 1 : 0;
 
+    internal int RenderCombinedBatchLayer(ReanimTrackLayer layer)
+    {
+        var drawn = 0;
+        var indices = layer.BatchTrackIndices;
+        if (indices == null)
+            return 0;
+        for (var i = 0; i < indices.Count; i++)
+            if (DrawTrackOn(layer, indices[i], false, null, layer.Combined))
+                drawn++;
+        return drawn;
+    }
+
     /// <summary>Draw one track of an inline attachment into the host's ordered leaf layer.
     /// r92: an inline-attached reanim keeps its own Visible flag; hiding the child (probe /
     /// layer-isolation or gameplay visibility) suppresses its contribution inside the host.</summary>
@@ -2019,6 +2088,7 @@ void fragment() {
             info = overrideInfo;
         if (info == null)
             return false;
+        _definition.EnsureAtlas();
 
         var alpha = missingCel ? keepAlpha : Mathf.Lerp(frameBefore.A, frameAfter.A, fraction);
         alpha *= tint.A * Mathf.Clamp(Opacity, 0f, 1f);
@@ -2064,13 +2134,18 @@ void fragment() {
         var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
         var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);
         canvas.DrawSetTransformMatrix((parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad);
+        var drawTexture = info.AtlasTexture ?? info.Texture;
+        if (info.AtlasTexture != null)
+        {
+            source.Position += new Vector2(info.AtlasOffsetX, info.AtlasOffsetY);
+        }
         if (combined)
         {
             // The layer's ShaderMaterial (blend_premul_alpha) folds this track's normal and
             // immediate extra-additive passes into one quad. alpha already contains tint.A;
             // the shader's tint_alpha uniform supplies that factor again.
             var vertexAlpha = tint.A > 0.0001f ? alpha / tint.A : 0f;
-            canvas.DrawTextureRectRegion(info.Texture, destination, source, new Color(1f, 1f, 1f, vertexAlpha));
+            canvas.DrawTextureRectRegion(drawTexture, destination, source, new Color(1f, 1f, 1f, vertexAlpha));
         }
         else
         {
@@ -2078,7 +2153,7 @@ void fragment() {
                 ? new Color(extraAdditive.R, extraAdditive.G, extraAdditive.B,
                     alpha * extraAdditive.A)
                 : new Color(tint.R, tint.G, tint.B, alpha);
-            canvas.DrawTextureRectRegion(info.Texture, destination, source, color);
+            canvas.DrawTextureRectRegion(drawTexture, destination, source, color);
         }
         canvas.DrawSetTransformMatrix(Transform2D.Identity);
         return true;
@@ -2126,6 +2201,8 @@ internal partial class ReanimTrackLayer : Node2D
     public int TrackIndex;
     public bool AdditivePass;
     public bool Combined;
+    public List<int>? BatchTrackIndices;
+    public int BatchGroup;
     /// <summary>r123: index into ReanimPlayer.TrackParticles when this leaf draws an attached particle system (not a reanim track).</summary>
     public int ParticleAttachmentIndex = -1;
 
@@ -2137,7 +2214,9 @@ internal partial class ReanimTrackLayer : Node2D
 
     public override void _Draw()
     {
-        if (AttachmentPlayer != null)
+        if (BatchTrackIndices != null)
+            OwnerPlayer?.RenderCombinedBatchLayer(this);
+        else if (AttachmentPlayer != null)
             AttachmentPlayer.RenderAttachmentTrackLayer(this, TrackIndex, AdditivePass);
         else if (ParticleAttachmentIndex >= 0)
             OwnerPlayer?.RenderTrackParticleLayer(this, TrackIndex, ParticleAttachmentIndex, AdditivePass);

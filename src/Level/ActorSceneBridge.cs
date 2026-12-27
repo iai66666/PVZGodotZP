@@ -460,6 +460,12 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             SyncBossBungeeLayer(); // R163: set BungeeAboveBoss + ZIndex for a Bungee spawned into a Boss board
             if (actor.State.IsPlant && !actor.State.IsPreview)
                 SortPlantActorsBySourceRenderOrder();
+            // v1.0.5: a normal render frame no longer repeats ApplyVisualState (100 Hz Tick
+            // owns that state pass). Present the newly spawned/preview actor once now, after
+            // all spawn-time state/ZIndex adjustments, so the pre-first-tick frame is valid
+            // (initial animation pose, ink bounds, health-anchor placement). Staged actors
+            // are already presented by ReleaseStagedActor's SyncVisualFrame.
+            actor.SyncVisualFrame();
             // r44: wave requests carry RollInitializeSpawnX and therefore do not know their
             // X until ActorSimulation.Spawn has drawn it in the original RNG order. Record
             // the actually spawned state (rolled X/Y for waves, resolved jitter for previews /
@@ -1848,6 +1854,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             return actor.State;
         return null;
     }
+
 
     public IReadOnlyList<ActorSnapshot> SnapshotActors()
     {

@@ -253,12 +253,15 @@ public abstract partial class Actor : Node2D
         }
     }
 
+    private bool _inRenderProcess;
     public override void _Process(double delta)
     {
         _ = delta;
         if (_animationsFrozen)
             return;
-        SyncVisualFrame();
+        _inRenderProcess = true;
+        try { SyncVisualFrame(); }
+        finally { _inRenderProcess = false; }
     }
 
     /// <summary>
@@ -286,7 +289,15 @@ public abstract partial class Actor : Node2D
         Sprite?.SetShadowVisible(State.IsAlive);
 
         ApplyPoolFloatingOffset();
-        ApplyVisualState();
+        // Tick(host) already applies state-driven visuals at 100 Hz. A render frame that
+        // happens between ticks does not need to repeat that state pass; explicit external
+        // SyncVisualFrame calls and the headless Tick() path still apply it.
+        // Airborne sky-drop cargo (BungeeDropImmune) keeps the original per-render Apply:
+        // its single-tick visual offset is sampled by the health-anchor placement on each
+        // frame (the old V100 probe exposed an 8 px label drift otherwise). This is a tiny
+        // transient subset; normal battle actors stay tick-only.
+        if (!_inRenderProcess || (State.IsZombie && State.BungeeDropImmune))
+            ApplyVisualState();
         // R149 P49: ImitaterMorph washed-out filter is re-applied after all animation/clip
         // materials are assigned each visual sync (body + head + attached extra heads).
         if (State.IsImitaterCopy && Sprite is not null)
