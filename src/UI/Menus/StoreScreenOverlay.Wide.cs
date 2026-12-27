@@ -62,6 +62,13 @@ public partial class StoreScreenOverlay
         var offset = WidescreenLayout.ContentOffset(visible).X;
         if (offset <= 0.01f)
             return;
+        // v1.0.1: IsWideViewport now also covers 16:10/4:3 screens (visible 800..1066.667 wide,
+        // 1066 art side-cropped). The wide store overlay draws its 1066 textures into a
+        // VisibleStoreRect sized 800+2*offset, which would squeeze art on those narrower
+        // screens; keep it for the full 1066/1066.667 viewport only and let the original
+        // 800x600 store stay centered on pure black instead (no stretch).
+        if (visible.X < WidescreenArt.WideWidth - 0.5f)
+            return;
         var day = WidescreenArt.StoreBackground(false);
         var night = WidescreenArt.StoreBackground(true);
         var car = WidescreenArt.StoreCarDay();

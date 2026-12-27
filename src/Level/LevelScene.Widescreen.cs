@@ -193,7 +193,10 @@ public partial class LevelScene
     {
         if (WsOffsetX <= 0.01f || !WidescreenArt.IsActive(this))
             return false;
-        return WidescreenArt.DrawOriginalAwardWide(canvas, back, new Vector2(-WsOffsetX, 0f));
+        // v1.0.1: center the 1066-wide page at content x=-133 (not -O): on a narrower screen
+        // (visible 960/1066 at O 80/133) both sides are cropped equally and the centred
+        // card/text column stays on the centred 800 content root. At 16:9 -133 == -O(exact).
+        return WidescreenArt.DrawOriginalAwardWide(canvas, back, WidescreenArt.Origin1066(this));
     }
 
     /// <summary>

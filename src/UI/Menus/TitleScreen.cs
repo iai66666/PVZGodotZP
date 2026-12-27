@@ -81,8 +81,9 @@ public partial class TitleScreen : Control
     private ulong _readyMsec;
     private readonly List<ReanimPlayer> _effects = new();
 
-    /// <summary>r108: what the current title frame paints (probe/log observability): boot_black /
-    /// error_black / original_800_blur_fallback / pack_titlescreen_1066x600.</summary>
+    /// <summary>v1.0.1: what the current title frame paints (probe/log observability): boot_black /
+    /// error_black / original_800_black_fallback (original art centered, sides pure black) /
+    /// pack_titlescreen_1066x600 (real wide art; sides are cropped on screens narrower than 16:9).</summary>
     public string BackgroundKind
     {
         get
@@ -93,7 +94,7 @@ public partial class TitleScreen : Control
                 return "error_black";
             return WidescreenArt.IsActive(this) && WidescreenArt.TitleBackground() != null
                 ? WidescreenArt.TitleWideKind
-                : "original_800_blur_fallback";
+                : "original_800_black_fallback";
         }
     }
 
@@ -239,25 +240,6 @@ public partial class TitleScreen : Control
         QueueRedraw();
     }
 
-    /// <summary>r108: BootLogo/Error stay flat black. The Title page with 16:9 ON + a real
-    /// 1066x600 logical viewport draws the dedicated native 1066x600 illustration itself, so the
-    /// backdrop is simply black behind it (no blur, no feather, no leftover extension). OFF /
-    /// non-16:9 / missing-or-wrong-size art keep the r104 soft blurred extension of the original
-    /// 800x600 title bitmap.</summary>
-    private void UpdateWidescreenBackdrop()
-    {
-        if (_phase != Phase.Title || _titleBackground == null)
-        {
-            WidescreenBackdrop.SetBlack();
-            return;
-        }
-        var wide = WidescreenArt.IsActive(this) ? WidescreenArt.TitleBackground() : null;
-        if (wide != null)
-            WidescreenBackdrop.SetBlack(); // native wide illustration covers every pixel itself
-        else
-            WidescreenBackdrop.SetBlurredExtension(_titleBackground);
-    }
-
     public override void _Process(double delta)
     {
         if (_phase == Phase.Error)
@@ -278,7 +260,6 @@ public partial class TitleScreen : Control
             }
         }
         _lastFrameUsec = frameNowUsec;
-        UpdateWidescreenBackdrop();
         StartupFrameCapture.Tick(this, delta);
         _sceneElapsed += (float)delta;
         if (_autoClickSeconds > 0f && !_autoClicked && _loadingComplete && !_transitioning &&
@@ -526,7 +507,8 @@ public partial class TitleScreen : Control
         // bitmap at the content-root left (-133 at a raw 1280x720 window) so it covers the whole
         // visible span. Logo / loading bar / sod effects / label below stay at their original
         // 800x600 content coordinates in this centered root -> screen centre stays centre.
-        // 4:03 / non-16:9 / missing wide art keep the original 800x600 illustration + blur fallback.
+        // v1.0.1: OFF / 16:9-art not usable -> original 800x600 illustration centered; the
+        // solid-black WidescreenBackdrop shows through on every uncovered pixel (no blur).
         var wideTitle = WidescreenArt.IsActive(this) ? WidescreenArt.TitleBackground() : null;
         if (wideTitle != null)
         {

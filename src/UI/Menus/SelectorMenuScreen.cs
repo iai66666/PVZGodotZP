@@ -272,9 +272,8 @@ public partial class SelectorMenuScreen : Control
         PlaySound(_rollIn);
 
         BuildSky();
-        // r105: with complete wide art the native wide selector draws every pixel itself (no
-        // blur). Without the local wide layer, keep the r104 blurred-extension fallback.
-        UpdateSelectorBackdrop();
+        // v1.0.1: the wide selector is a complete native illustration; without it the original
+        // 800 selector is centered on the solid-black WidescreenBackdrop (no blur/feather).
         BuildClouds();
         BuildMenuReanim();
         // GameSelector::DrawOverlay draws the level plate whenever the Adventure
@@ -453,18 +452,6 @@ public partial class SelectorMenuScreen : Control
         });
         if (wide)
             GD.Print($"WIDESCREEN selector sky: native {texture.GetWidth()}x{texture.GetHeight()} at content x={WidescreenArt.SelectorWideOffsetX}");
-    }
-
-    /// <summary>r105: the wide selector variant is a complete native illustration, so no blurred
-    /// extension may be built behind it. Missing/inactive wide art keeps the r104 fallback.</summary>
-    private void UpdateSelectorBackdrop()
-    {
-        if (_selectorArtWide)
-        {
-            WidescreenBackdrop.SetBlack();
-            return;
-        }
-        WidescreenBackdrop.SetBlurredExtension(WidescreenBackdrop.ComposeSelectorArt(_originalSelector), "SelectorScreenArt");
     }
 
     private void BuildClouds()

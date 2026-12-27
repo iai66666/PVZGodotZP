@@ -7,20 +7,23 @@ using PVZGodotZP.UI.Startup;
 namespace PVZGodotZP.UI;
 
 /// <summary>
-/// r104: 16:9 display-mode helpers.
-///   OFF (MenuSettings.Widescreen16x9 == false): ContentScaleAspect=Keep -> 800x600 centered
-///        with black pillar/letterbox bars in any window shape (fractional scaling).
-///   ON : ContentScaleAspect=Expand -> at 1280x720 the logical viewport is 1066x600; the
-///        original 800x600 stage stays centered at ((visible-800)/2,0) and is never scaled or
-///        re-laid-out. Scenes whose real art extends beyond 800x600 (LevelScene background,
-///        street and lawn; Intro10) pass allowOverflow=true so the existing world drawing
-///        spills to the full visible view instead of showing a fabricated backdrop. Scenes
-///        whose art is a fixed 800x600 illustration (title, selector, options) keep clipping
-///        and use WidescreenBackdrop for a soft extension of that same art.
-/// r108: the Title page has its own local 1066x600 illustration (TitleScreen passes
-///        allowOverflow=true just like the wide Selector); fixed 800x600 pages still clip.
-///        Full Screen toggles go through SetFullscreen so leaving fullscreen restores a real
-///        16:9 client area when the 16:9 setting is ON (never the 800x600 startup default).
+/// v1.0.1 multi-aspect display-mode helpers.
+///   Target base: 4:3 mode -> 800x600, 16:9 mode -> 1066x600. The target ratio is compared
+///   with the real window client ratio, re-evaluated whenever the window size/mode changes:
+///     screen ratio &gt; target ratio  -> Aspect=Keep with the target base: the logical
+///         visible rect is exactly the target base; the whole game is centered with pure
+///         black pillar bars (e.g. 2400x1080 phone in 16:9 mode -> 1066x600 + side black).
+///     screen ratio &lt;= target ratio -> Aspect=Expand with the original 800x600 base: the
+///         old narrow-screen crop behaviour is kept (16:10 -> visible 960x600, 4:3 ->
+///         800x600; a 16:9 1280x720/1920x1080 window -> 1066x600).
+///   The original 800x600 stage stays centered at ((visible-800)/2,(visible-600)/2) and is
+///   never scaled or re-laid-out. Scenes whose real art extends beyond 800x600 (LevelScene
+///   background, street and lawn; Intro10) pass allowOverflow=true so the existing world
+///   drawing spills to the full visible view. Wide menus draw their real 1066-wide local
+///   illustration centered at content x=-133 and crop its sides on narrow screens; anything
+///   not covered by artwork is pure solid black (WidescreenBackdrop no longer blurs).
+/// r108/r114 behaviour retained: fullscreen exit restores a real 16:9 client when the
+///   setting is ON, and a saved 16:9 windowed session opens with a 16:9 client area.
 /// </summary>
 public static class WidescreenLayout
 {
@@ -32,6 +35,13 @@ public static class WidescreenLayout
     public const int ToggleWindowHeight = 720;
     public const int DefaultWindowWidth = 800;
     public const int DefaultWindowHeight = 600;
+    /// <summary>v1.0.1: logical target base of 16:9 mode (native wide illustration width).</summary>
+    public const int WideBaseWidth = 1066;
+    /// <summary>Target ratio for the Keep decision: 1066/600 for 16:9 mode, 800/600 for 4:3.</summary>
+    public static float TargetAspect(bool widescreen) =>
+        widescreen ? WideBaseWidth / (float)BaseHeight : BaseWidth / (float)BaseHeight;
+    public static Vector2I TargetBaseSize(bool widescreen) =>
+        widescreen ? new Vector2I(WideBaseWidth, BaseHeight) : new Vector2I(BaseWidth, BaseHeight);
 
     private static bool _windowArgParsed;
     private static bool _hasWindowSizeArg;
@@ -138,12 +148,7 @@ public static class WidescreenLayout
         var window = MainWindow;
         if (window == null)
             return;
-        window.ContentScaleMode = Window.ContentScaleModeEnum.CanvasItems;
-        window.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
-        window.ContentScaleSize = new Vector2I(BaseWidth, BaseHeight);
-        var aspect = widescreen ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;
-        if (window.ContentScaleAspect != aspect)
-            window.ContentScaleAspect = aspect;
+        ConfigureDisplayMode(window, widescreen);
         if (!widescreen || !resizeWindow)
             return;
         if (DisplayServer.GetName() == "headless")
@@ -159,7 +164,69 @@ public static class WidescreenLayout
         if (Mathf.Abs(ratio - 4f / 3f) > 0.035f)
             return;
         DisplayServer.WindowSetSize(new Vector2I(ToggleWindowWidth, ToggleWindowHeight));
-        GD.Print($"WIDESCREEN toggle grew 4:3 window {size.X}x{size.Y} -> {ToggleWindowWidth}x{ToggleWindowHeight}");
+        // The window just became a real 16:9 client: re-evaluate against its new ratio.
+        ConfigureDisplayMode(window, widescreen);
+        GD.Print($"WIDESCREEN toggle grew 4:3 window {size.X}x{size.Y} -> {ToggleWindowWidth}x{ToggleWindowHeight} {DescribeState()}");
+    }
+
+    private static Window? _trackedWindow;
+    private static bool _applyingScale;
+
+    /// <summary>
+    /// v1.0.1: the one place that sets the canvas_items/fractional scale contract and picks
+    /// between the two regimes using the REAL window client size:
+    ///   screenRatio &gt; targetRatio  -> ContentScaleSize = target base (16:9:1066x600, 4:3:800x600),
+    ///                             ContentScaleAspect = Keep  -> visible == target base, pure black bars.
+    ///   screenRatio &lt;= targetRatio -> ContentScaleSize = 800x600, Aspect = Expand -> the original
+    ///                             narrow-screen crop (visible width = 600 * screenRatio, height 600;
+    ///                             at 16:9 1280x720/1920x1080 that is 1066.667/1066x600 class target).
+    /// Tracks Window.SizeChanged so dragging/maximizing/fullscreen toggles re-evaluate too.
+    /// </summary>
+    private static void ConfigureDisplayMode(Window window, bool widescreen)
+    {
+        _applyingScale = true;
+        try
+        {
+            window.ContentScaleMode = Window.ContentScaleModeEnum.CanvasItems;
+            window.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
+            var pixelSize = DisplayServer.WindowGetSize();
+            if (pixelSize.X <= 0 || pixelSize.Y <= 0)
+                pixelSize = window.Size;
+            var screenRatio = pixelSize.X > 0 && pixelSize.Y > 0 ? pixelSize.X / (float)pixelSize.Y : 0f;
+            var widerThanTarget = screenRatio > 0f && screenRatio > TargetAspect(widescreen) + 0.00001f;
+            var baseSize = widerThanTarget ? TargetBaseSize(widescreen) : new Vector2I(BaseWidth, BaseHeight);
+            var aspect = widerThanTarget ? Window.ContentScaleAspectEnum.Keep : Window.ContentScaleAspectEnum.Expand;
+            if (window.ContentScaleSize != baseSize)
+                window.ContentScaleSize = baseSize;
+            if (window.ContentScaleAspect != aspect)
+                window.ContentScaleAspect = aspect;
+            TrackWindowSize(window);
+        }
+        finally
+        {
+            _applyingScale = false;
+        }
+    }
+
+    private static void TrackWindowSize(Window window)
+    {
+        if (_trackedWindow != null && GodotObject.IsInstanceValid(_trackedWindow) &&
+            _trackedWindow.GetInstanceId() == window.GetInstanceId())
+            return;
+        if (_trackedWindow != null && GodotObject.IsInstanceValid(_trackedWindow))
+            _trackedWindow.SizeChanged -= OnWindowSizeChanged;
+        _trackedWindow = window;
+        window.SizeChanged += OnWindowSizeChanged;
+    }
+
+    private static void OnWindowSizeChanged()
+    {
+        if (_applyingScale)
+            return;
+        var window = MainWindow;
+        if (window == null || !GodotObject.IsInstanceValid(window))
+            return;
+        ConfigureDisplayMode(window, IsWidescreenEnabled);
     }
 
     public static void ApplyFromSettings(bool resizeWindow = false) =>
@@ -274,12 +341,13 @@ public static class WidescreenLayout
     /// Godot last saw. When the game was launched already fullscreen, that rect is the 800x600
     /// project default; after leaving fullscreen the engine restored 800x600 while the 16:9
     /// setting stayed ON -> visible 800x600 -> IsWideViewport false -> every wide texture was
-    /// replaced by the original 800 art + blur fallback. A windowed 16:9 session can also be
-    /// restored to a non-16:9 DWM/DPI size. On exit we therefore re-assert the stretch contract
-    /// and, when the 16:9 setting is ON, keep a restored 16:9 client size or normalise it to
-    /// 1280x720 (fitted to the screen). With the setting OFF the engine-restored 4:3 window
-    /// stays 800x600 exactly as before. No scene reload: the root binder/backdrop/selector/title
-    /// all recompute from the new real visible rect.
+    /// lost. A windowed 16:9 session can also be restored to a non-16:9 DWM/DPI size. On both
+    /// enter and exit v1.0.1 re-evaluates the stretch contract against the real window ratio
+    /// (ConfigureDisplayMode): a fullscreen 4:3 OFF session on a 16:9 monitor now correctly uses
+    /// Keep/800x600 instead of expanding to 1066; on exit, when the 16:9 setting is ON, keep a
+    /// restored 16:9 client size or normalise it to 1280x720 (fitted to the screen). With the
+    /// setting OFF the engine-restored 4:3 window stays 800x600 exactly as before. No scene
+    /// reload: the root binder/backdrop/selector/title all recompute from the new visible rect.
     /// </summary>
     public static void SetFullscreen(bool enabled, string source = "options")
     {
@@ -292,21 +360,17 @@ public static class WidescreenLayout
         if (enabled)
         {
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+            ConfigureDisplayMode(window, IsWidescreenEnabled);
             GD.Print($"WIDESCREEN fullscreen enter source={source} fixedWide={IsWidescreenEnabled} {DescribeState()}");
             return;
         }
 
         DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
         var restored = DisplayServer.WindowGetSize();
-        // Re-assert the canvas_items/fractional contract after the OS mode switch; the aspect is
-        // taken from the persisted 16:9 setting, never from the restored window shape.
-        window.ContentScaleMode = Window.ContentScaleModeEnum.CanvasItems;
-        window.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
-        window.ContentScaleSize = new Vector2I(BaseWidth, BaseHeight);
         var wide = IsWidescreenEnabled;
-        var aspect = wide ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;
-        if (window.ContentScaleAspect != aspect)
-            window.ContentScaleAspect = aspect;
+        // Re-assert canvas_items/fractional + re-evaluate Keep/Expand against the restored client
+        // ratio (the 16:9 setting alone no longer decides Keep: a 16:10 restored window crops).
+        ConfigureDisplayMode(window, wide);
 
         if (!wide)
         {
@@ -320,6 +384,7 @@ public static class WidescreenLayout
         }
         var target = PreferredWidescreenWindowSize();
         DisplayServer.WindowSetSize(target);
+        ConfigureDisplayMode(window, wide);
         GD.Print($"WIDESCREEN fullscreen exit source={source} restored={restored.X}x{restored.Y} -> normalized={target.X}x{target.Y} (16:9 client) {DescribeState()}");
     }
 
@@ -329,8 +394,8 @@ public static class WidescreenLayout
     /// their drawing, hit rects, DialogDrag limits and GetLocalMousePosition() are unchanged.
     /// allowOverflow=true (LevelScene, Intro10): in widescreen the root is NOT clipped so the real
     /// wider world art (1400x600 backgrounds, actors in the extra area, full-width fades) shows
-    /// through. Menus leave it false: their fixed illustration stays 800x600 and is extended by
-    /// WidescreenBackdrop instead.
+    /// through. Menus leave it false: their fixed illustration stays 800x600; wide menus opt in
+    /// to their real 1066-wide local art, and anything uncovered is pure solid black.
     /// </summary>
     public static void AttachContentRoot(Control root, bool allowOverflow = false)
     {
@@ -355,9 +420,11 @@ public static class WidescreenLayout
             return "window=null";
         var visible = window.GetVisibleRect().Size;
         var offset = ContentOffset(visible);
-        return $"window={DisplayServer.WindowGetSize()} visible={visible.X:0.##}x{visible.Y:0.##} " +
+        var windowSize = DisplayServer.WindowGetSize();
+        var baseSize = window.ContentScaleSize;
+        return $"window={windowSize} visible={visible.X:0.##}x{visible.Y:0.##} " +
                $"offset={offset.X:0.##},{offset.Y:0.##} mode={(window.ContentScaleAspect == Window.ContentScaleAspectEnum.Expand ? "expand" : "keep")} " +
-               $"widescreen={IsWidescreenEnabled}";
+               $"base={baseSize.X}x{baseSize.Y} widescreen={IsWidescreenEnabled}";
     }
 }
 

@@ -100,19 +100,22 @@ public static class WidescreenArt
         }
     }
 
-    /// <summary>True only for the 16:9 logical viewport produced by the 16:9 Expand mode (~1066x600).</summary>
+    /// <summary>
+    /// v1.0.1: true for the 16:9-art viewport of the ON mode: logical height 600 and width from
+    /// 800 (4:3 screen, both sides of the 1066-wide art cropped) up to 1066.667 (16:9 exact).
+    /// Wider screens use Keep with base 1066x600 -> width 1066; 16:10 Expand -> width 960.
+    /// </summary>
     public static bool IsWideViewport(Vector2 visible)
     {
         if (visible.Y <= 1f)
             return false;
-        if (WidescreenLayout.ContentOffset(visible).X <= 0.5f)
-            return false;
-        var expectedWidth = WidescreenLayout.ContentHeight * 16f / 9f; // 600 * 16/9 = 1066.667
+        var maxWidth = WidescreenLayout.ContentHeight * 16f / 9f; // 600 * 16/9 = 1066.667
         return Mathf.Abs(visible.Y - WidescreenLayout.ContentHeight) <= 1.0f &&
-               Mathf.Abs(visible.X - expectedWidth) <= 1.5f;
+               visible.X >= WidescreenLayout.ContentWidth - 1.0f &&
+               visible.X <= maxWidth + 1.5f;
     }
 
-    /// <summary>Widescreen setting ON and a real 16:9 logical viewport (not merely the persisted flag).</summary>
+    /// <summary>Widescreen setting ON and a 16:9-art-compatible logical viewport (height 600, width 800..1066.667).</summary>
     public static bool IsActive(Control owner)
     {
         if (owner == null || !owner.IsInsideTree())
@@ -123,14 +126,15 @@ public static class WidescreenArt
     }
 
     /// <summary>
-    /// Screen-local origin for a 1066x600 wide element inside the centered 800x600 content
-    /// root (-133 at 1066 wide). Kept for the selector sky variant and original-texture helpers.
+    /// Content-local origin for a centered 1066x600 wide element inside the 800x600 content
+    /// root. v1.0.1: always -133 (it was only -133 for visible >= 1066 before): on a narrower
+    /// screen the 1066-wide illustration is centered and both sides are cropped equally.
     /// </summary>
     public static Vector2 Origin1066(Control owner)
     {
         var visible = WidescreenLayout.VisibleSize(owner);
         var offset = WidescreenLayout.ContentOffset(visible);
-        return new Vector2(-offset.X + Mathf.Max(0f, (visible.X - WideWidth) * 0.5f), 0f);
+        return new Vector2((visible.X - WideWidth) * 0.5f - offset.X, 0f);
     }
 
     // ---- the ONLY files read by the optional wide layer (native main-menu selector art) ----
@@ -141,9 +145,10 @@ public static class WidescreenArt
     /// <summary>
     /// r108: TitleScreen-only 16:9 illustration from the user-provided widescreen pack
     /// (title/titlescreen.jpg, 1066x600, byte-identical to the audited original). It is a
-    /// re-composed full illustration, not padding and not a 9-slice source; it replaces the
-    /// blurred r104 side extension only while the 16:9 setting is ON and the real logical
-    /// viewport is 1066x600. Missing/wrong-size art returns null -> original 800 title + blur.
+    /// re-composed full illustration, not padding and not a 9-slice source; it is drawn while
+    /// the 16:9 setting is ON and the logical viewport is 600 high (width 800..1066.667: wider
+    /// screens keep 1066 with black side bars, narrower screens crop the art's sides).
+    /// Missing/wrong-size art returns null -> original 800 title centered on pure black.
     /// </summary>
     public static Texture2D? TitleBackground() => Load("title/titlescreen.jpg", 1066, 600);
 
@@ -174,7 +179,7 @@ public static class WidescreenArt
     // r107: content-aligned horizontal slices of the ORIGINAL 800x600 page bitmaps.
     //
     // Same idea as DrawOriginalChallengeWide above (one original bitmap is cut into
-    // horizontal bands; no wide-patch file, no wide bitmap is written, no blur/soft side),
+    // horizontal bands; no wide-patch file, no wide bitmap is written, no soft side fill),
     // but the band boundaries are chosen from the page's own layout so that every panel,
     // grid, button stone, sketch and frame line stays at its original 800x600 pixel
     // column +133 (the centred content root). Only the plain paper bands just inside
@@ -266,7 +271,7 @@ public static class WidescreenArt
     }
 
     /// <summary>r107 Almanac 16:9: original Almanac_IndexBack / PlantBack / ZombieBack stretched
-    /// horizontally to 1066x600 by its content-aligned paper-band slices. No ambient/blur.</summary>
+    /// horizontally to 1066x600 by its content-aligned paper-band slices. No ambient wash.</summary>
     public static bool DrawOriginalAlmanacWide(CanvasItem canvas, AlmanacPage page, Texture2D? original,
         Vector2 origin) => DrawOriginalWideSlices(canvas, original, origin, AlmanacWideSlicesFor(page));
 

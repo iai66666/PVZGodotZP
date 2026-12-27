@@ -88,10 +88,8 @@ public partial class OptionsMenuScreen : Control
     private void BuildBackdrop()
     {
         var background = _assets.Texture("menu_background.png");
-        if (background != null)
-            WidescreenBackdrop.SetBlurredExtension(background);
-        else
-            WidescreenBackdrop.SetBlack();
+        // v1.0.1: no blurred extension. The original 800x600 background stays centered and
+        // every side band is the solid-black WidescreenBackdrop.
         if (background != null)
         {
             AddChild(new TextureRect

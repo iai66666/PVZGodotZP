@@ -136,7 +136,6 @@ public partial class SelectorMenuScreen
         BuildGrass();
         BuildFlowers();
         FinishRebuiltMenuAtIdle();
-        UpdateSelectorBackdrop();
         QueueRedraw();
         GD.Print($"HD selector refresh done hdEnabled={_assets.MenuLayer?.HdTexturesEnabled} wide={_selectorArtWide} " +
                  $"ms={Time.GetTicksMsec() - started} {HdTexturePack.Describe()}");
@@ -197,7 +196,6 @@ public partial class SelectorMenuScreen
         BuildGrass();
         BuildFlowers();
         FinishRebuiltMenuAtIdle();
-        UpdateSelectorBackdrop();
         QueueRedraw();
     }
 
