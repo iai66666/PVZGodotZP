@@ -322,6 +322,12 @@ public static partial class ActorSimulation
             actor.ChilledTicks--;
 
         var context = new ActorContext(actor, host);
+        // R164 v1.0.6: the garlic yuck-animate tick is the source Animate() call, which runs
+        // after UpdatePlaying (UpdateActions / UpdateZombiePosition). Remember whether the face
+        // was already active at tick start so the tick that RAISES mYuckyFace (inside the eat
+        // timed event during components) does not also increment the counter (source Animate
+        // calls UpdateYuckyFace at its top, before the chew timed-event block sets it).
+        var yuckyBefore = actor.IsZombie && actor.YuckyFace;
         // R107 Zombie::IsImmobilizied (Zombie.cpp 6591-6594) includes ButteredCounter>0.
         // UpdatePlaying 4649-4657 skips ALL UpdateActions/position/prey work while buttered:
         // globally suppress every component's PreTick/Tick (Jack song/timer, Digger tunnel,
@@ -402,13 +408,22 @@ public static partial class ActorSimulation
         // logical mPosY (State.Y) toward Zombie::GetPosYBasedOnRow(mRow) by at most 1 px/tick.
         // Flat rows keep a constant Y; the roof is a real slope and must not snap or be ignored.
         // Frozen / falling / grave-rising heights skip UpdateZombiePosition in the original.
-        // R164: in the source Animate (which raises the garlic counter to 170 and calls SetRow)
-        // runs after UpdateZombiePosition, so the mRow change first drives the stepper on the
-        // NEXT tick. Skip the stepper on the counter==170 tick to keep that order: mPosY stays
-        // at the old row for that tick, then slides 1 px/tick toward row B.
+        // R164 v1.0.6: UpdateYuckyFace (the source Animate call) now runs AFTER this stepper,
+        // so its cnt170 SetRow drives the 1 px/tick slide starting on the NEXT tick exactly as
+        // the source (Animate is after UpdateZombiePosition); no skip flag is needed any more.
         if (actor.IsZombie && actor.IsAlive && !actor.Immobilized && !actor.Falling && !actor.GraveRising &&
-            !actor.BungeeDropImmune && !(actor.YuckyFace && actor.YuckyFaceCounter == 170))
+            !actor.BungeeDropImmune)
             StepZombieRowPosition(actor, host);
+
+        // R164 v1.0.6: GOTY Zombie::Update calls Animate() after UpdatePlaying (UpdateActions /
+        // UpdateZombiePosition): mAnimCounter++, then UpdateYuckyFace for every zombie kind.
+        // Running it here (instead of inside the shared Walker TickActions) means a forced
+        // garlic effect also advances for Catapult/Gargantuar/Boss/ComponentOwnsWalk zombies
+        // (their walker TickActions early-return paths must not swallow it), and the cnt170
+        // SetRow lands after this tick's UpdateZombiePosition. Animate's own top early-return
+        // for IsImmobilizied is mirrored by !actor.Immobilized (yucky counter pauses frozen).
+        if (yuckyBefore && actor.IsZombie && actor.IsAlive && actor.YuckyFace && !actor.Immobilized)
+            actor.GetComponent<WalkerComponent>()?.UpdateYuckyFace(actor, context);
 
         // r116 3-4 P_20 TANGLE_KELP target: attached anim_grab 100 Hz cursor and the source
         // ZombieHeight::HEIGHT_DRAGGED_UNDER branch of UpdateZombiePool (altitude-- every

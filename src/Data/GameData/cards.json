@@ -278,7 +278,11 @@
       "scaleY": 1.1,
       "offsetX": -5,
       "offsetY": 1,
-      "evidence": "GOTY SeedPacket.cpp:339-343 SEED_INSTANT_COFFEE (project COFFEE_BEAN): aScale=0.55 (default 0.5 -> relative 1.1), aOffsetX=0, aOffsetY=9 then +1 y -> anchor (0,10) vs default (5,9) -> delta (-5,1)."
+      "cacheScaleX": 0.8,
+      "cacheScaleY": 0.8,
+      "cacheOriginX": 32,
+      "cacheOriginY": 32,
+      "evidence": "GOTY SeedPacket.cpp:339-343 SEED_INSTANT_COFFEE (project COFFEE_BEAN): aScale=0.55 (default 0.5 -> relative 1.1), aOffsetX=0, aOffsetY=9 then +1 y -> anchor (0,10) vs default (5,9) -> delta (-5,1). v1.0.6: the same original cached-frame path also has a SEED_INSTANT_COFFEE branch in ReanimatorCache::MakeCachedPlantFrame (PvZ-Portable ReanimationLawn.cpp): graphics scale 0.8 with the reanim origin at (32,32) inside the same 120x120 cache = -(aOffset - 12) with aOffset -20, exactly like POTATO_MINE; DrawCachedPlant still draws the cache with its -20 padding. cacheScaleX/Y=0.8, cacheOriginX/Y=32 reproduce that branch; without them the cache is rasterized at scale 1 origin (20,20) -> art about 1.25x too large and shifted."
     },
     {
       "id": "CATTAIL",

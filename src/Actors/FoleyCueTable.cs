@@ -156,6 +156,10 @@ public static class FoleyCueTable
     public const int NewspaperRarrgh = 66;
     public const int NewspaperRip = 67;
     public const int LowGroan = 70;
+    // R164 v1.0.6 garlic: GOTY PvzpFoley.cpp:105 FOLEY_YUCK = enum 72, pitchRange 1.0,
+    // candidates {SOUND_YUCK, SOUND_YUCK, SOUND_YUCK2} (yuck.ogg twice then yuck2.ogg), flags 0.
+    // Played by Zombie::UpdateYuckyFace 4750/4754 (70) and 4772/4776 (no-face 21 jump).
+    public const int Yuck = 72;
     public const int Grassstep = 74;
     public const int Shovel = 75;
     public const int PoleVault = 78;
@@ -274,6 +278,9 @@ public static class FoleyCueTable
         // --- plant actions / explosions / collectibles Foley ---
         ["chomp"] = new(Chomp, new[] { "chomp.ogg", "chomp2.ogg" }, 0f),               // 0x05 FOLEY_CHOMP
         ["chomp_soft"] = new(ChompSoft, new[] { "chompsoft.ogg" }, 4f),                 // 0x06 FOLEY_CHOMP_SOFT
+        // R164 v1.0.6 garlic yuck face (GOTY PvzpFoley.cpp:105; local table row 72): pitch 1.0,
+        // candidate array { yuck.ogg, yuck.ogg, yuck2.ogg } in that original order.
+        ["yuck"] = new(Yuck, new[] { "yuck.ogg", "yuck.ogg", "yuck2.ogg" }, 1f),     // 0x48 FOLEY_YUCK
         ["bigchomp"] = new(BigChomp, new[] { "bigchomp.ogg" }, -2f),                    // 0x3D FOLEY_BIGCHOMP
         ["scream"] = new(Scream, new[] { "scream.ogg" }, 0f),                           // 0x55 FOLEY_SCREAM
         ["reverse_explosion"] = new(ReverseExplosion, new[] { "reverse_explosion.ogg" }, 0f), // 0x39

@@ -162,7 +162,7 @@ public static class HealthOverlayRules
     public const float PlantBodyCoreCenterX = 40f;
     public const float PlantBodyCoreCenterY = 40f;
 
-    /// <summary>Only the four lobbed-thrower plants are moved to the fixed body-core anchor.
+    /// <summary>v1.0.0: only the four lobbed-thrower plants are moved to the fixed body-core anchor.
     /// Cattail keeps its own R156 root anchor in Actor (not touched by this rule).</summary>
     public static bool UsesStablePultBodyCoreAnchor(string? legacyId) =>
         legacyId?.ToUpperInvariant() switch
@@ -170,6 +170,18 @@ public static class HealthOverlayRules
             "CABBAGE_PULT" or "KERNEL_PULT" or "MELON_PULT" or "WINTER_MELON" => true,
             _ => false,
         };
+
+    /// <summary>v1.0.6: GARLIC's own idle animation contains the Garlic_stink track (keyframes 10..15:
+    /// a 19x60 wisp rising -9.8..-34.8px above the bulb). The current-frame ink AABB includes that
+    /// track, so its centre floats up/down through the whole grossout. Anchor only GARLIC's readout
+    /// to the same fixed 80x80 body core; no other plant is added by this rule.</summary>
+    public static bool UsesStableGarlicBodyCoreAnchor(string? legacyId) =>
+        string.Equals(legacyId, "GARLIC", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>v1.0.6: the plants whose readout is pinned to the fixed body core. v1.0.0 added the
+    /// four pults; v1.0.6 adds GARLIC only. Every other plant keeps the original live-ink centre.</summary>
+    public static bool UsesStablePlantBodyCoreAnchor(string? legacyId) =>
+        UsesStablePultBodyCoreAnchor(legacyId) || UsesStableGarlicBodyCoreAnchor(legacyId);
 
     /// <summary>v1.0.0: the Bungee carrier (Diving / DivingScreaming / Rising while its mAltitude is
     /// positive) and its still-carried sky-drop cargo (BungeeDropImmune) are drawn at mPosY - mAltitude.

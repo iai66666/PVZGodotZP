@@ -863,6 +863,9 @@ public partial class AudioDirector : Node
         ["zombie_falling"] = Foley("zombie_falling"),
         ["chomp"] = Foley("chomp"),
         ["chomp_soft"] = Foley("chomp_soft"),
+        // R164 v1.0.6 garlic yuck face: original FOLEY_YUCK (GOTY row 72, pitch 1.0,
+        // candidates yuck/yuck/yuck2). Sounds copied from the EN asset pipeline en/sounds.
+        ["yuck"] = Foley("yuck"),
         ["bigchomp"] = Foley("bigchomp"),
         ["scream"] = Foley("scream"),
         ["reverse_explosion"] = Foley("reverse_explosion"),

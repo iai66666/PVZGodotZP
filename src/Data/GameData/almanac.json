@@ -1409,10 +1409,10 @@
    "cacheAnim": "anim_idle",
    "extraAnims": [],
    "cacheAnimTime": 0.0,
-   "cacheOriginX": 20.0,
-   "cacheOriginY": 20.0,
-   "cacheScaleX": 1.0,
-   "cacheScaleY": 1.0,
+   "cacheOriginX": 32.0,
+   "cacheOriginY": 32.0,
+   "cacheScaleX": 0.8,
+   "cacheScaleY": 0.8,
    "cacheHiddenTracks": [
     "anim_waterline"
    ],

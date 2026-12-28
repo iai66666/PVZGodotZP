@@ -1909,7 +1909,8 @@ void fragment() {
             var cel = Mathf.RoundToInt(f);
             if (cel < 0 || string.IsNullOrEmpty(frameBefore.Image))
                 continue;
-            var info = _definition.GetTexture(frameBefore.Image);
+            var sizedInfo = _definition.GetTexture(frameBefore.Image);
+            var info = sizedInfo;
             if (TrackImageOverrides.TryGetValue(track.Name, out var overrideSymbol) &&
                 _definition.GetTexture(overrideSymbol) is { } overrideInfo)
                 info = overrideInfo;
@@ -1929,7 +1930,11 @@ void fragment() {
             var ry = -Mathf.DegToRad(ky);
             var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
             var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
-            var quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
+            var inkOrigin = new Vector2(x, y);
+            if (sizedInfo is not null && !ReferenceEquals(info, sizedInfo))
+                inkOrigin += xAxis * ((sizedInfo.CelWidth - info.CelWidth) * 0.5f) +
+                             yAxis * ((sizedInfo.CelHeight - info.CelHeight) * 0.5f);
+            var quad = new Transform2D(xAxis, yAxis, inkOrigin);
             var xf = OverlayTransform * quad;
             var w = info.CelWidth;
             var h = info.CelHeight;
@@ -2082,7 +2087,8 @@ void fragment() {
             frameBefore = new ReanimFrame { A = ka, Image = keepImage };
         }
 
-        var info = _definition.GetTexture(frameBefore.Image);
+        var sizedInfo = _definition.GetTexture(frameBefore.Image);
+        var info = sizedInfo;
         if (TrackImageOverrides.TryGetValue(track.Name, out var overrideSymbol) &&
             _definition.GetTexture(overrideSymbol) is { } overrideInfo)
             info = overrideInfo;
@@ -2129,7 +2135,18 @@ void fragment() {
             // Original 0x4723B0 builds Overlay*A*T(halfCel) and 0x512650 draws centred
             // vertices ±halfCel: local q -> A*(q+half) = A*(0..celW,0..celH), so track
             // (x,y) is the image top-left and Rect2(0,0,celW,celH) is the equivalent quad.
-            quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
+            var origin = new Vector2(x, y);
+            // R164 v1.0.6 — original SetImageOverride pivot. PvZ-Portable Reanimation::DrawTrack
+            // 696-744 reads the half-cel pivot from the ORIGINAL track image (aPivotImage before
+            // mImageOverride) and then centres the override quad by its OWN srcRect dimensions
+            // (PvzpBltMatrix → BltTransformed startx=-w/2,starty=-h/2). The override top-left is
+            // therefore track + A*((origCel − overrideCel)/2). The grossout head is 53x76 over
+            // the 53x48 head, so it must rise 14 px; keeping the plain head top-left put it 14px
+            // too low, which is the reported grossout misalignment.
+            if (sizedInfo is not null && !ReferenceEquals(info, sizedInfo))
+                origin += xAxis * ((sizedInfo.CelWidth - info.CelWidth) * 0.5f) +
+                          yAxis * ((sizedInfo.CelHeight - info.CelHeight) * 0.5f);
+            quad = new Transform2D(xAxis, yAxis, origin);
         }
         var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
         var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);

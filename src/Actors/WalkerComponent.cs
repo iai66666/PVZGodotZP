@@ -245,23 +245,19 @@ public sealed class WalkerComponent : IActorComponent
         // decremented IceTrapTicks before components run (thaw tick acts again like the source).
         if (actor.Immobilized)
             return;
+        // R164 v1.0.6: UpdateYuckyFace now runs in ActorSimulation.Step after the action phase
+        // (source Animate() runs after UpdatePlaying/UpdateActions). While the source
+        // UpdateAnimSpeed gate mYuckyFace && counter < 170 holds mAnimRate at 0, the walker's
+        // GetTrackVelocity("ground") is 0 too: no X, no gait cursor, no eating/acquire. The
+        // counter==170 tick is action-free as well (Animate comes after UpdateActions);
+        // walking resumes on tick 171. This gate must sit before the special-type early
+        // returns so a forced garlic effect also holds Catapult/Gargantuar/Boss walkers.
+        if (actor.IsZombie && actor.YuckyFace && actor.YuckyFaceCounter < 170)
+            return;
         // W5 M6: CATAPULT neither chases nor eats prey; CatapultComponent owns its movement
         // and firing state machine (Zombie::CheckIfPreyCaught early-returns for it).
         if (actor.IsCatapultZombie || actor.Definition.HasComponent("gargantuar") || actor.IsBossZombie)
             return; // W5 M8 GargantuarComponent owns walking/smash/throw; no bite/eat
-        if (actor.IsZombie && actor.YuckyFace)
-        {
-            UpdateYuckyFace(actor, context);
-            // R164 GOTY Zombie::UpdateAnimSpeed 6649-6662: mYuckyFace && mYuckyFaceCounter < 170
-            // applies mAnimRate=0. UpdateZombieWalking 4134-4137 reads
-            // GetTrackVelocity("_ground") = displacement * SECONDS_PER_UPDATE * mAnimRate, so a
-            // zero rate also zeroes the walk displacement: no X movement and no gait cursor
-            // advance until the 170 transition. Animate runs after UpdateActions in the source,
-            // so the counter==170 tick is still action-free; walking resumes on the next tick
-            // (171) and UpdateZombiePosition then starts the 1 px/tick slide to the new row.
-            if (actor.YuckyFace && actor.YuckyFaceCounter <= 170)
-                return;
-        }
         if (actor.Phase == ActorPhase.Vaulting)
         {
             if (_vault?.Spec is { } vaultSpec)
@@ -441,29 +437,24 @@ public sealed class WalkerComponent : IActorComponent
             var onEatBeat = eatAge > 0 && eatAge % eatPeriod == 0;
             if (onEatBeat && LadderClimbRules.TryStopForLadder(actor, food, context.Host))
                 return;
-            // W5 M6 GARLIC: first chew starts mYuckyFace=true/counter0 in AnimateChewSound;
-            // EatPlant early-returns while mYuckyFace (7041), so no chew damage/particle in
-            // yuck and the face must run to >270 before normal target acquisition resumes.
-            if (onEatBeat && food.Definition?.HasComponent("garlic") == true)
-            {
-                actor.EatingActive = true;
-                actor.ClearWalkBlendPending = false;
-                actor.EatRestartPending = false;
-                if (!actor.YuckyFace)
-                {
-                    actor.YuckyFace = true;
-                    actor.YuckyFaceCounter = 0;
-                    context.Cue("chomp");
-                }
-                actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
-                // R164: AnimateChewSound -> UpdateAnimSpeed sets mAnimRate=0 immediately when
-                // mYuckyFace is raised; the tick-end UpdateReanim adds rate 0. Do not advance the
-                // eat cursor on the trigger tick (the clock is held while counter<170).
-                return;
-            }
+            // R164 v1.0.6: garlic is a normal chew target (EatPlant 7033-7132 damage 4 per
+            // global eat beat) until AnimateChewSound's reanim timed event raises mYuckyFace.
+            // The old W5 M6 early garlic branch bypassed both the HP damage and the original
+            // trigger timing; removed. See EmitChewFeedback for the garlic yuck trigger.
             // EatPlant reached StartEating (after the ladder branch): mIsEating=true.
             if (onEatBeat)
             {
+                if (!actor.EatingActive)
+                {
+                    // GOTY Zombie::StartEating 6722-6752 → PlayZombieReanim("anim_eat", LOOP,
+                    // 20, 0): PlayReanim restarts mAnimTime=0 / mLastFrameTime=-1 at the global
+                    // eat beat. The pre-beat Attacking pose approximation had advanced the
+                    // cursor from its earlier walk-frame entry; reset so the .14/.68 Animate
+                    // timed events land on the source ticks (first chew event 15t after
+                    // StartEating, as in the source UpdateReanim→Animate interval check).
+                    actor.EatAnimTime = 0f;
+                    actor.EatAnimLastTime = -1f;
+                }
                 actor.EatingActive = true;
                 actor.ClearWalkBlendPending = false;
                 actor.EatRestartPending = false; // R121: a new genuine eating beat must not carry an interrupted-meal restart flag
@@ -514,7 +505,11 @@ public sealed class WalkerComponent : IActorComponent
             // (0x52BCA0, checks the already-completed reanim interval) -> UpdateReanim
             // (0x52C310 -> 0x471BC0, advances normalized mAnimTime by rate*0.01/N).
             CheckEatTimedEvents(actor, context);
-            AdvanceEatReanim(actor, context);
+            // R164 v1.0.6: the garlic yuck face is raised inside CheckEatTimedEvents
+            // (AnimateChewSound → UpdateAnimSpeed(0)); the tick-end UpdateReanim adds rate 0,
+            // so the eat cursor stays on the pose that fired the .14/.68 event.
+            if (!(actor.YuckyFace && actor.YuckyFaceCounter < 170))
+                AdvanceEatReanim(actor, context);
             return;
         }
 
@@ -836,6 +831,23 @@ public sealed class WalkerComponent : IActorComponent
         // the default chomp still plays. AnimateChewEffect refreshes the plant flash to max(old,25).
         var hasFood = context.Host.TryGetPlantTarget(actor, out var food);
         var feedback = hasFood ? food.Definition?.ChewFeedback : null;
+        if (hasFood && food.Definition?.HasComponent("garlic") == true)
+        {
+            // GOTY Zombie::AnimateChewSound 4851-4862: SEED_GARLIC sets mYuckyFace=true,
+            // mYuckyFaceCounter=0, UpdateAnimSpeed() (→0 while counter<170) and FOLEY_CHOMP
+            // (only on the first event; the !mYuckyFace guard mutes later chew events).
+            // The counter/row/slide timeline is driven by UpdateYuckyFace in ActorSimulation.
+            if (!actor.YuckyFace)
+            {
+                actor.YuckyFace = true;
+                actor.YuckyFaceCounter = 0;
+                context.Cue("chomp");
+            }
+            // AnimateChewEffect (plant eaten flash) still runs this same timed event.
+            context.Host.ReportActorEvent(new ActorEvent(
+                ActorEventType.ChewEffect, food.Handle, food.ActorId, actor.Handle, 25, 0, 0, food.X, food.Y));
+            return;
+        }
         // r54: a mind-controlled zombie chewing another zombie with no plant target uses
         // FOLEY_CHOMP_SOFT (GOTY AnimateChewSound 4873-4882); normals keep FOLEY_CHOMP.
         var cue = feedback?.SoundCue is { Length: > 0 } chewCue ? chewCue : (actor.MindControlled ? "chomp_soft" : "chomp");
@@ -883,7 +895,24 @@ public sealed class WalkerComponent : IActorComponent
         StartWalkAnim(actor, context.Host, 20);
     }
 
-    private void UpdateYuckyFace(ActorInstance actor, ActorContext context)
+    /// <summary>GOTY Zombie::UpdateYuckyFace sound half: 4750-4755 at counter 70 and
+    /// 4770-4777 at the no-face counter-21 jump: if CountZombiesOnScreen()<=5 && mHasHead →
+    /// FOLEY_YUCK; else if <=10 && mHasHead && Rand(2)==0 → FOLEY_YUCK. The short-circuit
+    /// order reproduces the source Rand draw (drawn only for 6..10 with a head).</summary>
+    private static void PlayYuckFoley(ActorInstance actor, ActorContext context)
+    {
+        if (actor.HeadDropped) return;
+        var visible = context.Host.ZombiesOnScreenCount;
+        if (visible <= 5)
+        {
+            context.Cue("yuck");
+            return;
+        }
+        if (visible <= 10 && context.Rng.NextBelow(2) == 0)
+            context.Cue("yuck");
+    }
+
+    public void UpdateYuckyFace(ActorInstance actor, ActorContext context)
     {
         actor.YuckyFaceCounter++;
         // GOTY Zombie.cpp 4744-4756: a type without a grossout face image never plays the long
@@ -893,6 +922,7 @@ public sealed class WalkerComponent : IActorComponent
         {
             StopEatingForYuck(actor, context);
             actor.YuckyFaceCounter = 170;
+            PlayYuckFoley(actor, context);
         }
         if (actor.YuckyFaceCounter > 270)
         {
@@ -901,7 +931,10 @@ public sealed class WalkerComponent : IActorComponent
             return;
         }
         if (actor.YuckyFaceCounter == 70)
+        {
             StopEatingForYuck(actor, context);
+            PlayYuckFoley(actor, context);
+        }
         if (actor.YuckyFaceCounter == 170)
         {
             actor.EatingActive = false;

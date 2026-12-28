@@ -476,7 +476,10 @@ public abstract partial class Actor : Node2D
         // mapped through the Sprite's current DRAW transform. The Sprite root carries only the static
         // height/roof offset plus any real body-following offset (e.g. Bungee lifting the plant); it
         // never contains the arm animation, so the label stays pinned to the body through the throw.
-        else if (!isZombie && HealthOverlayRules.UsesStablePultBodyCoreAnchor(State.Definition.LegacyId))
+        // v1.0.6 user: GARLIC's idle animation includes the faint upward-rising Garlic_stink track.
+        // Its live ink AABB height rocks 53..108px during the zombie grossout and pulls the label
+        // up/down. Route GARLIC through the same fixed core; other plants still take the ink branch.
+        else if (!isZombie && HealthOverlayRules.UsesStablePlantBodyCoreAnchor(State.Definition.LegacyId))
         {
             var core = new Vector2(HealthOverlayRules.PlantBodyCoreCenterX, HealthOverlayRules.PlantBodyCoreCenterY);
             var mapped = Sprite != null ? Sprite.Transform * core : core;

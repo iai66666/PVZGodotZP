@@ -69,6 +69,10 @@ public sealed partial class PlantActor : Actor
     // r58: Plant::Animate top-of-tick mShakeOffsetX/Y body draw offset (Plant::Draw GOTY
     // 4025-4026, added after DrawShadow), copied from State.PlantShakeOffsetX/Y.
     private Vector2 _plantShakeOffset = new(float.NaN, float.NaN);
+    // v1.0.6: Plant::UpdateReanim 2784-2789 wake-up bounce. While WakeUpCounter is in 70..1
+    // the body reanim's Y scale is multiplied by the CURVE_EASE_SIN_WAVE factor and its
+    // origin is shifted by 80 - 80*factor (see PlantSleepRules.WakeUpBounce*).
+    private float _plantBodyScaleY = 1f;
     public bool IsHighlighted => _highlighted;
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
@@ -99,6 +103,7 @@ public sealed partial class PlantActor : Actor
         ResetMagnetVisualState();
         _plantBodyOffsetY = float.NaN;
         _plantShakeOffset = new Vector2(float.NaN, float.NaN);
+        _plantBodyScaleY = 1f;
         RegisterHealthStageAliases();
         InitializeBlink();
         if (!State.IsPreview && State.AiEnabled && State.Definition.FindComponent("fuseExplosion") is { } fuse)
@@ -695,6 +700,20 @@ public sealed partial class PlantActor : Actor
         var offset = MenuSettings.ScreenShakeEnabled
             ? new Vector2(State.PlantShakeOffsetX, State.PlantShakeOffsetY)
             : Vector2.Zero;
+        // v1.0.6 Plant::UpdateReanim 2784-2789: Coffee Bean sets WakeUpCounter=100; the
+        // bounce starts at 70 and runs to 1 over the still-playing anim_sleep, then
+        // SetSleeping(false) at 0 hands over to the ordinary idle. The source scales the
+        // body reanim on Y around its origin and compensates its position by 80-80*factor.
+        // Apply exactly that to the body player only: ActorSprite's own transform (static
+        // art scale), the shadow (drawn separately in Plant::DrawShadow) and the sibling
+        // Zzz reanimation are all outside the original OverrideScale.
+        var wakeScaleY = PlantSleepRules.WakeUpBounceScaleFactor(State.WakeUpCounter);
+        offset.Y += PlantSleepRules.WakeUpBounceOffsetY(State.WakeUpCounter);
+        if (Sprite.Body is { } wakeBody && MathF.Abs(wakeScaleY - _plantBodyScaleY) > 0.00001f)
+        {
+            _plantBodyScaleY = wakeScaleY;
+            wakeBody.Scale = new Vector2(1f, wakeScaleY);
+        }
         if (!float.IsNaN(_plantShakeOffset.X) && offset == _plantShakeOffset)
             return;
         _plantShakeOffset = offset;
@@ -2045,6 +2064,22 @@ public sealed partial class ZombieActor : Actor
         ApplyVisualStateCore();
         if (Sprite.ConsumeBodyBlendStepMark())
             _lastBodyBlendHostTick = Host.Tick;
+        // R164 v1.0.6: GOTY Reanimation::Update 505-509 decrements every track's mBlendCounter
+        // once per 100Hz update even when mAnimRate is 0 (yucky hold). ApplyVisualStateCore's
+        // seek paths only step a blend when the seek cursor changes, so during the yucky hold
+        // (counter 0..169) the eat-time blend and the counter-70 StopEating→anim_walk blend
+        // froze (probe: MaxBlendCounter stayed 20 at counter 70..170). The head image override
+        // then used the anim_walk0 pose while the body tracks were still blended from the old
+        // eat pose — the reported grossout misalignment / frozen-looking hold state. Drive the
+        // source blend decrement here for the held zombie, once per host tick.
+        if (State.IsZombie && State.YuckyFace && State.YuckyFaceCounter < 170 &&
+            Sprite.Body is { } yuckyBlendBody && yuckyBlendBody.HasActiveBlend &&
+            Host.Tick != _lastBodyBlendHostTick)
+        {
+            _lastBodyBlendHostTick = Host.Tick;
+            yuckyBlendBody.StepBlendTick();
+            Sprite.MarkBodyBlendStepped();
+        }
     }
 
     /// <summary>W5 M6 Z_23 CATAPULT: state67 anim_shoot PLAY_ONCE_AND_HOLD seeked by the
@@ -2654,6 +2689,22 @@ public sealed partial class ZombieActor : Actor
                     Sprite.SeekWalkFrame(visualWalk, State.WalkLocalFrame, walkBlend, State.ClearWalkBlendPending);
                     State.ClearWalkBlendPending = false; // one-shot for the fake pre-beat pose return only
                     State.DeathWalkPreludePending = false; // R131: alive normal walk presentation already hard-cut/presented State.WalkAnimation
+                    // R164 v1.0.6: during the yucky hold the walk cursor stays at frame 0, so the
+                    // seek above does not change the cursor and SeekWalkFrame never consumes the
+                    // source per-tick blend decrement. Original Reanimation::Update 505-509
+                    // decrements mBlendCounter every 100Hz update regardless of mAnimRate 0:
+                    // without this the cnt70 StopEating→anim_walk blend20 froze at 20 until
+                    // cnt171 (probe baseline: MaxBlendCounter 20 at cnt70/120/170), leaving the
+                    // body stuck in the old eat-pose blend while the grossout head used the
+                    // anim_walk0 transform. If this tick's seek really consumed a blend step,
+                    // the mark is set and we must not consume a second one.
+                    var walkBlendStepped = Sprite.ConsumeBodyBlendStepMark();
+                    if (!walkBlendStepped && State.IsZombie && State.YuckyFace && State.YuckyFaceCounter < 170 &&
+                        Sprite.Body is { } heldWalkBody && heldWalkBody.HasActiveBlend)
+                    {
+                        heldWalkBody.StepBlendTick();
+                        Sprite.MarkBodyBlendStepped();
+                    }
                     _lastBodyBlendHostTick = Host.Tick; // R118: normal walk/climb seek already consumed this tick's blend decrement; a same-tick ApplyButter Sync must not double-decrement
                     break;
                 }

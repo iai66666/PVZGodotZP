@@ -130,4 +130,41 @@ public static class PlantSleepRules
         }
         return true;
     }
+
+    // ------------------------------------------------------------ v1.0.6 wake-up bounce
+    // Plant::UpdateReanim (PvZ-Portable Lawn/Plant.cpp 2784-2789; GOTY/1.0.0.1051
+    // Plant::UpdateReanim) after the draw offsets and before aBodyReanim->Update():
+    //   if (mWakeUpCounter > 0) {
+    //       aScaleFactor = AnimateCurveFloat(70, 0, mWakeUpCounter, 1.0f, 0.8f,
+    //                                        CURVE_EASE_SIN_WAVE);
+    //       aScaleY *= aScaleFactor;
+    //       aOffsetY += 80.0f - 80.0f * aScaleFactor;
+    //   }
+    // ... aBodyReanim->SetPosition(aOffsetX, aOffsetY); aBodyReanim->OverrideScale(aScaleX, aScaleY).
+    // PvzpCurveEvaluate(CURVE_EASE_SIN_WAVE) = sin(2*PI*PvzpCurveS(t)), PvzpCurveS(t)=3t^2-2t^3,
+    // t=(counter-70)/(0-70). Counter 100..71 (t<=0) is clamped to 1.0, so Coffee Bean's
+    // DoSpecial WakeUpCounter=100 has 30 quiet ticks before the bounce: 70..1 runs
+    // 1.0 -> 0.8 (counter ~47) -> 1.0 (35) -> 1.2 (~23) -> 1.0, with the origin pushed
+    // down by 80-80*factor so the point 80 px below the reanim origin stays anchored.
+    // The plant is still mIsAsleep for the whole bounce: SetSleeping(false) only happens
+    // when the decremented counter reaches 0 (same tick the bounce disappears).
+    // Pure presentation math: it never draws RNG and never changes the logical position.
+
+    /// <summary>First mWakeUpCounter value at which AnimateCurveFloat no longer clamps to 1.0.</summary>
+    public const int WakeUpBounceStartCounter = 70;
+
+    /// <summary>Original aScaleY multiplier for this mWakeUpCounter (1.0 outside 70..1).</summary>
+    public static float WakeUpBounceScaleFactor(int wakeUpCounter)
+    {
+        if (wakeUpCounter <= 0 || wakeUpCounter >= WakeUpBounceStartCounter)
+            return 1f;
+        var t = (wakeUpCounter - (float)WakeUpBounceStartCounter) / -WakeUpBounceStartCounter;
+        var s = 3f * t * t - 2f * t * t * t;
+        var warped = MathF.Sin(2f * MathF.PI * s);
+        return (0.8f - 1f) * warped + 1f;
+    }
+
+    /// <summary>Original aOffsetY delta 80 - 80*aScaleFactor for this mWakeUpCounter.</summary>
+    public static float WakeUpBounceOffsetY(int wakeUpCounter) =>
+        80f - 80f * WakeUpBounceScaleFactor(wakeUpCounter);
 }
