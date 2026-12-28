@@ -57,7 +57,7 @@ public sealed class ImpComponent : IActorComponent, IPreTickActorComponent
         {
             actor.ImpLandingAnimationTime = Math.Min(1f, actor.ImpLandingAnimationTime + _landRate / (_landFrames * 100f));
             if (actor.ImpLandingAnimationTime >= 1f)
-            { actor.State = StateNormal; actor.ImpLandingAnimationTime = 0f; actor.ComponentOwnsWalk = false; actor.Phase = ActorPhase.Walking; actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host, 0); }
+            { actor.State = StateNormal; actor.ImpLandingAnimationTime = 0f; actor.ComponentOwnsWalk = false; actor.Phase = ActorPhase.Walking; actor.GetComponent<WalkerComponent>()?.StartWalkAnim(actor, context.Host, 0); actor.WalkHardCutPending = true; /* v1.0.12 1051 StartWalkAnim(0): PlayZombieReanim anim_walk blend0 hard cut. Without this the normal walk path used walkBlend=20 and blended the landing (head-rotated) pose into walk => landing head misalignment. */ }
         }
     }
 }

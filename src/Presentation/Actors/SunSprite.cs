@@ -40,7 +40,7 @@ public partial class SunSprite : Node2D
     /// Coin::Update + Coin::GetColor: a standing sun uses mScale directly (SunToken.Scale already
     /// carries its value curve: produced coins grow .4*S(value) → S(value), sky/static suns hold
     /// S(value)); a collected sun uses clamp(collectionDistance*0.05,0.5,1)*GetSunScale, where
-    /// GetSunScale is now SunCoinRules.SunScaleForValue(sun.Value) (15→.5, 25→1, 50→2; v1.0.10 caps >50 at 2.0).
+    /// GetSunScale is now SunCoinRules.SunScaleForValue(sun.Value) (15→.5, 25→1, 50→1.5; v1.0.12 caps >=50 at 1.5).
     /// Alpha is clamp(dist*0.035,0.35,1); FadeTicks uses the final 15-tick linear alpha fade.
     /// </summary>
     public void Apply(in SunToken sun, Vector2 collectTarget)

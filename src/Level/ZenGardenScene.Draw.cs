@@ -895,18 +895,78 @@ public partial class ZenGardenScene
         }
     }
 
-    // ================================================================== cursor (CursorObject::Draw)
+    // ================================================================== cursor (CursorObject::Update/Draw)
+
+    // CursorObject::Update (1051 CursorObject.cpp 39-63) is a Widget positioned at
+    // mX = mLastMouseX - 25; mY = mLastMouseY - 35.  Board::Draw calls
+    // mCursorObject->BeginDraw(g), so Widget::Draw's Graphics is ALREADY translated by
+    // that origin; every DrawImage x/y in CursorObject::Draw is relative to it.  The old
+    // port treated the local x/y as relative to the mouse and was off by (+25,+35) for
+    // every tool (gold reticle and every potted cursor preview included).
+    internal static readonly Vector2 CursorWidgetOrigin = new(-25f, -35f);
+
+    private static Vector2 CursorOffset(float localX, float localY) =>
+        CursorWidgetOrigin + new Vector2(localX, localY);
+
+    private Texture2D? _goldReticleTexture;
+    private bool _goldReticleComposeAttempted;
+
+    /// <summary>IMAGE_ZEN_GOLDTOOLRETICLE is a PopCap RGB+mask pair: Zen_GoldToolReticle.png
+    /// is colour-only RGB (193x196, opaque); Zen_GoldToolReticle_.png is its luminance alpha
+    /// mask (same size, mid-circle value 51/255, ring 255, outside 0). Sexy's resource loader
+    /// applies the paired underscore mask. Drawing the colour image directly produced the
+    /// solid grey/white square (the v1.0.11 screenshot). Compose an RGBA8 ImageTexture once,
+    /// preserving the colour RGB and using the mask's red/luminance byte as alpha.</summary>
+    internal Texture2D? GoldReticleTexture()
+    {
+        if (_goldReticleComposeAttempted) return _goldReticleTexture;
+        _goldReticleComposeAttempted = true;
+        var colorTexture = _assets.Texture("images/Zen_GoldToolReticle.png");
+        if (colorTexture == null) return null;
+        var maskTexture = _assets.Texture("images/Zen_GoldToolReticle_.png");
+        if (maskTexture == null)
+        {
+            GD.PushWarning("ZEN cursor: Zen_GoldToolReticle_.png missing; keeping original opaque reticle");
+            _goldReticleTexture = colorTexture;
+            return _goldReticleTexture;
+        }
+        var colorImage = colorTexture.GetImage();
+        var maskImage = maskTexture.GetImage();
+        if (colorImage == null || maskImage == null)
+        {
+            _goldReticleTexture = colorTexture;
+            return _goldReticleTexture;
+        }
+        var w = colorImage.GetWidth(); var h = colorImage.GetHeight();
+        if (maskImage.GetWidth() != w || maskImage.GetHeight() != h)
+        {
+            GD.PushWarning($"ZEN cursor: reticle alpha mask {maskImage.GetWidth()}x{maskImage.GetHeight()} != RGB {w}x{h}");
+            _goldReticleTexture = colorTexture;
+            return _goldReticleTexture;
+        }
+        var rgba = Image.CreateEmpty(w, h, false, Image.Format.Rgba8);
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var rgb = colorImage.GetPixel(x, y);
+                var mask = maskImage.GetPixel(x, y).R; // ._ png is neutral gray; luminance == R.
+                rgba.SetPixel(x, y, new Color(rgb.R, rgb.G, rgb.B, mask));
+            }
+        _goldReticleTexture = ImageTexture.CreateFromImage(rgba);
+        GD.Print($"ZEN cursor gold reticle alpha composed {w}x{h} alpha=RGB*underscore-mask mid=51/255 ring=255");
+        return _goldReticleTexture;
+    }
 
     private void DrawCursor(CanvasItem canvas)
     {
         if (_cursorTool == null || !_pointerInside) return;
-        var p = _pointer;
+        var p = _pointer + CursorWidgetOrigin;
         switch (_cursorTool.Value)
         {
             case ZenTool.WateringCan:
                 if (ZenGardenProfiles.GetInventory(_profile).HasGoldWateringCan)
                 {
-                    var ret = _assets.Texture("images/Zen_GoldToolReticle.png");
+                    var ret = GoldReticleTexture();
                     if (ret != null) canvas.DrawTexture(ret, p + new Vector2(-62f, -37f));
                     DrawImageTinted(canvas, "images/WateringCanGold.png", p + new Vector2(-3f, 12f), Colors.White);
                 }
@@ -920,7 +980,6 @@ public partial class ZenGardenScene
                 break;
             case ZenTool.BugSpray:
                 // CursorObject.cpp 95-97: IMAGE_BUG_SPRAY (=images/bug_spray.png, 72x72).
-                // The old code reused the 42x70 reanim bottle texture and was the wrong art.
                 DrawImageTinted(canvas, "images/bug_spray.png", p + new Vector2(-9f, -1f), Colors.White);
                 break;
             case ZenTool.Phonograph:

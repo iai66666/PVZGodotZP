@@ -927,8 +927,8 @@ public sealed partial class LevelRuntime
     /// only for COIN_SUN; the project keeps its simpler 34 px circle centre baseline at 25
     /// value but scales that disc by the token's CURRENT displayed mScale (sun.Scale). A
     /// growing FROM_PLANT sun therefore grows its clickable area with its sprite, 15 value
-    /// shrinks to 17 px, and the capped 50/75/100+ large suns reach 68 px instead of the
-    /// previous fixed 34 px under-hit. Shared with r72 topmost-coin resolution.
+    /// shrinks to 17 px, and the capped 50/75/100+ large suns reach 51 px (34*1.5, v1.0.12)
+    /// instead of the previous fixed 34 px under-hit. Shared with r72 topmost-coin resolution.
     /// </summary>
     private bool SunHitTest(in SunToken sun, Vector2 position)
     {
@@ -972,7 +972,7 @@ public sealed partial class LevelRuntime
     /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.
     /// <paramref name="startScale"/> is the pre-value-ratio CoinInitialize mScale (0.4): the
     /// token's stored mScale is startScale * SunScaleForValue(value), mirroring the original
-    /// "set 0.4 then multiply GetSunScale" order (15 -> .2, 25 -> .4, 50/75/100+ -> .8 after v1.0.10 cap).</summary>
+    /// "set 0.4 then multiply GetSunScale" order (15 -> .2, 25 -> .4, 50/75/100+ -> .6 after v1.0.12 1.5 anchor).</summary>
     public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY,
         float groundY, float startScale)
     {

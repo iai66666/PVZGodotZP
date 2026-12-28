@@ -856,6 +856,8 @@ public partial class AudioDirector : Node
         ["zombie_groan"] = Foley("zombie_groan"),
         ["zombie_brains"] = Foley("zombie_brains"),
         ["zombie_low_groan"] = Foley("zombie_low_groan"),
+        ["zombie_imp"] = Foley("zombie_imp"),
+        ["gargantuadeath"] = Foley("gargantuadeath"),
         ["zombie_appear_zamboni"] = Foley("zombie_appear_zamboni"),
         ["zombie_appear_dolphin"] = Foley("zombie_appear_dolphin"),
         ["zombie_appear_balloon"] = Foley("zombie_appear_balloon"),

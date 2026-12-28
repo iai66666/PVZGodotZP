@@ -1738,6 +1738,9 @@ public sealed partial class ActorInstance
         // Zombie::PlayDeathAnim 9017 always consumes Rand(100) before checking whether
         // anim_death2 exists (9029). Zombie_paper has only anim_death (36 frames), so its
         // roll is still drawn but never selects an alternative clip.
+        // v1.0.12 1051 Zombie.cpp 8956-8960: Gargantuar/Redeye play FOLEY_GARGANTUDEATH
+        // in the fixed-rate death-rate branch, before the always-present Rand(100).
+        if (!string.IsNullOrEmpty(death.DeathCue)) host.PlayCue(death.DeathCue);
         var deathAnimHit = host.Rng.NextBelow(100);
         var useAlternative = !string.IsNullOrWhiteSpace(death.AlternativeAnimation) &&
                              deathAnimHit > death.AlternativeThreshold;

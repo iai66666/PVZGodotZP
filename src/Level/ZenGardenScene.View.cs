@@ -431,20 +431,22 @@ public partial class ZenGardenScene
         }
     }
 
-    // ---- cursor potted previews (1051 CursorObject::Draw) -------------------------------
+    // ---- cursor potted previews (1051 CursorObject::Update/Draw) -------------------------
+    // CursorObject is a Widget at mouse + (-25,-35); these are its DrawPottedPlant local
+    // coordinates, so add CursorWidgetOrigin exactly once when placing our root-space view.
     //  - PLANT_FROM_GLOVE / PLANT_FROM_WHEEL_BARROW: main garden DrawPottedPlant(-22,-38,1.0,pot=true);
     //    mushroom/aquarium: (-10,-10,1.0,pot=false).  (No glove image while dragging.)
     //  - WHEEELBARROW with a plant: wheelbarrow image (-20,-23) + ONE preview chosen by age:
     //    SMALL (10,-35,.6), MEDIUM (15,-25,.5), else (21,-15,.4), pot=true.
     //  - WHEEELBARROW empty: wheelbarrow image (-20,-30) only.
-    //  - CursorPreview::Draw: 100-alpha potted ghost at a valid target grid while carrying.
+    //  - CursorPreview::Draw: separate widget at grid pixel, NOT affected by CursorWidgetOrigin.
     private ZenPottedIconView? _cursorPreview;
     private string _cursorPreviewKey = string.Empty;
     private ZenPottedIconView? _cursorGhost;
     private string _cursorGhostKey = string.Empty;
 
     private static Vector2 GloveCursorOffset(GardenKind garden) =>
-        garden == GardenKind.Main ? new Vector2(-22f, -38f) : new Vector2(-10f, -10f);
+        CursorWidgetOrigin + (garden == GardenKind.Main ? new Vector2(-22f, -38f) : new Vector2(-10f, -10f));
 
     private void UpdateCursorPlantPreviews()
     {
@@ -478,9 +480,9 @@ public partial class ZenGardenScene
                 else
                 {
                     prefix = "wheel";
-                    if (p.Age == PottedPlantAge.Small) { offset = new Vector2(10f, -35f); scale = 0.6f; }
-                    else if (p.Age == PottedPlantAge.Medium) { offset = new Vector2(15f, -25f); scale = 0.5f; }
-                    else { offset = new Vector2(21f, -15f); scale = 0.4f; }
+                    if (p.Age == PottedPlantAge.Small) { offset = CursorWidgetOrigin + new Vector2(10f, -35f); scale = 0.6f; }
+                    else if (p.Age == PottedPlantAge.Medium) { offset = CursorWidgetOrigin + new Vector2(15f, -25f); scale = 0.5f; }
+                    else { offset = CursorWidgetOrigin + new Vector2(21f, -15f); scale = 0.4f; }
                     drawPot = true;
                 }
             }

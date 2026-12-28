@@ -202,7 +202,7 @@ public partial class LevelScene : Control
     // the base/shading images are GL_CLAMP_TO_EDGE. CanvasItem.TextureRepeat is per-item,
     // so the caustic gets its own z0 layer directly after StageLayer.
     private LevelDrawLayer _poolCausticLayer = null!;
-    private LevelDrawLayer _mowerShadowLayer = null!;
+    private LevelDrawLayer[] _mowerShadowLayers = null!;
     // Board::DrawGridItems gravestones: one draw layer per row, local z=row*10-1 inside
     // EntityLayer so they sit behind that row's plants (z=row*10) but above every earlier row.
     private readonly List<LevelDrawLayer> _graveLayers = new();
@@ -727,10 +727,27 @@ public partial class LevelScene : Control
         _poolCausticLayer.DrawAction = DrawPoolCaustic;
         AddChild(_poolCausticLayer);
 
-        _mowerShadowLayer = new LevelDrawLayer { Name = "MowerShadowLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
-        _mowerShadowLayer.ZIndex = 1;
-        _mowerShadowLayer.DrawAction = DrawMowerShadows;
-        AddChild(_mowerShadowLayer);
+        // v1.0.12: the original LawnMower::Draw draws its shadow at the mower's own render
+        // order (RENDER_LAYER_LAWN_MOWER 306000 > ZOMBIE 303000 > PLANT 302000 > PROJECTILE
+        // 305000), i.e. above same-row plants/zombies/projectiles and just before the mower
+        // body. A single z=1 layer below every actor hid the roof shadow behind flowerpots
+        // and the MOWERED corpse until the crushing animation ended. One layer per row at
+        // effective z 5+RowBandZ.Mower(row) restores that exact interleaving; these siblings
+        // precede _mowerLayer in tree order, so the shadow still draws behind the mower body.
+        _mowerShadowLayers = new LevelDrawLayer[BoardGeometry.MaxRows];
+        for (var shadowRow = 0; shadowRow < BoardGeometry.MaxRows; shadowRow++)
+        {
+            var row = shadowRow;
+            var shadowLayer = new LevelDrawLayer
+            {
+                Name = $"MowerShadowLayer_{row}", MouseFilter = MouseFilterEnum.Ignore,
+                Size = new Vector2(ReferenceWidth, ReferenceHeight),
+                ZIndex = LevelLayerZ.EntityRoot + RowBandZ.Mower(row),
+            };
+            shadowLayer.DrawAction = canvas => DrawMowerShadowRow(canvas, row);
+            AddChild(shadowLayer);
+            _mowerShadowLayers[row] = shadowLayer;
+        }
 
         // r120: CursorPreview (source RENDER_LAYER_TOP-1) is one band for every row:
         // LevelLayerZ.CursorPreview = HighestBoardZ + 1 (64 for the 6-row pool board), i.e.
@@ -1199,13 +1216,15 @@ public partial class LevelScene : Control
         // itself and the frozen frame behind it). Gameplay nodes stay Pausable.
         foreach (var layer in new[]
                  {
-                     _stageLayer, _poolCausticLayer, _mowerShadowLayer, _hudLayer, _waveWarningLayer, _tooltipLayer, _overlayLayer,
+                     _stageLayer, _poolCausticLayer, _hudLayer, _waveWarningLayer, _tooltipLayer, _overlayLayer,
                      _awardRaysLayer, _awardLayer, _awardStarsLayer, _awardFadeLayer, _pauseLayer, _pauseTextLayer,
                      _cutsceneDarkLayer, _gameOverLayer, _houseDoorTopLayer,
                      _awardScreenLayer, _awardButtonGlowLayer, _awardScreenFadeLayer,
                      _explosionFlashLayer,
                  })
             layer.ProcessMode = ProcessModeEnum.Always;
+        foreach (var shadowLayer in _mowerShadowLayers)
+            shadowLayer.ProcessMode = ProcessModeEnum.Always;
         _pauseZombieLayer.ProcessMode = ProcessModeEnum.Always;
         _zombiesWonLayer.ProcessMode = ProcessModeEnum.Always;
         _awardScreenPlantLayer.ProcessMode = ProcessModeEnum.Always;
@@ -3282,7 +3301,8 @@ public partial class LevelScene : Control
         SyncFireImpactNodes();
         SyncSplashNodes();
         SyncRainEffectNodes();
-        _mowerShadowLayer.QueueRedraw();
+        foreach (var shadowLayer in _mowerShadowLayers)
+            shadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
         _waveWarningLayer.QueueRedraw();
         _tooltipLayer.QueueRedraw();
@@ -3361,7 +3381,8 @@ public partial class LevelScene : Control
         _lastEntityOffset = entityOffset;
         _stageLayer.Position = offset;
         _poolCausticLayer.Position = offset;
-        _mowerShadowLayer.Position = offset;
+        foreach (var shadowLayer in _mowerShadowLayers)
+            shadowLayer.Position = offset;
         _mowerLayer.Position = offset;
         // CutScene::UpdateZombiesWon adds REANIM_ZOMBIES_WON at board x=-220 while the
         // board itself is panned +220; the z67 reanim must follow the same board shift
@@ -5282,28 +5303,28 @@ public partial class LevelScene : Control
         return items;
     }
 
-    private void DrawMowerShadows(CanvasItem canvas)
+    private void DrawMowerShadowRow(CanvasItem canvas, int row)
     {
+        if (!_plan.PlayableRows.Contains(row))
+            return;
         // LawnMower::DrawShadow selects IMAGE_PLANTSHADOW2 whenever StageIsNight is true;
         // the anchor/scale is unchanged. Fall back to the day cel only if the night asset
         // is absent, so a partial asset install never erases the mower shadow.
-            var nightStage = _plan.IsStageNight;
+        var nightStage = _plan.IsStageNight;
         var shadow = _assets.Texture(nightStage ? "plantshadow2.png" : "plantshadow.png")
                      ?? (nightStage ? _assets.Texture("plantshadow.png") : null);
-        foreach (var row in _plan.PlayableRows)
-        {
-            if (!_runtime.IsMowerVisible(row))
-                continue;
-            // R163 LawnMower::Draw 285: MOWER_SQUISHED draws no shadow.
-            if (_runtime.MowerPhaseFor(row) == MowerPhase.Squished)
-                continue;
+        if (!_runtime.IsMowerVisible(row))
+            return;
+        // R163 LawnMower::Draw 285: MOWER_SQUISHED draws no shadow.
+        if (_runtime.MowerPhaseFor(row) == MowerPhase.Squished)
+            return;
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
             var poolCleaner = _runtime.MowerIsPoolCleaner(row);
             var roofCleaner = _runtime.MowerIsRoofCleaner(row);
             // original Draw skips the shadow while the pool cleaner is in the water.
             if (poolCleaner && _runtime.MowerPoolHeight(row) != PoolMowerHeight.Land)
-                continue;
+                return;
             Rect2 rect;
             if (poolCleaner)
             {
@@ -5341,7 +5362,6 @@ public partial class LevelScene : Control
                 canvas.DrawTextureRect(shadow, rect, false, Colors.White);
             else
                 canvas.DrawCircle(rect.GetCenter(), 18, new Color(0f, 0f, 0f, 0.28f));
-        }
     }
 
     private static Rect2 MowerShadowRect(float mowerX, float mowerY, float cameraX)

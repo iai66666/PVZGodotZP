@@ -276,7 +276,7 @@ public sealed partial class LevelRuntime
                 //     clamp at BOARD_WIDTH-60 / 0 and reflect velX = ±(0.4+RandFloat(0.4)); }
                 //   else { posY=groundY; posX=round(posX); }
                 //   if (scale < GetSunScale()) scale += 0.02 else scale=GetSunScale();
-                // r60 getSunScale value curve with v1.0.10 cap (15->.5, 25->1, 50->2, >50->2);
+                // r60 value curve with v1.0.12 large-sun anchor/cap (15->.5, 25->1, 50->1.5, >50->1.5);
                 // CoinInitialize's 0.4 is multiplied by it in SpawnProducedSun.
                 // SunToken uses reanim centre = coin top-left + (30,30), so X clamp is 30..770.
                 if (sun.Y + sun.VelocityY < sun.TargetY)

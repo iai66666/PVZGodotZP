@@ -597,7 +597,13 @@ public static partial class ActorSimulation
         // Once the death clip passes the original normalized fall time, the body
         // hits the ground and plays FOLEY_ZOMBIE_FALLING (id 0x1c, two variants).
         if (actor.TryTakeDeathFallingCue(out var fallingCue))
+        {
             host.PlayCue(fallingCue);
+            // v1.0.12 1051 Zombie.cpp 9171-9175: Gargantuar gets a second FOLEY_THUMP
+            // immediately after FOLEY_ZOMBIE_FALLING at .86 (data FallingExtraCue).
+            if (actor.Definition.Death?.FallingExtraCue is { Length: > 0 } fallingExtraCue)
+                host.PlayCue(fallingExtraCue);
+        }
         if (!actor.AdvanceDeathTimeline())
             return;
         // Death timeline finished (DieWithLoot): BobsledDie removes any surviving team.

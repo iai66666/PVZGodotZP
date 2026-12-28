@@ -210,9 +210,10 @@ public sealed partial class PlantActor : Actor
             return;
         }
 
-        // R163 Plant::Draw 3950-3964: squished plants are drawn as a flattened pose (scale 1,.25)
-        // instead of the normal animated plant; Plant::Animate 3441-3445 freezes mFrame. Other
-        // visuals are skipped while Squished. Shadow/effects stay live via ActorSprite compensation.
+        // v1.0.12 Plant::Draw 3950-3964: squished plants use the flattened pose (scale 1,.25),
+        // no DrawShadow (it is inside the non-squished else branch at 4005), and no animated
+        // body (Plant::Squish RemoveEffects + Plant::Animate 3441-3445 freeze). Gargantuar and
+        // Zomboni both arrive here via ActorSimulation.SquishPlant -> State.Squished.
         ApplySquishedVisual();
         if (State.Squished) return;
 
@@ -626,7 +627,16 @@ public sealed partial class PlantActor : Actor
         if (def.PlantFlying) y += 30f;
         if (def.HasComponent("flowerPot")) y -= 15f;
         if (def.HasComponent("coffeeBean")) y -= 20f;
+        var entering = !Sprite.SquishedPoseActive;
         Sprite.SetSquishedPose(true, y);
+        if (entering)
+        {
+            // Plant::Squish 2348 RemoveEffects: blink/sleep/mine glow and other non-body
+            // reanim effects are removed; only the flattened fixed body remains.
+            EndBlinkLayer();
+            EndSleepReanimation();
+            EndMineGlow();
+        }
     }
 
     private void ApplyPlantBodyOffset()
@@ -1279,6 +1289,10 @@ public sealed partial class PlantActor : Actor
     /// </summary>
     protected override void OnSimulationTick()
     {
+        // v1.0.12 Plant::Squish -> RemoveEffects removes body/head/light/blink/sleep effects;
+        // Plant::Animate 3441-3445 sets mFrame=0 and returns. No tick-driven plant/visual clock
+        // may keep running once State.Squished is set (Gargantuar and Zomboni share this gate).
+        if (State.Squished) return;
         // W4 P_32 MAGNET_SHROOM: Reanimation::Update at the end of Plant::Update for the
         // SUCKING / CHARGING tick-driven clips.
         if (State.Definition.MagnetShroom is not null) AdvanceMagnetVisualTick();

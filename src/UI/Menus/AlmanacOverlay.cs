@@ -121,6 +121,11 @@ public partial class AlmanacOverlay : Control
     private readonly List<AlmanacLiveBob> _liveBobs = new();
     private readonly List<AlmanacAttachmentTracker> _liveAttachments = new();
     private double _liveTicks;
+    // v1.0.12 Bungee off-board CUTSCENE preview: body + its source mAltitude curve clock.
+    private ReanimPlayer? _liveBungeeCutsceneBody;
+    private Vector2 _liveBungeeCutsceneBase;
+    private int _liveBungeeCutsceneCounter;
+    private double _liveBungeeCutsceneAccum;
     private readonly List<Control> _thumbClips = new();
     private readonly List<int> _visibleSeeds = new();
     private readonly List<int> _visibleZombies = new();
@@ -689,6 +694,9 @@ public partial class AlmanacOverlay : Control
         _liveBobs.Clear();
         _liveAttachments.Clear();
         _liveTicks = 0.0;
+        _liveBungeeCutsceneBody = null;
+        _liveBungeeCutsceneCounter = 0;
+        _liveBungeeCutsceneAccum = 0.0;
     }
 
     private ReanimPlayer? AddLivePlayer(ReanimDefinition definition, string animation, IEnumerable<string> hidden,
@@ -913,10 +921,14 @@ public partial class AlmanacOverlay : Control
         var bodyOrigin = origin + offset + new Vector2(
             15f + zombie.LiveImageOffsetX + 30f * (1f - scale),
             zombie.LiveImageOffsetY + zombie.LiveBodyY - 8f + 120f * (1f - scale));
+        // v1.0.12: source PlayZombieReanim fps (Bungee anim_drop 24, definition fps 12).
+        var liveFps = zombie.LiveAnimFps > 0f ? zombie.LiveAnimFps : definition.Fps;
+        var liveSpeed = liveFps > 0f && definition.Fps > 0f ? liveFps / definition.Fps : 1f;
         var body = AddLivePlayer(definition, liveAnim, hidden, bodyOrigin,
-            loop: !hold, speed: 1f, animate: !hold);
+            loop: !hold, speed: liveSpeed, animate: !hold);
         if (body == null) return;
         body.Scale = new Vector2(scale, scale);
+        if (zombie.LiveBungeeCutscene) StartLiveBungeeCutscene(body);
         if (hold)
         {
             // Pogo non-board: anim_pogo PLAY_ONCE_AND_HOLD at 40 fps with mAnimTime=1.0 (last frame).
@@ -934,6 +946,47 @@ public partial class AlmanacOverlay : Control
         }
         foreach (var layer in zombie.LiveLayers)
             AddLiveAttachedLayer(body, layer);
+    }
+
+    /// <summary>v1.0.12: original AlmanacDialog::SetupZombie calls ZombieInitialize(..., ZOMBIE_WAVE_UI);
+    /// IsOnBoard() is false (Zombie.cpp 4177-4186), so Zombie.cpp 237-254 selects
+    /// PHASE_BUNGEE_CUTSCENE / mPhaseCounter=RandRangeInt(0,200) and PlayZombieReanim("anim_drop",
+    /// REANIM_LOOP, 0, 24f). Every 100Hz Update decrements the counter (Zombie.cpp 4234-4237) and
+    /// UpdateZombieBungee 1320-1327 sets mAltitude=PvzpAnimateCurve(200,0,counter,40,0,
+    /// CURVE_SIN_WAVE) (0..80px), resetting to 200 at <=0. mBodyY=-mAltitude so the body bobs
+    /// up/down over the fixed Almanac mPosY. The generic anim_idle fallback has neither the
+    /// 24fps anim_drop clip nor this altitude motion.</summary>
+    private void StartLiveBungeeCutscene(ReanimPlayer body)
+    {
+        _liveBungeeCutsceneBody = body;
+        _liveBungeeCutsceneBase = body.Position;
+        // Source initial phase is RandRangeInt(0,200); fixed 150 (lowest altitude point) keeps
+        // screenshots/tests deterministic while the full 200-tick sine cycle is source-exact.
+        _liveBungeeCutsceneCounter = 150;
+        _liveBungeeCutsceneAccum = 0.0;
+        ApplyLiveBungeeCutsceneAltitude();
+    }
+
+    private void ApplyLiveBungeeCutsceneAltitude()
+    {
+        if (_liveBungeeCutsceneBody is null || !GodotObject.IsInstanceValid(_liveBungeeCutsceneBody)) return;
+        var altitude = BungeeComponent.CutsceneAltitudeFor(_liveBungeeCutsceneCounter);
+        _liveBungeeCutsceneBody.Position = _liveBungeeCutsceneBase - new Vector2(0f, altitude);
+    }
+
+    private void AdvanceLiveBungeeCutscene(double delta)
+    {
+        if (_liveBungeeCutsceneBody is null) return;
+        _liveBungeeCutsceneAccum += delta * 100.0;
+        var changed = false;
+        while (_liveBungeeCutsceneAccum >= 1.0)
+        {
+            _liveBungeeCutsceneAccum -= 1.0;
+            if (_liveBungeeCutsceneCounter > 0) _liveBungeeCutsceneCounter--;
+            if (_liveBungeeCutsceneCounter <= 0) _liveBungeeCutsceneCounter = 200;
+            changed = true;
+        }
+        if (changed) ApplyLiveBungeeCutsceneAltitude();
     }
 
     private void RebuildLive()
@@ -1096,6 +1149,7 @@ public partial class AlmanacOverlay : Control
     public override void _Process(double delta)
     {
         UpdateWideBackdrop();
+        AdvanceLiveBungeeCutscene(delta);
         if (_liveBobs.Count == 0) return;
         _liveTicks += delta * 100.0;
         ApplyLiveBobs();

@@ -232,6 +232,16 @@ public sealed class AlmanacZombieDef
     /// <summary>Normalized source mAnimTime for LiveAnim (Pogo holds 1.0 = last frame).</summary>
     public float LiveAnimTime { get; set; }
     public bool LiveAnimHold { get; set; }
+    /// <summary>v1.0.12: live clip fps when it differs from the reanim definition default.
+    /// Bungee anim_drop is played at 24 fps by source PlayZombieReanim (definition fps 12).
+    /// 0 = keep definition fps / speed 1.</summary>
+    public float LiveAnimFps { get; set; }
+    /// <summary>v1.0.12: the original AlmanacDialog::SetupZombie creates an off-board
+    /// Zombie (mBoard=null, ZOMBIE_WAVE_UI); IsOnBoard()==false → Zombie.cpp 237-254 starts
+    /// PHASE_BUNGEE_CUTSCENE with mPhaseCounter=RandRangeInt(0,200) and anim_drop LOOP.
+    /// UpdateZombieBungee 1320-1327 bobs mAltitude=PvzpAnimateCurve(200,0,counter,40,0,SIN_WAVE)
+    /// (0..80 px) at 100 Hz. Data flag: AlmanacOverlay applies that altitude to the live body.</summary>
+    public bool LiveBungeeCutscene { get; set; }
     /// <summary>Live attached reanimation layers (Boss driver on Boss_head2; Balloon propeller on hat).</summary>
     public List<AlmanacLiveLayerDef> LiveLayers { get; set; } = new();
     /// <summary>Live render-group reassignments for AttachShield (ScreenDoor: anim_screendoor → SHIELD,

@@ -120,6 +120,16 @@ public abstract partial class ActorSprite : Node2D
         if (AnimationsFrozen == frozen)
             return;
         AnimationsFrozen = frozen;
+        SyncAnimationFreeze();
+    }
+
+    /// <summary>v1.0.12 Plant::Squish -> RemoveEffects/Plant::Animate mFrame=0: a squished plant
+    /// must stop ALL reanim players (Body/Head/extraHeads/Companion) and this sprite's per-frame
+    /// attachment/shoot work. AnimationsFrozen (house-entry gate) and the squished pose are
+    /// independent OR inputs so unpausing never unfreezes a squished plant (and vice versa).</summary>
+    private void SyncAnimationFreeze()
+    {
+        var frozen = AnimationsFrozen || _squishedPose;
         Body?.SetFrozen(frozen);
         Head?.SetFrozen(frozen);
         Companion?.SetFrozen(frozen);
@@ -463,7 +473,7 @@ public abstract partial class ActorSprite : Node2D
     public void SetShadowVisible(bool visible)
     {
         if (_shadow is not null)
-            _shadow.Visible = visible;
+            _shadow.Visible = visible && !_squishedPose;
     }
 
     /// <summary>
@@ -571,6 +581,8 @@ public abstract partial class ActorSprite : Node2D
         // twice its requested rate (preview idle rates 12..24 became 24..48). Seek-driven
         // layers already switch AutoAdvance off and are re-seeked by ApplyVisualState.
         _ = delta;
+        if (_squishedPose)
+            return;
 
         if (Head is not null && _visual is { } visual && Body is not null)
         {
@@ -1312,9 +1324,11 @@ public abstract partial class ActorSprite : Node2D
     private float _altitude;
     private float _drawOffsetX;
     private float _drawOffsetY;
-    // R163: Plant::Draw 3950-3964 squished draw: g->SetScale(1, .25) around the draw origin.
-    // The ActorSprite root scales all body layers/children (Body, Head, extraHeads, blink, companion)
-    // while _shadow is inverse-compensated so it stays at its normal DrawShadow size/position.
+    // v1.0.12: Plant::Draw 3950-3964 squished draw: g->SetScale(1, .25) around the draw origin.
+    // DrawShadow is only called in the non-squished else branch (Plant.cpp 4005), so the
+    // shadow is hidden while squished (SetShadowVisible gates on _squishedPose). The sprite
+    // root scales every reanim child and freezes all animation players (Plant::Squish
+    // RemoveEffects / Plant::Animate mFrame=0); rotation is untouched.
     private bool _squishedPose;
     private float _squishedDropY;
     private Vector2 _squishedRestoreScale = Vector2.One;
@@ -1392,6 +1406,10 @@ public abstract partial class ActorSprite : Node2D
             Scale = _squishedRestoreScale;
         }
         ApplyDrawPosition();
+        // Original Plant::Draw 4005 only calls DrawShadow inside else (non-squished).
+        // SetShadowVisible also gates on _squishedPose for every later SyncVisualFrame.
+        SetShadowVisible(!squished);
+        SyncAnimationFreeze();
         var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
         var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
         if (_shadow is not null)

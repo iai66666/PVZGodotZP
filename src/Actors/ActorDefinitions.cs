@@ -1398,6 +1398,12 @@ public sealed class DeathDefinition
 
     public float RateMin { get; set; } = 24f;
     public float RateMax { get; set; } = 30f;
+    /// <summary>v1.0.12 1051 PlayDeathAnim: Gargantuar/Redeye play FOLEY_GARGANTUDEATH once at
+    /// death start (Zombie.cpp 8959); empty for all other types.</summary>
+    public string DeathCue { get; set; } = string.Empty;
+    /// <summary>v1.0.12 1051 UpdateDeath 9169-9175: after the ordinary falling Foley at the
+    /// Gargantuar landing time (.86), Garg also plays FOLEY_THUMP. Empty for other types.</summary>
+    public string FallingExtraCue { get; set; } = string.Empty;
 
     /// <summary>
     /// mZombieFade initial value on land (original 100 ticks = 1 s); 0 removes the actor

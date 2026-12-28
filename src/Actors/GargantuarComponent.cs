@@ -76,7 +76,13 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
             // R164: original #else path — there is no mind-controlled zombie branch. A
             // Gargantuar only ever tests FindPlantTarget(CHEW) here, so it never attacks
             // charmed zombies (normal or charmed Gargantuar both smash plants only).
-            if (context.Host.TryGetPlantTarget(actor, out _)) { actor.State = StateSmashing; actor.GargantuarAnimationTime = 0f; actor.ComponentOwnsWalk = true; _fired = false; return; }
+            if (context.Host.TryGetPlantTarget(actor, out _))
+            {
+                actor.State = StateSmashing; actor.GargantuarAnimationTime = 0f; actor.ComponentOwnsWalk = true; _fired = false;
+                // v1.0.12 1051 Zombie.cpp 2246: entering the smash clip plays FOLEY_LOW_GROAN.
+                context.Host.PlayCue("zombie_low_groan");
+                return;
+            }
             actor.GetComponent<WalkerComponent>()?.AdvanceGargantuarGait(actor);
             return;
         }
@@ -116,6 +122,8 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
             if (!_fired && actor.GargantuarAnimationTime >= _throwAt)
             {
                 _fired = true; actor.HasObject = false;
+                // v1.0.12 1051 Zombie.cpp 2146: FOLEY_SWING at the .74 throw release, before AddZombie.
+                context.Host.PlayCue("swing");
                 var distance = actor.X - 360f;
                 if (context.Host.Terrain == TerrainKind.Roof)
                 { distance -= 180f; if (distance < -140f) distance = -140f; }
@@ -136,6 +144,8 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
                     imp.ImpVelocityZ = 0.5f * (distance / throwVelocityX) * _impGravity;
                     imp.ImpLandingAnimationTime = 0f; imp.ImpThrownAnimationTicks = 0;
                     imp.Phase = ActorPhase.Walking;
+                    // v1.0.12 1051 Zombie.cpp 2196: FOLEY_IMP after the Imp is fully placed.
+                    context.Host.PlayCue("zombie_imp");
                 }
             }
             if (actor.GargantuarAnimationTime >= 1f)

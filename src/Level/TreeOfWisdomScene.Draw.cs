@@ -178,14 +178,18 @@ public partial class TreeOfWisdomScene
                 font: name => _menu.Font(name), cnGreen: CnGreen, cnGreenHover: CnGreenHover);
     }
 
-    /// <summary>CursorObject::Draw CURSOR_TYPE_TREE_FOOD: IMAGE_TREEFOOD at mouse + (-15,0).</summary>
+    /// <summary>CursorObject::Draw CURSOR_TYPE_TREE_FOOD: IMAGE_TREEFOOD local (-15,0)
+    /// relative to the CursorObject widget, which Update pins at mouse+(-25,-35). The portrait
+    /// origin is therefore mouse+(-40,-35); the old code missed the widget origin and drew
+    /// every TOW tree-food cursor 25 px right and 35 px low.</summary>
     private void DrawCursor(CanvasItem canvas)
     {
         if (_cursorFood && _texTreeFoodCursor != null)
-            canvas.DrawTexture(_texTreeFoodCursor, _mouse + new Vector2(-15f, 0f));
+            canvas.DrawTexture(_texTreeFoodCursor, _mouse + ZenGardenScene.CursorWidgetOrigin + new Vector2(-15f, 0f));
     }
 
     // ------------------------------------------------------------------ probe helpers
+    public void ProbePickUpTreeFood() => PickUpTreeFood();
     public IReadOnlyList<string> ProbeBubbleLines()
     {
         if (_fontBubble == null) return Array.Empty<string>();

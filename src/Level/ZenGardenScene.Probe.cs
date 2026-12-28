@@ -825,8 +825,9 @@ public sealed class ZenProbeDriver
         Check("care.glove.preview", scene.ProbeCursorPreviewVisible && scene.ProbeCursorPreviewDrawPot &&
               MathF.Abs(scene.ProbeCursorPreviewScale - 1f) < 0.001f,
             $"visible={scene.ProbeCursorPreviewVisible} pot={scene.ProbeCursorPreviewDrawPot} scale={scene.ProbeCursorPreviewScale}");
-        Check("care.glove.previewOffset", scene.ProbeCursorPreviewPosition == scene.ProbePointer + new Vector2(-22f, -38f),
-            $"preview={scene.ProbeCursorPreviewPosition} pointer={scene.ProbePointer} expect={scene.ProbePointer + new Vector2(-22f, -38f)}");
+        var glovePreviewExpected = scene.ProbePointer + ZenGardenScene.CursorWidgetOrigin + new Vector2(-22f, -38f);
+        Check("care.glove.previewOffset", scene.ProbeCursorPreviewPosition == glovePreviewExpected,
+            $"preview={scene.ProbeCursorPreviewPosition} pointer={scene.ProbePointer} expect={glovePreviewExpected}");
         scene.ProbeSetPointer(new Vector2(targetX, targetY));
         await NextFrame(scene);
         Check("care.glove.ghost", scene.ProbeCursorGhostVisible, $"ghost={scene.ProbeCursorGhostVisible}");
@@ -851,8 +852,9 @@ public sealed class ZenProbeDriver
         Check("care.wheel.preview", scene.ProbeCursorPreviewVisible &&
               MathF.Abs(scene.ProbeCursorPreviewScale - expectScale) < 0.001f && scene.ProbeCursorPreviewDrawPot,
             $"age={cartAge} scale={scene.ProbeCursorPreviewScale} expected={expectScale} pot={scene.ProbeCursorPreviewDrawPot}");
-        Check("care.wheel.previewOffset", scene.ProbeCursorPreviewPosition == scene.ProbePointer + new Vector2(21f, -15f),
-            $"preview={scene.ProbeCursorPreviewPosition} pointer={scene.ProbePointer}");
+        var wheelPreviewExpected = scene.ProbePointer + ZenGardenScene.CursorWidgetOrigin + new Vector2(21f, -15f);
+        Check("care.wheel.previewOffset", scene.ProbeCursorPreviewPosition == wheelPreviewExpected,
+            $"preview={scene.ProbeCursorPreviewPosition} pointer={scene.ProbePointer} expect={wheelPreviewExpected}");
         scene.ProbePointerDown(new Vector2(tx3, ty3));
         Check("care.cart.place", scene.ProbeCartIndex < 0, $"cart={scene.ProbeCartIndex}");
         var placed = scene.Profile!.ZenGarden!.Plants.Find(p => p.Garden == GardenKind.Main && p.X == 7 && p.Y == 3);
@@ -1254,7 +1256,7 @@ public sealed class ZenProbeDriver
         return (x0, y0, x1, y1, count);
     }
 
-    private static (int x0, int y0, int x1, int y1) AlphaBBox(Texture2D? tex)
+    private static (int x0, int y0, int x1, int y1) AlphaBBox(Texture2D? tex, float alphaThreshold = 0.02f)
     {
         if (tex == null) return (-1, -1, -1, -1);
         var img = tex.GetImage();
@@ -1262,7 +1264,7 @@ public sealed class ZenProbeDriver
         var x0 = int.MaxValue; var y0 = int.MaxValue; var x1 = -1; var y1 = -1;
         for (var y = 0; y < img.GetHeight(); y++)
             for (var x = 0; x < img.GetWidth(); x++)
-                if (img.GetPixel(x, y).A > 0.02f) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+                if (img.GetPixel(x, y).A > alphaThreshold) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
         return (x0, y0, x1, y1);
     }
 
@@ -1291,13 +1293,28 @@ public sealed class ZenProbeDriver
             for (var x = 160; x <= 440; x += 20)
                 if (!scene.ProbeHasViewAt(new Vector2(x, y))) { P = new Vector2(x, y); break; }
         Check("cursor.emptyPoint", P.X >= 0, $"P={P}");
+        var artDir = ShotPath;
+        if (!string.IsNullOrWhiteSpace(artDir))
+        {
+            if (!Path.IsPathRooted(artDir)) artDir = ProjectSettings.GlobalizePath(artDir);
+            Directory.CreateDirectory(artDir);
+        }
+        void SaveFrame(string name, Image image)
+        {
+            if (!string.IsNullOrWhiteSpace(artDir)) image.SavePng(Path.Combine(artDir, name + ".png"));
+        }
+        var C = ZenGardenScene.CursorWidgetOrigin;
+        GD.Print($"ZENPROBE CURSOR AUDIT pointer={P} widgetOrigin=({C.X},{C.Y}) artDir={artDir ?? "<none>"}");
         scene.ProbeSetPointer(P);
         await NextFrame(scene); await NextFrame(scene);
         var baseImg = await CaptureFrameAsync(scene);
+        SaveFrame("00_base_no_cursor", baseImg);
         var baseAgain = await CaptureFrameAsync(scene);
         var noise = DiffBBox(baseImg, baseAgain);
         Check("cursor.baseStatic", noise.count == 0, $"noise={noise.count}");
 
+        // local ox/oy are CursorObject::Draw coordinates relative to the widget origin
+        // (mouse + CursorWidgetOrigin). Expected screen top-left = pointer + origin + local.
         var cases = new (string name, ZenTool tool, string tex, float ox, float oy)[]
         {
             ("watering", ZenTool.WateringCan, "images/WateringCan.png", -3f, 12f),
@@ -1320,32 +1337,45 @@ public sealed class ZenProbeDriver
             var d = DiffBBoxIn(baseImg, img, 0, 100, 799, 599);
             var tex = scene.ProbeTexture(c.tex);
             var tw = tex?.GetWidth() ?? 0; var th = tex?.GetHeight() ?? 0;
-            var ex = (int)MathF.Round(P.X + c.ox); var ey = (int)MathF.Round(P.Y + c.oy);
+            var ex = (int)MathF.Round(P.X + C.X + c.ox); var ey = (int)MathF.Round(P.Y + C.Y + c.oy);
             var ab = AlphaBBox(tex);
             var ex0 = ex + ab.x0; var ey0 = ey + ab.y0; var ex1 = ex + ab.x1; var ey1 = ey + ab.y1;
             // A couple of semi-transparent edge pixels may produce a sub-threshold blend: allow 1px slack.
             var match = tex != null && Math.Abs(d.x0 - ex0) <= 1 && Math.Abs(d.y0 - ey0) <= 1 && Math.Abs(d.x1 - ex1) <= 1 && Math.Abs(d.y1 - ey1) <= 1 && d.count > 0;
-            Check($"cursor.{c.name}.bbox", match, $"P={P} diff=({d.x0},{d.y0})-({d.x1},{d.y1}) n={d.count} tex={tw}x{th} alphaBBox={ab} expected=({ex0},{ey0})-({ex1},{ey1})");
+            Check($"cursor.{c.name}.bbox", match, $"P={P} origin=({C.X},{C.Y}) local=({c.ox},{c.oy}) topLeft=({ex},{ey}) diff=({d.x0},{d.y0})-({d.x1},{d.y1}) n={d.count} tex={tw}x{th} alphaBBox={ab} expected=({ex0},{ey0})-({ex1},{ey1})");
+            GD.Print($"ZENPROBE CURSOR112 tool={c.name} pointer={P} local=({c.ox},{c.oy}) origin=({C.X},{C.Y}) imageTopLeft=({ex},{ey}) absoluteOffset=({ex - (int)P.X},{ey - (int)P.Y}) tex={tw}x{th} alphaBBox={ab} diff=({d.x0},{d.y0})-({d.x1},{d.y1})");
+            SaveFrame(c.name == "wheelbarrow" ? "tool_wheelbarrow_empty" : "tool_" + c.name, img);
             if (c.name == "glove" || c.name == "phonograph") SaveProbePng(img, $"cursor_{c.name}_sprite.png");
             scene.ProbeCancelTool();
             await NextFrame(scene);
         }
 
-        // Gold watering: reticle (-62,-37) + gold can (-3,12) union bbox.
+        // Gold watering: CursorObject local reticle (-62,-37) + gold can (-3,12), both
+        // translated by CursorWidgetOrigin. The reticle must be the RGB + '_' alpha pair.
         scene.Profile!.StorePurchases!["GOLD_WATERINGCAN"] = 1;
         scene.ProbeTryPickUpTool(ZenTool.WateringCan);
         var imgGold = await CaptureFrameAsync(scene);
         var dg = DiffBBoxIn(baseImg, imgGold, 0, 100, 799, 599);
-        var retTex = scene.ProbeTexture("images/Zen_GoldToolReticle.png");
+        var retTex = scene.GoldReticleTexture();
         var goldTex = scene.ProbeTexture("images/WateringCanGold.png");
-        var rw = retTex?.GetWidth() ?? 0; var rh = retTex?.GetHeight() ?? 0;
-        var gw = goldTex?.GetWidth() ?? 0; var gh = goldTex?.GetHeight() ?? 0;
-        var ux0 = (int)MathF.Round(Math.Min(P.X - 62f, P.X - 3f));
-        var uy0 = (int)MathF.Round(Math.Min(P.Y - 37f, P.Y + 12f));
-        var ux1 = (int)MathF.Round(Math.Max(P.X - 62f + rw, P.X - 3f + gw)) - 1;
-        var uy1 = (int)MathF.Round(Math.Max(P.Y - 37f + rh, P.Y + 12f + gh)) - 1;
-        Check("cursor.gold.bboxUnion", retTex != null && goldTex != null && dg.x0 == ux0 && dg.y0 == uy0 && dg.x1 == ux1 && dg.y1 == uy1,
-            $"diff=({dg.x0},{dg.y0})-({dg.x1},{dg.y1}) n={dg.count} expected=({ux0},{uy0})-({ux1},{uy1}) ret={rw}x{rh} gold={gw}x{gh}");
+        var retW = retTex?.GetWidth() ?? 0; var retH = retTex?.GetHeight() ?? 0;
+        var goldW = goldTex?.GetWidth() ?? 0; var goldH = goldTex?.GetHeight() ?? 0;
+        var retImg = retTex?.GetImage();
+        var midA = retImg?.GetPixel(96, 98).A ?? -1f;
+        var ringA = retImg?.GetPixel(96, 3).A ?? -1f;
+        var cornerA = retImg?.GetPixel(0, 0).A ?? -1f;
+        Check("cursor.gold.alphaMask", retW == 193 && retH == 196 && MathF.Abs(midA - 51f / 255f) < 0.005f && ringA > 0.99f && cornerA < 0.001f,
+            $"tex={retW}x{retH} alpha mid={midA:0.####}(51/255) ring={ringA:0.###} corner={cornerA:0.###}");
+        var rx = (int)MathF.Round(P.X + C.X - 62f); var ry = (int)MathF.Round(P.Y + C.Y - 37f);
+        var gx = (int)MathF.Round(P.X + C.X - 3f); var gy = (int)MathF.Round(P.Y + C.Y + 12f);
+        var ra = AlphaBBox(retTex, 0.002f); var ga = AlphaBBox(goldTex);
+        var ux0 = Math.Min(rx + ra.x0, gx + ga.x0); var uy0 = Math.Min(ry + ra.y0, gy + ga.y0);
+        var ux1 = Math.Max(rx + ra.x1, gx + ga.x1); var uy1 = Math.Max(ry + ra.y1, gy + ga.y1);
+        var goldMatch = retTex != null && goldTex != null && Math.Abs(dg.x0 - ux0) <= 1 && Math.Abs(dg.y0 - uy0) <= 1 && Math.Abs(dg.x1 - ux1) <= 1 && Math.Abs(dg.y1 - uy1) <= 1;
+        Check("cursor.gold.bboxUnion", goldMatch,
+            $"diff=({dg.x0},{dg.y0})-({dg.x1},{dg.y1}) n={dg.count} expected=({ux0},{uy0})-({ux1},{uy1}) retOrigin=({rx},{ry}) retAlphaBBox={ra} canOrigin=({gx},{gy}) canAlphaBBox={ga} ret={retW}x{retH} gold={goldW}x{goldH}");
+        GD.Print($"ZENPROBE CURSOR112 tool=gold pointer={P} reticleTopLeft=({rx},{ry}) reticleGlobalOffset=({rx - (int)P.X},{ry - (int)P.Y}) alphaMid={midA:0.####} ring={ringA:0.###} corner={cornerA:0.###} retAlphaBBox={ra} canTopLeft=({gx},{gy}) canScale=1.0 diff=({dg.x0},{dg.y0})-({dg.x1},{dg.y1})");
+        SaveFrame("tool_watering_gold", imgGold);
         SaveProbePng(imgGold, "cursor_gold_watering.png");
         scene.ProbeCancelTool();
         await NextFrame(scene);
@@ -1359,16 +1389,105 @@ public sealed class ZenProbeDriver
         Check("cursor.glovedrag.started", scene.ProbeDraggingIndex >= 0, $"drag={scene.ProbeDraggingIndex}");
         var gpx = ZenGardenGrid.GridToPixelX(GardenKind.Main, 5, 2);
         var gpy = ZenGardenGrid.GridToPixelY(GardenKind.Main, 5, 2);
-        scene.ProbeSetPointer(new Vector2(gpx + 40, gpy + 40));
+        var dragPoint = new Vector2(gpx + 40, gpy + 40);
+        scene.ProbeSetPointer(dragPoint);
         await NextFrame(scene); await NextFrame(scene);
         Check("cursor.glovedrag.ghostVisible", scene.ProbeCursorGhostVisible, $"ghost={scene.ProbeCursorGhostVisible}");
+        var previewExpected = dragPoint + C + new Vector2(-22f, -38f);
+        Check("cursor.glovedrag.previewPosition", scene.ProbeCursorPreviewVisible && scene.ProbeCursorPreviewPosition == previewExpected,
+            $"preview={scene.ProbeCursorPreviewPosition} expected={previewExpected} pointer={dragPoint} local=(-22,-38) origin=({C.X},{C.Y})");
         var imgDrag = await CaptureFrameAsync(scene);
+        SaveFrame("drag_glove_main_full", imgDrag);
         SaveProbePng(imgDrag, "cursor_glove_drag.png");
         scene.ProbeCancelTool();
         await NextFrame(scene); await NextFrame(scene);
         var imgAfter = await CaptureFrameAsync(scene);
+        SaveFrame("drag_glove_cancelled", imgAfter);
         var ghostPixels = DiffCountIn(imgDrag, imgAfter, gpx - 30, gpy - 40, gpx + 120, gpy + 140);
         Check("cursor.glovedrag.ghostPixels", ghostPixels > 200, $"diffPixels={ghostPixels} (region {gpx - 30},{gpy - 40}..{gpx + 120},{gpy + 140})");
+
+        // --- WHEEELBARROW with a plant: wheelbarrow image local(-20,-23) and ONE age-scaled
+        // potted preview: SMALL local(10,-35) scale .6, MEDIUM(15,-25) .5, otherwise (21,-15) .4.
+        // All coordinates are CursorObject-local, then shifted by the widget origin.
+        scene.ProbeTryPickUpTool(ZenTool.WheelBarrow);
+        scene.ProbePointerDown(scene.ProbeViewPixel(0) + new Vector2(40, 40));
+        Check("cursor.cart.loaded", scene.ProbeCartIndex >= 0, $"cart={scene.ProbeCartIndex}");
+        scene.ProbeTryPickUpTool(ZenTool.WheelBarrow);
+        Check("cursor.cart.holding", scene.CursorTool == ZenTool.WheelBarrow, $"cursor={scene.CursorTool}");
+        scene.ProbeSetPointer(P);
+        await NextFrame(scene); await NextFrame(scene);
+        var cartIdx = scene.ProbeCartIndex;
+        var cartPlant = cartIdx >= 0 ? scene.Profile!.ZenGarden!.Plants[cartIdx] : null;
+        var ageCases = new (string name, PottedPlantAge age, float scale, Vector2 local)[]
+        {
+            ("small", PottedPlantAge.Small, 0.6f, new Vector2(10f, -35f)),
+            ("medium", PottedPlantAge.Medium, 0.5f, new Vector2(15f, -25f)),
+            ("full", PottedPlantAge.Full, 0.4f, new Vector2(21f, -15f)),
+        };
+        if (cartPlant != null)
+        {
+            foreach (var a in ageCases)
+            {
+                cartPlant.Age = a.age;
+                await NextFrame(scene); await NextFrame(scene);
+                var expectedPos = P + C + a.local;
+                var ok = scene.ProbeCursorPreviewVisible && scene.ProbeCursorPreviewDrawPot &&
+                         MathF.Abs(scene.ProbeCursorPreviewScale - a.scale) < 0.001f &&
+                         scene.ProbeCursorPreviewPosition == expectedPos;
+                Check($"cursor.cart.preview.{a.name}", ok,
+                    $"pointer={P} local={a.local} origin=({C.X},{C.Y}) pos={scene.ProbeCursorPreviewPosition} expectedPos={expectedPos} scale={scene.ProbeCursorPreviewScale} expectedScale={a.scale} pot={scene.ProbeCursorPreviewDrawPot}");
+                GD.Print($"ZENPROBE CURSOR112 wheelbarrowLoaded={a.name} pointer={P} imageLocal=(-20,-23) imageOffset=(-45,-58) previewLocal=({a.local.X},{a.local.Y}) previewPointerOffset=({a.local.X + C.X},{a.local.Y + C.Y}) previewPos={scene.ProbeCursorPreviewPosition} scale={scene.ProbeCursorPreviewScale} pot={scene.ProbeCursorPreviewDrawPot}");
+                var shot = await CaptureFrameAsync(scene);
+                SaveFrame($"wheelbarrow_loaded_{a.name}", shot);
+            }
+            cartPlant.Age = PottedPlantAge.Full;
+        }
+        else Check("cursor.cart.preview", false, "cart plant missing");
+
+        // PLANT_FROM_WHEEL_BARROW: plain glove cursor clicks the loaded wheelbarrow button.
+        // No wheelbarrow image; the carried potted preview uses PLANT_FROM_GLOVE/main offset
+        // (-22,-38), scale 1.0, pot=true -> pointer +(-47,-73).
+        scene.ProbeCancelTool();
+        await NextFrame(scene);
+        scene.ProbeSetCursorTool(ZenTool.GardeningGlove);
+        scene.ProbePointerDown(scene.ToolRect(ZenTool.WheelBarrow).GetCenter());
+        Check("cursor.cart.fromWheel.hand", scene.CursorTool == ZenTool.WheelBarrow && scene.ProbeCartIndex >= 0,
+            $"cursor={scene.CursorTool} cart={scene.ProbeCartIndex}");
+        scene.ProbeSetPointer(P);
+        await NextFrame(scene); await NextFrame(scene);
+        var fromWheelExpected = P + C + new Vector2(-22f, -38f);
+        Check("cursor.cart.fromWheel.preview", scene.ProbeCursorPreviewVisible && scene.ProbeCursorPreviewDrawPot &&
+              MathF.Abs(scene.ProbeCursorPreviewScale - 1f) < 0.001f && scene.ProbeCursorPreviewPosition == fromWheelExpected,
+            $"pos={scene.ProbeCursorPreviewPosition} expectedPos={fromWheelExpected} scale={scene.ProbeCursorPreviewScale} pot={scene.ProbeCursorPreviewDrawPot}");
+        GD.Print($"ZENPROBE CURSOR112 fromWheelbarrow pointer={P} image=none previewLocal=(-22,-38) previewPointerOffset=(-47,-73) previewPos={scene.ProbeCursorPreviewPosition} scale={scene.ProbeCursorPreviewScale} pot={scene.ProbeCursorPreviewDrawPot}");
+        var fromWheelShot = await CaptureFrameAsync(scene);
+        SaveFrame("drag_from_wheelbarrow_main_full", fromWheelShot);
+
+        // Non-main gardens: PLANT_FROM_GLOVE draws the potted plant WITHOUT a pot at local
+        // (-10,-10), scale 1.0 -> pointer +(-35,-45). Verify both garden kinds.
+        foreach (var (garden, seed, name) in new[] { (GardenKind.Mushroom, "PUFF_SHROOM", "mushroom"), (GardenKind.Aquarium, "LILY_PAD", "aquarium") })
+        {
+            scene.ProbeCancelTool();
+            await NextFrame(scene);
+            scene.ProbeSwitchGarden(garden);
+            await NextFrame(scene); await NextFrame(scene);
+            scene.ProbeSeedFixturePlant(seed, 0, 0, PottedPlantAge.Medium, PottedPlantNeed.None, 5, 0);
+            await NextFrame(scene); await NextFrame(scene);
+            scene.ProbeTryPickUpTool(ZenTool.GardeningGlove);
+            scene.ProbePointerDown(scene.ProbeViewPixel(0) + new Vector2(40, 40));
+            var dragP = new Vector2(430f, 310f);
+            scene.ProbeSetPointer(dragP);
+            await NextFrame(scene); await NextFrame(scene);
+            var expectedPos = dragP + C + new Vector2(-10f, -10f);
+            var ok = scene.ProbeCursorPreviewVisible && !scene.ProbeCursorPreviewDrawPot &&
+                     MathF.Abs(scene.ProbeCursorPreviewScale - 1f) < 0.001f && scene.ProbeCursorPreviewPosition == expectedPos;
+            Check($"cursor.glove.{name}.preview", ok,
+                $"drag={scene.ProbeDraggingIndex} pos={scene.ProbeCursorPreviewPosition} expectedPos={expectedPos} scale={scene.ProbeCursorPreviewScale} pot={scene.ProbeCursorPreviewDrawPot}");
+            GD.Print($"ZENPROBE CURSOR112 glove.{name} pointer={dragP} previewLocal=(-10,-10) previewPointerOffset=(-35,-45) previewPos={scene.ProbeCursorPreviewPosition} scale={scene.ProbeCursorPreviewScale} pot={scene.ProbeCursorPreviewDrawPot}");
+            var shot = await CaptureFrameAsync(scene);
+            SaveFrame($"drag_glove_{name}_medium", shot);
+        }
+
         GD.Print($"ZENPROBE CURSOR RESULT checks={_checks} failures={_failures}");
         if (!KeepOpen) scene.GetTree().Quit(_failures == 0 ? 0 : 1);
     }

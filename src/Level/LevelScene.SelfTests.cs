@@ -1140,6 +1140,15 @@ public partial class LevelScene
                 pair.Value.ZIndex == RowBandZ.Mower(pair.Key) &&
                 5 + pair.Value.ZIndex > 5 + RowBandZ.DancerArm(pair.Key) &&
                 5 + pair.Value.ZIndex < 5 + RowBandZ.Plant(pair.Key + 1)));
+        Check("v1.0.12 mower shadow shares the mower row band above plants/zombies and before the body",
+            _mowerShadowLayers.Length == BoardGeometry.MaxRows && _mowerShadowLayers.All(layer =>
+            {
+                var row = Array.IndexOf(_mowerShadowLayers, layer);
+                return layer.ZIndex == 5 + RowBandZ.Mower(row) && layer.GetParent() == this && layer.Visible &&
+                    layer.ZIndex > 5 + RowBandZ.DancerArm(row) &&
+                    layer.ZIndex > 5 + RowBandZ.Projectile(row) &&
+                    layer.ZIndex < 5 + RowBandZ.Plant(row + 1);
+            }));
         Check("selected packet uses full cooldown dark, no outline",
             CardDarkHeight(selected: true, cooldownTicks: 0, rechargeTicks: 0) == SeedPacketHeight &&
             CardDarkHeight(selected: false, cooldownTicks: 750, rechargeTicks: 750) == SeedPacketHeight &&

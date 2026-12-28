@@ -172,6 +172,7 @@ public partial class TreeOfWisdomScene : Control
         }
         QueueRedraw();
         _hud?.QueueRedraw();
+        MaybeStartTowCursorProbe();
     }
 
     public override void _ExitTree()

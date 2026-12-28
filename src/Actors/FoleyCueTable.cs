@@ -176,6 +176,10 @@ public static class FoleyCueTable
     public const int GravestoneRumble = 79;
     public const int DirtRise = 80;
     public const int Scream = 85;
+    // v1.0.12 Gargantuar 1051: PvzpFoley.cpp rows 121/124, enum FOLEY_IMP=88 and
+    // FOLEY_GARGANTUDEATH=91. Both are PlayFoley wrappers: RandFloat(pitch) before core.
+    public const int Imp = 88;
+    public const int GargantuarDeath = 91;
     public const int Dancer = 100;
     public const int FinalFanfare = 101;
     // r116 3-2 Squash: original table rows 40/41 (PvzpFoley.cpp:73-74); 0 dB, pitch range 2.
@@ -285,6 +289,10 @@ public static class FoleyCueTable
         ["zombie_groan"] = new(Groan, GroanFiles, 0f, pitchBeforeCore: false),           // 0x0B PlayFoleyPitch(GROAN,0)
         ["zombie_brains"] = new(Brains, new[] { "groan.ogg", "groan2.ogg", "groan3.ogg", "groan4.ogg", "groan5.ogg", "groan6.ogg", "sukhbir4.ogg", "sukhbir5.ogg", "sukhbir6.ogg" }, 0f, pitchBeforeCore: false), // 0x0C
         ["zombie_low_groan"] = new(LowGroan, new[] { "lowgroan.ogg", "lowgroan2.ogg" }, 2f), // 0x46
+        // v1.0.12 1051 Zombie.cpp 2196 FOLEY_IMP (pitch 5, imp/imp2); 8959 FOLEY_GARGANTUDEATH
+        // (pitch 3, gargantuadeath.ogg). Assets restored from en/sounds in startup_slice.
+        ["zombie_imp"] = new(Imp, new[] { "imp.ogg", "imp2.ogg" }, 5f), // 0x58
+        ["gargantuadeath"] = new(GargantuarDeath, new[] { "gargantudeath.ogg" }, 3f), // 0x5B
         ["zombie_appear_zamboni"] = new(Zamboni, new[] { "zamboni.ogg" }, 5f),           // 0x10
         ["zombie_appear_dolphin"] = new(DolphinAppears, new[] { "dolphin_appears.ogg" }, 0f), // 0x33
         ["zombie_appear_balloon"] = new(BalloonInflate, new[] { "ballooninflate.ogg" }, 10f), // 0x3C
