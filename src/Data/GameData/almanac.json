@@ -2217,6 +2217,12 @@
    "liveShadow": true,
    "silhouetteOnly": false,
    "secondary": null,
+   "liveShieldTrackPrefixes": [
+    "Zombie_paper_paper"
+   ],
+   "liveOverShieldTrackPrefixes": [
+    "Zombie_paper_hands"
+   ],
    "liveShadowGeometry": {
     "offsetX": 29.0,
     "offsetY": 96.0,
@@ -2355,7 +2361,7 @@
     "scaleX": 1.0,
     "scaleY": 1.0
    },
-   "liveAnim": "anim_armraise",
+   "liveAnim": "anim_moonwalk",
    "cacheAdjustX": 0.0,
    "cacheAdjustY": -14.0
   },
@@ -2509,7 +2515,9 @@
    "liveShadow": false,
    "silhouetteOnly": false,
    "secondary": null,
-   "liveShadowGeometry": null
+   "liveShadowGeometry": null,
+   "liveAnim": "anim_drive",
+   "liveAnimFps": 12.0
   },
   {
    "typeIndex": 13,
@@ -2645,6 +2653,7 @@
     "scaleX": 1.0,
     "scaleY": 1.0
    },
+   "liveAnimFps": 9.0,
    "liveLayers": [
     {
      "track": "propeller",
@@ -2723,7 +2732,9 @@
    },
    "liveAnim": "anim_pogo",
    "liveAnimTime": 1.0,
-   "liveAnimHold": true
+   "liveAnimHold": true,
+   "liveAnimFps": 40.0,
+   "livePogoBounce": true
   },
   {
    "typeIndex": 19,
@@ -2859,7 +2870,9 @@
    "liveShadow": false,
    "silhouetteOnly": false,
    "secondary": null,
-   "liveShadowGeometry": null
+   "liveShadowGeometry": null,
+   "liveAnim": "anim_idle",
+   "liveAnimFps": 8.0
   },
   {
    "typeIndex": 23,
@@ -2974,7 +2987,7 @@
      "scaleX": 1.2,
      "scaleY": 1.2,
      "loop": true,
-     "speed": 1.0
+     "speed": 1.0588235294117647
     }
    ],
    "cacheOccluderHiddenTracks": [

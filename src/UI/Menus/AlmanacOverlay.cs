@@ -6,6 +6,7 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Startup;
 
@@ -123,9 +124,20 @@ public partial class AlmanacOverlay : Control
     private double _liveTicks;
     // v1.0.12 Bungee off-board CUTSCENE preview: body + its source mAltitude curve clock.
     private ReanimPlayer? _liveBungeeCutsceneBody;
+    // v1.0.13: source DrawBungeeReanim draws the 8x64 BungeeCord.png column before the body;
+    // it is NOT a Zombie_bungi reanim track. Live Almanac only added the body ReanimPlayer,
+    // so the cord (and the bob that lifts the anchor) went missing.
+    private BungeeCordNode? _liveBungeeCord;
     private Vector2 _liveBungeeCutsceneBase;
     private int _liveBungeeCutsceneCounter;
     private double _liveBungeeCutsceneAccum;
+    // v1.0.13 Pogo off-board bounce: Zombie::UpdateZombiePogo keeps the initiated hold pose alive.
+    private ReanimPlayer? _livePogoBody;
+    private Vector2 _livePogoBase;
+    private int _livePogoCounter;
+    private double _livePogoAccum;
+    private float _livePogoSpeed = 1f;
+    private string _livePogoAnimation = "anim_pogo";
     private readonly List<Control> _thumbClips = new();
     private readonly List<int> _visibleSeeds = new();
     private readonly List<int> _visibleZombies = new();
@@ -697,6 +709,11 @@ public partial class AlmanacOverlay : Control
         _liveBungeeCutsceneBody = null;
         _liveBungeeCutsceneCounter = 0;
         _liveBungeeCutsceneAccum = 0.0;
+        _liveBungeeCord = null;
+        _livePogoBody = null;
+        _livePogoCounter = 0;
+        _livePogoAccum = 0.0;
+        _livePogoSpeed = 1f;
     }
 
     private ReanimPlayer? AddLivePlayer(ReanimDefinition definition, string animation, IEnumerable<string> hidden,
@@ -856,12 +873,21 @@ public partial class AlmanacOverlay : Control
             Scale = Vector2.One,
             AutoAdvance = layer.Loop,
         };
-        host.AddChild(player); // inherits the host body's Position; OverlayTransform carries the attach
         var offset = new Transform2D(new Vector2(layer.ScaleX, 0f), new Vector2(0f, layer.ScaleY),
             new Vector2(layer.OffsetX, layer.OffsetY));
         player.Configure(definition, anim.Name, layer.Loop, speed);
         if (!string.IsNullOrWhiteSpace(layer.Track))
             player.PlayLayer(layer.Track, layer.Loop, speed);
+        // v1.0.13: 1051 Reanimation::DrawRenderGroup (Reanimator.cpp 859-878) flushes an attached
+        // reanim right after its HOST TRACK (AttachmentDraw), not after the whole body. Drawing
+        // the layer as an ordinary child ReanimPlayer put the Flag banner over the head; the
+        // source Zombie.reanim order draws Zombie_flaghand (track 15) BELOW anim_head1 (18).
+        // ReanimPlayer.AttachInline gives the child its ordered slots at that exact host track
+        // (Balloon: hat 26 below propeller 28; Boss driver: Boss_head2 53 below Boss_head 56).
+        // Same tree pattern as PlantZombieActors.Boss: inline draws it, AddChild only owns it.
+        if (!host.AttachInline(player, layer.AttachTrack))
+            _warnings.Add($"reanim {host.Definition?.Name} has no attach track '{layer.AttachTrack}' for live layer");
+        host.AddChild(player);
         var tracker = new AlmanacAttachmentTracker
         {
             Name = "AlmanacAttachmentTracker",
@@ -924,18 +950,24 @@ public partial class AlmanacOverlay : Control
         // v1.0.12: source PlayZombieReanim fps (Bungee anim_drop 24, definition fps 12).
         var liveFps = zombie.LiveAnimFps > 0f ? zombie.LiveAnimFps : definition.Fps;
         var liveSpeed = liveFps > 0f && definition.Fps > 0f ? liveFps / definition.Fps : 1f;
+        var bounce = zombie.LivePogoBounce;
         var body = AddLivePlayer(definition, liveAnim, hidden, bodyOrigin,
-            loop: !hold, speed: liveSpeed, animate: !hold);
+            loop: !hold && !bounce, speed: liveSpeed, animate: !hold || bounce);
         if (body == null) return;
         body.Scale = new Vector2(scale, scale);
         if (zombie.LiveBungeeCutscene) StartLiveBungeeCutscene(body);
         if (hold)
         {
-            // Pogo non-board: anim_pogo PLAY_ONCE_AND_HOLD at 40 fps with mAnimTime=1.0 (last frame).
+            // ZombieInitialize 527-536: Pogo anim_pogo PLAY_ONCE_AND_HOLD @40fps with mAnimTime=1.0.
+            // LiveAnimHold alone freezes forever; LivePogoBounce lets UpdateZombiePogo restart it.
             body.SeekNormalized(Mathf.Clamp(zombie.LiveAnimTime, 0f, 0.99999f));
-            body.AutoAdvance = false;
-            body.SetProcess(false);
+            if (!bounce)
+            {
+                body.AutoAdvance = false;
+                body.SetProcess(false);
+            }
         }
+        if (bounce) StartLivePogoBounce(body, liveSpeed, liveAnim);
         if (zombie.LiveShieldTrackPrefixes.Count > 0 || zombie.LiveOverShieldTrackPrefixes.Count > 0)
         {
             // ScreenDoor AttachShield: anim_screendoor in RENDER_GROUP_SHIELD, the outer door arm
@@ -964,7 +996,45 @@ public partial class AlmanacOverlay : Control
         // screenshots/tests deterministic while the full 200-tick sine cycle is source-exact.
         _liveBungeeCutsceneCounter = 150;
         _liveBungeeCutsceneAccum = 0.0;
+        CreateLiveBungeeCord(body);
         ApplyLiveBungeeCutsceneAltitude();
+        RefreshLiveBungeeCord();
+    }
+
+    /// <summary>v1.0.13: source Zombie::DrawBungeeReanim (Zombie.cpp 5447-5452) calls
+    /// DrawBungeeCord(g, -22, ...) BEFORE aBodyReanim->Draw(g). DrawBungeeCord (5770-5804)
+    /// tiles the separate 8x64 IMAGE_BUNGEECORD (BungeeCord.png) column upward from the
+    /// Zombie_bungi_body track anchor; it is not a reanim track. Cord x is (translate 15)
+    /// + theOffsetX(-22) + 61 - 4 = window-local 92 = body origin x 54 + 38. The node is a
+    /// child of _liveClip before the body, so the existing window ClipContents gives the
+    /// source window clip; its bottom follows the anim_drop body track and its top is open.</summary>
+    private void CreateLiveBungeeCord(ReanimPlayer body)
+    {
+        var reanimRoot = _levelAssets?.ReanimLibrary?.RootPath;
+        var texture = reanimRoot != null ? ActorShadow.LoadTexture(reanimRoot, "BungeeCord.png") : null;
+        var cord = new BungeeCordNode
+        {
+            Name = "AlmanacBungeeCord",
+            CordTexture = texture,
+            AnchorX = body.Position.X + 38f,
+            ZIndex = 0,
+            Visible = texture != null,
+        };
+        _liveClip.AddChild(cord);
+        _liveClip.MoveChild(cord, body.GetIndex());
+        _liveBungeeCord = cord;
+    }
+
+    private void RefreshLiveBungeeCord()
+    {
+        if (_liveBungeeCord is null || _liveBungeeCutsceneBody is null) return;
+        if (!GodotObject.IsInstanceValid(_liveBungeeCord) || !GodotObject.IsInstanceValid(_liveBungeeCutsceneBody)) return;
+        var anchor = _liveBungeeCutsceneBody.GetTrackPointLocal("Zombie_bungi_body");
+        _liveBungeeCord.AnchorX = _liveBungeeCutsceneBody.Position.X + 38f;
+        // OwnerWorldY is the design-space screen origin mapped to our window-local coordinate
+        // system (clip top 124). This reproduces source's tile-until-y > -celHeight stop; the
+        // Almanac window ClipContents still cuts at the green window.
+        _liveBungeeCord.Refresh(_liveBungeeCutsceneBody.Position.Y + anchor.Y, _liveClipBasePosition.Y);
     }
 
     private void ApplyLiveBungeeCutsceneAltitude()
@@ -987,6 +1057,51 @@ public partial class AlmanacOverlay : Control
             changed = true;
         }
         if (changed) ApplyLiveBungeeCutsceneAltitude();
+    }
+
+    /// <summary>v1.0.13: 1051 Zombie::Update -> UpdateZombiePogo (Zombie.cpp 4257-4260, 1369-1459)
+    /// for an off-board ZOMBIE_WAVE_UI zombie. ZombieInitialize 527-536 leaves Pogo at anim_pogo
+    /// PLAY_ONCE_AND_HOLD @40fps with mAnimTime=1.0; every subsequent 100Hz tick calls
+    /// UpdateZombiePogo: at mPhaseCounter==7 it sets mAnimTime=0 and PLAY_ONCE_AND_HOLD (so the
+    /// 11-frame anim_pogo @40fps actually plays for 0.275s of every 0.8s cycle), at 0 it resets
+    /// mPhaseCounter=POGO_BOUNCE_TIME=80, and always sets mAltitude=TodAnimateCurveFloat(80,0,
+    /// counter,9,40+9,CURVE_BOUNCE_SLOW_MIDDLE) (9..49px; GetDrawPos mBodyY=-mAltitude). Fixed
+    /// initial counter=80 is inside the source Rand(80)+1 range and keeps screenshots deterministic.</summary>
+    private void StartLivePogoBounce(ReanimPlayer body, float speed, string animation)
+    {
+        _livePogoBody = body;
+        _livePogoBase = body.Position;
+        _livePogoCounter = AlmanacPogoClock.BounceTicks;
+        _livePogoAccum = 0.0;
+        _livePogoSpeed = speed;
+        _livePogoAnimation = animation;
+        ApplyLivePogoAltitude();
+    }
+
+    private void ApplyLivePogoAltitude()
+    {
+        if (_livePogoBody is null || !GodotObject.IsInstanceValid(_livePogoBody)) return;
+        _livePogoBody.Position = _livePogoBase - new Vector2(0f, AlmanacPogoClock.AltitudeFor(_livePogoCounter));
+    }
+
+    private void AdvanceLivePogoBounce(double delta)
+    {
+        if (_livePogoBody is null) return;
+        _livePogoAccum += delta * 100.0;
+        var changed = false;
+        while (_livePogoAccum >= 1.0)
+        {
+            _livePogoAccum -= 1.0;
+            if (_livePogoCounter > 0) _livePogoCounter--;
+            if (_livePogoCounter == AlmanacPogoClock.AnimationResetCounter && GodotObject.IsInstanceValid(_livePogoBody))
+            {
+                // Zombie.cpp 1390-1395: mAnimTime=0.0; mLoopType=REANIM_PLAY_ONCE_AND_HOLD.
+                _livePogoBody.Play(_livePogoAnimation, loop: false, _livePogoSpeed);
+            }
+            if (_livePogoCounter <= 0) _livePogoCounter = AlmanacPogoClock.BounceTicks;
+            changed = true;
+        }
+        if (changed) ApplyLivePogoAltitude();
     }
 
     private void RebuildLive()
@@ -1150,6 +1265,8 @@ public partial class AlmanacOverlay : Control
     {
         UpdateWideBackdrop();
         AdvanceLiveBungeeCutscene(delta);
+        RefreshLiveBungeeCord();
+        AdvanceLivePogoBounce(delta);
         if (_liveBobs.Count == 0) return;
         _liveTicks += delta * 100.0;
         ApplyLiveBobs();
@@ -1323,6 +1440,28 @@ public partial class AlmanacOverlay : Control
     {
         var def = _catalog.GetZombie(typeIndex);
         return def != null && AlmanacRules.ZombieHasSilhouette(def, Profile.Level, Profile.AdventureFinished);
+    }
+}
+
+/// <summary>v1.0.13: source Pogo off-board bounce numbers from Zombie.h 23 and Zombie.cpp 1369-1459.
+/// Altitude formula equals PogoComponent.BounceAltitude(counter, 40, spec with BounceTime=80,
+/// MinAltitude=9) / TodAnimateCurveFloat(80,0,counter,9,49,CURVE_BOUNCE_SLOW_MIDDLE):
+/// warp=(counter-80)/(0-80); warp<=0 or >=1 return the start 9 (clamped bounce curve);
+/// bounce=1-|2w-1|; invQuad=2b-b^2; result=40*warped+9 (peak 49 at counter 40).</summary>
+public static class AlmanacPogoClock
+{
+    public const int BounceTicks = 80;
+    public const int AnimationResetCounter = 7;
+    public const float MinAltitude = 9f;
+    public const float BounceHeight = 40f;
+
+    public static float AltitudeFor(int phaseCounter)
+    {
+        var warp = (phaseCounter - (float)BounceTicks) / (0f - BounceTicks);
+        if (warp <= 0f || warp >= 1f) return MinAltitude;
+        var bounce = 1f - MathF.Abs(2f * warp - 1f);
+        var warped = 2f * bounce - bounce * bounce;
+        return BounceHeight * warped + MinAltitude;
     }
 }
 

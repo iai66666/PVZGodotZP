@@ -1863,6 +1863,20 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return null;
     }
 
+    /// <summary>v1.0.13: chooser preview actors are simulated by StepChooserPreviewActors instead of
+    /// Bridge.Tick. After StepPreviewClock mutates their state (Bungee StateTimer/Altitude/
+    /// BungeeAnimProgress), run the same per-tick presentation pass Actor.Tick(host) would run.
+    /// Without it state advances but Bungee's seek-driven ReanimPlayer stays on frame 0 and
+    /// ActorSprite altitude never changes (chooser street preview appears frozen).</summary>
+    public bool ApplyPreviewVisualState(int handle)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor) ||
+            actor.State is null || !actor.State.IsPreview)
+            return false;
+        actor.ApplyVisualState();
+        return true;
+    }
+
 
     public IReadOnlyList<ActorSnapshot> SnapshotActors()
     {

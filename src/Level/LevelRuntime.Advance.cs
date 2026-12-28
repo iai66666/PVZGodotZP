@@ -28,8 +28,13 @@ public sealed partial class LevelRuntime
 
     /// <summary>R101: chooser-phase 100Hz preview clock only. Source Board::Update still runs
     /// UpdateGameObjects for off-board Zombies while mSeedChoosing; here we tick ONLY the
-    /// preview actors' Bungee CutScene clock (not Tick++, wave/countdown, plant/zombie AI,
-    /// Bridge.Tick or any gameplay). Must be called once per 100Hz chooser tick.</summary>
+    /// preview actors' CutScene clock (not Tick++, wave/countdown, plant/zombie AI,
+    /// Bridge.Tick or any gameplay). Must be called once per 100Hz chooser tick.
+    /// v1.0.13: after stepping the state, also run the same per-tick visual pass that
+    /// Bridge.Tick -> Actor.Tick(host) performs for intro/board actors. The chooser skips
+    /// Bridge.Tick, so Bungee's time-seeked ReanimPlayer and ActorSprite.SetAltitude stayed
+    /// frozen at their spawn values even though StateTimer/Altitude/BungeeAnimProgress were
+    /// already advancing every tick.</summary>
     public void StepChooserPreviewActors()
     {
         if (Phase != LevelPhase.Chooser || Bridge is not ActorSceneBridge scene)
@@ -38,7 +43,10 @@ public sealed partial class LevelRuntime
         {
             var actor = scene.TryGetActorState(handle.Id);
             if (actor is not null && actor.IsPreview)
+            {
                 ActorSimulation.StepPreviewClock(actor);
+                scene.ApplyPreviewVisualState(handle.Id);
+            }
         }
     }
 

@@ -229,9 +229,19 @@ public sealed class AlmanacZombieDef
     /// <summary>ZombieInitialize non-board live clip (anim_head_idle for Boss, anim_pogo for Pogo,
     /// anim_armraise for the two dancers); empty keeps the anim_idle → cacheAnim fallback.</summary>
     public string LiveAnim { get; set; } = string.Empty;
-    /// <summary>Normalized source mAnimTime for LiveAnim (Pogo holds 1.0 = last frame).</summary>
+    /// <summary>Initial normalized source mAnimTime for LiveAnim (Pogo initialises 1.0 = last frame).</summary>
     public float LiveAnimTime { get; set; }
+    /// <summary>Initial PLAY_ONCE_AND_HOLD state (mAnimTime=1.0). Pogo is not frozen forever:
+    /// see <see cref="LivePogoBounce"/> — Zombie::Update keeps ticking it after initialisation.</summary>
     public bool LiveAnimHold { get; set; }
+    /// <summary>v1.0.13: Zombie::UpdateZombiePogo (Zombie.cpp 1369-1459) off-board bounce clock,
+    /// called from Zombie::Update 4257-4260 even for ZOMBIE_WAVE_UI. Every 100 Hz tick:
+    /// mPhaseCounter-- (4234-4236); at 7 -> mAnimTime=0, mLoopType=PLAY_ONCE_AND_HOLD
+    /// (restart the 40 fps anim_pogo clip); at 0 -> mPhaseCounter=POGO_BOUNCE_TIME=80;
+    /// mAltitude=TodAnimateCurveFloat(80,0,counter,9,40+9,CURVE_BOUNCE_SLOW_MIDDLE)
+    /// (9..49px, mBodyY=-mAltitude via GetDrawPos). The init-only mAnimTime=1.0 hold without
+    /// this clock is the frozen r67 pose the user reported.</summary>
+    public bool LivePogoBounce { get; set; }
     /// <summary>v1.0.12: live clip fps when it differs from the reanim definition default.
     /// Bungee anim_drop is played at 24 fps by source PlayZombieReanim (definition fps 12).
     /// 0 = keep definition fps / speed 1.</summary>
