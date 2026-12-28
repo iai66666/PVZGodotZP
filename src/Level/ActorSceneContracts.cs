@@ -276,7 +276,11 @@ public readonly record struct ActorSnapshot(
     /// <summary>R163 Zombie.cpp 8117-8135: boss damage reach is restricted to its head-down
     /// phases 87/88/89. Snapshots are the hot path for plants/projectiles, so mirror the live
     /// CombatEligibility.IsBossDamageExposed result here; non-boss actors keep default true.</summary>
-    bool BossExposed = true)
+    bool BossExposed = true,
+    /// <summary>v1.0.7: source ZombieInitialize aRenderOffset=8 (Dancer lead, Gargantuar,
+    /// Redeye, Zamboni). Their whole composite is slot13, so mower puff/smoke effects must
+    /// use slot13+1/+2 instead of ordinary zombie slot10+1/+2.</summary>
+    bool HighRenderOffset = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     /// <summary>Zombie::MowDown 8586-8617 Puff predicate (includes DYING via !IsAlive and all

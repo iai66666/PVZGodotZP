@@ -497,6 +497,10 @@ public static partial class ActorSimulation
         // applies (dying wheelie animTime 0.7..1 ease-out, or live body health < 200).
         if (actor.IsZombie && actor.Definition.HasComponent("zamboni"))
             ZamboniShakeRules.Tick(actor, host.Rng);
+        // Zombie::UpdateReanim 5314-5327 also covers CATAPULT live low-health shake
+        // (BodyHealth<200). Dying shake is ticked inside StepCatapultSpikeDeath.
+        if (actor.IsZombie && actor.IsCatapultZombie)
+            CatapultShakeRules.Tick(actor, host.Rng);
     }
 
     public static void StepDeath(ActorInstance actor, IActorHost host)
@@ -509,6 +513,13 @@ public static partial class ActorSimulation
         if (actor.IsZombie && actor.ZamboniSpikeDeathActive)
         {
             StepZamboniSpikeDeath(actor, host);
+            return;
+        }
+        // v1.0.7 Zombie::CatapultDeath(DAMAGE_SPIKE) / UpdateDeath 9277-9286: anim_bounce
+        // dying state, tire-pop, attached smoke, then delayed catapult explosion at tick 280.
+        if (actor.IsZombie && actor.IsCatapultZombie && actor.CatapultSpikeDeathActive)
+        {
+            StepCatapultSpikeDeath(actor, host);
             return;
         }
         // Zombie::DieNoLoot 7428 StopZombieSound also covers a death that skips the Step tail.
@@ -740,6 +751,28 @@ public static partial class ActorSimulation
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0,
                 actor.X, actor.Y));
+            return true;
+        }
+
+        // v1.0.7 Zombie::CatapultDeath 6541-6560: spike -> 280-tick anim_bounce death;
+        // any other lethal body hit -> CATAPULT_EXPLOSION + immediate DieWithLoot, NO anim_death.
+        if (died && actor.IsZombie && actor.Definition.FindComponent("catapult") is { } catapultProfile)
+        {
+            if (flags.HasFlag(DamageFlags.Spike))
+            {
+                BeginCatapultSpikeDeath(actor, host, catapultProfile);
+                return true;
+            }
+            var capExplosion = catapultProfile.GetString("explosionParticle", "catapult_explosion");
+            if (capExplosion.Length > 0)
+                host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
+                    ActorRenderOrderRules.ZombieEffectZ(actor), 0, 0,
+                    actor.X + catapultProfile.GetFloat("explosionOffsetX", 80f),
+                    actor.Y + catapultProfile.GetFloat("explosionOffsetY", 60f), 0, capExplosion));
+            RequestZombieLoot(actor, host, ZombieLootReason.DieWithLoot);
+            host.ReportActorEvent(new ActorEvent(ActorEventType.Died, actor.Handle, actor.ActorId, 0,
+                actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
+            host.PlayCue(catapultProfile.GetString("explosionCue", "explosion"));
             return true;
         }
 

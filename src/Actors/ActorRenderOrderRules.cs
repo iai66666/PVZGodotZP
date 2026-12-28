@@ -55,25 +55,30 @@ public static class ActorRenderOrderRules
     public const int PlantSlot = RowBandZ.PlantSlot;
     public const int ZombieSlot = RowBandZ.ZombieBodySlot;
     public const int DancerBodySlot = RowBandZ.DancerBodySlot;
-    public const int HighOffsetZombieSlot = DancerBodySlot; // compatibility alias; only lead Dancer
+    public const int HighOffsetZombieSlot = DancerBodySlot; // compatibility alias; source aRenderOffset=8 (slot13)
     public const int ParticleSlot = RowBandZ.ParticleSlot;
 
-    /// <summary>R14-M02: only the lead Dancing Zombie has source aRenderOffset=8 (303008).
+    /// <summary>ZombieInitialize aRenderOffset=8 (Zombie.cpp 428/466/653): ZOMBIE_GARGANTUAR,
+    /// REDEYE_GARGANTUAR, ZOMBIE_ZAMBONI and the lead ZOMBIE_DANCER put their body at source
+    /// mRenderOrder ZOMBIE+8 -&gt; compressed slot13 (above ordinary head11 / body10). Catapult
+    /// falls through to the default aRenderOffset=4 (line 473-488 does not touch it).
     /// ZOMBIE_BACKUP_DANCER initializes offset8 but natural SummonBackupDancer calls SetRow,
     /// resetting mRenderOrder to offset4 (303004); its body/head use ordinary slots10/11.
-    /// Directly spawned Backup Dancer follows the same natural post-SetRow representation.</summary>
+    /// Bobsled uses its own offsets 3/1/2/0 (mapped by BobsledRenderOffset), not this rule.</summary>
     public static bool IsHighOffsetZombie(ActorInstance actor) =>
-        actor.IsZombie && actor.Definition.Dancer is not null;
+        actor.IsZombie && (actor.Definition.Dancer is not null ||
+            actor.Definition.HasComponent("gargantuar") || actor.IsZamboniZombie);
 
     /// <summary>Source DropHead: normal +1; only lead Dancer uses mRenderOrder-1. With its
     /// high-offset body at slot13 this yields Dancer head slot12; ordinary/Backup heads 10+1=11.
     /// Arms still use actor+1 (Dancer slot14).</summary>
     public static int DropHeadLimbZOffset(ActorInstance actor) => actor.Definition.Dancer is not null ? -1 : 1;
 
-    /// <summary>R15-M03: source mRenderOrder of the live zombie (ordinary body slot10, Lead Dancer
-    /// body slot13) plus a small effect offset. PoolSplash/mind-control/tire/explosion/dirt/block
-    /// +1 = ordinary ZombieLimb11 / DancerArm14, never Particle70. AttachedParticle uses +0
-    /// (inside Zombie::Draw after the body).</summary>
+    /// <summary>R15-M03: source mRenderOrder of the live zombie (ordinary body slot10;
+    /// aRenderOffset=8 types Dancer/Gargantuar/Redeye/Zamboni slot13) plus a small effect
+    /// offset. PoolSplash/mind-control/tire/explosion/dirt/block +1 = ordinary ZombieLimb11 /
+    /// high-offset slot14, never Particle70. AttachedParticle uses +0 (inside Zombie::Draw
+    /// after the body).</summary>
     public static int ZombieEffectZ(ActorInstance actor, int offset = 1)
     {
         // R56 source Zombie::Draw 6332-6345: attached particle is drawn AFTER the zombie body
@@ -92,7 +97,7 @@ public static class ActorRenderOrderRules
                     : RowBandZ.BungeeInitialEffect(actor.Row);
             return actor.BungeeAboveBoss ? BungeeOverBossZ(actor.Row, ordinary) : ordinary;
         }
-        return RowBandZ.At(actor.Row, (actor.Definition.Dancer is not null ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
+        return RowBandZ.At(actor.Row, (IsHighOffsetZombie(actor) ? RowBandZ.DancerBodySlot : RowBandZ.ZombieBodySlot) + offset);
     }
 
     /// <summary>Plant.cpp:1521-1523: true exactly on the tick mState enters STATE_SQUASH_RISING and stays true through FALLING / DONE_FALLING (until Die).</summary>

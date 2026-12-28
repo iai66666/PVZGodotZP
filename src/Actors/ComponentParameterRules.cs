@@ -242,7 +242,14 @@ public static class ComponentParameterRules
                 I("summonCounter"), I("launchPhaseCounter"), N("fireTime"), N("shootRateFps"),
                 I("shootFrames"), N("fireOriginX"), N("fireOriginY"), S("projectile"),
                 S("launchAnimation"), S("idleAnimation"), S("walkAnimation"),
-                N("walkRateFps"), N("idleRateFps")),
+                N("walkRateFps"), N("idleRateFps"),
+                // v1.0.7 CatapultDeath 6541-6560 / UpdateDeath 9277-9286 / TakeBodyDamage 7877-7896.
+                I("spikeDeathTicks"), S("spikeDeathCue"), S("spikeTireParticle"), N("spikeTireOffsetX"), N("spikeTireOffsetY"),
+                S("spikeBounceAnimation"), N("spikeBounceRateFps"), I("spikeBounceFrames"),
+                S("spikeSmokeParticle"), N("spikeSmokeOffsetX"), N("spikeSmokeOffsetY"),
+                S("explosionParticle"), N("explosionOffsetX"), N("explosionOffsetY"), S("explosionCue"),
+                S("lowHealthSmokeParticle"), N("lowHealthSmokeOffsetX"), N("lowHealthSmokeOffsetY"),
+                N("lowHealthShakeAmplitude"), N("dyingShakeStart"), N("dyingShakeEnd")),
             ["balloon"] = Specs(),
             // W4 P_29 SPLIT_PEA / P_30 STARFRUIT / Z_18 DIGGER: all behaviour data lives in the top-level blocks.
             ["splitpea"] = Specs(),

@@ -33476,6 +33476,266 @@
      "imageFile": "particles/ImitaterPuffs.png"
     }
    ]
+  },
+  "umbrella_reflect": {
+   "name": "umbrella_reflect",
+   "sourceName": "UmbrellaReflect",
+   "effectId": -1,
+   "sourceEntry": "compiled/particles/UmbrellaReflect.xml.compiled",
+   "sourceEntrySha256": "1e0af795437237386f7fb71620656f682297fb5fea2b495c67619dec4c008dbe",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 0,
+     "imageFrames": 1,
+     "animated": 0,
+     "particleFlags": 0,
+     "emitterType": "EMITTER_BOX",
+     "emitterTypeId": 1,
+     "image": "IMAGE_REANIM_ZOMBIE_CATAPULT_BASKETBALL",
+     "name": "",
+     "systemDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "spawnMinActive": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1
+     },
+     "spawnMaxLaunched": {
+      "nodes": [],
+      "default": -1
+     },
+     "emitterRadius": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterBoxY": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 80,
+        "hi": 80,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "systemAlpha": {
+      "nodes": [
+       {
+        "t": 0.8499999642372131,
+        "lo": 1,
+        "hi": 1,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1,
+        "lo": 0,
+        "hi": 0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "launchSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 430,
+        "hi": 430,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "launchAngle": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 190,
+        "hi": 220,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleFields": [
+      {
+       "fieldType": 2,
+       "x": {
+        "nodes": []
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0,
+          "lo": 10,
+          "hi": 10,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      }
+     ],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleAlpha": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0
+     },
+     "particleSpinSpeed": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": -720,
+        "hi": 720,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0,
+        "lo": 1.100000023841858,
+        "hi": 1.100000023841858,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [],
+      "default": 1
+     },
+     "collisionReflect": {
+      "nodes": [],
+      "default": 0
+     },
+     "collisionSpin": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0
+     },
+     "imageFile": "reanim/Zombie_catapult_basketball.png"
+    }
+   ]
   }
  }
 }

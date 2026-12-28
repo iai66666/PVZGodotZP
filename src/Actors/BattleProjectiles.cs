@@ -967,9 +967,21 @@ public sealed class LobbedProjectile : BattleProjectile
         ShadowY += slope;
     }
 
-    /// <summary>UpdateLobMotion 533-575: after age 20 a rising or still-net-zero shot cannot hit.</summary>
-    public bool CollisionAllowedThisTick =>
-        !(AgeTicks > 20 && (VelocityZ < 0f || PreSlopeZ <= Definition.LobbedMinCollisionZ));
+    /// <summary>UpdateLobMotion 533-575: BASKETBALL never collides while rising (533-537);
+    /// after age 20 a rising shot is still ignored, and the descending shot must have
+    /// mPosZ &gt; its type minimum (BASKETBALL 60, KBASKETBALL pool +40, others data).</summary>
+    public bool CollisionAllowedThisTick
+    {
+        get
+        {
+            var rising = VelocityZ < 0f;
+            if (rising && Definition.Family is ProjectileFamily.Basketball or ProjectileFamily.CobBig)
+                return false;
+            if (AgeTicks > 20 && (rising || PreSlopeZ <= Definition.LobbedMinCollisionZ))
+                return false;
+            return true;
+        }
+    }
 
     /// <summary>UpdateLobMotion 588-593: hitGround once mPosZ is strictly above 80.</summary>
     public bool HitGround => PreSlopeZ > Definition.LobbedGroundZ;

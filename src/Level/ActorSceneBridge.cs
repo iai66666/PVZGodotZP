@@ -616,7 +616,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                     // r116 3-7: ZOMBONI DAMAGE_SPIKE dying keeps Phase=Dying for the source 280-tick
                     // wheelie countdown (Zombie.cpp 9258-9276) before RemoveRequested is set; do not
                     // let the legacy 200-tick fallback drop it at tick 201.
-                    if (actor.State.ZamboniSpikeDeathActive)
+                    if (actor.State.ZamboniSpikeDeathActive || actor.State.CatapultSpikeDeathActive)
                         limit = 600;
                     remove = ticks > limit;
                 }
@@ -1920,7 +1920,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.Sleeping, state.WakeUpCounter,
             state.IsZombie && state.Definition.HasComponent("imp") && state.State == ImpComponent.StateThrown,
             state.Definition.Melee?.BodyHeight ?? 115f, state.OnHighGround, state.Definition.BoardEdgeX,
-            !state.IsBossZombie || CombatEligibility.IsBossDamageExposed(state));
+            !state.IsBossZombie || CombatEligibility.IsBossDamageExposed(state),
+            ActorRenderOrderRules.IsHighOffsetZombie(state));
     }
 
     /// <summary>R152 F-09: source Plant::IsOnHighGround(mPlantCol,row) and
@@ -1993,6 +1994,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.IsBungee != state.IsBungeeZombie || s.IsBalloon != state.IsBalloonZombie ||
             s.IsCatapult != state.IsCatapultZombie || s.IsZamboni != state.IsZamboniZombie ||
             s.IsDancer != (state.Definition.Dancer is not null) ||
+            s.HighRenderOffset != ActorRenderOrderRules.IsHighOffsetZombie(state) ||
             s.BungeePhase != state.BungeePhase || s.BungeeDropImmune != state.BungeeDropImmune ||
             s.OnBungeeState != state.OnBungeeState || !s.BodyTopOffset.Equals(state.BodyTopOffset) ||
             s.Sleeping != state.Sleeping || s.WakeUpCounter != state.WakeUpCounter ||

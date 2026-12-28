@@ -268,8 +268,11 @@ public sealed class BungeeComponent : IActorComponent
                 }
                 else if (actor.BungeePhase == Rising)
                 {
-                    // Cargo release continues through BungeeDropZombie/Landing's anim_raise.
-                    actor.BungeeAnimProgress = AdvanceOnceAnim(actor, 0f, RaiseRate, RaiseFrames);
+                    // Cargo release plays anim_raise from 0 (Zombie.cpp 1260). The umbrella
+                    // bounce (BungeeHitUmbrella) does NOT PlayZombieReanim: the anim_drop loop
+                    // advance above is this tick's only update (GOTY 1051 1233-1245).
+                    if (!actor.BungeeHitUmbrella)
+                        actor.BungeeAnimProgress = AdvanceOnceAnim(actor, 0f, RaiseRate, RaiseFrames);
                 }
                 break;
             case AtBottom:
@@ -297,7 +300,10 @@ public sealed class BungeeComponent : IActorComponent
                 else actor.BungeeAnimProgress = AdvanceOnceAnim(actor, actor.BungeeAnimProgress, GrabRate, GrabFrames);
                 break;
             case Rising:
-                actor.BungeeAnimProgress = AdvanceOnceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames);
+                if (actor.BungeeHitUmbrella)
+                    actor.BungeeAnimProgress = AdvanceLoopAnim(actor, actor.BungeeAnimProgress, DropRate, DropFrames);
+                else
+                    actor.BungeeAnimProgress = AdvanceOnceAnim(actor, actor.BungeeAnimProgress, RaiseRate, RaiseFrames);
                 actor.Altitude += _risingStep;
                 if (actor.Altitude >= _risingExitAltitude)
                     ActorSimulation.DieNoLoot(actor, context.Host);
@@ -348,8 +354,10 @@ public sealed class BungeeComponent : IActorComponent
             actor.BungeePhase = Rising;
             actor.BungeeHitUmbrella = true;
             actor.BungeeProjectileLayer = true;
-            actor.BungeeAnimElapsed = 0;
-            actor.BungeeAnimProgress = 0f;
+            // GOTY 1051 BungeeLanding 1233-1245: the umbrella branch does NOT call
+            // PlayZombieReanim - the Diving anim_drop loop (frames 20..28, incl. body/shirt
+            // coat tracks) keeps playing while the Bungee rises. Do not reset the animation
+            // clock or switch to anim_raise here.
             return;
         }
         if (actor.Altitude > 0f) return;

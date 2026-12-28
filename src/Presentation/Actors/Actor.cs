@@ -33,6 +33,14 @@ public abstract partial class Actor : Node2D
     private int _particleOrdinal;
     // r139/r141: optional health readout. The label lives in the bridge's per-row health layer (not an Actor child); see HealthOverlayRules.
     private HealthOverlayLabel? _healthOverlayLabel;
+    // v1.0.7: static plant health anchor. Neutral sprite-local point (the inverse of Sprite.Transform at bind)
+    // = 40,40 for the already-shipped pult/GARLIC/CATTAIL bodies, or the centre of the plant's own
+    // initial idle ink AABB for every other plant. It never reads animated ink again after bind.
+    private Vector2 _stableHealthAnchorLocal;
+    private bool _stableHealthAnchorValid;
+    /// <summary>v1.0.7: probe/self-test view of the cached neutral-space plant body core.</summary>
+    public Vector2 StableHealthAnchorLocal => _stableHealthAnchorLocal;
+    public bool HasStableHealthAnchor => _stableHealthAnchorValid;
     private bool _healthOverlayHasText;
     private bool _healthOverlayLastZombie;
     private bool _healthOverlayLastChinese;
@@ -142,6 +150,31 @@ public abstract partial class Actor : Node2D
             Sprite.PlayIdle();
             if (!state.IsZombie && !string.IsNullOrWhiteSpace(idleAnimation))
                 Sprite.PlayBody(idleAnimation, true, force: true);
+            // v1.0.7: cache the stable plant health body core NOW, after Configure + the initial
+            // PlayIdle (cursor0, before any tick or OnBound state clip can alter the silhouette).
+            // Legacy fixed cells (four pults/GARLIC/CATTAIL) keep their existing 40,40 cell core.
+            // Every other plant uses the centre of its own neutral initial idle ink AABB, mapped
+            // back through the Sprite's configured transform so its draw-height/roof offset stays
+            // part of the anchor. This is not re-sampled on animation frames.
+            if (state.IsPlant)
+            {
+                if (HealthOverlayRules.UsesFixedCellCoreAnchor(state.Definition.LegacyId))
+                {
+                    _stableHealthAnchorLocal = new Vector2(HealthOverlayRules.PlantBodyCoreCenterX, HealthOverlayRules.PlantBodyCoreCenterY);
+                    _stableHealthAnchorValid = true;
+                }
+                else if (Sprite.TryGetCurrentInkBounds(out var initialInk) && initialInk.Size.X > 0.5f && initialInk.Size.Y > 0.5f)
+                {
+                    var initialCenter = initialInk.Position + initialInk.Size * 0.5f;
+                    _stableHealthAnchorLocal = Sprite.Transform.AffineInverse() * initialCenter;
+                    _stableHealthAnchorValid = true;
+                }
+                else
+                {
+                    _stableHealthAnchorLocal = new Vector2(HealthOverlayRules.PlantBodyCoreCenterX, HealthOverlayRules.PlantBodyCoreCenterY);
+                    _stableHealthAnchorValid = false;
+                }
+            }
             if (Sprite.TryGetMuzzleLocal(out var muzzle))
                 state.SetVisualMuzzle(muzzle.X, muzzle.Y);
             state.VisualBound = true;
@@ -457,34 +490,36 @@ public abstract partial class Actor : Node2D
 
     private bool UpdateHealthOverlayPlacement(HealthOverlayLabel label, bool isZombie, IActorHealthOverlayHost overlayHost)
     {
-        // r141: overlay ON the actor body. Use the centre of the live visible ink AABB (body/head/
-        // companion/extra layers all share the same Sprite transform). NOT above the head, no HUD
-        // SafeTop clamp. State.X/Y are content coordinates (Actor.Position == State in battle); the
-        // label lives in a row layer under EntityRoot at position zero, so its Position is world-space.
+        // r141: overlay ON the actor body. NOT above the head, no HUD SafeTop clamp. State.X/Y are
+        // content coordinates (Actor.Position == State in battle); the label lives in a row layer
+        // under EntityRoot at position zero, so its Position is world-space.
+        // v1.0.7 user: ALL plants now use the stable per-plant body core cached at Bind. It is a
+        // neutral sprite-space point mapped through Sprite.Transform (static draw-height/roof scale,
+        // real body-following offsets such as Bungee lifting or Squash state motion). Reanimation
+        // tracks and Body offsets (idle blink, arm/basket throw, GARLIC stink, wake bounce, plant
+        // shake, Tall-nut damage stages, state animations) are NOT part of Sprite.Transform, so the
+        // number never chases animated ink. Only zombies still read the live ink AABB (unchanged).
         float centerX, centerY;
-        // R156 user: Cattail's whip/tail sweeps through a wide silhouette during anim_shooting,
-        // so the live ink-centre anchor made its health label chase the tail. Anchor the Cattail
-        // readout to its own actor root (the same 80x80 body-centre fallback used for plants),
-        // never to the live reanim ink of the moving tail or to a homing-spike child.
-        if (!isZombie && string.Equals(State.Definition.LegacyId, "CATTAIL", StringComparison.OrdinalIgnoreCase))
+        if (!isZombie)
         {
-            centerX = 40f;
-            centerY = 40f;
-        }
-        // v1.0.0 user: the throwers' animated arm/basket ink made the number wobble on every attack.
-        // Cabbage/Kernel/Melon/Winter Melon now use the fixed body-core point (the 80x80 cell centre)
-        // mapped through the Sprite's current DRAW transform. The Sprite root carries only the static
-        // height/roof offset plus any real body-following offset (e.g. Bungee lifting the plant); it
-        // never contains the arm animation, so the label stays pinned to the body through the throw.
-        // v1.0.6 user: GARLIC's idle animation includes the faint upward-rising Garlic_stink track.
-        // Its live ink AABB height rocks 53..108px during the zombie grossout and pulls the label
-        // up/down. Route GARLIC through the same fixed core; other plants still take the ink branch.
-        else if (!isZombie && HealthOverlayRules.UsesStablePlantBodyCoreAnchor(State.Definition.LegacyId))
-        {
-            var core = new Vector2(HealthOverlayRules.PlantBodyCoreCenterX, HealthOverlayRules.PlantBodyCoreCenterY);
-            var mapped = Sprite != null ? Sprite.Transform * core : core;
-            centerX = mapped.X;
-            centerY = mapped.Y;
+            if (_stableHealthAnchorValid && Sprite != null)
+            {
+                var mapped = Sprite.Transform * _stableHealthAnchorLocal;
+                // Pool plants bob by +/-2 logical px through Sprite._floatingOffsetY (pure idle
+                // float of the whole sprite). The all-static readout stays still on the anchored
+                // body, just as Cattail's R156 root anchor already did. A Bungee-carried plant
+                // still follows its carrier (BungeeCarrierHandle != 0 keeps all transform offsets).
+                if (State.BungeeCarrierHandle == 0)
+                    mapped.Y -= Sprite.FloatingOffsetY;
+                centerX = mapped.X;
+                centerY = mapped.Y;
+            }
+            else
+            {
+                // Only reachable if the initial idle ink could not be read (missing textures).
+                centerX = HealthOverlayRules.PlantBodyCoreCenterX;
+                centerY = HealthOverlayRules.PlantBodyCoreCenterY;
+            }
         }
         else if (Sprite != null && Sprite.TryGetCurrentInkBounds(out var ink) && ink.Size.X > 0.5f && ink.Size.Y > 0.5f)
         {
@@ -493,8 +528,8 @@ public abstract partial class Actor : Node2D
         }
         else
         {
-            centerX = isZombie ? State.Definition.VisualRootOffsetX + 30f : 40f;
-            centerY = isZombie ? State.Definition.VisualRootOffsetY + 20f : 40f;
+            centerX = State.Definition.VisualRootOffsetX + 30f;
+            centerY = State.Definition.VisualRootOffsetY + 20f;
         }
         var inkRect = label.LocalInkRect;
         var halfWidth = inkRect.Size.X * 0.5f;
@@ -507,7 +542,7 @@ public abstract partial class Actor : Node2D
             HealthOverlayRules.IsBungeeAirborneForHealthOverlay(State.IsBungeeZombie, State.Altitude, State.BungeeDropImmune);
         // Horizontal limits follow the LIVE visible span: 4:3 = [2,798], 16:9 wide = [-131,931].
         // Vertical limit is derived from the same 2..598 visible area. Normal actors are clamped to
-        // it for anti-offscreen; pults stay on their fixed body core; airborne Bungee is gated above.
+        // it for anti-offscreen; plants stay on their stable body core; airborne Bungee is gated above.
         var placement = HealthOverlayRules.PlaceHealthLabel(
             State.X + centerX, State.Y + centerY, halfWidth, halfHeight,
             overlayHost.HealthOverlayLeftLimit, overlayHost.HealthOverlayRightLimit, actualScreenPosition);

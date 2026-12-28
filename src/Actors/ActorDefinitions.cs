@@ -1278,6 +1278,15 @@ public sealed class LimbParticleDefinition
     /// <summary>False when the source emitter has no FIELD_GROUND_CONSTRAINT (e.g. ZombieNewspaper).</summary>
     public bool GroundConstraint { get; set; } = true;
 
+    /// <summary>
+    /// FIELD_VELOCITY (particleFields fieldType 5): per-tick direct position drift 0.01*x/y.
+    /// Unlike FIELD_ACCELERATION this is added to position, not velocity, and is not affected
+    /// by ground reflection. EN 1.0.0.1051 ZombieFlag has fieldType 5 x=100 -> +1.0 px/tick;
+    /// all other current limb particles default 0.
+    /// </summary>
+    public float DriftPerTickX { get; set; }
+    public float DriftPerTickY { get; set; }
+
     /// <summary>launchSpeed * 0.01 (330 -&gt; 3.3 px/tick).</summary>
     public float LaunchSpeed { get; set; } = 3.3f;
     public float LaunchAngleMin { get; set; } = 150f;
@@ -2531,6 +2540,14 @@ public sealed class HealthStageDefinition
 
     /// <summary>Optional cue on entering this stage (AudioDirector cue name).</summary>
     public string SoundCue { get; set; } = string.Empty;
+
+    /// <summary>
+    /// r167 v1.0.7: Plant::AnimateGarlic 3163-3169 does AssignRenderGroupToPrefix("Garlic_stem",
+    /// RENDER_GROUP_HIDDEN) when the most-damaged anim_face override is BODY3. The hidden
+    /// flag is never reset by AnimateGarlic, so hiding is persistent once this stage fires.
+    /// Each entry is a track-name prefix passed to ActorSprite.HideTracksWithPrefix.
+    /// </summary>
+    public List<string> HideTrackPrefixes { get; set; } = new();
 
     public string Evidence { get; set; } = string.Empty;
 

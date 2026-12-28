@@ -559,90 +559,69 @@ public sealed partial class LevelRuntime
                 lob.AdvanceLobMotion();
                 if (lob.CollisionAllowedThisTick)
                 {
-                    // W5 M6 Z_23 CATAPULT Basketball is a zombie-team lobbed projectile: it
-                    // must never test/hit zombie bodies (its origin X+113 lies inside the
-                    // Catapult's own 153px source melee rect). At ground landing impact the
-                    // nearest living plant in the same row near the landing X takes 75 with
-                    // the projectile's bypass-shield lob flags; otherwise ordinary ground.
+                    // W5 M6 Z_23 CATAPULT Basketball (zombie-team lobbed projectile). It never
+                    // tests zombie bodies (its origin X+113 lies inside the Catapult). Projectile.cpp
+                    // UpdateLobMotion 577-623: FindCollisionTargetPlant finds a same-row living plant
+                    // by HORIZONTAL GetRectOverlap(projectileRect(mX,40), GetPlantRect)>8; it can hit
+                    // while still descending (BASKETBALL minZ=60, never on the rising half). A plant
+                    // hit subtracts 75, sets mEatenFlashCountdown=max(...,25), plays FOLEY_SPLAT and
+                    // Die()s WITHOUT DoImpact: there is deliberately no particle/splat system.
                     if (lob.ProjectileId == "BASKETBALL")
                     {
+                        if (Bridge is not ActorSceneBridge lobScene) continue;
+                        var livePlants = new List<ActorInstance>();
+                        foreach (var plantSnap in ProjectileSnapshots(combat))
+                            if (plantSnap.IsPlant && lobScene.TryGetActorState(plantSnap.Handle) is { IsPlant: true } livePlant)
+                                livePlants.Add(livePlant);
+                        var plant = FindBasketballCollisionTargetPlant(livePlants, lob);
+                        if (plant is not null)
+                        {
+                            var umbrella = UmbrellaComponent.FindUmbrellaPlant(livePlants,
+                                PlantStackRules.CellColumn(plant), plant.Row);
+                            if (umbrella is not null)
+                            {
+                                // 601-616: reflecting = FOLEY_SPLAT + top-layer UMBRELLA_REFLECT + Die.
+                                // The original does not write a reverse velocity or a second flight.
+                                // Triggered = no branch at all and the ball keeps flying this tick.
+                                if (umbrella.State == UmbrellaComponent.StateReflecting)
+                                {
+                                    Audio.PlayCue("splat");
+                                    ReportOwnerParticle(lob.OwnerHandle, "umbrella_reflect", lob.X + 20f, lob.Y + 20f,
+                                        LevelLayerZ.TopParticle);
+                                    if (CombatTrace.Enabled)
+                                        GD.Print($"LEVEL umbrella reflect type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle} state={umbrella.State}");
+                                    _projectiles.RemoveAt(i);
+                                }
+                                else if (umbrella.State != UmbrellaComponent.StateTriggered)
+                                {
+                                    Audio.PlayCue("boing");
+                                    umbrella.GetComponent<UmbrellaComponent>()?.TryTrigger(umbrella);
+                                    lobScene.InvalidateTickScopedSnapshots();
+                                    if (CombatTrace.Enabled)
+                                        GD.Print($"LEVEL umbrella trigger type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle}");
+                                }
+                                continue;
+                            }
+                            // 618-623: plant health -= damage; flash=max(old,25); FOLEY_SPLAT; Die().
+                            plant.RefreshEatenFlash(25, Tick);
+                            lobScene.InvalidateTickScopedSnapshots();
+                            var healthBefore = plant.Health;
+                            combat.ApplyDamageToActor((int)plant.Handle, lob.Damage, DamageKind.Normal,
+                                lob.DamageFlagsOnHit(false));
+                            Audio.PlayCue("splat");
+                            if (CombatTrace.Enabled)
+                                GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={plant.Handle} healthBefore={healthBefore} healthAfter={plant.Health} flash={plant.EatenFlashCountdown}");
+                            _projectiles.RemoveAt(i);
+                            continue;
+                        }
                         if (lob.HitGround)
                         {
-                            ActorSnapshot? plantHit = null;
-                            foreach (var candidate in ProjectileSnapshots(combat))
-                            {
-                                if (!candidate.IsPlant || !candidate.IsAlive || candidate.Row != lob.Row) continue;
-                                if (MathF.Abs(candidate.X - lob.X) > 70f) continue;
-                                if (plantHit is null || MathF.Abs(candidate.X - lob.X) < MathF.Abs(plantHit.Value.X - lob.X))
-                                    plantHit = candidate;
-                            }
-                            if (plantHit is { } hp)
-                            {
-                                // W5 M7 Projectile.cpp 599-616: a lob about to hit a plant first
-                                // checks FindUmbrellaPlant at that plant's cell (3x3).
-                                ActorInstance? hpActor = null;
-                                var plantStates = new List<ActorInstance>();
-                                if (Bridge is ActorSceneBridge ubScene)
-                                {
-                                    foreach (var ph in _plantHandles)
-                                        if (ubScene.TryGetActorState(ph.Id) is { IsPlant: true, IsAlive: true } ps)
-                                        {
-                                            plantStates.Add(ps);
-                                            if (ps.Handle == hp.Handle) hpActor = ps;
-                                        }
-                                    // R160: the fixed Intro10 diorama keeps its on-board plants in
-                                    // Intro10Handles, not the player's _plantHandles list; hp.Handle is
-                                    // still a live bridge handle, so resolve its state directly here.
-                                    if (hpActor is null && ubScene.TryGetActorState(hp.Handle) is { IsPlant: true, IsAlive: true } directPlant)
-                                    {
-                                        hpActor = directPlant;
-                                        plantStates.Add(directPlant);
-                                    }
-                                }
-                                var umbrella = hpActor is not null
-                                    ? UmbrellaComponent.FindUmbrellaPlant(plantStates, PlantStackRules.CellColumn(hpActor), hp.Row)
-                                    : null;
-                                if (umbrella is not null)
-                                {
-                                    if (umbrella.State == UmbrellaComponent.StateReflecting)
-                                    {
-                                        // Reflecting: bounce particle + splat, projectile Dies, plant untouched.
-                                        Audio.PlayCue("splat");
-                                        if (CombatTrace.Enabled)
-                                            GD.Print($"LEVEL umbrella reflect type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle} state={umbrella.State}");
-                                    }
-                                    else if (umbrella.State != UmbrellaComponent.StateTriggered)
-                                    {
-                                        Audio.PlayCue("boing");
-                                        umbrella.GetComponent<UmbrellaComponent>()?.TryTrigger(umbrella);
-                                        if (Bridge is ActorSceneBridge umbrellaBridge)
-                                            umbrellaBridge.InvalidateTickScopedSnapshots();
-                                        if (CombatTrace.Enabled)
-                                            GD.Print($"LEVEL umbrella trigger type=BASKETBALL x={lob.X:F1} umbrella={umbrella.Handle}");
-                                    }
-                                    _projectiles.RemoveAt(i);
-                                }
-                                else
-                                {
-                                    // Projectile.cpp 614-620: BASKETBALL hitting a plant sets
-                                    // mEatenFlashCountdown=max(old,25) before applying the damage.
-                                    // Same 25-tick white flash counter as the original plant hit.
-                                    hpActor?.RefreshEatenFlash(25, Tick);
-                                    if (Bridge is ActorSceneBridge plantHitBridge)
-                                        plantHitBridge.InvalidateTickScopedSnapshots();
-                                    combat.ApplyDamageToActor(hp.Handle, lob.Damage, DamageKind.Normal,
-                                        lob.DamageFlagsOnHit(false));
-                                    if (CombatTrace.Enabled)
-                                        GD.Print($"LEVEL lob hit plant id={lob.Id} type=BASKETBALL damage={lob.Damage} hitX={lob.X:F1} plant={hp.Handle} health={hp.Health}");
-                                    _projectiles.RemoveAt(i);
-                                }
-                            }
-                            else
-                            {
-                                if (CombatTrace.Enabled)
-                                    GD.Print($"LEVEL lob ground id={lob.Id} type=BASKETBALL x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
-                                _projectiles.RemoveAt(i);
-                            }
+                            // 634 DoImpact(nullptr): PlayImpactSound's generic FOLEY_SPLAT only.
+                            // The DoImpact switch has no BASKETBALL case -> no particle system.
+                            Audio.PlayCue("splat");
+                            if (CombatTrace.Enabled)
+                                GD.Print($"LEVEL lob ground id={lob.Id} type=BASKETBALL x={lob.X:F1} z={lob.Z:F1} row={lob.Row}");
+                            _projectiles.RemoveAt(i);
                         }
                         continue;
                     }

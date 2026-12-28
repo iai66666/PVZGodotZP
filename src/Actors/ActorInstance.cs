@@ -674,6 +674,9 @@ public sealed partial class ActorInstance
     /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
     public bool ShowsGroundShadow =>
         IsZombie && Definition.Shadow is not null && !RemoveRequested && !GraveRising && !InPool && !HideGroundShadow && !BungeeDropImmune &&
+        // GOTY 1051 Zombie::HasShadow 9298-9303: a Bungee whose landing was bounced by an
+        // Umbrella Leaf (mHitUmbrella) draws no ground shadow while it rises away.
+        !(IsBungeeZombie && BungeeHitUmbrella) &&
         Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool) &&
         // r122 HasShadow 9306-9317: PHASE_BOBSLED_BOARDING never draws a ground shadow for any
         // of the four members (leader Phase stays Walking, followers SledRiding).
@@ -1217,6 +1220,11 @@ public sealed partial class ActorInstance
             {
                 ZamboniDamageStage = Health < MaxHealth / 3 ? 2 : Health < (MaxHealth * 2) / 3 ? 1 : 0;
             }
+            // Zombie::TakeBodyDamage 7877-7896: CATAPULT uses the same GetBodyDamageIndex
+            // body image stages. Stage 1 swaps the siding; entering stage 2 emits the attached
+            // ZAMBONI_SMOKE burst. (Presentation consumes CatapultDamageStage.)
+            if (Definition.HasComponent("catapult"))
+                CatapultDamageStage = Health < MaxHealth / 3 ? 2 : Health < (MaxHealth * 2) / 3 ? 1 : 0;
         }
 
         // r116 3-7 Zombie::TakeBodyDamage 7844-7857: a ZOMBONI body hit carrying DAMAGE_SPIKE
@@ -1230,6 +1238,30 @@ public sealed partial class ActorInstance
             HeadDropPending = false;
             _eatingWhenKilled = false;
             Phase = ActorPhase.Dying;
+            return true;
+        }
+        // Zombie::TakeBodyDamage 7877-7884 -> CatapultDeath(6541-6560): every DAMAGE_SPIKE
+        // hit and every lethal body hit goes through CatapultDeath instead of PlayDeathAnim.
+        // Spike starts the 280-tick anim_bounce/tire/smoke dying state (Dying, not removed).
+        // Other lethal hits are DieWithLoot immediate: no anim_death, just explosion FX.
+        if (remaining > 0 && Definition.HasComponent("catapult") &&
+            (flags.HasFlag(DamageFlags.Spike) || Health <= 0))
+        {
+            if (Health < 0) Health = 0;
+            ArmDropPending = false;
+            HeadDropPending = false;
+            _eatingWhenKilled = false;
+            if (flags.HasFlag(DamageFlags.Spike))
+            {
+                Phase = ActorPhase.Dying;
+                CatapultSpikeDeathActive = true;
+                CatapultSpikeDeathElapsed = 0;
+                Speed = 0f;
+                return true;
+            }
+            Phase = ActorPhase.Dead;
+            RemoveRequested = true;
+            ImmediateBodyRemoval = true;
             return true;
         }
 

@@ -249,7 +249,7 @@
       "maxX": 800,
       "damageRangeFlags": 13,
       "motion": "lobbed",
-      "lobbedMinCollisionZ": -30,
+      "lobbedMinCollisionZ": 60,
       "lobbedGroundZ": 80,
       "lobbedRotationStart": 0,
       "lobbedRotationSpeedMin": -0.08,
@@ -4566,8 +4566,33 @@
           "type": "garlic"
         }
       ],
+      "healthStages": {
+        "stages": [
+          {
+            "id": "body3",
+            "healthBelowNumerator": 1,
+            "healthBelowDenominator": 3,
+            "track": "anim_face",
+            "imageSymbol": "IMAGE_REANIM_GARLIC_BODY3",
+            "imageFile": "reanim/Garlic_body3.png",
+            "hideTrackPrefixes": ["Garlic_stem"],
+            "evidence": "PvZ-Portable Plant.cpp Plant::AnimateGarlic 3158-3182 (1051 Animate -> AnimateGarlic; GOTY 3451-3454 same constants): mPlantHealth < mPlantMaxHealth/3 (400/3=133 integer division -> hp 0..132) -> SetImageOverride(anim_face, IMAGE_REANIM_GARLIC_BODY3) + AssignRenderGroupToPrefix(Garlic_stem, RENDER_GROUP_HIDDEN). The span and all three sprout tracks (Garlic_stem1/2/3) are hidden; AnimateGarlic never restores them. No particle, no cue, no anim-rate change in AnimateGarlic."
+          },
+          {
+            "id": "body2",
+            "healthBelowNumerator": 2,
+            "healthBelowDenominator": 3,
+            "track": "anim_face",
+            "imageSymbol": "IMAGE_REANIM_GARLIC_BODY2",
+            "imageFile": "reanim/Garlic_body2.png",
+            "evidence": "Plant::AnimateGarlic 3171-3177: else if mPlantHealth < mPlantMaxHealth*2/3 (400*2/3=266 integer division -> hp 133..265) -> SetImageOverride(anim_face, IMAGE_REANIM_GARLIC_BODY2). hp>=266 falls to 3179-3181 SetImageOverride(anim_face, nullptr). No particle/sound; stem tracks stay visible until BODY3 stage."
+          }
+        ],
+        "blockBlinkInLastStage": true,
+        "evidence": "v1.0.7 P_37 GARLIC damage appearance, data-driven HealthStages. Plant::Animate 3451-3454 calls AnimateGarlic every tick. DoBlink 3034-3036: SEED_GARLIC && GetImageOverride(anim_face)==IMAGE_REANIM_GARLIC_BODY3 returns after the unconditional 400+Rand(400) pre-roll (no blink clip) -> blockBlinkInLastStage=true (same generic flag as Tall-nut CRACKED2). Original EN textures Garlic_body2.png (7003B, sha b06b8177...) and Garlic_body3.png (6492B, sha 7c459d1e...) are 61x59 cels from research asset-pipeline/en/reanim. BODY1 normal/healthy. Death: Plant::Die has no death animation (immediate hide/remove; PlantZombieActors ApplyVisualState 184-190). AnimateGarlic has no eaten-rate slowdown (eatenAnimationRateFps stays 0), unlike AnimateNuts."
+      },
       "status": "implemented",
-      "evidence": "W5 M6 GARLIC P_37 implemented: Plant.cpp cost50/recharge750/NORMAL/HP400; Garlic reanim assets present; WalkerComponent yuckyFace first chew trigger, UpdateYuckyFace counter70 StopEating/yuck,170 StartWalkAnim20 + allowed adjacent row (Rand2 if both),>270 restore; EatPlant early-return while mYuckyFace skips chew damage; anim speed yuck freeze visual debt noted."
+      "evidence": "W5 M6 GARLIC P_37 implemented: Plant.cpp cost50/recharge750/NORMAL/HP400; Garlic reanim assets present; WalkerComponent yuckyFace first chew trigger, UpdateYuckyFace counter70 StopEating/yuck,170 StartWalkAnim20 + allowed adjacent row (Rand2 if both),>270 restore; EatPlant early-return while mYuckyFace skips chew damage; anim speed yuck freeze visual debt noted (v1.0.6 fixed: eat timed-event yucky + HP damage; see docs/evidence/v1.0.6/garlic-eat). v1.0.7: healthStages BODY2/BODY3 anim_face override, hideTrackPrefixes Garlic_stem on BODY3, blockBlinkInLastStage; death stays immediate Plant::Die (no death animation)."
     },
     {
       "actorId": "P_38",
@@ -7882,6 +7907,8 @@
               "durationTicks": 50,
               "particleDurationTicks": 100,
               "gravityPerTick": 0.17,
+              "driftPerTickX": 1.0,
+              "driftPerTickY": 0.0,
               "groundOffsetY": 90,
               "launchSpeed": 2,
               "launchAngleMin": 120,
@@ -7900,7 +7927,7 @@
               "collisionSpinMax": -6,
               "collisionSpinStopAt": 1,
               "collisionSpinEndFactor": 1,
-              "evidence": "particles/ZombieFlag.xml.compiled (EN 1.0.0.1051, source-12 §6; assets12-evidence/extracted_en/particles/ZombieFlag.json): 1 EMITTER_BOX, spawnMinActive=1, systemDuration=50, particleDuration=100 (default, so particle-time t uses 99 intervals during the 50-tick emitter lifetime), IMAGE_REANIM_ZOMBIE_FLAG3=reanim/Zombie_flag3.png, rg/alpha=1, systemAlpha=1 until t=.8 then ->0 at t=1 (never reached after emitter dies), launchSpeed 200*0.01=2.0, launchAngle 120..160, gravity y=17*0.01=.17/tick, groundConstraint y=90, particleSpinAngle=30 (applied once on first update), particleSpinSpeed [-200..-600 at t=0] → [-100..-300 at t=1] = 0.5 × sampled spawn speed at t=1, scale .8, collisionReflect .3 constant, collisionSpin -3..-6 constant, no field friction. DropFlag calls OverrideParticleColor+OverrideParticleScale."
+              "evidence": "particles/ZombieFlag.xml.compiled (EN 1.0.0.1051, source-12 §6; assets12-evidence/extracted_en/particles/ZombieFlag.json): 1 EMITTER_BOX, spawnMinActive=1, systemDuration=50, particleDuration=100 (default, so particle-time t uses 99 intervals during the 50-tick emitter lifetime), IMAGE_REANIM_ZOMBIE_FLAG3=reanim/Zombie_flag3.png, rg/alpha=1, systemAlpha=1 until t=.8 then ->0 at t=1 (never reached after emitter dies), launchSpeed 200*0.01=2.0, launchAngle 120..160, gravity y=17*0.01=.17/tick, groundConstraint y=90, particleFields fieldType 5 FIELD_VELOCITY x=100 (constant direct position += 0.01*100 = +1.0 px/tick horizontal drift; not scaled by collisionReflect), particleSpinAngle=30 (applied once on first update), particleSpinSpeed [-200..-600 at t=0] → [-100..-300 at t=1] = 0.5 × sampled spawn speed at t=1, scale .8, collisionReflect .3 constant, collisionSpin -3..-6 constant. DropFlag calls OverrideParticleColor+OverrideParticleScale. Source: asset-pipeline/out/particles/ZombieFlag.json (EN 1051, emitterDefSize 356, sha 843b92b3...)."
             }
           }
         }
@@ -15289,6 +15316,13 @@
         "bodyHeight": 140,
         "evidence": "R162 B08: Zombie.cpp 485-486 ZOMBIE_CATAPULT Initialize mZombieRect=Rect(0,-13,153,140); mZombieAttackRect=Rect(10,-13,133,140) (was -20/1). Needed by UpdateZombiePosition->CheckForZombieStep 4250-4256 CheckSquish(DRIVE_OVER)."
       },
+      "burn": {
+        "reanim": "Zombie_charred_catapult",
+        "animation": "anim_all",
+        "offsetX": -29,
+        "offsetY": -22,
+        "evidence": "v1.0.7 Zombie.cpp ApplyBurn 8759-8764: ZOMBIE_CATAPULT uses REANIM_ZOMBIE_CHARRED_CATAPULT, aCharredPosX=mPosX+22-36=mPosX-14, aCharredPosY=mPosY-10-20=mPosY-30, mRenderOrder. Actor visual root offset is (15,-8), so burn offset=(-29,-22). Decode of EN 1.0.0.1051 Zombie_charred_catapult.reanim (12 tracks, timeline30@12fps) has an unprefixed primary animation track; loader fallback anim_all 0..29 preserves the complete charred+blink timeline."
+      },
       "components": [
         {
           "type": "health"
@@ -15321,7 +15355,28 @@
             "shootFrames": 32,
             "fireOriginX": 113,
             "fireOriginY": -44,
-            "projectile": "BASKETBALL"
+            "projectile": "BASKETBALL",
+            "spikeDeathTicks": 280,
+            "spikeDeathCue": "tire_pop",
+            "spikeTireParticle": "zamboni_tire",
+            "spikeTireOffsetX": 29,
+            "spikeTireOffsetY": 114,
+            "spikeBounceAnimation": "anim_bounce",
+            "spikeBounceRateFps": 12,
+            "spikeBounceFrames": 15,
+            "spikeSmokeParticle": "zamboni_smoke",
+            "spikeSmokeOffsetX": 47,
+            "spikeSmokeOffsetY": 77,
+            "explosionParticle": "catapult_explosion",
+            "explosionOffsetX": 80,
+            "explosionOffsetY": 60,
+            "explosionCue": "explosion",
+            "lowHealthSmokeParticle": "zamboni_smoke",
+            "lowHealthSmokeOffsetX": 47,
+            "lowHealthSmokeOffsetY": 77,
+            "lowHealthShakeAmplitude": 1,
+            "dyingShakeStart": 0.7,
+            "dyingShakeEnd": 1.0
           }
         }
       ],

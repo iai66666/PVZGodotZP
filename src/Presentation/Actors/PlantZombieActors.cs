@@ -1096,6 +1096,12 @@ public sealed partial class PlantActor : Actor
             return;
         }
         _healthStageTrack = stage.Track;
+        // r167 v1.0.7 Plant::AnimateGarlic 3163-3169: the BODY3 (health < max/3) branch also
+        // runs AssignRenderGroupToPrefix("Garlic_stem", RENDER_GROUP_HIDDEN). Original hides all
+        // three garlic sprout tracks and never restores them in AnimateGarlic, so this is a
+        // persistent prefix hide (other healthStages carry no prefixes → no behaviour change).
+        if (stage.HideTrackPrefixes.Count > 0)
+            Sprite.HideTracksWithPrefix(stage.HideTrackPrefixes);
     }
 
     public override void OnActorEvent(in ActorEvent evt)
@@ -1794,6 +1800,7 @@ public sealed partial class ZombieActor : Actor
         // actual removal for ALL routes even when there are no manual limb particles.
         ReleaseZamboniLowHealthSmokeAttachment();
         ReleaseZamboniSpikeSmokeAttachment();
+        ReleaseCatapultLowHealthSmokeAttachment();
         ReleaseDiggerTunnelAttachment();
         if (_limbParticles.Count == 0)
             return;
@@ -2090,6 +2097,11 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null) return;
         var reanim = State.Definition.Reanim;
         if (reanim is null) { return; }
+        // v1.0.7: Zombie::UpdateReanim 5290-5308 + TakeBodyDamage 7877-7896.
+        ApplyCatapultDamageStageImages();
+        ApplyCatapultPoleOverride();
+        UpdateCatapultLowHealthSmoke();
+        Sprite.SetDrawOffset(State.CatapultShakeX, State.CatapultShakeY);
         var fps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
         if (State.State == CatapultComponent.StateLaunching)
         {
@@ -2244,6 +2256,8 @@ public sealed partial class ZombieActor : Actor
         // per-tick ±1 (low health) / easing wheelie-death shake delta; zero for every other type.
         drawOffsetX += State.ZamboniShakeX;
         drawOffsetY += State.ZamboniShakeY;
+        drawOffsetX += State.CatapultShakeX;
+        drawOffsetY += State.CatapultShakeY;
         Sprite.SetDrawOffset(drawOffsetX, drawOffsetY);
         Sprite.SetGraveRiseClip(bodyClip);
         SyncPoolWaterClipExemptions();
@@ -2265,6 +2279,7 @@ public sealed partial class ZombieActor : Actor
             // R140 source ApplyBurn 8691: burning detaches/kills attached smoke immediately.
             ReleaseZamboniLowHealthSmokeAttachment();
             ReleaseZamboniSpikeSmokeAttachment();
+            ReleaseCatapultLowHealthSmokeAttachment();
             ApplyAshDeath();
             return;
         }
@@ -2360,6 +2375,12 @@ public sealed partial class ZombieActor : Actor
         if (State.Definition.HasComponent("zamboni") && State.ZamboniSpikeDeathActive)
         {
             ApplyZamboniSpikeDeathVisual();
+            return;
+        }
+        // v1.0.7 Z_23 CATAPULT DAMAGE_SPIKE death: anim_bounce@12fps, no anim_death/fade.
+        if (State.IsCatapultZombie && State.CatapultSpikeDeathActive)
+        {
+            ApplyCatapultSpikeDeathVisual();
             return;
         }
 
@@ -3263,8 +3284,22 @@ public sealed partial class ZombieActor : Actor
                 normalized = Mathf.Clamp(bungeeAnimTime, 0f, 1f);
                 break;
             case BungeeComponent.Rising:
-                clip = "anim_raise"; rate = 36f * bungeeChillScale; loop = false;
-                normalized = Mathf.Clamp(bungeeAnimTime, 0f, 1f);
+                if (State.BungeeHitUmbrella)
+                {
+                    // GOTY 1051 BungeeLanding 1233-1245: umbrella bounce sets Rising + HitUmbrella
+                    // but never PlayZombieReanim. The Diving anim_drop LOOP (frames 20..28 at 24 fps)
+                    // continues: the falling/floating pose with body + leftshirt/rightshirt coat
+                    // tracks. anim_raise (54..66) is the plant-carrying pose (body2 + *2 arm
+                    // overlays and NO body/shirt coat tracks); using it here made a bounced,
+                    // empty-handed Bungee look like it holds a plant and erased the coat.
+                    clip = "anim_drop"; rate = 24f * bungeeChillScale; loop = true;
+                    normalized = bungeeAnimTime;
+                }
+                else
+                {
+                    clip = "anim_raise"; rate = 36f * bungeeChillScale; loop = false;
+                    normalized = Mathf.Clamp(bungeeAnimTime, 0f, 1f);
+                }
                 break;
             case BungeeComponent.HitOuchy:
                 clip = "anim_raise"; rate = 36f * bungeeChillScale; loop = false; normalized = 1f; break;

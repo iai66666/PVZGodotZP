@@ -48,6 +48,12 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
         actor.CatapultAnimationTime = 0f;
         actor.CatapultSummonCounter = _summonDefault;
         actor.ComponentOwnsWalk = false;
+        actor.CatapultDamageStage = 0;
+        actor.CatapultSpikeDeathActive = false;
+        actor.CatapultSpikeDeathTicks = 0;
+        actor.CatapultSpikeDeathElapsed = 0;
+        actor.CatapultShakeX = 0f;
+        actor.CatapultShakeY = 0f;
         _fired = false;
     }
     public void PreTick(ActorInstance actor, ActorContext context)

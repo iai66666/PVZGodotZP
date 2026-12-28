@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using PVZGodotZP.Actors;
 
 namespace PVZGodotZP.Core;
 
@@ -178,10 +179,17 @@ public static class HealthOverlayRules
     public static bool UsesStableGarlicBodyCoreAnchor(string? legacyId) =>
         string.Equals(legacyId, "GARLIC", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>v1.0.6: the plants whose readout is pinned to the fixed body core. v1.0.0 added the
-    /// four pults; v1.0.6 adds GARLIC only. Every other plant keeps the original live-ink centre.</summary>
-    public static bool UsesStablePlantBodyCoreAnchor(string? legacyId) =>
-        UsesStablePultBodyCoreAnchor(legacyId) || UsesStableGarlicBodyCoreAnchor(legacyId);
+    /// <summary>v1.0.7: ALL plants use a stable body anchor instead of the live-ink AABB centre.
+    /// Only zombies keep the live-ink path (including their existing edge clamp).</summary>
+    public static bool UsesStablePlantBodyCoreAnchor(ActorKind kind) => kind == ActorKind.Plant;
+
+    /// <summary>v1.0.7: the legacy fixed 80x80 cell-core subset keeps its already-shipped anchor:
+    /// the four pults + GARLIC use (40,40); CATTAIL keeps its R156 (40,40) root anchor. Every
+    /// other plant caches the centre of its initial idle ink AABB as its own body core. This is
+    /// what lets different plant heights/shapes keep their own centre instead of a uniform 40,40.</summary>
+    public static bool UsesFixedCellCoreAnchor(string? legacyId) =>
+        UsesStablePultBodyCoreAnchor(legacyId) || UsesStableGarlicBodyCoreAnchor(legacyId) ||
+        string.Equals(legacyId, "CATTAIL", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>v1.0.0: the Bungee carrier (Diving / DivingScreaming / Rising while its mAltitude is
     /// positive) and its still-carried sky-drop cargo (BungeeDropImmune) are drawn at mPosY - mAltitude.

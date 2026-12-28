@@ -143,6 +143,13 @@ public sealed class LimbParticleState
             VY *= -reflect;
         }
 
+        // FIELD_VELOCITY (fieldType 5): direct position drift, evaluated after the
+        // acceleration + ground-constraint fields in source array order, before the final
+        // position += mVelocity. EN 1051 ZombieFlag x=100 => +1.0 px/tick constant drift;
+        // it is not part of mVelocity so collision reflection does not scale it.
+        X += _definition.DriftPerTickX;
+        Y += _definition.DriftPerTickY;
+
         X += VX;
         Y += VY;
 
