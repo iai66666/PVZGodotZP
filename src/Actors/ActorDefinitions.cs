@@ -1955,6 +1955,12 @@ public sealed class LadderDefinition
     public float ClimbExitAltitude { get; set; } = 90f;
     public float ClimbSlowSpeedThreshold { get; set; } = 0.5f;
     public float ClimbSlowStepX { get; set; } = 0.5f;
+    /// <summary>v1.0.14 1051 Zombie::Animate 4876-4880: ZOMBIE_NEWSPAPER / ZOMBIE_LADDER set
+    /// aLeftHandTime = aRightHandTime = 0.42 instead of the generic .14/.68. The two equal
+    /// values OR into ONE chew event per clip loop (anim_laddereat while carrying, anim_eat
+    /// after placement; the source keys on mZombieType, not on the phase). Consumed by
+    /// WalkerComponent.CheckEatTimedEvents along with the other per-type timed-event lists.</summary>
+    public List<float> EatTimedEvents { get; set; } = new() { 0.42f };
     public string Evidence { get; set; } = string.Empty;
 }
 
@@ -2104,6 +2110,11 @@ public sealed class NewspaperDefinition
     public string MadHeadTrack { get; set; } = "anim_head1";
     public string MadHeadImageSymbol { get; set; } = string.Empty;
     public string MadHeadImageFile { get; set; } = string.Empty;
+    /// <summary>v1.0.14 1051 Zombie::Animate 4876-4880: ZOMBIE_NEWSPAPER (like ZOMBIE_LADDER)
+    /// uses aLeftHandTime=aRightHandTime=0.42; the equal values OR into ONE chew event per
+    /// loop. Both reading anim_eat and MAD anim_eat_nopaper (24f @36fps) use the same list.
+    /// Consumed by WalkerComponent.CheckEatTimedEvents.</summary>
+    public List<float> EatTimedEvents { get; set; } = new() { 0.42f };
     public string Evidence { get; set; } = string.Empty;
 
     /// <summary>ceil(frames / fps * 100): 13 frames at 8 fps reach loopCount&gt;0 after 163 updates.</summary>

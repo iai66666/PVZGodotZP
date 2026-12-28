@@ -128,12 +128,22 @@ public sealed partial class LevelRuntime
         // UpdateRake on the pre-zombie-movement snapshot; Challenge::Update / hammer / usable
         // seeds stay later in UpdateBattle. The list is empty for levels without a placed rake.
         UpdateScaryPotterRakes();
-        Bridge.Tick(Tick);
-        // R152 F-09: refresh real mOnHighGround after zombie movement using the same grid
-        // predicates as Plant::IsOnHighGround / Zombie::IsOnHighGround.
-        (Bridge as ActorSceneBridge)?.RefreshHighGroundStates(Plan.Terrain);
-        CleanupLaddersWithoutPlants();
-        AdvanceMowers();
+        // v1.0.14: original StartPlaying at tick18880 is inside CutScene::Update; Board::Update
+        // then runs the first full actor Update in SCENE_PLAYING on that SAME tick. The port
+        // used to Bridge.Tick before the switch (Ready phase, BattlePhaseActive=false) and only
+        // moved Enter→Idle at 1889. On the transition tick only, defer one Bridge.Tick until
+        // StartBattle has switched Phase, exactly once (no double tick).
+        var deferBattleBridgeTick = Phase == LevelPhase.ReadySetPlant && _battleUpdateOnTransitionTick &&
+                                    TimelineTick + 10 >= _battleStartTick;
+        if (!deferBattleBridgeTick)
+        {
+            Bridge.Tick(Tick);
+            // R152 F-09: refresh real mOnHighGround after zombie movement using the same grid
+            // predicates as Plant::IsOnHighGround / Zombie::IsOnHighGround.
+            (Bridge as ActorSceneBridge)?.RefreshHighGroundStates(Plan.Terrain);
+            CleanupLaddersWithoutPlants();
+            AdvanceMowers();
+        }
 
         var cutsceneFogTick = false;
         var ranBattleStep = false;
@@ -176,19 +186,20 @@ public sealed partial class LevelRuntime
             case LevelPhase.ReadySetPlant:
                 TimelineTick += 10;
                 cutsceneFogTick = true;
-                if (!_readyCuePlayed)
+                PlayReadyCueOnce();
+                if (TimelineTick >= _battleStartTick)
                 {
-                    _readyCuePlayed = true;
-                    var ready = Definition.ReadySetPlant;
-                    if (ready is { Enabled: true })
+                    StartBattle();
+                    if (deferBattleBridgeTick && Phase == LevelPhase.Battle)
                     {
-                        GD.Print($"LEVEL ready banner cue={ready.Cue} banner={ready.BannerReady}/{ready.BannerSet}/{ready.BannerPlant} " +
-                                 "subtitle=(none; localized art only)");
-                        if (!ResumeAudioSilent) Audio.PlaySfx(ready.Cue, 0f);
+                        // First BattlePhaseActive actor tick at 18880 (not 1889). Then the
+                        // existing post-switch block below runs BattleTick++/UpdateBattle once.
+                        Bridge.Tick(Tick);
+                        (Bridge as ActorSceneBridge)?.RefreshHighGroundStates(Plan.Terrain);
+                        CleanupLaddersWithoutPlants();
+                        AdvanceMowers();
                     }
                 }
-                if (TimelineTick >= _battleStartTick)
-                    StartBattle();
                 break;
             case LevelPhase.Battle:
                 TimelineTick = Math.Max(TimelineTick, _battleStartTick);
@@ -370,12 +381,28 @@ public sealed partial class LevelRuntime
         }
     }
 
+    private void PlayReadyCueOnce()
+    {
+        if (_readyCuePlayed) return;
+        _readyCuePlayed = true;
+        var ready = Definition.ReadySetPlant;
+        if (ready is { Enabled: true })
+        {
+            GD.Print($"LEVEL ready banner cue={ready.Cue} banner={ready.BannerReady}/{ready.BannerSet}/{ready.BannerPlant} " +
+                     "subtitle=(none; localized art only)");
+            if (!ResumeAudioSilent) Audio.PlaySfx(ready.Cue, 0f);
+        }
+    }
+
     private void EnterReadyOrBattle()
     {
         if (Definition.ReadySetPlant is { Enabled: true })
         {
             Phase = LevelPhase.ReadySetPlant;
             LogPhase(Phase, "lawn lay done -> ready set plant");
+            // CutScene::AnimateBoard 1329-1337 plays SOUND_READYSETPLANT in the same 17050 tick
+            // as AddReanimation(400,324), not one 100Hz Step later.
+            PlayReadyCueOnce();
             return;
         }
         StartBattle();

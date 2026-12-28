@@ -40,6 +40,16 @@ public sealed partial class LevelRuntime
         _bossHandle = h.Id; _bossDefeated = false; _bossWasFirstClear = false;
         GD.Print($"LEVEL boss battle init actor={id} handle={_bossHandle} background={Definition.Boss.BackgroundId} night={Definition.Boss.Night} wavesSuppressed={Definition.Boss.SuppressNormalWaves}");
     }
+    /// <summary>v1.0.14 1051 BossDie 10477-10504, called from BossStartDeath at the START of the
+    /// lethal head-leave retract. It wipes every other live zombie (incl. another boss and its
+    /// fireball) and fades music while the retract plays. The award itself waits for Defeated.</summary>
+    public void OnBossDeathStarted(ActorInstance boss)
+    {
+        if (!IsBossLevelActive || _bossHandle == 0 || Phase != LevelPhase.Battle) return;
+        if (Bridge is ActorSceneBridge sceneBridge) sceneBridge.KillOtherZombiesForBoss(_bossHandle);
+        Audio.StopMusic(2.0f);
+        GD.Print($"LEVEL boss death started handle={_bossHandle} wipe=all-others musicFade=2.0s");
+    }
     /// <summary>IActorHost.BossDefeated callback from BossComponent when boss HP floors at1.</summary>
     public void OnBossDefeated(ActorInstance boss)
     {

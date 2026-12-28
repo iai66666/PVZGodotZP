@@ -48,8 +48,11 @@ public sealed partial class ZombieActor
     }
 
     /// <summary>TakeBodyDamage 7891-7894: entering body damage index 2 adds one attached
-    /// ZAMBONI_SMOKE burst at +(47,77), renderOrder+0. One 20-tick system follows the live
-    /// body delta; it is never re-created when its original lifetime expires.</summary>
+    /// ZAMBONI_SMOKE burst at raw mPos +(47,77), renderOrder+0. That raw offset is the original
+    /// source position and is deliberately NOT re-expressed in reanim space: with the source
+    /// Catapult VisualRootOffset (-10,-26) from GetDrawPos 5977-5980 it maps to reanim-local
+    /// (57,103), inside the Zombie_catapult_engine canister track (origin ~44,76, 39x47 * .9).
+    /// One 20-tick system follows the live body delta; never re-created after expiry.</summary>
     private void UpdateCatapultLowHealthSmoke()
     {
         if (Sprite is null || State.CatapultDamageStage < 2 || !State.IsAlive || State.ImmediateBodyRemoval || State.AshDeathStarted)

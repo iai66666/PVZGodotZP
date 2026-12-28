@@ -439,7 +439,7 @@ public partial class TreeOfWisdomScene
         GD.Print($"TOW dave3200 done t={_cutsceneTime} foodRaw={GetTreeFoodRaw()} storeHidden=False menuHidden=False " +
                  $"state={_daveState} anim={DaveCurrentAnimation} height={_runtime.Height}");
         // CutScene.cpp:1616-1619: after Dave leaves in TOW -> MakeSureMusicIsPlaying(ZEN_GARDEN).
-        Director?.PlayMusic(ZenMusicTrack, 0.0, 0.0f, 0.5f);
+        Director?.PlayMusicWithFadeIn(ZenMusicTrack, 0.0, 0.0f, 0.5f, 0.5f);
         _hudSignature = long.MinValue;
         QueueRedrawHudIfChanged();
         _hud?.QueueRedraw();

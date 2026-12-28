@@ -34,6 +34,11 @@ public interface IActorHost
     /// <summary>r118: Board::mMainCounter - 0 before the battle, +1 per 100 Hz Battle tick.
     /// Read only by presentation phases (PlantDrawHeightOffset pool floating sine); never RNG/logic.</summary>
     int MainCounter => Tick;
+    /// <summary>v1.0.14: Scene is SCENE_PLAYING / LevelRuntime.Phase==Battle. The boss is
+    /// added during CutScene (PlayBossEnter) but original UpdateBoss returns early in the
+    /// intro and only runs BossPlayIdle after StartPlaying. Bare simulation hosts default
+    /// true, preserving their pre-battle direct-step tests.</summary>
+    bool BattlePhaseActive => true;
     bool IsNight { get; }
     Mt19937 Rng { get; }
 
@@ -496,6 +501,13 @@ public interface IActorHost
     void StopCue(string cue) { }
     /// <summary>r132: explicit caller semitone pitch (original PlayFoleyPitch). Default ignores.</summary>
     void PlayCue(string cue, float pitchSemitones) => PlayCue(cue);
+    /// <summary>v1.0.14: original PlaySample non-Foley path (RVthrow, bossexplosion, cutscene
+    /// bungee_scream). Must NOT consume the shared Foley RNG; LevelRuntime bridge forwards to
+    /// LevelAudioBridge.PlaySfx, bare hosts ignore.</summary>
+    void PlaySampleSfx(string id, float volumeDb = 0f) { }
+    /// <summary>v1.0.14 1051 BossDie at BossStartDeath: wipe all other zombies and fade boss
+    /// music immediately, while the 1.88s 24fps head-leave retract is still playing.</summary>
+    void BossDeathStarted(ActorInstance boss) { }
     /// <summary>r114 original Board::ShakeBoard(amountX, amountY) for a deterministic 100 Hz
     /// tick count (12 on every shipped call site). Presentation-only: must never consume RNG,
     /// change hit boxes/logical X/Y or enter saves. Bare hosts inherit the no-op.</summary>

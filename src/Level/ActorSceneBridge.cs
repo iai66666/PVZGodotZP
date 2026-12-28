@@ -810,6 +810,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public int TickValue => _host?.Tick ?? 0;
     int IActorHost.Tick => _host?.Tick ?? 0;
     int IActorHost.MainCounter => _host is LevelRuntime runtime ? runtime.BattleTick : 0;
+    public bool BattlePhaseActive => _host is not LevelRuntime runtime || runtime.Phase == LevelPhase.Battle;
+    public void PlaySampleSfx(string id, float volumeDb = 0f)
+    {
+        if (_host is LevelRuntime runtime) runtime.Audio.PlaySfx(id, volumeDb);
+    }
+    public void BossDeathStarted(ActorInstance boss)
+    {
+        if (_host is LevelRuntime runtime) runtime.OnBossDeathStarted(boss);
+    }
     public bool IsNight => _host is LevelRuntime runtime
         ? runtime.Plan.IsStageNight
         : _host is { } host && BoardGeometry.StageIsNight(host.Layout.Terrain);

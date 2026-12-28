@@ -286,6 +286,46 @@
       "file": "reanim/Pot_water_top_glow.png",
       "columns": 1,
       "rows": 1
+    },
+    "IMAGE_BOSSEXPLOSION1": {
+      "file": "particles/BossExplosion1.png",
+      "columns": 1,
+      "rows": 1
+    },
+    "IMAGE_BOSSEXPLOSION2": {
+      "file": "particles/BossExplosion2.png",
+      "columns": 1,
+      "rows": 1
+    },
+    "IMAGE_BOSSEXPLOSION3": {
+      "file": "particles/BossExplosion3.png",
+      "columns": 1,
+      "rows": 1
+    },
+    "IMAGE_ZOMBIE_BOSS_FIREBALL_PARTICLES": {
+      "file": "particles/Zombie_boss_fireball_particles.png",
+      "columns": 4,
+      "rows": 1
+    },
+    "IMAGE_ZOMBIE_BOSS_ICEBALL_PARTICLES": {
+      "file": "particles/Zombie_boss_iceball_particles.png",
+      "columns": 4,
+      "rows": 1
+    },
+    "IMAGE_ZOMBIE_BOSS_FIREBALL_GROUNDPARTICLES": {
+      "file": "particles/Zombie_boss_fireball_groundparticles.png",
+      "columns": 4,
+      "rows": 1
+    },
+    "IMAGE_ZOMBIE_BOSS_FIREBALL_ADDITIVEPARTICLE": {
+      "file": "particles/Zombie_boss_fireball_additiveparticle.png",
+      "columns": 1,
+      "rows": 1
+    },
+    "IMAGE_ZOMBIE_BOSS_ICEBALL_GROUNDPARTICLES": {
+      "file": "particles/Zombie_boss_iceball_groundparticles.png",
+      "columns": 4,
+      "rows": 1
     }
   },
   "systems": {
@@ -36139,6 +36179,3298 @@
             "default": 0.0
           },
           "imageFile": "particles/Glow_particle2.png"
+        }
+      ]
+    },
+    "boss_explosion":     {
+      "name": "boss_explosion",
+      "sourceName": "BossExplosion",
+      "effectId": -1,
+      "sourceEntry": "compiled/particles/BossExplosion.xml.compiled",
+      "sourceEntrySha256": "3e806b347760a260862fb0a907526548e0fd96340f7707b6bbdb3e8ed4243fed",
+      "emitterCount": 5,
+      "emitters": [
+        {
+          "index": 0,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 5,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_ZOMBOSS_PARTICLES",
+          "name": "Parts",
+          "systemDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnMinActive": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.09999999403953552,
+                "lo": 1,
+                "hi": 3,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [],
+            "default": -1
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -35,
+                "hi": 35,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterBoxY": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 80,
+                "hi": 80,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [
+              {
+                "t": 0.8999999761581421,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 600,
+                "hi": 600,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "launchAngle": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 130,
+                "hi": 200,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleFields": [
+            {
+              "fieldType": 2,
+              "x": {
+                "nodes": []
+              },
+              "y": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 13,
+                    "hi": 13,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              }
+            }
+          ],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -720,
+                "hi": 720,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.699999988079071,
+                "hi": 0.8999999761581421,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zomboss_particles.png"
+        },
+        {
+          "index": 1,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 1,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_BOSSEXPLOSION1",
+          "name": "BossExplosion1",
+          "systemDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnMinActive": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [],
+            "default": -1
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 50,
+                "hi": 50,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0.5,
+                "lo": 0.5,
+                "hi": 0.5,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.699999988079071,
+                "hi": 0.699999988079071,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.5,
+                "lo": 0.8999999761581421,
+                "hi": 0.8999999761581421,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/BossExplosion1.png"
+        },
+        {
+          "index": 2,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 1,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_BOSSEXPLOSION2",
+          "name": "BossExplosion2",
+          "systemDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnMinActive": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [],
+            "default": -1
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 50,
+                "hi": 50,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.699999988079071,
+                "hi": 0.699999988079071,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.29999998211860657,
+                "lo": 0.800000011920929,
+                "hi": 0.800000011920929,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0.8500000238418579,
+                "hi": 0.8500000238418579,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/BossExplosion2.png"
+        },
+        {
+          "index": 3,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 1,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_BOSSEXPLOSION3",
+          "name": "BossExplosion3",
+          "systemDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnMinActive": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [],
+            "default": -1
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 50,
+                "hi": 50,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.29999998211860657,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.5,
+                "lo": -20,
+                "hi": 20,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.5,
+                "hi": 0.699999988079071,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.5,
+                "lo": 0.6499999761581421,
+                "hi": 0.8500000238418579,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0.699999988079071,
+                "hi": 0.8999999761581421,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/BossExplosion3.png"
+        },
+        {
+          "index": 4,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 1,
+          "animated": 0,
+          "particleFlags": 512,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_WHITEPIXEL",
+          "name": "Flash",
+          "systemDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 50,
+                "hi": 50,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnMinActive": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 50,
+                "hi": 50,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleGreen": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.5,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBlue": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.10000000149011612,
+                "hi": 0.10000000149011612,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.20000000298023224,
+                "hi": 0.20000000298023224,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1600,
+                "hi": 1600,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/WhitePixel.png"
+        }
+      ]
+    },
+    "zombie_boss_fireball":     {
+      "name": "zombie_boss_fireball",
+      "sourceName": "Zombie_boss_fireball",
+      "effectId": -1,
+      "sourceEntry": "compiled/particles/Zombie_boss_fireball.xml.compiled",
+      "sourceEntrySha256": "257a0d8e2533ba54275e5b144020ef488754f40216449ff7d0ac9c7bab4b4ebf",
+      "emitterCount": 2,
+      "emitters": [
+        {
+          "index": 0,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 2,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_ZOMBIE_BOSS_FIREBALL_PARTICLES",
+          "name": "BossFireball",
+          "systemDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 250,
+                "hi": 250,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMinActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterBoxY": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -10,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 30,
+                "hi": 30,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [
+            {
+              "fieldType": 6,
+              "x": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -70,
+                    "hi": -100,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              },
+              "y": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -10,
+                    "hi": 30,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              }
+            }
+          ],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 10,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleSpinSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -50,
+                "hi": 50,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.10000000149011612,
+                "hi": 0.10000000149011612,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.5,
+                "lo": 0.800000011920929,
+                "hi": 1.2000000476837158,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zombie_boss_fireball_particles.png"
+        },
+        {
+          "index": 1,
+          "imageCol": 2,
+          "imageRow": 0,
+          "imageFrames": 2,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_ZOMBIE_BOSS_FIREBALL_PARTICLES",
+          "name": "BossFireball2",
+          "systemDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 250,
+                "hi": 250,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMinActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterBoxY": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -10,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 15,
+                "hi": 25,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [
+            {
+              "fieldType": 6,
+              "x": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -70,
+                    "hi": -100,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              },
+              "y": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -10,
+                    "hi": 30,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              }
+            }
+          ],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 10,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleSpinSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -30,
+                "hi": 30,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.10000000149011612,
+                "hi": 0.10000000149011612,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.5,
+                "lo": 0.800000011920929,
+                "hi": 1.2000000476837158,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zombie_boss_fireball_particles.png"
+        }
+      ]
+    },
+    "zombie_boss_iceball":     {
+      "name": "zombie_boss_iceball",
+      "sourceName": "Zombie_boss_iceball",
+      "effectId": -1,
+      "sourceEntry": "compiled/particles/Zombie_boss_fireball.xml.compiled",
+      "sourceEntrySha256": "257a0d8e2533ba54275e5b144020ef488754f40216449ff7d0ac9c7bab4b4ebf",
+      "emitterCount": 2,
+      "emitters": [
+        {
+          "index": 0,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 2,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_ZOMBIE_BOSS_ICEBALL_PARTICLES",
+          "name": "BossFireball",
+          "systemDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 250,
+                "hi": 250,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMinActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterBoxY": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -10,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 30,
+                "hi": 30,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [
+            {
+              "fieldType": 6,
+              "x": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -70,
+                    "hi": -100,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              },
+              "y": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -10,
+                    "hi": 30,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              }
+            }
+          ],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 10,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleSpinSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -50,
+                "hi": 50,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.10000000149011612,
+                "hi": 0.10000000149011612,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.5,
+                "lo": 0.800000011920929,
+                "hi": 1.2000000476837158,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zombie_boss_fireball_particles.png"
+        },
+        {
+          "index": 1,
+          "imageCol": 2,
+          "imageRow": 0,
+          "imageFrames": 2,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_ZOMBIE_BOSS_ICEBALL_PARTICLES",
+          "name": "BossFireball2",
+          "systemDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 250,
+                "hi": 250,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMinActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -40,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterBoxY": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -10,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 15,
+                "hi": 25,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [
+            {
+              "fieldType": 6,
+              "x": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -70,
+                    "hi": -100,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              },
+              "y": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": -10,
+                    "hi": 30,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              }
+            }
+          ],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 10,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleSpinSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": -30,
+                "hi": 30,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.10000000149011612,
+                "hi": 0.10000000149011612,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.5,
+                "lo": 0.800000011920929,
+                "hi": 1.2000000476837158,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zombie_boss_fireball_particles.png"
+        }
+      ]
+    },
+    "fireball_trail":     {
+      "name": "fireball_trail",
+      "sourceName": "Fireball_Trail",
+      "effectId": -1,
+      "sourceEntry": "compiled/particles/Fireball_Trail.xml.compiled",
+      "sourceEntrySha256": "f6811aaebea5158f9fd52f2885aacee98b529fe7065a85e485e4ef0667101849",
+      "emitterCount": 2,
+      "emitters": [
+        {
+          "index": 0,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 4,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_ZOMBIE_BOSS_FIREBALL_GROUNDPARTICLES",
+          "name": "Fireball_Trail_ground",
+          "systemDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnMinActive": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 500,
+                "hi": 600,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.04999999701976776,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.949999988079071,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.10000000149011612,
+                "hi": 0.10000000149011612,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.19999998807907104,
+                "lo": 0.5,
+                "hi": 1.100000023841858,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zombie_boss_fireball_groundparticles.png"
+        },
+        {
+          "index": 1,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 1,
+          "animated": 0,
+          "particleFlags": 256,
+          "emitterType": "EMITTER_CIRCLE",
+          "emitterTypeId": 0,
+          "image": "IMAGE_ZOMBIE_BOSS_FIREBALL_ADDITIVEPARTICLE",
+          "name": "Fireball_Trail_embers",
+          "systemDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 400,
+                "hi": 400,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 15,
+                "hi": 15,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMinActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [],
+            "default": -1
+          },
+          "emitterRadius": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 30,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 10,
+                "hi": 40,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 15,
+                "hi": 60,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 10,
+                "hi": 30,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "launchAngle": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 120,
+                "hi": 240,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleFields": [
+            {
+              "fieldType": 5,
+              "x": {
+                "nodes": [
+                  {
+                    "t": 0,
+                    "lo": -50,
+                    "hi": 50,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  },
+                  {
+                    "t": 1,
+                    "lo": 0,
+                    "hi": 0,
+                    "curve": "CURVE_LINEAR",
+                    "curve_id": 1,
+                    "dist": 1
+                  }
+                ]
+              },
+              "y": {
+                "nodes": []
+              }
+            }
+          ],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0.7999999523162842,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.20000000298023224,
+                "hi": 0.699999988079071,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zombie_boss_fireball_additiveparticle.png"
+        }
+      ]
+    },
+    "iceball_trail":     {
+      "name": "iceball_trail",
+      "sourceName": "Iceball_Trail",
+      "effectId": -1,
+      "sourceEntry": "compiled/particles/Iceball_Trail.xml.compiled",
+      "sourceEntrySha256": "a2a79a9dcb39ef90f673408a52c1ad1cc3bf831452cd86a3dd7c97bf19d60a91",
+      "emitterCount": 1,
+      "emitters": [
+        {
+          "index": 0,
+          "imageCol": 0,
+          "imageRow": 0,
+          "imageFrames": 4,
+          "animated": 0,
+          "particleFlags": 0,
+          "emitterType": "EMITTER_BOX",
+          "emitterTypeId": 1,
+          "image": "IMAGE_ZOMBIE_BOSS_ICEBALL_GROUNDPARTICLES",
+          "name": "",
+          "systemDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "onDuration": "",
+          "crossFadeDuration": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "spawnMinActive": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "spawnMaxActive": {
+            "nodes": [],
+            "default": -1
+          },
+          "spawnMaxLaunched": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "emitterRadius": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterOffsetY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterBoxY": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterPath": {
+            "nodes": []
+          },
+          "emitterSkewX": {
+            "nodes": [],
+            "default": 0
+          },
+          "emitterSkewY": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleDuration": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 500,
+                "hi": 600,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "systemRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemAlpha": {
+            "nodes": [],
+            "default": 1
+          },
+          "systemBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "launchSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "launchAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleFields": [],
+          "systemFields": [],
+          "particleRed": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleGreen": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleBlue": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleAlpha": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.04999999701976776,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.949999988079071,
+                "lo": 1,
+                "hi": 1,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 1,
+                "lo": 0,
+                "hi": 0,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleBrightness": {
+            "nodes": [],
+            "default": 1
+          },
+          "particleSpinAngle": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleSpinSpeed": {
+            "nodes": [],
+            "default": 0
+          },
+          "particleScale": {
+            "nodes": [
+              {
+                "t": 0,
+                "lo": 0.10000000149011612,
+                "hi": 0.10000000149011612,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              },
+              {
+                "t": 0.19999998807907104,
+                "lo": 0.5,
+                "hi": 1.5,
+                "curve": "CURVE_LINEAR",
+                "curve_id": 1,
+                "dist": 1
+              }
+            ]
+          },
+          "particleStretch": {
+            "nodes": [],
+            "default": 1
+          },
+          "collisionReflect": {
+            "nodes": [],
+            "default": 0
+          },
+          "collisionSpin": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipTop": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipBottom": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipLeft": {
+            "nodes": [],
+            "default": 0
+          },
+          "clipRight": {
+            "nodes": [],
+            "default": 0
+          },
+          "animationRate": {
+            "nodes": [],
+            "default": 0
+          },
+          "imageFile": "particles/Zombie_boss_iceball_groundparticles.png"
         }
       ]
     }

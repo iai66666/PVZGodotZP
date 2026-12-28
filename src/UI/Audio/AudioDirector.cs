@@ -29,7 +29,14 @@ public sealed class MusicState
     public double LoopOffsetSeconds { get; init; }
     public double StartAtSeconds { get; init; }
     public float VolumeDb { get; init; } = -6f;
+    /// <summary>Fade-out duration for the outgoing tune when this request replaces it (crossfade tail).</summary>
     public float FadeSeconds { get; init; } = 1f;
+    /// <summary>
+    /// Optional fade-in for the NEW tune. Default 0: 1051 BGM start is immediate full volume
+    /// (Music::PlayFromOffset -> PlayMusic + SetSongVolume(...1.0)/SetupVolumeForTune); no fade-in.
+    /// Only explicit UI/store/preview fades set this.
+    /// </summary>
+    public float FadeInSeconds { get; init; }
     public bool Loop { get; init; } = true;
     public bool RestartIfSame { get; init; }
     public IReadOnlyList<MusicLayerState> Layers { get; init; } = Array.Empty<MusicLayerState>();
@@ -1128,7 +1135,8 @@ public partial class AudioDirector : Node
             : null;
         if (routeTune != null)
         {
-            PlayLevelMusicTrack(routeTune.Track, state.LoopOffsetSeconds, state.VolumeDb, state.FadeSeconds);
+            PlayLevelMusicTrack(routeTune.Track, state.LoopOffsetSeconds, state.VolumeDb, state.FadeSeconds,
+                null, true, state.FadeInSeconds);
             return;
         }
 
@@ -1170,10 +1178,15 @@ public partial class AudioDirector : Node
 
         GD.Print($"[AUDIO] music start track={state.Track} loopOffset={state.LoopOffsetSeconds:F6} " +
                  $"startAt={state.StartAtSeconds:F2} vol={state.VolumeDb:F1}dB fade={state.FadeSeconds:F2}s " +
-                 $"layers={state.Layers.Count}");
+                 $"fadeIn={state.FadeInSeconds:F2}s layers={state.Layers.Count}");
+        var targetLinear = Mathf.DbToLinear(state.VolumeDb);
+        var fadeIn = state.FadeInSeconds;
         _music = next;
         _music.Stream = stream;
-        _music.VolumeDb = SilentDb;
+        // v1.0.14: a new BGM starts at its full target volume on the first sample. 1051
+        // PlayFromOffset sets SetSongVolume(...1.0)+SetupVolumeForTune immediately and only
+        // FadeOut() ramps down; the old SilentDb start swallowed the first note.
+        _music.VolumeDb = fadeIn > 0.0001f ? SilentDb : LinearToDb(targetLinear);
 
         // r141 synchronous start: hold the audio driver's mixer lock while registering the main
         // playback and every layer, then release. The mixer cannot take a block in between, so
@@ -1196,7 +1209,16 @@ public partial class AudioDirector : Node
             AudioServer.Unlock();
         }
         _music.StreamPaused = _musicPaused;
-        FadeTo(_music, Mathf.DbToLinear(state.VolumeDb), state.FadeSeconds);
+        if (fadeIn > 0.0001f)
+        {
+            FadeTo(_music, targetLinear, fadeIn);
+        }
+        else
+        {
+            // Ensure no stale fade entry from a reused voice rewrites the initial volume.
+            _fades.Remove(_music);
+            _music.VolumeDb = LinearToDb(targetLinear);
+        }
         _state = state;
         // Only AudioDirector's own layered state id (<tune>_layers) owns a burst machine; a
         // single-stream/full-mix fallback (no layers) must keep its historical no-burst behavior.
@@ -1236,6 +1258,40 @@ public partial class AudioDirector : Node
             LoopOffsetSeconds = loopOffsetSeconds,
             VolumeDb = volumeDb,
             FadeSeconds = fadeSeconds,
+            StartAtSeconds = startAtSeconds,
+        });
+    }
+
+    /// <summary>
+    /// Explicit fade-in variant for intentional UI/store/award transitions (GodotObject.Call-friendly,
+    /// unique name). Ordinary BGM starts use PlayMusic and get the 1051 immediate full volume.
+    /// </summary>
+    public void PlayMusicWithFadeIn(string track, double loopOffsetSeconds, float volumeDb,
+                                    float fadeOutSeconds, float fadeInSeconds, double startAtSeconds = 0)
+    {
+        PlayMusic(new MusicState
+        {
+            Track = track,
+            LoopOffsetSeconds = loopOffsetSeconds,
+            VolumeDb = volumeDb,
+            FadeSeconds = fadeOutSeconds,
+            FadeInSeconds = fadeInSeconds,
+            StartAtSeconds = startAtSeconds,
+        });
+    }
+
+    public void PlayMusicStreamWithFadeIn(AudioStream stream, string track, double loopOffsetSeconds,
+                                          float volumeDb, float fadeOutSeconds, float fadeInSeconds,
+                                          double startAtSeconds = 0)
+    {
+        PlayMusic(new MusicState
+        {
+            Track = track,
+            Stream = stream,
+            LoopOffsetSeconds = loopOffsetSeconds,
+            VolumeDb = volumeDb,
+            FadeSeconds = fadeOutSeconds,
+            FadeInSeconds = fadeInSeconds,
             StartAtSeconds = startAtSeconds,
         });
     }
@@ -1487,7 +1543,8 @@ public partial class AudioDirector : Node
     /// "drums at 0:00" defect. Set PVZ_ALLOW_FULLMIX_FALLBACK=1 only for diagnostics.
     /// </summary>
     public void PlayLevelMusicTrack(string track, double loopOffsetSeconds, float volumeDb,
-                                    float fadeSeconds, string? assetRoot = null, bool layered = true)
+                                    float fadeSeconds, string? assetRoot = null, bool layered = true,
+                                    float fadeInSeconds = 0f)
     {
         var tune = MusicSchemeCatalog.FindByTrack(track);
         if (layered && tune != null)
@@ -1515,7 +1572,7 @@ public partial class AudioDirector : Node
                 if (AllowFullMixFallback)
                 {
                     GD.PushWarning($"[AUDIO] PVZ_ALLOW_FULLMIX_FALLBACK=1: explicit full-mix fallback for {tune.Track}");
-                    PlayLevelMusic(tune.Track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot);
+                    PlayLevelMusic(tune.Track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot, null, fadeInSeconds);
                 }
                 return;
             }
@@ -1551,6 +1608,7 @@ public partial class AudioDirector : Node
                 LoopOffsetSeconds = loopOffsetSeconds,
                 VolumeDb = volumeDb,
                 FadeSeconds = fadeSeconds,
+                FadeInSeconds = fadeInSeconds,
                 RestartIfSame = true,
                 Layers = layers,
             });
@@ -1560,13 +1618,13 @@ public partial class AudioDirector : Node
                      $"layerLoopOffsets=[{string.Join(",", layers.Select(l => l.Track + ":" + l.LoopOffsetSeconds.ToString("F3")))}]");
             return;
         }
-        PlayLevelMusic(track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot);
+        PlayLevelMusic(track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot, null, fadeInSeconds);
     }
 
     /// <summary>Plays the level BGM (base + optional layers) for a LevelScene. assetRoot is searched before the defaults.</summary>
     public void PlayLevelMusic(string track, double loopOffsetSeconds, float volumeDb = -6f,
                                float fadeSeconds = 1f, string? assetRoot = null,
-                               IReadOnlyList<MusicLayerState>? layers = null)
+                               IReadOnlyList<MusicLayerState>? layers = null, float fadeInSeconds = 0f)
     {
         var path = ResolveMusicPath(track, assetRoot);
         var stream = path == null ? null : LoadMusicStream(track, path);
@@ -1582,6 +1640,7 @@ public partial class AudioDirector : Node
             LoopOffsetSeconds = loopOffsetSeconds,
             VolumeDb = volumeDb,
             FadeSeconds = fadeSeconds,
+            FadeInSeconds = fadeInSeconds,
             Layers = layers ?? Array.Empty<MusicLayerState>(),
         });
     }

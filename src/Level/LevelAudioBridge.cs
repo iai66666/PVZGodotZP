@@ -178,7 +178,8 @@ public sealed class LevelAudioBridge
         // the request, e.g. missing stream, so an old preview can never claim another tune).
         var audio = _director as AudioDirector;
         var stateBefore = audio?.CurrentMusic;
-        _director.Call("PlayMusic", track, loopOffsetSeconds, volumeDb, fadeSeconds, startAtSeconds);
+        // v1.0.14: preview fadeInTicks stays an explicit fade-in; ordinary BGM starts do not fade in.
+        _director.Call("PlayMusicWithFadeIn", track, loopOffsetSeconds, volumeDb, fadeSeconds, fadeSeconds, startAtSeconds);
         if (audio != null && !ReferenceEquals(stateBefore, audio.CurrentMusic))
             _previewOwnedState = audio.CurrentMusic;
     }
@@ -227,7 +228,7 @@ public sealed class LevelAudioBridge
             WarnMissing("PlayMusic(award)");
             return;
         }
-        _director.Call("PlayMusic", track, 0.0, volumeDb, fadeSeconds, 0.0);
+        _director.Call("PlayMusicWithFadeIn", track, 0.0, volumeDb, fadeSeconds, fadeSeconds, 0.0);
         GD.Print($"[AUDIO] award music start track={track} vol={volumeDb:F1}dB fade={fadeSeconds:F2}s loopOffset=0");
     }
 
@@ -261,9 +262,25 @@ public sealed class LevelAudioBridge
             WarnMissing("PlayMusic(store)");
             return;
         }
-        _director.Call("PlayMusic", StoreMusicTrack, 0.0, volumeDb, fadeSeconds, 0.0);
+        _director.Call("PlayMusicWithFadeIn", StoreMusicTrack, 0.0, volumeDb, fadeSeconds, fadeSeconds, 0.0);
         GD.Print($"[AUDIO] store music start track={StoreMusicTrack} previous='{current}' " +
                  $"vol={volumeDb:F1}dB fade={fadeSeconds:F2}s loopOffset=0");
+    }
+
+    /// <summary>v1.0.14: force current music fade even while preview holds its configured
+    /// stop until Ready. Used by final-boss Dave anim_grab (CutScene.cpp 1610 FadeOut(50)).</summary>
+    public void StopMusicNow(float fadeSeconds)
+    {
+        StopMusicCount++;
+        _previewHeld = false;
+        _previewStopPending = false;
+        _previewOwnedState = null;
+        if (_director == null)
+        {
+            WarnMissing("StopMusicNow");
+            return;
+        }
+        _director.Call("StopMusic", fadeSeconds);
     }
 
     public void StopMusic(float fadeSeconds)

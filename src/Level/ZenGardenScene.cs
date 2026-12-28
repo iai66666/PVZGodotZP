@@ -327,7 +327,7 @@ public partial class ZenGardenScene : Control
                 ogg.Loop = true;
             // AudioDirector.PlayMusic(track, ...) resolves the track's stream from its asset
             // roots; passing the already loaded stream is deterministic and avoids a lookup.
-            director.PlayMusicStream(stream, "zen_garden", 0.0, 0f, 0.2f);
+            director.PlayMusicStreamWithFadeIn(stream, "zen_garden", 0.0, 0f, 0.2f, 0.2f);
             GD.Print("ZEN music start track=zen_garden");
         }
         catch (Exception exception)

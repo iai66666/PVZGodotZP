@@ -74,6 +74,7 @@ public sealed partial class LevelRuntime
     private int _daveAnimTicks;
     private int _daveAnimRateFps = 12;
     private bool _daveSpeech;
+    private bool _daveBossGrab;
 
     // ---- voice / blink (deterministic private streams; never the shared board RNG) ------
     private DaveVoicePicker? _daveVoicePicker;
@@ -135,6 +136,9 @@ public sealed partial class LevelRuntime
     public bool DaveAnimationLoop => _daveAnimLoop;
     public bool DaveSpeechAnimation => _daveSpeech;
     public string DaveVoiceFile => _daveVoiceFile;
+    /// <summary>v1.0.14: final-boss adventure dialogue ended with the same CrazyDave reanim
+    /// overridden to anim_grab@18fps; zombie hands lift Dave away. Completion is Off.</summary>
+    public bool DaveBossGrab => _daveBossGrab;
     public int DaveVoiceSerial => _daveVoiceSerial;
     public int DaveDialogueClipSerial => _daveDialogueClipSerial;
     public int DaveAnimationClock => _daveAnimationClock;
@@ -253,6 +257,7 @@ public sealed partial class LevelRuntime
         DaveStartingCoins = _daveCoins;
         _davePlayerName = string.IsNullOrWhiteSpace(playerName) ? "Player" : playerName;
         _daveFeatureEnabled = _daveConfig != null && !_daveConfig.IsEmpty && _daveProfileAvailable;
+        _daveBossGrab = false;
         _daveVoicePicker = new DaveVoicePicker(unchecked(_seed ^ 0x564F4943u));
         _daveRng = new Mt19937(unchecked(_seed ^ 0x0DA7E123u));
         _daveTutorialState = 0;
@@ -562,7 +567,9 @@ public sealed partial class LevelRuntime
                 var span = frames - 1f;
                 return elapsed * (span / frames) % span;
             }
-            return Mathf.Min(elapsed, frames - 0.0001f);
+            // Reanimator GetFrameTime uses FrameCount-1 for PLAY_ONCE_AND_HOLD too, so
+            // mAnimTime=elapsed/FrameCount maps to elapsed*(FrameCount-1)/FrameCount cursor.
+            return Mathf.Min(elapsed * (frames - 1f) / frames, frames - 0.0001f);
         }
     }
 
@@ -611,6 +618,7 @@ public sealed partial class LevelRuntime
                     _daveSpeech = false;
                     _daveStyle = null;
                     _daveBlinkTicks = -1;
+                    _daveBossGrab = false;
                     GD.Print($"LEVEL dave off tick={TimelineTick}");
                     return;
             }
@@ -845,7 +853,26 @@ public sealed partial class LevelRuntime
             return true;
         }
         DaveLeave(musicFade: true);
+        // 1051 CutScene::AdvanceCrazyDaveDialog 1602-1615: after the last first-time /
+        // adventure final-boss line, CrazyDaveLeave is overridden IN THE SAME FRAME by
+        // PlayReanim("anim_grab", ONCE_AND_HOLD, 0, 18f); FadeOut(50); PlaySample(SOUND_BUNGEE_SCREAM).
+        if (IsBossLevelActive) BeginBossDaveGrab();
         return true;
+    }
+
+    /// <summary>CrazyDaveLeave 2585-2604 → PlayReanim anim_grab 1608. The grab hands and zombie
+    /// body are all tracks of the SAME CrazyDave reanimation (frames 154-209), not a new Z_21.
+    /// anim_grab completes at 56f/18fps=312 100Hz ticks; UpdateCrazyDave 2936-2939 then dies/Off.</summary>
+    private void BeginBossDaveGrab()
+    {
+        _davePhase = DavePhase.Leaving;
+        DaveStartClip("anim_grab", loop: false, rateFps: 18f, speech: false, blendTicks: 20);
+        _daveBossGrab = true;
+        // mMusic->FadeOut(50) = 50 updates = 0.5 s (same tick units as FadeOut(150)).
+        // Must bypass the preview StopMusic Ready-hold: the source fades Dave's theme now.
+        Audio.StopMusicNow(0.5f);
+        Audio.PlaySfx("bungee_scream.ogg");
+        GD.Print($"LEVEL dave boss grab anim=anim_grab rate=18fps ticks={_daveAnimTicks} tick={TimelineTick}");
     }
 
     // ---- shovel tutorial (TutorialState 15..18) ----------------------------------------

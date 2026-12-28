@@ -339,7 +339,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (IsMiniGameMode && intro?.HouseLabel is not null)
             _houseLabel = assets.Localization.Text(intro.HouseLabel.TextKey, Definition.DisplayName);
 
-        if (intro?.StreetZombies is { } street)
+        if (IsBossLevelActive)
+        {
+            // v1.0.14 1051 CutScene::PlaceStreetZombies 487-492: final boss sets mPlacedZombies
+            // then returns unconditionally. The stale generic streetZombies block in old
+            // 5-10 data must not spawn a normal Z_01 (or consume preview RNG); the only
+            // legitimate pre-battle zombie is the real Z_26 PlayBossEnter anim_enter.
+            StreetPreview = null;
+            StreetSlots = Array.Empty<LevelSceneMath.StreetZombieSlot>();
+        }
+        else if (intro?.StreetZombies is { } street)
         {
             // CutScene::PlaceStreetZombies counts the already composed mZombiesInWave table.
             // Reuse the runtime's real PickZombieWaves schedule (after grave RNG draws) instead

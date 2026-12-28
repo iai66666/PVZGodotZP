@@ -295,7 +295,7 @@ public partial class TreeOfWisdomScene : Control
         // StartLevelIntro TOW branch starts MUSIC_TUNE_ZEN_GARDEN even when the first-entry
         // Dave cutscene is active (CutScene.cpp:918-921); later entries also start it here.
         StartDave3200IfNeeded();
-        Director?.PlayMusic(ZenMusicTrack, 0.0, 0.0f, 0.5f);
+        Director?.PlayMusicWithFadeIn(ZenMusicTrack, 0.0, 0.0f, 0.5f, 0.5f);
     }
 
     private void BuildClouds()
@@ -758,7 +758,7 @@ public partial class TreeOfWisdomScene : Control
         var goTree = overlay?.GoToTreeNow ?? false;
         GD.Print($"TOW store closed stay=tow goToTreeNow={goTree} height={_runtime.Height} foodRaw={GetTreeFoodRaw()} page={(overlay != null ? overlay.Page.ToString() : "-")}");
         // TreeOfWisdomOpenStore: mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN).
-        Director?.PlayMusic(ZenMusicTrack, 0.0, 0.0f, 0.25f);
+        Director?.PlayMusicWithFadeIn(ZenMusicTrack, 0.0, 0.0f, 0.25f, 0.25f);
         QueueRedrawHudIfChanged();
     }
 

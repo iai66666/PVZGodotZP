@@ -178,7 +178,9 @@ public partial class StartupIntroOverlay : Control
         BuildStreetActors();
         if (_wateryGraves != null)
         {
-            AudioDirector.Instance?.PlayMusicStream(_wateryGraves, "waterygraves", 0, -6f, 0.8f);
+            // v1.0.14: 1051 CutScene 917-919 MakeSureMusicIsPlaying(POOL_WATERYGRAVES) starts at
+            // full volume (Music::PlayFromOffset, no FadeIn). Do not ramp the first note in.
+            AudioDirector.Instance?.PlayMusicStream(_wateryGraves, "waterygraves", 0, -6f, 0f);
             GD.Print("STARTUP intro music=waterygraves.ogg loop=True owner=AudioDirector");
         }
         QueueRedraw();

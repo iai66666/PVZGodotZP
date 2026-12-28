@@ -787,6 +787,8 @@ public sealed class WalkerComponent : IActorComponent
         IReadOnlyList<float> events = actor.Definition.HasComponent("bobsled") ? BobsledEatTimedEvents
             : actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents
             : actor.Definition.HasComponent("imp") ? ImpEatTimedEvents
+            : actor.Definition.Ladder is { EatTimedEvents.Count: > 0 } ladder ? ladder.EatTimedEvents
+            : actor.Definition.Newspaper is { EatTimedEvents.Count: > 0 } newspaper ? newspaper.EatTimedEvents
             : actor.Definition.JackInTheBox is { EatTimedEvents.Count: > 0 } jack ? jack.EatTimedEvents
             : DefaultEatTimedEvents;
         if (current >= last)

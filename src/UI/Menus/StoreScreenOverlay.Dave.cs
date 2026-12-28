@@ -625,7 +625,7 @@ public partial class StoreScreenOverlay
         var current = director.CurrentMusic?.Track ?? string.Empty;
         if (string.Equals(current, "crazy_dave", StringComparison.OrdinalIgnoreCase))
             return;
-        director.PlayMusic("crazy_dave", 0.0, 0f, 0.15f, 0.0);
+        director.PlayMusicWithFadeIn("crazy_dave", 0.0, 0f, 0.15f, 0.15f, 0.0);
         GD.Print($"SHOP music make-sure tune=crazy_dave order=0x98 loopOffset=0 fromStart=true previous='{current}'");
     }
 

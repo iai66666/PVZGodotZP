@@ -695,6 +695,10 @@ public sealed partial class ActorInstance
         Definition.LegacyId is "GARGANTUAR" or "REDEYE_GARGANTUAR" or "BUNGEE_ZOMBIE" or "IMP";
     /// <summary>Original ZOMBIE_BOSS type (BossDie excluded from MowDown/mower).</summary>
     public bool IsBossZombie => IsZombie && (Definition.LegacyIndex == 0x19 || Definition.LegacyId == "BOSS");
+    /// <summary>v1.0.14: 1051 TakeBodyDamage 7868-7871 plays FOLEY_SHIELD_HIT for every boss hit
+    /// not DAMAGE_DOESNT_CAUSE_FLASH. ApplyDamage has no ActorContext, so queue the count here
+    /// and BossComponent consumes it in the next 100Hz tick.</summary>
+    public int PendingBossShieldHitCues { get; set; }
     public bool IsBungeeZombie => Definition.LegacyId == "BUNGEE_ZOMBIE";
     public bool IsBalloonZombie => Definition.Balloon is not null;
     public bool IsCatapultZombie => Definition.LegacyId == "CATAPULT_ZOMBIE" || Definition.HasComponent("catapult");
@@ -1058,7 +1062,7 @@ public sealed partial class ActorInstance
         // DoesntLeaveBody -> DieNoLoot, both without anim_death.
         // W5 M10 Zomboss: all damage reduces 40000 body HP but floors at 1; BossComponent
         // enters BossDie/Defeated when health<=1. No ordinary corpse/take-damage death path.
-        if (IsBossZombie) { if (amount <= 0 || !IsAlive || Health <= 1) return false; Health = Math.Max(1, Health - amount); return false; }
+        if (IsBossZombie) { if (amount <= 0 || !IsAlive || Health <= 1) return false; if (!flags.HasFlag(DamageFlags.DoesntCauseFlash)) PendingBossShieldHitCues++; Health = Math.Max(1, Health - amount); return false; }
         if (amount <= 0 || !IsAlive)
             return false;
         // W5 Zombie::EffectedByDamage 8107-8115: Bungee only AT_BOTTOM/GRABBING; an airdropped

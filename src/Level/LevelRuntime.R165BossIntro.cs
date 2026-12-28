@@ -42,7 +42,13 @@ public sealed partial class LevelRuntime
             _introBossMusicStarted = true;
             var music = Definition.Music;
             if (!ResumeAudioSilent)
+            {
+                // 1051 Music::MakeSureMusicIsPlaying at aTimeSeedBankOnStart hard-stops all
+                // music before FINAL_BOSS. Clear any pending 1.5s preview fade held for Ready,
+                // so the Dave theme tail never overlaps the new Brainiac theme.
+                Audio.StopMusicNow(0f);
                 Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
+            }
             GD.Print($"LEVEL boss intro music tick={TimelineTick} track={music.Track} loopOffset={music.LoopOffsetSeconds:F6}");
         }
         // CutScene.cpp 1270-1277: PlayBossEnter -> Challenge::PlayBossEnter -> AddZombie(ZOMBIE_BOSS, 0).

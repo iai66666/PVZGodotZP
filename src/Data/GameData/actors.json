@@ -9096,7 +9096,8 @@
         "madHeadTrack": "anim_head1",
         "madHeadImageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD",
         "madHeadImageFile": "reanim/Zombie_paper_madhead.png",
-        "evidence": "local EN 1.0.0.1051 Zombie::ZombieInitialize 0x522580 NEWSPAPER branch: shieldType NEWSPAPER(2), shieldHealth150, attackRect(20,0,50,115), mVariant=false; Zombie::PickRandomSpeed: normal 0.23..0.37 reading, PHASE_NEWSPAPER_MAD RandRangeFloat(0.89,0.91); DropShield 0x530a00 type2: StopEating, phase MADDENING, anim_gasp PLAY_ONCE_AND_HOLD blend10 rate8, detach shield/paper particle/rip; GetShieldDamageIndex paper2/3; UpdateZombieNewspaper: loop>0 -> MAD, FOLEY_NEWSPAPER_RARRGH when CountZombiesOnScreen<=10, StartWalkAnim(20) -> anim_walk_nopaper/eat_nopaper and anim_head1=IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD. Local Zombie_paper.reanim: anim_gasp 132..144 (13 frames), anim_walk_nopaper 145..191, anim_eat_nopaper 192..215."
+        "eatTimedEvents": [0.42],
+        "evidence": "local EN 1.0.0.1051 Zombie::ZombieInitialize 0x522580 NEWSPAPER branch: shieldType NEWSPAPER(2), shieldHealth150, attackRect(20,0,50,115), mVariant=false; Zombie::PickRandomSpeed: normal 0.23..0.37 reading, PHASE_NEWSPAPER_MAD RandRangeFloat(0.89,0.91); DropShield 0x530a00 type2: StopEating, phase MADDENING, anim_gasp PLAY_ONCE_AND_HOLD blend10 rate8, detach shield/paper particle/rip; GetShieldDamageIndex paper2/3; UpdateZombieNewspaper: loop>0 -> MAD, FOLEY_NEWSPAPER_RARRGH when CountZombiesOnScreen<=10, StartWalkAnim(20) -> anim_walk_nopaper/eat_nopaper and anim_head1=IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD. Local Zombie_paper.reanim: anim_gasp 132..144 (13 frames), anim_walk_nopaper 145..191, anim_eat_nopaper 192..215. v1.0.14 1051 Zombie::Animate 4876-4880: ZOMBIE_NEWSPAPER uses aLeftHandTime=aRightHandTime=0.42 (both equal -> OR fires once per eat loop; generic .14/.68 was wrong; same list for reading anim_eat and MAD anim_eat_nopaper)."
       }
     },
     {
@@ -14782,73 +14783,25 @@
         "animation": "anim_walk",
         "alternativeAnimation": "",
         "variantChance": 0.5,
-        "startFrame": 44,
-        "endFrame": 90,
+        "startFrame": 132,
+        "endFrame": 178,
         "frameCount": 47,
-        "distance": 49.80000019073486,
-        "groundX": [
-          -9.8,
-          -8.4,
-          -7,
-          -5.6,
-          -4.1,
-          -2.7,
-          -1.3,
-          0,
-          1.4,
-          2.8,
-          4.2,
-          5.7,
-          7.1,
-          7.9,
-          8.8,
-          9.7,
-          10.5,
-          10.6,
-          10.8,
-          10.9,
-          11,
-          11,
-          11,
-          11,
-          11,
-          13.4,
-          15.8,
-          18.1,
-          20.5,
-          22.799999,
-          25.200001,
-          27.6,
-          29.9,
-          31.1,
-          32.299999,
-          33.5,
-          34.599998,
-          35.900002,
-          37,
-          38.200001,
-          39.400002,
-          39.5,
-          39.599998,
-          39.700001,
-          39.799999,
-          39.900002,
-          40
-        ],
+        "distance": 65.89999961853027,
+        "groundX": [-39.79999923706055,-39,-38.099998474121094,-37.29999923706055,-36.5,-33.599998474121094,-30.700000762939453,-27.899999618530273,-25,-21.100000381469727,-17.200000762939453,-13.199999809265137,-9.300000190734863,-5.400000095367432,-4.599999904632568,-3.9000000953674316,-3.0999999046325684,-2.4000000953674316,-1.600000023841858,-1.600000023841858,-1.600000023841858,-1.600000023841858,-1.600000023841858,-0.6000000238418579,0.20000000298023224,1.2000000476837158,2.0999999046325684,3,5.199999809265137,7.300000190734863,9.600000381469727,11.699999809265137,13.899999618530273,15.899999618530273,18,20.100000381469727,22.200000762939453,24.200000762939453,24.700000762939453,25.200000762939453,25.600000381469727,26.100000381469727,26.100000381469727,26.100000381469727,26.100000381469727,26.100000381469727,26.100000381469727],
         "alternativeGroundX": [],
         "plantedRanges": [
           {
-            "startFrame": 61,
-            "endFrame": 66
+            "startFrame": 150,
+            "endFrame": 154
           },
           {
-            "startFrame": 84,
-            "endFrame": 90
+            "startFrame": 173,
+            "endFrame": 178
           }
         ],
         "scale": 1,
         "pixelsPerUnit": 1,
-        "evidence": "W5 M3 Z22 LADDER: Zombie.cpp 291-302 Initialize body500/shield LADDER500/attackRect(10,0,50,115)/PHASE_LADDER_CARRYING/StartWalkAnim(0); Zombie_ladder.json anim_walk132..178=47f; carrying anim_ladderwalk25..71 uses same ground gait; anim_walk post-placement. RNG: StartWalkAnim carrying skips Rand2; DetachShield StartWalkAnim(0) rolls speed+Rand2."
+        "evidence": "W5 M3 Z22 LADDER: Zombie.cpp 291-302 Initialize body500/shield LADDER500/attackRect(10,0,50,115)/PHASE_LADDER_CARRYING/StartWalkAnim(0); Zombie_ladder.json anim_walk132..178=47f; carrying anim_ladderwalk25..71 uses same ground gait; anim_walk post-placement. v1.0.14: startFrame/endFrame/groundX/distance restored from the real Zombie_ladder.json _ground (anim_walk 132..178, -39.8..26.1, distance 65.9; old values were the generic Zombie copy 44..90, -9.8..40, 49.8). plantedRanges are the real zero-delta windows 150..154/173..178. RNG: StartWalkAnim carrying skips Rand2; DetachShield StartWalkAnim(0) rolls speed+Rand2."
       },
       "idle": {
         "animation": "anim_idle",
@@ -15058,7 +15011,8 @@
         "climbExitAltitude": 90,
         "climbSlowSpeedThreshold": 0.5,
         "climbSlowStepX": 0.5,
-        "evidence": "Zombie.cpp 291-302/4074-4109/4404-4433: carrying anim_ladderwalk; PLACING anim_placeladder PLAY_ONCE_AND_HOLD blend10 rate24 (12 frames=>50 ticks); completion AddALadder/useLadderCol/DetachShield HEIGHT_UP_LADDER; climb +0.8/tick, x-0.5 if velX<.5, exit altitude>=90 to FALLING; ladder missing -> FALLING. AttackRect(10,0,50,115)."
+        "eatTimedEvents": [0.42],
+        "evidence": "Zombie.cpp 291-302/4074-4109/4404-4433: carrying anim_ladderwalk; PLACING anim_placeladder PLAY_ONCE_AND_HOLD blend10 rate24 (12 frames=>50 ticks); completion AddALadder/useLadderCol/DetachShield HEIGHT_UP_LADDER; climb +0.8/tick, x-0.5 if velX<.5, exit altitude>=90 to FALLING; ladder missing -> FALLING. AttackRect(10,0,50,115). v1.0.14 1051 Zombie::Animate 4876-4880: ZOMBIE_LADDER/ZOMBIE_NEWSPAPER use aLeftHandTime=aRightHandTime=0.42 (both equal -> OR fires once per eat clip loop; generic .14/.68 was wrong)."
       },
       "damageStates": {
         "armNumerator": 2,
@@ -15215,9 +15169,9 @@
       "kind": "zombie",
       "boardEdgeX": -175,
       "visualRootOffset": {
-        "x": 15,
-        "y": -8,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "x": -10,
+        "y": -26,
+        "evidence": "v1.0.14 Zombie::GetDrawPos 5977-5980 Catapult branch: generic (mPosX+15,mPosY-8) then mImageOffsetX-=25,mImageOffsetY-=18 -> overlay world origin=(mPosX-10,mPosY-26) at scale 1. UpdateReanim 5312-5313+5365 uses ImageOffset+15/-28+20 => same. This is why raw AddAttachedParticle(47,77) lands at reanim-local (57,103) inside Zombie_catapult_engine canister; before v1.0.14 root stayed generic (15,-8) and smoke appeared 25px left /18px below the canister. Same exception pattern as Football/Yeti/Bobsled/Zamboni/Pogo VisualRootOffset rows."
       },
       "legacyId": "CATAPULT_ZOMBIE",
       "legacyIndex": 22,
@@ -15324,9 +15278,9 @@
       "burn": {
         "reanim": "Zombie_charred_catapult",
         "animation": "anim_all",
-        "offsetX": -29,
-        "offsetY": -22,
-        "evidence": "v1.0.7 Zombie.cpp ApplyBurn 8759-8764: ZOMBIE_CATAPULT uses REANIM_ZOMBIE_CHARRED_CATAPULT, aCharredPosX=mPosX+22-36=mPosX-14, aCharredPosY=mPosY-10-20=mPosY-30, mRenderOrder. Actor visual root offset is (15,-8), so burn offset=(-29,-22). Decode of EN 1.0.0.1051 Zombie_charred_catapult.reanim (12 tracks, timeline30@12fps) has an unprefixed primary animation track; loader fallback anim_all 0..29 preserves the complete charred+blink timeline."
+        "offsetX": -4,
+        "offsetY": -4,
+        "evidence": "v1.0.7/v1.0.14 Zombie.cpp ApplyBurn 8759-8764: ZOMBIE_CATAPULT uses REANIM_ZOMBIE_CHARRED_CATAPULT, aCharredPosX=mPosX+22-36=mPosX-14, aCharredPosY=mPosY-10-20=mPosY-30, mRenderOrder. VisualRootOffset is now source Catapult (-10,-26) (GetDrawPos 5977-5980), so burn offset=(-4,-4) yields unchanged world mPos+(-14,-30). Decode of EN 1.0.0.1051 Zombie_charred_catapult.reanim (12 tracks, timeline30@12fps) has an unprefixed primary animation track; loader fallback anim_all 0..29 preserves the complete charred+blink timeline."
       },
       "components": [
         {

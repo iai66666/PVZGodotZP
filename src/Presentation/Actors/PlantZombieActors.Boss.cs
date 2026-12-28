@@ -44,6 +44,12 @@ public sealed partial class ZombieActor
     private bool _bossBallWasActive;
     private bool _bossBallAssetMissing;
     private bool _bossBlueGlow;
+    private int _bossDamageVisualIndex = -1;
+    private int _bossSpitEffectSerial = 0;
+    // 1051 ApplyBossSmokeParticles: up to 3 attached zamboni_smoke systems on Boss_head.
+    private readonly ParticleEffectNode?[] _bossSmokeNodes = new ParticleEffectNode?[3];
+    private readonly Vector2[] _bossSmokeAnchors = new Vector2[3];
+    private readonly bool[] _bossSmokeAnchorValid = new bool[3];
     private float _bossBodyAnimTime;
 
     /// <summary>Probe/diagnostic access to the live boss layers.</summary>
@@ -92,6 +98,9 @@ public sealed partial class ZombieActor
         _bossBallWasActive = false;
         _bossBallAssetMissing = false;
         _bossBlueGlow = false;
+        _bossDamageVisualIndex = -1;
+        ReleaseBossSmokeParticles();
+        _bossSpitEffectSerial = 0;
         _bossBodyAnimTime = 0f;
     }
 
@@ -105,6 +114,22 @@ public sealed partial class ZombieActor
             // Image overrides used by BossHeadSpit 10132-10146 (ice ball uses blue glow).
             Assets.RegisterImageAlias(def, "IMAGE_REANIM_ZOMBIE_BOSS_EYEGLOW_BLUE", "reanim/Zombie_boss_eyeglow_blue.png");
             Assets.RegisterImageAlias(def, "IMAGE_REANIM_ZOMBIE_BOSS_MOUTHGLOW_BLUE", "reanim/Zombie_boss_mouthglow_blue.png");
+            // 1051 TakeBodyDamage 7874-7892: 5 image swaps per damage index (head, jaw,
+            // outerarm hand, outerarm thumb2, foot: innerleg for idx1 / outerleg for idx2).
+            foreach (var tag in new[] { "HEAD", "JAW", "OUTERARM_HAND", "OUTERARM_THUMB", "FOOT" })
+                foreach (var level in new[] { "1", "2" })
+                {
+                    var symbol = "IMAGE_REANIM_ZOMBIE_BOSS_" + tag + (tag == "FOOT" ? "_DAMAGE" : "_DAMAGE") + level;
+                    var file = tag switch
+                    {
+                        "HEAD" => "reanim/Zombie_boss_head_damage" + level + ".png",
+                        "JAW" => "reanim/Zombie_boss_jaw_damage" + level + ".png",
+                        "OUTERARM_HAND" => "reanim/Zombie_boss_outerarm_hand_damage" + level + ".png",
+                        "OUTERARM_THUMB" => "reanim/Zombie_boss_outerarm_thumb_damage" + level + ".png",
+                        _ => "reanim/Zombie_boss_foot_damage" + level + ".png",
+                    };
+                    Assets.RegisterImageAlias(def, symbol, file);
+                }
 
             var driverDef = Assets.LoadDefinition("Zombie_Boss_driver");
             var driverFps = MathF.Max(0.001f, driverDef.Fps);
@@ -237,6 +262,10 @@ public sealed partial class ZombieActor
     {
         if (Sprite?.Body is not { } body || body.Definition is null) return;
         SyncBossTints(body);
+        // Frozen branch also calls this helper; refresh image states that can change while paused.
+        var bossComp = State.GetComponent<BossComponent>();
+        SyncBossDamageImages(body, bossComp);
+        SyncBossSmokeParticles(body, bossComp);
         if (_bossDriver is null) return;
         var visible = Sprite.Visible && !State.AshDeathStarted && !State.ImmediateBodyRemoval &&
                       body.IsTrackVisibleNow("Boss_head2");
@@ -246,16 +275,57 @@ public sealed partial class ZombieActor
             _bossDriver.Speed = 0f;
             return;
         }
+        var boss = State.GetComponent<BossComponent>();
+        var local = new Transform2D(0f, new Vector2(1.2f, 1.2f), 0f, new Vector2(28f, -84f));
+        var head = body.GetTrackTransform("Boss_head2");
+        if (frozen)
+        {
+            // 1051 UpdateBoss 10236-10267: mIceTrapCounter!=0 → aHeadReanim->mAnimRate=0.
+            // Hold the current driver clip/cursor exactly, including HeadSpit/Defeated phases.
+            _bossDriver.AutoAdvance = false;
+            _bossDriver.Speed = 0f;
+            _bossDriver.OverlayTransform = head * local;
+            return;
+        }
         var clip = "anim_idle";
         var loop = true;
         var rate = 18f;
         if (State.State == BossComponent.Defeated)
         {
-            clip = "anim_death"; loop = false; rate = 18f;
+            // 1051 UpdateDeath 9214-9222: .99 driver anim_flag@30 once; after its loop
+            // anim_flag_loop@17 LOOP. Before .99 driver anim_death@18 runs from PlayDeathAnim.
+            if (boss is not null && boss.DeathFlagStarted)
+            {
+                var flagFrames = _bossDriver.Definition?.FindAnimation("anim_flag")?.FrameCount ?? 14;
+                var flagDurTicks = (int)MathF.Ceiling(flagFrames * 100f / 30f);
+                if (boss.DeathFlagElapsedTicks >= flagDurTicks)
+                {
+                    clip = "anim_flag_loop"; loop = true; rate = 17f;
+                    var loopFrames = _bossDriver.Definition?.FindAnimation("anim_flag_loop")?.FrameCount ?? 9;
+                    var tLoop = BossNormalizedTime(loopFrames, rate, boss.DeathFlagElapsedTicks - flagDurTicks, true);
+                    SetBossPartCursor(_bossDriver, tLoop);
+                }
+                else
+                {
+                    clip = "anim_flag"; loop = false; rate = 30f;
+                    var tFlag = BossNormalizedTime(flagFrames, rate, boss.DeathFlagElapsedTicks, false);
+                    SetBossPartCursor(_bossDriver, tFlag);
+                }
+                _bossDriver.AutoAdvance = false;
+                _bossDriver.Speed = 1f;
+            }
+            else
+            {
+                clip = "anim_death"; loop = false; rate = 18f;
+                _bossDriver.AutoAdvance = false;
+                _bossDriver.Speed = 1f;
+                var deathFrames = _bossDriver.Definition?.FindAnimation("anim_death")?.FrameCount ?? 86;
+                var tDeath = BossNormalizedTime(deathFrames, rate, boss?.PhaseTicks ?? 0, false);
+                SetBossPartCursor(_bossDriver, tDeath);
+            }
         }
         else if (State.State == BossComponent.HeadSpit)
         {
-            var boss = State.GetComponent<BossComponent>();
             var contact = boss?.HeadSpitContactTicks ?? 140;
             if (boss is not null && boss.PhaseTicks >= contact) { clip = "anim_laugh"; rate = 18f; }
             else { clip = "anim_drive"; rate = 36f; }
@@ -273,21 +343,18 @@ public sealed partial class ZombieActor
             // tick and pauses with IceTrap (BossComponent.PhaseTicks stops while frozen).
             _bossDriver.AutoAdvance = false;
             _bossDriver.Speed = 1f;
-            var boss = State.GetComponent<BossComponent>();
             var contact = boss?.HeadSpitContactTicks ?? 140;
             var elapsed = boss is null ? 0 : (boss.PhaseTicks >= contact ? boss.PhaseTicks - contact : boss.PhaseTicks);
             var frames = _bossDriver.CurrentAnimation?.FrameCount ?? 1;
             var t = BossNormalizedTime(frames, rate, elapsed, loop: true);
             SetBossPartCursor(_bossDriver, t);
         }
-        else
+        else if (State.State != BossComponent.Defeated)
         {
             _bossDriver.AutoAdvance = true;
-            var chill = !frozen && State.ChilledTicks > 0 ? 0.5f : 1f;
-            _bossDriver.Speed = frozen ? 0f : rate / fps * chill;
+            var chill = State.ChilledTicks > 0 ? 0.5f : 1f;
+            _bossDriver.Speed = rate / fps * chill;
         }
-        var head = body.GetTrackTransform("Boss_head2");
-        var local = new Transform2D(0f, new Vector2(1.2f, 1.2f), 0f, new Vector2(28f, -84f));
         _bossDriver.OverlayTransform = head * local;
     }
 
@@ -386,6 +453,139 @@ public sealed partial class ZombieActor
         name.Equals("superglow", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("ice_highlight", StringComparison.OrdinalIgnoreCase);
 
+
+
+    /// <summary>1051 ApplyBossSmokeParticles 10597-10630. Attaches up to three ZAMBONI_SMOKE
+    /// particles to Boss_head at (120,30)/(205,58) and, when HP < 10%, (193,27), with
+    /// DontDrawIfParentHidden (only draw while Boss_head track is showing).</summary>
+    private void SyncBossSmokeParticles(ReanimPlayer body, BossComponent? boss)
+    {
+        if (boss is null) return;
+        var desired = 0;
+        if (boss.BossSmokeEnabled)
+        {
+            desired = 2;
+            if (State.Health < State.MaxHealth / 10) desired = 3;
+        }
+        for (var i = 0; i < 3; i++)
+        {
+            if (i >= desired)
+            {
+                if (_bossSmokeNodes[i] is { } old && GodotObject.IsInstanceValid(old)) old.QueueFree();
+                _bossSmokeNodes[i] = null;
+                _bossSmokeAnchorValid[i] = false;
+                continue;
+            }
+            var anchor = BossSmokeAnchor(body, i);
+            var node = _bossSmokeNodes[i];
+            if (node is null || !GodotObject.IsInstanceValid(node))
+            {
+                node = SpawnActorParticle("zamboni_smoke", anchor.X, anchor.Y, 400000);
+                if (node is null) return;
+                node.Name = $"ParticleEffect_boss_smoke_{i}";
+                _bossSmokeNodes[i] = node;
+                _bossSmokeAnchors[i] = anchor;
+                _bossSmokeAnchorValid[i] = true;
+            }
+            else
+            {
+                if (_bossSmokeAnchorValid[i] && node.State is { } smokeState)
+                {
+                    var delta = anchor - _bossSmokeAnchors[i];
+                    if (delta.LengthSquared() > 0.0001f) smokeState.Translate(delta.X, delta.Y);
+                }
+                _bossSmokeAnchors[i] = anchor;
+                _bossSmokeAnchorValid[i] = true;
+            }
+            if (GodotObject.IsInstanceValid(node))
+                node.Visible = body.IsTrackVisibleNow("Boss_head");
+        }
+    }
+    private Vector2 BossSmokeAnchor(ReanimPlayer body, int index)
+    {
+        var offset = index switch
+        {
+            0 => new Vector2(120f, 30f),
+            1 => new Vector2(205f, 58f),
+            _ => new Vector2(193f, 27f),
+        };
+        var local = body.GetTrackPointLocal("Boss_head", offset);
+        var basePos = new Vector2(State.X, State.Y) + (Sprite?.Position ?? Vector2.Zero);
+        return basePos + new Vector2(local.X * (Sprite?.Scale.X ?? 1f), local.Y * (Sprite?.Scale.Y ?? 1f));
+    }
+    private void ReleaseBossSmokeParticles()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            if (_bossSmokeNodes[i] is { } node && GodotObject.IsInstanceValid(node)) node.QueueFree();
+            _bossSmokeNodes[i] = null;
+            _bossSmokeAnchorValid[i] = false;
+        }
+    }
+
+    /// <summary>1051 TakeBodyDamage boss damage overlays. Applied to every original render
+    /// group player that owns the track (head/jaw/hand on main; innerleg foot on back-leg;
+    /// outerleg foot on front-leg). TrackImageOverrides is per player, so body-only would not
+    /// change the separated legs.</summary>
+    private void SyncBossDamageImages(ReanimPlayer body, BossComponent? boss)
+    {
+        var idx = boss?.DamageVisualIndex ?? 0;
+        if (idx == _bossDamageVisualIndex) return;
+        _bossDamageVisualIndex = idx;
+        if (idx == 1)
+        {
+            SetBossDamageImage("Boss_head", "IMAGE_REANIM_ZOMBIE_BOSS_HEAD_DAMAGE1");
+            SetBossDamageImage("Boss_jaw", "IMAGE_REANIM_ZOMBIE_BOSS_JAW_DAMAGE1");
+            SetBossDamageImage("Boss_outerarm_hand", "IMAGE_REANIM_ZOMBIE_BOSS_OUTERARM_HAND_DAMAGE1");
+            SetBossDamageImage("Boss_outerarm_thumb2", "IMAGE_REANIM_ZOMBIE_BOSS_OUTERARM_THUMB_DAMAGE1");
+            SetBossDamageImage("Boss_innerleg_foot", "IMAGE_REANIM_ZOMBIE_BOSS_FOOT_DAMAGE1");
+        }
+        else if (idx == 2)
+        {
+            SetBossDamageImage("Boss_head", "IMAGE_REANIM_ZOMBIE_BOSS_HEAD_DAMAGE2");
+            SetBossDamageImage("Boss_jaw", "IMAGE_REANIM_ZOMBIE_BOSS_JAW_DAMAGE2");
+            SetBossDamageImage("Boss_outerarm_hand", "IMAGE_REANIM_ZOMBIE_BOSS_OUTERARM_HAND_DAMAGE2");
+            SetBossDamageImage("Boss_outerarm_thumb2", "IMAGE_REANIM_ZOMBIE_BOSS_OUTERARM_THUMB_DAMAGE2");
+            SetBossDamageImage("Boss_outerleg_foot", "IMAGE_REANIM_ZOMBIE_BOSS_FOOT_DAMAGE2");
+        }
+        else
+        {
+            foreach (var track in new[] { "Boss_head", "Boss_jaw", "Boss_outerarm_hand", "Boss_outerarm_thumb2", "Boss_innerleg_foot", "Boss_outerleg_foot" })
+                ClearBossDamageImage(track);
+        }
+    }
+    private IEnumerable<ReanimPlayer> BossDamagePlayers()
+    {
+        if (Sprite?.Body is { } body) yield return body;
+        if (_bossBackLeg is not null) yield return _bossBackLeg;
+        if (_bossFrontLeg is not null) yield return _bossFrontLeg;
+        if (_bossBackArm is not null) yield return _bossBackArm;
+    }
+    private void SetBossDamageImage(string track, string symbol)
+    {
+        foreach (var player in BossDamagePlayers())
+            if (player.HasTrack(track)) player.SetTrackImageOverride(track, symbol);
+    }
+    private void ClearBossDamageImage(string track)
+    {
+        foreach (var player in BossDamagePlayers())
+            if (player.HasTrack(track)) player.ClearTrackImageOverride(track);
+    }
+
+
+    /// <summary>1051 BossHeadSpitEffect 10082-10110 at animTime .37: PARTICLE_ZOMBIE_BOSS_FIREBALL
+    /// at (mPosX + Boss_jaw transX +100, mPosY + transY +50), renderOrder+2. Ice overrides the
+    /// emitter image to IMAGE_ZOMBIE_BOSS_ICEBALL_PARTICLES -> our duplicated catalog system.</summary>
+    private void SyncBossSpitEffect(ReanimPlayer body, BossComponent? boss)
+    {
+        if (boss is null || boss.SpitEffectSerial == _bossSpitEffectSerial) return;
+        _bossSpitEffectSerial = boss.SpitEffectSerial;
+        if (State.State != BossComponent.HeadSpit) return;
+        var jaw = body.GetTrackTransform("Boss_jaw").Origin;
+        var world = new Vector2(jaw.X + 100f, jaw.Y + 50f);
+        SpawnActorParticle(boss.IsFireBall ? "zombie_boss_fireball" : "zombie_boss_iceball", world.X, world.Y, 400000);
+    }
+
     private void SyncBossGlow(ReanimPlayer body, BossComponent? boss)
     {
         var iceSpit = boss is not null && State.State == BossComponent.HeadSpit && !boss.IsFireBall;
@@ -474,8 +674,10 @@ public sealed partial class ZombieActor
         _bossBodyAnimTime = t;
         SetBossPartCursor(body, t);
         foreach (var part in _bossParts) SetBossPartCursor(part, t);
+        SyncBossSpitEffect(body, boss);
         SyncBossPartDepth(body, boss);
         SyncBossGlow(body, boss);
+        SyncBossDamageImages(body, boss);
         SyncBossDriver();
         SyncBossBall();
         return true;

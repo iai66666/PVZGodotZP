@@ -213,7 +213,7 @@ public partial class ZenGardenScene
         var director = AudioDirector.Instance;
         if (director != null && !string.Equals(director.CurrentMusic?.Track, "crazy_dave", StringComparison.OrdinalIgnoreCase))
         {
-            director.PlayMusic("crazy_dave", 0.0, 0f, 0.15f, 0.0);
+            director.PlayMusicWithFadeIn("crazy_dave", 0.0, 0f, 0.15f, 0.15f, 0.0);
             GD.Print($"ZEN store music track=crazy_dave (was zen_garden) transition=0.15s");
         }
         GD.Print($"ZEN store open tutorial={tutorialStore} state={(int)_tutorialState} page={overlay.Page} pageId={overlay.InitialPageId}");

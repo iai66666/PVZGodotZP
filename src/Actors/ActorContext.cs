@@ -22,6 +22,7 @@ public readonly struct ActorContext
         Host.ReportActorEvent(new ActorEvent(type, Actor.Handle, Actor.ActorId, targetHandle, a, b, c, x, y));
 
     public void Cue(string cue) => Host.PlayCue(cue);
+    public void PlaySample(string id, float volumeDb = 0f) => Host.PlaySampleSfx(id, volumeDb);
 
     /// <summary>r114 original Board::ShakeBoard(amountX, amountY) — presentation-only, 100 Hz ticks.</summary>
     public void ScreenShake(int amountX, int amountY, int ticks) => Host.ScreenShakeRequest(amountX, amountY, ticks);

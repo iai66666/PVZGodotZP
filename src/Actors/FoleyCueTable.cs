@@ -89,6 +89,12 @@ public static class FoleyCueTable
     // W5 Z_21 BungeeLanding: local/PvZ-Portable FoleyType 44 FOLEY_BUNGEE_SCREAM,
     // pitchRange 2.0, three candidates bungee_scream/bungee_scream2/bungee_scream3 (flags 0).
     public const int BungeeScream = 44;
+    // v1.0.14 1051 bosses: TodFoley.h enum ids (local 1.0.0.1051: 45,89,90,93); PvzpFoley rows
+    // give pitch/candidates below. BossExplosionSmall is the 1/10 HP threshold cue (pitch2 explosion).
+    public const int BossExplosionSmall = 45;
+    public const int HydraulicShort = 89;
+    public const int Hydraulic = 90;
+    public const int BossBoulderAttack = 93;
     public const int ZombieFalling = 28;
     public const int Puff = 29;
     public const int Fume = 30;
@@ -350,6 +356,13 @@ public static class FoleyCueTable
         // W5 Z_21 Zombie::BungeeLanding 1296 PlayFoley(FOLEY_BUNGEE_SCREAM): pitchRange 2.0,
         // three candidates bungee_scream.ogg / bungee_scream2.ogg / bungee_scream3.ogg.
         ["bungee_scream"] = new(BungeeScream, new[] { "bungee_scream.ogg", "bungee_scream2.ogg", "bungee_scream3.ogg" }, 2f),
+        // v1.0.14 1051 Zombie::UpdateBoss / Boss attacks. All are ordinary PlayFoley rows
+        // (PvzpFoley.cpp rows 73/122/123/126): pitch3 hydraulic_short, 0 hydraulic,
+        // 0 bossboulderattack; BossExplosionSmall below is pitch2 explosion.ogg.
+        ["boss_explosion_small"] = new(BossExplosionSmall, new[] { "explosion.ogg" }, 2f),
+        ["hydraulic_short"] = new(HydraulicShort, new[] { "hydraulic_short.ogg" }, 3f),
+        ["hydraulic"] = new(Hydraulic, new[] { "hydraulic.ogg" }, 0f),
+        ["boss_boulder_attack"] = new(BossBoulderAttack, new[] { "bossboulderattack.ogg" }, 0f),
         // R167 Board::DropLootPiece 9122/9128 PlayFoley(FOLEY_ART_CHALLENGE) → Coin::PlayLaunchSound
         // 1310-1321 PlayFoley(FOLEY_CHIME) → Coin::PlayCollectSound 1358-1366 FOLEY_PRIZE.
         ["art_challenge"] = new(ArtChallenge, new[] { "diamond.ogg" }, 0f),
