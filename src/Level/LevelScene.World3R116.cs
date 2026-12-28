@@ -85,9 +85,12 @@ public partial class LevelScene
         var live = new HashSet<long>();
         foreach (var state in states)
         {
-            if (state.Replaced) continue;
             for (var i = 0; i < state.Flames.Length; i++)
             {
+                // v1.0.15: a newer DoFwoosh on the same row ReanimationDie'd this live slot
+                // (Board.cpp 9622-9630). anim_done slots are left alone (9661).
+                var doneTick = state.DoneAtTick[i];
+                if (doneTick == FwooshRuntime.Killed) continue;
                 var key = ((long)state.Serial << 8) | (uint)i;
                 live.Add(key);
                 if (!_fwooshFlameNodes.TryGetValue(key, out var node))
@@ -103,12 +106,15 @@ public partial class LevelScene
                     try { player.Configure(definition, state.Animation, loop: true, speed: 1f); }
                     catch (Exception) { player.QueueFree(); continue; }
                     player.AutoAdvance = false;
+                    // Board.cpp 9636: mLoopType = REANIM_LOOP_FULL_LAST_FRAME (last cel is a
+                    // real displayed frame for one full interval, GetFrameTime aFrameCount=3).
+                    player.FullLastFrameLoop = true;
                     node = new FwooshFlameNode { Player = player };
                     _entityRoot.AddChild(player);
                     _fwooshFlameNodes[key] = node;
                 }
                 var flame = state.Flames[i];
-                var done = state.DoneAtTick[i] >= 0;
+                var done = doneTick >= 0;
                 var body = node.Player;
                 body.Position = new Vector2(flame.X, flame.Y);
                 body.Scale = new Vector2(flame.ScaleX, flame.ScaleY);
@@ -119,6 +125,7 @@ public partial class LevelScene
                         node.Done = false;
                         node.Player.Play(state.Animation, true, 1f);
                         node.Player.AutoAdvance = false;
+                        node.Player.FullLastFrameLoop = true;
                     }
                     var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
                     var fps = (body.Definition?.Fps ?? state.BaseRateFps) * flame.RateMultiplier;
@@ -131,12 +138,12 @@ public partial class LevelScene
                     if (!node.Done)
                     {
                         node.Done = true;
-                        node.LastDoneTick = state.DoneAtTick[i];
+                        node.LastDoneTick = doneTick;
                         node.Player.Play(state.DoneAnimation, false, 1f);
                         node.Player.AutoAdvance = false;
                     }
                     var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
-                    var frame = (state.ElapsedTicks - state.DoneAtTick[i]) * state.DoneRateFps / 100f;
+                    var frame = (state.ElapsedTicks - doneTick) * state.DoneRateFps / 100f;
                     body.SeekFramePosition(Math.Min(frames - 1, Math.Max(0f, frame)));
                 }
             }

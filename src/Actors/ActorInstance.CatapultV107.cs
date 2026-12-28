@@ -14,6 +14,12 @@ public sealed partial class ActorInstance
     /// <summary>Zombie.cpp 5314-5327 body-overlay shake delta; shared-RNG draws happen in simulation.</summary>
     public float CatapultShakeX { get; set; }
     public float CatapultShakeY { get; set; }
+    /// <summary>Zombie::mOriginalAnimRate for CATAPULT. Initial on-board anim_walk=5.5fps;
+    /// after the first anim_shoot-&gt;reload the source plays anim_walk at 6.0fps (first finish /
+    /// after-reload branch). 24fps shoot and 12fps reload are also recorded; UpdateAnimSpeed
+    /// (Zombie.cpp 6685 -&gt; ApplyAnimRate 6640) re-applies this value (halved when chilled),
+    /// never the hard-coded 6fps. Preview init anim_idle=8.0fps. Not reset by damage/chill.</summary>
+    public float CatapultOriginalAnimRateFps { get; set; }
 
     /// <summary>UpdateDeath 9277-9286 at mPhaseCounter==0: DieWithLoot immediate removal.</summary>
     public void FinishCatapultSpikeDeath()

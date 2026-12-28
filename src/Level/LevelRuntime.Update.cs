@@ -22,7 +22,6 @@ public sealed partial class LevelRuntime
         IncrementGraveCounters();
         AdvanceCraters();
         AdvanceIce();
-        AdvanceFwoosh();
         AdvanceFireImpacts();
         AdvanceCobCannonTargeting();
         // r118 residual-b B-01: Reanimation::Update for every REANIM_SPLASH. Sits after Bridge.Tick /
@@ -596,7 +595,10 @@ public sealed partial class LevelRuntime
                                 }
                                 else if (umbrella.State != UmbrellaComponent.StateTriggered)
                                 {
-                                    Audio.PlayCue("boing");
+                                    // v1.0.16 1051 Projectile.cpp:599: the Basketball umbrella
+                                    // path is PlayFoley(FOLEY_UMBRELLA) only (no SOUND_BOING);
+                                    // cue row = throw2.ogg, pitchRange2, shared board RNG.
+                                    Audio.PlayCue("umbrella");
                                     umbrella.GetComponent<UmbrellaComponent>()?.TryTrigger(umbrella);
                                     lobScene.InvalidateTickScopedSnapshots();
                                     if (CombatTrace.Enabled)

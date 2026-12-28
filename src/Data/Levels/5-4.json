@@ -674,6 +674,7 @@
     "awardTitleKey": "FOUND_WATERING_CAN",
     "awardNameKey": "WATERING_CAN",
     "awardDescriptionKey": "WATERING_CAN_DESCRIPTION",
-    "awardArt": "WateringCan.png"
+    "awardArt": "WateringCan.png",
+    "awardArtY": 160
   }
 }

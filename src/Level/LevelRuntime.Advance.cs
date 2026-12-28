@@ -128,6 +128,12 @@ public sealed partial class LevelRuntime
         // UpdateRake on the pre-zombie-movement snapshot; Challenge::Update / hammer / usable
         // seeds stay later in UpdateBattle. The list is empty for levels without a placed rake.
         UpdateScaryPotterRakes();
+        // v1.0.15 1051 Board::Update order: mApp->mEffectSystem->Update() (every reanimation's
+        // mAnimTime advance) and Board::UpdateFwoosh() run BEFORE UpdateGame -> UpdateGameObjects
+        // -> Plant::Update -> DoSpecial -> Board::DoFwoosh. This call was in UpdateBattle after
+        // Bridge.Tick, so the shared mFwooshCountDown and the anim_flame cursor advanced one
+        // tick early (anim_done switch at D+52 instead of D+53; new flames never showed frame 0).
+        if (Phase == LevelPhase.Battle) AdvanceFwoosh();
         // v1.0.14: original StartPlaying at tick18880 is inside CutScene::Update; Board::Update
         // then runs the first full actor Update in SCENE_PLAYING on that SAME tick. The port
         // used to Bridge.Tick before the switch (Ready phase, BattlePhaseActive=false) and only

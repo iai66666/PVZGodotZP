@@ -22,6 +22,12 @@ public abstract partial class ActorSprite : Node2D
     private bool _stageIsNight;
     private bool _usesNightShadow;
     private float _shadowStageFactor = 1f;
+    // v1.0.16: Plant::DrawShadow 3961-3966 flying-plant gate (Coffee Bean). The shadow spec and
+    // node still exist; visibility is suppressed while a normal-position or pumpkin top plant
+    // shares the cell. Kept separate from SetShadowVisible so Actor.SyncVisualFrame's per-frame
+    // SetShadowVisible(State.IsAlive) cannot re-enable it.
+    private bool _shadowSuppressed;
+    private bool _shadowVisibleRequested = true;
     private string _bodyAnimation = string.Empty;
     private string _headAnimation = string.Empty;
     private string _attachmentTrack = string.Empty;
@@ -158,6 +164,8 @@ public abstract partial class ActorSprite : Node2D
         _muzzle = muzzle;
         _shadowSpec = shadow;
         _shadowOffsetDelta = Vector2.Zero;
+        _shadowSuppressed = false;
+        _shadowVisibleRequested = true;
         _stageIsNight = stageIsNight;
         _attachmentTrack = attachment?.Track ?? string.Empty;
         // The actor root is the logical mPos (State.X/Y). Plants live at original mY=rowY
@@ -472,8 +480,24 @@ public abstract partial class ActorSprite : Node2D
     /// <summary>Hide the shadow while dying/dead (Zombie::HasShadow is false in PHASE_ZOMBIE_DYING).</summary>
     public void SetShadowVisible(bool visible)
     {
+        _shadowVisibleRequested = visible;
         if (_shadow is not null)
-            _shadow.Visible = visible && !_squishedPose;
+            _shadow.Visible = visible && !_squishedPose && !_shadowSuppressed;
+    }
+
+    /// <summary>
+    /// v1.0.16: 1051 Plant::DrawShadow 3961-3966 flying-plant gate: when a normal-position or
+    /// pumpkin plant occupies the cell, the shadow returns before the draw. This only hides
+    /// the existing node (spec + node stay configured) and is independent of the squish/
+    /// IsAlive gate in SetShadowVisible.
+    /// </summary>
+    public void SetShadowSuppressed(bool suppressed)
+    {
+        if (_shadowSuppressed == suppressed)
+            return;
+        _shadowSuppressed = suppressed;
+        if (_shadow is not null)
+            _shadow.Visible = _shadowVisibleRequested && !_squishedPose && !_shadowSuppressed;
     }
 
     /// <summary>

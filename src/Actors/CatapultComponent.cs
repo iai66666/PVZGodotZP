@@ -23,6 +23,13 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
     private readonly float _rateFps;
     private readonly int _shootFrames;
     private readonly float _originX, _originY;
+    // Zombie::PlayZombieReanim records mOriginalAnimRate (Zombie.cpp 2904-2909).
+    // CatapultInitialize (1051 line405 / PvZ-Portable 473-488) starts anim_walk at 5.5fps;
+    // after the first anim_shoot -> anim_idle@12 -> reload it returns to anim_walk at 6.0fps.
+    private readonly float _initialWalkRateFps;
+    private readonly float _postShotWalkRateFps;
+    private readonly float _idleRateFps;
+    private readonly float _previewIdleRateFps;
     private bool _fired;
     public CatapultComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
@@ -34,6 +41,10 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
         _shootFrames = Math.Max(1, definition.GetInt("shootFrames", 32));
         _originX = definition.GetFloat("fireOriginX", 113f);
         _originY = definition.GetFloat("fireOriginY", -44f);
+        _initialWalkRateFps = definition.GetFloat("initialWalkRateFps", 5.5f);
+        _postShotWalkRateFps = definition.GetFloat("postShotWalkRateFps", 6.0f);
+        _idleRateFps = definition.GetFloat("idleRateFps", 12.0f);
+        _previewIdleRateFps = definition.GetFloat("previewIdleRateFps", 8.0f);
         var projectileId = definition.GetString("projectile", "BASKETBALL");
         if (!catalog.TryGetProjectile(projectileId, out _projectile))
             throw new InvalidOperationException($"{actor.Id} catapult projectile '{projectileId}' is missing");
@@ -54,6 +65,8 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
         actor.CatapultSpikeDeathElapsed = 0;
         actor.CatapultShakeX = 0f;
         actor.CatapultShakeY = 0f;
+        // ZombieInitialize 473-488: IsOnBoard ? anim_walk@5.5 : anim_idle@8.0.
+        actor.CatapultOriginalAnimRateFps = actor.IsPreview ? _previewIdleRateFps : _initialWalkRateFps;
         _fired = false;
     }
     public void PreTick(ActorInstance actor, ActorContext context)
@@ -96,18 +109,27 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
                 {
                     actor.State = StateNormal;
                     actor.ComponentOwnsWalk = false;
+                    // Zombie.cpp 1620 / 1051 line1556: PlayZombieReanim anim_walk 6.0 after all balls thrown.
+                    actor.CatapultOriginalAnimRateFps = _postShotWalkRateFps;
                 }
                 else
                 {
                     actor.State = StateReloading;
                     actor.ComponentOwnsWalk = true;
+                    // Zombie.cpp 1625: anim_idle 12.0fps during reloading.
+                    actor.CatapultOriginalAnimRateFps = _idleRateFps;
                 }
             }
         }
         else if (actor.State == StateReloading && actor.StateTimer == 0)
         {
             if (FindCatapultTarget(actor, context.Host) is not null) BeginLaunch(actor);
-            else { actor.State = StateNormal; actor.CatapultAnimationTime = 0f; actor.ComponentOwnsWalk = false; }
+            else
+            {
+                actor.State = StateNormal; actor.CatapultAnimationTime = 0f; actor.ComponentOwnsWalk = false;
+                // Zombie.cpp 1641 / 1051 line1577: reloaded and no target -> anim_walk 6.0fps.
+                actor.CatapultOriginalAnimRateFps = _postShotWalkRateFps;
+            }
         }
         // R162 B08 P2: Zombie::UpdateZombiePosition -> UpdateZombieWalking (ZombieNotWalking()
         // returns for PHASE_CATAPULT_LAUNCHING/RELOADING, suppressing only movement) ->
@@ -124,6 +146,8 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
         actor.CatapultAnimationTime = 0f;
         actor.ComponentOwnsWalk = true;
         actor.Phase = ActorPhase.Walking;
+        // Zombie.cpp 1587/1637: anim_shoot PLAY_ONCE_AND_HOLD 24.0fps (blend 0 first, 20 after reload).
+        actor.CatapultOriginalAnimRateFps = _rateFps;
         _fired = false;
     }
     /// <summary>Zombie.cpp 1559-1577: loop mPlants in board order; same row, zombie X>=plant.X+100,

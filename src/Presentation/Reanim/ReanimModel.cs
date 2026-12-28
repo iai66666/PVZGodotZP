@@ -20,6 +20,11 @@ public sealed class ReanimFrame
     public float F;
     public float A = 1f;
     public string? Image;
+    /// <summary>v1.0.16: 1051 ReanimatorTransform.mText (credits MV lyric/name tracks).
+    /// Forward-filled per track exactly like mText (empty keeps the previous text).</summary>
+    public string? Text;
+    /// <summary>v1.0.16: 1051 font symbol (FONT_BRIANNETOD32 / FONT_BRIANNETOD32BLACK ...).</summary>
+    public string? Font;
 }
 
 public sealed class ReanimTrack

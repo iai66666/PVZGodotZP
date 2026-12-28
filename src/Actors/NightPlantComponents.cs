@@ -283,7 +283,10 @@ public static class IceTrapRules
         !(zombie.Definition.HasComponent("imp") && zombie.State is ImpComponent.StateThrown or ImpComponent.StateLanding) &&
         // R62 / Zombie.cpp 8065-8086 CanBeFrozen last line: Bungee only while AT_BOTTOM.
         // Diving/Grabbing remain CanBeChilled (slow only) but Ice-shroom must not set IceTrap.
-        (!zombie.IsBungeeZombie || zombie.BungeePhase == BungeeComponent.AtBottom);
+        (!zombie.IsBungeeZombie || zombie.BungeePhase == BungeeComponent.AtBottom) &&
+        // v1.0.15: 1051 Zombie::CanBeFrozen 8066-8084 boss whitelist: only HEAD_IDLE_BEFORE,
+        // HEAD_IDLE_AFTER and HEAD_SPIT can be frozen.
+        (!zombie.IsBossZombie || BossComponent.CanBeFrozen(zombie));
 }
 
 /// <summary>

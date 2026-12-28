@@ -139,7 +139,8 @@ public sealed partial class LevelScene
             var frames = Math.Max(1, body.Definition?.TimelineFrames ?? state.FrameCount);
             // r118 residual-b B-06: REANIM_PLAY_ONCE GetFrameTime = mAnimTime * (mFrameCount - 1).
             // state.AnimTime is the source mAnimTime after this tick's EffectSystem update.
-            body.SeekFramePosition(Math.Clamp(state.AnimTime, 0f, 1f) * (frames - 1));
+            var frameSpan = state.FullLastFrame ? frames : Math.Max(1, frames - 1);
+            body.SeekFramePosition(Math.Clamp(Math.Clamp(state.AnimTime, 0f, 1f) * frameSpan, 0f, frames - 1));
             node.LastAge = state.AgeTicks;
         }
         if (_fireImpactNodes.Count != live.Count)

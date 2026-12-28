@@ -728,6 +728,13 @@ public sealed class LevelRewardDefinition
     /// <summary>AwardScreen 展示图缩放；null = 1。</summary>
     public float? AwardArtScale { get; set; }
 
+    /// <summary>AwardScreen 展示图横向 cel 数（原版 Image::mNumCols）；null/1 = 整张。>1 时只裁一个竖直 cel；
+    /// 例如 5-10 的 Sunflower_trophy.png 为 2 列（0=银杯，1=金杯）。</summary>
+    public int? AwardArtCelCount { get; set; }
+
+    /// <summary>AwardScreen 展示图 cel 列号（0 基）；仅 AwardArtCelCount &gt; 1 时生效，默认 cel0。</summary>
+    public int AwardArtCel { get; set; }
+
     /// <summary>AwardScreen 主按钮的 Y 偏移；null = paper note(AwardScreen::ctor &lt;IsPaperNote&gt; y+=20) 为 20，其余为 0。</summary>
     public float? AwardButtonOffsetY { get; set; }
 

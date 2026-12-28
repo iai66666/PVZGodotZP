@@ -572,7 +572,21 @@ public sealed class WalkerComponent : IActorComponent
             // (count-1-interval) loop stay together without an extra held last frame.
             var rate = ScaleAwareRate(actor, walk) * (chilled ? 0.5f : 1f);
             actor.WalkRateFps = rate;
+            // v1.0.16 dust_foot: 1051 UpdateZombieWalking 4041-4061 performs this timed-event
+            // test after its movement but BEFORE this tick's UpdateReanim. The cursor at tick
+            // entry is already the previous tick's mAnimTime, so the completed interval is
+            // [stored last, entry current]. Report after AdvanceGait (post-move mX/mY).
+            var localAtEntry = actor.WalkLocalFrame;
+            var dustIntervalValid = context.Tick == actor.WalkDustAdvanceTick + 1 &&
+                actor.WalkDustIntervalLast >= 0f &&
+                actor.WalkDustIntervalCurrent == localAtEntry && rate > 0f;
+            var dustIntervalLast = actor.WalkDustIntervalLast;
             AdvanceGait(actor, walk, rate);
+            if (dustIntervalValid)
+                DustFootRules.EmitWalkTimedEvents(actor, context, walk, dustIntervalLast, localAtEntry);
+            actor.WalkDustIntervalLast = localAtEntry;
+            actor.WalkDustIntervalCurrent = actor.WalkLocalFrame;
+            actor.WalkDustAdvanceTick = context.Tick;
         }
         else
         {

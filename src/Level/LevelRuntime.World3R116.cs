@@ -6,13 +6,24 @@ using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Level;
 
-/// <summary>r116 3-6 Board::DoFwoosh flame row (Board.cpp 9281-9328). One entry per DoFwoosh
-/// call; a newer call on the same row replaces the previous flames (source ReanimationDie).
-/// CountdownTicks is mFwooshCountDown (100): while &gt; 0 every 100 Hz tick decrements it and
-/// the first (Count - remaining) flames switch to anim_done, remaining = curve(50..0,12..0).
-/// The flame reanims stay until replaced or battle end, same as the source mFwooshID slots.</summary>
+/// <summary>v1.0.15 Board::DoFwoosh/UpdateFwoosh flame row (Board.cpp 9618-9667). One entry per
+/// DoFwoosh call. A newer DoFwoosh on the SAME row kills only that row's still-anim_flame
+/// slots (source ReanimationDie 9622-9630); flames that UpdateFwoosh already switched to
+/// anim_done were nulled out of mFwooshID (9661) and keep playing their one-shot to the end.
+/// The countdown is the ONE board-wide Board::mFwooshCountDown (100), shared by all rows:
+/// every 100 Hz tick UpdateFwoosh decrements it and switches the first (Count - remaining)
+/// live slots of EVERY row to anim_done (remaining = round(12*countdown/50), linear curve).
+/// A switched reanimation (REANIM_PLAY_ONCE_FULL_LAST_FRAME, 15 fps, 10 frames) dies when
+/// mAnimTime reaches 1 — 67 ticks after the switch.</summary>
 public sealed class FwooshRuntime
 {
+    /// <summary>DoneAtTick slot values: still anim_flame (mFwooshID slot live) = -1;
+    /// killed by a newer same-row DoFwoosh (ReanimationDie) = -2; otherwise the state's
+    /// ElapsedTicks when UpdateFwoosh switched the flame to anim_done (>= 0).</summary>
+    public const int NotDone = -1;
+    public const int Killed = -2;
+    public const int DoneLifetimeTicks = 67;
+
     public int Serial;
     public int Row;
     public string Reanim = string.Empty;
@@ -20,14 +31,14 @@ public sealed class FwooshRuntime
     public string DoneAnimation = "anim_done";
     public float DoneRateFps = 15f;
     public float BaseRateFps = 12f;
+    /// <summary>Mirror of LevelRuntime._fwooshCountdownTicks (Board::mFwooshCountDown).</summary>
     public int CountdownTicks;
     public int StartCountdownTicks;
     public int FadeTicks = 50;
     public int ZIndex;
     public FwooshFlame[] Flames = Array.Empty<FwooshFlame>();
-    public int[] DoneAtTick;
+    public int[] DoneAtTick = Array.Empty<int>();
     public int ElapsedTicks;
-    public bool Replaced;
 
     public int RemainingFlames
     {
@@ -35,7 +46,7 @@ public sealed class FwooshRuntime
         {
             if (FadeTicks <= 0) return 0;
             var c = Math.Clamp(CountdownTicks, 0, FadeTicks);
-            return (int)MathF.Round(Flames.Length * c / (float)FadeTicks);
+            return (int)MathF.Floor(Flames.Length * c / (float)FadeTicks + 0.5f);
         }
     }
 
@@ -52,6 +63,8 @@ public sealed partial class LevelRuntime
     private bool _iceInitialized;
     private readonly List<FwooshRuntime> _fwooshStates = new();
     private int _fwooshSerial;
+    // v1.0.15 Board::mFwooshCountDown (Board.cpp 9643): ONE board-wide field, not per row.
+    private int _fwooshCountdownTicks;
 
     private void EnsureIceInitialized()
     {
@@ -135,10 +148,15 @@ public sealed partial class LevelRuntime
     /// <summary>Board::DoFwoosh (Board.cpp 9281-9306): 12 flame reanims along the row.</summary>
     public void RequestFwoosh(in FwooshSpec spec)
     {
+        // 9622-9631: only THIS row's live mFwooshID slots are ReanimationDie'd. Slots that
+        // already switched to anim_done were nulled there (9661) and are no longer in the
+        // slot array, so those flames finish their one-shot unaffected.
         foreach (var old in _fwooshStates)
         {
-            if (old.Row == spec.Row)
-                old.Replaced = true;
+            if (old.Row != spec.Row) continue;
+            for (var i = 0; i < old.DoneAtTick.Length; i++)
+                if (old.DoneAtTick[i] == FwooshRuntime.NotDone)
+                    old.DoneAtTick[i] = FwooshRuntime.Killed;
         }
         var count = spec.Flames?.Count ?? 0;
         var runtime = new FwooshRuntime
@@ -160,37 +178,62 @@ public sealed partial class LevelRuntime
         for (var i = 0; i < count; i++)
         {
             runtime.Flames[i] = spec.Flames![i];
-            runtime.DoneAtTick[i] = -1;
+            runtime.DoneAtTick[i] = FwooshRuntime.NotDone;
         }
         _fwooshStates.Add(runtime);
+        // 9643: mFwooshCountDown = 100. A DoFwoosh on ANY row restarts this clock for every
+        // live flame row, exactly like the single source Board member.
+        _fwooshCountdownTicks = spec.CountdownTicks;
+        foreach (var live in _fwooshStates) live.CountdownTicks = spec.CountdownTicks;
         GD.Print($"LEVEL fwoosh row={spec.Row} flames={count} countdown={spec.CountdownTicks} z={spec.ZIndex} tick={Tick}");
     }
 
-    /// <summary>Board::UpdateFwoosh 9308-9328 once per Battle 100 Hz tick.</summary>
+    /// <summary>Board::UpdateFwoosh 9647-9667 once per 100 Hz tick. Step calls this BEFORE
+    /// Bridge.Tick because the source runs mEffectSystem->Update (every reanimation mAnimTime
+    /// advance) and UpdateFwoosh before UpdateGame -> Plant::Update -> DoSpecial -> DoFwoosh.</summary>
     private void AdvanceFwoosh()
     {
         for (var k = _fwooshStates.Count - 1; k >= 0; k--)
         {
             var f = _fwooshStates[k];
-            if (f.Replaced)
-            {
-                _fwooshStates.RemoveAt(k);
-                continue;
-            }
             f.ElapsedTicks++;
-            if (f.CountdownTicks <= 0) continue;
-            f.CountdownTicks--;
-            var remaining = f.RemainingFlames;
+            if (IsFwooshExpired(f)) _fwooshStates.RemoveAt(k);
+        }
+        if (_fwooshCountdownTicks <= 0) return;   // 9649: if (mFwooshCountDown == 0) return;
+        _fwooshCountdownTicks--;
+        for (var k = 0; k < _fwooshStates.Count; k++)
+        {
+            var f = _fwooshStates[k];
+            f.CountdownTicks = _fwooshCountdownTicks;
+            // TodAnimateCurve(50, 0, countdown, 12, 0, CURVE_LINEAR) -> FloatRoundToInt.
+            var remaining = f.FadeTicks > 0
+                ? (int)MathF.Floor(f.Flames.Length * Math.Clamp(_fwooshCountdownTicks, 0, f.FadeTicks) / (float)f.FadeTicks + 0.5f)
+                : 0;
             var doneCount = f.Flames.Length - remaining;
             for (var i = 0; i < doneCount && i < f.DoneAtTick.Length; i++)
-            {
-                if (f.DoneAtTick[i] < 0)
+                if (f.DoneAtTick[i] == FwooshRuntime.NotDone)
                     f.DoneAtTick[i] = f.ElapsedTicks;
-            }
         }
+    }
+
+    /// <summary>REANIM_PLAY_ONCE_FULL_LAST_FRAME dies at mAnimTime >= 1:
+    /// 0.01 * 15 / 10 per tick * 67 ticks = 1.005 -> mDead. Killed flames are gone at once.</summary>
+    private static bool IsFwooshExpired(FwooshRuntime f)
+    {
+        for (var i = 0; i < f.DoneAtTick.Length; i++)
+        {
+            var d = f.DoneAtTick[i];
+            if (d == FwooshRuntime.NotDone) return false;
+            if (d >= 0 && f.ElapsedTicks - d < FwooshRuntime.DoneLifetimeTicks) return false;
+        }
+        return true;
     }
 
     public IReadOnlyList<FwooshRuntime> FwooshStates => _fwooshStates;
 
-    private void ClearFwoosh() => _fwooshStates.Clear();
+    private void ClearFwoosh()
+    {
+        _fwooshStates.Clear();
+        _fwooshCountdownTicks = 0;
+    }
 }

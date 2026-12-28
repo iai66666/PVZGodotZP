@@ -3456,7 +3456,7 @@ public partial class LevelScene : Control
         // Almanac dialog (r86) freezes the board the same way while it owns input.
         // R102: the chooser store overlay freezes the chooser clock; it must also hold the
         // single runtime SimClock (preview-only in Chooser) so previews do not tick behind it.
-        if (!_paused && !_resumePrompt && !_inLevelAlmanacOpen && !IsChooserStoreOpen)
+        if (!_paused && !_resumePrompt && !_inLevelAlmanacOpen && !IsChooserStoreOpen && !IsAwardCreditsOpen)
             _runtime.Advance(delta);
         else if (_paused)
             // Board::Update still calls mChallenge->Update()->UpdateStormyNight while paused
@@ -3952,6 +3952,9 @@ public partial class LevelScene : Control
         // layers; pointer motion must stay inert there instead of dereferencing null layers.
         if (_notMigrated)
             return;
+        // v1.0.16 credits screen: its modal Control owns pointer input until it is closed.
+        if (IsAwardCreditsOpen)
+            return;
         // r106: the in-level More Settings page is a normal full-viewport page hosted by this
         // content root; it owns pointer input while open (its Back/Escape returns to pause Options).
         if (IsMoreSettingsPageOpen)
@@ -4142,6 +4145,15 @@ public partial class LevelScene : Control
         var screenReward = _runtime.AwardScreenReward;
         if (!AwardPrimaryRectFor(screenReward).HasPoint(position))
             return;
+        // v1.0.16 1051 AwardScreen::StartButtonPressed 363-366: AWARD_CREDITS_ZOMBIENOTE kills
+        // the AwardScreen and calls ShowCreditScreen; it does NOT advance to the next level.
+        if (IsAwardCreditsReward(screenReward))
+        {
+            GD.Print($"LEVEL award ROLL_CREDITS click=({position.X:F0},{position.Y:F0})");
+            _audio.PlaySfx("tap.ogg", -8f);
+            OpenAwardCreditsScreen("click");
+            return;
+        }
         var action = screenReward?.EffectiveAwardAction ?? string.Empty;
         var opensAlmanac = string.Equals(action, "openAlmanac", StringComparison.OrdinalIgnoreCase);
         var opensStore = string.Equals(action, "openStore", StringComparison.OrdinalIgnoreCase);
@@ -4180,6 +4192,12 @@ public partial class LevelScene : Control
         {
             GD.Print("LEVEL award MAIN_MENU key=Esc");
             ActivateAwardScreenMainMenu("key:Esc");
+            return;
+        }
+        if (IsAwardCreditsReward(_runtime.AwardScreenReward))
+        {
+            GD.Print($"LEVEL award ROLL_CREDITS key={keycode}");
+            OpenAwardCreditsScreen("key:" + keycode);
             return;
         }
         var action = _runtime.AwardScreenReward?.EffectiveAwardAction ?? string.Empty;
@@ -4750,6 +4768,8 @@ public partial class LevelScene : Control
             return;
         if (_inLevelAlmanacOpen)
             return; // AlmanacDialog::KeyDown owns Esc/Return; no Award/pause shortcut may leak through.
+        if (IsAwardCreditsOpen)
+            return; // CreditScreen owns Space/Return/Escape (PauseCredits) and its buttons.
         if (IsAwardStoreOpen)
             return; // StoreScreenOverlay owns Escape/Return and the board is already Won.
         if (IsChooserStoreOpen)
@@ -4914,6 +4934,8 @@ public partial class LevelScene : Control
     public override void _Input(InputEvent @event)
     {
         if (_inLevelAlmanacOpen)
+            return;
+        if (IsAwardCreditsOpen)
             return;
         if (IsAwardStoreOpen)
             return;
@@ -8145,6 +8167,8 @@ public partial class LevelScene : Control
     /// (paper note ctor does mStartButton->mY += 20). Hit-testing, hover glow and drawing share this.</summary>
     private static Rect2 AwardPrimaryRectFor(LevelRewardDefinition? reward)
     {
+        if (IsAwardCreditsReward(reward))
+            return AwardCreditsButtonRect; // AwardScreen.cpp 103-120: credits PlayButton (325,505,190,73).
         var offsetY = reward?.EffectiveAwardButtonOffsetY ?? 0f;
         return new Rect2(AwardPrimaryRect.Position.X, AwardPrimaryRect.Position.Y + offsetY,
             AwardPrimaryRect.Size.X, AwardPrimaryRect.Size.Y);
@@ -8154,6 +8178,11 @@ public partial class LevelScene : Control
     private void DrawAwardPrimaryButton(CanvasItem canvas, LevelRewardDefinition? reward)
     {
         var rect = AwardPrimaryRectFor(reward);
+        if (IsAwardCreditsReward(reward))
+        {
+            DrawAwardCreditsPrimaryButton(canvas, rect);
+            return;
+        }
         // Primary GameButton: normal SeedChooser_Button.png at (324,500,156,42) (+20 y for paper note);
         // label DwarvenTodcraft15 / cn15 in gold; text offset y=-1 => baseline y+27.
         var button = _assets.Texture("SeedChooser_Button.png");
@@ -8186,14 +8215,20 @@ public partial class LevelScene : Control
     /// <summary>Paper-note AwardScreen::Draw branch. Reads only Reward note fields so any level JSON can use it.</summary>
     private void DrawAwardNoteScreen(CanvasItem canvas, LevelRewardDefinition reward)
     {
+        var isCredits = IsAwardCreditsReward(reward);
         var background = _assets.TextureLocalized(reward.EffectiveNoteBackgroundTexture);
         if (background != null)
             canvas.DrawTextureRect(background,
                 new Rect2(reward.EffectiveNoteBackgroundX, reward.EffectiveNoteBackgroundY,
                     reward.EffectiveNoteBackgroundWidth, reward.EffectiveNoteBackgroundHeight),
-                false, Colors.White);
+                false, isCredits ? AwardCreditsBackdropTint : Colors.White);
         else
             canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.05f, 0.07f, 0.05f));
+
+        // AwardScreen.cpp 216-217: credits-only Color(0,0,0,64) FillRect(0,525,800,600),
+        // after the tinted background and before the note paper/ink.
+        if (isCredits)
+            canvas.DrawRect(AwardCreditsShadeRect, AwardCreditsShadeColor);
 
         var paper = _assets.TextureLocalized(reward.EffectiveNotePaperTexture);
         if (paper != null)
@@ -8204,7 +8239,9 @@ public partial class LevelScene : Control
         var ink = _assets.TextureLocalized(reward.EffectiveNoteTextTexture);
         if (ink != null)
             canvas.DrawTextureRect(ink,
-                new Rect2(reward.EffectiveNoteTextX, reward.EffectiveNoteTextY, ink.GetWidth(), ink.GetHeight()),
+                isCredits
+                    ? AwardCreditsInkRect // AwardScreen.cpp 219: DrawImage(...,149,103,475,325).
+                    : new Rect2(reward.EffectiveNoteTextX, reward.EffectiveNoteTextY, ink.GetWidth(), ink.GetHeight()),
                 false, Colors.White);
         else
             DrawAwardNoteBodyText(canvas, reward, paper);
@@ -8291,13 +8328,24 @@ public partial class LevelScene : Control
         var texture = _assets.TextureLocalized(reward.EffectiveAwardArt);
         if (texture == null)
             return;
-        var width = Math.Max(1, texture.GetWidth());
-        var height = Math.Max(1, texture.GetHeight());
+        var textureWidth = Math.Max(1, texture.GetWidth());
+        var textureHeight = Math.Max(1, texture.GetHeight());
+        // Original TodDrawImageCelCenterScaledF(image, x, y, celCol, scaleX, scaleY) crops one
+        // vertical column (cel) before scaling. IMAGE_SUNFLOWER_TROPHY is a 2-column strip:
+        // cel0 = silver, cel1 = gold. Only draw a region when a multi-cel strip is declared.
+        var celCount = reward.AwardArtCelCount is > 1 ? reward.AwardArtCelCount.Value : 1;
+        var celWidth = Math.Max(1, textureWidth / celCount);
+        var cel = Math.Clamp(reward.AwardArtCel, 0, celCount - 1);
+        var source = new Rect2(cel * celWidth, 0f, celWidth, textureHeight);
         var scale = reward.EffectiveAwardArtScale;
-        var size = new Vector2(width * scale, height * scale);
+        var size = source.Size * scale;
         var x = reward.AwardArtX ?? (ReferenceWidth - size.X) * 0.5f;
         var y = reward.EffectiveAwardArtY;
-        canvas.DrawTextureRect(texture, new Rect2(x, y, size.X, size.Y), false, Colors.White);
+        var destination = new Rect2(x, y, size.X, size.Y);
+        if (celCount > 1)
+            canvas.DrawTextureRectRegion(texture, destination, source, Colors.White);
+        else
+            canvas.DrawTextureRect(texture, destination, false, Colors.White);
     }
 
 
@@ -8312,6 +8360,10 @@ public partial class LevelScene : Control
     private void DrawAwardScreenGlow(CanvasItem canvas)
     {
         var rect = AwardPrimaryRectFor(_runtime.AwardScreenReward);
+        // AwardScreen.cpp 107-110: the credits GameButton has mOverOverlayImage = nullptr.
+        // Its only hover change is the label colour (white -> gold) in DrawAwardCreditsPrimaryButton.
+        if (IsAwardCreditsReward(_runtime.AwardScreenReward))
+            return;
         if (_runtime.Phase != LevelPhase.Won || _inLevelAlmanacOpen || IsAwardStoreOpen || !rect.HasPoint(GetLocalMousePosition()))
             return;
         var glow = _assets.Texture("SeedChooser_Button_Glow.png");

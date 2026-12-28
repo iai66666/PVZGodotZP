@@ -605,6 +605,13 @@ public sealed partial class ActorInstance
     public int WalkFrame { get; set; }
     public float WalkRateFps { get; set; }
     public float WalkDeltaX { get; set; }
+    /// <summary>v1.0.16 dust_foot: the walk-clock interval [Last, Current] completed by the
+    /// previous walking tick, in frame-local units (mLastFrameTime/mAnimTime * (FrameCount-1)).
+    /// WalkerComponent writes these right after advancing the gait; WalkDustAdvanceTick gates the
+    /// interval against pauses/freezes so a stale interval is never replayed after a gap.</summary>
+    public float WalkDustIntervalLast { get; set; } = -1f;
+    public float WalkDustIntervalCurrent { get; set; } = -1f;
+    public int WalkDustAdvanceTick { get; set; } = -2;
     /// <summary>r139: one-shot signal for the presentation layer that the next walk-clip switch
     /// is PlayZombieReanim(..., blend 0)/StartWalkAnim(0), not the generic 20-tick Eat blend.
     /// Used by Dolphin Rider's spawn, ride-exit, jump-land and in-pool-exit transitions.</summary>
@@ -865,6 +872,9 @@ public sealed partial class ActorInstance
         WalkFrame = definition.Walk?.StartFrame ?? 0;
         WalkRateFps = 0f;
         WalkDeltaX = 0f;
+        WalkDustIntervalLast = -1f;
+        WalkDustIntervalCurrent = -1f;
+        WalkDustAdvanceTick = -2;
         WalkHardCutPending = false;
         IdleAnimation = string.Empty;
         IdleRateFps = 0f;
@@ -1062,7 +1072,17 @@ public sealed partial class ActorInstance
         // DoesntLeaveBody -> DieNoLoot, both without anim_death.
         // W5 M10 Zomboss: all damage reduces 40000 body HP but floors at 1; BossComponent
         // enters BossDie/Defeated when health<=1. No ordinary corpse/take-damage death path.
-        if (IsBossZombie) { if (amount <= 0 || !IsAlive || Health <= 1) return false; if (!flags.HasFlag(DamageFlags.DoesntCauseFlash)) PendingBossShieldHitCues++; Health = Math.Max(1, Health - amount); return false; }
+        if (IsBossZombie)
+        {
+            if (amount <= 0 || !IsAlive || Health <= 1) return false;
+            // 1051 TakeBodyDamage 7771-7781: every non-DoesntCauseFlash hit also sets the
+            // 25-tick mJustGotShotCounter (DrawReanim 5630-5636 additive flash), and
+            // DAMAGE_FREEZE calls ApplyChill(false) (1000 ticks, 0.4 speed).
+            if (!flags.HasFlag(DamageFlags.DoesntCauseFlash)) { JustGotShotCounter = 25; PendingBossShieldHitCues++; }
+            if (flags.HasFlag(DamageFlags.Freeze)) ApplyChill(1000, 0.4f);
+            Health = Math.Max(1, Health - amount);
+            return false;
+        }
         if (amount <= 0 || !IsAlive)
             return false;
         // W5 Zombie::EffectedByDamage 8107-8115: Bungee only AT_BOTTOM/GRABBING; an airdropped

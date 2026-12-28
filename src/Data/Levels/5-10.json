@@ -711,11 +711,14 @@
     "awardNameKey": "SILVER_SUNFLOWER_TROPHY",
     "awardDescriptionKey": "WIN_MESSAGE2",
     "awardArt": "Sunflower_trophy.png",
+    "awardArtCelCount": 2,
+    "awardArtCel": 0,
+    "awardArtX": 348.55,
+    "awardArtY": 105.35,
     "awardArtScale": 0.7,
     "dropTexture": "Sunflower_trophy.png",
     "dropPickupEffect": "award_pickup_arrow",
     "fade": "white",
-    "awardMusic": "",
     "text": "SILVER_SUNFLOWER_TROPHY"
   },
   "dave": {

@@ -334,8 +334,10 @@ public sealed class BungeeComponent : IActorComponent
 
     private void Landing(ActorInstance actor, ActorContext context)
     {
-        // 1294-1298: diving scream below 1500 (final boss exception not in 5-1).
-        if (actor.BungeePhase == Diving && actor.Altitude < _screamAltitude)
+        // 1051 Zombie.cpp 1224-1228: diving scream below 1500 only when !IsFinalBossLevel().
+        // The final Boss's own BossBungeeAttack (1051 line 9925) still plays the single scream at
+        // attack start; the three summoned Bungees do not also emit this landing scream.
+        if (actor.BungeePhase == Diving && actor.Altitude < _screamAltitude && !context.Host.IsFinalBossLevel)
         {
             // 1296 PlayFoley(FOLEY_BUNGEE_SCREAM): shared board RNG pitch/candidate draw. The
             // three source samples are installed in startup_slice/sounds (R50).
@@ -349,7 +351,10 @@ public sealed class BungeeComponent : IActorComponent
         var umbrella = UmbrellaComponent.FindUmbrellaPlant(context.Host.PlantInstances, actor.BungeeTargetCol, actor.Row);
         if (umbrella is not null)
         {
+            // 1051 BungeeLanding 1236-1237: PlaySample(SOUND_BOING) THEN
+            // PlayFoley(FOLEY_UMBRELLA) (Foley row 73: throw2.ogg pitchRange2, shared RNG).
             context.Cue("boing");
+            context.Cue("umbrella");
             umbrella.GetComponent<UmbrellaComponent>()?.TryTrigger(umbrella);
             actor.BungeePhase = Rising;
             actor.BungeeHitUmbrella = true;

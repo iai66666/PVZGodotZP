@@ -1307,6 +1307,21 @@ public static class LevelValidator
                 $"awardArtScale {awardArtScale} outside 0..4 (must be > 0)"));
         }
 
+        if (reward.AwardArtCelCount is { } awardArtCelCount)
+        {
+            if (awardArtCelCount is < 1 or > 64)
+                problems.Add(new LevelProblem(source, "$.reward.awardArtCelCount",
+                    $"awardArtCelCount {awardArtCelCount} outside 1..64"));
+            else if (reward.AwardArtCel < 0 || reward.AwardArtCel >= awardArtCelCount)
+                problems.Add(new LevelProblem(source, "$.reward.awardArtCel",
+                    $"awardArtCel {reward.AwardArtCel} outside 0..{awardArtCelCount - 1}"));
+        }
+        else if (reward.AwardArtCel != 0)
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardArtCel",
+                "awardArtCel requires awardArtCelCount > 1"));
+        }
+
         // Generic paper-note AwardScreen geometry (no level-id rules: every note config is validated the same way).
         if (reward.AwardButtonOffsetY is { } awardButtonOffsetY &&
             (!float.IsFinite(awardButtonOffsetY) || awardButtonOffsetY is < -10_000f or > 10_000f))

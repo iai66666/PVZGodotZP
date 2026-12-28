@@ -87,6 +87,15 @@ public interface IActorHost
     /// Used by Gargantuar Initialize level-48 forced-default-prop rule; -1 for bare test hosts.</summary>
     int OriginalLevelIndex => -1;
 
+    /// <summary>v1.0.16: original LawnApp::IsFinalBossLevel (1051 LawnApp.cpp 2212-2220:
+    /// GAMEMODE_CHALLENGE_FINAL_BOSS or adventure mLevel==50). Port's final Boss levels have
+    /// Boss.Enabled (only 5-10 in adventure data); regular 5-5 BungeeBlitz has no Boss block.
+    /// Gates BungeeLanding scream, DrawBungeeTarget and DrawBungeeCord top clip.</summary>
+    bool IsFinalBossLevel => false;
+    /// <summary>v1.0.16: original Board::GetBossZombie for Bungee DrawBungeeCord (1051 lines
+    /// 5777-5793). Null for test hosts / no live boss.</summary>
+    ActorInstance? FindBossZombie() => null;
+
     /// <summary>r116: true when the given board row is a pool water row (BoardGeometry.IsWaterRow).
     /// Bare/headless hosts and the legacy 20 levels inherit false.</summary>
     bool IsWaterRow(int row) => false;

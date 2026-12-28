@@ -177,6 +177,10 @@ public sealed partial class PlantActor : Actor
             speed = State.FuseAnimationRateFps / baseFps;
         if (Sprite is null || !Sprite.PlayBody(animation, false, speed, force: true))
             Sprite?.PlayIdle();
+        else if (Sprite.Body is { } fuseBody)
+            // v1.0.15: 1051 Reanimation::Update runs in the app-wide EffectSystem 100 Hz pass,
+            // not on render delta. OnSimulationTick advances this fuse clip once per tick.
+            fuseBody.AutoAdvance = false;
     }
 
     public override void ApplyVisualState()
@@ -216,6 +220,7 @@ public sealed partial class PlantActor : Actor
         // Zomboni both arrive here via ActorSimulation.SquishPlant -> State.Squished.
         ApplySquishedVisual();
         if (State.Squished) return;
+        ApplyFlyingPlantShadowGate();
 
         // Plant::UpdateReanimColor (EN 1.0.0.1051 0x4635C0): mHighlighted takes precedence
         // over the eaten-flash branch and sets Color(255,255,255,196) white additive.
@@ -397,6 +402,29 @@ public sealed partial class PlantActor : Actor
             return;
         _squashShadowDeltaY = deltaY;
         Sprite.SetShadowOffsetDelta(new Vector2(0f, deltaY));
+    }
+
+    /// <summary>
+    /// v1.0.16: 1051 Plant::DrawShadow 3961-3966. Plant::IsFlying (5159-5162) is true only for
+    /// SEED_INSTANT_COFFEE: aShadowOffsetY += 10, then return WITHOUT drawing when
+    /// GetTopPlantAt(col,row,TOPPLANT_ONLY_NORMAL_POSITION) or (..._ONLY_PUMPKIN) exists.
+    /// The only legal Coffee Bean placement is on a sleeping normal-position plant, so its
+    /// shadow stays suppressed there; it is drawn only when that top plant is gone.
+    /// GetPlantsOnLawn also owns the source IsNotOnGround exclusion (squished/dead/rising).
+    /// </summary>
+    private void ApplyFlyingPlantShadowGate()
+    {
+        if (Sprite is null)
+            return;
+        var blocked = false;
+        if (State.Definition.PlantFlying && !State.IsPreview &&
+            Host?.PlantInstances is { Count: > 0 } plants)
+        {
+            PlantStackRules.GetPlantsOnLawn(plants, PlantStackRules.CellColumn(State), State.Row,
+                out _, out _, out var pumpkin, out var normal);
+            blocked = normal is not null || pumpkin is not null;
+        }
+        Sprite.SetShadowSuppressed(blocked);
     }
 
     /// <summary>r54 graveConsume: body sinks 0..eatingSinkOffsetY px while eating (GOTY Plant::Animate
@@ -1293,6 +1321,16 @@ public sealed partial class PlantActor : Actor
         // Plant::Animate 3441-3445 sets mFrame=0 and returns. No tick-driven plant/visual clock
         // may keep running once State.Squished is set (Gargantuar and Zomboni share this gate).
         if (State.Squished) return;
+        // v1.0.15: the in-play CherryBomb/Jalapeno fuse body (anim_explode PLAY_ONCE_AND_HOLD,
+        // body rate 10..15 fps rolled by PlantInitialize) is advanced exactly once per 100 Hz
+        // simulation tick — 1051 Reanimation::Update (EffectSystem::Update) — not on render
+        // delta. StartFuseAnimation set speed = FuseAnimationRateFps / definitionFps, so
+        // Advance(0.01f) adds 0.01*FuseAnimationRateFps cursor units = mAnimTime +=
+        // SECONDS_PER_UPDATE*mAnimRate/mFrameCount, and GetFrameTime maps it over mFrameCount-1.
+        if (!State.IsPreview && State.AiEnabled && State.IsAlive &&
+            State.Definition.HasComponent("fuseExplosion") &&
+            Sprite is { Body: { } tickFuseBody } && !tickFuseBody.AutoAdvance && tickFuseBody.IsPlaying)
+            tickFuseBody.Advance(0.01f);
         // W4 P_32 MAGNET_SHROOM: Reanimation::Update at the end of Plant::Update for the
         // SUCKING / CHARGING tick-driven clips.
         if (State.Definition.MagnetShroom is not null) AdvanceMagnetVisualTick();
@@ -2176,8 +2214,12 @@ public sealed partial class ZombieActor : Actor
     }
 
     /// <summary>W5 M6 Z_23 CATAPULT: state67 anim_shoot PLAY_ONCE_AND_HOLD seeked by the
-    /// component's normalized 24fps clock; reloading anim_idle@12; normal walk@6. Basketball
-    /// tracks 1..4 are hidden as mSummonCounter drops through 4,3,2,1 (source 1600-1615).</summary>
+    /// component's normalized 24fps clock; reloading anim_idle@12; walking uses the last
+    /// PlayZombieReanim mOriginalAnimRate: initial on-board anim_walk 5.5fps (ZombieInitialize
+    /// / 1051 line405), only after anim_shoot-&gt;reload the walk becomes 6.0fps (1620/1641).
+    /// UpdateAnimSpeed (6685 -&gt; ApplyAnimRate 6640) re-applies that state each visual tick and
+    /// halves it while chilled; it must not force a constant 6fps. Basketball tracks 1..4 are
+    /// hidden as mSummonCounter drops through 4,3,2,1 (source 1600-1615).</summary>
     private void ApplyCatapultVisual()
     {
         if (Sprite is null) return;
@@ -2199,7 +2241,14 @@ public sealed partial class ZombieActor : Actor
         {
             var reloading = State.State == CatapultComponent.StateReloading || State.IsPreview;
             var anim = reloading ? reanim.BodyIdle : reanim.Walk;
-            var rate = reloading ? 12f : 6f;
+            // mOriginalAnimRate is owned by the Catapult state machine: initial walk 5.5,
+            // anim_shoot 24, reload idle 12, after the first shot/reload walk 6.0 (or preview
+            // init idle 8.0). UpdateAnimSpeed -> ApplyAnimRate re-applies mOriginalAnimRate and
+            // applies the chilled x0.5 factor; it never hard-codes 6.0 for the initial walk.
+            var originalRate = State.CatapultOriginalAnimRateFps > 0f
+                ? State.CatapultOriginalAnimRateFps
+                : (State.IsPreview ? 8f : 5.5f);
+            var rate = originalRate * (NightZombieRules.IsMovingAtChilledSpeed(Host, State) ? 0.5f : 1f);
             if (!string.IsNullOrWhiteSpace(anim))
             {
                 var speed = rate / fps;
@@ -2536,7 +2585,15 @@ public sealed partial class ZombieActor : Actor
             // W5 M3 Zombie::IsImmobilizied includes mButteredCounter>0; actions/clip
             // selection stop and the pose holds while buttered (UpdateAnimSpeed rate0).
             HoldBodyForIceTrap();
-            if (State.IsBossZombie) SyncBossDriver(frozen: true);
+            if (State.IsBossZombie)
+            {
+                SyncBossDriver(frozen: true);
+                // 1051 UpdateBoss 10235 calls UpdateBossFireball BEFORE the ice-trap branch:
+                // the ball and its trail keep moving/animating while only the boss body/driver
+                // is rate=0. This call was missing from the frozen presentation branch.
+                SyncBossBall();
+                if (State.IceTrapTicks > 0) RemoveBossSpitParticlesOnIceTrap();
+            }
             // R117/R118: source UpdateReanim still runs while Immobilized with anim rate0:
             // mAnimTime does not advance, but Reanimation::Update 505-509 unconditionally
             // decrements every active track blendCounter each 100Hz host tick, regardless
@@ -3307,10 +3364,12 @@ public sealed partial class ZombieActor : Actor
 
         // Cord: source GetTrackPosition("Zombie_bungi_body") anchor, then tile upward.
         var anchorY = Sprite.Position.Y + body.GetTrackPointLocal("Zombie_bungi_body").Y;
+        _bungeeCordNode.ClipTopWorldY = BungeeCordTopClipWorldY();
         _bungeeCordNode.Refresh(anchorY, Position.Y);
 
-        // Paper target: DrawBungeeTarget 5588-5610. Only on board, no cargo, not HitOuchy/Rising.
-        var showTarget = !State.IsPreview && State.BungeeRelatedHandle == 0 &&
+        // Paper target: DrawBungeeTarget 5493-5515 (L5495 !IsOnBoard || IsFinalBossLevel return).
+        // Only on board, no cargo, not HitOuchy/Rising; the final Boss suppresses it entirely.
+        var showTarget = !Host.IsFinalBossLevel && !State.IsPreview && State.BungeeRelatedHandle == 0 &&
             State.BungeePhase is not (BungeeComponent.HitOuchy or BungeeComponent.Rising) &&
             State.BungeePhase != 0;
         if (_bungeeTargetNode is not null)
@@ -3328,6 +3387,27 @@ public sealed partial class ZombieActor : Actor
                 _bungeeTargetNode.Position = new Vector2(10f + 30f * (1f - t), 60f - 600f * (1f - t));
             }
         }
+    }
+
+    /// <summary>v1.0.16 DrawBungeeCord 5777-5793: only on board and final boss level; when this
+    /// Bungee target column is right of the boss mTargetCol, top-clip the cord. Default 55px;
+    /// boss PHASE_BOSS_BUNGEES_LEAVE fades 55 -> 0 over mAnimTime 0..0.2 (linear curve).
+    /// Port anim_bungee_1_leave 18f@18fps = 100 ticks => mAnimTime=(PhaseTicks+1)/100: the body
+    /// entry tick already advances one authored update (ApplyBossVisual clipChanged adds
+    /// 0.01*rate/frames on the entry tick), so the first visible leave tick has mAnimTime=.01 and
+    /// clip=52.25, not 55. 0.2 is reached at PhaseTicks=19 (clip0); use +1 to avoid one tick late.
+    /// NaN = no extra clip (ordinary 5-5 BungeeBlitz, previews, Almanac).</summary>
+    private float BungeeCordTopClipWorldY()
+    {
+        if (State.IsPreview || !Host.IsFinalBossLevel) return float.NaN;
+        var boss = Host.FindBossZombie();
+        if (boss is null) return float.NaN;
+        var component = boss.GetComponent<BossComponent>();
+        if (component is null || State.BungeeTargetCol <= component.TargetCol) return float.NaN;
+        if (boss.State != BossComponent.BungeesLeave) return 55f;
+        var animTime = (component.PhaseTicks + 1) / 100f;
+        var t = Mathf.Clamp(animTime / 0.2f, 0f, 1f);
+        return 55f * (1f - t);
     }
 
     /// <summary>W5 Z_21 Bungee clip selection from the fixed 100 Hz component cursor. Source
@@ -3524,9 +3604,26 @@ public sealed partial class ZombieActor : Actor
             return;
         }
         var mode = State.MindControlled ? 2 : (State.ChilledTicks > 0 || State.IceTrapTicks > 0 ? 1 : 0);
-        _statusColorMode = mode;
         var tint = mode == 2 ? MindControlledTint : mode == 1 ? ChilledTint : Colors.White;
         var additive = mode == 0 ? Colors.Black : tint;
+        // 1051 DrawReanim 5595-5610: a boss below 10% HP pulses its whole body every 40 mainCounter
+        // ticks (155..255 bounce); cold uses (65..75,65..75,155..255). Extra additive stays off
+        // unless the 25-tick hit flash below adds its grey on top (5630-5636).
+        if (State.IsBossZombie && State.State != BossComponent.Defeated && State.Health < State.MaxHealth / 10)
+        {
+            mode = 4;
+            var age40 = Host.Tick % 40;
+            var warped = 1f - MathF.Abs(2f * (age40 / 39f) - 1f);
+            var grayByte = (int)MathF.Round(155f + 100f * warped);
+            if (State.ChilledTicks > 0 || State.IceTrapTicks > 0)
+            {
+                var coldByte = (int)MathF.Round(65f + 10f * warped);
+                tint = new Color(coldByte / 255f, coldByte / 255f, grayByte / 255f, 1f);
+            }
+            else tint = new Color(grayByte / 255f, grayByte / 255f, grayByte / 255f, 1f);
+            additive = Colors.Black;
+        }
+        _statusColorMode = mode;
         // Zombie::DrawReanim 5725-5731: the 25-tick hit flash is ColorAdd(gray,gray,gray)
         // layered on top of the status additive - never a replacement for charm/chill.
         // (GOTY priority: BURNED > boss pulse > mind-control > chill > plain white.)
@@ -3718,7 +3815,7 @@ public sealed partial class ZombieActor : Actor
         // bosses): an in-pool frozen zombie is only chilled-tinted, the ice block is drawn for
         // land / dry zombies (including the water-edge CheckForPool frozen ones, mInPool false).
         var show = State.IceTrapTicks > 0 && State.IsAlive && !State.ImmediateBodyRemoval &&
-                   !State.AshDeathStarted && !IceTrapRules.IsInPool(State, Host);
+                   !State.AshDeathStarted && !State.IsBossZombie && !IceTrapRules.IsInPool(State, Host);
         if (!show)
         {
             if (_iceBack is not null) _iceBack.Visible = false;

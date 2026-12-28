@@ -834,6 +834,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// <summary>R163 original Board::mLevel (0-based): LevelPlan.Index is the 1-based adventure index.</summary>
     public int OriginalLevelIndex => _host is LevelRuntime runtime ? runtime.Plan.Index - 1 : -1;
 
+    /// <summary>v1.0.16: 1051 LawnApp::IsFinalBossLevel; Boss.Enabled is the final Boss data
+    /// (5-10 adventure / final boss challenge), false for ordinary 5-5 BungeeBlitz.</summary>
+    public bool IsFinalBossLevel => _host is LevelRuntime bossRuntime && bossRuntime.IsBossLevelActive;
+    /// <summary>v1.0.16: original Board::GetBossZombie for Bungee DrawBungeeCord top clip.</summary>
+    public ActorInstance? FindBossZombie()
+    {
+        if (_host is LevelRuntime bossRuntime && bossRuntime.BossHandle != 0)
+            return TryGetActorState((int)bossRuntime.BossHandle);
+        return null;
+    }
+
     /// <summary>Board::CountZombiesOnScreen: living, headed, not mind-controlled, on-board zombies.</summary>
     public int ZombiesOnScreenCount
     {
@@ -2298,7 +2309,16 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         foreach (var node in _actors.Values)
         {
             if (!GodotObject.IsInstanceValid(node) || !node.State.IsBossZombie) continue;
-            node.State.GetComponent<BossComponent>()?.DestroyIceballByJalapeno(row);
+            var boss = node.State.GetComponent<BossComponent>();
+            if (boss is null || !boss.DestroyIceballByJalapeno(row)) continue;
+            // 1051 Zombie::BossDestroyIceballInRow 10040-10056: death snow particle at
+            // overlay+(80,80), z TOP (400000), then die the ball and remove all ice trails.
+            var ballY = BoardGeometry.GetPosYBasedOnRow(boss.FireballX + 75f, boss.FireRow, Terrain) - 90f;
+            if (node is ZombieActor zombie)
+            {
+                zombie.SpawnBossIceballDeathEffect(boss.FireballX + 80f, ballY + 80f);
+                zombie.RemoveBossBallTrailParticles(fire: false);
+            }
         }
     }
 
@@ -2307,7 +2327,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         foreach (var node in _actors.Values)
         {
             if (!GodotObject.IsInstanceValid(node) || !node.State.IsBossZombie) continue;
-            node.State.GetComponent<BossComponent>()?.DestroyFireballByIceShroom();
+            var boss = node.State.GetComponent<BossComponent>();
+            if (boss is null || !boss.DestroyFireballByIceShroom()) continue;
+            // 1051 Zombie::BossDestroyFireball 10059-10079: six ring explosions consume the
+            // six RandRangeFloat(20,25) draws, then die the ball and remove all fire trails.
+            if (_host is LevelRuntime runtime)
+                runtime.SpawnBossFireMeltExplosions(boss.FireballX, boss.FireRow);
+            if (node is ZombieActor zombie)
+                zombie.RemoveBossBallTrailParticles(fire: true);
         }
     }
 

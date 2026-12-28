@@ -174,6 +174,9 @@ public static class FoleyCueTable
     // candidates {SOUND_YUCK, SOUND_YUCK, SOUND_YUCK2} (yuck.ogg twice then yuck2.ogg), flags 0.
     // Played by Zombie::UpdateYuckyFace 4750/4754 (70) and 4772/4776 (no-face 21 jump).
     public const int Yuck = 72;
+    // v1.0.16 1051 TodFoley.cpp:83 FOLEY_UMBRELLA (enum 73, between YUCK=72/GRASSSTEP=74):
+    // pitchRange 2.0, one candidate SOUND_THROW2 = throw2.ogg, flags 0.
+    public const int Umbrella = 73;
     public const int Grassstep = 74;
     public const int Shovel = 75;
     public const int PoleVault = 78;
@@ -311,6 +314,9 @@ public static class FoleyCueTable
         // R164 v1.0.6 garlic yuck face (GOTY PvzpFoley.cpp:105; local table row 72): pitch 1.0,
         // candidate array { yuck.ogg, yuck.ogg, yuck2.ogg } in that original order.
         ["yuck"] = new(Yuck, new[] { "yuck.ogg", "yuck.ogg", "yuck2.ogg" }, 1f),     // 0x48 FOLEY_YUCK
+        // v1.0.16 1051 BungeeLanding 1236-1237 + Projectile.cpp:599: FOLEY_UMBRELLA row 73
+        // pitchRange2.0, one candidate SOUND_THROW2=throw2.ogg (TodFoley.cpp:83), flags0.
+        ["umbrella"] = new(Umbrella, new[] { "throw2.ogg" }, 2f),                    // 0x49 FOLEY_UMBRELLA
         ["bigchomp"] = new(BigChomp, new[] { "bigchomp.ogg" }, -2f),                    // 0x3D FOLEY_BIGCHOMP
         ["scream"] = new(Scream, new[] { "scream.ogg" }, 0f),                           // 0x55 FOLEY_SCREAM
         ["reverse_explosion"] = new(ReverseExplosion, new[] { "reverse_explosion.ogg" }, 0f), // 0x39

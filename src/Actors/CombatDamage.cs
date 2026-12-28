@@ -16,6 +16,8 @@ public enum DamageFlags
     BypassShield = 1 << 0,
     /// <summary>Original DAMAGE_HITS_SHIELD_AND_BODY (bit 1): shield absorbs, then the full damage still hits helmet/body.</summary>
     HitsShieldAndBody = 1 << 1,
+    /// <summary>Original DAMAGE_FREEZE (bit 2, value 4): TakeBodyDamage ApplyChill(false).</summary>
+    Freeze = 1 << 2,
     /// <summary>
     /// Original DAMAGE_DOESNT_CAUSE_FLASH (bit 3, value 8). TakeShieldDamage / TakeHelmDamage /
     /// TakeBodyDamage skip the just-got-shot flash, and TakeShieldDamage also skips its shield

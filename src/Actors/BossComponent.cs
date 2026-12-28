@@ -27,6 +27,11 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     private bool _deathFlagStarted;
     private int _deathFlagStartTick;
     public int DamageVisualIndex { get; private set; }
+    /// <summary>1051 Zombie::CanBeFrozen 8066-8084: boss is freezable ONLY in HEAD_IDLE_BEFORE,
+    /// HEAD_IDLE_AFTER and HEAD_SPIT; HEAD_ENTER/HEAD_LEAVE and all other phases return false.
+    /// (Their old animTime checks both fall through to the phase whitelist.)</summary>
+    public static bool CanBeFrozen(ActorInstance zombie) => zombie.IsBossZombie && zombie.State is HeadIdleBefore or HeadIdleAfter or HeadSpit;
+
     public bool DeathFlagStarted => _deathFlagStarted;
     /// <summary>increment per HeadSpit .37 effect event; presentation spawns the jaw fire/ice puff.</summary>
     public int SpitEffectSerial { get; private set; }
@@ -135,7 +140,15 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
         if (actor.Health<=1 && actor.State==Idle)
         { Die(actor,context); return; }
         UpdateFireball(actor,context);
-        if (actor.Immobilized) return;
+        if (actor.Immobilized)
+        {
+            // 1051 UpdateBoss 10236-10469 still reaches the phase switch while frozen. The
+            // timed/loop events cannot fire (body mAnimTime stopped, mPhaseCounter not
+            // decremented), except BossStartDeath from the two HEAD_IDLE phases on HP==1
+            // (10409-10412 / 10441-10444). Do that while frozen, matching the source.
+            if (actor.Health<=1 && actor.State is HeadIdleBefore or HeadIdleAfter) BeginDeathRetract(actor,context);
+            return;
+        }
         if (SummonCounter>0) SummonCounter--; if (HeadCounter>0) HeadCounter--; if (StompCounter>0) StompCounter--; if (BungeeCounter>0) BungeeCounter--;
         if (actor.State==Enter) { GoIdle(actor,context); return; }
         _phaseTicks++;

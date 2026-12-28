@@ -243,6 +243,9 @@ public static class ComponentParameterRules
                 I("shootFrames"), N("fireOriginX"), N("fireOriginY"), S("projectile"),
                 S("launchAnimation"), S("idleAnimation"), S("walkAnimation"),
                 N("walkRateFps"), N("idleRateFps"),
+                // v1.0.16 ZombieInitialize 473-488 (1051 line405) initial anim_walk 5.5 /
+                // preview anim_idle 8.0; after anim_shoot-&gt;reload anim_walk 6.0 (1620/1641).
+                N("initialWalkRateFps"), N("postShotWalkRateFps"), N("previewIdleRateFps"),
                 // v1.0.7 CatapultDeath 6541-6560 / UpdateDeath 9277-9286 / TakeBodyDamage 7877-7896.
                 I("spikeDeathTicks"), S("spikeDeathCue"), S("spikeTireParticle"), N("spikeTireOffsetX"), N("spikeTireOffsetY"),
                 S("spikeBounceAnimation"), N("spikeBounceRateFps"), I("spikeBounceFrames"),

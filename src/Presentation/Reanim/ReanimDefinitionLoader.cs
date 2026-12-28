@@ -91,6 +91,10 @@ public static class ReanimDefinitionLoader
                     if (kf.F.HasValue) state.F = kf.F.Value;
                     if (kf.A.HasValue) state.A = kf.A.Value;
                     if (!string.IsNullOrEmpty(kf.Image)) state.Image = kf.Image;
+                    // v1.0.16 1051 ReanimationLoadDefinition: an empty <text> inherits the
+                    // previous non-empty text, and mFont is forward-filled the same way.
+                    if (!string.IsNullOrEmpty(kf.Text)) state.Text = kf.Text;
+                    if (!string.IsNullOrEmpty(kf.Font)) state.Font = kf.Font;
                 }
 
                 frames[i] = new ReanimFrame
@@ -104,6 +108,8 @@ public static class ReanimDefinitionLoader
                     F = state.F,
                     A = state.A,
                     Image = state.Image,
+                    Text = state.Text,
+                    Font = state.Font,
                 };
             }
 
@@ -267,5 +273,7 @@ public static class ReanimDefinitionLoader
         [JsonPropertyName("f")] public float? F { get; set; }
         [JsonPropertyName("a")] public float? A { get; set; }
         [JsonPropertyName("image")] public string? Image { get; set; }
+        [JsonPropertyName("text")] public string? Text { get; set; }
+        [JsonPropertyName("font")] public string? Font { get; set; }
     }
 }

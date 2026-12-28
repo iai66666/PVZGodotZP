@@ -2082,15 +2082,19 @@ void fragment() {
     }
 
     /// <summary>Single-pass host draw: paint inline attachments attached at this track index.</summary>
-    private int DrawInlineAttachmentsOn(CanvasItem canvas, int hostTrackIndex)
+    private int DrawInlineAttachmentsOn(CanvasItem canvas, int hostTrackIndex, Transform2D? accumulatedHostOverlay = null)
     {
         var drawn = 0;
+        // v1.0.16 credits MV: nested attachments (Credits_Main2 -> Credits_Infantry ->
+        // Sunflower etc). The child receives the accumulated parent overlay, so grandchild
+        // tracks compose hostOverlay * childOverlay * trackMatrix, like Attachment matrices.
+        var parentOverlay = (accumulatedHostOverlay ?? Transform2D.Identity) * _overlayTransform;
         for (var i = 0; i < _inlineAttachments.Count; i++)
         {
             var attachment = _inlineAttachments[i];
             if (attachment.HostTrackIndex != hostTrackIndex)
                 continue;
-            drawn += attachment.Player.DrawInlineInto(canvas, _overlayTransform);
+            drawn += attachment.Player.DrawInlineInto(canvas, parentOverlay);
         }
         return drawn;
     }
@@ -2109,6 +2113,7 @@ void fragment() {
                     continue;
                 if (DrawTrackOn(canvas, trackIndex, additive: false, hostOverlay))
                     drawn++;
+                drawn += DrawInlineAttachmentsOn(canvas, trackIndex, hostOverlay);
             }
         }
         return drawn;

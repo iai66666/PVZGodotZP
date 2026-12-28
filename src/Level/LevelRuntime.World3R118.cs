@@ -22,6 +22,9 @@ public sealed class FireImpactEffect
     /// <summary>Reanimation::mFrameCount = definition timelineFrames (13 for JalapenoFire).</summary>
     public int FrameCount = 13;
     public float RateFps = 24f;
+    /// <summary>v1.0.16 1051 BossDestroyFireball 10071: REANIM_PLAY_ONCE_FULL_LAST_FRAME uses
+    /// mAnimTime*mFrameCount in GetFrameTime (not mFrameCount-1).</summary>
+    public bool FullLastFrame;
     public float ScaleX = 0.7f;
     public float ScaleY = 0.4f;
     public int AgeTicks;
@@ -276,4 +279,39 @@ public sealed partial class LevelRuntime
     }
 
     private void ClearFireImpacts() => _fireImpacts.Clear();
+
+    /// <summary>1051 Zombie::BossDestroyFireball 10058-10079 (called by Plant::IceZombies
+    /// after the HitIceTrap loop): six REANIM_JALAPENO_FIRE explosions on a radius-60 ring around
+    /// (ballOverlayX+80, ballOverlayY+40), z=400000 TOP, mAnimTime=.2, PLAY_ONCE_FULL_LAST_FRAME,
+    /// mAnimRate=RandRangeFloat(20,25) each in i=0..5 order. The destroyed reanim/trail cleanup
+    /// is performed by the bridge at its original place after these six RNG draws.</summary>
+    public int SpawnBossFireMeltExplosions(float fireballX, int fireRow)
+    {
+        if (fireRow < 0 || fireRow >= Plan.Rows) return 0;
+        var overlayY = BoardGeometry.GetPosYBasedOnRow(fireballX + 75f, fireRow, Plan.Terrain) - 90f;
+        var centerX = fireballX + 80f;
+        var centerY = overlayY + 40f;
+        for (var i = 0; i < 6; i++)
+        {
+            var angle = 2f * MathF.PI * i / 6f + MathF.PI / 2f;
+            var rate = 20f + (float)_rng.NextFloatRange(5f);
+            _fireImpacts.Add(new FireImpactEffect
+            {
+                Serial = ++_nextFireImpactSerial,
+                X = centerX + 60f * MathF.Sin(angle),
+                Y = centerY + 60f * MathF.Cos(angle),
+                ZIndex = LevelLayerZ.TopParticleLocal,
+                Reanim = "JalapenoFire",
+                RateFps = rate,
+                ScaleX = 1f,
+                ScaleY = 1f,
+                AnimTime = 0.2f,
+                FullLastFrame = true,
+                FrameCount = 13,
+                AgeTicks = 0,
+            });
+        }
+        return 6;
+    }
+
 }

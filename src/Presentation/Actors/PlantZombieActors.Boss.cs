@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
@@ -37,6 +38,13 @@ public sealed partial class ZombieActor
     private ReanimPlayer? _bossBackLeg;
     private ReanimPlayer? _bossFrontLeg;
     private ReanimPlayer? _bossBackArm;
+    // v1.0.15 wide-only: in real 16:9 the extra right margin exposed the first anim_spawn
+    // pose (Boss_outerarm, blank in anim_idle) fully on screen → a sudden pop. See Setup.
+    private ReanimPlayer? _bossOuterArm;
+    // v1.0.16 hotfix: SetupBossPresentation can run from OnBound before the actor enters the
+    // SceneTree (store-loot InitializeBossBattle did exactly that). GetViewport() is null there,
+    // so the wide-only split is deferred until the first ApplyBossVisual inside the tree.
+    private bool _bossWideOuterArmChecked;
     private readonly List<ReanimPlayer> _bossParts = new();
     private string _bossBodyClip = string.Empty;
     private string _bossDriverClip = string.Empty;
@@ -51,6 +59,13 @@ public sealed partial class ZombieActor
     private readonly Vector2[] _bossSmokeAnchors = new Vector2[3];
     private readonly bool[] _bossSmokeAnchorValid = new bool[3];
     private float _bossBodyAnimTime;
+    // v1.0.15: Reanimation::mAnimTime integration (0.01*rate/frameCount each 100Hz tick) instead
+    // of PhaseTicks*currentRate. This preserves the fractional pose when IceTrap makes rate 0
+    // and when Chilled halves the rate again after thaw (the old formula jumped backwards).
+    private double _bossBodyProgress;
+    private int _bossBodyProgressHostTick = int.MinValue;
+    private double _bossDriverProgress;
+    private int _bossDriverProgressHostTick = int.MinValue;
 
     /// <summary>Probe/diagnostic access to the live boss layers.</summary>
     public ReanimPlayer? BossDriver => _bossDriver;
@@ -61,6 +76,10 @@ public sealed partial class ZombieActor
     public ReanimPlayer? BossFrontLeg => _bossFrontLeg;
     public ReanimPlayer? BossBackArm => _bossBackArm;
     public float BossBodyAnimTime => _bossBodyAnimTime;
+
+    private static bool IsBossOuterArmTrack(string name) =>
+        name.StartsWith("Boss_outerarm", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith("Boss-outerarm", StringComparison.OrdinalIgnoreCase);
 
     private static BossTrackGroup GroupOfBossTrack(string name)
     {
@@ -89,6 +108,8 @@ public sealed partial class ZombieActor
         _bossBackLeg = null;
         _bossFrontLeg = null;
         _bossBackArm = null;
+        _bossOuterArm = null;
+        _bossWideOuterArmChecked = false;
         _bossDriver = null;
         _bossBallPlayer = null;
         _bossBallGlowPlayer = null;
@@ -102,6 +123,10 @@ public sealed partial class ZombieActor
         ReleaseBossSmokeParticles();
         _bossSpitEffectSerial = 0;
         _bossBodyAnimTime = 0f;
+        _bossBodyProgress = 0.0;
+        _bossBodyProgressHostTick = int.MinValue;
+        _bossDriverProgress = 0.0;
+        _bossDriverProgressHostTick = int.MinValue;
     }
 
     private void SetupBossPresentation()
@@ -151,11 +176,47 @@ public sealed partial class ZombieActor
             _bossBackLeg = AddBossPart(def, "BossBackLeg", BossTrackGroup.BackLeg, RowBandZ.At(1, BossBackLegSlot));
             _bossFrontLeg = AddBossPart(def, "BossFrontLeg", BossTrackGroup.FrontLeg, RowBandZ.At(3, BossFrontLegSlot));
             _bossBackArm = AddBossPart(def, "BossBackArm", BossTrackGroup.BackArm, RowBandZ.At(4, BossBackArmSlot));
+            // v1.0.15 wide-only separation of the normal outer arm (prefix Boss_outerarm / Boss-outerarm).
+            // In 4:3 the outer arm first appears outside the screen, but a 16:9 logical viewport reveals
+            // the whole anim_spawn pose in the extra right margin. On wide only, draw it in a sibling
+            // player and give it a wide-only entry offset (below), so it slides in from beyond the
+            // real 16:9 right edge. 4:3 keeps the original single body player untouched.
+            TrySetupBossWideOuterArm(def, body);
         }
         catch (Exception ex)
         {
             GD.PushWarning($"BOSS presentation setup failed: {ex.Message}");
         }
+    }
+
+    /// <summary>v1.0.16: only split Boss_outerarm* out of the main body when a real wide
+    /// viewport is active AND the node is already in the tree. SetupBossPresentation may run
+    /// from OnBound before AddChild (store-loot flow) where GetViewport() is null; in that case
+    /// leave it unchecked and retry on the first ApplyBossVisual inside the tree. 4:3 marks the
+    /// check done without changing any track/pixel.</summary>
+    private void TrySetupBossWideOuterArm(ReanimDefinition def, ReanimPlayer body)
+    {
+        if (_bossWideOuterArmChecked || !IsInsideTree()) return;
+        var viewport = GetViewport();
+        if (viewport is null) return;
+        _bossWideOuterArmChecked = true;
+        if (viewport.GetVisibleRect().Size.X <= 800.5f) return;
+        foreach (var tr in def.Tracks)
+            if (IsBossOuterArmTrack(tr.Name)) body.HiddenTracks.Add(tr.Name);
+        var outer = new ReanimPlayer { Name = "BossWideOuterArm", AutoAdvance = false, ZIndex = RowBandZ.At(4, BossMainSlot) };
+        outer.Configure(def, "anim_idle", loop: true, speed: 1f);
+        foreach (var tr in def.Tracks)
+            if (!IsBossOuterArmTrack(tr.Name)) outer.HiddenTracks.Add(tr.Name);
+        Sprite.AddChild(outer);
+        _bossParts.Add(outer);
+        _bossOuterArm = outer;
+    }
+
+    private float BossWideVisibleWidth()
+    {
+        if (!IsInsideTree()) return 0f;
+        var viewport = GetViewport();
+        return viewport?.GetVisibleRect().Size.X ?? 0f;
     }
 
     private ReanimPlayer? AddBossPart(ReanimDefinition def, string name, BossTrackGroup group, int z)
@@ -331,23 +392,38 @@ public sealed partial class ZombieActor
             else { clip = "anim_drive"; rate = 36f; }
         }
         var fps = MathF.Max(0.001f, _bossDriver.Definition?.Fps ?? 17f);
-        if (!string.Equals(_bossDriverClip, clip, StringComparison.Ordinal))
+        var driverClipChanged = !string.Equals(_bossDriverClip, clip, StringComparison.Ordinal);
+        if (driverClipChanged)
         {
             if (_bossDriver.Definition?.FindAnimation(clip) is null) clip = "anim_idle";
             _bossDriver.Play(clip, loop, rate / fps);
             _bossDriverClip = clip;
+            _bossDriverProgress = 0.0;
+            _bossDriverProgressHostTick = Host.Tick;
+            if (State.State == BossComponent.HeadSpit)
+            {
+                // PlayReanim runs inside UpdateBoss; UpdateReanim at tick end advances one update.
+                var startFrames = _bossDriver.CurrentAnimation?.FrameCount ?? 1;
+                var startRate = State.ChilledTicks > 0 ? 6f : rate;
+                _bossDriverProgress += 0.01 * startRate / Math.Max(1, startFrames);
+            }
         }
         if (State.State == BossComponent.HeadSpit)
         {
-            // Deterministic tick clock so the driver switches to laugh on the exact jaw-contact
-            // tick and pauses with IceTrap (BossComponent.PhaseTicks stops while frozen).
+            // v1.0.15 incremental driver mAnimTime, like the body: freeze stops ticks and does not
+            // alter the fractional progress; after thaw the old/laugh clip resumes where it held.
+            // 1051 UpdateBoss 10255-10257: while chilled the driver is forced to 6 fps (not 36*.5).
             _bossDriver.AutoAdvance = false;
             _bossDriver.Speed = 1f;
-            var contact = boss?.HeadSpitContactTicks ?? 140;
-            var elapsed = boss is null ? 0 : (boss.PhaseTicks >= contact ? boss.PhaseTicks - contact : boss.PhaseTicks);
             var frames = _bossDriver.CurrentAnimation?.FrameCount ?? 1;
-            var t = BossNormalizedTime(frames, rate, elapsed, loop: true);
-            SetBossPartCursor(_bossDriver, t);
+            var driverRate = State.ChilledTicks > 0 ? 6f : rate;
+            if (!driverClipChanged && _bossDriverProgressHostTick != Host.Tick)
+            {
+                _bossDriverProgressHostTick = Host.Tick;
+                _bossDriverProgress += 0.01 * driverRate / Math.Max(1, frames);
+                _bossDriverProgress -= Math.Floor(_bossDriverProgress); // original laugh/drive are LOOP
+            }
+            SetBossPartCursor(_bossDriver, (float)_bossDriverProgress);
         }
         else if (State.State != BossComponent.Defeated)
         {
@@ -430,8 +506,11 @@ public sealed partial class ZombieActor
         player.Position = world - Position;
         // BossHeadSpitContact AddReanimation uses boss mRenderOrder+1 (ZOMBIE row2 offset4 +1);
         // only after anim_form completes does source set MakeRenderOrder(PARTICLE,row,0).
-        player.ZIndex = role ? RowBandZ.At(boss.FireRow, RowBandZ.ParticleSlot)
-                             : RowBandZ.At(2, RowBandZ.ZombieBodySlot) + 1;
+        // 1051 ZombieInitialize 617/814: boss mRenderOrder = RENDER_LAYER_TOP + row0 +4; the
+        // anim_form ball is AddReanimation(mRenderOrder+1) → TOP layer, above every boss part
+        // (RENDER_LAYER_BOSS). Only after anim_form does it move to PARTICLE layer / its row.
+        if (role) { player.ZAsRelative = true; player.ZIndex = RowBandZ.At(boss.FireRow, RowBandZ.ParticleSlot); }
+        else { player.ZAsRelative = false; player.ZIndex = LevelLayerZ.TopParticle; }
         player.Visible = true;
         if (_bossBallGlowPlayer is { } glowPlayer && GodotObject.IsInstanceValid(glowPlayer))
         {
@@ -441,6 +520,7 @@ public sealed partial class ZombieActor
             glowPlayer.Speed = 1f;
             SetBossPartCursor(glowPlayer, t);
             glowPlayer.Position = player.Position;
+            glowPlayer.ZAsRelative = player.ZAsRelative;
             glowPlayer.ZIndex = player.ZIndex;
             glowPlayer.Tint = Sprite?.Body?.Tint ?? Colors.White;
             glowPlayer.Visible = true;
@@ -586,6 +666,40 @@ public sealed partial class ZombieActor
         SpawnActorParticle(boss.IsFireBall ? "zombie_boss_fireball" : "zombie_boss_iceball", world.X, world.Y, 400000);
     }
 
+    /// <summary>v1.0.16 1051 BossDestroyIceballInRow 10050: PARTICLE_ICEBALL_DEATH at TOP.</summary>
+    public void SpawnBossIceballDeathEffect(float worldX, float worldY)
+    {
+        SpawnActorParticle("iceball_death", worldX, worldY, 400000);
+    }
+
+    /// <summary>v1.0.16 1051 Board::RemoveParticleByType(FIREBALL_TRAIL/ICEBALL_TRAIL) at
+    /// BossDestroyFireball 10077 / BossDestroyIceballInRow 10054. All live systems of that
+    /// authored trail type are removed, independent of owner actor or currently active ball.</summary>
+    public void RemoveBossBallTrailParticles(bool fire)
+    {
+        var token = fire ? "fireball_trail" : "iceball_trail";
+        foreach (var n in GetTree().GetNodesInGroup("pvz_particle_effect"))
+        {
+            if (!n.Name.ToString().Contains(token, StringComparison.Ordinal)) continue;
+            n.RemoveFromGroup("pvz_particle_effect");
+            n.QueueFree();
+        }
+    }
+
+    /// <summary>1051 HitIceTrap 8379-8382: freezing a boss in PHASE_BOSS_HEAD_SPIT removes
+    /// PARTICLE_ZOMBIE_BOSS_FIREBALL (both fire and overridden-image ice use the same source
+    /// type) immediately. Our particles are sibling nodes in pvz_particle_effect.</summary>
+    private void RemoveBossSpitParticlesOnIceTrap()
+    {
+        foreach (var n in GetTree().GetNodesInGroup("pvz_particle_effect"))
+        {
+            var name = n.Name.ToString();
+            if (name.Contains("zombie_boss_fireball", StringComparison.Ordinal) ||
+                name.Contains("zombie_boss_iceball", StringComparison.Ordinal))
+                n.QueueFree();
+        }
+    }
+
     private void SyncBossGlow(ReanimPlayer body, BossComponent? boss)
     {
         var iceSpit = boss is not null && State.State == BossComponent.HeadSpit && !boss.IsFireBall;
@@ -610,6 +724,8 @@ public sealed partial class ZombieActor
     private bool ApplyBossVisual()
     {
         if (!State.IsBossZombie || Sprite?.Body is not { } body || body.Definition is null) return false;
+        // Retry the wide-only outer-arm split lazily when Setup ran before tree entry.
+        TrySetupBossWideOuterArm(body.Definition, body);
         var clip = "anim_idle";
         var loop = true;
         var rate = 6f;
@@ -668,14 +784,39 @@ public sealed partial class ZombieActor
         body.AutoAdvance = false;
         body.Speed = 1f;
         foreach (var part in _bossParts) { part.AutoAdvance = false; part.Speed = 1f; }
-        var elapsed = BossElapsedTicks(boss);
         var frames = body.CurrentAnimation?.FrameCount ?? 1;
-        var t = BossNormalizedTime(frames, rate, elapsed, loop);
+        if (clipChanged)
+        {
+            // Zombie::UpdatePlaying runs UpdateBoss (PlayZombieReanim resets mAnimTime=0) and then
+            // calls UpdateReanim at the END of the same 100Hz tick: the new clip already advances
+            // one authored update on its entry tick. (The old PhaseTicks formula showed frame0.)
+            _bossBodyProgress = 0.0;
+            _bossBodyProgressHostTick = Host.Tick;
+            _bossBodyProgress += 0.01 * rate / Math.Max(1, frames);
+            if (loop) _bossBodyProgress -= Math.Floor(_bossBodyProgress);
+            else _bossBodyProgress = Math.Min(1.0, _bossBodyProgress);
+        }
+        else if (_bossBodyProgressHostTick != Host.Tick)
+        {
+            _bossBodyProgressHostTick = Host.Tick;
+            _bossBodyProgress += 0.01 * rate / Math.Max(1, frames);
+            if (loop) _bossBodyProgress -= Math.Floor(_bossBodyProgress);
+            else _bossBodyProgress = Math.Min(1.0, _bossBodyProgress);
+        }
+        var t = (float)_bossBodyProgress;
         _bossBodyAnimTime = t;
         SetBossPartCursor(body, t);
         foreach (var part in _bossParts) SetBossPartCursor(part, t);
         SyncBossSpitEffect(body, boss);
         SyncBossPartDepth(body, boss);
+        // v1.0.15 wide-only entrance: phase0..80 slides the separated outer arm in from past the
+        // right viewport edge. Other phases/animations are untouched original offsets (0).
+        if (_bossOuterArm is { } outerArm)
+        {
+            var extra = MathF.Max(0f, BossWideVisibleWidth() - 800f);
+            var k = State.State == BossComponent.Spawning ? Math.Clamp((1f - (boss?.PhaseTicks ?? 0) / 80f),0f,1f) : 1f;
+            outerArm.Position = new Vector2(extra * k, 0f);
+        }
         SyncBossGlow(body, boss);
         SyncBossDamageImages(body, boss);
         SyncBossDriver();

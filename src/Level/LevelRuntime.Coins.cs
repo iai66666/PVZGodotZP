@@ -484,8 +484,15 @@ public sealed partial class LevelRuntime
     /// StoreScreenOverlay's IsZenGardenFull(true) Marigold sold-out gate.</summary>
     public int CountDroppedPresentsForZenStore() => CountDroppedPresentsForZen();
 
-    /// <summary>Coin::CoinInitialize board background → ZenLootBackground (1051 BackgroundType 1..5).</summary>
-    private ZenLootBackground ZenLootBackgroundForBoard() => Plan.Terrain switch
+    /// <summary>
+    /// Coin::CoinInitialize 176-270 board background → ZenLootBackground. The five seed
+    /// tables are keyed by the EXACT BackgroundType: BACKGROUND_5_ROOF only (Coin.cpp:251).
+    /// 5-10 has TerrainKind.Roof but its board background is BACKGROUND_6_BOSS, which fails
+    /// every else-if and falls through to mZenGarden->PickRandomSeedType() (Coin.cpp:265-269),
+    /// i.e. the same 38-seed random pool as Other here. Ordinary 5-1..5-9 keep the roof table.
+    /// </summary>
+    private ZenLootBackground ZenLootBackgroundForBoard() =>
+        IsBossLevelActive ? ZenLootBackground.Other : Plan.Terrain switch
     {
         TerrainKind.Day => ZenLootBackground.Day,
         TerrainKind.Night => ZenLootBackground.Night,
