@@ -314,9 +314,12 @@ public sealed partial class LevelRuntime
         if (kind == ProjectileSplatKind.None)
             return;
 
-        // Actor.Y is the reanim render origin (battle zombies spawn 40 px above the original
-        // mY). Zombie::AddParticle uses the original mY, so map the row back to its board Y.
-        var zombieOriginY = BoardGeometry.GetPosYBasedOnRow(zombie.X, projectile.Row, Plan.Terrain);
+        // Projectile.cpp 911-931: aPosY = aSplatPosY - theZombie->mY, then clamp(20,100),
+        // and Zombie::AddAttachedParticle is relative to the zombie mPosY. ActorSnapshot.Y
+        // is that live logical mPosY (R119: Board::GetPosYBasedOnRow(mX+40,row)-30, following
+        // the roof slope). Rebuilding a board row origin without the +40/-30 lost 30 px and
+        // made low attached splats (e.g. CABBAGE on the roof) clamp to the wrong Y.
+        var zombieOriginY = zombie.Y;
         var splatFromX = projectile is LobbedProjectile lob ? lob.LastX : projectileX;
         var splatFromY = projectile is LobbedProjectile lob2 ? lob2.LastWorldY : projectile.Y;
         // R167 Projectile.cpp 904-911: the attached splat local offsets depend on pool-walking

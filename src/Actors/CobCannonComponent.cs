@@ -18,6 +18,7 @@ public sealed class CobCannonComponent : IActorComponent
     private readonly ProjectileDefinition _projectile;
     private readonly int _armingTicks, _reloadTicks, _fireCounter;
     private readonly int _chargeFrames, _fireFrames;
+    private readonly int _fireClipTicks;
     private readonly float _chargeRateFps, _fireRateFps;
     private readonly int _chargeCueTicks, _launchCueTicks;
     private readonly float _originX, _originY;
@@ -38,6 +39,7 @@ public sealed class CobCannonComponent : IActorComponent
         _fireFrames = Math.Max(1, definition.GetInt("fireFrames", 42));
         _chargeRateFps = Math.Max(0.01f, definition.GetFloat("chargeRateFps", 12f));
         _fireRateFps = Math.Max(0.01f, definition.GetFloat("fireRateFps", 12f));
+        _fireClipTicks = Math.Max(1, (int)MathF.Ceiling(_fireFrames * 100f / _fireRateFps));
         // R151 F-01: normalized ShouldTriggerTimedEvent(0.5/0.48), NOT seconds. anim_charge
         // 15f@12fps -> 63 ticks; anim_shooting 42f@12fps -> 169 ticks (source double accumulation).
         var chargeProgress = definition.GetFloat("chargeCueProgress", -1f);
@@ -143,7 +145,7 @@ public sealed class CobCannonComponent : IActorComponent
         _clickTargetX = clickTargetX;
         _clickTargetY = clickTargetY;
         _firingElapsed = 0;
-        _firingAnimTicksRemaining = Math.Max(1, (int)MathF.Ceiling(_fireFrames * 100f / _fireRateFps));
+        _firingAnimTicksRemaining = _fireClipTicks;
         _launchCueFired = false;
         _projectileFired = false;
         return true;
@@ -170,9 +172,12 @@ public sealed class CobCannonComponent : IActorComponent
             context.Report(ActorEventType.Shot, 0, _firingElapsed, _fireCounter, 0,
                 actor.X + _originX, actor.Y + _originY);
         }
-        // 3401-3415: counter reached0 and the firing clip looped (350 ticks at12fps) ->
-        // PLAY_ONCE_AND_HOLD complete -> ARMING countdown3000 + anim_unarmed_idle loop.
-        if (actor.StateTimer == 0 && _firingAnimTicksRemaining == 0)
+        // 3401-3415: counter reached0 and the firing clip looped (350 updates at12fps).
+        // UpdateShooting runs BEFORE UpdateReanim and observes the previous tick's loopCount,
+        // so the state becomes ARMING on the following update (elapsed351), not on the tick
+        // that performs the 350th Update. That last tick must still draw the completed
+        // anim_shooting; switching at elapsed350 dropped it one tick early.
+        if (actor.StateTimer == 0 && _firingAnimTicksRemaining == 0 && _firingElapsed > _fireClipTicks)
         {
             actor.State = StateArming;
             actor.StateTimer = _reloadTicks;

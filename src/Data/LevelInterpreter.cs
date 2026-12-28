@@ -144,6 +144,10 @@ public sealed class LevelPlan
     public string DisplayName { get; init; } = string.Empty;
     public string Handler { get; init; } = "adventure";
     public TerrainKind Terrain { get; init; }
+    /// <summary>W5 M10: Board::StageIsNight, not just the terrain atlas. BACKGROUND_6_BOSS
+    /// (5-10) is a night roof: definition.Background.Night carries the otherwise-lost palette.
+    /// </summary>
+    public bool IsStageNight => Terrain is TerrainKind.Night or TerrainKind.Fog || Definition.Background?.Night == true;
     public int Rows { get; init; }
     public IReadOnlyList<int> PlayableRows { get; init; } = Array.Empty<int>();
 
@@ -475,7 +479,7 @@ public static class LevelInterpreter
         // StageIsNight backgrounds (local asm skips background ids {1,3,5,6,8} =
         // night, fog, boss, mushroom garden, zombiquarium). Conveyor/bowling modes
         // still draw on non-night stages; actual sky-sun spawning is a separate gate.
-        var stageIsNight = terrain is TerrainKind.Night or TerrainKind.Fog;
+        var stageIsNight = terrain is TerrainKind.Night or TerrainKind.Fog || definition.Background?.Night == true;
         var skySunEnabled = definition.SkySunEnabled ?? !stageIsNight;
         var rollsInitialSkySun = definition.RollInitialSkySun ?? (!stageIsNight || skySunEnabled);
 

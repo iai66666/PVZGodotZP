@@ -5,7 +5,7 @@ namespace PVZGodotZP.Actors;
 /// <summary>r116 3-7 P_22 SPIKEWEED simulation state (SpikeweedComponent is the only owner).</summary>
 public sealed partial class ActorInstance
 {
-    /// <summary>100 Hz ticks elapsed since the current anim_attack clip started (0 on the start tick).</summary>
+    /// <summary>100 Hz animation updates completed since anim_attack started (1 on the entry tick; UpdateReanim runs at that tick's end).</summary>
     public int SpikeweedAttackTicks { get; set; }
     /// <summary>True once the anim_attack frames have completed and the source PlayIdleAnim roll happened.</summary>
     public bool SpikeweedAttackClipDone { get; set; }

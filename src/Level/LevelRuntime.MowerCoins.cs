@@ -91,8 +91,12 @@ public sealed partial class LevelRuntime
         var mower = GetBottomUntriggeredMower();
         if (!_mowerCoinSchedule.Tick(CanDropLoot, mower != null) || mower is null)
             return;
-        // mPosY is the mower row baseline + 23 (LevelRuntime.MowerYOffset / Mower::Initialize).
-        var mowerY = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain) + MowerYOffset;
+        // Board.cpp 1780 AddCoin(aLawnMower->mPosX + 40, aLawnMower->mPosY + 40): use the
+        // mower's live mPosY, never a reconstructed row-top. A roof cleaner initializes
+        // mPosY at the intro X (-160) and keeps it while ROLLING_IN/READY; that value is
+        // 40 px below the column-0 row baseline on the roof. Recomputing from GridToPixelY(0)
+        // raised the roof mower payout coin 40 px above its source anchor.
+        var mowerY = mower.Y;
         // C++ AddCoin(int,int): float-to-int truncation of mPosX+40 / mPosY+40.
         var coinX = (int)(mower.X + MowerCoinRules.CoinOffsetX);
         var coinY = (int)(mowerY + MowerCoinRules.CoinOffsetY);

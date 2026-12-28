@@ -59,6 +59,11 @@ public static class LevelLayerZ
     public const int TopParticle = HighestBoardZ + 1;
     /// <summary>Cursor preview: same layer/z as TOP, earlier tree sibling than EntityRoot.</summary>
     public const int CursorPreview = TopParticle;
+    /// <summary>v1.0.10 Board.cpp 6248-6254 / Plant::DrawMagnetItemsOnTop: magnet item sprites that are
+    /// drawn on top use MakeRenderOrder(RENDER_LAYER_TOP, 0, -1) i.e. TOP−1. In this compressed
+    /// stack that is TopParticle−1 == HighestBoardZ; it is still above every plant/zombie band
+    /// (highest plant/zombie/health/fwoosh is 589) and below CursorPreview/Fog/HUD.</summary>
+    public const int MagnetItemsOnTop = TopParticle - 1;
     /// <summary>RENDER_LAYER_FOG / storm: strictly above TOP particles/preview, below AboveFog/UI.</summary>
     public const int Fog = TopParticle + 2;
     /// <summary>R17-M01: RENDER_LAYER_FOG+1 (500001 Plantern shine), strictly above Fog.</summary>

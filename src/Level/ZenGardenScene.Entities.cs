@@ -64,6 +64,10 @@ public partial class ZenGardenScene
         }
         _coins.Add(coin);
         ApplyCoinVisual(coin);
+        // Coin.cpp:1310-1321 PlayLaunchSound: diamond and chocolate/present coins get FOLEY_CHIME.
+        if (kind is CoinKind.Diamond or CoinKind.Chocolate or CoinKind.AwardChocolate or CoinKind.PresentPlant
+            or CoinKind.AwardPresent or CoinKind.PresentMinigames or CoinKind.PresentPuzzleMode)
+            PlayZenFoley("chime", "Coin::PlayLaunchSound");
         return coin;
     }
 
@@ -121,7 +125,8 @@ public partial class ZenGardenScene
         if (!c.HitGround)
         {
             c.HitGround = true;
-            PlaySfx("tap.ogg", -12f);
+            // Coin.cpp:1323-1330 PlayGroundSound: only COIN_GOLD plays FOLEY_MONEYFALLS.
+            if (c.Kind == CoinKind.Gold) PlayZenFoley("moneyfalls", "Coin::PlayGroundSound");
         }
         c.Y = c.GroundY;
         c.X = Mathf.Round(c.X);
@@ -135,9 +140,26 @@ public partial class ZenGardenScene
         if (c == null || c.Collected) return;
         c.Collected = true;
         c.CollectTicks = 0;
-        // Coin::PlayCollectSound: silver/gold => FOLEY_COIN (coin.ogg); diamond => SOUND_DIAMOND.
-        if (c.Kind == CoinKind.Diamond) PlaySfx("diamond.ogg");
-        else PlaySfx("coin.ogg");
+        // Coin::PlayCollectSound (Coin.cpp:1332-1372): silver/gold => FOLEY_COIN (pitch range 10);
+        // diamond => SOUND_DIAMOND (PlaySample, no pitch/guard); chocolate/present => FOLEY_PRIZE.
+        switch (c.Kind)
+        {
+            case CoinKind.Silver:
+            case CoinKind.Gold:
+                PlayZenFoley("coin_collected", "Coin::PlayCollectSound");
+                break;
+            case CoinKind.Diamond:
+                PlaySfx("diamond.ogg");
+                break;
+            case CoinKind.Chocolate:
+            case CoinKind.AwardChocolate:
+            case CoinKind.PresentPlant:
+            case CoinKind.AwardPresent:
+            case CoinKind.PresentMinigames:
+            case CoinKind.PresentPuzzleMode:
+                PlayZenFoley("prize", "Coin::PlayCollectSound");
+                break;
+        }
     }
 
     /// <summary>Click hit test over the coin list (source iterates top-most / latest first).</summary>
@@ -284,7 +306,7 @@ public partial class ZenGardenScene
                 anim = "anim_water";
                 pos = new Vector2(px + 32, py);
             }
-            PlaySfx("watering.ogg");
+            PlayZenFoley("watering", "MouseDownWithFeedingTool");
         }
         else if (tool == ZenTool.Fertilizer)
         {
@@ -292,7 +314,7 @@ public partial class ZenGardenScene
             anim = "anim_all";
             pos = new Vector2(px, py);
             ConsumeRaw(ZenStoreIds.Fertilizer, 1);
-            PlaySfx("fertilizer.ogg");
+            PlayZenFoley("fertilizer", "MouseDownWithFeedingTool");
         }
         else if (tool == ZenTool.BugSpray)
         {
@@ -300,7 +322,7 @@ public partial class ZenGardenScene
             anim = "anim_all";
             pos = new Vector2(px + 54, py);
             ConsumeRaw(ZenStoreIds.BugSpray, 1);
-            PlaySfx("bugspray.ogg");
+            PlayZenFoley("bugspray", "MouseDownWithFeedingTool");
         }
         else if (tool == ZenTool.Phonograph)
         {
@@ -308,7 +330,7 @@ public partial class ZenGardenScene
             anim = "anim_all";
             rateFps = 20f;
             pos = new Vector2(px + 20, py + 34);
-            PlaySfx("phonograph.ogg", -8f);
+            PlayZenFoley("phonograph", "MouseDownWithFeedingTool");
         }
         else
         {
@@ -317,7 +339,8 @@ public partial class ZenGardenScene
         if (def == null) return;
         if (def.FindAnimation(anim) == null) anim = def.FirstAnimation?.Name ?? "anim_all";
         var fps = MathF.Max(1f, def.Fps);
-        var player = new ReanimPlayer { Name = "ZenTool", AutoAdvance = true, ZIndex = 1500, Position = pos };
+        // GridItem ZEN_TOOL uses RENDER_LAYER_ABOVE_UI (800000), i.e. above Board's top UI.
+        var player = new ReanimPlayer { Name = "ZenTool", AutoAdvance = true, ZIndex = 2300, Position = pos };
         var playSpeed = rateFps > 0f ? rateFps / fps : 1f;
         player.Configure(def, anim, loop: false, speed: playSpeed);
         _entityLayer.AddChild(player);
@@ -792,7 +815,8 @@ public partial class ZenGardenScene
             _stinkyPlayer.Position = new Vector2(_stinky.PosX, _stinky.PosY);
         }
         _stinkyPlayer.ZIndex = 100 + Mathf.RoundToInt(_stinky.PosY - 30f);
-        _stinkyPlayer.Modulate = _hoverStinky ? new Color(1.25f, 1.25f, 1.25f) : Colors.White;
+        // GridItem::Draw 215-220: highlighted Stinky is an additive white copy at alpha196.
+        _stinkyPlayer.SetExtraAdditiveColor(_hoverStinky ? new Color(1f, 1f, 1f, 196f / 255f) : Colors.Black);
         SyncStinkyTrailGhosts();
     }
 

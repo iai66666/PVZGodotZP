@@ -154,6 +154,8 @@ public sealed class RowAreaAttackComponent : IActorComponent
 
     private void StartShot(ActorInstance actor, ActorContext context, bool secondary = false)
     {
+        // Plant::FindTargetAndFire 721 calls EndBlink when the attack clip begins (Gloom).
+        actor.PlantBlink?.EndBlink();
         actor.ShotGeneration++;
         actor.ShotActive = true;
         actor.ShotTick = 0;

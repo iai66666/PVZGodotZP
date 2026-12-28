@@ -996,10 +996,28 @@ public sealed partial class ActorInstance
         return newlyChilled;
     }
 
-    /// <summary>Plant::Animate decrements both eaten countdowns once per 100 Hz update.
-    /// A countdown written by an event during hostTick N is already the post-Animate value
-    /// in the original plant-before-zombie order, so it skips one decrement when this
-    /// bridge happens to visit its plant after the zombie in the same tick.</summary>
+    /// <summary>1051 Plant::UpdateProductionPlant 1016-1021 (shared by MakesSun() and
+    /// SEED_MARIGOLD through Plant.cpp:2589): after the launch counter is decremented, while
+    /// it is <=100 the eaten-flash countdown is raised to
+    /// max(old, round(TodAnimateCurve(100,0,counter,0,100,CURVE_LINEAR))) = max(old,100-counter).
+    /// The same tick's Plant::Animate (3466-3468) then decrements it (Step plant tail).</summary>
+    public void RefreshProductionFlash(int launchCounter, int glowTicks = 100)
+    {
+        if (glowTicks <= 0 || launchCounter > glowTicks)
+            return;
+        // TodAnimateCurveFloatTime -> TodCurveEvaluateClamped: age>=1 (launch counter
+        // below 0, e.g. Marigold's legal initial roll 0 then -- = -1) returns the end 100.
+        var glow = Math.Clamp(glowTicks - launchCounter, 0, glowTicks);
+        if (glow > EatenFlashCountdown)
+            EatenFlashCountdown = glow;
+    }
+
+    /// <summary>Original Plant::Animate 3453-3469 decrements both eaten countdowns once per
+    /// 100 Hz update, AFTER UpdateAbilities/UpdateProductionPlant and BEFORE AnimateNuts.
+    /// ActorSimulation.Step calls this in that exact Plant::Animate position. A countdown
+    /// written by an event during hostTick N is already the post-Animate value when a
+    /// non-plants-first legacy tick order visits the plant after the zombie, so it skips one
+    /// decrement for that tick.</summary>
     public void TickEatenCountdowns(int hostTick = -1)
     {
         if (RecentlyEatenCountdown > 0 && !(hostTick >= 0 && RecentlyEatenSetTick == hostTick))

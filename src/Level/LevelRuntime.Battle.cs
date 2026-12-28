@@ -921,13 +921,20 @@ public sealed partial class LevelRuntime
         GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
     }
 
-    /// <summary>Coin::MouseHitTest sun eligibility (unchanged radius). Shared with the r72
-    /// click resolver so suns follow the same original topmost-coin selection as money.</summary>
+    /// <summary>
+    /// Coin::MouseHitTest eligibility + v1.0.10 size-following collection range. 1051 PC
+    /// Coin::MouseHitTest (reference Coin.cpp:1413-1459) uses mPos/mWidth(60) plus extra 15
+    /// only for COIN_SUN; the project keeps its simpler 34 px circle centre baseline at 25
+    /// value but scales that disc by the token's CURRENT displayed mScale (sun.Scale). A
+    /// growing FROM_PLANT sun therefore grows its clickable area with its sprite, 15 value
+    /// shrinks to 17 px, and the capped 50/75/100+ large suns reach 68 px instead of the
+    /// previous fixed 34 px under-hit. Shared with r72 topmost-coin resolution.
+    /// </summary>
     private bool SunHitTest(in SunToken sun, Vector2 position)
     {
         if (sun.Collected || sun.FadeTicks > 0)
             return false;
-        return new Vector2(sun.X, sun.Y).DistanceTo(position) <= 34f;
+        return SunCoinRules.SunHitContains(sun.X, sun.Y, sun.Scale, position.X, position.Y);
     }
 
     /// <summary>点击阳光：只加阳光，不生成 +25 文本/粒子（用户 bug 约束）。</summary>
@@ -965,7 +972,7 @@ public sealed partial class LevelRuntime
     /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.
     /// <paramref name="startScale"/> is the pre-value-ratio CoinInitialize mScale (0.4): the
     /// token's stored mScale is startScale * SunScaleForValue(value), mirroring the original
-    /// "set 0.4 then multiply GetSunScale" order (15 -> .2, 25 -> .4, 50 -> .8, 123 -> 1.968).</summary>
+    /// "set 0.4 then multiply GetSunScale" order (15 -> .2, 25 -> .4, 50/75/100+ -> .8 after v1.0.10 cap).</summary>
     public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY,
         float groundY, float startScale)
     {

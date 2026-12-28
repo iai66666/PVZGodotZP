@@ -266,9 +266,9 @@ public partial class ZenGardenScene
                 ApplyVisualTransition(v, outcome.VisualTransition);
             if (outcome.Coin is { } kind)
             {
-                PlaySfx("throw.ogg"); // ZenGarden.cpp:2254 FOLEY_SPAWN_SUN (plant production)
+                // ZenGarden.cpp:2215 PlantUpdateProduction: FOLEY_SPAWN_SUN only, then AddCoin.
+                PlayZenFoley("spawn_sun", "PlantUpdateProduction");
                 AddCoin(kind, Mathf.RoundToInt(v.PixelX), Mathf.RoundToInt(v.PixelY));
-                PlaySfx("prize.ogg", -6f);
             }
         }
     }
@@ -588,7 +588,8 @@ public partial class ZenGardenScene
         };
         if (_cartIconView == null || !GodotObject.IsInstanceValid(_cartIconView))
         {
-            _cartIconView = new ZenPottedIconView { Name = "ZenCartIcon", ZIndex = 2200 };
+            // Part of the bottom HUD (DrawZenWheelBarrowButton), not of top UI.
+            _cartIconView = new ZenPottedIconView { Name = "ZenCartIcon", ZIndex = -70 };
             _entityLayer.AddChild(_cartIconView);
             _cartIconIndex = -1;
             _cartIconScaleKey = -1;

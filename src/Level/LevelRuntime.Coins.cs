@@ -143,6 +143,29 @@ public sealed partial class LevelRuntime
     // (LevelScene.SyncHudCollectTargets). Default = the original (39,558) target.
     public Vector2 CoinCollectTarget { get; set; } = new(CoinRules.CoinBankTargetX, CoinRules.CoinBankTargetY);
 
+    /// <summary>Original GetDialog(DIALOG_STORE) condition for Coin::UpdateCollected 607-611.
+    /// LevelScene sets it from IsAwardStoreOpen/IsChooserStoreOpen each frame (the runtime is
+    /// frozen while those modal overlays are up, but the destination still matches 1051).</summary>
+    public bool StoreDialogOpen { get; set; }
+
+    /// <summary>
+    /// Coin::UpdateCollected 602-615 money destination:
+    ///   store dialog               -> (662,546)
+    ///   Dave on-screen (or Zen)    -> X=442, Y unchanged (558)
+    ///   otherwise                  -> CoinCollectTarget (39,558 original content coords)
+    /// 16:9 keeps these original 4:3 content coordinates; the HUD-offset is a presentation-only
+    /// parent offset applied in LevelScene.SyncCoinViews (LevelScene.Widescreen.cs r75).
+    /// </summary>
+    public Vector2 CoinCollectTargetFor(CoinKind kind)
+    {
+        if (CoinRules.IsMoney(kind))
+        {
+            if (StoreDialogOpen) return new Vector2(662f, 546f);
+            if (DaveVisible) return new Vector2(442f, CoinCollectTarget.Y);
+        }
+        return CoinCollectTarget;
+    }
+
     private void InitializeCoinRuntime(int walletCoins, int purchases, long coinsEarnedTotal)
     {
         _walletCoins = CoinRules.ClampWallet(walletCoins);
@@ -1103,8 +1126,9 @@ public sealed partial class LevelRuntime
             {
                 // Coin::UpdateCollected: both axes move abs(delta)/21 toward (39,558); the
                 // distance is the pre-move distance and money scores only when it is < 12.
-                var targetX = CoinCollectTarget.X;
-                var targetY = CoinCollectTarget.Y;
+                var collectTarget = CoinCollectTargetFor(coin.Kind);
+                var targetX = collectTarget.X;
+                var targetY = collectTarget.Y;
                 var deltaX = MathF.Abs(coin.X - targetX);
                 var deltaY = MathF.Abs(coin.Y - targetY);
                 var nextX = coin.X;

@@ -293,6 +293,11 @@ public sealed class ShooterComponent : IActorComponent
 
     private void StartShot(ActorInstance actor, ActorContext context, bool secondary = false)
     {
+        // Plant::FindTargetAndFire 721: a successful target acquisition ends any blink clip
+        // already attached, before StartBlend/SetFramesForLayer selects the shooting clip.
+        // Blocking new blinks while ShotActive is not enough: an active clip from the prior
+        // tick would otherwise keep drawing over the shot animation.
+        actor.PlantBlink?.EndBlink();
         if (_shoot is null)
         {
             // Legacy/data-only shooters with no animation contract keep the old fallback.

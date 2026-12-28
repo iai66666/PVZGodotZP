@@ -48,11 +48,16 @@ public partial class ZenGardenScene : Control
     internal MenuFont? FontDialogBody { get; private set; }
     internal MenuFont? FontDialogButton { get; private set; }
     internal MenuFont? FontTiny { get; private set; }
+    internal MenuFont? FontMoney { get; private set; }
     internal bool IsChinese => _loc?.IsChinese == true;
 
     private ZenSceneLayer _backdropLayer = null!;
     private ZenSceneLayer _overlayLayer = null!;
+    private ZenSceneLayer _bottomHudLayer = null!;
     private ZenSceneLayer _hudLayer = null!;
+    private ZenSceneLayer _topHudLayer = null!;
+    private ZenSceneLayer _dialogLayer = null!;
+    private ZenSceneLayer _plantOverlayLayer = null!;
     private ZenSceneLayer _shadowLayer = null!;
     private Node2D _entityLayer = null!;
 
@@ -82,6 +87,7 @@ public partial class ZenGardenScene : Control
     private string _adviceKey = string.Empty;
     private int _adviceTicksLeft;
     private bool _tutorialArrowWatering;
+    private int _coinBankFadeCount;
 
     // pointer / cursor
     private Vector2 _pointer = new(-1f, -1f);
@@ -161,7 +167,11 @@ public partial class ZenGardenScene : Control
         if (potDefinition != null && _assets.ReanimLibrary != null)
             _assets.ReanimLibrary.RegisterImageAlias(potDefinition, "IMAGE_REANIM_POT_TOP_DARK", "reanim/Pot_top_dark.png");
 
-        // 16:9/4:3: backdrop layers below, entities (reanim players) in the middle, HUD above.
+        // 1051 render-layer order (Board.cpp RenderLayer values): backdrop -> additive
+        // wave/overlay -> bottom HUD (toolbar, next-garden, menu/store) -> plant shadows
+        // -> plants/coins/particles -> plant-need overlays -> coin bank -> speech bubble
+        // -> Crazy Dave -> advice/cursor/tooltip -> above-UI ZEN_TOOL animations/dialog.
+        // In particular the toolbar belongs BELOW plants and Dave belongs ABOVE the bubble.
         _backdropLayer = new ZenSceneLayer { Name = "ZenBackdrop", ZIndex = -100, DrawAction = DrawBackdropLayer };
         AddChild(_backdropLayer);
         _overlayLayer = new ZenSceneLayer
@@ -170,12 +180,20 @@ public partial class ZenGardenScene : Control
             Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         };
         AddChild(_overlayLayer);
+        _bottomHudLayer = new ZenSceneLayer { Name = "ZenBottomHud", ZIndex = -80, DrawAction = DrawBottomHudLayer };
+        AddChild(_bottomHudLayer);
         _shadowLayer = new ZenSceneLayer { Name = "ZenPlantShadows", ZIndex = -50, DrawAction = DrawPlantShadows };
         AddChild(_shadowLayer);
         _entityLayer = new Node2D { Name = "ZenEntities", ZIndex = 0 };
         AddChild(_entityLayer);
+        _plantOverlayLayer = new ZenSceneLayer { Name = "ZenPlantOverlays", ZIndex = 550, DrawAction = DrawPlantOverlayLayer };
+        AddChild(_plantOverlayLayer);
         _hudLayer = new ZenSceneLayer { Name = "ZenHud", ZIndex = 2000, DrawAction = DrawHudLayer };
         AddChild(_hudLayer);
+        _topHudLayer = new ZenSceneLayer { Name = "ZenTopHud", ZIndex = 2200, DrawAction = DrawTopHudLayer };
+        AddChild(_topHudLayer);
+        _dialogLayer = new ZenSceneLayer { Name = "ZenDialog", ZIndex = 2600, DrawAction = DrawDialogLayer };
+        AddChild(_dialogLayer);
 
         _started = true;
         PlayZenMusic();
@@ -234,13 +252,17 @@ public partial class ZenGardenScene : Control
         }
         FontCharges = whiteHouse ?? _assets.Font("HouseofTerror16") ?? _loc?.SmallFont;
         FontTiny = _loc?.SmallFont ?? FontCharges;
-        // MessageWidget fonts: EN HouseofTerror families, CN localized V2 hint face.
+        // MessageWidget::GetFont = FONT_HOUSEOFTERROR28. CN V2's MessageWidget draws
+        // font3 (cn36) at 7/9 with the gdi42 cell advance; cn24b was a synthetic face,
+        // not the original advice face (same correction LevelScene uses).
         FontAdvice = IsChinese
-            ? _loc?.HintFont ?? _assets.Font("cn24b") ?? _assets.Font("HouseofTerror28")
+            ? _assets.Font("cn36") ?? _loc?.HintFont ?? _assets.Font("HouseofTerror28")
             : _assets.Font("HouseofTerror28") ?? _loc?.HintFont;
         FontDialogTitle = IsChinese ? _assets.Font("cn19") ?? _loc?.Font : _assets.Font("DwarvenTodcraft24");
         FontDialogBody = IsChinese ? _assets.Font("cn15") ?? _loc?.Font : _assets.Font("DwarvenTodcraft15");
         FontDialogButton = IsChinese ? _assets.Font("cn19") ?? _loc?.Font : _assets.Font("DwarvenTodcraft18GreenInset");
+        // Board::DrawUICoinBank: FONT_CONTINUUMBOLD14 money readout.
+        FontMoney = _assets.Font("ContinuumBold14");
     }
 
     private void OnViewportSizeChanged() => RefreshLayers();
@@ -360,6 +382,7 @@ public partial class ZenGardenScene : Control
         _adviceTicksLeft = Math.Max(0, ticks);
         _adviceTicksRunning = ticks > 0; // ticks==0: stays until replaced/cleared
         _adviceTall = tall;
+        _adviceBandStyle = AdviceStyleForKey(key);
     }
 
     private bool _adviceTall;
@@ -434,9 +457,9 @@ public partial class ZenGardenScene : Control
         _lastSfx = file;
         _sfxCount++;
         _sfxHistory.Add(file);
-        if (!_assets.HasFile("sounds/" + file)) return;
+        if (!_assets.HasFile("sounds/" + file)) { RecordZenSample(file, volumeDb, false); return; }
         var stream = _assets.Sound(file);
-        if (stream == null) return;
+        if (stream == null) { RecordZenSample(file, volumeDb, false); return; }
         if (AudioDirector.Instance != null)
             AudioDirector.Instance.PlaySfx(stream, volumeDb);
         else
@@ -446,6 +469,7 @@ public partial class ZenGardenScene : Control
             player.Finished += player.QueueFree;
             player.Play();
         }
+        RecordZenSample(file, volumeDb, true);
     }
 
     // ------------------------------------------------------------------ main loop
@@ -526,6 +550,9 @@ public partial class ZenGardenScene : Control
             }
         }
 
+        // Board::Update decrements mCoinBankFadeCount every tick while it is non-zero.
+        if (_coinBankFadeCount > 0) _coinBankFadeCount--;
+
         // --- UpdatePlantNeeds (all stored plants, across all gardens)
         var state = State;
         if (state != null)
@@ -573,6 +600,7 @@ public partial class ZenGardenScene : Control
                 GD.PushWarning("ZEN exit LeaveGarden failed: " + exception.Message);
             }
         }
+        ReleaseZenFoleyBank();
     }
 
     internal void RequestReturnToMainMenu()
@@ -599,7 +627,11 @@ public partial class ZenGardenScene : Control
     {
         _backdropLayer?.QueueRedraw();
         _overlayLayer?.QueueRedraw();
+        _bottomHudLayer?.QueueRedraw();
         _shadowLayer?.QueueRedraw();
+        _plantOverlayLayer?.QueueRedraw();
         _hudLayer?.QueueRedraw();
+        _topHudLayer?.QueueRedraw();
+        _dialogLayer?.QueueRedraw();
     }
 }

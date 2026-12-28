@@ -42,7 +42,11 @@ public partial class ZenGardenScene
     internal void ProbeHideForeground()
     {
         if (_entityLayer != null) _entityLayer.Visible = false;
+        if (_bottomHudLayer != null) _bottomHudLayer.Visible = false;
+        if (_plantOverlayLayer != null) _plantOverlayLayer.Visible = false;
         if (_hudLayer != null) _hudLayer.Visible = false;
+        if (_topHudLayer != null) _topHudLayer.Visible = false;
+        if (_dialogLayer != null) _dialogLayer.Visible = false;
         if (_shadowLayer != null) _shadowLayer.Visible = false;
     }
     internal void ProbeSetPointer(Vector2 point)
@@ -212,6 +216,18 @@ public partial class ZenGardenScene
     internal bool ProbeHasViewAt(Vector2 p) => FindViewAtPixel(p) != null;
     internal int ProbeHighlightedCount => _highlightedPlants.Count;
     internal bool ProbeHighlightedContainsView(int viewIndex) => viewIndex >= 0 && viewIndex < _views.Count && _highlightedPlants.Contains(_views[viewIndex].Index);
+    internal string ProbeActiveTooltipText => ActiveTooltip()?.Text ?? string.Empty;
+    internal void ProbeSetPressedChrome(int value) => _pressedChrome = value;
+    internal void ProbeSetSellPressed(int value) => _sellPressedButton = value;
+    internal Rect2 ProbeSellDialogRectLive => BuildSellDialogLayout().Rect;
+    internal Rect2 ProbeSellYesRectLive => BuildSellDialogLayout().YesRect;
+    internal Rect2 ProbeSellNoRectLive => BuildSellDialogLayout().NoRect;
+    internal void ProbeShowAdvice(string key, int ticks = 1500) => ShowAdvice(key, tall: false, ticks: ticks);
+    internal string ProbeAdviceFontName => FontAdvice?.Name ?? string.Empty;
+    internal string ProbeMoneyFontName => FontMoney?.Name ?? string.Empty;
+    internal int ProbeCoinBankFade => _coinBankFadeCount;
+    internal bool ProbeGoldWatering => ZenGardenProfiles.GetInventory(_profile).HasGoldWateringCan;
+    internal void ProbeSetGoldWatering(bool on) => _profile.StorePurchases[ZenStoreIds.GoldWateringCan] = on ? 1 : 0;
     internal int ProbeGoldRangeCount(Vector2 p)
     {
         var n = 0;
@@ -219,6 +235,7 @@ public partial class ZenGardenScene
             if (ZenGardenRules.IsInGoldWateringCanRange(Mathf.RoundToInt(p.X), Mathf.RoundToInt(p.Y), v.PixelX, v.PixelY)) n++;
         return n;
     }
+
 }
 
 /// <summary>
@@ -253,7 +270,7 @@ public sealed class ZenProbeDriver
         Delay = delay;
         KeepOpen = keepOpen;
         GardenArg = garden;
-        if (mode == "tutorial" || mode == "care")
+        if (mode == "tutorial" || mode == "care" || mode == "audio")
         {
             Clock = new ZenFixedClock(1798406400L); // fixed local time for deterministic needs gating
             RngSeed = 0x5A17C0DEu;
@@ -303,6 +320,11 @@ public sealed class ZenProbeDriver
 
     public void Tick(ZenGardenScene scene, double delta)
     {
+        if (Mode == "ui")
+        {
+            if (!_started) { _started = true; _ = RunUiAuditAsync(scene); }
+            return;
+        }
         if (Mode == "tutorial")
         {
             if (!_started) { _started = true; _ = RunTutorialAsync(scene); }
@@ -311,6 +333,11 @@ public sealed class ZenProbeDriver
         if (Mode == "care")
         {
             if (!_started) { _started = true; _ = RunCareAsync(scene); }
+            return;
+        }
+        if (Mode == "audio")
+        {
+            if (!_started) { _started = true; _ = RunAudioAsync(scene); }
             return;
         }
         if (Mode == "fade")
@@ -466,6 +493,242 @@ public sealed class ZenProbeDriver
     }
 
     private static Vector2 CenterOf(Rect2 r) => new(r.Position.X + r.Size.X * 0.5f, r.Position.Y + r.Size.Y * 0.5f);
+
+    /// <summary>v1.0.11 audio audit: real-window walk through the 1051 Zen sound call sites,
+    /// asserting the production AudioDirector Foley journal (row type, file, pitch, 0 dB gain,
+    /// 10-tick same-type guard, coin launch/ground/collect, sell dialog and store music).</summary>
+    private async Task RunAudioAsync(ZenGardenScene scene)
+    {
+        await NextFrame(scene);
+        await NextFrame(scene);
+        var audio = AudioDirector.Instance;
+        var log = scene.ProbeAudioLog;
+        Check("audio.music.start", audio?.CurrentMusic?.Track == "zen_garden", $"track={audio?.CurrentMusic?.Track}");
+        int Foley(string cue, string file, int from = 0)
+        {
+            for (var i = from; i < log.Count; i++)
+                if (log[i].Kind == "foley" && log[i].Cue == cue && log[i].File == file) return i;
+            return -1;
+        }
+        int Sample(string file, int from = 0)
+        {
+            for (var i = from; i < log.Count; i++)
+                if (log[i].Kind == "sample" && log[i].File == file) return i;
+            return -1;
+        }
+        string Ev(ZenGardenScene.ZenAudioEvent? e) => e == null ? "null" : $"{e.Kind} cue={e.Cue} file={e.File} accepted={e.Accepted} type={e.FoleyType} pitchDrawn={e.PitchDrawn} semis={e.PitchSemitones:0.###} scale={e.PitchScale:0.###} vol={e.VolumeDb:0.#} tick={e.Tick} source={e.Source}";
+
+        // ---- FOLEY_DROP: tap2.ogg, 0 dB, no pitch; 10-tick same-type guard on Board right-click cancel
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.ProbeSetCursorTool(ZenTool.WateringCan);
+        scene.ProbePointerDown(new Vector2(400f, 300f), right: true);
+        var firstDrop = log.Count > 0 ? log[0] : null;
+        Check("audio.drop.fileAndVolume", firstDrop != null && firstDrop.Cue == "drop" && firstDrop.File == "tap2.ogg" && firstDrop.Accepted && firstDrop.FoleyType == 9 && firstDrop.VolumeDb == 0f && !firstDrop.PitchDrawn, Ev(firstDrop));
+        var dTick = firstDrop?.Tick ?? -1;
+        scene.ProbeSetCursorTool(ZenTool.WateringCan);
+        scene.ProbePointerDown(new Vector2(400f, 300f), right: true);
+        var secondDrop = log.Count > 1 ? log[1] : null;
+        Check("audio.drop.guard.sameTickBlocked", secondDrop != null && !secondDrop.Accepted && secondDrop.Cue == "drop" && secondDrop.File.Length == 0, Ev(secondDrop));
+        scene.ProbeTick(9);
+        scene.ProbeSetCursorTool(ZenTool.WateringCan);
+        scene.ProbePointerDown(new Vector2(400f, 300f), right: true);
+        var thirdDrop = log.Count > 2 ? log[2] : null;
+        Check("audio.drop.guard.delta9Blocked", thirdDrop != null && !thirdDrop.Accepted && thirdDrop.Cue == "drop", Ev(thirdDrop));
+        scene.ProbeTick(1);
+        scene.ProbeSetCursorTool(ZenTool.WateringCan);
+        scene.ProbePointerDown(new Vector2(400f, 300f), right: true);
+        var fourthDrop = log.Count > 3 ? log[3] : null;
+        Check("audio.drop.guard.delta10Accepted", fourthDrop != null && fourthDrop.Accepted && fourthDrop.File == "tap2.ogg" && fourthDrop.Tick - dTick >= 10, Ev(fourthDrop));
+
+        // ---- FOLEY_WATERING row 77 pitchRange 10, 0 dB; blocked requests still draw pitch before core
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.PlayZenFoley("watering", "probe:gate");
+        scene.PlayZenFoley("watering", "probe:gate");
+        var w0 = log.Count > 0 ? log[0] : null;
+        var w1 = log.Count > 1 ? log[1] : null;
+        Check("audio.watering.pitchRangeAndVolume", w0 != null && w0.Accepted && w0.FoleyType == 77 && w0.PitchDrawn && w0.PitchSemitones >= 0f && w0.PitchSemitones <= 10f && w0.VolumeDb == 0f && MathF.Abs(w0.PitchScale - PVZGodotZP.Actors.FoleyRules.PitchScale(w0.PitchSemitones)) < 0.0001f, Ev(w0));
+        Check("audio.watering.pitchDrawnBeforeGuardBlocked", w1 != null && !w1.Accepted && w1.PitchDrawn && w1.FoleyType == 77, Ev(w1));
+
+        // ---- Board::PickUpTool: successful tools use FOLEY_DROP; depleted fertilizer uses SOUND_BUZZER
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.WateringCan);
+        var pickupDrop = log.Count == 1 ? log[0] : null;
+        Check("audio.pickup.wateringCan.drop", pickupDrop != null && pickupDrop.Cue == "drop" && pickupDrop.File == "tap2.ogg" && pickupDrop.Accepted && scene.CursorTool == ZenTool.WateringCan, Ev(pickupDrop));
+        scene.ProbeCancelTool();
+        var purchases = scene.Profile!.StorePurchases!;
+        var rawFert = ZenStoreIds.GetRaw(purchases, ZenStoreIds.Fertilizer);
+        ZenStoreIds.SetRaw(purchases, ZenStoreIds.Fertilizer, ZenStoreIds.PurchaseCountOffset);
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.Fertilizer);
+        var buzzer = log.Count == 1 ? log[0] : null;
+        Check("audio.pickup.depletedFertilizer.buzzer", buzzer != null && buzzer.Kind == "sample" && buzzer.File == "buzzer.ogg" && buzzer.Accepted && scene.CursorTool == null, Ev(buzzer));
+        ZenStoreIds.SetRaw(purchases, ZenStoreIds.Fertilizer, rawFert);
+
+        // ---- MouseDownWithFeedingTool with no highlighted plant: no sound at all
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.ProbeSetCursorTool(ZenTool.WateringCan);
+        scene.ProbePointerDown(new Vector2(760f, 560f));
+        Check("audio.feeding.emptyNoSound", log.Count == 0 && scene.CursorTool == null, $"events={log.Count} cursor={scene.CursorTool}");
+
+        // ---- PlantWatered: watering.ogg at tool start, FOLEY_SPAWN_SUN throw.ogg at completion (no plant_water)
+        scene.ProbeTick(12);
+        scene.ProbeSeedFixturePlant("SUNFLOWER", 0, 0, PottedPlantAge.Full, PottedPlantNeed.None, 20, 0, 0);
+        await NextFrame(scene);
+        var vp0 = scene.ProbeViewPixel(0);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.WateringCan);
+        scene.ProbePointerDown(vp0 + new Vector2(40f, 40f));
+        var wStart = Foley("watering", "watering.ogg");
+        Check("audio.water.startWatering", wStart >= 0 && log[wStart].Accepted && log[wStart].FoleyType == 77 && log[wStart].PitchDrawn && log[wStart].PitchSemitones >= 0f && log[wStart].PitchSemitones <= 10f && log[wStart].VolumeDb == 0f && log[wStart].Source == "MouseDownWithFeedingTool", wStart >= 0 ? Ev(log[wStart]) : "no watering");
+        var waterOk = await WaitUntil(() => (scene.Profile?.ZenGarden?.Plants[0].TimesFed ?? 0) >= 1, 5000);
+        Check("audio.water.complete", waterOk, $"timesFed={scene.Profile?.ZenGarden?.Plants[0].TimesFed}");
+        var wSun = Foley("spawn_sun", "throw.ogg");
+        Check("audio.water.spawnSun", wSun >= 0 && log[wSun].Accepted && log[wSun].FoleyType == 4 && log[wSun].PitchDrawn && log[wSun].PitchSemitones >= 0f && log[wSun].PitchSemitones <= 10f && log[wSun].VolumeDb == 0f && log[wSun].Source == "PlantWatered", wSun >= 0 ? Ev(log[wSun]) : "no spawn_sun");
+        Check("audio.water.noExtraPlantWater", Foley("plant_water", "plant_water.ogg") < 0, $"events={log.Count}");
+
+        // ---- PlantFertilized Sprout->Small: loadingbar_flower sample before FOLEY_SPAWN_SUN; no plantgrow foley
+        scene.ProbeTick(12);
+        scene.ProbeSeedFixturePlant("PEASHOOTER", 4, 0, PottedPlantAge.Sprout, PottedPlantNeed.None, 20, 0, 3);
+        await NextFrame(scene);
+        var sproutPlantIndex = scene.Profile!.ZenGarden!.Plants.Count - 1;
+        var vsp = scene.ProbeViewPixel(scene.ProbeViewCount - 1);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.Fertilizer);
+        scene.ProbeClearAudioLog();
+        scene.ProbePointerDown(vsp + new Vector2(40f, 40f));
+        var fStart = Foley("fertilizer", "fertilizer.ogg");
+        Check("audio.fertilizer.start", fStart >= 0 && log[fStart].Accepted && log[fStart].FoleyType == 81 && !log[fStart].PitchDrawn && log[fStart].VolumeDb == 0f && log[fStart].Source == "MouseDownWithFeedingTool", fStart >= 0 ? Ev(log[fStart]) : "no fertilizer");
+        var fertOk = await WaitUntil(() => scene.Profile!.ZenGarden!.Plants[sproutPlantIndex].Age == PottedPlantAge.Small, 5000);
+        Check("audio.fertilizer.smallComplete", fertOk, $"age={scene.Profile!.ZenGarden!.Plants[sproutPlantIndex].Age}");
+        var loadIdx = Sample("loadingbar_flower.ogg");
+        var fSun = Foley("spawn_sun", "throw.ogg");
+        Check("audio.fertilizer.small.loadingbarThenSpawnSun", loadIdx >= 0 && fSun > loadIdx && log[loadIdx].Accepted && log[fSun].Accepted && log[fSun].Source == "PlantFertilized" && log[fSun].PitchDrawn && log[fSun].VolumeDb == 0f && Foley("plantgrow", "plantgrow.ogg") < 0, $"load={loadIdx} sun={fSun} {Ev(fSun < 0 ? null : log[fSun])}");
+
+        // ---- BugSpray: FOLEY_BUGSPRAY row 84 pitch 0 at start; PlantFulfillNeed FOLEY_PRIZE then FOLEY_SPAWN_SUN
+        scene.ProbeTick(12);
+        scene.ProbeSeedFixturePlant("PEASHOOTER", 5, 1, PottedPlantAge.Full, PottedPlantNeed.BugSpray, 100, 0, 3);
+        await NextFrame(scene);
+        var bugPlantIndex = scene.Profile!.ZenGarden!.Plants.Count - 1;
+        var vBug = scene.ProbeViewPixel(scene.ProbeViewCount - 1);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.BugSpray);
+        scene.ProbeClearAudioLog();
+        scene.ProbePointerDown(vBug + new Vector2(40f, 40f));
+        var bStart = Foley("bugspray", "bugspray.ogg");
+        Check("audio.bugspray.start", bStart >= 0 && log[bStart].Accepted && log[bStart].FoleyType == 84 && !log[bStart].PitchDrawn && log[bStart].VolumeDb == 0f && log[bStart].Source == "MouseDownWithFeedingTool", bStart >= 0 ? Ev(log[bStart]) : "no bugspray");
+        var bugOk = await WaitUntil(() => scene.Profile!.ZenGarden!.Plants[bugPlantIndex].Need == PottedPlantNeed.None, 7000);
+        Check("audio.bugspray.complete", bugOk, $"need={scene.Profile!.ZenGarden!.Plants[bugPlantIndex].Need}");
+        var bPrize = Foley("prize", "prize.ogg");
+        var bSun = Foley("spawn_sun", "throw.ogg", Math.Max(0, bPrize));
+        Check("audio.bugspray.prizeThenSpawnSun", bPrize >= 0 && bSun > bPrize && log[bPrize].Accepted && log[bSun].Accepted && log[bPrize].VolumeDb == 0f && log[bSun].Source == "PlantFulfillNeed", $"prize={bPrize} sun={bSun}");
+
+        // ---- Phonograph: FOLEY_PHONOGRAPH row 99 pitch 0 at start and its 2-loop completion
+        scene.ProbeTick(12);
+        scene.ProbeSeedFixturePlant("LILY_PAD", 5, 2, PottedPlantAge.Full, PottedPlantNeed.Phonograph, 100, 0, 3);
+        await NextFrame(scene);
+        var phonoPlantIndex = scene.Profile!.ZenGarden!.Plants.Count - 1;
+        var vPho = scene.ProbeViewPixel(scene.ProbeViewCount - 1);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.Phonograph);
+        scene.ProbeClearAudioLog();
+        scene.ProbePointerDown(vPho + new Vector2(40f, 40f));
+        var pStart = Foley("phonograph", "phonograph.ogg");
+        Check("audio.phonograph.start", pStart >= 0 && log[pStart].Accepted && log[pStart].FoleyType == 99 && !log[pStart].PitchDrawn && log[pStart].VolumeDb == 0f && log[pStart].Source == "MouseDownWithFeedingTool", pStart >= 0 ? Ev(log[pStart]) : "no phonograph");
+        var phonoOk = await WaitUntil(() => scene.Profile!.ZenGarden!.Plants[phonoPlantIndex].Need == PottedPlantNeed.None, 9000);
+        Check("audio.phonograph.complete", phonoOk, $"need={scene.Profile!.ZenGarden!.Plants[phonoPlantIndex].Need}");
+        var pPrize = Foley("prize", "prize.ogg");
+        var pSun = Foley("spawn_sun", "throw.ogg", Math.Max(0, pPrize));
+        Check("audio.phonograph.prizeThenSpawnSun", pPrize >= 0 && pSun > pPrize && log[pPrize].Accepted && log[pSun].Accepted && log[pSun].Source == "PlantFulfillNeed", $"prize={pPrize} sun={pSun}");
+
+        // ---- Coin.cpp: gold ground FOLEY_MONEYFALLS; collect FOLEY_COIN pitch 10; diamond launch FOLEY_CHIME and SOUND_DIAMOND collect
+        scene.ProbeClearCoins();
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        var gold = scene.AddCoin(CoinKind.Gold, 300, 300);
+        Check("audio.coin.gold.noLaunchSound", log.Count == 0, $"events={log.Count}");
+        for (var i = 0; i < 120 && Foley("moneyfalls", "moneyfalls.ogg") < 0; i++) scene.ProbeTick(1);
+        var goldLand = Foley("moneyfalls", "moneyfalls.ogg");
+        Check("audio.coin.gold.groundMoneyfalls", goldLand >= 0 && log[goldLand].Accepted && log[goldLand].FoleyType == 87 && !log[goldLand].PitchDrawn && log[goldLand].VolumeDb == 0f, goldLand >= 0 ? Ev(log[goldLand]) : "no moneyfalls");
+        scene.ProbeClearAudioLog();
+        scene.CollectCoin(gold!);
+        var goldPick = Foley("coin_collected", "coin.ogg");
+        Check("audio.coin.gold.collectCoinFoley", goldPick >= 0 && log[goldPick].Accepted && log[goldPick].FoleyType == 31 && log[goldPick].PitchDrawn && log[goldPick].PitchSemitones >= 0f && log[goldPick].PitchSemitones <= 10f && log[goldPick].VolumeDb == 0f, goldPick >= 0 ? Ev(log[goldPick]) : "no coin foley");
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        var silver = scene.AddCoin(CoinKind.Silver, 360, 300);
+        for (var i = 0; i < 120; i++) scene.ProbeTick(1);
+        Check("audio.coin.silver.noLaunchNoGround", log.Count == 0, $"events={log.Count}");
+        scene.CollectCoin(silver!);
+        var silverPick = Foley("coin_collected", "coin.ogg");
+        Check("audio.coin.silver.collectCoinFoley", silverPick >= 0 && log[silverPick].Accepted, silverPick >= 0 ? Ev(log[silverPick]) : "no silver coin foley");
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        var diamond = scene.AddCoin(CoinKind.Diamond, 500, 200);
+        var chime = Foley("chime", "chime.ogg");
+        Check("audio.coin.diamond.launchChime", chime >= 0 && log[chime].Accepted && log[chime].FoleyType == 94 && !log[chime].PitchDrawn && log[chime].VolumeDb == 0f, chime >= 0 ? Ev(log[chime]) : "no chime");
+        for (var i = 0; i < 120; i++) scene.ProbeTick(1);
+        Check("audio.coin.diamond.noGroundSound", Foley("moneyfalls", "moneyfalls.ogg") < 0, $"events={log.Count}");
+        scene.ProbeClearAudioLog();
+        scene.CollectCoin(diamond!);
+        var dPick = Sample("diamond.ogg");
+        Check("audio.coin.diamond.collectSample", log.Count == 1 && dPick == 0 && log[0].Accepted && log[0].VolumeDb == 0f, $"events={log.Count} sample={dPick}");
+
+        // ---- MouseDownWithMoneySign: no SOUND_TAP at dialog open, Dave 1700 voice plays; LawnDialog -> SOUND_GRAVEBUTTON; YES -> FOLEY_USE_SHOVEL plant2.ogg
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.MoneySign);
+        scene.ProbeClearAudioLog();
+        var sellView = scene.ProbeViewPixel(0);
+        scene.ProbePointerDown(sellView + new Vector2(40f, 40f));
+        var openVoice = scene.ProbeDaveVoiceFile;
+        Check("audio.sell.openNoTapAndVoice", log.Count == 0 && scene.IsSellDialogOpen && openVoice.StartsWith("crazydave"), $"events={log.Count} dialog={scene.IsSellDialogOpen} voice={openVoice}");
+        scene.ProbePointerDown(CenterOf(ZenGardenScene.SellNoRect));
+        var noLast = log.Count == 1 ? log[0] : null;
+        Check("audio.sell.no.gravebutton", noLast != null && noLast.Kind == "sample" && noLast.File == "gravebutton.ogg" && noLast.Accepted && scene.ProbeDaveVoiceFile.Length == 0, Ev(noLast));
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.ProbeTryPickUpTool(ZenTool.MoneySign);
+        scene.ProbeClearAudioLog();
+        scene.ProbePointerDown(scene.ProbeViewPixel(0) + new Vector2(40f, 40f));
+        var openOk = log.Count == 0 && scene.IsSellDialogOpen;
+        scene.ProbePointerDown(CenterOf(ZenGardenScene.SellYesRect));
+        var n = log.Count;
+        var useEv = n >= 2 ? log[n - 1] : null;
+        var graveEv = n >= 2 ? log[n - 2] : null;
+        Check("audio.sell.yes.gravebuttonThenUseShovel", openOk && n == 2 && graveEv != null && graveEv.Kind == "sample" && graveEv.File == "gravebutton.ogg" && useEv != null && useEv.Cue == "use_shovel" && useEv.File == "plant2.ogg" && useEv.Accepted && useEv.FoleyType == 8 && useEv.VolumeDb == 0f, $"n={n} grave={Ev(graveEv)} use={Ev(useEv)}");
+
+        // ---- NEXT_GARDEN SOUND_TAP migration, aquarium SOUND_TAPGLASS, store open/close music
+        scene.ProbeTick(12);
+        scene.ProbeClearAudioLog();
+        scene.ProbePointerDown(CenterOf(scene.ToolRect(ZenTool.NextGarden)));
+        var ngEv = log.Count > 0 ? log[log.Count - 1] : null;
+        Check("audio.nextgarden.tapMushroom", ngEv != null && ngEv.Kind == "sample" && ngEv.File == "tap.ogg" && ngEv.Accepted && scene.CurrentGarden == GardenKind.Mushroom, $"{Ev(ngEv)} garden={scene.CurrentGarden}");
+        scene.ProbeClearAudioLog();
+        scene.ProbePointerDown(CenterOf(scene.ToolRect(ZenTool.NextGarden)));
+        var ngEv2 = log.Count > 0 ? log[log.Count - 1] : null;
+        Check("audio.nextgarden.tapAquarium", ngEv2 != null && ngEv2.Kind == "sample" && ngEv2.File == "tap.ogg" && ngEv2.Accepted && scene.CurrentGarden == GardenKind.Aquarium, $"{Ev(ngEv2)} garden={scene.CurrentGarden}");
+        scene.ProbeClearAudioLog();
+        scene.ProbePointerDown(new Vector2(400f, 300f), right: true);
+        var tg = log.Count == 1 ? log[0] : null;
+        Check("audio.aquarium.tapglass", tg != null && tg.Kind == "sample" && tg.File == "tapglass.ogg" && tg.Accepted && tg.VolumeDb == 0f, Ev(tg));
+        scene.ProbePointerDown(CenterOf(scene.ToolRect(ZenTool.NextGarden)));
+        Check("audio.nextgarden.tapMain", scene.CurrentGarden == GardenKind.Main, $"garden={scene.CurrentGarden}");
+        scene.ProbeTick(12);
+        scene.ProbeOpenStore();
+        Check("audio.store.openMusic", audio?.CurrentMusic?.Track == "crazy_dave", $"track={audio?.CurrentMusic?.Track}");
+        scene.StoreOverlay?.CloseStore();
+        var restored = await WaitUntil(() => audio?.CurrentMusic?.Track == "zen_garden", 2500);
+        Check("audio.store.closeMusic", restored, $"track={audio?.CurrentMusic?.Track}");
+
+        GD.Print($"ZENPROBE AUDIO RESULT checks={_checks} failures={_failures}");
+        await NextFrame(scene);
+        if (!KeepOpen) scene.GetTree().Quit(_failures == 0 ? 0 : 1);
+    }
 
     private async Task RunCareAsync(ZenGardenScene scene)
     {
@@ -1039,7 +1302,8 @@ public sealed class ZenProbeDriver
         {
             ("watering", ZenTool.WateringCan, "images/WateringCan.png", -3f, 12f),
             ("fertilizer", ZenTool.Fertilizer, "images/Fertilizer.png", -15f, 0f),
-            ("bugspray", ZenTool.BugSpray, "reanim/textures/reanim/ZenGarden_bugspray_bottle.png", -9f, -1f),
+            // CursorObject.cpp 95-97 uses IMAGE_BUG_SPRAY (72x72), not the reanim bottle texture.
+            ("bugspray", ZenTool.BugSpray, "images/bug_spray.png", -9f, -1f),
             ("phonograph", ZenTool.Phonograph, "images/Phonograph.png", -17f, 10f),
             ("chocolate", ZenTool.Chocolate, "images/chocolate.png", -2f, -8f),
             ("glove", ZenTool.GardeningGlove, "images/Zen_GardenGlove.png", -17f, 15f),
@@ -1483,5 +1747,122 @@ public sealed class ZenProbeDriver
         await ShotAndQuitAsync(scene, quit: false);
         GD.Print($"ZENPROBE TUTORIAL RESULT checks={_checks} failures={_failures}");
         if (!KeepOpen) scene.GetTree().Quit(_failures == 0 ? 0 : 1);
+    }
+    private async Task RunUiAuditAsync(ZenGardenScene scene)
+    {
+        var dir = ShotPath ?? "";
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            GD.PrintErr("ZENPROBE UI needs --zen-shot=<output directory>");
+            scene.GetTree().Quit(2);
+            return;
+        }
+        if (!Path.IsPathRooted(dir)) dir = ProjectSettings.GlobalizePath(dir);
+        Directory.CreateDirectory(dir);
+        async Task WaitFrames(int n) { for (var i = 0; i < n; i++) await NextFrame(scene); }
+        async Task Snap(string name)
+        {
+            await WaitFrames(1);
+            var image = CaptureViewport(scene);
+            var file = Path.Combine(dir, name + ".png");
+            var err = image.SavePng(file);
+            GD.Print($"ZENPROBE UISHOT {name} {image.GetWidth()}x{image.GetHeight()} err={err} path={file}");
+        }
+
+        await WaitFrames(3);
+        var zh = scene.IsChinese;
+        Check("ui.font.advice", scene.ProbeAdviceFontName == (zh ? "cn36" : "HouseofTerror28"),
+            $"zh={zh} font={scene.ProbeAdviceFontName}");
+        Check("ui.font.money", scene.ProbeMoneyFontName == "ContinuumBold14", scene.ProbeMoneyFontName);
+        Check("ui.sell.static.rect", ZenGardenScene.SellDialogRect.IsEqualApprox(new Rect2(313, 233, 413, 254)), $"{ZenGardenScene.SellDialogRect}");
+        Check("ui.sell.live.rect", scene.ProbeSellDialogRectLive.IsEqualApprox(new Rect2(313, 233, 413, 254)), $"{scene.ProbeSellDialogRectLive}");
+        Check("ui.sell.live.yes", scene.ProbeSellYesRectLive.IsEqualApprox(new Rect2(344, 407, 163, 46)), $"{scene.ProbeSellYesRectLive}");
+        Check("ui.sell.live.no", scene.ProbeSellNoRectLive.IsEqualApprox(new Rect2(520, 407, 163, 46)), $"{scene.ProbeSellNoRectLive}");
+        await Snap("01_main_idle");
+
+        // Board button hover/down states (fresh-window path assigns _pressedChrome on real
+        // mouse-down; the probe sets the same state directly so it never changes scene).
+        scene.ProbeSetPointer(new Vector2(700f, 18f));
+        await WaitFrames(2);
+        await Snap("02_menu_hover");
+        scene.ProbeSetPressedChrome(0);
+        await Snap("03_menu_down");
+        scene.ProbeSetPressedChrome(-1);
+        scene.ProbeSetPointer(new Vector2(735f, 50f));
+        await WaitFrames(2);
+        await Snap("04_store_hover");
+        scene.ProbeSetPressedChrome(1);
+        await Snap("05_store_down");
+        scene.ProbeSetPressedChrome(-1);
+
+        var wr = scene.ToolRect(ZenTool.WateringCan);
+        scene.ProbeSetPointer(new Vector2(wr.GetCenter().X, 50f));
+        await WaitFrames(2);
+        Check("ui.tooltip.watering", scene.ProbeActiveTooltipText == (zh ? "浇水" : "water a plant"), scene.ProbeActiveTooltipText);
+        await Snap("06_tooltip_watering");
+        var pr = scene.ToolRect(ZenTool.Phonograph);
+        scene.ProbeSetPointer(new Vector2(pr.GetCenter().X, 50f));
+        await WaitFrames(2);
+        Check("ui.tooltip.phonograph", scene.ProbeActiveTooltipText == (zh ? "放音乐" : "play music for a plant"), scene.ProbeActiveTooltipText);
+        await Snap("07_tooltip_phonograph_wrap");
+        scene.ProbeSetPointer(new Vector2(599f, 50f));
+        await WaitFrames(2);
+        Check("ui.tooltip.nextgarden", scene.ProbeActiveTooltipText == (zh ? "造访另一个花园" : "visit other garden"), scene.ProbeActiveTooltipText);
+        await Snap("08_tooltip_nextgarden");
+
+        // Original highlight = per-track additive (255,255,255,196), not a white frame.
+        var plantIdle = scene.ProbeViewPixel(0);
+        var plantCenter = plantIdle + new Vector2(40f, 40f);
+        scene.ProbeSetPointer(plantCenter);
+        scene.ProbeSetCursorTool(ZenTool.WateringCan);
+        await WaitFrames(3);
+        Check("ui.highlight.goldOn", scene.ProbeGoldWatering, "showcase fixture expected gold can");
+        Check("ui.highlight.gold.range", scene.ProbeHighlightedCount == scene.ProbeGoldRangeCount(plantCenter),
+            $"highlighted={scene.ProbeHighlightedCount} range={scene.ProbeGoldRangeCount(plantCenter)}");
+        await Snap("09_highlight_gold_watering");
+        scene.ProbeSetGoldWatering(false);
+        await WaitFrames(3);
+        Check("ui.highlight.normal.one", scene.ProbeHighlightedCount == 1, $"highlighted={scene.ProbeHighlightedCount}");
+        await Snap("10_highlight_normal_watering");
+        scene.ProbeSetGoldWatering(true);
+        scene.ProbeCancelTool();
+        await WaitFrames(1);
+
+        // Actual Money Sign click -> ZEN_SELL modal + CrazyDave_1700 + coin bank.
+        var emptyPointer = new Vector2(780f, 540f);
+        scene.ProbeSetPointer(emptyPointer);
+        await WaitFrames(1);
+        scene.ProbeSetCursorTool(ZenTool.MoneySign);
+        scene.ProbePointerDown(plantCenter);
+        await WaitFrames(3);
+        Check("ui.sell.open", scene.IsSellDialogOpen, $"open={scene.IsSellDialogOpen}");
+        Check("ui.sell.coinbank.on", scene.ProbeCoinBankFade > 900, $"fade={scene.ProbeCoinBankFade}");
+        await Snap("11_sell_dialog_idle");
+        var yrect = scene.ProbeSellYesRectLive;
+        var nrect = scene.ProbeSellNoRectLive;
+        scene.ProbeSetPointer(yrect.GetCenter());
+        await WaitFrames(2);
+        await Snap("12_sell_yes_hover");
+        scene.ProbeSetSellPressed(0);
+        await Snap("13_sell_yes_down");
+        scene.ProbeSetSellPressed(-1);
+        scene.ProbePointerDown(nrect.GetCenter());
+        await WaitFrames(2);
+        Check("ui.sell.noCloses", !scene.IsSellDialogOpen, $"open={scene.IsSellDialogOpen}");
+        Check("ui.sell.daveLeaves", scene.DaveMessageIndex < 0 && !scene.IsSellDialogOpen, $"dave={scene.DaveMessageIndex}");
+        Check("ui.sell.coinbank.lingers", scene.ProbeCoinBankFade > 0, $"fade={scene.ProbeCoinBankFade}");
+        await Snap("14_after_sell_cancel_coinbank");
+
+        scene.ProbeShowAdvice("ADVICE_ZEN_GARDEN_PICK_UP_WATER", 1500);
+        await WaitFrames(2);
+        await Snap("15_advice_zen_garden_long");
+        scene.ProbeShowAdvice("ADVICE_ZEN_GARDEN_CONTINUE_ADVENTURE", 1500);
+        await WaitFrames(2);
+        await Snap("16_advice_hint_tall_fast");
+        scene.ProbeShowAdvice("ADVICE_STINKY_SLEEPING", 1500);
+        await WaitFrames(2);
+        await Snap("17_advice_hint_long");
+        GD.Print($"ZENPROBE UI RESULT checks={_checks} failures={_failures}");
+        scene.GetTree().Quit(_failures == 0 ? 0 : 1);
     }
 }

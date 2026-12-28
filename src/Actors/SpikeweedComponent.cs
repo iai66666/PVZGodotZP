@@ -122,7 +122,10 @@ public sealed class SpikeweedComponent : IActorComponent
             if (actor.StateTimer > 0)
             {
                 actor.SpikeweedAttackTicks++;
-                if (!actor.SpikeweedAttackClipDone && actor.SpikeweedAttackTicks >= _attackClipTicks)
+                // At the entry tick the clip already received update #1. PlayIdleAnim is
+                // observed at the top of the NEXT tick after the 84th/56th update completes,
+                // so the one-shot must stay on its final authored frame through that tick.
+                if (!actor.SpikeweedAttackClipDone && actor.SpikeweedAttackTicks > _attackClipTicks)
                 {
                     actor.SpikeweedAttackClipDone = true;
                     var span = _idleRateMaxFps - _idleRateMinFps;
@@ -148,7 +151,11 @@ public sealed class SpikeweedComponent : IActorComponent
         // mState=ATTACKING, mStateCountdown=100.
         actor.State = StateAttacking;
         actor.StateTimer = _attackTicks;
-        actor.SpikeweedAttackTicks = 0;
+        // SpikeweedAttack plays before Plant::UpdateReanim at the end of this same tick;
+        // source mAnimTime therefore has one 18fps/frameCount update already. Store the
+        // 1-based number of completed updates so presentation seeks the pose actually
+        // visible after the tick (entry frame cursor = 1*18/100*(N-1)/N, not 0).
+        actor.SpikeweedAttackTicks = 1;
         actor.SpikeweedAttackClipDone = false;
         actor.SpikeweedAttackCount++;
         if (_attackCue.Length > 0)
@@ -167,6 +174,9 @@ public sealed class SpikeweedComponent : IActorComponent
         if (actor.Health <= 0 || !actor.IsAlive)
         {
             actor.SpikeweedSelfDestructed = true;
+            // Plant::SpikeRockTakeDamage 642-646: lethal vehicle counterdamage plays
+            // FOLEY_SQUISH before Die(). ApplyDamage alone is silent for plants.
+            host.PlayCue("squish");
             actor.RequestRemove();
         }
     }

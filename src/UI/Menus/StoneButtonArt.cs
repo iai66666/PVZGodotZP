@@ -19,24 +19,26 @@ public static class StoneButtonArt
     /// draw the same slices and supply their own cn19 caption pass because the shipped
     /// cn19 subset has no 血 glyph (see LevelScene.MobileButtons.cs).
     /// </summary>
-    public static void DrawSlices(CanvasItem canvas, Rect2 rect, bool down, Func<string, Texture2D?> texture)
+    public static void DrawSlices(CanvasItem canvas, Rect2 rect, bool down, Func<string, Texture2D?> texture,
+        Color? modulate = null)
     {
         var prefix = down ? "button_down_" : "button_";
         var left = texture(prefix + "left.png");
         var middle = texture(prefix + "middle.png");
         var right = texture(prefix + "right.png");
+        var tint = modulate ?? Colors.White;
         var x = rect.Position.X + (down ? 1f : 0f);
         if (left != null && middle != null && right != null)
         {
-            canvas.DrawTexture(left, new Vector2(x, rect.Position.Y));
+            canvas.DrawTexture(left, new Vector2(x, rect.Position.Y), tint);
             x += left.GetWidth();
             var repeat = Math.Max(0, (int)((rect.Size.X - left.GetWidth() - right.GetWidth()) / middle.GetWidth()));
             for (var i = 0; i < repeat; i++)
             {
-                canvas.DrawTexture(middle, new Vector2(x, rect.Position.Y));
+                canvas.DrawTexture(middle, new Vector2(x, rect.Position.Y), tint);
                 x += middle.GetWidth();
             }
-            canvas.DrawTexture(right, new Vector2(x, rect.Position.Y));
+            canvas.DrawTexture(right, new Vector2(x, rect.Position.Y), tint);
         }
         else
         {
@@ -46,9 +48,13 @@ public static class StoneButtonArt
 
     public static void Draw(CanvasItem canvas, Rect2 rect, string label, bool down, bool hover, bool chinese,
         Func<string, Texture2D?> texture, Func<string, MenuFont?> font,
-        Color cnGreen, Color cnGreenHover, float? cnPenXOverride = null)
+        Color cnGreen, Color cnGreenHover, float? cnPenXOverride = null, Color? imageModulate = null)
     {
-        DrawSlices(canvas, rect, down, texture);
+        // Board::DrawTopRightUI sets Graphics::SetColorizeImages(true) + a flashing gray
+        // colour before drawing the tutorial menu/store buttons. ColorizeImages tints images
+        // only; SetColor(White) inside DrawStoneButton keeps the caption bright. Preserve that
+        // split by tinting only the three stone slices here.
+        DrawSlices(canvas, rect, down, texture, imageModulate);
 
         if (chinese)
         {

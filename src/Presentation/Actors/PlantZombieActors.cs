@@ -38,6 +38,9 @@ public sealed partial class PlantActor : Actor
     // Never re-Play on every SyncVisualFrame: REANIM_LOOP restarted to frame 0 each frame.
     private bool _stateAnimationActive;
     private int _stateAnimationState = -1;
+    // v1.0.10: track names that currently carry a simulated Reanimation::Update shake override
+    // (stateAnimations[].shakeOverrides; DoomShroom_head1/2/3 during anim_explode).
+    private string[] _stateShakeTracks = Array.Empty<string>();
     // r24 generic plant contracts, driven only by actors.json component params / healthStages / chewFeedback.
     private bool _fuseAnimationStarted;
     private bool _healthStageInitialized;
@@ -124,6 +127,12 @@ public sealed partial class PlantActor : Actor
             // pea override 15..20 / mine fixed 12) instead of flashing definition fps 12.
             PlayPlantIdle();
         }
+        // Plant.cpp 289-292: PlantInitialize calls SetTruncateDisappearingFrames() for
+        // GOLD_MAGNET (and only a few other plants). Without this flag the sparks/eyebrows
+        // whose authored f becomes -1 blend/fade to disappearance instead of snapping off
+        // at the first invisible frame (ReanimPlayer.TruncateDisappearingFrames).
+        if (!State.IsPreview && State.Definition.HasComponent("goldMagnet") && Sprite?.Body is { } goldMagnetBody)
+            goldMagnetBody.TruncateDisappearingFrames = true;
         // Actor state/components were initialized before Bind (SunProducer.OnSpawn sets SMALL),
         // so Plant::DrawShadow's small .5 multiplier must already be live on the very first
         // presented frame, even if the caller freezes the actor before its first SyncVisualFrame.
@@ -753,6 +762,7 @@ public sealed partial class PlantActor : Actor
         {
             _stateAnimationActive = false;
             _stateAnimationState = -1;
+            SetStateShakeOffsets(Sprite.Body, null);
             return false;
         }
         var body = Sprite.Body;
@@ -822,11 +832,19 @@ public sealed partial class PlantActor : Actor
                 }
                 // A wake transition restores the preserved normalized mAnimTime (SetSleeping(false));
                 // every other state entry starts its clip at frame 0 as before.
+                // v1.0.10 DoomShroom: SetSleeping(false) switches to anim_idle with the preserved
+                // mAnimTime, but the SAME tick's UpdateDoomShroom calls SetFramesForLayer("anim_explode")
+                // which resets mAnimTime to 0 (Reanimator.cpp 990-998). Carrying the sleep time into
+                // anim_explode made the explosion swell start at a random mid frame (probe: frame 21 / 45).
+                // Only the idle clip that SetSleeping(false) itself selects keeps the restored time.
                 var restore = _restoreIdleNormalized;
+                var idleClip = State.Definition.Reanim?.BodyIdle;
+                if (restore >= 0f && !string.IsNullOrEmpty(idleClip) &&
+                    !string.Equals(match.Animation, idleClip, StringComparison.OrdinalIgnoreCase))
+                    restore = -1f;
+                _restoreIdleNormalized = -1f;
                 var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
                 body.SeekFramePosition(restore >= 0f ? restore * Math.Max(0, frames - 1) : 0f);
-                if (restore >= 0f)
-                    _restoreIdleNormalized = -1f;
             }
         }
         else if (Math.Abs(body.Speed - fixedSpeed) > 0.0001f)
@@ -841,7 +859,61 @@ public sealed partial class PlantActor : Actor
         body.AutoAdvance = false;
         _stateAnimationActive = true;
         _stateAnimationState = State.State;
+        SetStateShakeOffsets(body, match);
         return true;
+    }
+
+    /// <summary>
+    /// v1.0.10: mirror the simulation-rolled ReanimatorTrackInstance mShakeX/mShakeY values
+    /// (ReanimShakeRules, shared board RNG) into the live body player for the state clip's
+    /// declared shakeOverrides. Called on every visual sync; SetTrackShakeOffset short-circuits
+    /// equal values. When the state clip no longer declares the override the tracks are cleared.
+    /// </summary>
+    private void SetStateShakeOffsets(ReanimPlayer? body, StateAnimationDefinition? match)
+    {
+        var overrides = match?.ShakeOverrides;
+        if (body is null || overrides is null || overrides.Count == 0)
+        {
+            if (_stateShakeTracks.Length > 0 && body is not null)
+            {
+                for (var i = 0; i < _stateShakeTracks.Length; i++)
+                    if (!string.IsNullOrEmpty(_stateShakeTracks[i]))
+                        body.SetTrackShakeOffset(_stateShakeTracks[i], 0f, 0f);
+            }
+            if (overrides is null || overrides.Count == 0)
+                _stateShakeTracks = Array.Empty<string>();
+            return;
+        }
+        var count = Math.Min(overrides.Count, ReanimShakeRules.MaxSlots);
+        // Drop shake from a track the previous state clip shook and this one no longer lists.
+        for (var i = 0; i < _stateShakeTracks.Length; i++)
+        {
+            var old = _stateShakeTracks[i];
+            if (string.IsNullOrEmpty(old)) continue;
+            var keep = false;
+            for (var j = 0; j < count; j++)
+                if (string.Equals(overrides[j].Track, old, StringComparison.OrdinalIgnoreCase)) { keep = true; break; }
+            if (!keep) body.SetTrackShakeOffset(old, 0f, 0f);
+        }
+        for (var i = 0; i < count; i++)
+        {
+            var trackName = overrides[i].Track;
+            if (string.IsNullOrWhiteSpace(trackName)) continue;
+            body.SetTrackShakeOffset(trackName, ReanimShakeRules.OffsetX(State, i), ReanimShakeRules.OffsetY(State, i));
+        }
+        // Reuse the name array across visual syncs (ApplyVisualState runs at render rate).
+        var sameNames = _stateShakeTracks.Length == count;
+        if (sameNames)
+        {
+            for (var i = 0; i < count; i++)
+                if (!string.Equals(_stateShakeTracks[i], overrides[i].Track, StringComparison.OrdinalIgnoreCase)) { sameNames = false; break; }
+        }
+        if (!sameNames)
+        {
+            var names = new string[count];
+            for (var i = 0; i < count; i++) names[i] = overrides[i].Track;
+            _stateShakeTracks = names;
+        }
     }
 
     /// <summary>

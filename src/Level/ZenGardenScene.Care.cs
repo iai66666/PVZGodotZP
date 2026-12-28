@@ -50,9 +50,9 @@ public partial class ZenGardenScene
         var plant = GetPlant(view.Index);
         if (plant == null) return;
         var outcome = ZenGardenRules.Watered(plant, _clock, _rng, _tutorialState);
+        // ZenGarden.cpp:595-596 PlantWatered: FOLEY_SPAWN_SUN then AddCoin(silver). No plant_water.
+        PlayZenFoley("spawn_sun", "PlantWatered");
         SpawnCoins(outcome.Coins);
-        PlaySfx("throw.ogg"); // ZenGarden.cpp:517 FOLEY_SPAWN_SUN (FoleyCueTable spawn_sun)
-        PlaySfx("plant_water.ogg", -4f);
         if (outcome.NextTutorialState != _tutorialState)
         {
             _tutorialState = outcome.NextTutorialState;
@@ -69,22 +69,24 @@ public partial class ZenGardenScene
         var plant = GetPlant(view.Index);
         if (plant == null) return;
         var outcome = ZenGardenRules.Fertilized(plant, _clock);
-        SpawnCoins(outcome.Coins);
-        PlaySfx("throw.ogg"); // ZenGarden.cpp:626 FOLEY_SPAWN_SUN
+        // ZenGarden.cpp:546-554 PlantFertilized: loadingbar_flower on Sprout->Small, otherwise
+        // FOLEY_PLANTGROW; then FOLEY_SPAWN_SUN unconditionally; then AddCoin(s).
         if (outcome.ReplayPlacement)
         {
             // Sprout -> Small: ZenGarden::PlantFertilized removes/re-places the plant; the
             // fresh view starts with StateCountdown=0 (the small final pose).
-            PlaySfx("loadingbar_flower.ogg");
             Persist();
             RecreateView(view.Index);
+            PlaySfx("loadingbar_flower.ogg");
         }
         else
         {
             view.Runtime.StateCountdown = outcome.StateCountdown;
-            PlaySfx("plantgrow.ogg");
+            PlayZenFoley("plantgrow", "PlantFertilized");
             Persist();
         }
+        PlayZenFoley("spawn_sun", "PlantFertilized");
+        SpawnCoins(outcome.Coins);
         GD.Print($"ZEN fertilize index={view.Index} age {outcome.PreviousAge}->{outcome.NewAge} coins={outcome.Coins.Count}");
     }
 
@@ -93,9 +95,10 @@ public partial class ZenGardenScene
         var plant = GetPlant(view.Index);
         if (plant == null) return;
         var outcome = ZenGardenRules.FulfillNeed(plant, _clock);
+        // ZenGarden.cpp:585-587 PlantFulfillNeed: FOLEY_PRIZE, FOLEY_SPAWN_SUN, then AddCoin(s).
+        PlayZenFoley("prize", "PlantFulfillNeed");
+        PlayZenFoley("spawn_sun", "PlantFulfillNeed");
         SpawnCoins(outcome.Coins);
-        PlaySfx("throw.ogg"); // ZenGarden.cpp:550 FOLEY_SPAWN_SUN
-        PlaySfx("prize.ogg");
         Persist();
         GD.Print($"ZEN fulfill need index={view.Index} coins={outcome.Coins.Count}");
     }

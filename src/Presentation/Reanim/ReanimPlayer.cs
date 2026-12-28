@@ -83,6 +83,11 @@ void fragment() {
     // R151 V4/F-06: per-track mTrackColor override (CobCannon_cob READY flashing); unlike
     // SetColorOverride/Tint this affects only the named track and leaves all other tracks white.
     private readonly Dictionary<string, Color> _trackColorOverrides = new(StringComparer.OrdinalIgnoreCase);
+    // v1.0.10: original ReanimatorTrackInstance::mShakeX/mShakeY (Reanimation::SetShakeOverride +
+    // Reanimation::Update). DrawTrack translates the finished track matrix by this screen-space
+    // delta. Rolled by the simulation (ReanimShakeRules) on the shared board RNG; empty for
+    // every reanim except the DoomShroom explosion state that declares shakeOverrides.
+    private readonly Dictionary<string, Vector2> _trackShakeOffsets = new(StringComparer.OrdinalIgnoreCase);
     private Color _shieldTint = Colors.White;
     private Color _shieldAdditiveColor = Colors.Black;
     private float _shieldOffsetX;
@@ -718,6 +723,51 @@ void fragment() {
         QueueRedraw();
         SyncAdditivePass();
         return true;
+    }
+
+    /// <summary>
+    /// v1.0.10: original ReanimatorTrackInstance::mShakeX/mShakeY. DrawTrackOn adds this
+    /// screen-space offset to the finished quad matrix (after the overlay matrix, exactly like
+    /// Reanimator.cpp 715 SexyMatrix3Translation(aMatrix, mShakeX, mShakeY)). Values come from
+    /// the simulation-rolled actor fields (ReanimShakeRules); presentation never draws RNG.
+    /// </summary>
+    public void SetTrackShakeOffset(string trackName, float x, float y)
+    {
+        if (_definition?.FindTrack(trackName) is not { } track)
+            return;
+        var value = new Vector2(x, y);
+        if (x == 0f && y == 0f)
+        {
+            if (_trackShakeOffsets.Remove(track.Name))
+            {
+                QueueRedraw();
+                SyncAdditivePass();
+            }
+            return;
+        }
+        if (_trackShakeOffsets.TryGetValue(track.Name, out var old) && old == value)
+            return;
+        _trackShakeOffsets[track.Name] = value;
+        QueueRedraw();
+        SyncAdditivePass();
+    }
+
+    /// <summary>Current simulated track shake offset (Vector2.Zero when the track is not shaken).</summary>
+    public Vector2 GetTrackShakeOffset(string trackName)
+    {
+        if (_trackShakeOffsets.Count == 0 || string.IsNullOrWhiteSpace(trackName))
+            return Vector2.Zero;
+        return _trackShakeOffsets.TryGetValue(trackName, out var value) ? value : Vector2.Zero;
+    }
+
+    /// <summary>Drop every per-track shake offset (state clip ended / actor no longer carries overrides).</summary>
+    public void ClearTrackShakeOffsets()
+    {
+        if (_trackShakeOffsets.Count == 0)
+            return;
+        _trackShakeOffsets.Clear();
+        QueueRedraw();
+        SyncAdditivePass();
     }
 
     /// <summary>True when the track would currently submit a visible quad (respects hidden-track rules).</summary>
@@ -2186,6 +2236,13 @@ void fragment() {
                 origin += xAxis * ((sizedInfo.CelWidth - info.CelWidth) * 0.5f) +
                           yAxis * ((sizedInfo.CelHeight - info.CelHeight) * 0.5f);
             quad = new Transform2D(xAxis, yAxis, origin);
+        }
+        if (_trackShakeOffsets.Count > 0 && _trackShakeOffsets.TryGetValue(track.Name, out var shakeOffset) &&
+            (shakeOffset.X != 0f || shakeOffset.Y != 0f))
+        {
+            // Reanimation::DrawTrack applies the track shake as the LAST screen-space translation
+            // (after the animated transform and the overlay matrix): translate the final quad origin.
+            quad.Origin += shakeOffset;
         }
         var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
         var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);

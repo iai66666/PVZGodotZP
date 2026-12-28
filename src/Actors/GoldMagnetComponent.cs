@@ -77,18 +77,29 @@ public sealed class GoldMagnetComponent : IActorComponent
     public int TimedEventTick => _timedEventTicks;
     public int AboutToSuckLastTick => (int)Math.Floor(_aboutToSuckProgress / ReanimTimedEvent.Step(_suckFrames, _suckRateFps));
     public bool TimedEventFired => _timedEventFired;
+    // _suckTicksElapsed counts completed Tick calls starting from 0 on entry. The entry tick
+    // itself starts anim_attract before UpdateReanim, so after that tick (and at every later
+    // tick boundary) the source mAnimTime has one more completed update than that counter.
+    // Other magnets query AboutToSuck before or after this actor's Tick in board order; using
+    // the actual boundary count keeps the 0.5 cutoff order-independent (source Plant.cpp 2242).
     public bool AboutToSuck => StateIsSucking &&
-        ReanimTimedEvent.AnimationTime(_suckFrames, _suckRateFps, _suckTicksElapsed) < _aboutToSuckProgress;
+        ReanimTimedEvent.AnimationTime(_suckFrames, _suckRateFps, _suckTicksElapsed + 1) < _aboutToSuckProgress;
     private bool StateIsSucking { get; set; }
     public int SuckRateFps => _suckRateFps;
     public string SuckAnimation => "anim_attract";
     public int SuckBlendTicks => _suckBlendTicks;
     public float IdleRateFps => _idleRateFps;
+    /// <summary>Plant::DoBlink 3052-3054 shares SUCKING/CHARGING with Magnet-shroom; both block
+    /// attaching a new blink after the unconditional 400+Rand(400) pre-roll.</summary>
+    public static bool IsBlinkBlockedState(int state) => state is StateSucking or StateCharging;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         _ = context;
-        actor.State = StateReady;
+        // PlantInitialize leaves every plant at STATE_NOTREADY; GoldMagnet's idle branch in
+        // UpdateGoldMagnetShroom is the else arm, not STATE_READY. READY is first entered only
+        // when CHARGING counts down to zero (source Plant.cpp 106, 2294-2299).
+        actor.State = StateNotReady;
         actor.StateTimer = 0;
         StateIsSucking = false;
         for (var i = 0; i < _items.Length; i++) _items[i].Reset();

@@ -137,7 +137,7 @@ public partial class LevelScene
             Localization = startupLoc,
             Profile = profile,
             IntroDialogue = false,
-            Night = BoardGeometry.StageIsNight(_plan.Terrain),
+            Night = _plan.IsStageNight,
             OpenedFromChooser = true,
             // IsZenGardenFull(true) for the potted-Marigold sold-out gate counts dropped presents.
             DroppedPresentCountProvider = () => _runtime?.CountDroppedPresentsForZenStore() ?? 0,

@@ -99,6 +99,14 @@ public static class FoleyCueTable
     public const int ArtChallenge = 15;
     public const int Prize = 71;
     public const int Chime = 94;
+    // v1.0.11 Zen audit: local FoleyTable rows (same enum order as PvzpFoley.cpp; PvzpFoley.cpp
+    // 110/114/117/132/120/125). All have pitchRange except WATERING; all flags 0.
+    public const int Watering = 77;       // 0x4D, pitch 10, watering.ogg
+    public const int Fertilizer = 81;     // 0x51, pitch 0, fertilizer.ogg
+    public const int BugSpray = 84;       // 0x54, pitch 0, bugspray.ogg
+    public const int MoneyFalls = 87;     // 0x57, pitch 0, moneyfalls.ogg
+    public const int Ceramic = 92;        // 0x5C, pitch 0, ceramic.ogg
+    public const int Phonograph = 99;     // 0x63, pitch 0, phonograph.ogg
     // W5 M3 R108 Projectile::PlayImpactSound 783-793: local/GOTY table row 32
     // FOLEY_KERNEL_SPLAT pitch10 candidates kernelpult/kernelpult2; row 43 FOLEY_BUTTER
     // pitch2 candidate butter.ogg (PvzpFoley.cpp 65/76; same enum order as local table).
@@ -248,6 +256,14 @@ public static class FoleyCueTable
         ["firepea"] = new(FirePea, new[] { "firepea.ogg" }, 10f),                       // 0x27 Projectile::ConvertToFireball
         ["dolphin_before_jumping"] = new(DolphinBeforeJumping, new[] { "dolphin_before_jumping.ogg" }, 0f), // 0x32 Zombie::UpdateZombieDolphinRider 1870
         ["plant_water"] = new(PlantWater, new[] { "plant_water.ogg" }, 0f),             // 0x34 PoolSplash(false) / DoPlantingEffects(pool) / LawnMower exit
+        // v1.0.11 Zen Garden: ZenGarden.cpp MouseDownWithFeedingTool plays these four at tool
+        // start; DoPlantingEffects(greenhouse) uses FOLEY_CERAMIC. PvzpFoley.cpp rows 77/81/84/99/92.
+        ["watering"] = new(Watering, new[] { "watering.ogg" }, 10f),                    // 0x4D FOLEY_WATERING pitch 10
+        ["fertilizer"] = new(Fertilizer, new[] { "fertilizer.ogg" }, 0f),                // 0x51 FOLEY_FERTILIZER
+        ["bugspray"] = new(BugSpray, new[] { "bugspray.ogg" }, 0f),                    // 0x54 FOLEY_BUGSPRAY
+        ["phonograph"] = new(Phonograph, new[] { "phonograph.ogg" }, 0f),              // 0x63 FOLEY_PHONOGRAPH
+        ["ceramic"] = new(Ceramic, new[] { "ceramic.ogg" }, 0f),                       // 0x5C FOLEY_CERAMIC (DoPlantingEffects greenhouse)
+        ["moneyfalls"] = new(MoneyFalls, new[] { "moneyfalls.ogg" }, 0f),              // 0x57 FOLEY_MONEYFALLS (Coin::PlayGroundSound gold)
         ["zombie_entering_water"] = new(ZombieEnteringWater, new[] { "zombie_entering_water.ogg" }, 0f), // 0x35 Snorkel/Dolphin into water
         ["shoop"] = new(Shoop, new[] { "shoop.ogg" }, -5f),                             // 0x40 LawnMower::MowZombie pool cleaner suction
         // R150 P48: original Plant::UpdateCobCannon FIRING timed0.48 FOLEY_COB_LAUNCH row76.

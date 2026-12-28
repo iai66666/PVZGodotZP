@@ -45,6 +45,11 @@ public sealed class MarigoldComponent : IActorComponent
             }
         }
         _counter--; actor.StateTimer = Math.Max(0, _counter);
+        // 1051 Plant::UpdateProductionPlant is shared by MakesSun() plants and Marigold: while
+        // mLaunchCounter<=100 set mEatenFlashCountdown=max(old, round(TodAnimateCurve(
+        // 100,0,counter,0,100,LINEAR)))=max(old,100-counter). Plant::Animate then decrements
+        // the countdown at the end of this same 100 Hz tick (ActorSimulation plant tail).
+        actor.RefreshProductionFlash(_counter);
         if (_counter > 0) return;
         _counter = context.Rng.NextRange(_intervalMin, _intervalMax + 1);
         actor.StateTimer = _counter;

@@ -619,6 +619,19 @@ public sealed class StateAnimationDefinition
     /// unconditionally, whereas mushroom blendTicks only applies after a previous state.
     /// 0 = no blend (other state entries keep their existing hard switch).</summary>
     public int EnterBlendTicks { get; set; }
+    /// <summary>v1.0.10: original Reanimation::SetShakeOverride(track, amount) calls made when this
+    /// state clip starts (GOTY Plant.cpp 1598-1600: DoomShroom_head1 1.0, head2 2.0, head3 2.0).
+    /// The source sets the override on the live body Reanimation; Reanimation::Update then draws
+    /// two RandRangeFloat(-amount, amount) values per overridden track per 100 Hz tick (track order)
+    /// and DrawTrack translates that track by the rolled (x,y). Empty = no shake override.</summary>
+    public List<ReanimShakeOverrideDefinition>? ShakeOverrides { get; set; }
+}
+
+/// <summary>One original Reanimation::SetShakeOverride entry: track name + amplitude in pixels.</summary>
+public sealed class ReanimShakeOverrideDefinition
+{
+    public string Track { get; set; } = string.Empty;
+    public float Amount { get; set; }
 }
 
 /// <summary>

@@ -247,7 +247,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             ZIndex = -3, // legacy controller value (probes read Source from this node); row proxies draw
             PlantShadow = _assets.Texture("plantshadow.png"),
             NightPlantShadow = _assets.Texture("plantshadow2.png"),
-            StageIsNight = BoardGeometry.StageIsNight(terrain),
+            // W5 M10: BACKGROUND_6_BOSS is a night roof (Board::StageIsNight includes bg6);
+            // the resolved plan carries that palette separately from TerrainKind.Roof.
+            StageIsNight = _host is LevelRuntime nightRuntime ? nightRuntime.Plan.IsStageNight : BoardGeometry.StageIsNight(terrain),
             PeaShadow = _assets.Texture("pea_shadows.png"),
             Source = BuildGroundShadowItems,
             RowOrdered = true,
@@ -333,6 +335,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 // r60: the projectile class owns its shadow policy (PuffProjectile: none).
                 if (!projectile.TryGroundShadowAnchor(layout.Terrain, out var anchor))
                     continue;
+                // W5 M10 BACKGROUND_6_BOSS: the projectile shadow uses the night cel palette,
+                // just like StageIsNight() does for the ordinary Night/Fog terrain atlases.
+                if (runtime.Plan.IsStageNight)
+                    anchor = anchor with { CelCol = ProjectileShadow.NightCelCol };
                 var kind = projectile is SnowPeaProjectile ? GroundShadowKind.SnowPea : GroundShadowKind.Pea;
                 _groundShadowItems.Add(new GroundShadowItem(anchor.X, anchor.Y, anchor.ScaleX, anchor.ScaleY,
                     kind, anchor.CelCol, projectile.Row));
@@ -804,7 +810,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public int TickValue => _host?.Tick ?? 0;
     int IActorHost.Tick => _host?.Tick ?? 0;
     int IActorHost.MainCounter => _host is LevelRuntime runtime ? runtime.BattleTick : 0;
-    public bool IsNight => _host is { } host && BoardGeometry.StageIsNight(host.Layout.Terrain);
+    public bool IsNight => _host is LevelRuntime runtime
+        ? runtime.Plan.IsStageNight
+        : _host is { } host && BoardGeometry.StageIsNight(host.Layout.Terrain);
     /// <summary>r116: pool water rows for the zombie waterline clip (Pool rows 2,3 only).</summary>
     public bool IsWaterRow(int row) => _host is { } host && host.Layout.IsWaterRow(row);
     /// <summary>r94: original mApp-&gt;mGameScene == SCENE_ZOMBIES_WON gate for DrawDancerReanim.</summary>

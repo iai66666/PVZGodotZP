@@ -58,10 +58,10 @@ public static class BoardGeometry
         HasPool(terrain) && gridY is 2 or 3;
 
     /// <summary>
-    /// Original Board::StageIsNight() background set. The project models the two
-    /// ordinary StageIsNight terrains (Night and Fog) that occur in its level slice;
-    /// the remaining source backgrounds (Boss, Mushroom Garden, Zombiquarium) have
-    /// no TerrainKind yet. Shadow code consumes this one shared board predicate.
+    /// Original Board::StageIsNight() for the terrains that carry night intrinsically
+    /// (Night and Fog). BACKGROUND_6_BOSS reuses Roof with a night palette, so runtime
+    /// and visual callers must use the resolved LevelPlan.IsStageNight instead of this
+    /// terrain-only fallback (which cannot distinguish day Roof from boss Roof).
     /// </summary>
     public static bool StageIsNight(TerrainKind terrain) => terrain is TerrainKind.Night or TerrainKind.Fog;
 

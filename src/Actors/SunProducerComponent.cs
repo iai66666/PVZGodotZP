@@ -130,14 +130,10 @@ public sealed class SunProducerComponent : IActorComponent
     private void TickProduction(ActorInstance actor, ActorContext context)
     {
         actor.StateTimer--;
-        // Original 0x45FA60..: only counter < 101 enters the glow branch. PvzpAnimateCurve(
+        // Original 0x45FA60..: only counter <=100 enters the glow branch. TodAnimateCurve(
         // 100,0,counter,0,100,LINEAR) = 100 - counter; max() lets an eaten flash coexist.
-        if (_productionGlowTicks > 0 && actor.StateTimer < _productionGlowTicks + 1)
-        {
-            var glow = Math.Clamp(_productionGlowTicks - actor.StateTimer, 0, _productionGlowTicks);
-            if (glow > actor.EatenFlashCountdown)
-                actor.EatenFlashCountdown = glow;
-        }
+        // The same helper is used by MarigoldComponent (Plant::UpdateProductionPlant 1002-1064).
+        actor.RefreshProductionFlash(actor.StateTimer, _productionGlowTicks);
         if (actor.StateTimer > 0)
             return;
 

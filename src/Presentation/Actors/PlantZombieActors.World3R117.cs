@@ -7,7 +7,7 @@ namespace PVZGodotZP.Presentation.Actors;
 
 /// <summary>
 /// r116 3-7 P_22 SPIKEWEED presentation (Plant.cpp:1268-1312, Caltrop reanim).
-/// anim_attack (frames 25..34, 10 frames) is seeked from State.SpikeweedAttackTicks at 18 fps
+/// anim_attack (SpikeRock data: 15 frames, 18..32; generic sword data may differ) is seeked from State.SpikeweedAttackTicks at 18 fps
 /// with the source StartBlend(20); once the clip completed, UpdateSpikeweed plays anim_idle
 /// at the shared-RNG rolled 12..15 fps (State.SpikeweedIdleRateFps). Presentation consumes no RNG.
 /// </summary>

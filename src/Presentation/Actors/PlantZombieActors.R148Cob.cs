@@ -25,10 +25,16 @@ public sealed partial class PlantActor
             var isTickDriven = state is CobCannonComponent.StateLoading or CobCannonComponent.StateFiring;
             var loop = state is CobCannonComponent.StateArming or CobCannonComponent.StateReady;
             var baseFps = MathF.Max(0.001f, bodyDefinition.Fps);
-            // LOADING charge and READY idle are both PlayBodyReanim(..., 12.0f); FIRING
-            // anim_shooting is 12fps. ARMED idle loop uses the definition default fps.
-            var speed = state is CobCannonComponent.StateLoading or CobCannonComponent.StateReady
-                or CobCannonComponent.StateFiring ? 12f / baseFps : 1f;
+            // LOADING charge, READY idle and FIRING anim_shooting explicitly call
+            // PlayBodyReanim(..., 12.0f). ARMING's initial anim_unarmed_idle does NOT:
+            // PlantInitialize only calls SetFramesForLayer and keeps the already-rolled
+            // generic body mAnimRate RandRangeFloat(10,15) (source 145-148,420-428).
+            // The reload entry at UpdateShooting 3440 does pass the definition fps 12.
+            var useRolledArmingRate = state == CobCannonComponent.StateArming && _cobCannonVisualState < 0;
+            var fps = useRolledArmingRate ? MathF.Max(0.001f, State.BodyAnimationRateFps) :
+                state is CobCannonComponent.StateLoading or CobCannonComponent.StateReady
+                    or CobCannonComponent.StateFiring ? 12f : baseFps;
+            var speed = fps / baseFps;
             body.StartBlend(20);
             Sprite.PlayBody(anim, loop, speed, force: true);
             body.SeekFramePosition(0f);

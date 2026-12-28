@@ -237,9 +237,14 @@ public static partial class ActorSimulation
     {
         if (actor is null || host is null)
             return;
-        // Plant::Animate runs every 100 Hz update and decrements the eaten countdowns,
-        // including the flash timer that fades the additive grey after a chew stops.
-        actor.TickEatenCountdowns(host.Tick);
+        // Plant::Animate 3453-3469 decrements the eaten countdowns AFTER UpdateAbilities
+        // (component ticks, incl. UpdateProductionPlant's glow refresh) and BEFORE AnimateNuts.
+        // That call now lives in the plant tail below, exactly where Plant::Update 2880-2901
+        // runs UpdateAbilities(); Animate();. Feeding it at the top made the production glow
+        // start 1 tick early and last 2 ticks too long. Non-plant actors keep the top call
+        // (their eaten-flash fields are unused).
+        if (!actor.IsPlant)
+            actor.TickEatenCountdowns(host.Tick);
         // Zombie::Update tail: the 25-tick hit flash / shield flash and the 12-tick shield
         // recoil are all 100 Hz countdowns independent of render FPS.
         actor.TickHitFlashCountdowns();
@@ -262,6 +267,7 @@ public static partial class ActorSimulation
         // Dying actors still have an original 100 Hz corpse timeline (mZombieFade).
         if (!actor.IsAlive)
         {
+            if (actor.IsPlant) actor.TickEatenCountdowns(host.Tick);
             StepDeath(actor, host);
             return;
         }
@@ -274,7 +280,10 @@ public static partial class ActorSimulation
             return;
         }
         if (!actor.AiEnabled)
+        {
+            if (actor.IsPlant) actor.TickEatenCountdowns(host.Tick);
             return;
+        }
 
         actor.AgeTicks++;
         // Plant::Update -> UpdateAbilities 2519-2527/2542: a squished plant decrements its
@@ -283,6 +292,11 @@ public static partial class ActorSimulation
         if (actor.IsPlant && actor.Squished)
         {
             PlantAnimateRng.TickAnimate(actor, host.Rng);
+            // Squished plants still run Animate + UpdateReanim in the source: a squished DoomShroom
+            // whose anim_explode already carries the shake override keeps consuming the track draws.
+            ReanimShakeRules.Tick(actor, host.Rng);
+            // Plant::Animate still decrements countdowns before its mSquished early return.
+            actor.TickEatenCountdowns(host.Tick);
             actor.SquishDisappearCountdown--;
             if (actor.SquishDisappearCountdown < 0)
             {
@@ -442,8 +456,17 @@ public static partial class ActorSimulation
             // UpdateBlink. Runs after the component ticks (UpdateAbilities) even when they
             // killed the plant this tick (DoSpecial -> Die still falls through to Animate).
             PlantAnimateRng.TickAnimate(actor, host.Rng);
+            // 1051 Plant::Animate 3462-3469: decrement mRecentlyEatenCountdown and
+            // mEatenFlashCountdown here (after UpdateProductionPlant raised the glow, before
+            // AnimateNuts reads RecentlyEatenCountdown). Same tick as the source Plant::Update.
+            actor.TickEatenCountdowns(host.Tick);
             PlantAnimationRates.TickAnimateNuts(actor, host);
             PlantBlinkRules.Tick(actor, host);
+            // v1.0.10 plant body Reanimation::Update (end of Plant::UpdateReanim): the DoomShroom
+            // anim_explode state's SetShakeOverride tracks consume two RandRangeFloat draws each
+            // per tick on the shared board RNG (head1 +-1, head2 +-2, head3 +-2). Runs after the
+            // component ticks and Animate/UpdateBlink, before the next actor's Plant::Update.
+            ReanimShakeRules.Tick(actor, host.Rng);
         }
 
         // Zombie::UpdatePlaying @0x52B4D0..0x52B551 (local 1.0.0.1051): after the

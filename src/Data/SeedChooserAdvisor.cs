@@ -88,7 +88,8 @@ public static class SeedChooserAdvisor
     {
         "night" => TerrainKind.Night, "fog" => TerrainKind.Fog, "pool" => TerrainKind.Pool, "roof" => TerrainKind.Roof, _ => TerrainKind.Day,
     };
-    public static bool StageIsNight(LevelDefinition definition) => BoardGeometry.StageIsNight(TerrainOf(definition));
+    public static bool StageIsNight(LevelDefinition definition) =>
+        BoardGeometry.StageIsNight(TerrainOf(definition)) || definition.Background?.Night == true;
     public static bool StageHasRoof(LevelDefinition definition) => TerrainOf(definition) == TerrainKind.Roof;
     public static bool StageHasPool(LevelDefinition definition) => BoardGeometry.HasPool(TerrainOf(definition));
     public static bool StageHasFog(LevelDefinition definition) => definition.Fog?.Enabled == true;

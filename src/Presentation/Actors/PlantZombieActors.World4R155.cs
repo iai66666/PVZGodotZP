@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
@@ -181,6 +182,22 @@ public sealed partial class PlantActor
                     hidden.Visible = false;
             return;
         }
+        // v1.0.10 Plant::DrawMagnetItemsOnTop 1986-2018 + Board.cpp 6248-6255:
+        //  - GOLD_MAGNET: any live magnet item => ALL its items draw in the separate top pass
+        //    MakeRenderOrder(RENDER_LAYER_TOP, 0, -1) (above every plant/zombie, below Fog/HUD).
+        //  - MAGNET_SHROOM: the top pass is used only while an item is still > 20px from its
+        //    (mX+destOffset, mY+destOffset) target; once within 20px it is drawn inside Plant::Draw.
+        var goldMagnetOnTop = State.Definition.HasComponent("goldMagnet");
+        var drawMagnetItemsOnTop = false;
+        for (var i = 0; i < items.Count && !drawMagnetItemsOnTop; i++)
+        {
+            var it = items[i];
+            if (it.ItemType == MagnetItemType.None) continue;
+            if (goldMagnetOnTop) { drawMagnetItemsOnTop = true; break; }
+            var vx = State.X + it.DestOffsetX - it.PosX;
+            var vy = State.Y + it.DestOffsetY - it.PosY;
+            if (vx * vx + vy * vy > 20f * 20f) drawMagnetItemsOnTop = true;
+        }
         for (var i = 0; i < items.Count; i++)
         {
             if (_magnetItemVisuals.Count <= i)
@@ -231,7 +248,25 @@ public sealed partial class PlantActor
             // skipped the texture-change branch and stayed Visible=false forever. An active slot
             // must always re-show its resolved sprite, not only when the type changes.
             node.Visible = node.Texture != null;
-            node.Position = new Vector2(item.PosX - State.X, item.PosY - State.Y);
+            // v1.0.10 1051 Plant::DrawMagnetItems 3734-3833: the item is drawn in the plant's
+            // draw space, i.e. +PlantDrawHeightOffset(aOffsetY). In this port that height (static
+            // plant offset + FlowerPot dynamic delta + pool floating) is already inside
+            // ActorSprite.Position; the magnet plants' own reanim offset is 0, so Sprite.Position
+            // + (item.Pos - State.XY) is the original local position. Before this the coin item
+            // ignored the height offset (FlowerPot/pool shifts were wrong).
+            node.Position = new Vector2(item.PosX - State.X, item.PosY - State.Y) + (Sprite?.Position ?? Vector2.Zero);
+            // Top-pass items: absolute z = MagnetItemsOnTop (source RENDER_LAYER_TOP,0,-1).
+            // Non-top items return to the actor-relative layer (current default 0 = plant band).
+            if (drawMagnetItemsOnTop)
+            {
+                node.ZAsRelative = false;
+                node.ZIndex = LevelLayerZ.MagnetItemsOnTop;
+            }
+            else
+            {
+                node.ZAsRelative = true;
+                node.ZIndex = 0;
+            }
         }
     }
 

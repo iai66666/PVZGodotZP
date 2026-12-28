@@ -3535,13 +3535,19 @@ public partial class LevelScene : Control
             }
             else if (_runtime.MowerIsRoofCleaner(row))
             {
-                // R50 LawnMower::Draw 323-354 LAWNMOWER_ROOF: graphics origin (mPosX+6,
-                // mPosY - mAltitude), idle mTransY -= 40, TRIGGERED mTransX -=10 / mTransY -=4;
-                // AddReanimation(0,18) => idle (mPosX+6, mPosY-22), triggered (mPosX-4,mPosY+14).
+                // v1.0.9: RoofCleaner READY/ROLLING_IN must use the cached-frame anchor.
+                // LawnMower::Draw 356-368 draws the LIVE reanim only for TRIGGERED/SQUISHED;
+                // READY/ROLLING_IN go through DrawCachedMower(0,19). MakeCachedMowerFrame's
+                // 90x100 image draws the reanim at local (10,0) scale .85; DrawCachedMower puts
+                // that image at g.trans + (-20,19), g.trans = (mPosX+6, mPosY-40). So the READY
+                // reanim content anchor is (mPosX-4, mPosY-21), not the live-reanim (mPosX+6,
+                // mPosY-22) that was used before. That old anchor put the idle roof mower 10px
+                // too far right (+1px up), which made the source-correct shadow look misaligned
+                // to the left. TRIGGERED still uses the live reanim (mPosX-4, mPosY+14).
                 player.ClipBottomLocal = null;
                 var triggered = _runtime.MowerPhaseFor(row) == MowerPhase.Running;
-                var roofX = _runtime.MowerX(row) + (triggered ? -4f : 6f);
-                var roofY = _runtime.MowerY(row) + (triggered ? 14f : -22f);
+                var roofX = _runtime.MowerX(row) - 4f;
+                var roofY = _runtime.MowerY(row) + (triggered ? 14f : -21f);
                 player.Position = new Vector2(roofX - camera, roofY);
             }
             else
@@ -3704,13 +3710,17 @@ public partial class LevelScene : Control
     {
         if (_coinLayer == null)
             return;
+        // v1.0.10 Coin::UpdateCollected 607-611: DIALOG_STORE is a runtime destination condition.
+        _runtime.StoreDialogOpen = IsAwardStoreOpen || IsChooserStoreOpen;
         var alive = _aliveViewIds;
         alive.Clear();
         var coinWideShiftX = MathF.Max(0f, WsOffsetX);
-        var coinVisualTarget = _runtime.CoinCollectTarget + new Vector2(-coinWideShiftX, 0f);
-        var coinRuntimeTarget = _runtime.CoinCollectTarget;
         foreach (var coin in _runtime.Coins)
         {
+            // v1.0.10: money destination depends on Dave / store dialog (CoinCollectTargetFor);
+            // wide-screen only shifts the presentation position relative to that target.
+            var coinRuntimeTarget = _runtime.CoinCollectTargetFor(coin.Kind);
+            var coinVisualTarget = coinRuntimeTarget + new Vector2(-coinWideShiftX, 0f);
             alive.Add(coin.Id);
             if (!_coinViews.TryGetValue(coin.Id, out var view))
             {
@@ -4984,7 +4994,7 @@ public partial class LevelScene : Control
         // reference width discarded caustic/base/shading triangles while the intro/chooser
         // preview camera panned the pool into the extra 16:9 columns (white background3 hole).
         _poolWaterEffect.DrawBaseAndShading(canvas, _runtime.PoolEffectCounter, camera, WsSpan(),
-            BoardGeometry.StageIsNight(_plan.Terrain));
+            _plan.IsStageNight);
     }
 
     /// <summary>r123: the caustic-only pass of the original three-layer PoolEffectDraw.
@@ -5002,7 +5012,7 @@ public partial class LevelScene : Control
         if (!_poolWaterEffect.Ready)
             return;
         _poolWaterEffect.DrawCaustic(canvas, _runtime.PoolEffectCounter, StageCameraX, WsSpan(),
-            BoardGeometry.StageIsNight(_plan.Terrain));
+            _plan.IsStageNight);
     }
     // Board.cpp:123-124 random X/Y jitter, some atlas looks STILL sit off-centre because the
     // artwork itself is not horizontally centred in its 86px cel. Measured alpha>0.08
@@ -5030,14 +5040,16 @@ public partial class LevelScene : Control
     /// <summary>
     /// Original GridItem::DrawGraveStone (GOTY GridItem.cpp L158-200), per-row draw layer.
     /// <summary>
-    /// r54 GridItem::DrawCrater (GOTY GridItem.cpp 241-313): night board -> cel column 1;
-    /// counter<9000 uses crater_fading.png; counter<25 linearly fades alpha 255->0;
-    /// draw at (GridToPixelX(gridX)-8, GridToPixelY(gridX,row)+40), cel 90x61 (180x61 two columns).
-    /// r118 residual-b B-04: the earlier r107 .94 inset / +4 lift is reverted to the raw
-    /// source cel geometry (scale 1, lift 0): GridItem.cpp 311 PvzpDrawImageCelF unscaled at
-    /// (GridToPixelX-8, GridToPixelY+40); water rows add only the sin sway (272-276) and use
-    /// cel column 1 while fading (267-270, counter<9000) — both unchanged. Nearest sampling on
-    /// the row layers stays (it only replaces the non-integer 16:9 bilinear fringe).
+    /// v1.0.10 GridItem::DrawCrater (1051 Lawn/GridItem.cpp 225-295) via CraterVisualRules.Resolve:
+    ///   base (GridToPixelX(col)-8, GridToPixelY(col,row)+40), unscaled cel (scale 1, lift 0);
+    ///   water square  -> crater_water_day.png (StageIsNight: crater_water_night.png), col 1 while
+    ///                    counter&lt;9000, y += sin(row*PI + col*PI*0.25 + mainCounter*PI*2/200)*2;
+    ///   roof stage    -> col&lt;5 crater_roof_left.png (+16,-16), col&gt;=5 crater_roof_center.png
+    ///                    (+18,-9), col 1 while fading;
+    ///   other night   -> crater.png cel col 1, counter&lt;9000 crater_fading.png cel col 1;
+    ///   other day     -> crater.png cel col 0, counter&lt;9000 crater_fading.png cel col 0;
+    ///   counter&lt;25 linear alpha counter/25. All crater art is an Image cel, never a reanim.
+    /// (The old roof branch drew the generic day crater at the day offset: wrong art + wrong place.)
     /// </summary>
     private void DrawCraters(CanvasItem canvas, int row)
     {
@@ -5047,42 +5059,20 @@ public partial class LevelScene : Control
         {
             if (!crater.IsAlive || crater.Row != row)
                 continue;
-            var fading = crater.Counter < 9000;
-            // r116 GridItem::DrawCrater pool branch (GOTY GridItem.cpp:241-313): on a water
-            // cell the day art is crater_water_day.png, cel column 1 while fading (<9000),
-            // and its Y sways +-2 px with a 200-tick period.
-            var waterRow = BoardGeometry.IsWaterRow(_plan.Terrain, crater.Row);
-            Texture2D? texture;
-            int celCol;
-            var swayY = 0f;
-            if (waterRow)
-            {
-                texture = _assets.Texture("crater_water_day.png");
-                celCol = fading ? 1 : 0;
-                var pos = crater.Row * MathF.PI + crater.Column * MathF.PI * 0.25f;
-                var time = (_runtime.BattleTick % 200) * (MathF.PI * 2f / 200f);
-                swayY = MathF.Sin(pos + time) * 2f;
-            }
-            else
-            {
-                texture = _assets.Texture(fading ? "crater_fading.png" : "crater.png");
-                celCol = _plan.Terrain is TerrainKind.Night or TerrainKind.Fog ? 1 : 0;
-            }
+            var visual = CraterVisualRules.Resolve(_plan.Terrain, crater.Column, crater.Row, crater.Counter, _runtime.BattleTick);
+            var texture = _assets.Texture(visual.Texture);
             if (texture is null)
                 continue;
-            var celWidth = texture.GetWidth() / 2f;
+            var columns = CraterVisualRules.CelColumns(visual.Texture);
+            var celWidth = texture.GetWidth() / (float)columns;
             var celHeight = texture.GetHeight();
-            var x = BoardGeometry.GridToPixelX(crater.Column) - 8f;
-            var y = BoardGeometry.GridToPixelY(crater.Column, crater.Row, _plan.Terrain) + 40f;
             var drawWidth = celWidth * CraterVisualScale;
             var drawHeight = celHeight * CraterVisualScale;
-            x += (celWidth - drawWidth) * 0.5f;
-            y += (celHeight - drawHeight) * 0.5f - CraterVisualLiftY + swayY;
-            var color = Colors.White;
-            if (crater.Counter < 25)
-                color = new Color(1f, 1f, 1f, Mathf.Clamp(crater.Counter / 25f, 0f, 1f));
+            var x = visual.X + (celWidth - drawWidth) * 0.5f;
+            var y = visual.Y + (celHeight - drawHeight) * 0.5f - CraterVisualLiftY;
+            var color = new Color(1f, 1f, 1f, visual.Alpha);
             canvas.DrawTextureRectRegion(texture, new Rect2(x, y, drawWidth, drawHeight),
-                new Rect2(celCol * celWidth, 0f, celWidth, celHeight), color);
+                new Rect2(visual.CelColumn * celWidth, 0f, celWidth, celHeight), color);
         }
     }
 
@@ -5297,7 +5287,7 @@ public partial class LevelScene : Control
         // LawnMower::DrawShadow selects IMAGE_PLANTSHADOW2 whenever StageIsNight is true;
         // the anchor/scale is unchanged. Fall back to the day cel only if the night asset
         // is absent, so a partial asset install never erases the mower shadow.
-        var nightStage = BoardGeometry.StageIsNight(_plan.Terrain);
+            var nightStage = _plan.IsStageNight;
         var shadow = _assets.Texture(nightStage ? "plantshadow2.png" : "plantshadow.png")
                      ?? (nightStage ? _assets.Texture("plantshadow.png") : null);
         foreach (var row in _plan.PlayableRows)

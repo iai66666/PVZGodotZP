@@ -4,6 +4,7 @@ using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Core.ZenGarden;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -20,6 +21,12 @@ public partial class ZenGardenScene
     private bool _daveBlinkAttached;
     private int _daveNextBlinkTick = 160;
     private string _daveMouthSymbol = string.Empty;
+    // CrazyDaveTalkMessage / CrazyDaveTalkIndex voice channel: FOLEY_CRAZY_DAVE_* (no pitch,
+    // 0 dB; 3-variant families without immediate repeat via the project's DaveVoicePicker).
+    private AudioStreamPlayer? _daveVoicePlayer;
+    private DaveVoicePicker? _daveVoicePicker;
+    private string _daveVoiceFile = string.Empty;
+    internal string ProbeDaveVoiceFile => _daveVoiceFile;
 
     public int DaveMessageIndex => _daveMessageIndex;
     public bool DaveSpeaking => _daveMessageIndex >= 0;
@@ -37,7 +44,42 @@ public partial class ZenGardenScene
         // CrazyDaveEnter: the real portrait behind the speech bubble (LevelScene puts the
         // same CrazyDave reanim at content (0,0)).
         EnsureDaveActor();
+        PlayDaveLine(_daveText); // CrazyDaveTalkIndex(2100) -> CrazyDaveTalkMessage -> FOLEY_CRAZY_DAVE_*
         GD.Print("ZEN tutorial begin menuLabel=CONTINUE menuHidden=true storeHidden=true daveIndex=2100 state=0");
+    }
+
+    /// <summary>LawnApp::CrazyDaveTalkMessage voice selection (LawnApp.cpp 2544-2785).
+    /// The Zen tutorial lines 2100..2104 and the sell line 1700 contain no {NO_SOUND}; they
+    /// speak via FOLEY_CRAZY_DAVE_SHORT/LONG/EXTRA_LONG. Pitch and per-type gain are 0.</summary>
+    private void PlayDaveLine(string rawMessage)
+    {
+        if (string.IsNullOrEmpty(rawMessage)) return;
+        var style = DaveRules.Classify(rawMessage, IsChinese);
+        if (style.Voice is not { } family) return;
+        _daveVoicePicker ??= new DaveVoicePicker(unchecked(0xD0E5EEDu ^ (uint)(_profile?.Id ?? 0) * 0x9E3779B9u));
+        var file = _daveVoicePicker.Pick(family);
+        if (string.IsNullOrEmpty(file)) return;
+        var stream = _assets.Sound(file);
+        if (stream == null) return;
+        if (_daveVoicePlayer == null || !GodotObject.IsInstanceValid(_daveVoicePlayer))
+        {
+            _daveVoicePlayer = new AudioStreamPlayer { Name = "ZenDaveVoice", Bus = "Sfx", ProcessMode = ProcessModeEnum.Always };
+            AddChild(_daveVoicePlayer);
+        }
+        _daveVoicePlayer.Stream = stream;
+        _daveVoicePlayer.VolumeDb = 0f;
+        _daveVoicePlayer.PitchScale = 1f;
+        _daveVoicePlayer.Play();
+        _daveVoiceFile = file;
+        GD.Print($"ZEN dave voice family={family} file={file} volDb=0 pitch=1.0 animClass={style.Animation} noClick={style.NoClick}");
+    }
+
+    /// <summary>CrazyDaveStopSound (LawnApp.cpp:2536-2542 + CrazyDaveLeave/Die).</summary>
+    private void StopDaveVoice()
+    {
+        if (_daveVoicePlayer != null && GodotObject.IsInstanceValid(_daveVoicePlayer) && _daveVoicePlayer.Playing)
+            _daveVoicePlayer.Stop();
+        _daveVoiceFile = string.Empty;
     }
 
     /// <summary>CrazyDaveEnter: create the real CrazyDave portrait (+blink reanim). Used by the
@@ -48,7 +90,9 @@ public partial class ZenGardenScene
         if (_davePlayer != null) return;
         var daveDef = _assets.Reanim("CrazyDave");
         if (daveDef == null) return;
-        var player = new ReanimPlayer { Name = "ZenCrazyDave", Position = Vector2.Zero, ZIndex = 1600 };
+        // LawnApp::DrawCrazyDave: the bubble is drawn first, then Dave's reanim ON TOP.
+        // Top HUD is z2200, so the portrait is z2100 (above bubble, below advice/cursor).
+        var player = new ReanimPlayer { Name = "ZenCrazyDave", Position = Vector2.Zero, ZIndex = 2100 };
         _entityLayer.AddChild(player);
         var anim = daveDef.FindAnimation("anim_enter") != null ? "anim_enter" : (daveDef.FirstAnimation?.Name ?? "anim_idle");
         player.Configure(daveDef, anim, loop: false, speed: 24f / MathF.Max(1f, daveDef.Fps));
@@ -81,12 +125,14 @@ public partial class ZenGardenScene
         _daveMessageIndex++;
         if (_daveMessageIndex > 2104)
         {
+            StopDaveVoice(); // CrazyDaveLeave -> CrazyDaveStopSound
             _daveMessageIndex = -1;
             _daveText = string.Empty;
             GD.Print("ZEN dave leave");
             return;
         }
         _daveText = _strings.Get($"CRAZY_DAVE_{_daveMessageIndex}");
+        PlayDaveLine(_daveText);
         GD.Print($"ZEN dave index={_daveMessageIndex}");
         if (_daveMessageIndex == 2102 && ZenGardenAccessRules.NumPottedPlants(_profile) == 0)
             GiftTutorialMarigolds();
@@ -101,6 +147,10 @@ public partial class ZenGardenScene
             spec.DrawVariation = (DrawVariation)(2 + _rng.NextBelow(11)); // MARIGOLD_WHITE..LIGHT_GREEN
             spec.FeedingsPerGrow = 3;
             var index = ZenGardenRules.AddPottedPlantToMain(state, spec, _rng, daveSpeaking: _daveMessageIndex >= 0);
+            // ZenGarden::AddPottedPlant (Z:383-403): when the garden board exists and the store
+            // dialog is closed, PlacePottedPlant -> Board::DoPlantingEffects (greenhouse ceramic).
+            // The second 100 Hz tick-identical gift is normally guarded (FOLEY_CERAMIC type 92).
+            if (index >= 0) PlayZenPlantingEffects();
             GD.Print($"ZEN tutorial marigold gift index={index} seed={spec.Seed} variation={spec.DrawVariation} " +
                      $"feedings=3 facingLeft={spec.FacingLeft}");
         }
@@ -158,6 +208,14 @@ public partial class ZenGardenScene
         overlay.Closed = () => OnZenStoreClosed(overlay, tutorialStore);
         AddChild(overlay);
         _zenStoreOverlay = overlay;
+        // StoreScreen::Update (StoreScreen.cpp:636-638): MakeSureMusicIsPlaying(CRAZY_DAVE_MAIN_THEME).
+        // The shared overlay only owns music for its intro mode; Zen always opens the store this way.
+        var director = AudioDirector.Instance;
+        if (director != null && !string.Equals(director.CurrentMusic?.Track, "crazy_dave", StringComparison.OrdinalIgnoreCase))
+        {
+            director.PlayMusic("crazy_dave", 0.0, 0f, 0.15f, 0.0);
+            GD.Print($"ZEN store music track=crazy_dave (was zen_garden) transition=0.15s");
+        }
         GD.Print($"ZEN store open tutorial={tutorialStore} state={(int)_tutorialState} page={overlay.Page} pageId={overlay.InitialPageId}");
         RefreshLayers();
     }
@@ -196,8 +254,11 @@ public partial class ZenGardenScene
     internal void OnZenMenuPressed()
     {
         if (_exitRequested) return;
-        if (!MenuButtonVisible) return;
+        if (!MenuButtonVisible || _zenFading) return;
         if (_daveMessageIndex >= 0) return;
+        // Board.cpp:4402-4405: menu button mouse down plays SOUND_GRAVEBUTTON on this button.
+        PlaySfx("gravebutton.ogg");
+        StopDaveVoice();
         _exitRequested = true;
         LeaveGarden();
         ClearAdvice();

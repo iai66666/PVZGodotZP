@@ -16,10 +16,15 @@ public partial class ZenGardenScene
         ZenTool.NextGarden,
     };
 
-    // Sell dialog geometry (content coordinates; kept centred in widescreen, see Wide.cs).
-    internal static readonly Rect2 SellDialogRect = new(250f, 172f, 300f, 228f);
-    internal static readonly Rect2 SellYesRect = new(298f, 344f, 92f, 38f);
-    internal static readonly Rect2 SellNoRect = new(410f, 344f, 92f, 38f);
+    // 1051 LawnDialog ZEN_SELL geometry: CalcSize gives 413x254, CenterDialog puts it at
+    // (193,173), then ZenGarden::MouseDownWithMoneySign adds (+120,+60) => (313,233).
+    // LawnDialog::Resize buttons are 163x46 at (344,407) and (520,407). These constants are
+    // the EN/CN/current-slice values and keep the probe API stable; live geometry is rebuilt
+    // from the same formula in BuildSellDialogLayout() for every language/font.
+    internal static readonly Rect2 SellDialogRect = new(313f, 233f, 413f, 254f);
+    internal static readonly Rect2 SellYesRect = new(344f, 407f, 163f, 46f);
+    internal static readonly Rect2 SellNoRect = new(520f, 407f, 163f, 46f);
+    private int _sellPressedButton = -1; // 0 YES, 1 NO while held (ButtonWidget down state)
 
     internal bool CanInteractWithBoardButtons =>
         !_zenFading && _cursorTool == null && !_sellDialogOpen && !_storeOpen && !_exitRequested &&
@@ -69,8 +74,65 @@ public partial class ZenGardenScene
                 _pointer = button.Position;
                 _pointerInside = true;
             }
-            if (button.Pressed)
-                HandlePointerDown(_pointer, button.ButtonIndex == MouseButton.Right);
+            if (!button.Pressed)
+            {
+                if (button.ButtonIndex == MouseButton.Left)
+                {
+                    if (_sellDialogOpen)
+                    {
+                        var pressed = _sellPressedButton;
+                        _sellPressedButton = -1;
+                        if (_sellDialogOpen) DecideSellButtonOnRelease(pressed, _pointer);
+                    }
+                    else
+                    {
+                        var chrome = _pressedChrome;
+                        _pressedChrome = -1;
+                        var rp = WsRightHud(_pointer);
+                        if (chrome == 0 && MenuButtonVisible && MenuHitRect.HasPoint(rp)) OnZenMenuPressed();
+                        else if (chrome == 1 && StoreButtonVisible && StoreButtonUsable && StoreButtonRect.HasPoint(rp))
+                        {
+                            PlaySfx("tap.ogg", -8f);
+                            OpenZenStore();
+                        }
+                    }
+                }
+                AcceptEvent();
+                return;
+            }
+            if (_sellDialogOpen)
+            {
+                // GameButton/DialogButton activate on mouse-up; remember which child was
+                // depressed so its original button_down_* art is shown while held.
+                if (button.ButtonIndex == MouseButton.Left)
+                {
+                    var layout = BuildSellDialogLayout();
+                    _sellPressedButton = layout.YesRect.HasPoint(_pointer) ? 0 : layout.NoRect.HasPoint(_pointer) ? 1 : -1;
+                }
+                AcceptEvent();
+                return;
+            }
+            _pressedChrome = -1;
+            if (button.ButtonIndex == MouseButton.Left && !_storeOpen && !HasStoreOverlay &&
+                _daveMessageIndex < 0 && _cursorTool == null && HudHoverAllowed)
+            {
+                var rp = WsRightHud(_pointer);
+                if (MenuButtonVisible && MenuHitRect.HasPoint(rp))
+                {
+                    ResetFade();
+                    _pressedChrome = 0;
+                    AcceptEvent();
+                    return;
+                }
+                if (StoreButtonVisible && StoreButtonUsable && StoreButtonRect.HasPoint(rp))
+                {
+                    ResetFade();
+                    _pressedChrome = 1;
+                    AcceptEvent();
+                    return;
+                }
+            }
+            HandlePointerDown(_pointer, button.ButtonIndex == MouseButton.Right);
             AcceptEvent();
         }
     }
@@ -96,9 +158,10 @@ public partial class ZenGardenScene
         {
             if (_cursorTool != null) { CancelTool(playDropSound: true); return; }
             // ZenGarden::MouseDownZenGarden: normal cursor right-click on empty aquarium
-            // surface (theclickCount &lt;= -1) plays SOUND_TAPGLASS.
-            if (_garden == GardenKind.Aquarium && !_storeOpen && FindViewAtPixel(p) == null)
-                PlaySfx("tapglass.ogg", -6f);
+            // surface (theclickCount &lt;= -1) plays SOUND_TAPGLASS. Board::MouseHitTest runs
+            // first, so coins/menu/store/tools/stinky/plants make the hit non-empty.
+            if (_garden == GardenKind.Aquarium && !_storeOpen && IsAquariumEmptySurface(p))
+                PlaySfx("tapglass.ogg");
             return;
         }
         if (_probe?.BlocksInput == true) return;
@@ -143,14 +206,16 @@ public partial class ZenGardenScene
             return;
         }
         var rightHudPointer = WsRightHud(p);
-        if (MenuButtonVisible && MenuHitRect.HasPoint(rightHudPointer))
+        // Board::MouseHitTest checks menu/store only while CanInteractWithBoardButtons()
+        // (not during ZEN_FADING, a dialog, or a held tool).
+        if (CanInteractWithBoardButtons && MenuButtonVisible && MenuHitRect.HasPoint(rightHudPointer))
         {
             OnZenMenuPressed();
             return;
         }
-        if (StoreButtonVisible && StoreButtonUsable && StoreButtonRect.HasPoint(rightHudPointer))
+        if (CanInteractWithBoardButtons && StoreButtonVisible && StoreButtonUsable && StoreButtonRect.HasPoint(rightHudPointer))
         {
-            PlaySfx("tap.ogg", -8f);
+            PlaySfx("tap.ogg");
             OpenZenStore();
             return;
         }
@@ -182,7 +247,8 @@ public partial class ZenGardenScene
         _cursorTool = tool;
         _gloveIndex = -1;
         _cartCursorFromGlove = false;
-        PlaySfx("tap.ogg", -8f);
+        // Board::PickUpTool: every successful Zen tool pickup uses FOLEY_DROP (tap2.ogg).
+        PlayZenFoley("drop", "Board::PickUpTool");
         if (tool == ZenTool.WateringCan && _tutorialMode && _tutorialState == ZenTutorialState.PickUpWater)
         {
             _tutorialArrowWatering = false;
@@ -202,7 +268,29 @@ public partial class ZenGardenScene
         }
         _cursorTool = null;
         _cartCursorFromGlove = false;
-        if (playDropSound) PlaySfx("shovel.ogg", -10f);
+        if (playDropSound) PlayZenFoley("drop", "Board::MouseDownWithTool right-click");
+    }
+
+    /// <summary>Board::MouseHitTest result is OBJECT_TYPE_NONE: not on menu/store, a coin,
+    /// a sleeping Stinky, a usable Zen tool button or a plant cell (SOUND_TAPGLASS condition).</summary>
+    private bool IsAquariumEmptySurface(Vector2 p)
+    {
+        var rightHud = WsRightHud(p);
+        if (MenuButtonVisible && MenuHitRect.HasPoint(rightHud)) return false;
+        if (StoreButtonVisible && StoreButtonUsable && StoreButtonRect.HasPoint(rightHud)) return false;
+        foreach (var c in _coins)
+        {
+            if (c.Collected) continue;
+            if (new Rect2(c.X, c.Y, 60f, 60f).HasPoint(p)) return false;
+        }
+        if (StinkyHitTest(p)) return false;
+        if (CanInteractWithBoardButtons)
+        {
+            var leftHud = WsLeftHud(p);
+            foreach (var tool in ZenToolOrder)
+                if (IsToolUsable(tool) && ToolRect(tool).HasPoint(leftHud)) return false;
+        }
+        return FindViewAtPixel(p) == null;
     }
 
     private bool IsPointerOverWheelBarrowButton(Vector2 p)
@@ -229,7 +317,9 @@ public partial class ZenGardenScene
                 state.LastStinkyChocolateTime = _clock.UnixNow;
                 ConsumeRaw(ZenStoreIds.Chocolate, 1);
                 SpawnPresentPickupFx(_stinky.PosX + 40f, _stinky.PosY + 40f);
-                PlaySfx("wakeup.ogg");
+                // ZenGarden.cpp:901-904: WakeStinky() SOUND_TAP (inside WakeStinkyFromClick),
+                // then FOLEY_WAKEUP and PlaySample(SOUND_MINDCONTROLLED).
+                PlayZenFoley("wakeup", "MouseDownWithFeedingTool:chocolate-stinky");
                 PlaySfx("mindcontrolled.ogg");
                 Persist();
                 GD.Print("ZEN chocolate -> stinky (wake + 1h high)");
@@ -244,7 +334,7 @@ public partial class ZenGardenScene
                     view.Runtime.LaunchCounter = outcome.LaunchCounter;
                     // ZenGarden.cpp:865-909: AddTodParticle(plant.X+40, plant.Y+40, renderOrder+1, PARTICLE_PRESENT_PICKUP)
                     SpawnPresentPickupFx(view.PixelX + 40f, view.PixelY + 40f);
-                    PlaySfx("wakeup.ogg");
+                    PlayZenFoley("wakeup", "MouseDownWithFeedingTool:chocolate-plant");
                     Persist();
                     GD.Print($"ZEN chocolate -> plant index={view.Index} launch={outcome.LaunchCounter}");
                 }
@@ -257,10 +347,8 @@ public partial class ZenGardenScene
         {
             BeginFeedingTool(view, tool);
         }
-        else
-        {
-            PlaySfx("shovel.ogg", -10f);
-        }
+        // MouseDownWithFeedingTool with no highlighted plant: no PlayFoley/PlaySample at all.
+        // (It is not Board::MouseDownWithTool's no-plant FOLEY_DROP path.)
         // MouseDownWithFeedingTool always ClearCursor at the end.
         CancelTool(playDropSound: false);
     }
@@ -270,12 +358,19 @@ public partial class ZenGardenScene
         var view = FindViewAtPixel(p);
         if (view == null)
         {
-            PlaySfx("shovel.ogg", -10f);
+            // Board::MouseDownWithTool: ToolHitTest null -> FOLEY_DROP then ClearCursor.
+            PlayZenFoley("drop", "Board::MouseDownWithTool money-sign empty");
             CancelTool(playDropSound: false);
             return;
         }
         _sellIndex = view.Index;
         _sellDialogOpen = true;
+        _sellPressedButton = -1;
+        _pressedChrome = -1;
+        // ZenGarden::MouseDownWithMoneySign calls mBoard->ShowCoinBank() (default 1000).
+        // Board::DrawUICoinBank then fades 128x31 coinbank.png in/out while showing the
+        // wallet in ContinuumBold14 RGB(180,255,90).
+        _coinBankFadeCount = 1000;
         _cursorTool = null;
         _gloveIndex = -1;
         var sellPlant = GetPlant(_sellIndex);
@@ -294,16 +389,36 @@ public partial class ZenGardenScene
             _sellDaveText = DaveRules.DisplayText(line);
             EnsureDaveActor();
             if (_davePlayer != null) _davePlayer.Play("anim_blahblah", false, 12f / MathF.Max(1f, _davePlayer.Definition?.Fps ?? 24f));
+            PlayDaveLine(line); // CrazyDaveTalkMessage(raw 1700 with tokens replaced)
             GD.Print($"ZEN sell dave text=[{_sellDaveText}] price={sellPrice} plant={plantName}");
         }
-        PlaySfx("tap.ogg");
+        // ZenGarden::MouseDownWithMoneySign has no PlaySample; LawnDialog buttons sound on press.
         GD.Print($"ZEN sell dialog open index={_sellIndex} price={ZenGardenRules.GetPlantSellPrice(GetPlant(_sellIndex)?.Seed, GetPlant(_sellIndex)?.Age ?? PottedPlantAge.Sprout)}");
+    }
+
+    /// <summary>Real-window mouse-up activates the LawnDialog LawnStoneButton that was
+    /// pressed (ButtonWidget semantics); ProbePointerDown keeps its direct inject path.</summary>
+    private void DecideSellButtonOnRelease(int pressedButton, Vector2 p)
+    {
+        if (pressedButton < 0) return;
+        var layout = BuildSellDialogLayout();
+        if (pressedButton == 0 && layout.YesRect.HasPoint(p)) HandleSellDialogClick(p);
+        else if (pressedButton == 1 && layout.NoRect.HasPoint(p)) HandleSellDialogClick(p);
     }
 
     private void HandleSellDialogClick(Vector2 p)
     {
-        if (SellYesRect.HasPoint(p))
+        var layout = BuildSellDialogLayout();
+        // LawnDialog::ButtonPress (LawnDialog.cpp:197-200) plays SOUND_GRAVEBUTTON on mouse press.
+        // UI worktree supplies the calculated YES/NO rects; audio worktree supplies the cue.
+        if (layout.YesRect.HasPoint(p) || layout.NoRect.HasPoint(p))
         {
+            PlaySfx("gravebutton.ogg");
+            StopDaveVoice();
+        }
+        if (layout.YesRect.HasPoint(p))
+        {
+            _sellPressedButton = -1;
             var state = State;
             var plant = GetPlant(_sellIndex);
             if (state != null && plant != null)
@@ -312,7 +427,8 @@ public partial class ZenGardenScene
                 UserProfileStore.AddCoins(_profile, price);
                 _coinsCollected += price; // mCoinsCollected += aPrice (Board Bank)
                 ZenGardenRules.RemovePlantAt(state, _sellIndex, out _);
-                PlaySfx("shovel.ogg");
+                // ZenGarden.cpp:492-523: after ID_YES -> CrazyDaveLeave (stop voice), FOLEY_USE_SHOVEL.
+                PlayZenFoley("use_shovel", "MouseDownWithMoneySign:YES");
                 GD.Print($"ZEN sold index={_sellIndex} price={price} wallet={_profile.Coins} plants={state.Plants.Count} coinsCollected={_coinsCollected}");
                 _sellDialogOpen = false;
                 _sellIndex = -1;
@@ -328,8 +444,12 @@ public partial class ZenGardenScene
             }
             return;
         }
-        if (SellNoRect.HasPoint(p) || !SellDialogRect.HasPoint(p))
+        // The modal LawnDialog consumes clicks elsewhere: only its NO button cancels.
+        // Clicking outside (or on the dialog frame) does not dismiss it in 1051.
+        if (layout.NoRect.HasPoint(p))
         {
+            _sellPressedButton = -1;
+            StopDaveVoice();
             _sellDialogOpen = false;
             _sellIndex = -1;
             _sellDaveText = string.Empty;
@@ -355,7 +475,7 @@ public partial class ZenGardenScene
                     if (dragView != null) dragView.Dragging = false;
                     _gloveIndex = -1;
                     _cursorTool = null;
-                    PlaySfx("plant.ogg");
+                    PlayZenFoley("plant_placed", "MouseDownWithEmptyWheelBarrow");
                     RebuildViews();
                     Persist();
                     GD.Print("ZEN glove -> wheelbarrow");
@@ -366,7 +486,7 @@ public partial class ZenGardenScene
                 ZenGardenRules.TryMovePlanted(state, _gloveIndex, gx, gy))
             {
                 if (dragView != null) dragView.Dragging = false;
-                PlaySfx("plant.ogg");
+                PlayZenPlantingEffects(); // Board::DoPlantingEffects after MovePlant
                 _gloveIndex = -1;
                 _cursorTool = null;
                 Persist();
@@ -385,14 +505,14 @@ public partial class ZenGardenScene
                 // uses the PLANT_FROM_GLOVE offsets (CursorObject::Draw 162-174).
                 _cursorTool = ZenTool.WheelBarrow;
                 _cartCursorFromGlove = true;
-                PlaySfx("tap.ogg");
+                // MouseDownZenGarden's GLOVE->cart branch has no PlaySample.
             }
             return;
         }
         var view = FindViewAtPixel(p);
         if (view == null)
         {
-            PlaySfx("shovel.ogg", -10f);
+            PlayZenFoley("drop", "Board::MouseDownWithTool glove empty");
             CancelTool(false);
             return;
         }
@@ -422,7 +542,7 @@ public partial class ZenGardenScene
                     var placedIndex = ZenGardenRules.TryTakeFromWheelbarrow(state, _garden, gx, gy);
                     if (placedIndex >= 0)
                     {
-                        PlaySfx("plant.ogg");
+                        PlayZenPlantingEffects(); // MouseDownWithFullWheelBarrow -> DoPlantingEffects
                         RebuildViews();
                         Persist();
                         GD.Print($"ZEN wheelbarrow place index={placedIndex} -> {_garden} ({gx},{gy})");
@@ -437,13 +557,13 @@ public partial class ZenGardenScene
         var view = FindViewAtPixel(p);
         if (view == null)
         {
-            PlaySfx("shovel.ogg", -10f);
+            PlayZenFoley("drop", "Board::MouseDownWithTool wheelbarrow empty");
             CancelTool(false);
             return;
         }
         if (ZenGardenRules.TryPutInWheelbarrow(state, view.Index))
         {
-            PlaySfx("plant.ogg");
+            PlayZenFoley("plant_placed", "MouseDownWithEmptyWheelBarrow");
             RebuildViews();
             Persist();
         }
@@ -459,12 +579,15 @@ public partial class ZenGardenScene
             LeaveGarden();
             ClearAdvice();
             GD.Print("ZEN next garden -> TOW");
+            // Board::MouseDown NEXT_GARDEN: GotoNextGarden() then unconditional SOUND_TAP.
             ZenGardenRouter.EnterTreeOfWisdom(_profile.Name, fromZen: true, source: "zen");
+            PlaySfx("tap.ogg");
             return;
         }
         if (decision.NextGarden == _garden)
         {
-            PlaySfx("buzzer.ogg");
+            // No buzzer in Board.cpp: ObjectTypeNEXT_GARDEN always ends with SOUND_TAP.
+            PlaySfx("tap.ogg");
             return;
         }
         var previous = _garden;
@@ -509,6 +632,15 @@ public partial class ZenGardenScene
             }
             return;
         }
+        // Board::UpdateMousePosition 3231-3244: PLANT_FROM_GLOVE (a plant is being
+        // carried) and WHEEELBARROW with a loaded cart are excluded from the highlight
+        // branch. An EMPTY wheelbarrow cursor still highlights its hovered plant.
+        if (_cursorTool == ZenTool.WheelBarrow)
+        {
+            var cart = State == null ? -1 : ZenGardenRules.GetPottedPlantInWheelbarrow(State);
+            if (_cartCursorFromGlove || cart >= 0) return;
+        }
+        if (_cursorTool == ZenTool.GardeningGlove && _gloveIndex >= 0) return;
         if (view != null) _highlightedPlants.Add(view.Index);
     }
 }
