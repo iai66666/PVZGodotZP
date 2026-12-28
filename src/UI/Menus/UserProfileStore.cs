@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Godot;
 using PVZGodotZP.Core;
+using PVZGodotZP.Core.ZenGarden;
 using PVZGodotZP.Data;
 using PVZGodotZP.UI.Startup;
 
@@ -65,7 +66,7 @@ public sealed class BoolOrIntJsonConverter : JsonConverter<int>
 /// language, adventure progress and unlocks. Id/UseSeq mirror the original
 /// userdata/users.dat roster records; MidlevelResume is this profile's in-progress game.
 /// </summary>
-public sealed class UserProfile
+public sealed partial class UserProfile
 {
     public string Name { get; set; } = "Player";
     public string Language { get; set; } = string.Empty;
@@ -160,6 +161,14 @@ public sealed class UserProfile
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? VasebreakerChocolateCount { get; set; }
 
+    /// <summary>
+    /// v1.0.8 per-profile Zen Garden (schema 1). Null for an old profile without any legacy
+    /// Zen inputs, which is equivalent to an empty garden; runtime mutations allocate lazily.
+    /// Legacy Vasebreaker counters are read once by ZenGardenMigration and then cleared.
+    /// Deep-copied by Clone, normalized by ZenGardenProfiles.Normalize and reflected by Save.
+    /// </summary>
+    public ZenGardenState? ZenGarden { get; set; }
+
     /// <summary>r67-almanac: set once when level completion crosses the Almanac unlock
     /// (2-4 -> Level 15). The main menu opens the Almanac automatically the first time and clears it.</summary>
     public bool AlmanacPopupPending { get; set; }
@@ -214,6 +223,7 @@ public sealed class UserProfile
         ChallengeRecords = new Dictionary<string, int>(ChallengeRecords ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase),
         VasebreakerPottedPlants = VasebreakerPottedPlants,
         VasebreakerChocolateCount = VasebreakerChocolateCount,
+        ZenGarden = ZenGarden?.DeepClone(),
         AlmanacPopupPending = AlmanacPopupPending,
         Id = Id,
         UseSeq = UseSeq,
@@ -555,6 +565,7 @@ public static class UserProfileStore
         profile.ChallengeRecords = new Dictionary<string, int>(record.ChallengeRecords, StringComparer.OrdinalIgnoreCase);
         profile.VasebreakerPottedPlants = record.VasebreakerPottedPlants;
         profile.VasebreakerChocolateCount = record.VasebreakerChocolateCount;
+        profile.ZenGarden = record.ZenGarden?.DeepClone();
         profile.AlmanacPopupPending = record.AlmanacPopupPending;
         profile.Id = record.Id;
         profile.UseSeq = record.UseSeq;
@@ -1093,6 +1104,25 @@ public static class UserProfileStore
             changed = true;
         }
 
+        // v1.0.8 Zen Garden: ids are final above, so the one-time legacy RNG seed can include
+        // the stable profile id. A non-null ZenGarden is the migration sentinel; state repair
+        // is a separate pure pass and does not touch any non-Zen profile field.
+        foreach (var profile in database.Profiles)
+        {
+            var migration = ZenGardenMigration.Apply(profile);
+            if (migration.StateCreated || migration.ClearLegacyCounters || migration.StorePurchasesChanged)
+                changed = true;
+            var zenReport = ZenGardenProfiles.Normalize(profile);
+            if (zenReport.Changed)
+                changed = true;
+            if (zenReport.Diagnostics.Count > 0)
+            {
+                GD.PushWarning($"ZENGARDEN normalized profile={profile.Name} {zenReport.Summary}");
+                foreach (var diagnostic in zenReport.Diagnostics)
+                    GD.PushWarning($"ZENGARDEN {diagnostic}");
+            }
+        }
+
         if (database.Profiles.Count == 0)
         {
             if (!string.IsNullOrEmpty(database.Current))
@@ -1265,6 +1295,7 @@ public static class UserProfileStore
                 changed = true;
             profile.ChallengeRecords = normalizedRecords;
         }
+        if (ZenGardenProfiles.EnsureTreeOfWisdomRecordForPurchasedTree(profile)) changed = true;
         // r67-almanac persistent seen sets. Null from legacy JSON -> empty list; trim + de-dupe
         // case-insensitively. Nothing else in the profile (Coins/Unlocks/Purchases) is touched.
         if (profile.SeenPlants == null) { profile.SeenPlants = new List<string>(); changed = true; }

@@ -58,6 +58,8 @@ public sealed partial class LevelRuntime
         // r65 grave rise particle systems (ZombieRise / WhackAZombieRise): 100 Hz, one Step
         // per battle tick after the constructor's initial update.
         AdvanceGraveRiseParticles();
+        // v1.0.8 Coin::Collect PARTICLE_PRESENT_PICKUP systems (present/chocolate pickup).
+        AdvanceZenPickupParticles();
         FlushDancerRiseParticles();
         UpdateProjectiles();
         TickModeBattle();

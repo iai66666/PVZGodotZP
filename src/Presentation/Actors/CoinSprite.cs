@@ -1,5 +1,6 @@
 using Godot;
 using PVZGodotZP.Core;
+using PVZGodotZP.Core.ZenGarden;
 using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Reanim;
 
@@ -33,6 +34,12 @@ public partial class CoinSprite : Node2D
     private Texture2D? _downArrow;
     private Texture2D? _presentOpen;
     private bool _configured;
+    // v1.0.8 Coin::Draw 877-887: after collecting a present the coin shows ZenGarden::DrawPottedPlantIcon
+    // at (mPosX+10, mPosY-20) scale 0.7 instead of Present.png. The shared scene helper
+    // ZenPottedIconView (same Pot/ZenGarden_sprout/actor reanims + layout as ZenGardenScene) builds it.
+    private Func<string, ReanimDefinition?>? _zenIconReanimLoader;
+    private ZenPottedIconView? _pottedIcon;
+    private bool _zenIconVisible;
 
     public int CoinId => _coin.Id;
     public CoinKind Kind => _coin.Kind;
@@ -48,7 +55,8 @@ public partial class CoinSprite : Node2D
     public void Configure(in CoinToken coin, ReanimDefinition definition, Texture2D? coinGlow,
         Texture2D? dollar, Texture2D? awardGlow, Texture2D? awardPresent = null,
         Texture2D? awardChocolate = null, Texture2D? awardMoneyBag = null,
-        Texture2D? awardPickupGlow = null, Texture2D? downArrow = null, Texture2D? presentOpen = null)
+        Texture2D? awardPickupGlow = null, Texture2D? downArrow = null, Texture2D? presentOpen = null,
+        Func<string, ReanimDefinition?>? zenIconReanimLoader = null)
     {
         if (_configured)
             return;
@@ -63,6 +71,7 @@ public partial class CoinSprite : Node2D
         _awardPickupGlow = awardPickupGlow;
         _downArrow = downArrow;
         _presentOpen = presentOpen;
+        _zenIconReanimLoader = zenIconReanimLoader;
         Position = Vector2.Zero;
         var fps = definition.Fps > 0f ? definition.Fps : 30f;
         // CoinInitialize mAnimRate is already in fps units (silver/gold base fps*0.6..1.0,
@@ -105,6 +114,19 @@ public partial class CoinSprite : Node2D
             AppliedScale = MathF.Max(0.01f, coin.Scale);
             _player.Visible = false;
             UsesDollarFace = false;
+            QueueRedraw();
+            return;
+        }
+        if (CoinRules.IsZenGiftCoin(coin.Kind))
+        {
+            // v1.0.8 Zen present/chocolate (normal + award): flat textures with no coin reanim.
+            // GetColor only fades on mFadeCount; the collected hold is not a money bank flight,
+            // so never apply the money collection-distance alpha/scale.
+            AppliedAlpha = coin.FadeTicks > 0 ? Mathf.Clamp(coin.FadeTicks / (float)CoinRules.FadeTicks, 0f, 1f) : 1f;
+            AppliedScale = MathF.Max(0.01f, coin.Scale);
+            _player.Visible = false;
+            UsesDollarFace = false;
+            UpdateZenPottedIcon(coin);
             QueueRedraw();
             return;
         }
@@ -154,6 +176,33 @@ public partial class CoinSprite : Node2D
         var coin = _coin;
         var alpha = AppliedAlpha;
         var scale = AppliedScale;
+        if (CoinRules.IsZenGift(coin.Kind))
+        {
+            // Coin::Draw 799-816 / 877-916 for COIN_PRESENT_PLANT / COIN_CHOCOLATE:
+            //   glow: present at (mPosX-50, mPosY-64), chocolate at (mPosX-56, mPosY-50)
+            //   image: Present.png at (mPosX, mPosY-20), chocolate.png at (mPosX, mPosY)
+            // (the post-Collect DrawPottedPlantIcon is a still-open presentation gap, see
+            // docs/evidence/v1.0.8/gifts/README.md; the glow + present remain visible until fade).
+            var giftTint = new Color(1f, 1f, 1f, alpha);
+            if (coin.Kind == CoinKind.PresentPlant)
+            {
+                // Coin::Draw 799-804: PRESENT_PLANT always draws the pickup glow; after Collect
+                // 877-883 it returns the potted-plant icon (child reanims) instead of Present.png.
+                if (_awardGlow != null)
+                    DrawTexture(_awardGlow, new Vector2(coin.X - 50f, coin.Y - 64f), giftTint);
+                if (coin.Collected && _zenIconVisible) return;
+                if (_awardPresent != null)
+                    DrawPvzpCenterScaled(_awardPresent, new Vector2(coin.X, coin.Y - 20f), scale, giftTint);
+            }
+            else
+            {
+                if (_awardGlow != null)
+                    DrawTexture(_awardGlow, new Vector2(coin.X - 56f, coin.Y - 50f), giftTint);
+                if (_awardChocolate != null)
+                    DrawPvzpCenterScaled(_awardChocolate, new Vector2(coin.X, coin.Y), scale, giftTint);
+            }
+            return;
+        }
         if (CoinRules.IsAwardItem(coin.Kind))
         {
             // R165 Coin.cpp 889-925: AWARD_PRESENT draws Present at (mPosX, mPosY-20);
@@ -181,7 +230,10 @@ public partial class CoinSprite : Node2D
             }
             else if (coin.Kind == CoinKind.AwardPresent)
             {
-                // R165 original COIN_AWARD_PRESENT (not changed by R167).
+                // R165 COIN_AWARD_PRESENT: glow only while mIsBeingCollected (Coin.cpp 805-810).
+                if (coin.Collected && _awardGlow != null)
+                    DrawTexture(_awardGlow, new Vector2(coin.X - 50f, coin.Y - 64f), awardTint);
+                if (coin.Collected && _zenIconVisible) return;
                 if (_awardPresent != null) DrawPvzpCenterScaled(_awardPresent, new Vector2(coin.X, coin.Y - 20f), scale, awardTint);
             }
             else if (coin.Kind == CoinKind.AwardChocolate)
@@ -213,6 +265,47 @@ public partial class CoinSprite : Node2D
             DrawPvzpCenterScaled(_coinGlow, new Vector2(coin.X - 14f, coin.Y - 12f), scale, tint);
         if (_dollar != null)
             DrawPvzpCenterScaled(_dollar, new Vector2(coin.X + 8f, coin.Y + 10f), scale, tint);
+    }
+
+    /// <summary>
+    /// ZenGarden::DrawPottedPlantIcon (Z:88-91 -> DrawPottedPlant 94-163): a gift present's
+    /// collected state draws the shared ZenPottedIconView at (mPosX+10, mPosY-20) with scale 0.7
+    /// (same Pot / sprout / actor reanims and layout as ZenGardenScene, via ZenPottedIconRules).
+    /// The view is created lazily on the first collected Apply; the parent CoinSprite anchor keeps
+    /// the coin window's local coordinates (coin.X/Y). Modulate carries the 15-tick fade alpha.
+    /// </summary>
+    private void UpdateZenPottedIcon(in CoinToken coin)
+    {
+        var wantIcon = coin.Collected && coin.PottedPlantSpec is not null && CoinRules.IsZenPresent(coin.Kind);
+        if (!wantIcon)
+        {
+            _zenIconVisible = false;
+            if (_pottedIcon != null) _pottedIcon.Visible = false;
+            return;
+        }
+        if (_pottedIcon == null && _zenIconReanimLoader != null)
+        {
+            var icon = ZenPottedIconView.Create(coin.PottedPlantSpec!, _zenIconReanimLoader, 0.7f, true);
+            if (icon.IsConfigured)
+            {
+                icon.Name = "ZenPottedIcon";
+                icon.Position = new Vector2(coin.X + 10f, coin.Y - 20f);
+                AddChild(icon);
+                _pottedIcon = icon;
+            }
+            else
+            {
+                icon.QueueFree();
+                _zenIconReanimLoader = null; // assets missing: fall back to drawing Present.png
+            }
+        }
+        if (_pottedIcon != null)
+        {
+            _pottedIcon.Visible = true;
+            _pottedIcon.Position = new Vector2(coin.X + 10f, coin.Y - 20f);
+            _pottedIcon.Modulate = new Color(1f, 1f, 1f, AppliedAlpha);
+        }
+        _zenIconVisible = _pottedIcon != null && _pottedIcon.IsConfigured;
     }
 
     /// <summary>R167 PARTICLE_AWARD_PICKUP_ARROW for an unlock present (IsPresentWithAdvice). Same

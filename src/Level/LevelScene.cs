@@ -349,6 +349,7 @@ public partial class LevelScene : Control
     // r66 money coins: original reanim spin (silver/gold/diamonds) + moving silver/gold dollar
     // sprites. r72: alias of _sunLayer (same PunctuationLayer above HUD and below overlays).
     private Node2D _coinLayer = null!;
+    private ParticleStateLayer? _zenPickupParticleLayer;
     private readonly Dictionary<int, CoinSprite> _coinViews = new();
     private Texture2D? _coinGlowTexture;
     private Texture2D? _coinSilverDollarTexture;
@@ -984,6 +985,16 @@ public partial class LevelScene : Control
         _entityRoot.AddChild(punctuationLayer);
         _sunLayer = punctuationLayer;
         _coinLayer = punctuationLayer;
+        // v1.0.8 Board::AddTodParticle(coin.X+30, coin.Y+30, mRenderOrder+1, PRESENT_PICKUP):
+        // above the coin punctuation layer; the runtime owns the real ParticleEffectState list.
+        _zenPickupParticleLayer = new ParticleStateLayer
+        {
+            Name = "ZenPickupParticles",
+            ZIndex = 1, // relative to punctuationLayer: one slot above the coins, below Tooltip
+            TextureResolver = _assets.Texture,
+            Source = () => _runtime.ZenPickupParticles,
+        };
+        punctuationLayer.AddChild(_zenPickupParticleLayer);
 
         // Source render order: REANIM_SODROLL 400000, PARTICLE_SOD_ROLL 400001.
         // Godot only needs the relative order; particles are +1 and draw on top.
@@ -3714,10 +3725,13 @@ public partial class LevelScene : Control
                 EnsureCoinTextures();
                 view = new CoinSprite { Name = $"Coin{coin.Id}" };
                 _coinLayer.AddChild(view);
+                // v1.0.8 collected-present icon uses the shared ZenPottedIconView (same Pot / sprout /
+                // actor reanim loader as ZenGardenScene).
                 view.Configure(coin, definition, _coinGlowTexture,
                     coin.Kind == CoinKind.Silver ? _coinSilverDollarTexture : _coinGoldDollarTexture,
                     _coinAwardGlowTexture, _coinPresentTexture, _coinChocolateTexture, _coinMoneyBagTexture,
-                    _assets.Texture("AwardPickupGlow.png"), _assets.Texture("DownArrow.png"), _coinPresentOpenTexture);
+                    _assets.Texture("AwardPickupGlow.png"), _assets.Texture("DownArrow.png"), _coinPresentOpenTexture,
+                    name => _assets.Reanim(name));
                 _coinViews[coin.Id] = view;
             }
             var coinDisplayPosition = new Vector2(coin.X, coin.Y);
@@ -4289,6 +4303,8 @@ public partial class LevelScene : Control
             // Only this Award entry runs the Dave introduction; the main-menu store does not.
             IntroDialogue = true,
             IntroDialogIndex = _definition.Reward?.EffectiveAwardStoreIntro ?? 301,
+            // IsZenGardenFull(true) includes dropped COIN_AWARD_PRESENT / COIN_PRESENT_PLANT coins.
+            DroppedPresentCountProvider = () => _runtime?.CountDroppedPresentsForZenStore() ?? 0,
         };
         overlay.Closed = () =>
         {
@@ -4457,6 +4473,19 @@ public partial class LevelScene : Control
             _audio.StopMusic(0.2f);
             if (!_selfTest)
                 ReturnToSurvivalSelectPage("award-primary:" + source);
+            return true;
+        }
+        // v1.0.8 A07: AwardScreen::StartButtonPressed after clearing 5-4 (profile.Level == 45)
+        // goes to the Zen Garden tutorial instead of the next adventure level.
+        var zenAwardProfile = UserProfileStore.LoadOrCreate();
+        if (ZenGardenAccessRules.ShouldAwardContinueGoToZenTutorial(zenAwardProfile))
+        {
+            _awardNextLevelRequested = true;
+            GD.Print($"LEVEL award ZEN TUTORIAL source={source} level={_awardSavedLevel}");
+            GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+            _audio.StopMusic(0.2f);
+            if (!_selfTest)
+                ZenGardenRouter.EnterZenGarden(zenAwardProfile.Name, tutorial: true, source: "award");
             return true;
         }
         // Persisted routing target: normal levels use NextLevel; final boss resets to 1-1

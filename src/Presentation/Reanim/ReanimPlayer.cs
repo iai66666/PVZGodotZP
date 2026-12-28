@@ -334,6 +334,45 @@ void fragment() {
     public HashSet<string> HiddenTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// v1.0.8 TOW hover: original Reanimation::mEnableExtraOverlayDraw / mExtraOverlayColor.
+    /// For every visible image track, immediately after its normal quad, the white-filtered image
+    /// (same alpha, RGB=255) is drawn with ExtraOverlayColor (RGB must be white; alpha is the
+    /// source hover alpha, e.g. 48/255 or 32/255). Opt-in (default off): nothing else changes.
+    /// </summary>
+    public bool ExtraOverlayEnabled { get; set; }
+    public Color ExtraOverlayColor { get; set; } = Colors.White;
+    private readonly Dictionary<Texture2D, Texture2D?> _whiteOverlayTextures = new();
+
+    private Texture2D? GetWhiteOverlayTexture(Texture2D source)
+    {
+        if (_whiteOverlayTextures.TryGetValue(source, out var cached)) return cached;
+        Texture2D? result = null;
+        try
+        {
+            var image = source.GetImage();
+            if (image != null && !image.IsEmpty())
+            {
+                if (image.IsCompressed() && image.Decompress() != Error.Ok) image = null;
+                if (image != null)
+                {
+                    if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
+                    var w = image.GetWidth(); var h = image.GetHeight();
+                    var data = image.GetData();
+                    for (var i = 0; i + 3 < data.Length; i += 4) { data[i] = 255; data[i + 1] = 255; data[i + 2] = 255; }
+                    image.SetData(w, h, false, Image.Format.Rgba8, data);
+                    result = ImageTexture.CreateFromImage(image);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning("ReanimPlayer white overlay texture failed: " + exception.Message);
+        }
+        _whiteOverlayTextures[source] = result;
+        return result;
+    }
+
+    /// <summary>
     /// r120 Reanimation track-instance flags used by Zombie::SetupWaterTrack (10690-10697):
     /// the two pool whitewater tracks keep their authored colours even when the zombie is
     /// chilled / mind-controlled / shot-flashing, and never receive the extra additive pass.
@@ -2171,6 +2210,17 @@ void fragment() {
                     alpha * extraAdditive.A)
                 : new Color(tint.R, tint.G, tint.B, alpha);
             canvas.DrawTextureRectRegion(drawTexture, destination, source, color);
+            // v1.0.8 TOW: original DrawTrack paints the FilterEffect WHITE copy immediately after
+            // the track's normal quad (Reanimator.cpp:758-762) with mExtraOverlayColor alpha.
+            if (!additive && ExtraOverlayEnabled && ExtraOverlayColor.A > 0.0001f)
+            {
+                var whiteOverlay = GetWhiteOverlayTexture(drawTexture);
+                if (whiteOverlay != null)
+                {
+                    canvas.DrawTextureRectRegion(whiteOverlay, destination, source,
+                        new Color(1f, 1f, 1f, alpha * ExtraOverlayColor.A));
+                }
+            }
         }
         canvas.DrawSetTransformMatrix(Transform2D.Identity);
         return true;

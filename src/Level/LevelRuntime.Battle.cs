@@ -20,6 +20,8 @@ public sealed partial class LevelRuntime
         _projectiles.Clear();
         ClearProjectileTrails();
         _projectileParticles.Clear();
+        _zenPickupParticles.Clear();
+        ZenPickupParticlesSpawned = 0;
         ResetGraveRiseRuntime();
         ResetIceTrapRuntime();
         ClearCraters();

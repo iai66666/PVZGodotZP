@@ -139,6 +139,8 @@ public partial class LevelScene
             IntroDialogue = false,
             Night = BoardGeometry.StageIsNight(_plan.Terrain),
             OpenedFromChooser = true,
+            // IsZenGardenFull(true) for the potted-Marigold sold-out gate counts dropped presents.
+            DroppedPresentCountProvider = () => _runtime?.CountDroppedPresentsForZenStore() ?? 0,
         };
         overlay.Closed = () =>
         {
@@ -146,6 +148,13 @@ public partial class LevelScene
             if (wasCurrent) _chooserStoreOverlay = null;
             if (!wasCurrent || !GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion())
                 return;
+            // SeedChooserScreen.cpp 744-754: mGoToTreeNow -> KillBoard + PreNewGame(TOW,false).
+            if (overlay.GoToTreeNow)
+            {
+                GD.Print($"LEVEL chooser STORE -> Tree of Wisdom profile={profile.Name}");
+                ZenGardenRouter.EnterTreeOfWisdom(profile.Name, fromZen: false, source: "store_chooser");
+                return;
+            }
             ApplyChooserStoreClosed(overlay);
         };
         // R145 first-note sync: pay the large synchronous texture/font/packet/sound load while

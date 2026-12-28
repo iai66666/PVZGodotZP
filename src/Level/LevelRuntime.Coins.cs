@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Core.ZenGarden;
 using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
 
@@ -47,7 +48,11 @@ public readonly record struct CoinToken(
     // HasCollectionDistance is true. Before the first collected update source keeps old mScale
     // and alpha .35 (GetColor with mCollectionDistance=0) — R81 zero-tick/AutoCollect first frame.
     float CollectionDistance = 0f,
-    bool HasCollectionDistance = false);
+    bool HasCollectionDistance = false,
+    // v1.0.8 Zen gifts: the potted-plant spec is locked at CoinInitialize (AddCoin) time for
+    // PresentPlant / AwardPresent; the reward is applied exactly once inside Collect()'s lift.
+    ZenPottedPlant? PottedPlantSpec = null,
+    bool ZenRewardApplied = false);
 
 /// <summary>
 /// r66 generic coin economy: Board::DropLootPiece at every original loot call site, money
@@ -75,13 +80,30 @@ public sealed partial class LevelRuntime
     private int _coinsCollected;
     private int _levelCoinsCollected;
     private int _diamondsCollected;
-    // R165 Vasebreaker ENDLESS item rewards collected in this run (original Board::mPottedPlantsCollected
-    // / chocolate inventory). The persisted totals live in UserProfile.VasebreakerPottedPlants/
-    // VasebreakerChocolateCount; the live counters also let probes observe the exact branch.
-    private int _vasebreakerPottedPlantsWon;
-    private int _vasebreakerChocolatesWon;
-    public int VasebreakerPottedPlantsWon => _vasebreakerPottedPlantsWon;
-    public int VasebreakerChocolatesWon => _vasebreakerChocolatesWon;
+    // Board::mPottedPlantsCollected / mChocolateCollected (Coin.cpp 1063 / 1127): per-battle
+    // success counters; NOT persisted. v1.0.8 feeds every Zen gift (normal drop and award)
+    // through the same real profile inventory instead of the removed r165 placeholder totals.
+    private int _pottedPlantsCollected;
+    private int _chocolateCollected;
+    public int PottedPlantsCollected => _pottedPlantsCollected;
+    public int ChocolateCollected => _chocolateCollected;
+    /// <summary>Legacy r165 alias; same Board::mPottedPlantsCollected counter.</summary>
+    public int VasebreakerPottedPlantsWon => _pottedPlantsCollected;
+    /// <summary>Legacy r165 alias; same Board::mChocolateCollected counter.</summary>
+    public int VasebreakerChocolatesWon => _chocolateCollected;
+    private int _coinDropZenGiftCount;
+    /// <summary>Number of successful Zen gift drops from DropLootPiece (COIN_PRESENT_PLANT / COIN_CHOCOLATE).</summary>
+    public int CoinDropZenGiftCount => _coinDropZenGiftCount;
+    /// <summary>v1.0.8 diagnostics: the C / C+D windows computed for the latest RequestLootPiece.</summary>
+    public ZenGardenLootChances LastZenDropChances { get; private set; }
+    private ZenStrings? _zenStrings;
+    // v1.0.8 Coin::Collect PARTICLE_PRESENT_PICKUP (Coin.cpp 1065/1128): 100 Hz pure states drawn
+    // by LevelScene's ParticleStateLayer; constructor Update + one Step per battle tick.
+    private readonly List<ParticleEffectState> _zenPickupParticles = new();
+    public IReadOnlyList<ParticleEffectState> ZenPickupParticles => _zenPickupParticles;
+    public int ZenPickupParticlesSpawned { get; private set; }
+    public float ZenPickupLastParticleX { get; private set; }
+    public float ZenPickupLastParticleY { get; private set; }
     // Diagnostics / probe counters (not part of wallet).
     private int _coinDropRollCount;
     private int _coinDropMoneyCount;
@@ -178,8 +200,9 @@ public sealed partial class LevelRuntime
         _coinsCollected = 0;
         _levelCoinsCollected = 0;
         _diamondsCollected = 0;
-        _vasebreakerPottedPlantsWon = 0;
-        _vasebreakerChocolatesWon = 0;
+        _pottedPlantsCollected = 0;
+        _chocolateCollected = 0;
+        _coinDropZenGiftCount = 0;
         _coinDropRollCount = 0;
         _coinDropMoneyCount = 0;
         _coinDropSunBurstCount = 0;
@@ -347,6 +370,28 @@ public sealed partial class LevelRuntime
             dropHit = Math.Clamp(guaranteedHit, 0, CoinRules.DropRollRange - 1);
         _lastCoinDropHit = dropHit;
 
+        // v1.0.8 Board::DropLootPiece 9497-9522: restore the real Zen windows. The gates read
+        // the live profile (original mPlayerInfo). dropped = CountCoinByType(COIN_AWARD_PRESENT)
+        // + CountCoinByType(COIN_PRESENT_PLANT) over _coins with no Collected filter (B:9419-9433).
+        var zenDropped = CountDroppedPresentsForZen();
+        var zenCanPotted = false;
+        var zenCanChocolate = false;
+        var zenAdventureFinished = false;
+        try
+        {
+            var zenProfile = UserProfileStore.LoadOrCreate();
+            zenAdventureFinished = zenProfile.AdventureFinished;
+            zenCanPotted = ZenGardenLootRules.CanDropPottedPlantLoot(zenAdventureFinished, zenProfile.ZenGarden, zenDropped);
+            zenCanChocolate = ZenGardenLootRules.CanDropChocolate(zenProfile.StorePurchases);
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL zen loot profile read failed: {exception.Message}");
+        }
+        var zenWindows = ZenGardenLootRules.GetDropChances(
+            Definition.Type == "adventure" && zenAdventureFinished, SurvivalIsEndless, zenCanPotted, zenCanChocolate);
+        LastZenDropChances = zenWindows;
+
         var request = new CoinDropRequest(
             DropFactor: dropFactor,
             DropHit: dropHit,
@@ -354,8 +399,8 @@ public sealed partial class LevelRuntime
             SunMoney: _battleSun,
             WhackAZombie: WhackAZombieActive,
             TotalSpawnedWaves: WhackAZombieActive ? _whackSpawnRounds : _waveIndex,
-            PottedPlantChance: 0,
-            ChocolateChance: 0,
+            PottedPlantChance: zenWindows.PresentChance,
+            ChocolateChance: zenWindows.ChocolateChance,
             WallnutBowling: WallnutBowlingActive,
             ApplyUpgradeCostCap: rule?.FirstCoinUpgradeCostCap == true,
             WalletCoins: _walletCoins,
@@ -392,11 +437,43 @@ public sealed partial class LevelRuntime
         var id = AddCoin(kind, (int)MathF.Round(posX - 40f), (int)MathF.Round(posY),
             CoinSpawnMotion.Coin, bouncyArrow);
         _droppedFirstCoin = true;
-        _coinDropMoneyCount++;
-        GD.Print($"LEVEL coin loot MONEY kind={kind} value={CoinRules.GetCoinValue(kind)} hit={dropHit} " +
+        var isMoney = CoinRules.IsMoney(kind);
+        if (isMoney) _coinDropMoneyCount++;
+        if (CoinRules.IsZenGift(kind)) _coinDropZenGiftCount++;
+        GD.Print($"LEVEL coin loot {(isMoney ? "MONEY" : "ZEN GIFT")} kind={kind} value={CoinRules.GetCoinValue(kind)} hit={dropHit} " +
                  $"v={dropFactor} upgrades={_packetUpgrades} id={id} pos=({posX:F1},{posY:F1}) " +
-                 $"bouncy={bouncyArrow} reason={reason} roll=#{_coinDropRollCount}");
+                 $"bouncy={bouncyArrow} reason={reason} roll=#{_coinDropRollCount} zenC={zenWindows.PresentChance} " +
+                 $"zenCplusD={zenWindows.ChocolateChance} canPotted={zenCanPotted} canChoc={zenCanChocolate} " +
+                 $"adventureReplay={Definition.Type == "adventure" && zenAdventureFinished} survivalEndless={SurvivalIsEndless}");
     }
+
+    /// <summary>Board::CountCoinByType for the two plant presents (Collected tokens still count).</summary>
+    private int CountDroppedPresentsForZen()
+    {
+        var count = 0;
+        for (var i = 0; i < _coins.Count; i++)
+            if (_coins[i].Kind is CoinKind.AwardPresent or CoinKind.PresentPlant)
+                count++;
+        return count;
+    }
+
+    /// <summary>Live CountCoinByType(COIN_AWARD_PRESENT)+CountCoinByType(COIN_PRESENT_PLANT) for
+    /// StoreScreenOverlay's IsZenGardenFull(true) Marigold sold-out gate.</summary>
+    public int CountDroppedPresentsForZenStore() => CountDroppedPresentsForZen();
+
+    /// <summary>Coin::CoinInitialize board background → ZenLootBackground (1051 BackgroundType 1..5).</summary>
+    private ZenLootBackground ZenLootBackgroundForBoard() => Plan.Terrain switch
+    {
+        TerrainKind.Day => ZenLootBackground.Day,
+        TerrainKind.Night => ZenLootBackground.Night,
+        TerrainKind.Pool => ZenLootBackground.Pool,
+        TerrainKind.Fog => ZenLootBackground.Fog,
+        TerrainKind.Roof => ZenLootBackground.Roof,
+        _ => ZenLootBackground.Other,
+    };
+
+    /// <summary>IsSurvivalEndless || IsEndlessIZombie || IsEndlessScaryPotter for CoinInitialize's seed table.</summary>
+    private bool ZenGiftEndlessSeedTable => SurvivalIsEndless || IsVasebreakerEndless;
 
     /// <summary>
     /// R166 COIN_PRESENT_MINIGAMES / COIN_PRESENT_PUZZLE_MODE drop (Board.cpp 9120-9131,
@@ -525,6 +602,13 @@ public sealed partial class LevelRuntime
             animRateFps = 0f;
         }
 
+        // Coin::CoinInitialize 176-270: the potted-plant spec is fixed at drop time for BOTH
+        // present kinds (COIN_PRESENT_PLANT and COIN_AWARD_PRESENT). Source order: seed pick,
+        // facing, feedingsPerGrow — all before the COIN_MOTION_COIN velocity/ground draws.
+        ZenPottedPlant? pottedSpec = null;
+        if (kind is CoinKind.PresentPlant or CoinKind.AwardPresent)
+            pottedSpec = GiftPlantPicker.CreateGiftSpec(_rng, ZenLootBackgroundForBoard(), ZenGiftEndlessSeedTable);
+
         float velocityX;
         float velocityY;
         float groundY;
@@ -548,7 +632,8 @@ public sealed partial class LevelRuntime
         // landed unlock present owns PARTICLE_AWARD_PICKUP_ARROW (glow + bobbing down arrow).
         var arrow = (bouncyArrow && kind is CoinKind.Silver or CoinKind.Gold) ||
                     CoinRules.IsModeUnlockPresent(kind);
-        var disappear = kind == CoinKind.Diamond || arrow || CoinRules.IsAwardItem(kind)
+        // GetDisappearTime 1499-1519: diamond / PRESENT_PLANT / CHOCOLATE / bouncy-arrow = 1500.
+        var disappear = kind == CoinKind.Diamond || arrow || CoinRules.IsAwardItem(kind) || CoinRules.IsZenGift(kind)
             ? CoinRules.ExtendedDisappearTicks
             : CoinRules.DefaultDisappearTicks;
         var id = _nextCoinId++;
@@ -557,7 +642,7 @@ public sealed partial class LevelRuntime
             Age: 0, DisappearCounter: 0, HitGround: false, Collected: false,
             FromPresent: motion == CoinSpawnMotion.FromPresent, Scale: 1f, FadeTicks: 0,
             DisappearTicks: disappear, HasBouncyArrow: arrow, AnimPhase: animPhase,
-            AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder());
+            AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder(), PottedPlantSpec: pottedSpec);
         // Coin::PlayLaunchSound: FOLEY_CHIME for diamond. Only the audible sample is available in
         // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
         if (motion != CoinSpawnMotion.FromPresent && CoinRules.IsModeUnlockPresent(kind))
@@ -566,7 +651,8 @@ public sealed partial class LevelRuntime
             // real zero-pitch single-candidate foley row 94, shared board RNG).
             Audio.PlayCue("chime");
         }
-        else if ((kind == CoinKind.Diamond || kind is CoinKind.AwardPresent or CoinKind.AwardChocolate)
+        else if ((kind == CoinKind.Diamond || kind is CoinKind.AwardPresent or CoinKind.AwardChocolate
+                 || CoinRules.IsZenGift(kind))
             && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
             Audio.PlaySfx("chime.ogg", -4f);
         if (motion == CoinSpawnMotion.LawnmowerCoin)
@@ -611,6 +697,14 @@ public sealed partial class LevelRuntime
     {
         if (coin.Collected)
             return false;
+        if (CoinRules.IsZenGift(coin.Kind))
+        {
+            // Coin.cpp 1411-1458: PRESENT_PLANT uses Present.png 80x80 offset y=-20; CHOCOLATE
+            // uses chocolate.png 57x66 with offset y=0. Half-open hit rectangle.
+            var (gw, gh, goy) = coin.Kind == CoinKind.PresentPlant ? (80f, 80f, -20f) : (57f, 66f, 0f);
+            return point.X >= coin.X && point.X < coin.X + gw &&
+                   point.Y >= coin.Y + goy && point.Y < coin.Y + goy + gh;
+        }
         if (CoinRules.IsAwardItem(coin.Kind))
         {
             // Coin.cpp 1413-1455: award items use their source image width/height; present is
@@ -636,20 +730,174 @@ public sealed partial class LevelRuntime
         if (coin.Collected)
             return coin;
         coin = coin with { Collected = true, FadeTicks = 0 };
-        // Original award item Collect() branches return before the money ShowCoinBank path:
-        // no coin-bank fade is armed for COIN_AWARD_* items.
-        if (setBankFade && !CoinRules.IsAwardItem(coin.Kind))
+        // Original award item / Zen gift Collect() branches return before the money ShowCoinBank
+        // path: no coin-bank fade is armed for COIN_AWARD_* or COIN_PRESENT_PLANT/COIN_CHOCOLATE.
+        if (setBankFade && !CoinRules.IsAwardItem(coin.Kind) && !CoinRules.IsZenGift(coin.Kind))
             _coinBankFadeTicks = CoinRules.CoinBankFadeTicks;
         if (playCollectSound)
         {
             if (coin.Kind is CoinKind.Silver or CoinKind.Gold)
                 Audio.PlayCue("coin_collected"); // FOLEY_COIN (shared RNG plan, muted during replay)
-            else if (CoinRules.IsModeUnlockPresent(coin.Kind))
-                Audio.PlayCue("prize"); // R167 Coin::PlayCollectSound 1358-1366 FOLEY_PRIZE (71)
+            else if (CoinRules.IsModeUnlockPresent(coin.Kind) || CoinRules.IsZenGiftCoin(coin.Kind))
+                Audio.PlayCue("prize"); // Coin::PlayCollectSound 1353-1361 FOLEY_PRIZE (71)
             else if (!ResumeAudioSilent)
                 Audio.PlaySfx("chime.ogg", -3f); // SOUND_DIAMOND sample stand-in (see report)
         }
+        // Coin::Collect() 1053-1150 grants the Zen item inside Collect itself (never delayed to
+        // arrival); money coins alone keep the 39,558 bank flight.
+        if (CoinRules.IsZenGiftCoin(coin.Kind) && !coin.ZenRewardApplied)
+            coin = ApplyZenGiftCollection(coin);
         return coin;
+    }
+
+    /// <summary>
+    /// Coin::Collect 1047-1150 Zen present/chocolate branches. Called exactly once from the
+    /// Collect lift (BeginCoinCollection). Present kinds: full(false) gate -> advice only, else
+    /// Board::mPottedPlantsCollected++ / ADVICE_FOUND_PLANT / AddPottedPlant(spec fixed at spawn),
+    /// DisappearCounter=0. Chocolate kinds: Board::mChocolateCollected++, inventory < 1000 -> set
+    /// 1001 + tall advice else ++, DisappearCounter=0 + StartFade() (15 ticks). Endless award
+    /// present/chocolate additionally calls FadeOutLevel() immediately (aIsEndlessAward).
+    /// </summary>
+    private CoinToken ApplyZenGiftCollection(CoinToken coin)
+    {
+        coin = coin with { ZenRewardApplied = true, DisappearCounter = 0 };
+        var isPresent = CoinRules.IsZenPresent(coin.Kind);
+        if (isPresent) GrantZenPresent(coin);
+        else GrantZenChocolate(coin);
+        coin = coin with { FadeTicks = isPresent ? 0 : CoinRules.FadeTicks };
+        // The aIsEndlessAward FadeOutLevel check runs on the first UpdateCoins tick after the
+        // Collect (see UpdateCoins), where the ScaryPotter award pending flag is guaranteed set
+        // even when the r109 Auto Collect option collects the coin inside AddCoin.
+        return coin;
+    }
+
+    /// <summary>Board::AddTodParticle(mPosX+30, mPosY+30, mRenderOrder+1, PARTICLE_PRESENT_PICKUP).
+    /// Presentation-only: deterministic own state seed, no shared board RNG draw.</summary>
+    private void SpawnZenPickupParticle(in CoinToken coin)
+    {
+        if (!ParticleCatalog.TryGet("present_pickup", out var definition))
+        {
+            GD.PushWarning("LEVEL zen PARTICLE_PRESENT_PICKUP 'present_pickup' missing from ParticleCatalog");
+            return;
+        }
+        var x = coin.X + 30f;
+        var y = coin.Y + 30f;
+        var seed = unchecked((uint)(BattleTick + 1) * 2654435761u ^ (uint)coin.Id * 2246822519u ^ 0x50524553u);
+        var state = new ParticleEffectState(definition, x, y, seed);
+        _zenPickupParticles.Add(state);
+        ZenPickupParticlesSpawned++;
+        ZenPickupLastParticleX = x;
+        ZenPickupLastParticleY = y;
+        GD.Print($"LEVEL zen PARTICLE_PRESENT_PICKUP spawned coinId={coin.Id} kind={coin.Kind} at=({x:F1},{y:F1}) " +
+                 $"emitters={state.LiveEmitterCount} live={state.LiveParticleCount} systems={_zenPickupParticles.Count} tick={BattleTick}");
+    }
+
+    private void AdvanceZenPickupParticles()
+    {
+        for (var i = _zenPickupParticles.Count - 1; i >= 0; i--)
+        {
+            var state = _zenPickupParticles[i];
+            state.Step();
+            if (state.Finished)
+                _zenPickupParticles.RemoveAt(i);
+        }
+    }
+
+    private void GrantZenPresent(in CoinToken coin)
+    {
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            if (ZenGardenProfiles.IsZenGardenFull(profile, includeDroppedPresents: false))
+            {
+                ShowZenAdvice("DIALOG_ZEN_GARDEN_FULL", tallFast: false);
+                GD.Print($"LEVEL zen present BLOCKED kind={coin.Kind} id={coin.Id} reason=full mainCount={ZenGardenLootRules.CountMainPlants(profile.ZenGarden)}");
+                return;
+            }
+            if (coin.PottedPlantSpec is not { } spec)
+            {
+                GD.PushWarning($"LEVEL zen present missing spawn spec kind={coin.Kind} id={coin.Id}");
+                return;
+            }
+            if (_replayingResume)
+            {
+                // Deterministic resume: the plant was already added+persisted before the snapshot;
+                // replay only reproduces the board counter/advice and never duplicates the reward.
+                _pottedPlantsCollected++;
+                ShowZenAdvice("ADVICE_FOUND_PLANT", tallFast: false);
+                SpawnZenPickupParticle(coin);
+                return;
+            }
+            var index = ZenGardenProfiles.AddPottedPlantToMain(profile, spec, _rng);
+            if (index < 0)
+            {
+                ShowZenAdvice("DIALOG_ZEN_GARDEN_FULL", tallFast: false);
+                GD.Print($"LEVEL zen present BLOCKED kind={coin.Kind} id={coin.Id} reason=add-full mainCount={ZenGardenLootRules.CountMainPlants(profile.ZenGarden)}");
+                return;
+            }
+            UserProfileStore.Save(profile);
+            _pottedPlantsCollected++;
+            ShowZenAdvice("ADVICE_FOUND_PLANT", tallFast: false);
+            SpawnZenPickupParticle(coin);
+            GD.Print($"LEVEL zen present GRANTED kind={coin.Kind} id={coin.Id} index={index} seed={spec.Seed} " +
+                     $"variation={spec.DrawVariation} age={spec.Age} facingLeft={spec.FacingLeft} feedings={spec.FeedingsPerGrow} " +
+                     $"plants={profile.ZenGarden?.Plants.Count ?? 0} count={_pottedPlantsCollected}");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL zen present grant failed kind={coin.Kind} id={coin.Id}: {exception.Message}");
+        }
+    }
+
+    private void GrantZenChocolate(in CoinToken coin)
+    {
+        _chocolateCollected++;
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            if (_replayingResume)
+            {
+                // Inventory was already persisted before the snapshot; reproduce advice/counter only.
+                if (ZenInventoryView.Read(profile.StorePurchases).ChocolateRaw < ZenStoreIds.PurchaseCountOffset)
+                    ShowZenAdvice("ADVICE_FOUND_CHOCOLATE", tallFast: true);
+                SpawnZenPickupParticle(coin);
+                return;
+            }
+            var result = ZenGardenProfiles.AddChocolate(profile);
+            UserProfileStore.Save(profile);
+            if (result.ShowsAdvice)
+                ShowZenAdvice(result.AdviceKey ?? "ADVICE_FOUND_CHOCOLATE", tallFast: true);
+            // Coin::Collect 1123-1141: mBoard->mChocolateCollected++ then AddTodParticle(PRESENT_PICKUP)
+            // unconditionally (normal COIN_CHOCOLATE and COIN_AWARD_CHOCOLATE alike).
+            SpawnZenPickupParticle(coin);
+            GD.Print($"LEVEL zen chocolate GRANTED kind={coin.Kind} id={coin.Id} raw={result.RawBefore}->{result.RawAfter} " +
+                     $"advice={result.ShowsAdvice} count={_chocolateCollected}");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL zen chocolate grant failed kind={coin.Kind} id={coin.Id}: {exception.Message}");
+        }
+    }
+
+    /// <summary>Board::DisplayAdvice for the three Zen gift keys. StartupLocalization does not
+    /// carry these LawnStrings entries, so the text comes from the real startup table
+    /// (ZenStrings: EN LawnStrings_almanac_en / CN cn_shared LawnStrings). tallFast = the
+    /// 476/100 band (MESSAGE_STYLE_HINT_TALL_FAST, 500 ticks) used by chocolate.</summary>
+    private void ShowZenAdvice(string key, bool tallFast)
+    {
+        try
+        {
+            _zenStrings ??= ZenStrings.Load(Assets.AssetRoot, Assets.Localization.IsChinese ? "zh" : "en");
+            var text = _zenStrings.Get(key, key);
+            ShowBoardAdviceText(key, text);
+            if (tallFast) BoardAdviceTallUnlock = true;
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL zen advice text failed key={key}: {exception.Message}");
+            ShowBoardAdvice(key);
+            if (tallFast) BoardAdviceTallUnlock = true;
+        }
     }
 
     /// <summary>
@@ -724,15 +972,24 @@ public sealed partial class LevelRuntime
         return CollectSunAt(position);
     }
 
-    /// <summary>Coin::TryAutoCollectAfterLevelAward for money: on FadeOutLevel every standing
-    /// money coin except FROM_PRESENT sub-coins (which self-collect at age 80) is auto-collected.</summary>
+    /// <summary>Coin::TryAutoCollectAfterLevelAward (Coin.cpp 1014-1035) EXACT whitelist:
+    /// money with motion != FROM_PRESENT, all sun (separate _suns list), COIN_PRESENT_PLANT,
+    /// COIN_CHOCOLATE and IsPresentWithAdvice (mode unlock presents). COIN_AWARD_PRESENT /
+    /// COIN_AWARD_CHOCOLATE / COIN_AWARD_MONEY_BAG / COIN_AWARD_BAG_DIAMOND are IsLevelAward
+    /// and must NOT be auto-collected here (r165 wrongly collected every non-FromPresent coin).</summary>
     private int AutoCollectMoneyAfterLevelAward()
     {
         var count = 0;
         for (var i = 0; i < _coins.Count; i++)
         {
             var coin = _coins[i];
-            if (coin.Collected || coin.FromPresent)
+            if (coin.Collected)
+                continue;
+            var canAutoCollect =
+                (CoinRules.IsMoney(coin.Kind) && !coin.FromPresent) ||
+                CoinRules.IsZenGift(coin.Kind) ||
+                CoinRules.IsModeUnlockPresent(coin.Kind);
+            if (!canAutoCollect)
                 continue;
             _coins[i] = BeginCoinCollection(coin, playCollectSound: true);
             count++;
@@ -741,6 +998,9 @@ public sealed partial class LevelRuntime
             GD.Print($"LEVEL coin auto-collect after level award count={count}");
         return count;
     }
+
+    /// <summary>Probe helper: run the FadeOutLevel auto-collect whitelist directly.</summary>
+    public int AutoCollectAfterLevelAwardForTest() => AutoCollectMoneyAfterLevelAward();
 
     /// <summary>
     /// Test/demo helper: add a money coin with the original CoinInitialize RNG draws. This is
@@ -786,6 +1046,18 @@ public sealed partial class LevelRuntime
         {
             var coin = _coins[i];
             coin = coin with { Age = coin.Age + 1 };
+            // Coin::Collect 1047-1051/1143-1147: aIsEndlessAward = (IsEndlessIZombie ||
+            // IsEndlessScaryPotter) && IsLevelAward() -> FadeOutLevel right at Collect. The port
+            // keeps its pending-flag handshake (the coin must still exist); ordinary Vasebreaker
+            // stage awards (non-endless) do NOT FadeOutLevel on collect.
+            if (coin.Collected && (coin.Kind is CoinKind.AwardPresent or CoinKind.AwardChocolate) &&
+                _scaryPotterEndlessAwardPending && _scaryPotterEndlessAwardCoinId == coin.Id)
+            {
+                _scaryPotterEndlessAwardPending = false;
+                _scaryPotterEndlessAwardCoinId = -1;
+                ScaryPotterEndlessFadeOut();
+                GD.Print($"LEVEL zen endless AWARD collected kind={coin.Kind} id={coin.Id} -> FadeOutLevel");
+            }
             if (coin.Collected && CoinRules.IsModeUnlockPresent(coin.Kind))
             {
                 // R167 Coin::UpdateCollected 608-731 IsPresentWithAdvice: unlike COIN_AWARD_*
@@ -793,10 +1065,11 @@ public sealed partial class LevelRuntime
                 UpdateUnlockPresentCollected(i, coin);
                 continue;
             }
-            if (coin.Collected && CoinRules.IsAwardItem(coin.Kind))
+            if (coin.Collected && CoinRules.IsAwardItem(coin.Kind) && !CoinRules.IsZenGiftCoin(coin.Kind))
             {
-                // R165 Coin.cpp 1047-1247 Collect() for COIN_AWARD_*: present/chocolate grant
-                // their item immediately; bags fan out real coins. No bank flight occurs.
+                // R165 Coin.cpp 1047-1247 Collect() for COIN_AWARD_*: bags fan out real coins.
+                // AwardPresent/AwardChocolate (IsZenGiftCoin) already granted in BeginCoinCollection
+                // and continue below through the present hold / chocolate fade lifecycle.
                 ResolveVasebreakerAwardCoin(i, coin);
                 continue;
             }
@@ -807,6 +1080,21 @@ public sealed partial class LevelRuntime
                 {
                     _coins.RemoveAt(i);
                     continue;
+                }
+                _coins[i] = coin;
+                continue;
+            }
+            if (coin.Collected && CoinRules.IsZenGiftCoin(coin.Kind))
+            {
+                // Coin::UpdateCollected 622-631: a collected present holds at its position and shows
+                // the potted-plant icon; DisappearCounter runs 1..200 then StartFade() (15 ticks).
+                // Chocolate starts fading in Collect(), so it is handled by the fade branch above.
+                if (!coin.ZenRewardApplied)
+                    coin = ApplyZenGiftCollection(coin);
+                if (coin.FadeTicks == 0)
+                {
+                    coin = coin with { DisappearCounter = coin.DisappearCounter + 1 };
+                    if (coin.DisappearCounter >= 200) coin = coin with { FadeTicks = CoinRules.FadeTicks };
                 }
                 _coins[i] = coin;
                 continue;
@@ -894,8 +1182,16 @@ public sealed partial class LevelRuntime
                         DisappearCounter = coin.DisappearCounter + 1,
                     };
                 }
+                else if (CoinRules.IsAwardItem(coin.Kind))
+                {
+                    // Coin::UpdateFall 565-575: IsLevelAward() skips the disappear countdown
+                    // entirely; an uncollected COIN_AWARD_PRESENT / CHOCOLATE / bag never fades.
+                    coin = coin with { Y = coin.GroundY, X = MathF.Round(coin.X) };
+                }
                 else
                 {
+                    // PresentPlant/Chocolate/money: DisappearCounter++ and fade from
+                    // GetDisappearTime() (1500 for PRESENT_PLANT / CHOCOLATE / diamond).
                     coin = coin with
                     {
                         Y = coin.GroundY, X = MathF.Round(coin.X),
@@ -1008,13 +1304,20 @@ public sealed partial class LevelRuntime
         _coins[index] = coin;
     }
 
-    /// <summary>R165 Coin::Collect 1047-1247 for the four ENDLESS award item coins.
-    /// COIN_AWARD_BAG_DIAMOND fans out 1 diamond; COIN_AWARD_MONEY_BAG fans out 5 gold;
-    /// COIN_AWARD_PRESENT/CHOCOLATE grant their Zen-Garden item (counts persisted on the
-    /// profile because Zen Garden is outside this port) and show the original advice.
+    /// <summary>Coin::Collect 1047-1247 for the non-Zen COIN_AWARD_* item coins.
+    /// COIN_AWARD_BAG_DIAMOND fans out 1 diamond; COIN_AWARD_MONEY_BAG fans out 5 gold.
+    /// COIN_AWARD_PRESENT/CHOCOLATE are handled by the shared Zen gift path
+    /// (ApplyZenGiftCollection) which grants a real main-garden plant / chocolate charge; the
+    /// legacy VasebreakerPottedPlants/VasebreakerChocolateCount write path is gone.
     /// Every collected ENDLESS award proceeds to FadeOutLevel, as the source does at 1083/1155/1227.</summary>
     private void ResolveVasebreakerAwardCoin(int index, CoinToken coin)
     {
+        if (coin.Kind is not (CoinKind.AwardBagDiamond or CoinKind.AwardMoneyBag))
+        {
+            GD.PushWarning($"LEVEL award resolver got unexpected kind {coin.Kind}; removing without legacy count");
+            _coins.RemoveAt(index);
+            return;
+        }
         _coins.RemoveAt(index);
         switch (coin.Kind)
         {
@@ -1026,19 +1329,9 @@ public sealed partial class LevelRuntime
                 Audio.PlayCue("coin_collected"); // FOLEY_COIN
                 FanOutCoinsForTest(CoinKind.Gold, 5, coin.X, coin.Y);
                 break;
-            case CoinKind.AwardPresent:
-                _vasebreakerPottedPlantsWon++;
-                PersistVasebreakerReward(CoinKind.AwardPresent);
-                ShowBoardAdvice("ADVICE_FOUND_PLANT");
-                break;
-            case CoinKind.AwardChocolate:
-                _vasebreakerChocolatesWon++;
-                PersistVasebreakerReward(CoinKind.AwardChocolate);
-                ShowBoardAdvice("ADVICE_FOUND_CHOCOLATE");
-                break;
         }
         GD.Print($"LEVEL vasebreaker AWARD ITEM collected kind={coin.Kind} id={coin.Id} " +
-                 $"plants={_vasebreakerPottedPlantsWon} chocolate={_vasebreakerChocolatesWon} tick={BattleTick}");
+                 $"plants={_pottedPlantsCollected} chocolate={_chocolateCollected} tick={BattleTick}");
         if (_vasebreakerReplayAwardPending && _vasebreakerReplayAwardCoinId == coin.Id)
         {
             // Original Board::FadeOutLevel is called at the end of Coin::Collect for the award
@@ -1052,26 +1345,6 @@ public sealed partial class LevelRuntime
             _scaryPotterEndlessAwardPending = false;
             _scaryPotterEndlessAwardCoinId = -1;
             ScaryPotterEndlessFadeOut();
-        }
-    }
-
-    /// <summary>Persist collected potted-plant/chocolate ENDLESS reward counts. Nullable profile
-    /// fields stay null for legacy saves; first reward sets them to 1.</summary>
-    private void PersistVasebreakerReward(CoinKind kind)
-    {
-        if (_replayingResume) return;
-        try
-        {
-            var profile = UserProfileStore.LoadOrCreate();
-            if (kind == CoinKind.AwardPresent)
-                profile.VasebreakerPottedPlants = Math.Max(0, profile.VasebreakerPottedPlants ?? 0) + 1;
-            else if (kind == CoinKind.AwardChocolate)
-                profile.VasebreakerChocolateCount = Math.Min(10, Math.Max(0, profile.VasebreakerChocolateCount ?? 0) + 1);
-            UserProfileStore.Save(profile);
-        }
-        catch (Exception exception)
-        {
-            GD.PrintErr($"LEVEL vasebreaker reward save failed kind={kind}: {exception.Message}");
         }
     }
     /// <summary>Coin::ScoreCoin for money: Die(); AddCoins(GetCoinValue); mCoinsCollected += value;

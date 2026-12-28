@@ -21,6 +21,10 @@ public enum CoinKind
     // AwardPresent; collecting them sets PlayerInfo.mHasUnlockedMinigames / mHasUnlockedPuzzleMode.
     PresentMinigames = 7,
     PresentPuzzleMode = 8,
+    // v1.0.8 Zen Garden loot (original COIN_PRESENT_PLANT / COIN_CHOCOLATE): physical board
+    // presents that grant a main-garden potted plant / one chocolate charge on collect.
+    PresentPlant = 9,
+    Chocolate = 10,
 }
 
 /// <summary>Pure outcome of one Board::DropLootPiece classification. None = no physical drop.</summary>
@@ -32,9 +36,9 @@ public enum CoinDropOutcome
     Diamond = 3,
     /// <summary>Whack-a-Zombie's exclusive sun window: three COIN_SUN (25 sun each), not wallet money.</summary>
     SunBurst = 4,
-    /// <summary>Original Zen Garden potted-plant present. No garden system consumes it in r66.</summary>
+    /// <summary>Original Zen Garden potted-plant present (COIN_PRESENT_PLANT, Board::DropLootPiece).</summary>
     PresentPlant = 5,
-    /// <summary>Original Zen Garden chocolate. No garden system consumes it in r66.</summary>
+    /// <summary>Original Zen Garden chocolate (COIN_CHOCOLATE, Board::DropLootPiece).</summary>
     Chocolate = 6,
 }
 
@@ -151,6 +155,18 @@ public static class CoinRules
     public static bool IsModeUnlockPresent(CoinKind kind) =>
         kind is CoinKind.PresentMinigames or CoinKind.PresentPuzzleMode;
 
+    /// <summary>v1.0.8 normal (non-award) Zen Garden loot coins: COIN_PRESENT_PLANT / COIN_CHOCOLATE.</summary>
+    public static bool IsZenGift(CoinKind kind) => kind is CoinKind.PresentPlant or CoinKind.Chocolate;
+
+    /// <summary>Both present kinds that grant a potted plant and draw Present.png / PottedPlantIcon.</summary>
+    public static bool IsZenPresent(CoinKind kind) => kind is CoinKind.PresentPlant or CoinKind.AwardPresent;
+
+    /// <summary>Both chocolate kinds (normal drop and Vasebreaker award).</summary>
+    public static bool IsZenChocolate(CoinKind kind) => kind is CoinKind.Chocolate or CoinKind.AwardChocolate;
+
+    /// <summary>Coins whose Collect() grant a Zen item and then hold/fade without money flight.</summary>
+    public static bool IsZenGiftCoin(CoinKind kind) => IsZenGift(kind) || kind is CoinKind.AwardPresent or CoinKind.AwardChocolate;
+
     public static bool IsMoneyOutcome(CoinDropOutcome outcome) =>
         outcome is CoinDropOutcome.Silver or CoinDropOutcome.Gold or CoinDropOutcome.Diamond;
 
@@ -159,6 +175,8 @@ public static class CoinRules
         CoinDropOutcome.Silver => CoinKind.Silver,
         CoinDropOutcome.Gold => CoinKind.Gold,
         CoinDropOutcome.Diamond => CoinKind.Diamond,
+        CoinDropOutcome.PresentPlant => CoinKind.PresentPlant,
+        CoinDropOutcome.Chocolate => CoinKind.Chocolate,
         _ => null,
     };
 

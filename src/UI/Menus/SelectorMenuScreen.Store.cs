@@ -2,6 +2,7 @@ using System;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Level;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
@@ -240,8 +241,17 @@ public partial class SelectorMenuScreen
         overlay.Closed = () =>
         {
             _storeOverlay = null;
-            if (GodotObject.IsInstanceValid(this) && IsInsideTree())
-                UpdateChangeUserHotspot();
+            if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+                return;
+            // SS:1001-1005 -> GameSelector.cpp 1186-1192: mGoToTreeNow -> KillGameSelector +
+            // PreNewGame(GAMEMODE_TREE_OF_WISDOM,false). ZenGardenRouter performs the real swap.
+            if (overlay.GoToTreeNow)
+            {
+                LogEvent("store_menu -> tree_of_wisdom");
+                ZenGardenRouter.EnterTreeOfWisdom(_userProfile?.Name, fromZen: false, source: "store_menu");
+                return;
+            }
+            UpdateChangeUserHotspot();
         };
         AddChild(overlay);
         _storeOverlay = overlay;

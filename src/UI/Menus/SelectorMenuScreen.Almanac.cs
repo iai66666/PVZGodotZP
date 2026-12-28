@@ -109,6 +109,7 @@ public partial class SelectorMenuScreen
     {
         UpdateAlmanacMenu(delta);
         UpdateStoreMenu();
+        UpdateZenGardenMenu(delta);
         UpdateAlmanacShadow();
     }
 
@@ -116,6 +117,7 @@ public partial class SelectorMenuScreen
     {
         CreateAlmanacButton();
         CreateStoreButton();
+        CreateZenGardenButton();
     }
 
     /// <summary>Per-frame: track the live BG_Right transform, reflect the unlock and handle the

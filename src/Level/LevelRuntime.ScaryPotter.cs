@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Core.ZenGarden;
 using PVZGodotZP.Data;
 using PVZGodotZP.Simulation;
 using PVZGodotZP.UI.Menus;
@@ -439,40 +440,43 @@ public sealed partial class LevelRuntime
                  $"nextStageCounter={_scaryPotterNextStageCounter} tick={BattleTick}");
     }
 
-    /// <summary>R165 ENDLESS award stage (Challenge::PuzzlePhaseComplete 3840-3862 →
-    /// PuzzleIsAwardStage 3831-3838). One shared Rand(100): &lt;15 present when the Zen Garden
-    /// can drop potted-plant loot else money bag; &lt;30 chocolate when CanDropChocolate else
-    /// money bag; otherwise diamond bag. CanDropPottedPlantLoot = HasFinishedAdventure and
-    /// garden not full; CanDropChocolate = Stinky purchased and chocolate count &lt; 10 above
-    /// the purchase offset (ZenGarden.cpp 314-343). The port has no Zen Garden scene: rewards
-    /// are still given as items and their counts are stored on the profile. The coin must be
-    /// collected (or auto-collected by the option) before FadeOutLevel, exactly like the source.</summary>
+    /// <summary>ENDLESS award stage (Challenge::PuzzlePhaseComplete 4192-4219 → PuzzleIsAwardStage
+    /// 4182-4189). One shared Rand(100): &lt;15 present when the Zen Garden can drop potted-plant
+    /// loot else money bag; &lt;30 chocolate when CanDropChocolate else money bag; otherwise
+    /// diamond bag. The gates are the real 1051 predicates over the persisted ZenGarden state
+    /// and StorePurchases (never the removed r165 placeholder counters):
+    ///   CanDropPottedPlantLoot = AdventureFinished &amp;&amp; !IsZenGardenFull(true)
+    ///   CanDropChocolate = HasPurchasedStinky &amp;&amp; (purchases[CHOCOLATE]-1000 &lt; 10).
+    /// The coin must be collected (or auto-collected by the option) before FadeOutLevel.</summary>
     private void ScaryPotterSpawnEndlessAward(int gridX, int gridY)
     {
         var hit = _rng.NextBelow(100);
         var canPresent = false;
         var canChocolate = false;
-        var chocolateCount = 0;
-        var stinky = false;
         var adventureFinished = false;
         var pottedPlants = 0;
+        var chocolateCount = 0;
+        var stinky = false;
         try
         {
             var profile = UserProfileStore.LoadOrCreate();
             adventureFinished = profile.AdventureFinished;
-            pottedPlants = profile.VasebreakerPottedPlants ?? 0;
-            chocolateCount = profile.VasebreakerChocolateCount ?? 0;
-            stinky = profile.StorePurchases.TryGetValue("STINKY_THE_SNAIL", out var stinkyCount) && stinkyCount > 0;
-            // Zen Garden full = 8x4 = 32 main-garden slots + dropped presents. This port stores
-            // delivered potted plants only, so 32 collected plants is the full-garden gate.
-            canPresent = adventureFinished && pottedPlants < 32;
-            canChocolate = stinky && chocolateCount < 10;
+            pottedPlants = ZenGardenLootRules.CountMainPlants(profile.ZenGarden);
+            var inventory = ZenInventoryView.Read(profile.StorePurchases);
+            chocolateCount = inventory.ChocolateCount;
+            stinky = inventory.HasStinky;
+            // CountCoinByType(COIN_AWARD_PRESENT)+CountCoinByType(COIN_PRESENT_PLANT) over the
+            // live _coins list (Collected tokens still count until removed; H22).
+            var droppedPresents = CountDroppedPresentsForZen();
+            canPresent = ZenGardenLootRules.CanDropPottedPlantLoot(adventureFinished, profile.ZenGarden, droppedPresents);
+            canChocolate = ZenGardenLootRules.CanDropChocolate(profile.StorePurchases);
         }
         catch (Exception exception)
         {
             GD.PushWarning($"LEVEL scary potter ENDLESS reward profile read failed: {exception.Message}");
         }
-        var kind = VasebreakerRules.EndlessAwardKindFor(hit, canPresent, canChocolate);
+        // Challenge::PuzzlePhaseComplete 4198-4209: <15 / <30 / else (15/15/70) over the same roll.
+        var kind = ZenGardenLootRules.ResolvePuzzleAward(hit, canPresent, canChocolate);
         var coinX = BoardGeometry.GridToPixelX(gridX) + 40;
         var coinY = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40;
         _scaryPotterEndlessAwardCoinId = SpawnCoinForTest(kind, coinX, coinY, CoinSpawnMotion.Coin);

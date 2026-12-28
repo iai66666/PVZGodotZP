@@ -85,7 +85,7 @@ public partial class StoreScreenOverlay : Control
 
     public StoreItemDefinition? GetItemAtSlot(int slot) => _catalog.ItemAt(_page, slot);
     public StoreItemStatus GetStatus(StoreItemDefinition? item) =>
-        StoreRules.GetStatus(_catalog, _state, item, TodayDayNumber());
+        StoreRules.GetStatus(_catalog, _state, item, TodayDayNumber(), IsZenGardenFullForShop());
     public int GetCost(StoreItemDefinition item) => StoreRules.GetCost(_catalog, _state, item);
 
     public Rect2 GetDialogButtonRect(int index)
@@ -187,7 +187,9 @@ public partial class StoreScreenOverlay : Control
         Profile = _profile;
         _state = BuildState(_profile);
         _chinese = Localization?.IsChinese == true;
-        _introMode = IntroDialogue; // r137: only the car-key Award entry sets this before AddChild
+        // r137: only the car-key/Taco Award entry sets IntroDialogue before AddChild; v1.0.8 Zen
+        // tutorial uses the same SetupForIntro path with dialog 2600 (Z:2380-2384).
+        _introMode = IntroDialogue || ZenTutorialIntro;
         if (!_visualsWarmed)
         {
             LoadFonts();
@@ -204,11 +206,15 @@ public partial class StoreScreenOverlay : Control
         TryCreateDave();
         var pages = StoreRules.GetVisiblePages(_catalog, _state);
         _page = pages.Count > 0 ? pages[0] : 0;
+        // v1.0.8: Zen tutorial SetupForIntro(2600)+FERTILIZER=1005 before the page is chosen
+        // (both are set by ZenGarden::OpenStore 2380-2387 before WaitForResult).
+        ApplyZenTutorialStoreGrant();
+        ApplyConfiguredInitialPage(pages);
         if (_introMode)
         {
             // AwardScreen.cpp StartButtonPressed aLevel==25: ShowStoreScreen()->SetupForIntro(301).
             // r141: aLevel==35 taco -> SetupForIntro(601) via IntroDialogIndex; 301 stays default.
-            SetupForIntro(IntroDialogIndex);
+            SetupForIntro(ZenTutorialIntro ? 2600 : IntroDialogIndex);
             EnsureStoreMusic();
         }
         GD.Print($"SHOP overlay ready profile={_profile.Name} level={_profile.Level} finished={_profile.AdventureFinished} " +
@@ -922,7 +928,7 @@ public partial class StoreScreenOverlay : Control
 
     private void ConfirmPurchase(StoreItemDefinition item)
     {
-        var result = StoreRules.ApplyPurchase(_catalog, _state, item.Id, NowUnixSeconds(), TodayDayNumber());
+        var result = StoreRules.ApplyPurchase(_catalog, _state, item.Id, NowUnixSeconds(), TodayDayNumber(), IsZenGardenFullForShop());
         if (!result.Success)
         {
             GD.PushWarning($"SHOP purchase rejected item={item.Id} outcome={result.Outcome}");
@@ -955,8 +961,10 @@ public partial class StoreScreenOverlay : Control
                 {
                     if (choice == 0)
                     {
-                        // Tree of Wisdom is a separate challenge mode that is not part of this build.
-                        GD.Print("SHOP visit tree confirmed; Tree mode is not migrated in this build, returning to menu");
+                        // SS:1001-1005 mGoToTreeNow = true; mResult = aResult -> WaitForResult returns.
+                        // The owner (Zen/TOW/selector/chooser) routes after Closed; never a fake button.
+                        GoToTreeNow = true;
+                        GD.Print("SHOP visit tree confirmed GoToTreeNow=true; closing store for TOW route");
                         CloseStore();
                     }
                 }, cancelIndex: 1, defaultIndex: 0);
@@ -984,6 +992,9 @@ public partial class StoreScreenOverlay : Control
         if (!string.IsNullOrWhiteSpace(result.UnlockedPlantId) &&
             !_profile.Unlocks.Any(existing => string.Equals(existing, result.UnlockedPlantId, StringComparison.OrdinalIgnoreCase)))
             _profile.Unlocks.Add(result.UnlockedPlantId!);
+        // v1.0.8 Zen side effects on the SAME profile object: potted Marigold -> real Zen
+        // plant now; TREE_OF_WISDOM -> ChallengeRecords[TOW]=1 before the Yes/No dialog.
+        ApplyZenPurchaseSideEffects(result);
         UserProfileStore.Save(_profile);
         // Save() normalizes the record in place; mirror any normalized values back into the live state.
         _state.Coins = _profile.Coins;
@@ -1161,11 +1172,12 @@ public partial class StoreScreenOverlay : Control
             ? new Color(167f / 255f, 192f / 255f, 235f / 255f)
             : new Color(98f / 255f, 153f / 255f, 235f / 255f);
         var center = BackButtonRect.Position + BackButtonRect.Size * 0.5f + new Vector2(-7f + (pressed ? 2f : 0f), 1f);
-        var backLabel = _introMode
-            ? GetStoreLore("STORE_NEXT_LEVEL_BUTTON", "NEXT LEVEL")
-            : OpenedFromChooser
-                ? T("STORE_BACK_TO_GAME", "GO BACK")
-                : T("STORE_MAIN_MENU_BUTTON", "MAIN MENU");
+        // Z:2385 and SeedChooserScreen:747 both set [STORE_BACK_TO_GAME] even when the
+        // store uses SetupForIntro (Zen tutorial 2600 / chooser); Award intros keep NEXT LEVEL.
+        var backKey = BackButtonLabelKey;
+        var backLabel = backKey == "STORE_NEXT_LEVEL_BUTTON"
+            ? GetStoreLore(backKey, "NEXT LEVEL")
+            : T(backKey, backKey == "STORE_BACK_TO_GAME" ? "GO BACK" : "MAIN MENU");
         _fontButton?.DrawCentered(this, backLabel, center, _labelScale, labelColor);
     }
 
