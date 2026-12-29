@@ -7,6 +7,7 @@
 - `generated/startup_slice/` —— 运行时主素材（图、音频、reanim、字体、本地化等）。
 - `generated/widescreen_16x9/` —— 16:9 主菜单/标题扩展贴图（HenryJk/PvZWidescreen，GPL-3.0）。
 - `generated/hd_texture_pack/` —— 仅商店页使用的 29 张高分辨率贴图（高清模式设置已移除，不是全局 HD 模式）。
+- `generated/startup_slice/images/hd/` —— v1.0.18 三模式选关页的 4× 派生高清层（10 张 PNG + `challenge_manifest.json`，由 `tools/prepare_challenge_hd.py` 从 startup_slice 原图生成；原图始终保留，缺失时逐文件回退）。
 - `generated/app_icon.ico` —— 从原版 `PlantsVsZombies.exe` 提取的多尺寸应用图标（16/32/48/256），Windows 导出的 exe 图标。
 
 ## 获取

@@ -22,6 +22,16 @@ public sealed partial class LevelRuntime
     /// </summary>
     public LevelRewardDefinition? AwardScreenReward => _awardScreenRewardOverride ?? _levelAwardReward ?? Definition.Reward;
 
+    /// <summary>v1.0.18 1051 AwardScreen::StartButtonPressed 394-397: after the FIRST-CLEAR 5-10
+    /// trophy page the persisted profile is Level==1 && HasFinishedAdventure, so the primary button
+    /// kills that AwardScreen and shows a fresh AWARD_CREDITS_ZOMBIENOTE page (fade-in restarts
+    /// at 180, credits-note reward record is Boss.ReplayReward; ROLL_CREDITS -> CreditScreen MV).</summary>
+    public void ShowCreditsAwardNoteForFirstClear(LevelRewardDefinition creditsNoteReward)
+    {
+        _awardScreenRewardOverride = creditsNoteReward;
+        AwardScreenTicks = 0; // AwardScreen ctor: mFadeInCounter = 180
+    }
+
     public static LevelRewardDefinition BuildReplayMoneyBagReward() =>
         MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.MoneyBag);
 }

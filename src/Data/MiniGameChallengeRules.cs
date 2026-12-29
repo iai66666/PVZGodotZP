@@ -73,11 +73,19 @@ public static class MiniGameChallengeRules
             return new LevelRewardDefinition
             {
                 Kind = GoldSunflower, // keep the kind distinct so FanOut selects 5 diamonds
-                DropTexture = "Sunflower_trophy_gold.png",
-                DropScale = 0.7f,
+                // Coin.cpp:122-126,927-933: COIN_AWARD_GOLD_SUNFLOWER uses the 2-cel strip's cel1
+                // (157x269) at 0.6, aOffsetX=-5 → visible centre coin+(73.5,134.5).
+                DropTexture = "Sunflower_trophy.png",
+                DropTextureCelCount = 2,
+                DropTextureCel = 1,
+                DropScale = 0.6f,
                 DropPickupEffect = "award_pickup_arrow",
-                DropCollectCenterX = 40f,
-                DropCollectCenterY = 40f,
+                DropOffsetX = 73.5f,
+                DropOffsetY = 134.5f,
+                DropPickupOffsetX = 72.5f,
+                DropPickupOffsetY = 34.5f,
+                DropCollectCenterX = 78.5f,
+                DropCollectCenterY = 134.5f,
                 AwardTitleKey = "BEAT_GAME_MESSAGE1",
                 AwardNameKey = "GOLD_SUNFLOWER_TROPHY",
                 AwardDescriptionKey = "BEAT_GAME_MESSAGE2",
@@ -92,10 +100,16 @@ public static class MiniGameChallengeRules
             DropTexture = "trophy_hi_res.png",
             DropScale = 0.5f,
             DropPickupEffect = "award_pickup_arrow",
-            DropOffsetX = 25f,
-            DropOffsetY = 35f,
-            DropCollectCenterX = 25f,
-            DropCollectCenterY = 35f,
+            // Coin.cpp:116-120,914-920,508-529: COIN_TROPHY uses IMAGE_TROPHY's 83x63
+            // logical size. trophy_hi_res 166x136 is drawn at .5 from (mPos-mWidth/2,
+            // mPos-mHeight/2), centre coin+(41.5,36.5). Pickup system origin coin+(43.5,-28.5)
+            // (X +2 trophy exception); glow emitter then adds Y+62. Collect centre mWidth/2,mHeight/2.
+            DropOffsetX = 41.5f,
+            DropOffsetY = 36.5f,
+            DropPickupOffsetX = 43.5f,
+            DropPickupOffsetY = -28.5f,
+            DropCollectCenterX = 41.5f,
+            DropCollectCenterY = 31.5f,
             AwardTitleKey = "GOT_TROPHY",
             AwardDescriptionKey = "CHALLENGE_UNLOCKED", // <=17 trophies: original AwardScreen.cpp 337
             AwardButtonLabelKey = "MAIN_MENU_BUTTON",

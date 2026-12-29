@@ -76,7 +76,11 @@ public sealed partial class LevelScene
         ChallengeMenuRoute.ReturnToSelectPage(MiniGameCatalog.PageId);
     }
 
-    /// <summary>All in-level "main menu" exits for a standalone MiniGame return to the MiniGames page.</summary>
+    /// <summary>1051 GameOverDialog::ButtonDepress 477-505 and ContinueDialog cancel 153-175:
+    /// non-adventure modes go to ShowChallengeScreen(page) (direct ChallengeSelect, no GameSelector);
+    /// Adventure goes to ShowGameSelector. Used only by GameOver (click/Esc) and the resume prompt's
+    /// cancel. Pause "Leave Game" is NOT this path: NewOptionsDialog 309-329 calls DoBackToMain ->
+    /// ShowGameSelector, so it uses ReturnToMainMenuFromPause below.</summary>
     private void ReturnToModeSelectorOrMain(string source)
     {
         if (_runtime != null && _runtime.IsSurvivalMode)
@@ -98,6 +102,18 @@ public sealed partial class LevelScene
             return;
         }
         GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+    }
+
+    /// <summary>1051 NewOptionsDialog::ButtonDepress MAIN_MENU 309-329 (confirm -> DoBackToMain ->
+    /// ShowGameSelector): pause Leave Game returns to the normal tombstone GameSelector main menu,
+    /// with NO pending ChallengeScreen page overlay (that overlay belongs to win/fail only).</summary>
+    private void ReturnToMainMenuFromPause(string source)
+    {
+        GD.Print($"LEVEL pause LEAVE_GAME source={source} -> MainMenu/GameSelector (no pending challenge page)");
+        ChallengeMenuRoute.ClearPendingPage();
+        if (_selfTest || !IsInsideTree())
+            return;
+        GetTree().ChangeSceneToFile(ChallengeMenuRoute.MainMenuScenePath);
     }
 
     /// <summary>Called right after the Won transition was persisted. Original CheckForGameEnd 1485-1501:

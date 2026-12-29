@@ -1367,6 +1367,24 @@ public partial class LevelScene : Control
             MiniGameRecordCount(chooserProfile, _definition.ChallengeModeId) > 0;
         var vasebreakerPreviouslyBeaten = VasebreakerNameKey(_definition.Id).Length > 0 &&
             UserProfileStore.GetChallengeRecord(chooserProfile, _definition.Id) > 0;
+        // v1.0.18: 1051 CutScene::StartLevelIntro 821-823 gives SCARY_POTTER_1 an opening Dave
+        // (dialogStart 3000, mCrazyDaveTime 2500 -> non-scrolling Intro with DaveEnter at 2000
+        // and TalkIndex at 2750) ONLY while !HasBeatenChallenge(SP1). A replay has no Dave and
+        // StartLevelIntro CancelIntro 868-871 goes straight into battle, so drop the first-clear
+        // Intro/Dave pair for this run only (never mutate the shared LevelDefinition).
+        if (vasebreakerPreviouslyBeaten && _definition.Intro != null &&
+            _definition.Dave is { NonScrollingCutscene: true } &&
+            _definition.ScaryPotter is { Enabled: true, PuzzleMode: true })
+        {
+            _definition = MiniGameCatalog.CloneDefinition(_definition);
+            _definition.Intro = null;
+            _definition.Dave = null;
+            // CancelIntro fast-forwards mCutsceneTime past the 550-tick mower entry; with no
+            // Intro the port therefore must not keep a stand-alone 550-tick LawnLay before Battle.
+            if (_definition.Lawn != null)
+                _definition.Lawn.MowerEntryTicks = 0;
+            GD.Print("LEVEL vasebreaker SP1 replay: first-clear Dave intro skipped (HasBeatenChallenge)");
+        }
         var miniGameTrophiesBefore = IsMiniGameDefinition ? MiniGameTrophyCount(chooserProfile) : 0;
         // R165 Survival: HasBeatenChallenge (normal >=5 flags, hard >=10; endless never) before
         // this run, plus the pre-run trophy count for the 48-trophy gold sunflower rule.
@@ -4494,6 +4512,10 @@ public partial class LevelScene : Control
             return false;
         if (!PersistLevelCompletion(source))
             return false;
+        // v1.0.18 1051 AwardScreen::StartButtonPressed 394-397: first-clear 5-10 trophy page ->
+        // KillAwardScreen(); ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE); (the Sunflower ending MV).
+        if (TryRedirectFirstClearAwardToCreditsNote(source))
+            return true;
         if (_runtime.IsMiniGameMode)
         {
             _awardNextLevelRequested = true;
@@ -6374,7 +6396,9 @@ public partial class LevelScene : Control
         SetPaused(false);
         // Main menu owns its own music; keep SFX click feedback.
         _audio.StopMusic(0.3f);
-        ReturnToModeSelectorOrMain("leave-game");
+        // 1051 NewOptionsDialog MAIN_MENU -> DoConfirmBackToMain -> DoBackToMain -> ShowGameSelector.
+        // Unlike victory/GameOver (ShowChallengeScreen) this must open the plain tombstone main menu.
+        ReturnToMainMenuFromPause("leave-game");
     }
 
     private void CancelLeaveGame()
@@ -6798,8 +6822,9 @@ public partial class LevelScene : Control
         if (reward is { EffectiveKind: not "seed" })
         {
             var texture = _assets.TextureLocalized(reward.EffectiveDropTexture);
-            var width = (texture?.GetWidth() ?? SeedPacketWidth) * reward.EffectiveDropScale * scale;
-            var height = (texture?.GetHeight() ?? SeedPacketHeight) * reward.EffectiveDropScale * scale;
+            var source = texture != null ? AwardDropSourceRect(reward, texture) : new Rect2(0f, 0f, SeedPacketWidth, SeedPacketHeight);
+            var width = source.Size.X * reward.EffectiveDropScale * scale;
+            var height = source.Size.Y * reward.EffectiveDropScale * scale;
             // Reward.DropOffsetX/Y is the final visible texture centre relative to the coin origin.
             // Local COIN_SHOVEL: hi_res 116×125 at scale .5 with unscaled anchor coin+(−20,−20)
             // → visible rect coin+(9,11.25)..(67,73.75), centre coin+(38,42.5).
@@ -7020,9 +7045,19 @@ public partial class LevelScene : Control
             var texture = _assets.TextureLocalized(reward.EffectiveDropTexture);
             if (texture == null)
                 return;
-            var size = new Vector2(texture.GetWidth(), texture.GetHeight()) * reward.EffectiveDropScale * scale;
+            // Coin.cpp:835-839 grayscale-flashes the body while uncollected (75 ticks, 255→55→255).
+            // The attachment glow was already drawn above in full colour and is NOT flashed.
+            // Coin.cpp:921-933: sunflower trophies draw one cel (0=silver,1=gold) at .6; generic
+            // COIN_TROPHY draws the whole trophy_hi_res.png at .5. Rewards carry both geometry.
+            var source = AwardDropSourceRect(reward, texture);
+            var size = source.Size * reward.EffectiveDropScale * scale;
             var center = new Vector2(x + reward.EffectiveDropOffsetX, y + reward.EffectiveDropOffsetY);
-            canvas.DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, Colors.White);
+            var destination = new Rect2(center - size * 0.5f, size);
+            var modulate = AwardDropBodyModulate(_runtime, reward);
+            if (reward.DropTextureCelCount is > 1)
+                canvas.DrawTextureRectRegion(texture, destination, source, modulate);
+            else
+                canvas.DrawTextureRect(texture, destination, false, modulate);
             return;
         }
 
@@ -8000,6 +8035,19 @@ public partial class LevelScene : Control
         return loc.Text("NEXT_LEVEL_BUTTON", loc.IsChinese ? "下一关！" : "NEXT LEVEL!");
     }
 
+    /// <summary>v1.0.18 1051 AwardScreen.cpp 133-138: on an adventure AwardScreen with aLevel==1
+    /// (the 5-10 first-clear silver trophy page after Level was reset to 1) the primary label is
+    /// [CONTINUE_BUTTON] and the menu button is hidden; all other pages fall back to the data
+    /// label / NEXT_LEVEL_BUTTON. Replay credits-note uses its own ROLL_CREDITS branch earlier.</summary>
+    private string AwardPrimaryLabelForDisplay(LevelRewardDefinition? reward)
+    {
+        if (_runtime != null && _definition?.Type == "adventure" &&
+            !_runtime.IsMiniGameMode && !_runtime.IsSurvivalMode && !_runtime.IsVasebreakerPuzzleMode &&
+            string.IsNullOrEmpty(reward?.EffectiveAwardButtonLabelKey) && _awardSavedLevel == 1)
+            return _loc.Text("CONTINUE_BUTTON", _loc.IsChinese ? "继续" : "Continue");
+        return AwardNextLevelLabelFor(_loc, reward);
+    }
+
     /// <summary>Last-resort label only; every shipped seed has a LawnStrings name/tooltip loaded by LevelLocalization.</summary>
     private static string AwardPlantNameFallback(string seedId) =>
         CultureInfo.InvariantCulture.TextInfo.ToTitleCase(seedId.Replace('_', ' ').ToLowerInvariant());
@@ -8193,7 +8241,7 @@ public partial class LevelScene : Control
         var labelFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
             : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
-        DrawFontBaselineCentered(canvas, labelFont, AwardNextLevelLabelFor(_loc, reward),
+        DrawFontBaselineCentered(canvas, labelFont, AwardPrimaryLabelForDisplay(reward),
             rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 27f, 1f, AwardGold);
     }
 

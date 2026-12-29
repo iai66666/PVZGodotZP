@@ -703,24 +703,12 @@ public sealed partial class LevelRuntime
         if (plan is not null && !plan.PuzzleMode && !string.IsNullOrEmpty(plan.InitialAdviceKey))
             ShowBoardAdvice(plan.InitialAdviceKey, sticky: true);
         // Original CutScene.cpp 812-815 sets mCrazyDaveDialogStart=3000 for SCARY_POTTER_1 only
-        // when !HasBeatenChallenge. In-battle DaveEnter/SetDaveMessage gives the same three
-        // opening lines (3000..3002) and blocks pot input until the last click dismisses him.
+        // when !HasBeatenChallenge. v1.0.18: that opening Dave is the real first-clear Intro
+        // cutscene (P-SP-1.json intro + dave: CrazyDaveEnter at 2000, TalkIndex(3000) at 2750,
+        // CutScene::AnimateBoard 1099-1116). The old in-battle DaveEnter+SetDaveMessage pair
+        // immediately overwrote anim_enter with the talk clip, so Dave never walked in from the
+        // left; it is removed. Replays drop the Intro in LevelScene (HasBeatenChallenge).
         _vasebreakerIntroDaveActive = false;
-        if (plan is not null && IsVasebreakerPuzzleMode && plan.IntroDaveKey > 0 && !_vasebreakerPreviouslyBeatenAtStart)
-        {
-            DaveEnter();
-            if (SetDaveMessage(plan.IntroDaveKey))
-            {
-                _scaryPotterBattleDaveActive = true;
-                _vasebreakerIntroDaveActive = true;
-                GD.Print($"LEVEL vasebreaker SP1 first-clear intro dave key={plan.IntroDaveKey} tick={BattleTick}");
-            }
-            else
-            {
-                GD.PrintErr($"LEVEL vasebreaker intro dave missing text key={plan.IntroDaveKey}");
-                DaveLeave(musicFade: false);
-            }
-        }
     }
 
 

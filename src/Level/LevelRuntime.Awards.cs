@@ -8,6 +8,11 @@ namespace PVZGodotZP.Level;
 
 public sealed partial class LevelRuntime
 {
+    // CoinMotion::COIN_MOTION_FROM_BOSS for the 5-10 boss award (1051 Zombie::TrySpawnLevelAward 7194-7198).
+    private bool _levelAwardFromBoss;
+    public bool LevelAwardFromBoss => _levelAwardFromBoss;
+    public float LevelAwardGroundY => _levelAwardGroundY;
+
     private void BeginHouseEntry(ActorSnapshot zombie)
     {
         ResetScreenEffects(); // r114: a board shake / flash never freezes into the loss cutscene
@@ -175,7 +180,7 @@ public sealed partial class LevelRuntime
         }
     }
 
-    private void BeginLevelAward(LevelRewardDefinition reward, float x, float y)
+    private void BeginLevelAward(LevelRewardDefinition reward, float x, float y, bool fromBoss = false)
     {
         if (_levelAwardActive || reward is null || !reward.HasDrop)
             return;
@@ -184,26 +189,42 @@ public sealed partial class LevelRuntime
         _levelAwardCollecting = false;
         _levelAwardReward = reward;
         _levelAwardSeedId = reward.EffectiveKind == "seed" ? reward.EffectiveSeedId : string.Empty;
-        _levelAwardX = x;
-        _levelAwardY = y;
-        _levelAwardVelX = -0.5f + (float)_rng.NextFloatRange(1.0);
-        _levelAwardVelY = -3.0f - (float)_rng.NextFloatRange(2.0);
-        // Coin::CoinInitialize: ground = clamp(y+45+Rand(20),80,521) then -30 for
-        // COIN_FINAL_SEED_PACKET.
-        _levelAwardGroundY = Math.Clamp(y + 45f + _rng.NextBelow(20), 80f, 521f) - 30f;
+        _levelAwardFromBoss = fromBoss;
+        if (fromBoss)
+        {
+            // 1051 Coin.cpp:362-368 (COIN_MOTION_FROM_BOSS): fixed spawn position/velocity,
+            // independent of the boss centre; no RNG draw. Only COIN_AWARD_SILVER_SUNFLOWER
+            // starts at y=130, every other boss award (replay money bag) at y=245.
+            var silverSunflower = reward.EffectiveKind == "trophy" && reward.DropTextureCelCount == 2 && reward.DropTextureCel == 0;
+            _levelAwardX = 750f;
+            _levelAwardY = silverSunflower ? 130f : 245f;
+            _levelAwardVelX = -3f;
+            _levelAwardVelY = -5f;
+            _levelAwardGroundY = _levelAwardY + 40f;
+        }
+        else
+        {
+            _levelAwardX = x;
+            _levelAwardY = y;
+            _levelAwardVelX = -0.5f + (float)_rng.NextFloatRange(1.0);
+            _levelAwardVelY = -3.0f - (float)_rng.NextFloatRange(2.0);
+            // Coin::CoinInitialize: ground = clamp(y+45+Rand(20),80,521) then -30 for
+            // COIN_FINAL_SEED_PACKET.
+            _levelAwardGroundY = Math.Clamp(y + 45f + _rng.NextBelow(20), 80f, 521f) - 30f;
+        }
         _levelAwardScale = 1f;
         _levelAwardAge = 0;
         _levelAwardLandedTicks = 0;
         _levelAwardCollectTicks = 0;
         _levelAwardFadeTotal = reward.IsBlackFade ? 500 : 600;
-        _levelAwardCollectStartX = x;
-        _levelAwardCollectStartY = y;
+        _levelAwardCollectStartX = _levelAwardX;
+        _levelAwardCollectStartY = _levelAwardY;
         // Zombie::TrySpawnLevelAward: PlayFoley(FOLEY_SPAWN_SUN 0x04, SOUND_THROW, pitch range 10).
         // r45: wrapper RandFloat(10) then (if core accepts) Rand(1) on the shared board RNG;
         // silent replay still consumes both. Replaces the old private 0.9..1.1 manual pitch.
         Audio.PlayCue("spawn_sun");
         GD.Print($"LEVEL level award dropped kind={reward.EffectiveKind} seed={_levelAwardSeedId} " +
-                 $"texture={reward.EffectiveDropTexture} x={x:F1} y={y:F1} " +
+                 $"texture={reward.EffectiveDropTexture} x={_levelAwardX:F1} y={_levelAwardY:F1} fromBoss={fromBoss} " +
                  $"vel=({_levelAwardVelX:F3},{_levelAwardVelY:F3}) ground={_levelAwardGroundY:F1}");
     }
 
@@ -249,9 +270,10 @@ public sealed partial class LevelRuntime
             if (_levelAwardY + _levelAwardVelY < _levelAwardGroundY)
             {
                 _levelAwardY += _levelAwardVelY;
-                _levelAwardVelY += 0.15f; // CoinMotion::COIN_MOTION_COIN gravity
+                _levelAwardVelY += 0.15f; // CoinMotion::COIN_MOTION_COIN / FROM_BOSS gravity
                 _levelAwardX += _levelAwardVelX;
-                if (_levelAwardX > 800f - 50f)
+                // Coin.cpp:494-504: FROM_BOSS skips the right-edge clamp; the left clamp still applies.
+                if (!_levelAwardFromBoss && _levelAwardX > 800f - 50f)
                 {
                     _levelAwardX = 800f - 50f;
                     _levelAwardVelX = -0.4f - (float)_rng.NextFloatRange(0.4);

@@ -1,0 +1,32 @@
+# v1.0.18 三模式选关高清 / Dave 左侧入场 / 胜利后直达选关 — 修复报告
+
+tree=`tree-c928ece3c5c6b347`；tasks：`v118-challenge-hd`、`v118-dave-enter`、`v118-victory-flow`。未 commit。证据：`docs/evidence/v1.0.18/challenge/README.md` 及同目录真窗日志/截图/1051 源码节选。
+
+## a) v118-challenge-hd：选关界面高清化（派生层，不伪造原图）
+- **原版无更高分辨率素材**：1051 原图 `Challenge_Background.jpg` 800x600、`Challenge_Thumbnails.jpg` 1760x65（22×80x65）、`Survival_Thumbnails.jpg` 880x65（11×80x65）、框 118x120、锁 80x80、奖杯 83x63/72x71、按钮 111x26；port 内文件与 1051/pak 解包逐字节相同。用户“高清修复贴图”PAK 中对应图**尺寸也完全相同**（仅重编码/去噪），即原版素材不存在原生高清版。
+- **糊的原因**：80x65 图标在 800x600 逻辑面上以 80x65 绘制；16:9 设 1066x600 逻辑面后被 `canvas_items` 拉伸到真实窗口（1280x720=1.2×、1920x1080=1.8×、2400x1080≈2.25×），原 `TextureFilter=Linear`（无 mipmap）；宽屏背景 9-slice 中段 440→706（1.6×，720p 物理横向 1.92×）双线性放大。未发现低清缓存。
+- **修**：
+  - 新增 `tools/prepare_challenge_hd.py`，从原图生成4×派生层到 `assets_local/generated/startup_slice/images/hd/`（10 PNG + `challenge_manifest.json`：原图/派生 SHA-256、尺寸、字节、方法、MAE；模型 URL+SHA）。JPEG（背景+图标条）用 Swin2SR compressed-sr-x4-48 超分去压缩伪影（回采 MAE 3.507/8.543/11.194）；PNG 精灵用预乘 alpha Lanczos 4×+轻锐化（MAE 1.95–3.11）。
+  - `ChallengeMenuScreen` 逐文件优先 `images/hd/<name>.png`（mipmap、`LinearWithMipmaps`），缺失立即回退原图；CN 本地化背景仍最优先；所有逻辑绘制矩形固定为原逻辑尺寸（118x120、83x63、72x71、80x70% 等），图标条按实际倍率取源 cel。
+  - `WidescreenArt.DrawOriginalChallengeWide` 支持整数倍派生尺寸（3200x2400），目标几何/9-slice 切点不变，仅缩放源矩形；`BackgroundKind` 用新 `IsChallengeBackdrop`。
+  - 派生图在 `startup_slice` 内，Windows/Android payload 递归复制自动携带；旧素材包缺此目录时逐文件回退（实测）。
+- **真窗验证**（1280x720/1920x1080/800x600）：派生层启用时三页均 art=hd(10/10)、bg3200x2400、thumb7040x260、survival3520x260、frame472x480；27/0。临时移走 hd 目录后原图回退 art=original(0)、bg800x600、thumb1760x65、survival880x65；18/0。主菜单→挑战页浮层路径也 art=hd。对比放大图见 `hd/compare/`（图标/框/石条边缘更锐、JPEG 光晕更少）。
+
+## b) v118-dave-enter：Puzzle SP1 首次通关前 Dave 从左侧走进来
+- **1051 结论**：三模式中仅 Puzzle 的 `GAMEMODE_SCARY_POTTER_1 && !HasBeatenChallenge(SP1)` 有开场 Dave（CutScene.cpp 821-823 → mCrazyDaveDialogStart=3000、mCrazyDaveTime=2500）；`AnimateBoard` 1101-1116：t=2000 `CrazyDaveEnter()`（anim_enter 18帧@24fps=750t，从屏外左侧走到站位）、t=2750 `CrazyDaveTalkIndex(3000)`（起对话并冻结 CutScene 时钟）、t=4000 非滚动过场跳到 `aTimePanLeftEnd=6000+2500=8500`，再到 `aTimeStart=6000+550+2500=9050` 开战。Minigame 的 Dave 分支均带 `IsAdventureMode()` 门（WallnutBowling/Whack/LittleTrouble），Survival 无分支，SP2+ 与重玩无；port 的 MiniGameCatalog 已 `Dave=null`、Survival 无 Dave 数据。`Board::InitLawnMowers` 对非冒险 ScaryPotter 不加小推车，但 `mLawnMowerTime` 仍为 550。
+- **旧 bug**：P-SP-1 原无 intro/dave，直接进 Battle；`InitializeScaryPotterBattle` 同 tick `DaveEnter()`+`SetDaveMessage(3000)`，talk clip 立刻覆盖 `anim_enter` → Dave 原地出现说话。
+- **修**：`P-SP-1.json` 增首次通关 `intro`（非滚动 camera 0→0@6000、music crazy_dave、无 houseLabel、无屏外 street preview 数据）+`dave`（nonScrollingCutscene、startKey3000）；`lawn.mowerEntryTicks=550`、`mowerRows=[]`。删除 `InitializeScaryPotterBattle` 的战斗内 Dave 传送分支。`LevelScene` 对已通关(record>0)的 SP1 临时 clone 去掉 Intro/Dave 并把 MowerEntryTicks 归0（等价 CancelIntro 快进）→ 重玩直接 Battle、无 Dave。
+- **真窗**（1280x720，干净 profile）：phase=Intro/shift=2500/battleStart=9050；t=2000 Entering/anim_enter，`Dave_head` 局部 x=-290.7（屏外左）→-212.9(2300)→-0.87(2450)→+107.9(2600)→+38.66(2700)→t2740 Idle x38.656；t=2750 Talking/msg3000/气泡280x183；随后 40tick TimelineTick 仍 2750；点完3句→Leaving/Off；4000→8500；9050→Battle，Dave Off 无二次入场。10/0，截图 `dave_2150_enter.png`（只手臂入画）→`dave_2600_enter.png`（完整入画）→`dave_2750_talk1.png`（气泡）。重玩探针 4/0：Battle tick0，120 tick 后仍无 Dave。
+- **原版实机说明**：原版 EN 1051 窗口尝试拍摄，但当前唯一原版存档为 LEVEL 1-2、Puzzle 显示 “Locked! Play more Adventure to unlock Puzzle Mode.”，无法不伪造进度进入 SP1；原版 userdata 已逐字节还原。原版侧依据为 1051 源码与 anim_enter 18f@24fps 数据；port 侧为真实窗口探针。
+
+## c) v118-victory-flow：原版通关后直达 ChallengeScreen，不重载墓碑主菜单
+- **1051 源码**：`CheckForGameEnd` 1482-1529：Survival 最终关 / Puzzle / Minigame 仅在需要新奖杯条件时 `ShowAwardScreen`，否则 `ShowChallengeScreen(对应页)`；`AwardScreen::StartButtonPressed` 373-387：非冒险奖杯页主按钮（唯一按钮，文本 [MAIN_MENU_BUTTON]）→ `KillAwardScreen(); ShowChallengeScreen(同页)`。`ShowChallengeScreen` 560-568 只构造 `ChallengeScreen`，**不构造 GameSelector**（无墓碑菜单进场动画/音效）；`ChallengeScreen` ctor 156 仅 `MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS)`，无 grave/dirt_rise 声音。`GameOverDialog::ButtonDepress` 484-499 对三模式同样 ShowChallengeScreen。
+- **旧 bug**：`ChallengeMenuRoute.ReturnToSelectPage` 每次 `ChangeSceneToFile(MainMenu.tscn)`，完整 `SelectorMenuScreen` 播放 Opening 墓碑上升动画及入场音效后再盖 `ChallengeMenuScreen` → 用户听到选关页背景有墓碑菜单下降声。
+- **修**：新增 `src/Scenes/ChallengeSelect.tscn` + `ChallengeSelectScene`，`ReturnToSelectPage` 改切该场景；直接挂载 `ChallengeMenuScreen`+ChooseYourSeeds 循环（`sounds/bgm/chooseyourseeds.ogg`，Music bus，LoopOffset 3.598844s，VolumeDb 0）；不创建 Selector/GameSelector。BACK 仍返回正常 MainMenu（此时才有墓碑进场）。三模式的无奖杯/奖杯页返回均共用该路由。
+- **真窗**（1280x720）：minigame/puzzle/survival 返回后均 `currentScene=ChallengeSelectScene`、page 正确、`musicPlaying=True musicPlayers=1 chooseyourseeds.ogg`、`tombstoneSelector=False selectorNodes=0`，entries=20/10/11，各 4/0；日志只有 `CHALLENGE return/select ready`，无 `STARTUP selector ready`/MainMenu 构造。真实通关 minigame e2e：`CompleteLevel()`→Phase Won→`COMPLETION saved record 0->1`→`no-classic-award`→`RETURN source=no-classic-award page=minigames`→ChallengeSelect(minigames) 4/0。
+- **路由拆分复核（暂停/失败不得因共用改错）**：1051 `NewOptionsDialog` 309-329 暂停 MAIN_MENU → `DoConfirmBackToMain→DoBackToMain→ShowGameSelector`（纯墓碑主菜单，无 ChallengeScreen）；`GameOverDialog` 477-505 三模式与 `ContinueDialog` 153-175 取消 → `ShowChallengeScreen(对应页)`。修：`LevelScene.ConfirmLeaveGame` 改调新增 `ReturnToMainMenuFromPause`（先 `ClearPendingPage()` 再切 `MainMenu.tscn`）；`ReturnToModeSelectorOrMain` 仅服务 GameOver(click/Esc) 与 resume-cancel → 三模式直达 ChallengeSelect，Adventure 仍 MainMenu。真窗（`routing_split/`）：暂停三模式各 6/0（`currentScene=MainMenu/SelectorMenuScreen`、`challengeOverlayOpen=False`、`challengeNodes=0`、`pendingPage=<null>`、`titleThemePlaying=True/chooseSeedsPlayers=0`，2.2s 墓碑动画后复检仍通过；截图完整墓碑主菜单）；失败三模式各 4/0（ChallengeSelectScene、page 正确、chooseyourseeds 播放、无 GameSelector）；胜利三页各 4/0 + e2e 4/0 重跑保持通过。
+
+## 验证与交付
+- Debug build 0 errors（22–23 个既有 nullable/reanim 警告）；`R165_MENU_SELFTEST 161/0`；`--validate-levels: LEVELS OK levels=60 ... crossIssues=0`；干净 APPDATA headless 1-1 selftest `passes=243 failures=0`。
+- 真窗探针汇总：HD after 27/0（1280/1920/800）、回退 18/0（1280/1920）；Dave 10/0、replay 4/0；victory 三页各 4/0；真实通关 e2e 4/0；暂停三页各 6/0（→MainMenu/SelectorMenuScreen 墓碑主菜单）；失败三页各 4/0（→ChallengeSelectScene）。
+- 注意：`assets_local/generated/startup_slice/images/hd/` 为本地生成素材（gitignored），打包时需带上（整层复制自动包含）；模型只在重新生成时需要。

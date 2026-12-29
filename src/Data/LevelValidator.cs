@@ -1265,6 +1265,21 @@ public static class LevelValidator
                 $"dropScale {dropScale} outside 0..4 (must be > 0)"));
         }
 
+        if (reward.DropTextureCelCount is { } dropTextureCelCount)
+        {
+            if (dropTextureCelCount is < 1 or > 64)
+                problems.Add(new LevelProblem(source, "$.reward.dropTextureCelCount",
+                    $"dropTextureCelCount {dropTextureCelCount} outside 1..64"));
+            else if (reward.DropTextureCel < 0 || reward.DropTextureCel >= dropTextureCelCount)
+                problems.Add(new LevelProblem(source, "$.reward.dropTextureCel",
+                    $"dropTextureCel {reward.DropTextureCel} outside 0..{dropTextureCelCount - 1}"));
+        }
+        else if (reward.DropTextureCel != 0)
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropTextureCel",
+                "dropTextureCel requires dropTextureCelCount > 1"));
+        }
+
         if (reward.DropOffsetX is { } dropOffsetX && (!float.IsFinite(dropOffsetX) || dropOffsetX is < -10_000f or > 10_000f))
         {
             problems.Add(new LevelProblem(source, "$.reward.dropOffsetX",

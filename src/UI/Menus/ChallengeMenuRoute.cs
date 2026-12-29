@@ -8,14 +8,17 @@ namespace PVZGodotZP.UI.Menus;
 /// R165: navigation shared by the three ChallengeScreen-style select pages and the mode
 /// runtimes. A tile click calls StartChallenge(page, levelId): the page is remembered as the
 /// return destination, then the unified StartupTransition.RequestBattle(levelId) loads LevelScene.
-/// Any later scene change back to MainMenu (GameOver MAIN MENU / Escape, pause menu MAIN MENU,
-/// AwardScreen MAIN MENU, or ReturnToSelectPage) makes SelectorMenuScreen consume the remembered
-/// page and reopen the very same select page, mirroring original DoBackToMain -> ChallengeScreen.
+/// ReturnToSelectPage (GameOver/pause/AwardScreen primary button/no-award finishes) now loads the
+/// dedicated ChallengeSelect scene directly, mirroring 1051 ShowChallengeScreen: ChallengeScreen
+/// is constructed in SCENE_CHALLENGE without a GameSelector, so the tombstone menu's rise
+/// animation and dirt_rise/grave audio never play on a victory return (v1.0.18). The normal
+/// MainMenu.tscn path still consumes a pending page for any legacy caller.
 /// The pending page is process-local and consumed once, so an ordinary main-menu launch is unaffected.
 /// </summary>
 public static class ChallengeMenuRoute
 {
     public const string MainMenuScenePath = "res://src/Scenes/MainMenu.tscn";
+    public const string ChallengeSelectScenePath = "res://src/Scenes/ChallengeSelect.tscn";
     private static string? _pendingPage;
 
     /// <summary>Page that the next MainMenu load should reopen (null when none). For probes.</summary>
@@ -69,7 +72,8 @@ public static class ChallengeMenuRoute
 
     /// <summary>
     /// Mode runtime helper: go back to the same select page. Sets the pending page and changes
-    /// scene to MainMenu.tscn; the fresh SelectorMenuScreen reopens that page in _Ready.
+    /// scene to the dedicated ChallengeSelect scene (1051 ShowChallengeScreen(ChallengePage));
+    /// no GameSelector/tombstone menu is loaded or played.
     /// </summary>
     public static void ReturnToSelectPage(string page)
     {
@@ -82,7 +86,7 @@ public static class ChallengeMenuRoute
         _pendingPage = canonical;
         GD.Print($"CHALLENGE return -> select page={canonical}");
         if (Engine.GetMainLoop() is SceneTree tree)
-            tree.ChangeSceneToFile(MainMenuScenePath);
+            tree.ChangeSceneToFile(ChallengeSelectScenePath);
         else
             GD.PrintErr("CHALLENGE route: SceneTree missing");
     }

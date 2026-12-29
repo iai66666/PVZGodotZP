@@ -78,7 +78,9 @@ public sealed partial class LevelRuntime
             _awardScreenRewardOverride = Definition.Boss!.ReplayReward;
         }
         GD.Print($"LEVEL boss defeated handle={_bossHandle} firstClear={_bossWasFirstClear} reward={(reward is null ? "none" : reward.EffectiveKind + ":" + reward.EffectiveAwardNameKey + ":" + reward.NoteId)} screen={_awardScreenRewardOverride?.EffectiveKind ?? "default"} diamonds={(_bossWasFirstClear ? Definition.Boss!.FirstClearDiamonds : 0)}");
-        if (reward is null) BeginNoRewardFadeOut(); else BeginLevelAward(reward, boss.X, boss.Y);
+        // 1051 Zombie::TrySpawnLevelAward 7194-7198: boss awards use COIN_MOTION_FROM_BOSS
+        // (silver sunflower y=130 / replay money bag y=245, fixed x=750), not generic COIN.
+        if (reward is null) BeginNoRewardFadeOut(); else BeginLevelAward(reward, boss.X, boss.Y, fromBoss: true);
     }
     internal int CountEmptyFlowerPotsForBoss()
     {

@@ -160,20 +160,36 @@ public static class WidescreenArt
     /// </summary>
     public static bool DrawOriginalChallengeWide(CanvasItem canvas, Texture2D? original, Vector2 origin)
     {
-        if (canvas == null || original == null || original.GetWidth() != 800 || original.GetHeight() != 600)
+        if (canvas == null || !IsChallengeBackdrop(original))
             return false;
+        // v1.0.18: accept the original 800x600 bitmap and its derived integer-upscaled HD layer
+        // (e.g. 3200x2400). The destination geometry stays the original 800x600 layout; only the
+        // source rectangles are scaled, so the HD copy changes sharpness and nothing else.
+        var width = original!.GetWidth();
+        var scale = original.GetHeight() / 600f;
         var cap = ChallengeSliceCap;
-        var middleSourceWidth = 800f - 2f * cap; // 440
+        var sourceCap = cap * scale;
+        var sourceMiddleWidth = (800f - 2f * cap) * scale; // 440 * scale
+        var sourceHeight = 600f * scale;
         var middleWidth = WideWidth - 2f * cap;   // 706
         canvas.DrawTextureRectRegion(original,
-            new Rect2(origin.X, origin.Y, cap, 600f), new Rect2(0f, 0f, cap, 600f), Colors.White);
+            new Rect2(origin.X, origin.Y, cap, 600f), new Rect2(0f, 0f, sourceCap, sourceHeight), Colors.White);
         canvas.DrawTextureRectRegion(original,
             new Rect2(origin.X + cap, origin.Y, middleWidth, 600f),
-            new Rect2(cap, 0f, middleSourceWidth, 600f), Colors.White);
+            new Rect2(sourceCap, 0f, sourceMiddleWidth, sourceHeight), Colors.White);
         canvas.DrawTextureRectRegion(original,
             new Rect2(origin.X + WideWidth - cap, origin.Y, cap, 600f),
-            new Rect2(800f - cap, 0f, cap, 600f), Colors.White);
+            new Rect2(width - sourceCap, 0f, sourceCap, sourceHeight), Colors.White);
         return true;
+    }
+
+    /// <summary>Original Challenge_Background 800x600 or an integer-scaled derived copy (3200x2400).</summary>
+    public static bool IsChallengeBackdrop(Texture2D? texture)
+    {
+        if (texture == null)
+            return false;
+        var height = texture.GetHeight();
+        return height >= 600 && height % 600 == 0 && texture.GetWidth() == (height / 600) * 800;
     }
 
     // ---------------------------------------------------------------------------------

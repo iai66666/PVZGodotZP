@@ -1399,13 +1399,33 @@ public partial class LevelScene
         var r24SeedReward = new LevelRewardDefinition { Kind = "seed", SeedId = "WALL_NUT", Seeds = { "WALL_NUT" } };
         var r24ShovelOrigin = LevelAwardPickupOrigin(100f, 200f, r24ShovelReward);
         var r24AwardGlow = _assets.Texture("AwardPickupGlow.png");
+        var r118TrophyReward = new LevelRewardDefinition { Kind = "trophy" };
+        var r118GoldReward = MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.GoldSunflower);
+        var r118TrophyOrigin = LevelAwardPickupOrigin(100f, 200f, r118TrophyReward);
+        var r118GoldOrigin = LevelAwardPickupOrigin(100f, 200f, r118GoldReward);
         Check("r24 AwardPickupArrow (0x5c) data: shovel→award_pickup_arrow, anchor coin+(40,−20), glow centre +(40,+42)",
             r24ShovelReward.EffectiveDropPickupEffect == "award_pickup_arrow" &&
             r24ShovelOrigin == new Vector2(140f, 180f) &&
             r24ShovelOrigin + new Vector2(0f, AwardPickupGlowOffsetY) == new Vector2(140f, 242f) &&
             r24SeedReward.EffectiveDropPickupEffect == "seed_packet" &&
             r24SeedReward.EffectiveDropPickupOffsetX == 25f && r24SeedReward.EffectiveDropPickupOffsetY == -25f &&
-            new LevelRewardDefinition { Kind = "trophy" }.EffectiveDropPickupEffect == string.Empty);
+            r118TrophyReward.EffectiveDropPickupEffect == "award_pickup_arrow");
+        Check("r118 1051 COIN_TROPHY: drop 166x136@.5 centre +(41.5,36.5), collect +(41.5,31.5), pickup origin +(43.5,-28.5), glow centre +(43.5,+33.5)",
+            r118TrophyReward.EffectiveDropScale == 0.5f &&
+            r118TrophyReward.EffectiveDropOffsetX == 41.5f && r118TrophyReward.EffectiveDropOffsetY == 36.5f &&
+            r118TrophyReward.EffectiveDropCollectCenterX == 41.5f && r118TrophyReward.EffectiveDropCollectCenterY == 31.5f &&
+            r118TrophyReward.EffectiveDropPickupOffsetX == 43.5f && r118TrophyReward.EffectiveDropPickupOffsetY == -28.5f &&
+            r118TrophyOrigin == new Vector2(143.5f, 171.5f) &&
+            r118TrophyOrigin + new Vector2(0f, AwardPickupGlowOffsetY) == new Vector2(143.5f, 233.5f));
+        Check("r118 1051 COIN_AWARD_GOLD_SUNFLOWER: cel1 157x269@.6 centre +(73.5,134.5), pickup +(72.5,34.5), glow +(72.5,96.5), collect +(78.5,134.5)",
+            r118GoldReward.DropTexture == "Sunflower_trophy.png" && r118GoldReward.DropTextureCelCount == 2 && r118GoldReward.DropTextureCel == 1 &&
+            r118GoldReward.EffectiveDropScale == 0.6f &&
+            r118GoldReward.EffectiveDropOffsetX == 73.5f && r118GoldReward.EffectiveDropOffsetY == 134.5f &&
+            r118GoldReward.EffectiveDropPickupEffect == "award_pickup_arrow" &&
+            r118GoldReward.EffectiveDropPickupOffsetX == 72.5f && r118GoldReward.EffectiveDropPickupOffsetY == 34.5f &&
+            r118GoldReward.EffectiveDropCollectCenterX == 78.5f && r118GoldReward.EffectiveDropCollectCenterY == 134.5f &&
+            r118GoldOrigin == new Vector2(172.5f, 234.5f) &&
+            r118GoldOrigin + new Vector2(0f, AwardPickupGlowOffsetY) == new Vector2(172.5f, 296.5f));
         var r24ShovelWidth = 116f * r24ShovelReward.EffectiveDropScale;
         var r24ShovelHeight = 125f * r24ShovelReward.EffectiveDropScale;
         var r24ShovelLeft = r24ShovelReward.EffectiveDropOffsetX - r24ShovelWidth * 0.5f;
@@ -1444,16 +1464,22 @@ public partial class LevelScene
             _assets.Texture("Star40.png") != null && _assets.Texture("AwardRays_star.png") != null &&
             _assets.Texture("AwardRays1.png") != null && _assets.Texture("AwardRays2.png") != null);
         var r80NoteReward = new LevelRewardDefinition { Kind = "note" };
-        var r80TrophyReward = new LevelRewardDefinition { Kind = "trophy" };
-        Check("Award/Glow/Flash system centre is the collect logical centre: seed/note/trophy coin+(25,35), shovel coin+(40,40)",
+        var r80TrophyReward = r118TrophyReward;
+        Check("Award/Glow/Flash system centre is the collect logical centre: seed/note +(25,35), COIN_TROPHY +(41.5,31.5), gold sunflower +(78.5,134.5), shovel +(40,40)",
             LevelAwardCollectCenter(100f, 200f, r24SeedReward) == new Vector2(125f, 235f) &&
             LevelAwardCollectCenter(350f, 100f, r24SeedReward) == new Vector2(375f, 135f) &&
             LevelAwardCollectCenter(100f, 200f, r24ShovelReward) == new Vector2(140f, 240f) &&
             LevelAwardCollectCenter(100f, 200f, r80NoteReward) == new Vector2(125f, 235f) &&
-            LevelAwardCollectCenter(100f, 200f, r80TrophyReward) == new Vector2(125f, 235f) &&
+            LevelAwardCollectCenter(100f, 200f, r80TrophyReward) == new Vector2(141.5f, 231.5f) &&
+            LevelAwardCollectCenter(100f, 200f, r118GoldReward) == new Vector2(178.5f, 334.5f) &&
             LevelAwardCollectCenter(100f, 200f, null) == new Vector2(125f, 235f) &&
             r24ShovelReward.EffectiveDropCollectCenterX == 40f && r24ShovelReward.EffectiveDropCollectCenterY == 40f &&
-            r24SeedReward.EffectiveDropCollectCenterX == 25f && r24SeedReward.EffectiveDropCollectCenterY == 35f);
+            r24SeedReward.EffectiveDropCollectCenterX == 25f && r24SeedReward.EffectiveDropCollectCenterY == 35f &&
+            r80TrophyReward.EffectiveDropCollectCenterX == 41.5f && r80TrophyReward.EffectiveDropCollectCenterY == 31.5f);
+        Check("r118 GetFlashingColor(age,75): 0→255, 37→55, 74→255, 75→255, 112→55; body modulates gray while uncollected and stays white when collecting",
+            AwardFlashingGray(0) == 255 && AwardFlashingGray(37) == 55 && AwardFlashingGray(74) == 255 &&
+            AwardFlashingGray(75) == 255 && AwardFlashingGray(112) == 55 &&
+            AwardDropBodyModulate(_runtime, r118TrophyReward) == new Color(255f / 255f, 255f / 255f, 255f / 255f, 1f));
         // ---- r7 mower: CURVE_BOUNCE_SLOW_MIDDLE -> squash -> recovered speed ----
         RebuildActorsAndRuntime();
         _runtime.SeekTo(_runtime.BattleStartTick + 10);

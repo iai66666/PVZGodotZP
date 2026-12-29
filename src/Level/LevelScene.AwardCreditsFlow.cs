@@ -36,6 +36,37 @@ public sealed partial class LevelScene
                  $"overlay={overlay.GetType().Name} phase={overlay.Phase}");
     }
 
+    /// <summary>
+    /// v1.0.18 1051 AwardScreen::StartButtonPressed 388-401 first-clear branch: after the 5-10
+    /// silver trophy is persisted (profile Level=1 && AdventureFinished), the primary button kills
+    /// the trophy AwardScreen and shows AWARD_CREDITS_ZOMBIENOTE. Only then ROLL_CREDITS opens the
+    /// CreditScreen (the Sunflower "Zombies on Your Lawn" MV). A finished-adventure REPLAY already
+    /// starts on the credits note page; this branch is exclusively the first-clear ending chain.
+    /// </summary>
+    private bool TryRedirectFirstClearAwardToCreditsNote(string source)
+    {
+        if (_runtime == null || _runtime.Phase != LevelPhase.Won) return false;
+        if (!_awardCompletionPersisted || !_awardSavedAdventureFinished || _awardSavedLevel != 1) return false;
+        if (_definition.Completion?.FinishesAdventure != true) return false;
+        if (_definition.Boss is not { Enabled: true } boss || boss.ReplayReward is not { } creditsNote) return false;
+        if (!IsAwardCreditsReward(creditsNote)) return false;
+        if (IsAwardCreditsReward(_runtime.AwardScreenReward)) return false; // already the credits note page / replay
+        if (IsAwardCreditsOpen) return false;
+        // AwardScreen ctor(AWARD_CREDITS_ZOMBIENOTE): mFadeInCounter=180 (reset in runtime) and
+        // IsPaperNote() -> mMusic->StopAllMusic(); PlayFoley(FOLEY_PAPER). No profile change here:
+        // PersistLevelCompletion already did the final-level settlement (SetLevel(1), FinishedAdventure).
+        _runtime.ShowCreditsAwardNoteForFirstClear(creditsNote);
+        _audio.StopMusic(0f);
+        _audio.PlayCue("paper");
+        _awardNextLevelRequested = false;
+        _awardScreenLayer?.QueueRedraw();
+        _awardButtonGlowLayer?.QueueRedraw();
+        _awardScreenFadeLayer?.QueueRedraw();
+        GD.Print($"LEVEL award FIRST_CLEAR ending -> AWARD_CREDITS_ZOMBIENOTE source={source} level={_awardSavedLevel} " +
+                 $"adventureFinished={_awardSavedAdventureFinished} reward={creditsNote.EffectiveKind}:{creditsNote.NoteId} fadeInTicks=0 music=stopped foley=paper");
+        return true;
+    }
+
     private void OnAwardCreditsMainMenuRequested(CreditScreenOverlay overlay)
     {
         if (!ReferenceEquals(_awardCreditsScreen, overlay))
