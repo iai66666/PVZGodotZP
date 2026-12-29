@@ -118,12 +118,15 @@ public static class RainingSeedsRules
         return Math.Min(award, 40);
     }
 
-    /// <summary>PvzpAnimateCurve(0, 18, CountPlantByType(LILYPAD), 30, 1, CURVE_LINEAR):
-    /// integer percent (C++ int return) used as Rand(100) &lt; chance.</summary>
+    /// <summary>EN 1.0.0.1051 Challenge.cpp:1948 calls TodAnimateCurve(0, 18,
+    /// CountPlantByType(SEED_LILYPAD), 30, 1, CURVE_LINEAR). TodCommon.cpp:413-415 returns
+    /// FloatRoundToInt (round half away from zero), not a C++ int truncation. For positive
+    /// values this is floor(value + 0.5): count 2 gives round(26.777...) = 27.</summary>
     public static int LilyPadChance(int lilyPadCount)
     {
         var input = Math.Clamp(lilyPadCount, 0, 18);
-        return (int)(30 + (1 - 30) * (input / 18.0));
+        var value = 30 + (1 - 30) * (input / 18.0);
+        return (int)Math.Floor(value + 0.5);
     }
 
     public static bool LilyPadOverrideRoll(int lilyPadCount, int rand100) =>

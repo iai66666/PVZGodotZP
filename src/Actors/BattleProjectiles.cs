@@ -789,11 +789,10 @@ public sealed class StarProjectile : BattleProjectile
     {
         if (ProjectileCollision.IsOutsideBoard(X, window))
             return true;
-        // R155 user: the old Y<40 source guard culled a star while still visibly near the top
-        // of the 600px viewport. Recycle only after its center is far above the real viewport
-        // (same vertical bounds in 4:3 and 16:9, whose extra width does not change Y). Ground/
-        // target hit checks happen before this expiry and are untouched.
-        return Y > 600f || Y < -80f;
+        // EN 1.0.0.1051 Projectile.cpp:273-278 (binary-corrected at 0x46cf88 loading 40.0f):
+        // PROJECTILE_STAR dies when mPosY > 600 or mPosY < 40. CheckForCollision runs this
+        // before FindCollisionTarget, so an upward star at Y < 40 never reaches later hit tests.
+        return Y > 600f || Y < 40f;
     }
 
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>

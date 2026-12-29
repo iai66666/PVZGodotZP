@@ -41,8 +41,14 @@ public static partial class MiniGameCatalog
         string challengeNameKey, int waveCount, List<string> allowed, bool canSpawnYetis, bool poolStage)
     {
         var d = BaseClone(baseLevelId, entry, data);
-        d.IsMinigame = false;
-        d.MinigameMode = string.Empty;
+        // v1.0.21 A13: 1051 ZomBotany is a Community/Challenge GameMode, NOT AdventureMode, so
+        // SeedChooserScreen::SeedChooserScreen 180-181 never runs CrazyDavePickSeeds (that branch
+        // requires IsAdventureMode() && !IsFirstTimeAdventureMode()). Mark the run as a minigame
+        // so LevelRuntime.ChooserAdventureReplay/ChooserIsFirstTimeAdventure stay false and the
+        // chooser opens empty. "zom_botany" has no special board-rule class: the runtime's mode
+        // switch falls back to AdventureMode (standard banked seed chooser, sun, mowers, sky sun).
+        d.IsMinigame = true;
+        d.MinigameMode = "zom_botany";
         d.StartingSun = 50;
         d.CoinDropEnabled = true; // Board::CanDropLoot 9232-9235 is true in non-adventure modes.
         // Challenge::InitZombieWaves 2435-2448 + 2489-2490 (Yeti excluded only for Whack/LittleTrouble).

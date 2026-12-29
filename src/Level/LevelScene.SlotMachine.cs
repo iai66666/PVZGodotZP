@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
@@ -25,6 +26,7 @@ public sealed partial class LevelScene
     private string _slotHandleAnimationName = string.Empty;
     private MenuFont? _slotAdviceFont;
     private bool _slotAdviceFontLoaded;
+    private ParticleStateLayer? _slotScreenFlashLayer;
 
     /// <summary>Original SeedBank::Draw slot branch: SunBank.png at (bankX, bankY), three 50x70
     /// reel packets at bank-local 247/306/365, y=8, then SlotMachine_Overlay.png at (189,-2).</summary>
@@ -175,6 +177,21 @@ public sealed partial class LevelScene
             _usableSeedLayer.Position = _plantPreviewLayer.Position;
             _usableSeedLayer.QueueRedraw();
         }
+        // Challenge::SpawnLevelAward PARTICLE_SCREEN_FLASH: top particle layer (400000,
+        // above every actor, below Fog/HUD) backed by the shared one-shot particle list.
+        if (_slotScreenFlashLayer == null)
+        {
+            _slotScreenFlashLayer = new ParticleStateLayer
+            {
+                Name = "SlotMachineScreenFlash",
+                ZIndex = LevelLayerZ.TopParticle,
+                TextureResolver = _assets.Texture,
+                IncludeFullscreenParticles = true, // SpawnLevelAward PARTICLE_SCREEN_FLASH (flags512)
+                Source = () => _runtime.ScaryPotterShatterParticles,
+            };
+            AddChild(_slotScreenFlashLayer);
+        }
+        _slotScreenFlashLayer.QueueRedraw();
         EnsureSlotHandlePlayer();
         if (_slotHandlePlayer == null || _slotHandleDefinition == null)
             return;
@@ -201,7 +218,9 @@ public sealed partial class LevelScene
             _runtime.SelectedCard < 0 && !_runtime.ShovelSelected && !_runtime.UsableSeedInHand;
         if (flashing)
         {
-            var age = _runtime.Tick % 75;
+            // 1051 DrawSlotMachine uses mBoard->mMainCounter, which is the port's BattleTick
+            // (Battle-only 100 Hz counter); runtime.Tick also counts Intro/Chooser and is wrong.
+            var age = _runtime.BattleTick % 75;
             var gray = Math.Clamp(200 * Math.Abs(37 - age) / 37 + 55, 0, 255) / 255f;
             _slotHandlePlayer.Tint = new Color(gray, gray, gray, 1f);
         }

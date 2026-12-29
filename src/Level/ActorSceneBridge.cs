@@ -865,6 +865,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         }
     }
 
+    /// <summary>Force one live actor's presentation pass after a late-tick state write.
+    /// EN1051 Challenge::UpdateBeghouled runs after Plant::Animate and its hint countdown is read by
+    /// the same tick's draw; Bridge.Tick already ran this tick, so the Beghouled hint calls this to
+    /// make mEatenFlashCountdown=300 visible on the trigger tick instead of one tick later.</summary>
+    public bool RefreshActorVisual(int handle)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor)) return false;
+        actor.ApplyVisualState();
+        return true;
+    }
+
     /// <summary>Generic relation lookup used by dancer/backup components (living or pending summoned actors).</summary>
     public ActorInstance? FindActor(long handle)
     {

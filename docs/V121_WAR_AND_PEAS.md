@@ -17,6 +17,11 @@ Owner: v121-war-peas. Reference: EN 1.0.0.1051 (work/coffee_ref_repo/src/Lawn un
   Ready Set Plant 1830, no Dave (IntroEnd 6000, ReadyStart 6550, BattleStart 8380). Shovel shown.
 - Seed chooser: banked seeds, all unlocked plants, policy=first-time with Index>7 => the chooser is always
   shown; target = min(6+purchases, GetSeedsAvailable(), pool) (fresh profile: Peashooter only).
+- A13 fix: both builders are `IsMinigame=true` with `MinigameMode="zom_botany"` (registered in
+  LevelVocab.MinigameModes; no special board-rule class, so LevelRuntime falls back to AdventureMode:
+  banked chooser/sun/mowers). This makes ChooserAdventureReplay/ChooserIsFirstTimeAdventure false:
+  1051 SeedChooserScreen 180-181 only runs CrazyDavePickSeeds for AdventureMode, so finished-adventure
+  ZomBotany/ZomBotany 2 choosers open empty (no 3 locked Dave picks).
 - ZB2 pool street preview: the forced pool-stage DUCKY_TUBE preview is mapped to Z_27 wearing the ducky
   tube (CutScene::PlaceAZombie 131-139). Implemented data-driven via `streetZombies.duckyPreviewActorId`.
 
@@ -46,10 +51,11 @@ Owner: v121-war-peas. Reference: EN 1.0.0.1051 (work/coffee_ref_repo/src/Lawn un
 
 ## Verification
 - Normal `dotnet build PVZGodotZP.sln -c Debug`: 0 errors.
-- `work/v121_war_peas/catalog_check`: ALL PASS (37 checks; mode data, budgets, pools, composition, chooser, actors, projectile).
+- `work/v121_war_peas/catalog_check`: ALL PASS (39 checks; mode data incl. minigame tag, budgets, pools, composition, chooser, actors, projectile).
 - `work/v121_war_peas/sim_check`: ALL PASS (14 headless checks: timings, Jalapeno row kill, Wallnut 1100/55 hits
   and head loss below 90 body, Tallnut 2200 + X shift, Squash launch/rise/fall/squish/thump/death).
-- `work/v121_war_peas/probe` real-window Godot probe: 30/30 PASS, 0 failures. Stills in
+- `work/v121_war_peas/probe` real-window Godot probe: 36/36 PASS, 0 failures (A13 finished-adventure checks:
+  minigame tag, no adventure chooser flags, seeds=49 crazyPicked=0 bank=0 for both modes). Stills in
   `work/v121_war_peas/out/stills/`: zb1_intro, zb1_chooser, zb1_actors, zb1_battle, zb1_squash_jump,
   zb1_squash_fall, zb2_intro, zb2_chooser (full plant grid + ducky-tube pea-head street preview),
   zb2_actors (all 6 plant heads), zb2_pool_ducky (pea-head on ducky tube in water), zb2_battle.

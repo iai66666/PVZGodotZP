@@ -19,6 +19,8 @@ public sealed partial class ParticleStateLayer : Node2D
 {
     public Func<IReadOnlyList<ParticleEffectState>>? Source { get; set; }
     public Func<string, Texture2D?>? TextureResolver { get; set; }
+    /// <summary>Opt in to drawing PARTICLE_FULLSCREEN emitters (slot SpawnLevelAward screen_flash).</summary>
+    public bool IncludeFullscreenParticles { get; set; }
     public int LastDrawnCount { get; private set; }
     public int LastAdditiveDrawnCount { get; private set; }
     public int MissingTextureCount { get; private set; }
@@ -68,7 +70,7 @@ public sealed partial class ParticleStateLayer : Node2D
         {
             var drawnBefore = LastDrawnCount;
             var addStart = _additiveItems.Count;
-            state.FillRenderItems(_items);
+            state.FillRenderItems(_items, IncludeFullscreenParticles);
             foreach (var item in _items)
             {
                 if (item.Additive)

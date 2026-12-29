@@ -1399,9 +1399,13 @@ public partial class LevelScene : Control
             ? 0 : UserProfileStore.GetChallengeRecord(chooserProfile, survivalEntry.LevelId);
         var survivalPreviouslyBeaten = survivalEntry != null &&
             SurvivalCatalog.HasBeatenOriginal(survivalEntry, survivalPreviousRecord);
-        // Survival page trophy count only (normal >=5 flags / hard >=10; endless + other pages never
-        // count): ChallengeMenuCatalog.TrophiesGot("survival", ...) == original GetNumTrophies(SURVIVAL).
-        var survivalTrophiesBefore = survivalEntry == null
+        // 1051 Zombie::TrySpawnLevelAward 7174-7187 + LawnApp::TrophiesNeedForGoldSunflower
+        // 3273-3277: the 48th-trophy gold-sunflower test uses the three-page total, never the
+        // survival page alone. TrophiesAllPages == GetNumTrophies(SURVIVAL)+GetNumTrophies(
+        // CHALLENGE)+GetNumTrophies(PUZZLE) with HasBeatenChallenge semantics.
+        var survivalTrophiesBefore = survivalEntry == null ? 0 : MiniGameTrophyCount(chooserProfile);
+        // AwardScreen.cpp 240-255 description uses GetNumTrophies(SURVIVAL) after this win only.
+        var survivalPageTrophiesBefore = survivalEntry == null
             ? 0 : ChallengeMenuCatalog.TrophiesGot("survival", chooserProfile.ChallengeRecords);
         if (survivalEntry != null)
             _survivalFlagsPersisted = Math.Max(0, survivalPreviousRecord);
@@ -1448,7 +1452,7 @@ public partial class LevelScene : Control
             survivalPreviouslyBeaten: survivalPreviouslyBeaten,
             survivalTrophiesBefore: survivalTrophiesBefore,
             survivalAdventureFinished: chooserProfile.AdventureFinished,
-            survivalPageTrophiesBefore: survivalTrophiesBefore,
+            survivalPageTrophiesBefore: survivalPageTrophiesBefore,
             vasebreakerPreviouslyBeaten: vasebreakerPreviouslyBeaten,
             survivalPlayerId: chooserProfile.Id);
         // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
@@ -2842,7 +2846,11 @@ public partial class LevelScene : Control
     {
         // v1.0.21 Raining Seeds has GetNumSeedsInBank()==0 and no bank: extra width 0 (x=456) and
         // a fixed y=0 shovel bank just like Scary Potter's hidden-bank show.
-        var x = ShovelBankX + (_runtime.RainingSeedsActive ? 0 : SeedBankExtraWidth(BankSlotCount()));
+        // Board::GetShovelButtonRect 1306-1313: Slot Machine forces x=600 (the special slot
+        // ban is followed by IsSlotMachineLevel() || IsSquirrelLevel() -> aRect.mX=600).
+        var x = _runtime.SlotMachineActive
+            ? 600f
+            : ShovelBankX + (_runtime.RainingSeedsActive ? 0 : SeedBankExtraWidth(BankSlotCount()));
         // GetShovelButtonRect has y=0; the battle HUD bank slides down from -87 during the
         // cutscene, but the intro shovel tutorial / 4-5 hidden-bank shovel draw at (x,0).
         var y = _runtime.Phase == LevelPhase.Intro || _runtime.ScaryPotterActive || _runtime.RainingSeedsActive
@@ -2962,7 +2970,11 @@ public partial class LevelScene : Control
         if (_hammerCursor == null)
             return;
         var active = _runtime.WhackAZombieActive && !_paused && _runtime.Phase == LevelPhase.Battle &&
-                     !_runtime.HouseEntryActive && _runtime.LevelAwardFadeAlpha <= 0.001f;
+                     !_runtime.HouseEntryActive && _runtime.LevelAwardFadeAlpha <= 0.001f &&
+                     // B24 1051 SeedPacket::MouseDown 811-817 + CursorObject::Draw 177-200:
+                     // selecting a seed packet or shovel switches the cursor away from HAMMER,
+                     // so the hammer reanim must not draw while a plant/tool is held.
+                     _runtime.SelectedCard < 0 && !_runtime.ShovelSelected;
         if (!active)
         {
             _hammerCursor.Visible = false;
@@ -4847,6 +4859,10 @@ public partial class LevelScene : Control
             _runtime.CancelBattleSelection();
             return;
         }
+        // B03 1051 SeedPacket::MouseDown 868-871: any packet click during Whack's
+        // BEFORE_PICK_SEED/PICK_SEED tutorial completes it (also applies to a failed pickup,
+        // because SeedPacket::MouseDown reached the tutorial branch before returning).
+        _runtime.NotifyWhackTutorialPacketClicked();
         if (_runtime.SelectBattleCard(slot))
             return;
 
@@ -7497,6 +7513,11 @@ public partial class LevelScene : Control
                     ? SeedPacketLayout.ResolveStyle(true, _runtime.SpendableSun, liveCost, selected,
                         card.Cooldown, card.Recharge, drawCost: true)
                     : new SeedPacketStyle(0f, _runtime.SeedBankCutsceneDarken, true);
+                // B03 1051 SeedPacket.cpp 674-677: TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED forces
+                // aGrayness = GetFlashingColor(mMainCounter,75).mRed (55..255 triangle, period 75),
+                // taking priority over unaffordable/cooldown grayness.
+                if (_runtime.WhackTutorialPickSeed)
+                    style = style with { Grayness = _runtime.WhackTutorialFlashGrayness };
                 _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice,
                     imitaterTargetId: card.ImitaterTargetId);
             }
@@ -8198,8 +8219,7 @@ public partial class LevelScene : Control
     /// label / NEXT_LEVEL_BUTTON. Replay credits-note uses its own ROLL_CREDITS branch earlier.</summary>
     private string AwardPrimaryLabelForDisplay(LevelRewardDefinition? reward)
     {
-        if (_runtime != null && _definition?.Type == "adventure" &&
-            !_runtime.IsMiniGameMode && !_runtime.IsSurvivalMode && !_runtime.IsVasebreakerPuzzleMode &&
+        if (_runtime != null && _runtime.IsAdventureMode &&
             string.IsNullOrEmpty(reward?.EffectiveAwardButtonLabelKey) && _awardSavedLevel == 1)
             return _loc.Text("CONTINUE_BUTTON", _loc.IsChinese ? "继续" : "Continue");
         return AwardNextLevelLabelFor(_loc, reward);

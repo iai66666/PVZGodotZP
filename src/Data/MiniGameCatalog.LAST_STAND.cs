@@ -33,6 +33,11 @@ public static partial class MiniGameCatalog
         d.SkySunEnabled = false;
         // Challenge::InitZombieWaves 2660-2671: fixed 10-type pool for every stage.
         d.AllowedZombies = new List<string>(rules.AllowedZombies);
+        // Board::SpawnZombiesFromPool 4826-4885 (1051): LAST_STAND is a challenge, so
+        // Board::InitLevel leaves mLevel=0; the pool-count switch therefore takes the else
+        // branch aCount=3. Base 3-1 carries the adventure count (2) in its poolRise data;
+        // override it explicitly instead of inheriting the adventure value.
+        d.PoolRise = new LevelPoolRiseDefinition { Count = 3 };
 
         // Board::PickZombieWaves 598-599,651-653,669-681: LAST_STAND uses 10 waves per stage,
         // special points (stage*10+wave+10)*2/5+1 and flag-wave plain normals/flag yet no flag

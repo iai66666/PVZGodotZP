@@ -190,6 +190,11 @@ public sealed partial class LevelRuntime
         _levelAwardReward = reward;
         _levelAwardSeedId = reward.EffectiveKind == "seed" ? reward.EffectiveSeedId : string.Empty;
         _levelAwardFromBoss = fromBoss;
+        // EN 1051 Challenge::SpawnLevelAward 2265-2266 and Zombie::TrySpawnLevelAward 7202-7203
+        // both PlayFoley(FOLEY_SPAWN_SUN) BEFORE AddCoin, i.e. before CoinInitialize draws
+        // velocity/ground from the shared board RNG. Exactly one unconditional cue (silent replay
+        // still runs the Foley RNG plan inside PlayCue); callers must not issue a second one.
+        Audio.PlayCue("spawn_sun");
         if (fromBoss)
         {
             // 1051 Coin.cpp:362-368 (COIN_MOTION_FROM_BOSS): fixed spawn position/velocity,
@@ -219,10 +224,6 @@ public sealed partial class LevelRuntime
         _levelAwardFadeTotal = reward.IsBlackFade ? 500 : 600;
         _levelAwardCollectStartX = _levelAwardX;
         _levelAwardCollectStartY = _levelAwardY;
-        // Zombie::TrySpawnLevelAward: PlayFoley(FOLEY_SPAWN_SUN 0x04, SOUND_THROW, pitch range 10).
-        // r45: wrapper RandFloat(10) then (if core accepts) Rand(1) on the shared board RNG;
-        // silent replay still consumes both. Replaces the old private 0.9..1.1 manual pitch.
-        Audio.PlayCue("spawn_sun");
         GD.Print($"LEVEL level award dropped kind={reward.EffectiveKind} seed={_levelAwardSeedId} " +
                  $"texture={reward.EffectiveDropTexture} x={_levelAwardX:F1} y={_levelAwardY:F1} fromBoss={fromBoss} " +
                  $"vel=({_levelAwardVelX:F3},{_levelAwardVelY:F3}) ground={_levelAwardGroundY:F1}");

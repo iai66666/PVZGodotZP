@@ -391,6 +391,10 @@ public sealed partial class LevelRuntime
         _coinDropRollCount++;
         if (guaranteeActive)
             dropHit = Math.Clamp(guaranteedHit, 0, CoinRules.DropRollRange - 1);
+        // 1051 Board::DropLootPiece 9470-9478: after Rand(30000) and the first-coin guarantee,
+        // COLUMN multiplies the hit by 5 before every threshold (coins/silver/gold/diamond/gift).
+        if (ColumnLikeActive)
+            dropHit *= CoinRules.ColumnDropMultiplier;
         _lastCoinDropHit = dropHit;
 
         // v1.0.8 Board::DropLootPiece 9497-9522: restore the real Zen windows. The gates read
@@ -411,8 +415,13 @@ public sealed partial class LevelRuntime
         {
             GD.PushWarning($"LEVEL zen loot profile read failed: {exception.Message}");
         }
+        // 1051 Board::DropLootPiece 9497-9522 keys these windows on IsAdventureMode(); challenge
+        // clones inherit type="adventure" from their base JSON but IsAdventureMode excludes
+        // MiniGame / Survival / ScaryPotter, so only a real adventure level uses 24/72;
+        // challenge modes keep C=12, D=36 (C+D=48). Survival Endless keeps its 3/9 (C+D=12) row.
+        var zenAdventureReplay = IsAdventureMode && zenAdventureFinished;
         var zenWindows = ZenGardenLootRules.GetDropChances(
-            Definition.Type == "adventure" && zenAdventureFinished, SurvivalIsEndless, zenCanPotted, zenCanChocolate);
+            zenAdventureReplay, SurvivalIsEndless, zenCanPotted, zenCanChocolate);
         LastZenDropChances = zenWindows;
 
         var request = new CoinDropRequest(
@@ -421,7 +430,10 @@ public sealed partial class LevelRuntime
             PacketUpgrades: _packetUpgrades,
             SunMoney: _battleSun,
             WhackAZombie: WhackAZombieActive,
-            TotalSpawnedWaves: WhackAZombieActive ? _whackSpawnRounds : _waveIndex,
+            // 1051 Board::DropLootPiece 9494: mTotalSpawnedWaves is incremented only at the end
+            // of Board::SpawnZombieWave; Whack-a-Zombie never calls it (Challenge::UpdateZombieSpawning
+            // routes to WhackAZombieSpawning), so its value stays 0 for the whole mode.
+            TotalSpawnedWaves: WhackAZombieActive ? 0 : _waveIndex,
             PottedPlantChance: zenWindows.PresentChance,
             ChocolateChance: zenWindows.ChocolateChance,
             WallnutBowling: WallnutBowlingActive,
@@ -467,7 +479,7 @@ public sealed partial class LevelRuntime
                  $"v={dropFactor} upgrades={_packetUpgrades} id={id} pos=({posX:F1},{posY:F1}) " +
                  $"bouncy={bouncyArrow} reason={reason} roll=#{_coinDropRollCount} zenC={zenWindows.PresentChance} " +
                  $"zenCplusD={zenWindows.ChocolateChance} canPotted={zenCanPotted} canChoc={zenCanChocolate} " +
-                 $"adventureReplay={Definition.Type == "adventure" && zenAdventureFinished} survivalEndless={SurvivalIsEndless}");
+                 $"adventureReplay={zenAdventureReplay} survivalEndless={SurvivalIsEndless}");
     }
 
     /// <summary>Board::CountCoinByType for the two plant presents (Collected tokens still count).</summary>
@@ -517,7 +529,9 @@ public sealed partial class LevelRuntime
     /// </summary>
     private bool TrySpawnModeUnlockPresent(float posX, float posY)
     {
-        if (_daveAdventureFinished || Definition.Type != "adventure")
+        // Board::DropLootPiece 9118-9131: IsFirstTimeAdventureMode() only, never a challenge clone
+        // that inherited type="adventure" from its base JSON.
+        if (_daveAdventureFinished || !IsAdventureMode)
             return false;
         if (_waveIndex <= ModeUnlockRules.MidwaveThreshold)
             return false;

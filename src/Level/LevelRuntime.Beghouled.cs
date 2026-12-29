@@ -45,12 +45,17 @@ public sealed partial class LevelRuntime
     private readonly string[,] _beghouledSeeds = new string[BeghouledCols, BeghouledRows];
     private readonly int[,] _beghouledHandles = new int[BeghouledCols, BeghouledRows];
     private readonly bool[,] _beghouledCraters = new bool[BeghouledCols, BeghouledRows];
-    private readonly int[,] _beghouledHintFlash = new int[BeghouledCols, BeghouledRows];
     private readonly bool[] _beghouledUpgrades = new bool[3];
     private readonly List<ParticleEffectState> _beghouledScreenFlashes = new();
     public IReadOnlyList<ParticleEffectState> BeghouledScreenFlashes => _beghouledScreenFlashes;
+    private int _beghouledScreenFlashSpawnCount;
+    public int BeghouledScreenFlashSpawnCount => _beghouledScreenFlashSpawnCount;
     private bool _beghouledBankAdded;
     private bool _beghouledCraterAdvice2Shown;
+    private bool _beghouledMatch3HelpShown;
+    private bool _beghouledAlmostThereHelpShown;
+    private bool _beghouledDragHelpShown;
+    private int _beghouledOutOfMoneyCounter;
     private int _beghouledState = BeghouledStateNormal;
     private int _beghouledStateCounter;
     private int _beghouledScore;
@@ -101,8 +106,18 @@ public sealed partial class LevelRuntime
         x >= 0 && x < BeghouledCols && y >= 0 && y < BeghouledRows && _beghouledCraters[x, y];
     public bool BeghouledUpgradePurchased(int index) =>
         index >= 0 && index < _beghouledUpgrades.Length && _beghouledUpgrades[index];
-    public int BeghouledHintFlashAt(int x, int y) =>
-        x >= 0 && x < BeghouledCols && y >= 0 && y < BeghouledRows ? _beghouledHintFlash[x, y] : 0;
+    /// <summary>EN1051 Challenge::BeghouledFlashPlant writes the plant's mEatenFlashCountdown
+    /// (not mBeghouledFlashCountdown). Query the live actor state for probes.</summary>
+    public int BeghouledEatenFlashAt(int x, int y)
+    {
+        if (x < 0 || x >= BeghouledCols || y < 0 || y >= BeghouledRows) return 0;
+        var handle = _beghouledHandles[x, y];
+        if (handle == 0) return 0;
+        return (Bridge as ActorSceneBridge)?.FindActor(handle)?.EatenFlashCountdown ?? 0;
+    }
+    /// <summary>SeedBank::Draw 962-969: red while mBoard->mOutOfMoneyCounter>0 && %20<10.</summary>
+    public bool BeghouledOutOfMoneyFlashOn =>
+        _beghouledOutOfMoneyCounter > 0 && _beghouledOutOfMoneyCounter % 20 < 10;
     public long? BeghouledHandleAt(int x, int y) =>
         x >= 0 && x < BeghouledCols && y >= 0 && y < BeghouledRows && _beghouledHandles[x, y] != 0
             ? _beghouledHandles[x, y] : null;
@@ -136,12 +151,19 @@ public sealed partial class LevelRuntime
         Array.Clear(_beghouledSeeds);
         Array.Clear(_beghouledHandles);
         Array.Clear(_beghouledCraters);
-        Array.Clear(_beghouledHintFlash);
         for (var i = 0; i < _beghouledUpgrades.Length; i++) _beghouledUpgrades[i] = false;
         _beghouledBankAdded = false;
         _beghouledCraterAdvice2Shown = false;
+        _beghouledMatch3HelpShown = false;
+        _beghouledAlmostThereHelpShown = false;
+        _beghouledDragHelpShown = false;
+        _beghouledOutOfMoneyCounter = 0;
         _beghouledState = BeghouledStateNormal;
-        _beghouledStateCounter = 0;
+        // EN1051 Challenge::StartLevel 488 sets mChallengeStateCounter=1500 before
+        // BeghouledMakeStartBoard. BeghouledCreatePlants then calls BeghouledStartFalling(100)
+        // (same in the port), so the first board tick starts FALLING/100 and the settle restores
+        // 1500; the initial 1500 is the source value before that overwrite.
+        _beghouledStateCounter = BeghouledCounterNormal;
         _beghouledScore = 0;
         _beghouledMatchesThisMove = 0;
         _beghouledMouseCapture = false;
@@ -351,7 +373,7 @@ public sealed partial class LevelRuntime
                 var handle = BeghouledSpawnPlant(seed, x, y, BoardGeometry.GridToPixelX(x), fallY);
                 _beghouledSeeds[x, y] = seed;
                 _beghouledHandles[x, y] = handle;
-                if (!ResumeAudioSilent) Audio.PlayCue("plant_placed");
+                Audio.PlayCue("plant_placed");
                 BeghouledStartFalling(BeghouledStateFalling);
             }
         }
@@ -379,7 +401,6 @@ public sealed partial class LevelRuntime
         var handle = _beghouledHandles[x, y];
         _beghouledHandles[x, y] = 0;
         _beghouledSeeds[x, y] = string.Empty;
-        _beghouledHintFlash[x, y] = 0;
         if (handle != 0)
             Bridge.Remove(new ActorSceneHandle(handle, string.Empty, 0f, 0f, 0, false));
     }
@@ -442,7 +463,6 @@ public sealed partial class LevelRuntime
                      $"tick={BattleTick}");
             _beghouledHandles[x, y] = 0;
             _beghouledSeeds[x, y] = string.Empty;
-            _beghouledHintFlash[x, y] = 0;
             BeghouledCraterCell(x, y);
         }
     }
@@ -518,10 +538,8 @@ public sealed partial class LevelRuntime
             if (handle == 0) continue;
             _beghouledHandles[x, holeY] = handle;
             _beghouledSeeds[x, holeY] = _beghouledSeeds[x, y];
-            _beghouledHintFlash[x, holeY] = _beghouledHintFlash[x, y];
             _beghouledHandles[x, y] = 0;
             _beghouledSeeds[x, y] = string.Empty;
-            _beghouledHintFlash[x, y] = 0;
             BeghouledSetActorRow(handle, holeY);
             BeghouledStartFalling(BeghouledStateFalling);
             break;
@@ -601,7 +619,7 @@ public sealed partial class LevelRuntime
     /// <summary>Challenge::BeghouledScore 605-672.</summary>
     private void BeghouledScoreMatch(int gridX, int gridY, int numPlants, bool horizontal)
     {
-        if (!ResumeAudioSilent) Audio.PlayCue("art_challenge"); // FOLEY_ART_CHALLENGE
+        Audio.PlayCue("art_challenge"); // FOLEY_ART_CHALLENGE
         var posX = (float)BoardGeometry.GridToPixelX(gridX);
         var posY = (float)BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain);
         var offset = numPlants == 3 ? 80f : numPlants == 4 ? 120f : 160f;
@@ -621,13 +639,22 @@ public sealed partial class LevelRuntime
         }
         else
         {
-            if (BoardAdviceTicksRemaining <= 0)
+            // EN1051 Challenge::BeghouledScore 868-879 + Board::DisplayAdvice 1967-1979:
+            // ADVICE_BEGHOULED_MATCH_3 is only attempted when no advice is displayed and its
+            // help bit is unset; ADVICE_ALMOST_THERE is one-shot through its own help bit.
+            // Non-help ADVICE_NONE messages (SAVE_SUN etc.) never consume these bits.
+            if (BoardAdviceTicksRemaining <= 0 && !_beghouledMatch3HelpShown)
             {
+                _beghouledMatch3HelpShown = true;
                 var template = Assets.Localization.Text(BeghouledMatchAdvice, "Match {SCORE} more to win");
                 ShowBoardAdviceText(BeghouledMatchAdvice,
                     template.Replace("{SCORE}", BeghouledWinningScore.ToString(), StringComparison.Ordinal));
             }
-            if (_beghouledScore >= BeghouledWinningScore - 5) ShowBoardAdvice(BeghouledAlmostAdvice);
+            if (_beghouledScore >= BeghouledWinningScore - 5 && !_beghouledAlmostThereHelpShown)
+            {
+                _beghouledAlmostThereHelpShown = true;
+                ShowBoardAdvice(BeghouledAlmostAdvice);
+            }
         }
         if (_beghouledScore >= BeghouledWinningScore)
         {
@@ -669,18 +696,20 @@ public sealed partial class LevelRuntime
         _suns.Add(AutoCollectSunIfEnabled(sun));
     }
 
-    /// <summary>Challenge::SpawnLevelAward 2003-2024 for the standalone challenge page:
-    /// trophy unless the mode was already beaten, then the award money bag (MiniGame rules
-    /// already handle those). The award origin is cell+(40,40) with FOLEY_SPAWN_SUN.</summary>
+    /// <summary>EN 1051 Challenge::SpawnLevelAward 2252-2284 for the standalone challenge page:
+    /// COIN_TROPHY on first clear even when it is the 48th trophy, COIN_AWARD_MONEY_BAG on a
+    /// replay. BeginLevelAward owns the single FOLEY_SPAWN_SUN before the coin RNG; the award
+    /// origin is cell+(40,40), then PARTICLE_SCREEN_FLASH (line 2267).</summary>
     private void BeghouledSpawnLevelAward(int gridX, int gridY)
     {
         if (_levelAwardActive || _levelAwardCollecting) return;
-        var kind = MiniGameChallengeRules.SelectAwardKind(_miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
+        var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(_miniGamePreviouslyBeatenAtStart);
         var reward = MiniGameChallengeRules.BuildAwardReward(kind);
-        if (!ResumeAudioSilent) Audio.PlayCue("spawn_sun"); // FOLEY_SPAWN_SUN
         var x = BoardGeometry.GridToPixelX(gridX) + 40f;
         var y = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40f;
         BeginLevelAward(reward, x, y);
+        // Challenge::SpawnLevelAward 2267: unconditional screen flash at board centre.
+        SpawnBeghouledScreenFlash();
         GD.Print($"LEVEL beghouled AWARD kind={reward.EffectiveKind} grid=({gridX},{gridY}) " +
                  $"pos=({x:F1},{y:F1}) score={_beghouledScore} beaten={_miniGamePreviouslyBeatenAtStart} " +
                  $"trophies={_miniGameTotalTrophiesBefore} tick={BattleTick}");
@@ -734,6 +763,10 @@ public sealed partial class LevelRuntime
         if (SpendableSun < card.Cost)
         {
             if (!ResumeAudioSilent) Audio.PlaySfx("buzzer.ogg", -8f);
+            // SeedPacket::MouseDown 736-747: a failed affordability check on a normal seed
+            // bank also sets mBoard->mOutOfMoneyCounter=70 (SeedBank::Draw 964-969 flashes
+            // the sun counter red for those 70 board ticks).
+            _beghouledOutOfMoneyCounter = 70;
             GD.Print($"LEVEL beghouled card denied seed={card.SeedId} cost={card.Cost} sun={SpendableSun}");
             return true;
         }
@@ -782,12 +815,11 @@ public sealed partial class LevelRuntime
             if (oldHandle != 0)
                 Bridge.Remove(new ActorSceneHandle(oldHandle, string.Empty, 0f, 0f, 0, false));
             _beghouledHandles[x, y] = 0;
-            _beghouledHintFlash[x, y] = 0;
             var handle = BeghouledSpawnPlant(newSeed, x, y,
                 BoardGeometry.GridToPixelX(x), BoardGeometry.GridToPixelY(x, y, Plan.Terrain));
             _beghouledSeeds[x, y] = newSeed;
             _beghouledHandles[x, y] = handle;
-            if (!ResumeAudioSilent) Audio.PlayCue("plant_placed");
+            Audio.PlayCue("plant_placed");
             GD.Print($"LEVEL beghouled upgraded cell=({x},{y}) {baseSeed}->{newSeed} handle={handle}");
         }
     }
@@ -816,14 +848,32 @@ public sealed partial class LevelRuntime
         }
     }
 
-    /// <summary>Challenge::BeghouledFlashPlant 1174-1190 + TwistFlashMatch 1192-1206.</summary>
+    /// <summary>EN1051 Challenge::BeghouledFlashPlant 1414-1430 + BeghouledTwistFlashMatch
+    /// 1433-1447: GetTopPlantAt(...) then if mEatenFlashCountdown <= 300 set it to 300. The
+    /// countdown lives on the Plant actor (Plant.h 176), so it follows the plant through both
+    /// the Beghouled swap and the Twist 2x2 rotation, and Plant::Animate decrements it each tick.</summary>
+    private void BeghouledFlashPlantAt(int x, int y)
+    {
+        if (x < 0 || x >= BeghouledCols || y < 0 || y >= BeghouledRows) return;
+        var handle = _beghouledHandles[x, y];
+        if (handle == 0) return;
+        var bridge = Bridge as ActorSceneBridge;
+        var state = bridge?.FindActor(handle);
+        if (state == null) return;
+        if (state.EatenFlashCountdown <= BeghouledHintFlashTicks)
+        {
+            state.EatenFlashCountdown = BeghouledHintFlashTicks;
+            // Challenge::UpdateBeghouled (after Plant::Animate) writes 300; the same tick's
+            // Board::Draw shows it. Bridge.Tick already ran, so refresh this actor's visuals.
+            bridge!.RefreshActorVisual(handle);
+        }
+    }
+
     private void BeghouledFlashPlant(int flashX, int flashY, int fromX, int fromY, int toX, int toY)
     {
         if (flashX == fromX && flashY == fromY) { flashX = toX; flashY = toY; }
         else if (flashX == toX && flashY == toY) { flashX = fromX; flashY = fromY; }
-        if (flashX < 0 || flashX >= BeghouledCols || flashY < 0 || flashY >= BeghouledRows) return;
-        if (_beghouledHandles[flashX, flashY] != 0 && _beghouledHintFlash[flashX, flashY] == 0)
-            _beghouledHintFlash[flashX, flashY] = BeghouledHintFlashTicks;
+        BeghouledFlashPlantAt(flashX, flashY);
     }
 
     /// <summary>Challenge::BeghouledFlashFromBoardState 1208-1251.</summary>
@@ -863,8 +913,7 @@ public sealed partial class LevelRuntime
         {
             var x = gridX + i % 2;
             var y = gridY + i / 2;
-            if (_beghouledHandles[x, y] != 0 && _beghouledHintFlash[x, y] == 0)
-                _beghouledHintFlash[x, y] = BeghouledHintFlashTicks;
+            BeghouledFlashPlantAt(x, y);
         }
         return true;
     }
@@ -890,8 +939,7 @@ public sealed partial class LevelRuntime
         }
     }
 
-    /// <summary>Mirror the runtime hint countdown onto the plant actors for Plant::UpdateReanimColor.
-    /// Alpha = Original CURVE_BOUNCE (BeghouledFlashRules), applied as extra additive + overlay.</summary>
+    /// <summary>Advance the dedicated PARTICLE_SCREEN_FLASH list once per battle tick.</summary>
     private void AdvanceBeghouledScreenFlashes()
     {
         for (var i = _beghouledScreenFlashes.Count - 1; i >= 0; i--)
@@ -910,19 +958,7 @@ public sealed partial class LevelRuntime
         if (!ParticleCatalog.TryGet("screen_flash", out var definition)) return;
         _beghouledScreenFlashes.Add(new ParticleEffectState(definition, 400f, 300f,
             unchecked((uint)BattleTick * 2654435761u ^ 0x42444746u)));
-    }
-
-    private void BeghouledSyncFlashToActors()
-    {
-        if (Bridge is not ActorSceneBridge bridge) return;
-        for (var x = 0; x < BeghouledCols; x++)
-        for (var y = 0; y < BeghouledRows; y++)
-        {
-            var handle = _beghouledHandles[x, y];
-            if (handle == 0) continue;
-            var actor = bridge.FindActor(handle);
-            if (actor != null) actor.BeghouledFlashCountdown = _beghouledHintFlash[x, y];
-        }
+        _beghouledScreenFlashSpawnCount++;
     }
 
     // ---- main tick -------------------------------------------------------------------------
@@ -933,15 +969,11 @@ public sealed partial class LevelRuntime
         // dedicated list + top-particle layer so it is drawn at RENDER_LAYER_TOP above every
         // plant/zombie but below the HUD (the shared VaseShatter layer sits below actors).
         AdvanceBeghouledScreenFlashes();
+        // Board::Update 5886-5889 decrements mOutOfMoneyCounter once per 100 Hz tick.
+        if (_beghouledOutOfMoneyCounter > 0) _beghouledOutOfMoneyCounter--;
         BeghouledReconcileEatenPlants();
         _progressMeterWidth = BeghouledProgressMeterWidth(_beghouledScore);
         var moving = BeghouledAnimatePlants();
-        // Plant::Animate 3436-3438 decrements mBeghouledFlashCountdown once per 100 Hz tick.
-        // The runtime array is the authoritative countdown (set to 300 by the hint scanners).
-        for (var x = 0; x < BeghouledCols; x++)
-        for (var y = 0; y < BeghouledRows; y++)
-            if (_beghouledHintFlash[x, y] > 0) _beghouledHintFlash[x, y]--;
-        BeghouledSyncFlashToActors();
         // Challenge::UpdateBeghouled 1310-1317: crater purchase reminder.
         if (_battleCards.Count > 4 && BoardAdviceTicksRemaining <= 0 && !_beghouledCraterAdvice2Shown &&
             SpendableSun >= 200 && BeghouledCanClearCrater() && !BeghouledAwardDropped)
@@ -972,9 +1004,6 @@ public sealed partial class LevelRuntime
                 {
                     BeghouledFlashAMatch();
                     _beghouledStateCounter = BeghouledCounterNormal;
-                    // Challenge::UpdateBeghouled runs after Plant::Update in the board tick, so the
-                    // freshly set 300 is visible to the same tick's draw.
-                    BeghouledSyncFlashToActors();
                 }
                 else if (_beghouledState == BeghouledStateNoMatches)
                 {
@@ -1010,12 +1039,17 @@ public sealed partial class LevelRuntime
     public bool BeghouledBoardMouseDown(Vector2 position)
     {
         if (!BeghouledActive || Phase != LevelPhase.Battle) return false;
-        if (BeghouledAwardDropped) return true;
         if (BeghouledTwist)
         {
+            // EN1051 Challenge::MouseDown 1282-1288 → BeghouledTwistMouseDown 594-597, the only
+            // branch that rejects input while HasLevelAwardDropped().
+            if (BeghouledAwardDropped) return true;
             BeghouledTwistMouseDown(position);
             return true;
         }
+        // EN1051 Challenge::MouseDown 1270-1280 (normal Beghouled): only the state check;
+        // there is no HasLevelAwardDropped guard, so plants stay draggable while the award
+        // falls/waits. Score is already clamped at 75, so a further match cannot re-award.
         if (_beghouledState != BeghouledStateNormal) return true;
         BeghouledDragStart(position);
         return true;
@@ -1076,7 +1110,7 @@ public sealed partial class LevelRuntime
                 else if (toX < fromX) BeghouledOffsetActor(handle, -30f, 0f);
                 else if (toY > fromY) BeghouledOffsetActor(handle, 0f, 30f);
                 else if (toY < fromY) BeghouledOffsetActor(handle, 0f, -30f);
-                if (!ResumeAudioSilent) Audio.PlayCue("floop"); // FOLEY_FLOOP
+                Audio.PlayCue("floop"); // FOLEY_FLOOP
             }
             return;
         }
@@ -1089,9 +1123,6 @@ public sealed partial class LevelRuntime
         _beghouledSeeds[fromX, fromY] = toSeed;
         _beghouledHandles[toX, toY] = fromHandle;
         _beghouledHandles[fromX, fromY] = toHandle;
-        var fromFlash = _beghouledHintFlash[fromX, fromY];
-        _beghouledHintFlash[fromX, fromY] = _beghouledHintFlash[toX, toY];
-        _beghouledHintFlash[toX, toY] = fromFlash;
         BeghouledSetActorRow(toHandle, fromY);
         BeghouledSetActorRow(fromHandle, toY);
         BeghouledStartFalling(BeghouledStateMoving);
@@ -1126,7 +1157,7 @@ public sealed partial class LevelRuntime
             BeghouledOffsetActor(_beghouledHandles[gridX + 1, gridY], 0f, 20f);
             BeghouledOffsetActor(_beghouledHandles[gridX, gridY + 1], 0f, -20f);
             BeghouledOffsetActor(_beghouledHandles[gridX + 1, gridY + 1], -20f, 0f);
-            if (!ResumeAudioSilent) Audio.PlayCue("floop");
+            Audio.PlayCue("floop");
             GD.Print($"LEVEL beghouled TWIST invalid square=({gridX},{gridY}) tick={BattleTick}");
             return;
         }
@@ -1148,7 +1179,6 @@ public sealed partial class LevelRuntime
         _beghouledHandles[x0 + 1, y0 + 1] = h2;
         _beghouledHandles[x0, y0 + 1] = h4;
         _beghouledHandles[x0, y0] = h3;
-        Array.Clear(_beghouledHintFlash);
         BeghouledSetActorRow(h2, y0 + 1);
         BeghouledSetActorRow(h3, y0);
         BeghouledStartFalling(BeghouledStateMoving);
@@ -1159,8 +1189,14 @@ public sealed partial class LevelRuntime
     public void BeghouledMouseUp()
     {
         if (!BeghouledActive || BeghouledTwist) return;
-        if (_beghouledMouseCapture && BoardAdviceTicksRemaining <= 0 && _beghouledScore == 0)
+        if (_beghouledMouseCapture && BoardAdviceTicksRemaining <= 0 && _beghouledScore == 0 &&
+            !_beghouledDragHelpShown)
+        {
+            // EN1051 Challenge::MouseUp 1341-1348 + Board::DisplayAdvice: the initial StartLevel
+            // advice uses ADVICE_NONE, so the first eligible release displays this help once.
+            _beghouledDragHelpShown = true;
             ShowBoardAdvice(BeghouledDragAdvice);
+        }
         _beghouledMouseCapture = false;
     }
 
@@ -1177,12 +1213,15 @@ public sealed partial class LevelRuntime
         {
             KillBeghouledPlantAt(x, y);
             _beghouledCraters[x, y] = false;
-            _beghouledHintFlash[x, y] = 0;
         }
         _beghouledState = BeghouledStateNormal;
         _beghouledStateCounter = BeghouledCounterNormal;
         _beghouledMatchesThisMove = 0;
         _beghouledMouseCapture = false;
+        _beghouledMatch3HelpShown = false;
+        _beghouledAlmostThereHelpShown = false;
+        _beghouledDragHelpShown = false;
+        _beghouledOutOfMoneyCounter = 0;
         for (var y = 0; y < BeghouledRows; y++)
         for (var x = 0; x < BeghouledCols; x++)
         {
@@ -1194,7 +1233,6 @@ public sealed partial class LevelRuntime
             _beghouledHandles[x, y] = handle;
         }
         ClearBoardAdvice();
-        BeghouledSyncFlashToActors();
         BeghouledCheckStuckState();
         return true;
     }

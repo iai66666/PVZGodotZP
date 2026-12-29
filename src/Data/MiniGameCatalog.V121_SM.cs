@@ -38,6 +38,7 @@ public static partial class MiniGameCatalog
     private static LevelDefinition BuildWallnutBowling2(MiniGameMenuEntry entry, GameData data, bool canSpawnYetis)
     {
         var d = BaseClone("1-5", entry, data);
+        d.IsMinigame = true; // B04: standalone challenge, never an adventure replay/chooser
         // Challenge::InitZombieWaves 2454-2473: WALLNUT_BOWLING_2 pool (7 types).
         d.AllowedZombies = new List<string>
         {
@@ -80,6 +81,8 @@ public static partial class MiniGameCatalog
     private static LevelDefinition BuildPogoParty(MiniGameMenuEntry entry, GameData data, bool canSpawnYetis)
     {
         var d = BaseClone("5-4", entry, data);
+        d.IsMinigame = true;
+        d.MinigameMode = "challenge"; // B04: challenge (non-adventure), no special board mode
         // Board::PickBackground 984-989: BACKGROUND_5_ROOF; 5-4 is the roof level with POGO_ZOMBIE.
         // Challenge::InitZombieWaves 2320-2323: POGO only.
         d.AllowedZombies = new List<string> { "POGO_ZOMBIE" };
@@ -91,7 +94,15 @@ public static partial class MiniGameCatalog
         d.Waves.Points!.IgnoreValueAndFirstAllowedGate = true;
         // Challenge::StartLevel 303-306: first wave countdown 5500 (default 1800 otherwise).
         d.Waves.FirstCountdown = 5500;
-        d.FirstCountdownReplay = 5500;
+        // B15: StartLevel overrides only mZombieCountDown (5500); mZombieCountDownStart stays 1800.
+        d.FirstCountdownReplay = 1800;
+        d.Waves.FirstCountdownStart = 1800;
+        // B16: the street preview scans the composed 30-wave table (POGO + flag-wave NORMAL).
+        if (d.Intro?.StreetZombies is not null)
+            d.Intro.StreetZombies.Types = new List<string> { "Z_19", "Z_01" };
+        // B19: a rolling challenge intro shows the challenge name, not PLAYERS_ROOF/HOUSE.
+        if (d.Intro?.HouseLabel is not null)
+            d.Intro.HouseLabel.TextKey = entry.NameKey;
         d.CoinDropEnabled = true;
         // CutScene::ShowShovel 1307-1323: Pogo Party is not excluded -> shovel available.
         d.Presentation!.ShowShovel = true;
@@ -102,6 +113,8 @@ public static partial class MiniGameCatalog
     private static LevelDefinition BuildBobsledBonanza(MiniGameMenuEntry entry, GameData data, bool canSpawnYetis)
     {
         var d = BaseClone("3-6", entry, data);
+        d.IsMinigame = true;
+        d.MinigameMode = "challenge";
         // Board::PickBackground 958-969: BACKGROUND_3_POOL; 3-6 is the pool level with bobsleds.
         // Challenge::InitZombieWaves 2388-2392: ZOMBIE_BOBSLED + ZOMBIE_ZAMBONI only.
         d.AllowedZombies = new List<string> { "ZOMBIE_BOBSLED_TEAM", "ZOMBONI" };
@@ -112,7 +125,10 @@ public static partial class MiniGameCatalog
         d.Waves.Points!.IgnoreValueAndFirstAllowedGate = true;
         // Challenge::StartLevel 299-302: first wave countdown 4500.
         d.Waves.FirstCountdown = 4500;
-        d.FirstCountdownReplay = 4500;
+        d.FirstCountdownReplay = 1800;
+        d.Waves.FirstCountdownStart = 1800;
+        if (d.Intro?.HouseLabel is not null)
+            d.Intro.HouseLabel.TextKey = entry.NameKey;
         d.CoinDropEnabled = true;
         // Challenge::StartLevel 206-216: every non-pool row mIceMinX=400, mIceTimer=0x7FFFFFFF.
         d.BobsledBonanza = new LevelBobsledBonanzaDefinition
@@ -127,6 +143,8 @@ public static partial class MiniGameCatalog
     private static LevelDefinition BuildZombiesOnSpeed(MiniGameMenuEntry entry, GameData data, bool canSpawnYetis)
     {
         var d = BaseClone("3-8", entry, data);
+        d.IsMinigame = true;
+        d.MinigameMode = "challenge";
         // Board::PickBackground 958-969: BACKGROUND_3_POOL; 3-8 is the pool level used for this mode.
         // Challenge::InitZombieWaves 2313-2319: NORMAL, CONE, DOLPHIN_RIDER, POLEVAULTER.
         d.AllowedZombies = new List<string>
@@ -139,6 +157,18 @@ public static partial class MiniGameCatalog
         // Board::InitZombieWaves 1234-1236: non-adventure default first countdown = 1800.
         d.Waves.FirstCountdown = 1800;
         d.FirstCountdownReplay = 1800;
+        d.Waves.FirstCountdownStart = 1800;
+        // B18: 1051 street preview scans the composed 40-wave table; add Pole Vaulting (Z_05;
+        // base 3-8 types only list Normal/Cone/Dolphin). Yeti only when CanSpawnYetis allows it.
+        if (d.Intro?.StreetZombies is not null)
+        {
+            d.Intro.StreetZombies.Types = new List<string> { "Z_01", "Z_02", "Z_15", "Z_05" };
+            if (canSpawnYetis) d.Intro.StreetZombies.Types.Add("Z_20");
+        }
+        if (d.Intro?.HouseLabel is not null)
+            d.Intro.HouseLabel.TextKey = entry.NameKey;
+        // B21 1051 Music.cpp 685-695: GAMEMODE_CHALLENGE_SPEED plays MUSIC_TUNE_MINIGAME_LOONBOON.
+        d.Music = new LevelMusicDefinition { Track = "loonboon", LoopOffsetSeconds = 0.0, VolumeDb = d.Music?.VolumeDb ?? -6.0 };
         d.CoinDropEnabled = true;
         // Challenge::Update 1949-1952: Board::UpdateGame runs twice in SCENE_PLAYING.
         d.SpeedChallenge = new LevelSpeedChallengeDefinition { Enabled = true };
@@ -154,26 +184,39 @@ public static partial class MiniGameCatalog
         // starts at mCurrentWave=9 with a 2400-tick countdown (waves 0..8 are skipped).
         ApplyMiniPointWaves(d, data, 30, 6.0);
         var budgets = d.Waves.Points!.Budgets;
+        // B14 / 1051 Board::PutZombieInWave 549-560: every forced COLUMN zombie is charged to
+        // the same wave point balance before the random spend loop (LADDER 4 / JACK 3 /
+        // GARGANTUAR 10 from zombies.json, never hard-coded). A negative source balance simply
+        // ends the while(points>0) loop, so the composer's non-negative SpendBudget clamps to 0.
+        var ladderValue = data.Zombies.First(z => z.Id == "LADDER_ZOMBIE").Value;
+        var jackValue = data.Zombies.First(z => z.Id == "JACK_IN_THE_BOX_ZOMBIE").Value;
+        var gargValue = data.Zombies.First(z => z.Id == "GARGANTUAR").Value;
         foreach (var budget in budgets)
         {
             var wave = budget.Index;
+            var forcedCost = 0;
             if (wave % 10 == 5)
-                for (var i = 0; i < 10; i++) budget.ForcedZombies.Add("LADDER_ZOMBIE");
+                for (var i = 0; i < 10; i++) { budget.ForcedZombies.Add("LADDER_ZOMBIE"); forcedCost += ladderValue; }
             if (wave % 10 == 8)
-                for (var i = 0; i < 10; i++) budget.ForcedZombies.Add("JACK_IN_THE_BOX_ZOMBIE");
+                for (var i = 0; i < 10; i++) { budget.ForcedZombies.Add("JACK_IN_THE_BOX_ZOMBIE"); forcedCost += jackValue; }
             if (wave == 19)
-                for (var i = 0; i < 3; i++) budget.ForcedZombies.Add("GARGANTUAR");
+                for (var i = 0; i < 3; i++) { budget.ForcedZombies.Add("GARGANTUAR"); forcedCost += gargValue; }
             if (wave == 29)
-                for (var i = 0; i < 5; i++) budget.ForcedZombies.Add("GARGANTUAR");
+                for (var i = 0; i < 5; i++) { budget.ForcedZombies.Add("GARGANTUAR"); forcedCost += gargValue; }
+            budget.SpendBudget = Math.Max(0, budget.PointsAfterMultiplier - forcedCost);
         }
         d.Waves.FirstCountdown = 2400;
         d.Waves.StartIndex = 9;
-        d.FirstCountdownReplay = 2400;
+        // B15: StartLevel overrides only mZombieCountDown (2400); the first-wave start stays 1800.
+        d.FirstCountdownReplay = 1800;
+        d.Waves.FirstCountdownStart = 1800;
     }
 
     private static LevelDefinition BuildColumnAsYouSeeEm(MiniGameMenuEntry entry, GameData data, bool canSpawnYetis)
     {
         var d = BaseClone("5-1", entry, data);
+        d.IsMinigame = true;
+        d.MinigameMode = "challenge";
         // Board::PickBackground 981-989: BACKGROUND_5_ROOF; 5-1 supplies roof terrain geometry.
         // Challenge::InitZombieWaves 2419-2425: NORMAL, CONE, PAIL, FOOTBALL.
         d.AllowedZombies = new List<string>
@@ -182,6 +225,17 @@ public static partial class MiniGameCatalog
         };
         AddMiniGameYeti(d, canSpawnYetis);
         ApplyColumnPointWaves(d, data);
+        // B17: street preview uses every candidate in the composed 30-wave Column table: allowed
+        // NORMAL/CONE/PAIL/FOOTBALL plus forced LADDER/JACK/GARGANTUAR (+Yeti when allowed).
+        if (d.Intro?.StreetZombies is not null)
+        {
+            d.Intro.StreetZombies.Types = new List<string> { "Z_01", "Z_02", "Z_03", "Z_08", "Z_22", "Z_16", "Z_24" };
+            if (canSpawnYetis) d.Intro.StreetZombies.Types.Add("Z_20");
+        }
+        if (d.Intro?.HouseLabel is not null)
+            d.Intro.HouseLabel.TextKey = entry.NameKey;
+        // B22 1051 Music.cpp 696-698: GAMEMODE_CHALLENGE_COLUMN plays MUSIC_TUNE_CONVEYER.
+        d.Music = new LevelMusicDefinition { Track = "conveyer", LoopOffsetSeconds = 15.998549, VolumeDb = d.Music?.VolumeDb ?? -6.0 };
         // Board::CanPlantAt/Planting 3892-3918: one seed fills the whole column.
         d.ColumnLike = new LevelColumnLikeDefinition { Enabled = true, InterWaveCountdownTicks = 750 };
         // Challenge::InitLevel 143-152: initial cards + mConveyorBeltCounter=1000;
@@ -225,6 +279,8 @@ public static partial class MiniGameCatalog
         // conveyor, intro boss enter, summon/fire-ice attacks, waves and award plumbing. Only the
         // original challenge differences are applied here (no separate Boss implementation).
         var d = BaseClone("5-10", entry, data);
+        d.IsMinigame = true;
+        d.MinigameMode = "challenge";
         if (d.Boss is null)
             throw new InvalidOperationException("MiniGame FINAL_BOSS: base 5-10 has no Boss block");
         // Zombie.cpp 697: mBodyHealth = IsAdventureMode() ? 40000 : 60000. The mini-game is a
@@ -240,6 +296,19 @@ public static partial class MiniGameCatalog
         // the boss summons its own zombies).
         d.AllowedZombies = new List<string> { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE" };
         AddMiniGameYeti(d, canSpawnYetis);
+        // B20 / 1051 Board::PickZombieWaves 616-636: a non-adventure FINAL_BOSS has 40 waves,
+        // wave/3+1 points, flags 9/19/29/39 and no introduction/missing/GARGANTUAR adds (the
+        // mLevel==50 GARGANTUAR branch is adventure-only, mLevel=0 in challenge). The composed
+        // table is still produced at InitLevel so the shared RNG draws match the source; wave
+        // spawning remains suppressed by Boss.SuppressNormalWaves.
+        ApplyMiniPointWaves(d, data, 40, 1.0);
+        d.Waves.FirstCountdown = 1800;
+        d.FirstCountdownReplay = 1800;
+        d.Waves.FirstCountdownStart = 1800;
+        // B25: CutScene::StartLevelIntro 918-941 stops all music for a no-Dave FINAL_BOSS; the
+        // brainiac theme starts at aTimeSeedBankOnStart (10000) in R165BossIntro.
+        if (d.Intro is not null) d.Intro.Music = null;
+        if (d.Intro?.HouseLabel is not null) d.Intro.HouseLabel.TextKey = entry.NameKey;
         // CutScene::ShowShovel excludes neither Final Boss (adventure nor challenge).
         d.Presentation!.ShowShovel = true;
         d.Presentation.ShovelAccess = "always";

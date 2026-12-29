@@ -27,6 +27,14 @@ public static class MiniGameChallengeRules
         return Trophy;
     }
 
+    /// <summary>EN 1.0.0.1051 Challenge::SpawnLevelAward 2252-2267 (Beghouled/Twist, Slot Machine,
+    /// Seeing Stars and every other Challenge-spawned award): no gold-sunflower-at-48 branch.
+    /// Non-adventure first clear always drops COIN_TROPHY (even when it is the 48th trophy);
+    /// a replay drops COIN_AWARD_MONEY_BAG. Only Zombie::TrySpawnLevelAward 7174-7187 converts
+    /// the 48th trophy to gold, so the wave-clear MiniGame path keeps SelectAwardKind.</summary>
+    public static string SelectChallengeSpawnAwardKind(bool alreadyBeaten) =>
+        alreadyBeaten ? MoneyBag : Trophy;
+
     /// <summary>LawnApp.cpp 1489: a classic AwardScreen is shown only for a newly unlocked trophy after AdventureFinished.</summary>
     public static bool ShouldShowClassicAwardScreen(bool firstClear, bool adventureFinished) =>
         firstClear && adventureFinished;

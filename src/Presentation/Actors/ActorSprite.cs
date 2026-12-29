@@ -545,26 +545,6 @@ public abstract partial class ActorSprite : Node2D
     }
 
     /// <summary>
-    /// Original Plant.cpp 2712-2721: Reanimation::mEnableExtraOverlayDraw/mExtraOverlayColor
-    /// (white alpha 1..128 through the Beghouled CURVE_BOUNCE). Mirrored to every attached layer
-    /// like PropogateColorToAttachments does.
-    /// </summary>
-    public void SetExtraOverlay(bool enabled, Color color)
-    {
-        SetLayerExtraOverlay(Body, enabled, color);
-        SetLayerExtraOverlay(Head, enabled, color);
-        SetLayerExtraOverlay(Companion, enabled, color);
-        foreach (var extraHead in _extraHeads) SetLayerExtraOverlay(extraHead, enabled, color);
-    }
-
-    private static void SetLayerExtraOverlay(ReanimPlayer? layer, bool enabled, Color color)
-    {
-        if (layer == null) return;
-        layer.ExtraOverlayEnabled = enabled;
-        layer.ExtraOverlayColor = color;
-    }
-
-    /// <summary>
     /// Original Reanimation::mColorOverride + mExtraAdditiveColor for every attached
     /// layer. Zombie::DrawReanim (0x52bf60) uses Color(75,75,255,alpha) for a chilled
     /// zombie's normal draw and its additive copy; passing white + black restores the

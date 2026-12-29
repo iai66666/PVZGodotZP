@@ -19,6 +19,15 @@ namespace PVZGodotZP.Level;
 public sealed partial class LevelRuntime
 {
     private const int WhackRiseTicks = 50;
+    // B03: 1051 TutorialState::TUTORIAL_WHACK_A_ZOMBIE_* (Off → BeforePickSeed → PickSeed → Completed).
+    private int _whackTutorialState;
+    private int _whackTutorialCounter;
+    public int WhackTutorialState => _whackTutorialState;
+    public int WhackTutorialCounter => _whackTutorialCounter;
+    public bool WhackTutorialPickSeed => WhackAZombieActive && _whackTutorialState == WhackTutorialRules.PickSeed;
+    public bool WhackTutorialActive => WhackAZombieActive &&
+        _whackTutorialState is WhackTutorialRules.BeforePickSeed or WhackTutorialRules.PickSeed;
+    public int WhackTutorialFlashGrayness => WhackTutorialRules.FlashGray(BattleTick);
     private readonly Dictionary<int, int> _whackRising = new();
     private readonly Dictionary<int, int> _whackSpawnedByWave = new();
     // r86: original PARTICLE_POW systems from Challenge::MouseDownWhackAZombie
@@ -426,6 +435,8 @@ public sealed partial class LevelRuntime
         _waveCountdownStart = _waveCountdown;
         _skySunCountdown = 0;
         _miniWhackSeedBankY = -87f; // standalone Whack: hidden until first sun (Challenge.cpp 1925-1935)
+        _whackTutorialState = WhackTutorialRules.Off;
+        _whackTutorialCounter = 0;
     }
 
     /// <summary>Per-battle-tick mode work: hammer swing animation clock + grave-rise countdowns.</summary>
@@ -436,6 +447,36 @@ public sealed partial class LevelRuntime
         TickWhackRises();
         AdvanceWhackPows();
         TickMiniGameWhackSeedBank();
+        TickWhackTutorial();
+    }
+
+    /// <summary>B03 1051 Challenge::WhackAZombieUpdate 4906-4922: first banked sun enters a
+    /// 1500-tick BEFORE_PICK_SEED phase, then a 400-tick PICK_SEED phase (packets flash), then
+    /// COMPLETED. TickWhackBattle runs once per 100 Hz Board::Update in Battle.</summary>
+    private void TickWhackTutorial()
+    {
+        if (!WhackAZombieActive)
+            return;
+        var previous = _whackTutorialState;
+        var next = WhackTutorialRules.Step(_whackTutorialState, _whackTutorialCounter, _battleSun);
+        _whackTutorialState = next.State;
+        _whackTutorialCounter = next.Counter;
+        if (previous != _whackTutorialState)
+            GD.Print($"LEVEL whack tutorial state {previous}->{_whackTutorialState} tick={BattleTick} counter={_whackTutorialCounter} bankedSun={_battleSun}");
+    }
+
+    /// <summary>B03 1051 SeedPacket::MouseDown 868-871: clicking any packet while BEFORE_PICK_SEED
+    /// or PICK_SEED completes the tutorial immediately.</summary>
+    public void NotifyWhackTutorialPacketClicked()
+    {
+        if (!WhackAZombieActive)
+            return;
+        var next = WhackTutorialRules.PacketClicked(_whackTutorialState);
+        if (next == _whackTutorialState)
+            return;
+        _whackTutorialState = next;
+        _whackTutorialCounter = 0;
+        GD.Print($"LEVEL whack tutorial packet click state->{next} tick={BattleTick}");
     }
 
     /// <summary>

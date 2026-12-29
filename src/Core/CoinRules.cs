@@ -94,6 +94,9 @@ public static class CoinRules
     public const int DropSilverWidth = 2500;
     public const int DropWaveLimit = 70;
     public const int FirstCoinForcedHitDefault = 1000;
+    /// <summary>1051 Board::DropLootPiece 9470-9478: GAMEMODE_CHALLENGE_COLUMN multiplies the
+    /// Rand(30000) hit by 5 after the first-coin guarantee and before every threshold.</summary>
+    public const int ColumnDropMultiplier = 5;
     public const int WhackSunChanceMin = 2500;
     public const int WhackSunChanceMaxHighSun = 2800;
     public const int WhackSunChanceMaxMidSun = 3100;

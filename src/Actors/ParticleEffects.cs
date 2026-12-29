@@ -873,7 +873,14 @@ public sealed class ParticleEffectState
     /// Collect the draw list: PvzpParticleEmitter::GetRenderParams + RenderParticle frame/color.
     /// Alpha = particleAlpha * systemAlpha * brightness; RGB = particleRGB * systemRGB * brightness.
     /// </summary>
-    public void FillRenderItems(List<ParticleRenderItem> items)
+    public void FillRenderItems(List<ParticleRenderItem> items) => FillRenderItems(items, includeFullscreen: false);
+
+    /// <summary>Same draw list, optionally including PARTICLE_FULLSCREEN (bit 9 = 512) emitters.
+    /// Those are normally drawn by LevelScene's gated Doom/Ice layer and skipped here. SLOT's
+    /// SpawnLevelAward PARTICLE_SCREEN_FLASH has no dedicated full-screen layer, so its Slot
+    /// particle layer opts in and paints the authored white full-screen quad through the normal
+    /// particle pipeline (alpha 0.5 -> 0 over 50 ticks, particleRGB 1/1/0.8).</summary>
+    public void FillRenderItems(List<ParticleRenderItem> items, bool includeFullscreen)
     {
         items.Clear();
         foreach (var e in _emitters)
@@ -886,7 +893,8 @@ public sealed class ParticleEffectState
             // (doom.DoomFlash, ice_trap.IceFlash). They are painted by LevelScene's gated
             // full-screen flash layer (ExplosionFlashRules); skip them here so the old
             // 1600px white quad is gone and ExplosionFlashEnabled=OFF leaves zero flash pixels.
-            if ((def.ParticleFlags & 512) != 0)
+            // Slot's own particle layer passes true to draw SpawnLevelAward's screen_flash.
+            if (!includeFullscreen && (def.ParticleFlags & 512) != 0)
                 continue;
             var sysRed = SystemTrack(e, 5);
             var sysGreen = SystemTrack(e, 6);

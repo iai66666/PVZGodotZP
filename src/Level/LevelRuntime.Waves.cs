@@ -348,10 +348,12 @@ public sealed partial class LevelRuntime
             // draw the same single RandFloat and update the shared smooth counters.
             var hasDefinition = Bridge.TryGetActorDefinition(actorId, out var zombieDefinition);
             // Board::AddZombieInRow 2645-2648: a wave-spawned (theFromWave>=0) ZOMBIE_YETI on
-            // an adventure board whose mLevel equals the zombie's data startingLevel reports
-            // the Zombologist achievement at add time. Data only (Definition.Type + Index vs
-            // ZombieDef.StartingLevel), never a level-id literal; previews never reach SpawnWave.
-            if (hasDefinition && zombieDefinition.Yeti is not null && Definition.Type == "adventure" &&
+            // an Adventure Mode board whose mLevel equals the zombie's data startingLevel reports
+            // the Zombologist achievement at add time. IsAdventureMode (LawnApp.cpp 2022-2025)
+            // excludes challenge clones that inherited type="adventure" from their base JSON;
+            // mLevel for a challenge is 0, never the zombie's StartingLevel. Previews never reach
+            // SpawnWave.
+            if (hasDefinition && zombieDefinition.Yeti is not null && IsAdventureMode &&
                 Definition.Index == Data.GetZombie(typeIndex).StartingLevel)
             {
                 ZombologistAwarded = true;

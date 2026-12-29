@@ -46,9 +46,15 @@ public static partial class MiniGameCatalog
         if (d.Presentation is not null)
         {
             d.Presentation.SeedBankSlots = 3;
-            d.Presentation.ShowShovel = false;
+            // CutScene::ShowShovel 1307-1323 excludes Whack/Wallnut Bowling/Beghouled/Twist/
+            // Zen/Zombiquarium/Tree/IZombie but NOT Slot Machine. The non-first-time adventure
+            // branch sets mShowShovel=true at battle start; standalone Challenge entries always
+            // take that branch, so the original Slot HUD has the shovel at GetShovelButtonRect
+            // x=600. ShovelAccess=always represents that non-first-time branch without needing
+            // a SHOVEL unlock token; the original does not show it during the intro cutscene.
+            d.Presentation.ShowShovel = true;
             d.Presentation.ShowShovelInIntro = false;
-            d.Presentation.ShovelAccess = ShovelPolicy.AccessUnlock;
+            d.Presentation.ShovelAccess = "always";
             d.Presentation.ShovelTutorial = null;
         }
         // Challenge::InitZombieWaves default branch: NORMAL, CONE, PAIL; CanSpawnYetis adds YETI

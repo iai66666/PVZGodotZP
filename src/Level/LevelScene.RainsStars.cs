@@ -79,6 +79,9 @@ public sealed partial class LevelScene
         {
             Name = "SeeingStarsScreenFlash",
             ZIndex = LevelLayerZ.TopParticle,
+            // EN1051 SpawnLevelAward's PARTICLE_SCREEN_FLASH is particleFlags 512 (FULLSCREEN);
+            // the layer skips it unless this opt-in is set (same as Slot/Beghouled).
+            IncludeFullscreenParticles = true,
             TextureResolver = _assets.Texture,
             Source = () => _runtime.ScaryPotterShatterParticles,
         };

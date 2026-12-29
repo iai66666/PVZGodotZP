@@ -301,6 +301,7 @@ public partial class ZombiquariumScene : Control
     {
         _sim.Step();
         AdvancePlantingParticlesOneTick();
+        AdvanceScreenFlashesOneTick();
     }
 
     /// <summary>Advance exactly n fixed 100 Hz ticks (probe / self-test / replay).</summary>
@@ -510,7 +511,10 @@ public partial class ZombiquariumScene : Control
             if (_sim.AwardCoin is { } award)
             {
                 _awardParticles.Start(new Vector2(award.PosX + 30f, award.PosY + 30f), _sim.Tick, includeRays: false);
-                GD.Print($"ZOMBIQUARIUM level award spawn kind={award.Kind} pos=({award.PosX:F0},{award.PosY:F0}) " +
+                // EN1051 Challenge::SpawnLevelAward 2267: the trophy packet adds
+                // PARTICLE_SCREEN_FLASH at (400,300) on RENDER_LAYER_TOP (then immediately Collect).
+                SpawnAwardScreenFlash();
+                GD.Print($"ZOMBIQUARIUM level award spawn kind={award.Kind} pos=({award.PosX:F0},{award.PosY:F0}) flash={ScreenFlashSpawnCount} " +
                          $"alreadyBeaten={_sim.ChallengePreviouslyBeaten} totalTrophiesBefore={_sim.TotalTrophiesBefore}");
             }
         }

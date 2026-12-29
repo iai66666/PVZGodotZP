@@ -1065,7 +1065,10 @@ public sealed partial class LevelRuntime
     private List<int> RakeNormalPlantRows()
     {
         var rows = new List<int>();
-        var firstTimeAdventureDirtRules = !_daveAdventureFinished && Definition.Type == "adventure";
+        // LawnApp::IsFirstTimeAdventureMode 2539-2542 (Board::PickBackground 1024-1038): only a
+        // real first-time adventure level applies the dirt exclusions; ScaryPotter clones inherited
+        // type=adventure from their base JSON but are not Adventure Mode.
+        var firstTimeAdventureDirtRules = IsFirstTimeAdventureMode;
         for (var row = 0; row < BoardGeometry.MaxRows; row++)
         {
             if (row == 5 || row >= Plan.Rows) continue;

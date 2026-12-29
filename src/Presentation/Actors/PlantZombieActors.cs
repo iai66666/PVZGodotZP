@@ -222,26 +222,20 @@ public sealed partial class PlantActor : Actor
         if (State.Squished) return;
         ApplyFlyingPlantShadowGate();
 
-        // Plant::UpdateReanimColor (EN 1.0.0.1051 0x4635C0): mHighlighted takes precedence
-        // over the eaten-flash branch and sets Color(255,255,255,196) white additive.
-        // Otherwise mEatenFlashCountdown>0 uses gray = clamp(mEatenFlashCountdown*3, 0, 255).
+        // Plant::UpdateReanimColor (EN 1.0.0.1051 0x4635C0; Plant.cpp 2707-2742): precedence is
+        // mHighlighted > mEatenFlashCountdown. Highlighted sets Color(255,255,255,196) white
+        // additive; otherwise mEatenFlashCountdown>0 uses an additive grey of
+        // clamp(mEatenFlashCountdown*3, 0, 255). EN1051's Beghouled hint writes
+        // mEatenFlashCountdown=300 (Challenge.cpp 1428-1429/1441-1443) and never assigns
+        // mBeghouledFlashCountdown, so the hint is exactly this eaten-flash additive path and
+        // the extra overlay pass stays disabled (only mBeghouledFlashCountdown>0 enables it).
         var flashGray = State.EatenFlashCountdown > 0
             ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f
             : 0f;
-        // Plant.cpp 2686-2721 precedence: mHighlighted > mBeghouledFlashCountdown > mEatenFlashCountdown.
-        // Beghouled flash (alpha 1..128 CURVE_BOUNCE) sets BOTH the extra additive pass and the
-        // extra overlay pass; the overlay is independent of the highlighted branch.
-        var beghouledFlash = State.BeghouledFlashCountdown;
-        var beghouledAlpha = beghouledFlash > 0
-            ? BeghouledFlashRules.Alpha(beghouledFlash) / 255f
-            : 0f;
         var additiveColor = _highlighted
             ? HighlightAdditiveColor
-            : beghouledFlash > 0
-                ? new Color(1f, 1f, 1f, beghouledAlpha)
-                : new Color(flashGray, flashGray, flashGray, 1f);
+            : new Color(flashGray, flashGray, flashGray, 1f);
         Sprite.SetExtraAdditiveColor(additiveColor);
-        Sprite.SetExtraOverlay(beghouledFlash > 0, new Color(1f, 1f, 1f, beghouledAlpha));
         // Plant::UpdateReanimColor -> PropogateColorToAttachments: the attached blink reanim
         // receives the same eaten-flash additive strength as the body.
         ApplyBlinkFlash(additiveColor);

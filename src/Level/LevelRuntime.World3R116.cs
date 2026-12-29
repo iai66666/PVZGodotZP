@@ -115,7 +115,9 @@ public sealed partial class LevelRuntime
         if (row < 0 || row >= _ice_timer_length) return;
         _iceMinX[row] = MathF.Min(_iceMinX[row], iceX);
         if (iceX < 800f)
-            _iceTimer[row] = IceTrailTimerTicks;
+            // 1051 Zombie::UpdateZamboni 4088-4095: after setting 3000, Bobsled Bonanza
+            // overrides it back to INT_MAX so the pre-existing ice never expires.
+            _iceTimer[row] = BobsledBonanzaActive ? int.MaxValue : IceTrailTimerTicks;
     }
 
     private const int _ice_timer_length = BoardGeometry.MaxRows;

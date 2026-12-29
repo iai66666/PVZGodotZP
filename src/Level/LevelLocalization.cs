@@ -60,6 +60,10 @@ public sealed class LevelLocalization
         ["ADVICE_PORTAL_RELOCATING"] = "Portal Relocating...",
         ["INVISIGHOUL"] = "Invisi-ghoul",
         ["PORTAL_COMBAT"] = "Portal Combat",
+        // v1.0.21 nitpick B10/B11: original EN LawnStrings challenge names used by the
+        // in-level HUD / cutscene (Board::DrawLevel / CutScene non-adventure name).
+        ["WALL_NUT_BOWLING_EXTREME"] = "Wall-nut Bowling 2",
+        ["ZOMBIES_ON_SPEED"] = "Zombie Nimble Zombie Quick",
         ["ADVICE_WRONG_ART_TYPE"] = "You can only plant {SEED} seeds there",
         ["SURVIVAL_DEATH_MESSAGE"] = "You survived for {FLAGS}\nbefore dying a\nGRUESOME ZOMBIE DEATH!!!",
         ["SUCCESSFULLY_DEFENDED"] = "Successfully defended {FLAGS}",

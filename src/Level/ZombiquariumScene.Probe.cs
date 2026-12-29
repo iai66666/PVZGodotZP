@@ -324,11 +324,20 @@ internal sealed class ZombiquariumProbeDriver
                 $"award=({sim.AwardCoin.PosX},{sim.AwardCoin.PosY}) {sim.AwardCoin.Width}x{sim.AwardCoin.Height}");
         }
         if (sim.AwardCoin != null && sim.Coins.Count == 0) Check("scene.trophy.fanout_created", false, "no fanout coin");
-        scene.AdvanceFixedTicks(12);
+        // EN1051 Challenge::SpawnLevelAward 2267: PARTICLE_SCREEN_FLASH at (400,300) on
+        // RENDER_LAYER_TOP. The scene drains the award event after this single sim tick; the
+        // fullscreen particle then waits for its first presented frame (shot below).
+        scene.AdvanceFixedTicks(1);
+        Check("scene.trophy.screen_flash_spawned", scene.ScreenFlashSpawnCount == 1 && scene.ActiveScreenFlashCount > 0,
+            $"spawns={scene.ScreenFlashSpawnCount} live={scene.ActiveScreenFlashCount}");
+        await Shot(scene, "07a_award_screen_flash");
+        scene.AdvanceFixedTicks(11);
         await Shot(scene, "07_award_fanout");
         Check("scene.award.scale_curve", sim.AwardCoin != null && sim.AwardCoin.Scale > 1.0f && sim.AwardCoin.Counter == 12 && sim.FadeCounter == 588,
             $"scale={sim.AwardCoin?.Scale:F3} counter={sim.AwardCoin?.Counter} fade={sim.FadeCounter}");
         scene.AdvanceFixedTicks(120);
+        Check("scene.trophy.screen_flash_finished", scene.ScreenFlashSpawnCount == 1 && scene.ActiveScreenFlashCount == 0,
+            $"spawns={scene.ScreenFlashSpawnCount} live={scene.ActiveScreenFlashCount}");
         await Shot(scene, "08_award_collect");
         for (var i = 0; i < 20 && sim.Coins.Count > 0; i++) scene.AdvanceFixedTicks(20);
         Check("scene.award.fanout_scored", scene.CoinsScoredTotal == 100 && sim.Coins.Count == 0 && sim.CoinsScored == 1,

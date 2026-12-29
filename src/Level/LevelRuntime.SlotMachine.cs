@@ -101,6 +101,8 @@ public sealed partial class LevelRuntime
         // keep their state list clean at the start of this battle (no leftover from a previous run).
         _usableSeedPackets.Clear();
         _scaryPotterUsableInHandId = -1;
+        // SpawnLevelAward's PARTICLE_SCREEN_FLASH shares the one-shot list with Scary Potter.
+        _scaryPotterShatterParticles.Clear();
     }
 
     /// <summary>Board::UpdateGameObjects -> SeedPacket::Update slot rolling for all three reels.
@@ -111,6 +113,8 @@ public sealed partial class LevelRuntime
             return;
         if (_slotMachineOutOfMoneyCounter > 0)
             _slotMachineOutOfMoneyCounter--;
+        // EffectSystem::Update for the one-shot SpawnLevelAward PARTICLE_SCREEN_FLASH.
+        AdvanceScaryPotterShatterParticles();
         // COIN_USABLE_SEED_PACKET falls/moves in Coin::Update, before wave ticking.
         UpdateUsableSeedPackets();
         for (var i = 0; i < _slotReels.Length; i++)
@@ -417,19 +421,23 @@ public sealed partial class LevelRuntime
                  $"vel=({velocityX:F4},{velocityY:F4}) ground={groundY:F1}");
     }
 
-    /// <summary>Challenge::SpawnLevelAward(4,2) 2004-2037. GridToPixel(4,2) + 40 = (400,320).
-    /// First clear = trophy (or gold sunflower at 48th trophy), replay = money bag; award kills
-    /// every live zombie with TakeDamage(1800,0) so none can reach the house during the fade.</summary>
+    /// <summary>Challenge::SpawnLevelAward(4,2) 2004-2037 (EN 1051): GridToPixel(4,2)+40=(400,320).
+    /// Challenge::SpawnLevelAward has NO gold-sunflower-at-48 branch (that conversion belongs
+    /// only to Zombie::TrySpawnLevelAward): first clear = COIN_TROPHY even when it is the 48th,
+    /// replay = COIN_AWARD_MONEY_BAG. Also adds the unconditional PARTICLE_SCREEN_FLASH at
+    /// board centre (400,300) and kills every live zombie with TakeDamage(1800,0).</summary>
     private void SpawnSlotMachineLevelAward()
     {
         if (SlotMachineLevelAwardDropped)
             return;
-        var kind = MiniGameChallengeRules.SelectAwardKind(
-            _miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
+        var kind = SlotAwardKind(_miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
         var reward = MiniGameChallengeRules.BuildAwardReward(kind);
         BeginLevelAward(reward, 400f, 320f);
+        // Challenge.cpp SpawnLevelAward: AddTodParticle(400,300,TOP,PARTICLE_SCREEN_FLASH)
+        // is unconditional, independent of the award kind and collected state.
+        SpawnScaryPotterScreenFlash();
         GD.Print($"LEVEL slot award kind={reward.EffectiveKind} mode={Plan.ChallengeModeId} " +
-                 $"sun={_battleSun} tick={BattleTick}");
+                 $"sun={_battleSun} tick={BattleTick} screenFlash=1");
         if (Bridge is IActorCombatBridge combat)
         {
             foreach (var snapshot in combat.SnapshotActors())
@@ -439,6 +447,16 @@ public sealed partial class LevelRuntime
                 combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
             }
         }
+    }
+
+    /// <summary>Challenge::SpawnLevelAward 1051 kind rule shared by Slot's fixed award path:
+    /// only COIN_TROPHY (first clear) / COIN_AWARD_MONEY_BAG (already beaten). Unlike
+    /// Zombie::TrySpawnLevelAward / MiniGameChallengeRules.SelectAwardKind, the 48th trophy is
+    /// still an ordinary trophy coin here; the AwardScreen alone converts the total to gold.</summary>
+    internal static string SlotAwardKind(bool previouslyBeaten, int totalTrophiesBefore)
+    {
+        _ = totalTrophiesBefore;
+        return MiniGameChallengeRules.SelectChallengeSpawnAwardKind(previouslyBeaten);
     }
 
     /// <summary>SLOT_MACHINE board mode (minigameMode=slot_machine). The three reels are not

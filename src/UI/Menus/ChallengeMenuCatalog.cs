@@ -343,6 +343,13 @@ public static class ChallengeMenuCatalog
         return count;
     }
 
+    /// <summary>LawnApp::TrophiesNeedForGoldSunflower 3273-3277: the page totals of SURVIVAL,
+    /// CHALLENGE and PUZZLE. ChallengeRecords also holds non-trophy values (partial survival
+    /// flags, endless streaks, TREE_OF_WISDOM); TrophiesGot applies HasBeatenChallenge, so none
+    /// of those count. (I, Zombie is not a page in this port.)</summary>
+    public static int TrophiesAllPages(IReadOnlyDictionary<string, int>? records) =>
+        TrophiesGot(PageMinigames, records) + TrophiesGot(PageSurvival, records) + TrophiesGot(PagePuzzle, records);
+
     /// <summary>LawnApp::HasBeatenChallenge count over the ten Scary Potter cells (SP_ENDLESS never beaten).</summary>
     public static int ScaryPotterBeatenCount(IReadOnlyDictionary<string, int>? records)
     {

@@ -181,7 +181,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // whack_a_zombie never consumes normal point budgets (2-5 ships waves as an empty
         // count/first-countdown carrier only): its spawning lives in LevelRuntime.Whack.cs.
         var waveSchedule = Plan.Waves;
-        if (WhackAZombieActive)
+        // B29: 1051 Board::InitZombieWaves 1223 calls PickZombieWaves for Whack too (12 challenge
+        // waves; the composed table is unused by WhackAZombieSpawning but its weighted picks are
+        // part of the shared RNG stream). Adventure 2-5 still ships an 8-wave carrier with no
+        // budgets; that legacy path stays empty until the adventure data gets the same table.
+        var whackWaveTableReady = waveSchedule.Mode == WaveMode.Points &&
+            (waveSchedule.Points?.Budgets.Count ?? 0) >= waveSchedule.WaveCount;
+        if (WhackAZombieActive && !whackWaveTableReady)
             _waveZombiePlan = Array.Empty<IReadOnlyList<int>>();
         else if (IsSurvivalMode)
         {

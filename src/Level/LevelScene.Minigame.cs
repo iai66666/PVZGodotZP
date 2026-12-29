@@ -19,11 +19,13 @@ public sealed partial class LevelScene
         return 0;
     }
 
-    private static int MiniGameTrophyCount(UserProfile profile)
-    {
-        if (profile.ChallengeRecords is null) return 0;
-        return profile.ChallengeRecords.Values.Count(value => value > 0);
-    }
+    /// <summary>LawnApp::TrophiesNeedForGoldSunflower 3273-3277 / Zombie::TrySpawnLevelAward
+    /// 7174-7187: the 48th-trophy test uses GetNumTrophies(SURVIVAL)+GetNumTrophies(CHALLENGE)+
+    /// GetNumTrophies(PUZZLE), i.e. HasBeatenChallenge trophies only. Older code counted every
+    /// ChallengeRecords value &gt; 0, including partial survival flags, endless streaks and
+    /// TREE_OF_WISDOM, so the 47-before / gold-sunflower award was wrong.</summary>
+    private static int MiniGameTrophyCount(UserProfile profile) =>
+        ChallengeMenuCatalog.TrophiesAllPages(profile.ChallengeRecords);
 
     private bool IsMiniGameDefinition =>
         _plan is not null && !string.IsNullOrWhiteSpace(_plan.ChallengeModeId);

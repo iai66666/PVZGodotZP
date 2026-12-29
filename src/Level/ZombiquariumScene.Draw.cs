@@ -5,6 +5,7 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI;
 using PVZGodotZP.UI;
@@ -23,6 +24,11 @@ public partial class ZombiquariumScene
     private ZenSceneLayer _brainLayer = null!;
     private ZenSceneLayer _awardFxLayer = null!;
     private Node2D _particleLayer = null!;
+    private ParticleStateLayer _screenFlashLayer = null!;
+    private readonly List<ParticleEffectState> _screenFlashes = new();
+    private int _screenFlashSpawnCount;
+    internal int ScreenFlashSpawnCount => _screenFlashSpawnCount;
+    internal int ActiveScreenFlashCount => _screenFlashes.Count;
     private Node2D _sunLayer = null!;
     private ZenSceneLayer _awardCoinLayer = null!;
     private ZenSceneLayer _topUiLayer = null!;
@@ -225,6 +231,21 @@ public partial class ZombiquariumScene
         AddChild(_sunLayer);
         _awardCoinLayer = new ZenSceneLayer { Name = "AwardCoin", ZIndex = 4, DrawAction = DrawAwardCoinLayer };
         AddChild(_awardCoinLayer);
+        // Challenge::SpawnLevelAward 2267: PARTICLE_SCREEN_FLASH at (400,300), RENDER_LAYER_TOP
+        // (above all board actors/coins, below UI_TOP). screen_flash is particleFlags 512, so the
+        // layer must opt into PARTICLE_FULLSCREEN emitters. ZIndex 5 and added before _topUiLayer
+        // keeps it underneath the HUD (same-z siblings draw in tree order).
+        _screenFlashLayer = new ParticleStateLayer
+        {
+            Name = "ScreenFlash",
+            ZIndex = 5,
+            IncludeFullscreenParticles = true,
+            // particles.json imageFile paths are relative to images/ (e.g. particles/WhitePixel.png);
+            // StartupAssets.Texture needs the images/ prefix (MenuAssets resolves images/<file>).
+            TextureResolver = path => _assets.Texture("images/" + path),
+            Source = () => _screenFlashes,
+        };
+        AddChild(_screenFlashLayer);
         _topUiLayer = new ZenSceneLayer { Name = "TopUi", ZIndex = 5, DrawAction = DrawTopUiLayer };
         AddChild(_topUiLayer);
         _fanoutLayer = new Node2D { Name = "FanoutCoins", ZIndex = 8 };
@@ -402,6 +423,32 @@ public partial class ZombiquariumScene
         node.Configure(state, _assets.ReanimLibrary, null, 0);
         node.ManualStep = true;
         _plantingFx.Add(new PlantingFx { State = state, Node = node });
+    }
+
+    /// <summary>Advance the SpawnLevelAward PARTICLE_SCREEN_FLASH states once per 100 Hz tick.
+    /// Newly spawned states wait for their first presented frame (same contract as
+    /// LevelRuntime.BeghouledScreenFlashes / ParticleStateLayer).</summary>
+    private void AdvanceScreenFlashesOneTick()
+    {
+        for (var i = _screenFlashes.Count - 1; i >= 0; i--)
+        {
+            var state = _screenFlashes[i];
+            if (!state.HasPresentedFirstFrame) continue;
+            state.Step();
+            if (state.Finished) _screenFlashes.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Challenge::SpawnLevelAward 2267: AddTodParticle(400,300,TOP,PARTICLE_SCREEN_FLASH).</summary>
+    private void SpawnAwardScreenFlash()
+    {
+        if (!ParticleCatalog.TryGet("screen_flash", out var definition))
+        {
+            GD.PushWarning("ZOMBIQUARIUM: screen_flash particle missing");
+            return;
+        }
+        _screenFlashes.Add(new ParticleEffectState(definition, 400f, 300f, _fxRng.NextUInt32()));
+        _screenFlashSpawnCount++;
     }
 
     private void AdvancePlantingParticlesOneTick()

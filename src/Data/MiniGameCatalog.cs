@@ -271,6 +271,7 @@ public static partial class MiniGameCatalog
     private static LevelDefinition BuildWhackAZombie(MiniGameMenuEntry entry, GameData data)
     {
         var d = BaseClone("2-5", entry, data);
+        d.IsMinigame = true;
         // Board::InitLevel 1521-1526: adventure 2-5's third seed is CHERRY_BOMB, standalone mode
         // gets ICE_SHROOM. Same fixed three-slot bank otherwise (POTATO_MINE, GRAVE_BUSTER, ICE_SHROOM).
         if (d.SeedBank is not null && d.SeedBank.Seeds.Count > 2)
@@ -283,8 +284,12 @@ public static partial class MiniGameCatalog
         }
         // Board::PickZombieWaves 623-624: standalone Whack a Zombie = 12 waves (adventure 2-5 is 8,
         // Board.cpp 603-605). Challenge::WhackAZombieSpawning uses the 1..12 curve for phases.
-        if (d.Waves is not null)
-            d.Waves.Count = 12;
+        // B29: 1051 Board::InitZombieWaves 1223 still calls PickZombieWaves for Whack (12 waves,
+        // Challenge::InitZombieWaves 2382-2387 NORMAL/CONE/PAIL, 2489 excludes Yeti from Whack,
+        // wave/3+1, no multiplier, flags at 9). The table is never used for Whack spawning, but
+        // its weighted picks are drawn on the shared board RNG and must exist.
+        d.AllowedZombies = new List<string> { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE" };
+        ApplyMiniPointWaves(d, data, 12, 1.0);
         if (d.WhackAZombie is not null)
             d.WhackAZombie.WaveCount = 12;
         d.FirstCountdownReplay = 200;

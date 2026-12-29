@@ -69,7 +69,13 @@ public sealed partial class LevelRuntime
         _poolPlantingParticles.Clear();
         PoolPlantingSpawned = 0;
         _waveCountdown = _waveSchedule.FirstCountdownTicks;
-        _waveCountdownStart = _waveCountdown;
+        // B15 (1051 Board.cpp:1212-1248 + Challenge::StartLevel 511-523): mZombieCountDownStart
+        // was initialised to the 1800 default and StartLevel overrides only mZombieCountDown for
+        // Pogo Party (5500), Bobsled Bonanza (4500) and Column (2400). FirstCountdownStart keeps
+        // that start value for the first-wave progress/health-advance formulas.
+        _waveCountdownStart = Definition.Waves is { FirstCountdownStart: > 0 } firstWaveData
+            ? firstWaveData.FirstCountdownStart
+            : _waveCountdown;
         // Challenge::StartLevel 294-298 (Column): mCurrentWave=9 before the 2400 first countdown;
         // every other level keeps StartIndex=0.
         var startWaveIndex = Math.Clamp(Definition.Waves?.StartIndex ?? 0, 0, Math.Max(0, WaveCount - 1));
@@ -430,6 +436,11 @@ public sealed partial class LevelRuntime
     /// <summary>v1.0.21: true = MessageStyle::MESSAGE_STYLE_SLOT_MACHINE (HouseofTerror16, yellow
     /// (250,250,0), 750 ticks, 75-tick pulse min alpha 64, centre x=340 at y=93, no band).</summary>
     public bool BoardAdviceSlotMachine { get; private set; }
+    /// <summary>v1.0.21: true = MessageStyle::MESSAGE_STYLE_BIG_MIDDLE_FAST (500 ticks).
+    /// Last Stand StartLevel ADVICE_SURVIVE_FLAGS and LastStandCompletedStage
+    /// SUCCESSFULLY_DEFENDED use this style: band y300 h110, HouseofTerror28, colour
+    /// (253,245,173), 75-tick pulse with min alpha 192.</summary>
+    public bool BoardAdviceBigMiddleFast { get; private set; }
     public const int BoardAdviceDurationTicks = 500; // MessageWidget.cpp:135-142 HINT_FAST / HINT_TALL_UNLOCKMESSAGE
     public const int SlotMachineAdviceDurationTicks = 750; // MessageWidget.cpp:159-161
 
@@ -442,6 +453,7 @@ public sealed partial class LevelRuntime
         BoardAdviceSticky = sticky;
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = false;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
@@ -458,6 +470,7 @@ public sealed partial class LevelRuntime
         BoardAdviceSticky = false;
         BoardAdviceTallUnlock = true;
         BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = false;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks; // HINT_TALL_UNLOCKMESSAGE = 500
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} style=HINT_TALL_UNLOCKMESSAGE ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
@@ -474,6 +487,7 @@ public sealed partial class LevelRuntime
         BoardAdviceSticky = sticky;
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = false;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
@@ -487,6 +501,7 @@ public sealed partial class LevelRuntime
         BoardAdviceSticky = false;
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = false;
     }
 
     /// <summary>v1.0.21 MessageWidget::SetLabel MESSAGE_STYLE_SLOT_MACHINE (750 ticks). The
@@ -499,6 +514,7 @@ public sealed partial class LevelRuntime
         BoardAdviceSticky = false;
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = true;
+        BoardAdviceBigMiddleFast = false;
         BoardAdviceTicksRemaining = SlotMachineAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} style=SLOT_MACHINE ticks={SlotMachineAdviceDurationTicks} shown={BoardAdviceShownCount}");
@@ -514,9 +530,29 @@ public sealed partial class LevelRuntime
         BoardAdviceSticky = false;
         BoardAdviceTallUnlock = true;
         BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = false;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} style=HINT_TALL_FAST ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
+    }
+
+    /// <summary>v1.0.21 MessageWidget::SetLabel/Draw MESSAGE_STYLE_BIG_MIDDLE_FAST (1051
+    /// MessageWidget.cpp 82-89, 285-286, 354-360): 500 ticks, band y300 h110, font
+    /// HouseofTerror28 (CN advice face/scale), colour (253,245,173), 75-tick pulse min alpha
+    /// 192. Used by LAST_STAND's opening ADVICE_SURVIVE_FLAGS and stage-clear
+    /// SUCCESSFULLY_DEFENDED messages; text is already localized/replaced.</summary>
+    public void ShowBoardAdviceBigMiddleFast(string key, string text)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(text)) return;
+        BoardAdviceKey = key;
+        BoardAdviceText = text;
+        BoardAdviceSticky = false;
+        BoardAdviceTallUnlock = false;
+        BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = true;
+        BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
+        BoardAdviceShownCount++;
+        GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} style=BIG_MIDDLE_FAST ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
     }
 
     /// <summary>r118: original Board::MouseDownWithPlant advice branch (Board.cpp:3639-3768)
@@ -596,7 +632,10 @@ public sealed partial class LevelRuntime
             };
             var reason = FlowerPotRules.CanPlant(roofState, roofTraits);
             if (reason == PlantingReason.NeedsPot)
-                return !_daveAdventureFinished && Definition.Type == "adventure"
+                // EN 1051 Board.cpp 3795-3804: NEED_POT1 only for IsFirstTimeAdventureMode() &&
+                // mLevel == 41 (5-1, Definition.Index 41); challenge clones inherit type=adventure
+                // but are not Adventure Mode, so they use the replay advice key.
+                return IsFirstTimeAdventureMode && Definition.Index == 41
                     ? "ADVICE_PLANT_NEED_POT1" : "ADVICE_PLANT_NEED_POT2";
             if (reason == PlantingReason.NeedsGround) return "ADVICE_PLANTING_NEEDS_GROUND";
         }
@@ -625,6 +664,10 @@ public sealed partial class LevelRuntime
         if (Phase != LevelPhase.Battle || string.IsNullOrEmpty(actorId))
             return false;
         if (!Bridge.TryGetActorDefinition(actorId, out var actorDefinition))
+            return false;
+        // 1051 Challenge::CanPlantAt 2450-2500: FinalBoss (adventure 5-10 and the FINAL_BOSS
+        // challenge) rejects the right two roof columns x>=8 before terrain/sun/occupancy.
+        if (IsBossLevelActive && gridX >= 8)
             return false;
         // v1.0.21 Board::CanPlantAt 2714-2725 calls Challenge::CanPlantAt FIRST: Seeing Stars
         // outlined cells reject any seed other than STARFRUIT/LILY_PAD/PUMPKIN before terrain,

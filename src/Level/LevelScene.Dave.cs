@@ -554,11 +554,14 @@ public partial class LevelScene
             return;
         }
         var font = _fontAdvice ?? _fontHint;
-        // R167 MessageWidget::Draw 398-407: MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE (unlock present
-        // advice) uses the tall band y476 h100; the regular HINT_FAST advice stays y527 h55.
-        var tallUnlock = _runtime.BoardAdviceTallUnlock;
-        var bandY = tallUnlock ? 476 : 527;
-        var bandHeight = tallUnlock ? 100 : 55;
+        // MessageWidget::Draw 320-360 (1051): HINT_TALL_UNLOCKMESSAGE uses y476 h100;
+        // BIG_MIDDLE_FAST (LAST_STAND opening/defended) uses y300 h110 with textOffsetY 0;
+        // the regular HINT_FAST advice stays y527 h55 with textOffsetY -4.
+        var bigMiddle = _runtime.BoardAdviceBigMiddleFast;
+        var tallUnlock = !bigMiddle && _runtime.BoardAdviceTallUnlock;
+        var bandY = bigMiddle ? 300 : (tallUnlock ? 476 : 527);
+        var bandHeight = bigMiddle ? 110 : (tallUnlock ? 100 : 55);
+        var textOffsetY = bigMiddle ? 0 : DaveAdviceTextOffsetY;
         // r119: Board::DisplayAdvice is a plain message widget centred on the player's whole
         // screen, unlike Crazy Dave's r113 left-anchored portrait/bubble/tutorial copy. In the
         // content-root coordinate system the real visible span is symmetric around x=400 at
@@ -593,7 +596,7 @@ public partial class LevelScene
         {
             var blockHeight = inkBlock - DaveAdviceAscentPadding;
             var shift = (int)((bandHeight - blockHeight) / 2f);
-            var firstOriginY = bandY + DaveAdviceTextOffsetY + shift + (font.Base - DaveAdviceAscentPadding);
+            var firstOriginY = bandY + textOffsetY + shift + (font.Base - DaveAdviceAscentPadding);
             firstInkTop = firstOriginY + bounds0.Top;
         }
         var color = DaveAdviceTextColorAt(_runtime.BattleTick);

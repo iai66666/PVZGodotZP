@@ -82,7 +82,9 @@ public sealed partial class LevelRuntime
         var loc = Assets.Localization;
         var flags = LastStandStages; // LAST_STAND_FLAGS = 5 (ConstEnums.h)
         var text = loc.Text("ADVICE_SURVIVE_FLAGS", "Can you survive for {FLAGS} flags?").Replace("{FLAGS}", flags.ToString());
-        ShowBoardAdviceText("ADVICE_SURVIVE_FLAGS", text);
+        // Challenge::StartLevel 464-467 (1051): DisplayAdvice(ADVICE_SURVIVE_FLAGS,
+        // MESSAGE_STYLE_BIG_MIDDLE_FAST, ADVICE_SURVIVE_FLAGS).
+        ShowBoardAdviceBigMiddleFast("ADVICE_SURVIVE_FLAGS", text);
         GD.Print($"LEVEL laststand opening advice text={text} flags={flags}");
     }
 
@@ -176,7 +178,7 @@ public sealed partial class LevelRuntime
             ? loc.Text("ONE_FLAG", "1 flag")
             : loc.Text("COUNT_FLAGS", "{COUNT} flags").Replace("{COUNT}", flags.ToString());
         var defended = loc.Text("SUCCESSFULLY_DEFENDED", "Successfully defended {FLAGS}").Replace("{FLAGS}", flagWord);
-        ShowBoardAdviceText("ADVICE_NONE", defended);
+        ShowBoardAdviceBigMiddleFast("ADVICE_NONE", defended);
 
         // mSurvivalStage++; mBoard->mLevelComplete=false; mBoard->InitZombieWaves();
         _lastStandStage++;

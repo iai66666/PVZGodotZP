@@ -8,7 +8,7 @@ namespace PVZGodotZP.Level;
 
 public sealed partial class LevelRuntime
 {
-    private void UpdateBattle()
+    private void UpdateBattle(bool gameUpdateOnly = false)
     {
         if (Phase != LevelPhase.Battle)
             return;
@@ -16,17 +16,28 @@ public sealed partial class LevelRuntime
         // r141 Board::UpdateGame 5662-5677 runs its fog-offset block at the top of UpdateGame
         // (before mMainCounter++ / UpdateZombieSpawning / the countdown decrement below).
         UpdateFogOffsetStep(isIntro: false);
-        DaveOnBattleStep();
+        // B05-B07: the second Board::UpdateGame of GAMEMODE_CHALLENGE_SPEED (Challenge.cpp
+        // 1949-1952) contains only UpdateGameObjects + fog offset + mMainCounter++ +
+        // UpdateSunSpawning/UpdateZombieSpawning/UpdateIce/IceTrapCounter/FogBlownCountDown/
+        // UpdateProgressMeter. Outer Board::Update work (EffectSystem/reanim, GridItems, Dave,
+        // Challenge updates and UpdateLevelEndSequence) must stay once per 100 Hz tick.
+        if (!gameUpdateOnly)
+            DaveOnBattleStep();
         TrackLastAliveZombie();
-        UpdateLevelAward();
-        IncrementGraveCounters();
-        AdvanceCraters();
+        if (!gameUpdateOnly)
+        {
+            UpdateLevelAward();
+            IncrementGraveCounters(); // Board::UpdateGridItems (outer, once)
+            AdvanceCraters();         // Board::UpdateGridItems (outer, once)
+        }
         AdvanceIce();
-        AdvanceFireImpacts();
+        if (!gameUpdateOnly)
+            AdvanceFireImpacts(); // reanim-only EffectSystem timeline
         AdvanceCobCannonTargeting();
         // r118 residual-b B-01: Reanimation::Update for every REANIM_SPLASH. Sits after Bridge.Tick /
         // AdvanceMowers and before UpdateProjectiles, i.e. the same tick's EffectSystem::Update.
-        AdvanceSplashEffects();
+        if (!gameUpdateOnly)
+            AdvanceSplashEffects();
 
         foreach (var card in _battleCards)
         {
@@ -43,34 +54,38 @@ public sealed partial class LevelRuntime
         UpdateSuns();
         // r66: Board::Update money coins after suns, then the HUD coin-bank fade counter.
         UpdateCoins();
-        if (_coinBankFadeTicks > 0)
+        if (!gameUpdateOnly && _coinBankFadeTicks > 0)
             _coinBankFadeTicks--;
         // Original Board::Update ticks the particle systems before projectiles;
         // planting particles are spawned in the click handler and already had one
         // constructor Update, so this advances existing effects once per 100 Hz tick.
-        _plantingParticles.Advance();
-        AdvancePoolPlantingParticles();
+        if (!gameUpdateOnly)
+        {
+            _plantingParticles.Advance();
+            AdvancePoolPlantingParticles();
         // Original Board::Update calls mEffectSystem->Update() before projectiles, so this
         // advances existing impact particles first; a projectile hit then spawns a new
         // system already advanced once by its constructor (first draw = t=0).
-        AdvanceProjectileParticles();
+            AdvanceProjectileParticles();
         // r65 grave rise particle systems (ZombieRise / WhackAZombieRise): 100 Hz, one Step
         // per battle tick after the constructor's initial update.
-        AdvanceGraveRiseParticles();
+            AdvanceGraveRiseParticles();
         // v1.0.8 Coin::Collect PARTICLE_PRESENT_PICKUP systems (present/chocolate pickup).
-        AdvanceZenPickupParticles();
-        FlushDancerRiseParticles();
+            AdvanceZenPickupParticles();
+            FlushDancerRiseParticles();
+        }
         UpdateProjectiles();
         TickModeBattle();
         // Normal-night final-wave grave risers tick before UpdateWaves spawns new zombies; a
         // freshly spawned riser therefore receives its first decrement on the next 100 Hz tick.
         TickFinalWaveGraveRisers();
-        if (AutoDemo)
+        if (!gameUpdateOnly && AutoDemo)
             UpdateAutoDemo();
         UpdateWaves();
         // v1.0.21 Challenge::Update 1953-1956 -> UpdateRainingSeeds runs after Board::UpdateGame
         // waves, before the later Ice/fog/progress counters (same Challenge::Update block).
-        TickRainingSeedsAfterWaves();
+        if (!gameUpdateOnly)
+            TickRainingSeedsAfterWaves();
         // Board::UpdateGame 5686-5697: after UpdateZombieSpawning (and UpdateIce) the board
         // Ice-shroom pool-freeze counter is decremented once per 100 Hz tick. IceZombies set
         // it during UpdateGameObjects (earlier this same Step), so 300 becomes 299 now.
@@ -82,6 +97,8 @@ public sealed partial class LevelRuntime
         // the same 100Hz tick. Board::mMainCounter maps to BattleTick (both increment once
         // per step; only the %5/%20 cadence is used, so the phase offset is irrelevant).
         UpdateProgressMeter();
+        if (gameUpdateOnly)
+            return;
         UpdateLoseCheck();
         // r119 Board::UpdateLevelEndSequence (PvZ-Portable Board.cpp:1757-1799) runs after
         // UpdateGame: during the award fade this pays one untriggered mower every 40 ticks

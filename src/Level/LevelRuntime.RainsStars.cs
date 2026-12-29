@@ -250,25 +250,24 @@ public sealed partial class LevelRuntime
         return true;
     }
 
-    /// <summary>Challenge::SpawnLevelAward 2004-2036 restricted to the Seeing Stars award: the
-    /// trophy/money bag (MiniGameChallengeRules.SelectAwardKind) drops at the completing grid
-    /// cell +40,+40 with COIN_MOTION_COIN, FOLEY_SPAWN_SUN plays, and all live zombies take
-    /// 1800 damage (the non-first-time branch). Screen flash is visual-only; the award path
-    /// freezes wave spawning and completes the level once collected.</summary>
+    /// <summary>EN 1051 Challenge::SpawnLevelAward 2252-2284 restricted to the Seeing Stars award:
+    /// first clear drops COIN_TROPHY even at 48 trophies / replay drops COIN_AWARD_MONEY_BAG
+    /// (MiniGameChallengeRules.SelectChallengeSpawnAwardKind). BeginLevelAward issues the single
+    /// FOLEY_SPAWN_SUN before the coin RNG and drops at grid cell +40,+40 with COIN_MOTION_COIN;
+    /// then SCREEN_FLASH is added and all live zombies take 1800 damage.</summary>
     private void SpawnSeeingStarsAward(int gridX, int gridY)
     {
         if (_levelAwardActive || SeeingStarsCompleted)
             return;
         var x = BoardGeometry.GridToPixelX(gridX) + 40f;
         var y = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40f;
-        var kind = MiniGameChallengeRules.SelectAwardKind(_miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
+        var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(_miniGamePreviouslyBeatenAtStart);
         var reward = MiniGameChallengeRules.BuildAwardReward(kind);
         SeeingStarsCompleted = true;
         SeeingStarsAwardSpawnCount++;
         SeeingStarsLastAwardGridX = gridX;
         SeeingStarsLastAwardGridY = gridY;
-        // PlayFoley(FOLEY_SPAWN_SUN) before AddCoin in the source.
-        Audio.PlayCue("spawn_sun");
+        // BeginLevelAward owns the single FOLEY_SPAWN_SUN, issued before its AddCoin RNG draws.
         BeginLevelAward(reward, x, y);
         // SpawnLevelAward 2019: AddPvzpParticle(BOARD_WIDTH/2, BOARD_HEIGHT/2, TOP, SCREEN_FLASH).
         SpawnScaryPotterScreenFlash();

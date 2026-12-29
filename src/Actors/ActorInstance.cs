@@ -236,10 +236,6 @@ public sealed partial class ActorInstance
     /// be decremented again later in that same tick by a bridge whose actor order differs.</summary>
     public int RecentlyEatenSetTick { get; set; } = -1;
     public int EatenFlashSetTick { get; set; } = -1;
-    /// <summary>Original Plant::mBeghouledFlashCountdown (Challenge.cpp 1174-1206; Plant.cpp
-    /// 2695-2717 white additive + extra overlay with bounce alpha; 3436-3438 one tick decrement).
-    /// The Beghouled runtime owns the countdown and mirrors it here for presentation.</summary>
-    public int BeghouledFlashCountdown { get; set; }
 
     // Zombie::mJustGotShotCounter / mShieldJustGotShotCounter / mShieldRecoilCounter
     // (GOTY Zombie.cpp:175-177 reset, :4378-4386 100Hz decrement, :7607-7617 TakeShieldDamage,

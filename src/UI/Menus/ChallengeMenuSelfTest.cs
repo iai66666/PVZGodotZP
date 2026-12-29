@@ -134,6 +134,33 @@ public static class ChallengeMenuSelfTest
         Check(ChallengeMenuCatalog.TrophiesGot("minigames", records) == 1, "trophies.minigames.1/20");
         Check(ChallengeMenuCatalog.TrophiesGot("puzzle", records) == 2, "trophies.puzzle.2/18");
         Check(ChallengeMenuCatalog.TrophiesGot("survival", records) == 2, "trophies.survival.2/10(night10>=5,hard9<10)");
+        // v1.0.21 nitpick B13: the 48th-trophy gold sunflower uses GetNumTrophies(SURVIVAL)+
+        // GetNumTrophies(CHALLENGE)+GetNumTrophies(PUZZLE) (LawnApp.cpp 3273-3277). Other
+        // ChallengeRecords keys (partial survival flags, endless streaks, TREE_OF_WISDOM,
+        // unknown modes) are not trophies; the old MiniGameTrophyCount counted them all.
+        Check(ChallengeMenuCatalog.TrophiesAllPages(records) == 5, "trophies.allPages=1+2+2(partial/endless junk ignored)");
+        Check(ChallengeMenuCatalog.TrophiesAllPages(null) == 0, "trophies.allPages.null=0");
+        var partialOnly = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["survival-day"] = 4, ["survival-day-hard"] = 9, ["survival-endless"] = 12,
+            ["P-SP-ENDLESS"] = 5, ["TREE_OF_WISDOM"] = 1,
+        };
+        Check(ChallengeMenuCatalog.TrophiesAllPages(partialOnly) == 0 && partialOnly.Count == 5,
+            "trophies.allPages.partialEndlessTree=0(oldCount=5)");
+        var all39 = MiniGameRecs(20);
+        foreach (var pair in SurvivalRecs(5, 5)) all39[pair.Key] = pair.Value;
+        for (var i = 1; i <= 9; i++) all39["P-SP-" + i] = 1;
+        Check(ChallengeMenuCatalog.TrophiesAllPages(all39) == 39, "trophies.allPages.20MG+10survival+9SP=39");
+        var oldCount47 = new Dictionary<string, int>(all39, StringComparer.OrdinalIgnoreCase);
+        oldCount47["survival-endless"] = 12;
+        oldCount47["P-SP-ENDLESS"] = 5;
+        oldCount47["TREE_OF_WISDOM"] = 1;
+        for (var i = 1; i <= 5; i++) oldCount47["UNKNOWN_MODE_" + i] = 1;
+        Check(oldCount47.Count == 47 && ChallengeMenuCatalog.TrophiesAllPages(oldCount47) == 39,
+            "trophies.allPages.ignore8nonTrophyKeys(oldCount=47,new=39)");
+        Check(MiniGameChallengeRules.SelectAwardKind(false, 47) == MiniGameChallengeRules.GoldSunflower &&
+              MiniGameChallengeRules.SelectAwardKind(false, ChallengeMenuCatalog.TrophiesAllPages(oldCount47)) == MiniGameChallengeRules.Trophy,
+            "trophies.goldSunflowerOnlyAtTrue47");
         Check(ChallengeMenuCatalog.IsBeaten(sv[0], 5) && !ChallengeMenuCatalog.IsBeaten(sv[0], 4), "beaten.normal.flags5");
         Check(ChallengeMenuCatalog.IsBeaten(sv[5], 10) && !ChallengeMenuCatalog.IsBeaten(sv[5], 9), "beaten.hard.flags10");
         Check(!ChallengeMenuCatalog.IsBeaten(sv[10], 999) && !ChallengeMenuCatalog.IsBeaten(pz[9], 999), "beaten.endless.neverTrophy");

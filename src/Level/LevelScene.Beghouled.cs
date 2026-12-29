@@ -25,6 +25,9 @@ public sealed partial class LevelScene
         {
             Name = "BeghouledScreenFlashParticles",
             ZIndex = LevelLayerZ.TopParticle,
+            // screen_flash has particleFlags 512 (PARTICLE_FULLSCREEN); the layer skips those
+            // emitters unless this is set, so PARTICLE_SCREEN_FLASH is otherwise invisible.
+            IncludeFullscreenParticles = true,
             TextureResolver = _assets.Texture,
             Source = () => _runtime != null && _runtime.BeghouledActive
                 ? _runtime.BeghouledScreenFlashes : Array.Empty<ParticleEffectState>(),
@@ -148,7 +151,8 @@ public sealed partial class LevelScene
             var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : _plan.StartingSun;
             var sunText = Math.Max(sun, 0).ToString(CultureInfo.InvariantCulture);
             _fontSun.DrawCentered(canvas, sunText, new Vector2(bankX + 39f, 73.5f + bankOffset), 1f,
-                SunMoneyIsRed() ? new Color(1f, 0f, 0f) : Colors.Black);
+                (SunMoneyIsRed() || _runtime.BeghouledOutOfMoneyFlashOn)
+                    ? new Color(1f, 0f, 0f) : Colors.Black);
         }
     }
 

@@ -249,8 +249,11 @@ public static class StormyNightRules
     public static int RainFarOffsetX(int effectCounter) =>
         AnimateCurveInt(0, 100, ((effectCounter % 100) + 100) % 100, 0, -100);
 
+    // EN 1.0.0.1051 Challenge.cpp:3074-3076 uses one aTime = EffectCounter % 100 for BOTH far
+    // offsets; the Y curve's age is that 0..99 value (clamped to its 0 at age >= 20), not a
+    // separate % 20 phase from PvZ-Portable.
     public static int RainFarOffsetY(int effectCounter) =>
-        AnimateCurveInt(0, 20, ((effectCounter % 20) + 20) % 20, -100, 0);
+        AnimateCurveInt(0, 20, ((effectCounter % 100) + 100) % 100, -100, 0);
 
     // r141 review F-06: Challenge.cpp:2821-2822 calls the int-returning PvzpAnimateCurve overload
     // (FloatRoundToInt), not the float one: t=1 gives -1 and -97, not -0.6211/-96.9697.
@@ -261,18 +264,19 @@ public static class StormyNightRules
         AnimateCurveInt(0, 33, ((effectCounter % 33) + 33) % 33, -100, 0);
 
     /// <summary>
-    /// DrawRain images in source order: distant rain 9x7 (hor 9..1, ver 7..1, 100px, scale 1)
-    /// then nearby rain 9x7 (hor 0..8, ver 0..6, scaled 1.5); aTime = mEffectCounter.
+    /// EN 1.0.0.1051 DrawRain (Challenge.cpp:3074-3101) images in source order: distant rain
+    /// 9x7 (hor 9..1, ver 7..1, 100px, scale 1) uses aTimeOffsetXEst for BOTH X and Y
+    /// (Challenge.cpp:3082-3083); then nearby rain 9x7 (hor 0..8, ver 0..6, scaled 1.5).
     /// </summary>
     public static RainTile[] EnumerateRainTiles(int effectCounter, int boardOffsetX = 0)
     {
         var tiles = new RainTile[RainColumns * RainRows * 2];
         var index = 0;
         var farX = RainFarOffsetX(effectCounter);
-        var farY = RainFarOffsetY(effectCounter);
         for (var hor = 9; hor > 0; hor--)
             for (var ver = 7; ver > 0; ver--)
-                tiles[index++] = new RainTile(farX + 100 * hor + boardOffsetX, farY + 100 * ver, 1f);
+                // EN 1051 Challenge.cpp:3083 uses aTimeOffsetXEst (farX) as the far Y too.
+                tiles[index++] = new RainTile(farX + 100 * hor + boardOffsetX, farX + 100 * ver, 1f);
         var nearX = RainNearOffsetX(effectCounter);
         var nearY = RainNearOffsetY(effectCounter);
         for (var hor = 0; hor < 9; hor++)

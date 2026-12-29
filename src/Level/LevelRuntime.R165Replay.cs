@@ -12,8 +12,7 @@ public sealed partial class LevelRuntime
     /// calls PreNewGame -> next level directly. 5-9 (note) and 5-10 (boss) keep their screens.
     /// </summary>
     public bool AdventureReplaySkipsAwardScreen =>
-        _daveAdventureFinished && Definition.Type == "adventure" && Definition.Area == 5 && !IsMiniGameMode &&
-        !IsSurvivalMode && !IsVasebreakerPuzzleMode && !IsBossLevelActive &&
+        _daveAdventureFinished && IsAdventureMode && Definition.Area == 5 && !IsBossLevelActive &&
         Definition.Reward is not { EffectiveKind: "note" };
 
     /// <summary>R165: the reward record that drives the AwardScreen presentation. Normally the

@@ -44,7 +44,11 @@ public sealed partial class LevelRuntime
         }
         var spec = BungeeBlitzActive
             ? new RoofSkyDropSpec(Definition.BungeeBlitz!.FinalSkyCount, Definition.BungeeBlitz.FinalSkyPoints)
-            : RoofSkyDropRules.ForLevel(Definition.Index);
+            // 1051 Board::InitLevel 1377 sets mLevel=0 in every non-adventure mode, so
+            // SpawnZombiesFromSky 4919-4959 takes the else branch (count 3 / points 7) for a
+            // Challenge roof level (Column / Pogo Party / FINAL_BOSS); never the inherited
+            // adventure Index (e.g. 5-1 index 41 gave count 2).
+            : RoofSkyDropRules.ForLevel(string.IsNullOrWhiteSpace(Plan.ChallengeModeId) ? Definition.Index : 0);
         var cells = RoofSkyDropRules.SetupBungeeDrop();
         var cellWeights = new int[cells.Length];
         for (var i = 0; i < cells.Length; i++) cellWeights[i] = cells[i].Weight;

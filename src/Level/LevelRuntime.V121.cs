@@ -54,10 +54,10 @@ public sealed partial class LevelRuntime
                 continue;
             FindPlantsAtCell(rowX, row, out _, out var pumpkinPlant, out var normalPlant);
             if (ColumnReplaceSameNormal.Contains(card.CardId) && normalPlant is { } normal &&
-                string.Equals(SnapshotDefinition(normal).LegacyId, card.ActorId, StringComparison.OrdinalIgnoreCase))
+                string.Equals(SnapshotDefinition(normal).LegacyId, card.CardId, StringComparison.OrdinalIgnoreCase))
                 combat.ApplyDamageToActor(normal.Handle, 1_000_000, DamageKind.Shovel);
             if (isPumpkin && pumpkinPlant is { } pumpkin &&
-                string.Equals(SnapshotDefinition(pumpkin).LegacyId, card.ActorId, StringComparison.OrdinalIgnoreCase))
+                string.Equals(SnapshotDefinition(pumpkin).LegacyId, card.CardId, StringComparison.OrdinalIgnoreCase))
                 combat.ApplyDamageToActor(pumpkin.Handle, 1_000_000, DamageKind.Shovel);
             var rowY = BoardGeometry.GridToPixelY(gridX, row, Plan.Terrain);
             var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, rowX, rowY, row,
@@ -85,6 +85,9 @@ public sealed partial class LevelRuntime
         CleanupLaddersWithoutPlants();
         AdvanceMowers();
         BattleTick++;
-        UpdateBattle();
+        // B05-B07: only the UpdateGame portion (UpdateGameObjects equivalents + sun/wave/ice/fog/
+        // progress/counters); never the outer EffectSystem/reanim, GridItems, Dave/Challenge or
+        // UpdateLevelEndSequence (mower gold coins) a second time.
+        UpdateBattle(gameUpdateOnly: true);
     }
 }

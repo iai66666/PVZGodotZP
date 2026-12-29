@@ -373,6 +373,10 @@ public sealed class LevelWavesDefinition
     /// <summary>v1.0.21: first wave index spawned at battle start (source Challenge::StartLevel</summary>
     /// Column sets mCurrentWave=9 before the 2400-tick first countdown). 0 = original start.</summary>
     public int StartIndex { get; set; }
+    /// <summary>v1.0.21 B15: source mZombieCountDownStart for the first wave stays 1800
+    /// (Board::InitZombieWaves 1247) when Challenge::StartLevel overrides only mZombieCountDown
+    /// (Pogo 5500 / Bobsled 4500 / Column 2400). 0 = same as FirstCountdown.</summary>
+    public int FirstCountdownStart { get; set; }
 
     /// <summary>显式波次脚本（script 模式必填）。</summary>
     public List<LevelScriptWaveDefinition> Script { get; set; } = new();
@@ -1753,7 +1757,7 @@ public static class LevelVocab
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
 
     /// <summary>isMinigame/minigameMode 已实现的棋盘规则 id。</summary>
-    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble", "scary_potter", "last_stand", "beghouled", "raining_seeds", "seeing_stars", "slot_machine", "invisi_ghoul", "portal_combat" };
+    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble", "scary_potter", "last_stand", "beghouled", "raining_seeds", "seeing_stars", "slot_machine", "invisi_ghoul", "portal_combat", "zom_botany", "challenge" };
 
     /// <summary>conveyorMode 已实现的传送带算法 id（不是关卡名）。</summary>
     public static readonly string[] ConveyorModes = { "weighted_pool" };

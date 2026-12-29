@@ -94,6 +94,7 @@ public sealed partial class LevelRuntime
                 BoardAdviceText = string.Empty;
                 BoardAdviceTallUnlock = false;
                 BoardAdviceSlotMachine = false;
+                BoardAdviceBigMiddleFast = false;
             }
         }
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
