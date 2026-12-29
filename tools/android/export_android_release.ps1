@@ -66,7 +66,8 @@ if ($LASTEXITCODE -ne 0) { throw 'make_android_payload.py failed' }
 
 Write-Host '[2/6] Snapshot project to ASCII staging...'
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
-$excludeDirs = @('.git', 'work', 'docs', 'assets_local', '.godot', 'bin', 'obj', 'build', 'release', 'android_payload', 'android', 'exports') | ForEach-Object { Join-Path $Project $_ }
+$excludeDirs = @('.git', 'work', 'docs', 'assets_local', '.godot', 'bin', 'obj', 'build', 'release', 'android_payload', 'android', 'exports', 'src\Dev') | ForEach-Object { Join-Path $Project $_ }
+# src/Dev holds local-only editor probe scenes (untracked); never ship them in the release APK.
 # Also drop nested C# build folders (e.g. src/Core/obj, src/Core/bin) created by a standalone
 # dotnet build; otherwise a stray 0-byte obj file can leak into assets/src/ of the APK.
 $excludeDirs += @('obj', 'bin', '.vs', '.idea')
