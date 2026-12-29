@@ -89,21 +89,6 @@ public partial class ChallengeMenuScreen : Control
     private MenuFont? _fontTooltip;
     private MenuFont? _fontAchievementFill;
     private MenuFont? _fontAchievementOutline;
-    // v1.0.18: derived 4x HD layer (images/hd/<name>.png, provenance in images/hd/challenge_manifest.json).
-    // The 1051 originals are only 800x600 / 80x65 cells; the derived layer never replaces them and
-    // is skipped file-by-file when absent, so a bundle without the generated layer still works.
-    private int _artHdCount;
-    private bool _artLocalizedBackdrop;
-    /// <summary>"hd" when at least one derived layer texture is in use, else "original" (evidence/probe).</summary>
-    public string ArtLayer => _artHdCount > 0 ? "hd" : "original";
-    public int ArtHdCount => _artHdCount;
-    private const float FrameLogicalWidth = 118f;
-    private const float FrameLogicalHeight = 120f;
-    private const float LockLogicalWidth = 80f;
-    private const float TrophyLogicalWidth = 83f;
-    private const float TrophyLogicalHeight = 63f;
-    private const float MiniGameTrophyLogicalWidth = 72f;
-    private const float MiniGameTrophyLogicalHeight = 71f;
 
     public bool IsOpen => !_closed && GodotObject.IsInstanceValid(this);
     public string PageId => Page;
@@ -150,7 +135,7 @@ public partial class ChallengeMenuScreen : Control
     {
         get
         {
-            if (WidescreenArt.IsActive(this) && WidescreenArt.IsChallengeBackdrop(_background))
+            if (WidescreenArt.IsActive(this) && _background != null && _background.GetWidth() == 800 && _background.GetHeight() == 600)
                 return WidescreenArt.ChallengeWideKind;
             return _background != null ? "original_800" : "fallback_color";
         }
@@ -176,9 +161,7 @@ public partial class ChallengeMenuScreen : Control
         Position = Vector2.Zero;
         Size = new Vector2(SurfaceWidth, SurfaceHeight);
         MouseFilter = MouseFilterEnum.Stop;
-        // v1.0.18: HD derived textures carry mipmaps (minified 4x -> 1.2x/2.25x output); originals
-        // have no mipmaps so LinearWithMipmaps behaves exactly like the previous Linear filter.
-        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
+        TextureFilter = TextureFilterEnum.Linear;
         ZIndex = 3000;
         _chinese = Localization?.IsChinese == true;
         _entries.AddRange(ChallengeMenuCatalog.EntriesFor(Page));
@@ -189,37 +172,24 @@ public partial class ChallengeMenuScreen : Control
         ParseProbeArgs();
         GD.Print($"CHALLENGE menu ready page={Page} entries={_entries.Count} playable={PlayableCount} " +
                  $"chinese={_chinese} background={BackgroundKind} trophies={TrophyText} " +
-                 $"art={ArtLayer} hdTextures={_artHdCount} localizedBackdrop={_artLocalizedBackdrop} " +
                  $"wide={WidescreenArt.IsActive(this)} {WidescreenLayout.DescribeState()}");
         QueueRedraw();
     }
 
     private void LoadArt()
     {
-        _artHdCount = 0;
-        _artLocalizedBackdrop = false;
-        // Localized baked pages (CN V2) keep priority over the derived layer: those are different
-        // bitmaps, not a resample of the EN original.
-        var localizedBackdrop = Localization?.Texture("images/Challenge_Background.jpg");
-        if (localizedBackdrop != null)
-        {
-            _background = localizedBackdrop;
-            _artLocalizedBackdrop = true;
-        }
-        else
-        {
-            _background = LoadArtTexture("images/Challenge_Background.jpg", "Challenge_Background.png");
-        }
-        _challengeWindow = LoadArtTexture("images/Challenge_Window.png", "Challenge_Window.png");
-        _challengeWindowHighlight = LoadArtTexture("images/Challenge_Window_Highlight.png", "Challenge_Window_Highlight.png");
+        _background = Localization?.Texture("images/Challenge_Background.jpg")
+                      ?? Assets.Texture("images/Challenge_Background.jpg");
+        _challengeWindow = Assets.Texture("images/Challenge_Window.png");
+        _challengeWindowHighlight = Assets.Texture("images/Challenge_Window_Highlight.png");
         _challengeBlank = Assets.Texture("images/Challenge_Blank.png");
-        _challengeThumbnails = LoadArtTexture("images/Challenge_Thumbnails.jpg", "Challenge_Thumbnails.png");
-        _survivalThumbnails = LoadArtTexture("images/Survival_Thumbnails.jpg", "Survival_Thumbnails.png");
-        _lock = LoadArtTexture("images/lock.png", "lock.png");
-        _trophy = LoadArtTexture("images/trophy.png", "trophy.png");
-        _minigameTrophy = LoadArtTexture("images/Minigame_trophy.png", "Minigame_trophy.png");
-        _backNormal = LoadArtTexture("images/SeedChooser_Button2.png", "SeedChooser_Button2.png");
-        _backGlow = LoadArtTexture("images/SeedChooser_Button2_Glow.png", "SeedChooser_Button2_Glow.png");
+        _challengeThumbnails = Assets.Texture("images/Challenge_Thumbnails.jpg");
+        _survivalThumbnails = Assets.Texture("images/Survival_Thumbnails.jpg");
+        _lock = Assets.Texture("images/lock.png");
+        _trophy = Assets.Texture("images/trophy.png");
+        _minigameTrophy = Assets.Texture("images/Minigame_trophy.png");
+        _backNormal = Assets.Texture("images/SeedChooser_Button2.png");
+        _backGlow = Assets.Texture("images/SeedChooser_Button2_Glow.png");
         _fontTitle = _chinese ? (Localization?.HintFont ?? Assets.Font("cn24b")) : Assets.Font("HouseofTerror28");
         _fontName = _chinese ? (Localization?.SmallFont ?? Assets.Font("cn12")) : Assets.Font("BrianneTod12");
         _fontTrophy = Assets.Font("DwarvenTodcraft15");
@@ -241,31 +211,6 @@ public partial class ChallengeMenuScreen : Control
         if (_challengeThumbnails == null || _survivalThumbnails == null) GD.PrintErr("CHALLENGE menu: thumbnail strips missing");
         if (_trophy == null || _lock == null || _minigameTrophy == null) GD.PrintErr("CHALLENGE menu: trophy/lock art missing");
         if (_backNormal == null || _backGlow == null) GD.PrintErr("CHALLENGE menu: Back button art missing");
-    }
-
-    /// <summary>Derived HD texture when present (images/hd/&lt;fileName&gt;, mipmapped), else the original.</summary>
-    private Texture2D? LoadArtTexture(string originalRelativePath, string hdFileName)
-    {
-        var hdRelativePath = "images/hd/" + hdFileName;
-        if (Assets.HasFile(hdRelativePath))
-        {
-            try
-            {
-                var image = Image.LoadFromFile(Path.Combine(Assets.RootPath, hdRelativePath.Replace('/', Path.DirectorySeparatorChar)));
-                if (image != null && !image.IsEmpty())
-                {
-                    image.GenerateMipmaps();
-                    var texture = ImageTexture.CreateFromImage(image);
-                    _artHdCount++;
-                    return texture;
-                }
-            }
-            catch (Exception exception)
-            {
-                GD.PushWarning($"CHALLENGE HD layer load failed: {hdRelativePath}: {exception.Message}; falling back to {originalRelativePath}");
-            }
-        }
-        return Assets.Texture(originalRelativePath);
     }
 
     private void ParseProbeArgs()
@@ -563,7 +508,7 @@ public partial class ChallengeMenuScreen : Control
     {
         DrawBaselineCentered(this, _fontTitle, PageTitle, 400f, 58f, TitleColor);
         if (_trophy != null)
-            DrawTextureRect(_trophy, new Rect2(718f, 26f, TrophyLogicalWidth * 0.5f, TrophyLogicalHeight * 0.5f),
+            DrawTextureRect(_trophy, new Rect2(718f, 26f, _trophy.GetWidth() * 0.5f, _trophy.GetHeight() * 0.5f),
                 false, Colors.White);
         DrawBaselineCentered(this, _fontTrophy, TrophyText, 739f, 73f, TrophyColor);
     }
@@ -625,13 +570,13 @@ public partial class ChallengeMenuScreen : Control
         DrawIconCel(entry, pos, placeholder);
         var frame = highlight ? _challengeWindow : _challengeWindowHighlight;
         if (frame != null)
-            DrawTextureRect(frame, new Rect2(pos.X - 6f, pos.Y - 2f, FrameLogicalWidth, FrameLogicalHeight), false, Colors.White);
+            DrawTextureRect(frame, new Rect2(pos.X - 6f, pos.Y - 2f, frame.GetWidth(), frame.GetHeight()), false, Colors.White);
 
         if (placeholder)
         {
             DrawWrappedName("?", pos, false, NameColor);
             if (_lock != null)
-                DrawTextureRect(_lock, new Rect2(pos.X + 24f, pos.Y + 9f, LockLogicalWidth * 0.7f, LockLogicalWidth * 0.7f),
+                DrawTextureRect(_lock, new Rect2(pos.X + 24f, pos.Y + 9f, _lock.GetWidth() * 0.7f, _lock.GetHeight() * 0.7f),
                     false, Colors.White);
             return;
         }
@@ -647,11 +592,8 @@ public partial class ChallengeMenuScreen : Control
         if (strip == null) return;
         var celWidth = 80f;
         var celHeight = 65f;
-        // HD strips are an integer multiple (4x) of the original 1760x65 / 880x65 sheets.
-        var baseWidth = entry.Page == ChallengeMenuPage.Survival ? 880f : 1760f;
-        var stripScale = strip.GetWidth() / baseWidth;
-        if (entry.IconIndex < 0 || (entry.IconIndex + 1) * celWidth * stripScale > strip.GetWidth() + 0.5f) return;
-        var src = new Rect2(entry.IconIndex * celWidth * stripScale, 0f, celWidth * stripScale, celHeight * stripScale);
+        if (entry.IconIndex < 0 || (entry.IconIndex + 1) * celWidth > strip.GetWidth() + 0.5f) return;
+        var src = new Rect2(entry.IconIndex * celWidth, 0f, celWidth, celHeight);
         var dst = new Rect2(pos.X + 13f, pos.Y + 4f, celWidth, celHeight);
         DrawTextureRectRegion(strip, dst, src, disabled ? DisabledTint : Colors.White);
     }
@@ -713,7 +655,7 @@ public partial class ChallengeMenuScreen : Control
         if (ChallengeMenuCatalog.IsBeaten(entry, record))
         {
             if (_minigameTrophy != null)
-                DrawTextureRect(_minigameTrophy, new Rect2(pos.X - 6f, pos.Y - 2f, MiniGameTrophyLogicalWidth, MiniGameTrophyLogicalHeight),
+                DrawTextureRect(_minigameTrophy, new Rect2(pos.X - 6f, pos.Y - 2f, _minigameTrophy.GetWidth(), _minigameTrophy.GetHeight()),
                     false, Colors.White);
             return;
         }

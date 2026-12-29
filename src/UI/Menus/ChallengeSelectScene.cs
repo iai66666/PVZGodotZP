@@ -31,7 +31,6 @@ public partial class ChallengeSelectScene : Control
     public bool TombstoneSelectorPresent => GetNodeOrNull("SelectorMenuScreen") != null || GetNodeOrNull("GameSelector") != null;
     public bool ChooseSeedsMusicPlaying => _music != null && GodotObject.IsInstanceValid(_music) && _music.Playing;
     public string MusicStreamPath { get; private set; } = string.Empty;
-    public string ArtLayer => _page?.ArtLayer ?? "none";
     public ChallengeMenuScreen? ActivePage => _page;
 
     public override void _Ready()
@@ -75,7 +74,7 @@ public partial class ChallengeSelectScene : Control
         _page.Closed = OnPageClosed;
         AddChild(_page);
         GD.Print($"CHALLENGE select ready page={page} tombstoneSelector={TombstoneSelectorPresent} " +
-                 $"music={(ChooseSeedsMusicPlaying ? "chooseyourseeds" : "none")} art={ArtLayer} pid={System.Environment.ProcessId}");
+                 $"music={(ChooseSeedsMusicPlaying ? "chooseyourseeds" : "none")} pid={System.Environment.ProcessId}");
     }
 
     private void ParseArgs()
