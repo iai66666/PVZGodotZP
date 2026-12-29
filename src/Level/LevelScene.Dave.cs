@@ -554,13 +554,20 @@ public partial class LevelScene
             return;
         }
         var font = _fontAdvice ?? _fontHint;
-        // MessageWidget::Draw 320-360 (1051): HINT_TALL_UNLOCKMESSAGE uses y476 h100;
-        // BIG_MIDDLE_FAST (LAST_STAND opening/defended) uses y300 h110 with textOffsetY 0;
-        // the regular HINT_FAST advice stays y527 h55 with textOffsetY -4.
-        var bigMiddle = _runtime.BoardAdviceBigMiddleFast;
-        var tallUnlock = !bigMiddle && _runtime.BoardAdviceTallUnlock;
-        var bandY = bigMiddle ? 300 : (tallUnlock ? 476 : 527);
-        var bandHeight = bigMiddle ? 110 : (tallUnlock ? 100 : 55);
+        // Local 1051 MessageWidget::Draw 0x4599e0 band table:
+        //   styles 1/2 (TUTORIAL_LEVEL1 / _STAY) -> y400 h110
+        //   styles 3/4/5/9/10/11 (TUTORIAL_LEVEL2 / LATER / TALL) -> y476 h100
+        //   styles 6/7/8 (HINT_LONG / HINT_FAST / HINT_STAY) -> y527 h55
+        //   styles 0xc/0xd (BIG_MIDDLE / BIG_MIDDLE_FAST) -> y300 h110, textOffsetY 0
+        // Every other style keeps the shared interior textOffsetY=-4. 1-1/1-2 tutorials reuse
+        // this exact MessageWidget band/font/colour/pulse/centring path via BoardAdviceStyle.
+        var messageStyle = _runtime.BoardAdviceMessageStyle;
+        var bigMiddle = messageStyle == BoardAdviceStyle.BigMiddleFast;
+        var level1 = messageStyle is BoardAdviceStyle.TutorialLevel1 or BoardAdviceStyle.TutorialLevel1Stay;
+        var tallUnlock = messageStyle is BoardAdviceStyle.HintTallUnlock or BoardAdviceStyle.TutorialLevel2
+            or BoardAdviceStyle.TutorialLater or BoardAdviceStyle.TutorialLaterStay;
+        var bandY = bigMiddle ? 300 : level1 ? 400 : (tallUnlock ? 476 : 527);
+        var bandHeight = bigMiddle ? 110 : level1 ? 110 : (tallUnlock ? 100 : 55);
         var textOffsetY = bigMiddle ? 0 : DaveAdviceTextOffsetY;
         // r119: Board::DisplayAdvice is a plain message widget centred on the player's whole
         // screen, unlike Crazy Dave's r113 left-anchored portrait/bubble/tutorial copy. In the
@@ -656,6 +663,29 @@ public partial class LevelScene
         canvas.DrawSetTransform(center, 0f, new Vector2(1f, -1f));
         canvas.DrawTexture(arrow, new Vector2(-arrow.GetWidth() * 0.5f, -arrow.GetHeight() * 0.5f), tint);
         canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
+    /// <summary>v1.0.23 1-1/1-2 Board::SetTutorialState TutorialArrowShow: PARTICLE_SEED_PACKET_PICK
+    /// at seed packet slot (emitter offset 25,80; 0->10->0 bob over 40 ticks). Reuses the
+    /// existing SeedPacketPick arrow texture/renderer (same as MoreSun/shovel arrows).</summary>
+    private void DrawTutorialArrow(CanvasItem canvas)
+    {
+        if (_runtime == null || !_runtime.TutorialArrowVisible)
+            return;
+        var slot = _runtime.TutorialArrowSlot;
+        if (slot < 0 || slot >= _runtime.BattleCards.Count)
+            return;
+        var arrow = _assets.Texture(_runtime.DaveMoreSunArrowTexture);
+        if (arrow == null)
+            return;
+        var card = CardArtRect(slot);
+        var phase = (_runtime.TutorialArrowTicks % 40) / 40f;
+        var t = phase <= 0.5f ? phase * 2f : (1f - phase) * 2f;
+        var weak = t * t * (3f - 2f * t);
+        var bob = 10f * weak;
+        var center = new Vector2(card.Position.X + 25f - WsOffsetX, card.Position.Y + 80f + bob);
+        DaveLastArrowCenter = center;
+        DrawSeedPacketPickArrow(canvas, arrow, center, new Color(1f, 0.9f, 0.4f, 1f));
     }
 
     /// <summary>Board::SetTutorialState SHOVEL_PICKUP TutorialArrowShow: anchor

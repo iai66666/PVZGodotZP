@@ -22,6 +22,11 @@ public sealed class LevelLocalization
         ["ADVICE_CLICK_PEASHOOTER"] = "Click the Peashooter seed packet!",
         ["ADVICE_PLANTED_PEASHOOTER"] = "Nice work!",
         ["ADVICE_ENOUGH_SUN"] = "Sun is coming. Collect it for your next plant!",
+        // v1.0.23 original 1051 EN LawnStrings for the 1-2 sunflower tutorial (styles TUTORIAL_LEVEL2).
+        ["ADVICE_PLANT_SUNFLOWER1"] = "Sunflowers are an extremely important plant!",
+        ["ADVICE_PLANT_SUNFLOWER2"] = "Try to plant at least 3 of them!",
+        ["ADVICE_PLANT_SUNFLOWER3"] = "Planting at least 3 sunflowers improves your\nchances of surviving a zombie attack!",
+        ["ADVICE_MORE_SUNFLOWERS"] = "The more sunflowers you have,\nthe faster you can grow plants!",
         ["ADVICE_CANT_AFFORD_PLANT"] = "You need more sun to plant this!",
         ["CHOOSE_YOUR_PLANTS"] = "CHOOSE YOUR PLANTS!",
         ["LETS_ROCK"] = "LET'S ROCK!",

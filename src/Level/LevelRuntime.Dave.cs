@@ -801,7 +801,7 @@ public sealed partial class LevelRuntime
                 var loopOffset = music?.LoopOffsetSeconds ?? defaults.LoopOffsetSeconds;
                 var volumeDb = (float)(music?.VolumeDb ?? defaults.VolumeDb);
                 var fadeSeconds = (music?.FadeInTicks ?? defaults.FadeInTicks) / 1000f;
-                var ready = Definition.ReadySetPlant is { Enabled: true } readySet ? readySet : null;
+                var ready = _readySetPlantActive ? Definition.ReadySetPlant : null;
                 Audio.PlayPreviewMusic("chooseyourseeds", loopOffset, volumeDb, fadeSeconds, 0.0,
                     holdStopUntilReady: ready != null, readyCue: ready?.Cue ?? string.Empty);
                 GD.Print($"LEVEL dave choose seeds music track=chooseyourseeds loopOffset={loopOffset:F6} tick={TimelineTick}");

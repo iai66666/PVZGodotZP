@@ -95,6 +95,7 @@ public sealed partial class LevelRuntime
                 BoardAdviceTallUnlock = false;
                 BoardAdviceSlotMachine = false;
                 BoardAdviceBigMiddleFast = false;
+                _boardAdviceStyle = BoardAdviceStyle.HintFast;
             }
         }
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
@@ -406,7 +407,7 @@ public sealed partial class LevelRuntime
         if (_readyCuePlayed) return;
         _readyCuePlayed = true;
         var ready = Definition.ReadySetPlant;
-        if (ready is { Enabled: true })
+        if (_readySetPlantActive && ready != null)
         {
             GD.Print($"LEVEL ready banner cue={ready.Cue} banner={ready.BannerReady}/{ready.BannerSet}/{ready.BannerPlant} " +
                      "subtitle=(none; localized art only)");
@@ -416,7 +417,7 @@ public sealed partial class LevelRuntime
 
     private void EnterReadyOrBattle()
     {
-        if (Definition.ReadySetPlant is { Enabled: true })
+        if (_readySetPlantActive)
         {
             Phase = LevelPhase.ReadySetPlant;
             LogPhase(Phase, "lawn lay done -> ready set plant");
@@ -612,7 +613,7 @@ public sealed partial class LevelRuntime
         {
             // Only hold the timeline fade when this level's data enables READY SET PLANT.
             // The bridge flushes the deferred stop on the configured cue (or battle music).
-            var ready = Definition.ReadySetPlant is { Enabled: true } enabledReady ? enabledReady : null;
+            var ready = _readySetPlantActive ? Definition.ReadySetPlant : null;
             var holdStopUntilReady = ready != null;
             var readyCue = ready?.Cue ?? string.Empty;
             // r67: mCrazyDaveTime > 0 switches the intro tune to Crazy Dave main theme

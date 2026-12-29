@@ -115,7 +115,7 @@ public sealed partial class LevelRuntime
         // table is exhausted they keep cycling the final wave instead of ending the level.
         if (_waveIndex >= WaveCount && !SeeingStarsActive && !SlotMachineActive && !BeghouledActive)
             return;
-        if (_tutorialBlocks)
+        if (TutorialBlocksSpawning)
             return;
 
         var waves = _waveSchedule;

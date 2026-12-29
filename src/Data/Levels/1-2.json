@@ -334,8 +334,32 @@
       }
     ]
   },
+  "tutorial": {
+    "enabled": true,
+    "firstAdventureOnly": true,
+    "kind": "level2",
+    "initialState": 5,
+    "sunflowersToComplete": 3,
+    "sunflowerSeedId": "SUNFLOWER",
+    "sunflowerPacketSlot": 1,
+    "blockSpawningStates": [],
+    "startAdvice": { "adviceKey": "ADVICE_PLANT_SUNFLOWER1", "messageStyle": "TutorialLevel2" },
+    "startTimerTicks": 500,
+    "flash": { "state": 5, "slot": 1, "requireTimerMinusOne": false },
+    "entries": [
+      { "state": 5, "arrowSlot": 1 },
+      { "state": 6, "arrowSlot": -1 },
+      { "state": 7, "arrowSlot": -1 },
+      { "state": 8, "zombieCountdownIfWaveZeroTicks": 1000 }
+    ],
+    "timerAdvice": { "adviceKey": "ADVICE_PLANT_SUNFLOWER2", "messageStyle": "TutorialLevel2" },
+    "firstWaveAdvice": { "adviceKey": "ADVICE_PLANT_SUNFLOWER3", "messageStyle": "TutorialLevel2" },
+    "firstWaveCountdownTicks": 750,
+    "secondSunflowerAdvice": { "adviceKey": "ADVICE_MORE_SUNFLOWERS", "messageStyle": "TutorialLevel2" }
+  },
   "readySetPlant": {
     "enabled": true,
+    "firstAdventureEnabled": false,
     "durationTicks": 1830,
     "cue": "readysetplant.ogg",
     "x": 400,

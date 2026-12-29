@@ -255,8 +255,28 @@
       }
     ]
   },
+  "tutorial": {
+    "enabled": true,
+    "firstAdventureOnly": true,
+    "kind": "level1",
+    "initialState": 1,
+    "plantsToComplete": 2,
+    "requiredPlants": 2,
+    "blockSpawningStates": [1, 2, 3],
+    "flash": { "state": 1, "slot": 0, "requireTimerMinusOne": true },
+    "entries": [
+      { "state": 1, "minPlants": 0, "maxPlants": 0, "adviceKey": "ADVICE_CLICK_SEED_PACKET", "messageStyle": "TutorialLevel1Stay", "arrowSlot": 0 },
+      { "state": 1, "minPlants": 1, "adviceKey": "ADVICE_ENOUGH_SUN", "messageStyle": "TutorialLevel1Stay", "timerTicks": 400 },
+      { "state": 2, "minPlants": 0, "maxPlants": 0, "adviceKey": "ADVICE_CLICK_ON_GRASS", "messageStyle": "TutorialLevel1Stay", "timerTicks": -1, "arrowSlot": -1 },
+      { "state": 2, "minPlants": 1, "clearAdvice": true, "timerTicks": -1, "arrowSlot": -1 },
+      { "state": 3, "adviceKey": "ADVICE_PLANTED_PEASHOOTER", "messageStyle": "TutorialLevel1", "sunCountdownTicks": 200 },
+      { "state": 4, "adviceKey": "ADVICE_ZOMBIE_ONSLAUGHT", "messageStyle": "TutorialLevel1", "zombieCountdownTicks": 100, "zombieCountdownStartTicks": 100 }
+    ],
+    "timerAdvice": { "adviceKey": "ADVICE_CLICK_PEASHOOTER", "messageStyle": "TutorialLevel1Stay", "arrowSlot": 0 }
+  },
   "readySetPlant": {
     "enabled": true,
+    "firstAdventureEnabled": false,
     "durationTicks": 1830,
     "cue": "readysetplant.ogg",
     "x": 400,

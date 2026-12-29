@@ -81,8 +81,8 @@ public partial class LevelScene
             _definition.Reward is { Kind: "seed", SeedId: "CHERRY_BOMB" } &&
             _definition.Reward.Seeds.SequenceEqual(new[] { "CHERRY_BOMB" }) &&
             _definition.Reward.EffectiveAwardMusic == "zen_garden");
-        Check("12 no chooser on fresh progress; READY SET PLANT enabled by shared no-tutorial product rule",
-            _definition.Chooser == null && _definition.ReadySetPlant is { Enabled: true } ready12 &&
+        Check("12 no chooser on fresh progress; 1051 first-run ReadySetPlant gated off (replay keeps 1830); 1051 level2 tutorial data",
+            _definition.Chooser == null && _definition.ReadySetPlant is { Enabled: true, FirstAdventureEnabled: false } ready12 &&
             ready12.DurationTicks == 1830 && ready12.Cue == "readysetplant.ogg" &&
             ready12.BannerReady == "StartReady.png" && ready12.BannerSet == "StartSet.png" &&
             ready12.BannerPlant == "StartPlant.png" &&
@@ -92,7 +92,17 @@ public partial class LevelScene
                 EffectiveCapacity: 6, Required: 0, Purchases: 0,
             } &&
             _runtime.AutoCardSeedIds.SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }) &&
-            !_runtime.ChooserEnabled && _runtime.ReadySetPlantEnabled && _definition.Tutorial == null);
+            !_runtime.ChooserEnabled && !_runtime.ReadySetPlantEnabled &&
+            LevelRuntime.IsReadySetPlantActive(ready12, firstTimeAdventure: true) == false &&
+            LevelRuntime.IsReadySetPlantActive(ready12, firstTimeAdventure: false) &&
+            _definition.Tutorial is { Enabled: true, Kind: "level2", InitialState: 5 } tutorial12 &&
+            tutorial12.SunflowersToComplete == 3 && tutorial12.SunflowerPacketSlot == 1 &&
+            tutorial12.StartAdvice is { AdviceKey: "ADVICE_PLANT_SUNFLOWER1", MessageStyle: "TutorialLevel2" } &&
+            tutorial12.StartTimerTicks == 500 &&
+            tutorial12.TimerAdvice is { AdviceKey: "ADVICE_PLANT_SUNFLOWER2" } &&
+            tutorial12.FirstWaveAdvice is { AdviceKey: "ADVICE_PLANT_SUNFLOWER3" } &&
+            tutorial12.SecondSunflowerAdvice is { AdviceKey: "ADVICE_MORE_SUNFLOWERS" } &&
+            tutorial12.BlockSpawningStates.Count == 0);
         Check("12 background is unsodded day with original offsets",
             _definition.Background is { Texture: "background1unsodded.jpg", OffsetX: -220, OffsetY: 0, CameraX: 0 });
         Check("12 lawn rows: unsodded [0,4], sod3row rows1/3 dedup rect, sod1row row2 pre-drawn",
@@ -113,12 +123,12 @@ public partial class LevelScene
             _definition.Lawn.Particles[1] is { Effect: "sod_roll", X: 35, Y: 459, Layer: "top", Order: 1 } &&
             _sodParticles.Origin == new Vector2(35, 246) &&
             _sodParticles.AdditionalOrigins.SequenceEqual(new[] { new Vector2(35, 459) }));
-        Check("12 intro timeline: camera6000, sod6000..8000, LawnEnd/ReadyStart=8550, BattleStart=8550+1830",
+        Check("12 intro timeline: camera6000, sod6000..8000, LawnEnd=ReadyStart=8550, first-run BattleStart=8550 (no Ready)",
             _definition.Intro is { DurationTicks: 8550 } intro12 &&
             intro12.Camera.Keyframes.Select(frame => frame.Tick).SequenceEqual(new[] { 0, 1500, 3500, 4500, 6000 }) &&
             _runtime.IntroEndTick == 6000 && _runtime.SodStartTick == 6000 && _runtime.SodEndTick == 8000 &&
             _runtime.LawnEndTick == 8550 && _runtime.ReadySetPlantStartTick == 8550 &&
-            _runtime.BattleStartTick == 8550 + 1830);
+            _runtime.BattleStartTick == 8550 && !_runtime.ReadySetPlantEnabled);
         Check("12 initial phase is Intro with 10 Z_01 street previews (11 normals*10/11)",
             _runtime.Phase == LevelPhase.Intro && _runtime.PreviewSpawned &&
             _runtime.PreviewHandles.Count == 10 && ActivePreviewActors().Count == 10 &&
@@ -147,9 +157,9 @@ public partial class LevelScene
             _runtime.SodRollVisible && _runtime.SodParticlesActive &&
             _audio.CueLog.Contains("foley_digger") &&
             _runtime.SeedBankSlideOffsetY < -1f && !_runtime.IsMowerVisible(2));
-        Check("12 preview music fade 6550/200 is held for the enabled READY cue",
-            _runtime.PreviewMusicFaded && _audio.DeferredPreviewStops == 1 &&
-            _audio.PreviewStopPending && _audio.PreviewMusicHeld && _audio.StopMusicCount == 1);
+        Check("12 first-run has no READY cue: preview music 6550/200 stops immediately (not held)",
+            _runtime.PreviewMusicFaded && _audio.DeferredPreviewStops == 0 &&
+            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld && _audio.StopMusicCount == 1);
         Check("12 mowers only exist for playable rows and start at source ticks (8250/8200/8150)",
             _runtime.MowerPhaseFor(0) == MowerPhase.Hidden && _runtime.MowerPhaseFor(4) == MowerPhase.Hidden &&
             Math.Abs(_runtime.MowerStartTick(1) - 8250f) < 0.5f &&
@@ -160,24 +170,24 @@ public partial class LevelScene
             _runtime.Phase == LevelPhase.LawnLay &&
             _runtime.IsMowerVisible(1) && _runtime.IsMowerVisible(2) && _runtime.IsMowerVisible(3));
 
-        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 200);
+        _runtime.SeekTo(_runtime.ReadySetPlantStartTick);
         var ready12Pose = ReadyBannerPoseAt(_definition.ReadySetPlant!, 200);
-        Check("12 READY SET PLANT starts after lawn lay via the same data-driven phase as 1-1",
-            _runtime.Phase == LevelPhase.ReadySetPlant && _runtime.ReadyBannerVisible &&
-            _runtime.TimelineTick == _runtime.ReadySetPlantStartTick + 200 &&
+        Check("12 first-run has no READY phase: Battle begins at 8550 with tutorial state5 at mainCounter 1",
+            _runtime.Phase == LevelPhase.Battle && _runtime.TimelineTick == 8550 && _runtime.BattleTick == 1 &&
+            _runtime.BattleStartTick == 8550 && !_runtime.ReadySetPlantEnabled && !_runtime.ReadyBannerVisible &&
+            _runtime.TutorialState == 5 && _runtime.BoardAdviceKey == "ADVICE_PLANT_SUNFLOWER1" &&
             ready12Pose.Visible && ready12Pose.BannerName == _definition.ReadySetPlant!.BannerReady);
-        Check("12 READY cue from level data plays once and releases the held preview fade",
-            _audio.CueLog.Contains("sfx:" + _definition.ReadySetPlant!.Cue) &&
-            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld && _audio.DeferredPreviewStops == 1);
+        Check("12 first-run READY cue never plays; preview stop is not held",
+            !_audio.CueLog.Contains("sfx:" + _definition.ReadySetPlant!.Cue) &&
+            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld && _audio.DeferredPreviewStops == 0);
 
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
-        Check("12 phase log Intro->LawnLay->ReadySetPlant->Battle",
+        Check("12 phase log Intro->LawnLay->Battle (no ReadySetPlant in first-run)",
             _runtime.Phase == LevelPhase.Battle &&
             _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
             _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
-            _runtime.PhaseLog.Any(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) &&
             _runtime.PhaseLog.Any(line => line.Contains(":Battle:", StringComparison.Ordinal)) &&
-            _runtime.PhaseLog.Count(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) == 1);
+            _runtime.PhaseLog.Count(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) == 0);
         Check("12 battle prefade: seed bank fully slid in, mowers idle, preview actors removed",
             Math.Abs(_runtime.SeedBankSlideOffsetY) < 0.01f &&
             _runtime.MowerPhaseFor(1) == MowerPhase.Idle && _runtime.MowerPhaseFor(2) == MowerPhase.Idle &&
@@ -934,8 +944,14 @@ public partial class LevelScene
         Check("1-1 intro/lawn/chooser/ready sections present",
             _definition.Intro != null && _definition.Lawn != null &&
             _definition.Chooser == null && _definition.ReadySetPlant != null);
-        Check("1-1 is a normal adventure level (tutorial removed)",
-            _definition.Type == "adventure" && _definition.Tutorial == null);
+        Check("1-1 is a normal adventure level with the 1051 level1 tutorial data (v1.0.23)",
+            _definition.Type == "adventure" &&
+            _definition.Tutorial is { Enabled: true, Kind: "level1", InitialState: 1 } tutorial11 &&
+            tutorial11.PlantsToComplete == 2 && tutorial11.BlockSpawningStates.SequenceEqual(new[] { 1, 2, 3 }) &&
+            tutorial11.Entries.Any(entry => entry.State == 1 && entry.AdviceKey == "ADVICE_CLICK_SEED_PACKET" && entry.MessageStyle == "TutorialLevel1Stay" && entry.ArrowSlot == 0) &&
+            tutorial11.Entries.Any(entry => entry.State == 3 && entry.AdviceKey == "ADVICE_PLANTED_PEASHOOTER" && entry.SunCountdownTicks == 200) &&
+            tutorial11.Entries.Any(entry => entry.State == 4 && entry.AdviceKey == "ADVICE_ZOMBIE_ONSLAUGHT" && entry.ZombieCountdownTicks == 100 && entry.ZombieCountdownStartTicks == 100) &&
+            tutorial11.TimerAdvice is { AdviceKey: "ADVICE_CLICK_PEASHOOTER", ArrowSlot: 0 });
         Check("1-1 fresh profile: unlock-count auto-brings Peashooter and skips chooser",
             _runtime.ChooserDecision is
             {
@@ -1026,9 +1042,9 @@ public partial class LevelScene
         Check("SodRoll visible while rolling", _runtime.SodRollVisible);
         Check("seed bank still hidden during sod", _runtime.SeedBankSlideOffsetY < -1f);
         Check("mower hidden during sod", !_runtime.IsMowerVisible(2));
-        Check("1-1 preview music stop is still held until its READY cue (readySetPlant.enabled=true)",
-            _runtime.PreviewMusicFaded && _audio.PreviewStopPending && _audio.PreviewMusicHeld &&
-            _audio.DeferredPreviewStops == 1);
+        Check("1-1 first-run has no READY cue: preview music stop at 6550/200 is immediate (not held)",
+            _runtime.PreviewMusicFaded && !_audio.PreviewStopPending && !_audio.PreviewMusicHeld &&
+            _audio.DeferredPreviewStops == 0 && _audio.StopMusicCount == 1);
 
         // Source CutScene mower intro = 250 timeline ms = 25 updates (not 100 updates):
         // row2 starts 8200, so at +120 ms it is 12/25 through the double smoothstep.
@@ -1044,9 +1060,11 @@ public partial class LevelScene
         Check("sod complete", Math.Abs(_runtime.SodProgress - 1f) < 0.001f);
 
         Check("story label resolves", !string.IsNullOrWhiteSpace(_runtime.HouseLabel));
-        Check("ready banner is a design override for 1-1",
-            _definition.ReadySetPlant is { Enabled: true } readyOverride &&
-            readyOverride.X == 400 && readyOverride.Y == 324);
+        Check("1-1 ReadySetPlant data kept for replay, gated off in first-time adventure (1051 mReady=0)",
+            _definition.ReadySetPlant is { Enabled: true, FirstAdventureEnabled: false } readyOverride &&
+            readyOverride.X == 400 && readyOverride.Y == 324 && !_runtime.ReadySetPlantEnabled &&
+            LevelRuntime.IsReadySetPlantActive(readyOverride, firstTimeAdventure: true) == false &&
+            LevelRuntime.IsReadySetPlantActive(readyOverride, firstTimeAdventure: false));
         Check("ready banner has no subtitle text (single language art only)",
             string.IsNullOrEmpty(_definition.ReadySetPlant!.TextZh) &&
             string.IsNullOrEmpty(_definition.ReadySetPlant.TextEn));
@@ -1059,23 +1077,29 @@ public partial class LevelScene
             _assets.Texture("locale/cn_shared/reanim/StartSet.png") != null &&
             _assets.Texture("locale/cn_shared/reanim/StartPlant.png") != null);
 
-        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 200);
-        Check("ready phase before battle", _runtime.Phase == LevelPhase.ReadySetPlant);
-        Check("ready banner visible", _runtime.ReadyBannerVisible);
-        Check("ready set plant sound played",
-            _audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)));
-        Check("1-1 READY cue releases the held preview stop (original 1-1 behavior preserved)",
-            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld);
+        _runtime.SeekTo(_runtime.ReadySetPlantStartTick);
+        Check("1-1 first-run no READY phase: Battle starts exactly at 8550 with tutorial state1 at mainCounter 1",
+            _runtime.Phase == LevelPhase.Battle && _runtime.TimelineTick == 8550 && _runtime.BattleStartTick == 8550 &&
+            _runtime.BattleTick == 1 && _runtime.TutorialState == 1 && _runtime.TutorialStarted &&
+            _runtime.BoardAdviceKey == "ADVICE_CLICK_SEED_PACKET" &&
+            !_runtime.ReadySetPlantEnabled && !_runtime.ReadyBannerVisible);
+        Check("1-1 first-run READY banner/cue never shown; preview stop not held",
+            !_audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)) &&
+            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld && _audio.DeferredPreviewStops == 0);
         _runtime.SeekTo(_runtime.BattleStartTick + 100);
         Check("battle phase", _runtime.Phase == LevelPhase.Battle);
-        Check("1-1 has no tutorial state machine or hint band",
-            _runtime.TutorialStage == LevelTutorialStage.None &&
+        Check("1-1 original tutorial state 1 at mainCounter 1: CLICK_SEED_PACKET via shared BoardAdvice (y400 h110) + packet 0 flash + arrow",
+            _runtime.TutorialState == 1 && _runtime.TutorialStarted &&
+            _runtime.BoardAdviceKey == "ADVICE_CLICK_SEED_PACKET" &&
+            _runtime.BoardAdviceMessageStyle == BoardAdviceStyle.TutorialLevel1Stay &&
+            _runtime.BoardAdviceTicksRemaining > 0 &&
+            _runtime.TutorialFlashCardSlot == 0 && _runtime.TutorialArrowVisible && _runtime.TutorialArrowSlot == 0 &&
             _definition.Presentation?.HintBand == null);
-        Check("phase log Intro->LawnLay->Ready->Battle",
+        Check("phase log Intro->LawnLay->Battle (no ReadySetPlant in first-run 1-1)",
             _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
             _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
-            _runtime.PhaseLog.Any(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) &&
-            _runtime.PhaseLog.Any(line => line.Contains(":Battle:", StringComparison.Ordinal)));
+            _runtime.PhaseLog.Any(line => line.Contains(":Battle:", StringComparison.Ordinal)) &&
+            _runtime.PhaseLog.Count(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) == 0);
         Check("preview actors removed at battle start (source)", _runtime.PreviewRemoved && _bridge.ActiveCount == 0);
         Check("battle music started from data", _runtime.BattleMusicStarted &&
             _audio.LastMusicTrack == _definition.Music.Track &&
@@ -1110,8 +1134,8 @@ public partial class LevelScene
             combatBridge.SnapshotActors().Count(snapshot => snapshot.IsPlant && snapshot.IsAlive) >= 2);
         Check("battle first Z_01 wave spawned", _runtime.WaveIndex >= 1 &&
             _bridge.SpawnRequests.Any(request => request.ActorId == "Z_01" && !request.IsPreview));
-        Check("no tutorial hint loop after waves spawn",
-            _runtime.TutorialStage == LevelTutorialStage.None &&
+        Check("1-1 tutorial completed (state 4) after two peashooters; no legacy hint band loop",
+            _runtime.TutorialState == 4 && _runtime.TutorialDone &&
             _definition.Presentation?.HintBand == null);
         Check("wave meter visible after first wave", IsFlagMeterVisible());
         Check("battle projectile/damage events reached host",
@@ -1426,6 +1450,45 @@ public partial class LevelScene
             r118GoldReward.EffectiveDropCollectCenterX == 78.5f && r118GoldReward.EffectiveDropCollectCenterY == 134.5f &&
             r118GoldOrigin == new Vector2(172.5f, 234.5f) &&
             r118GoldOrigin + new Vector2(0f, AwardPickupGlowOffsetY) == new Vector2(172.5f, 296.5f));
+        // r123: complete 1051 Coin::Draw drop-body/pickup/collect audit. At mScale==1
+        // TodDrawImageCelCenterScaledF takes the DrawImageF(top-left) branch; scale!=1 centres.
+        // EffectiveDropOffset* is the VISUAL CENTRE for this port's always-centred DrawAward.
+        var r123Catalog = LevelLoader.Load();
+        var r123Cases = new (string Name, LevelRewardDefinition Reward, string Texture, float Scale, float OffsetX, float OffsetY, float PickupX, float PickupY, float CollectX, float CollectY)[]
+        {
+            ("seed", r123Catalog.Find("1-1")!.Reward!, "", 1f, 25f, 35f, 25f, -25f, 25f, 35f),
+            ("shovel", r123Catalog.Find("1-4")!.Reward!, "Shovel_hi_res.png", 0.5f, 38f, 42.5f, 40f, -20f, 40f, 40f),
+            ("note", r123Catalog.Find("1-9")!.Reward!, "ZombieNoteSmall.png", 1f, 39f, 26f, 39f, -34f, 39f, 26f),
+            ("almanac", r123Catalog.Find("2-4")!.Reward!, "Almanac.png", 1f, 40f, 40f, 40f, -20f, 40f, 40f),
+            ("carkeys", r123Catalog.Find("3-4")!.Reward!, "CarKeys.png", 1f, 40f, 40f, 40f, -20f, 40f, 40f),
+            ("taco", r123Catalog.Find("4-4")!.Reward!, "Taco.png", 1f, 40f, 40f, 40f, -20f, 40f, 40f),
+            ("watering_can", r123Catalog.Find("5-4")!.Reward!, "WateringCan.png", 1f, 40f, 40f, 40f, -20f, 40f, 40f),
+            ("silver_sunflower", r123Catalog.Find("5-10")!.Reward!, "Sunflower_trophy.png", 0.6f, 73.5f, 134.5f, 72.5f, 34.5f, 78.5f, 134.5f),
+            ("trophy", MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.Trophy), "trophy_hi_res.png", 0.5f, 41.5f, 36.5f, 43.5f, -28.5f, 41.5f, 31.5f),
+            ("gold_sunflower", MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.GoldSunflower), "Sunflower_trophy.png", 0.6f, 73.5f, 134.5f, 72.5f, 34.5f, 78.5f, 134.5f),
+            ("money_bag", MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.MoneyBag), "moneybag_hi_res.png", 0.5f, 45.5f, 46.5f, 47.5f, -23f, 45.5f, 39f),
+        };
+        foreach (var c in r123Cases)
+        {
+            var rr = c.Reward;
+            var ok = rr.EffectiveDropTexture == c.Texture && rr.EffectiveDropScale == c.Scale &&
+                rr.EffectiveDropOffsetX == c.OffsetX && rr.EffectiveDropOffsetY == c.OffsetY &&
+                rr.EffectiveDropPickupOffsetX == c.PickupX && rr.EffectiveDropPickupOffsetY == c.PickupY &&
+                rr.EffectiveDropCollectCenterX == c.CollectX && rr.EffectiveDropCollectCenterY == c.CollectY &&
+                rr.EffectiveDropPickupEffect == (c.Name == "seed" ? "seed_packet" : "award_pickup_arrow");
+            Check("r123 drop audit " + c.Name + ": bodyCentre=(" + c.OffsetX + "," + c.OffsetY + ") pickup=(" + c.PickupX + "," + c.PickupY + ") collect=(" + c.CollectX + "," + c.CollectY + ")" +
+                $" [actual tex={rr.EffectiveDropTexture} scale={rr.EffectiveDropScale} center=({rr.EffectiveDropOffsetX},{rr.EffectiveDropOffsetY}) pickup=({rr.EffectiveDropPickupOffsetX},{rr.EffectiveDropPickupOffsetY}) effect={rr.EffectiveDropPickupEffect} collect=({rr.EffectiveDropCollectCenterX},{rr.EffectiveDropCollectCenterY})]", ok);
+        }
+        var r123Almanac = r123Catalog.Find("2-4")!.Reward!;
+        var r123AlmanacTex = _assets.TextureLocalized(r123Almanac.EffectiveDropTexture);
+        var r123AlmanacW = (float)(r123AlmanacTex?.GetWidth() ?? 80); var r123AlmanacH = (float)(r123AlmanacTex?.GetHeight() ?? 80);
+        var r123AlmanacRect = new Rect2(100f + r123Almanac.EffectiveDropOffsetX - r123AlmanacW * r123Almanac.EffectiveDropScale * 0.5f,
+            200f + r123Almanac.EffectiveDropOffsetY - r123AlmanacH * r123Almanac.EffectiveDropScale * 0.5f,
+            r123AlmanacW * r123Almanac.EffectiveDropScale, r123AlmanacH * r123Almanac.EffectiveDropScale);
+        Check("r123 2-4 almanac scale==1 top-left equivalence: coin(100,200)+40 centre => drawn rect (100,200,80,80), not shifted (-40,-40)",
+            r123AlmanacTex != null && r123Almanac.EffectiveDropScale == 1f && r123AlmanacRect == new Rect2(100f, 200f, 80f, 80f) &&
+            r123Almanac.EffectiveDropPickupOffsetX == 40f && r123Almanac.EffectiveDropPickupOffsetY == -20f &&
+            r123Almanac.EffectiveDropCollectCenterX == 40f && r123Almanac.EffectiveDropCollectCenterY == 40f);
         var r24ShovelWidth = 116f * r24ShovelReward.EffectiveDropScale;
         var r24ShovelHeight = 125f * r24ShovelReward.EffectiveDropScale;
         var r24ShovelLeft = r24ShovelReward.EffectiveDropOffsetX - r24ShovelWidth * 0.5f;
@@ -1465,11 +1528,11 @@ public partial class LevelScene
             _assets.Texture("AwardRays1.png") != null && _assets.Texture("AwardRays2.png") != null);
         var r80NoteReward = new LevelRewardDefinition { Kind = "note" };
         var r80TrophyReward = r118TrophyReward;
-        Check("Award/Glow/Flash system centre is the collect logical centre: seed/note +(25,35), COIN_TROPHY +(41.5,31.5), gold sunflower +(78.5,134.5), shovel +(40,40)",
+        Check("Award/Glow/Flash system centre is the collect logical centre: seed +(25,35), note +(39,26), COIN_TROPHY +(41.5,31.5), gold sunflower +(78.5,134.5), shovel +(40,40)",
             LevelAwardCollectCenter(100f, 200f, r24SeedReward) == new Vector2(125f, 235f) &&
             LevelAwardCollectCenter(350f, 100f, r24SeedReward) == new Vector2(375f, 135f) &&
             LevelAwardCollectCenter(100f, 200f, r24ShovelReward) == new Vector2(140f, 240f) &&
-            LevelAwardCollectCenter(100f, 200f, r80NoteReward) == new Vector2(125f, 235f) &&
+            LevelAwardCollectCenter(100f, 200f, r80NoteReward) == new Vector2(139f, 226f) &&
             LevelAwardCollectCenter(100f, 200f, r80TrophyReward) == new Vector2(141.5f, 231.5f) &&
             LevelAwardCollectCenter(100f, 200f, r118GoldReward) == new Vector2(178.5f, 334.5f) &&
             LevelAwardCollectCenter(100f, 200f, null) == new Vector2(125f, 235f) &&
@@ -1867,6 +1930,7 @@ public partial class LevelScene
         // ---- r8 C1: sky sun parameters (Board::UpdateSunSpawn / Coin from sky) ----
         RebuildActorsAndRuntime();
         _runtime.AutoDemo = false;
+        _runtime.DevSkipTutorial(); // system test: sky sun is tutorial-independent
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
         var r8bSkyInitialCountdown = _runtime.SkySunCountdown + 10;
         var r8bSkySpawns = new List<(float X, float Y, float TargetY, int Countdown)>();
@@ -2344,27 +2408,25 @@ public partial class LevelScene
 
         RebuildActorsAndRuntime();
         _runtime.AutoDemo = false;
+        Check("r9 ready runtime: 1051 first-run 1-1 mReady=0 -> not active, BattleStart=LawnEnd=8550; replay keeps 1830 via rule",
+            !_runtime.ReadySetPlantEnabled && !_runtime.ReadyBannerVisible &&
+            _runtime.BattleStartTick == _runtime.ReadySetPlantStartTick && _runtime.BattleStartTick == 8550 &&
+            _runtime.LawnEndTick == 8550 &&
+            !LevelRuntime.IsReadySetPlantActive(r9ReadyDef, firstTimeAdventure: true) &&
+            LevelRuntime.IsReadySetPlantActive(r9ReadyDef, firstTimeAdventure: false) &&
+            LevelRuntime.IsReadySetPlantActive(r9ReadyDef, firstTimeAdventure: false) &&
+            ReadyBannerPoseAt(r9ReadyDef, 250).Scale > ReadyBannerPoseAt(r9ReadyDef, 0).Scale &&
+            ReadyBannerPoseAt(r9ReadyDef, 1050).BannerName == r9ReadyDef.BannerPlant);
+        _runtime.DevSkipTutorial();
         _runtime.SeekTo(_runtime.ReadySetPlantStartTick);
-        var r9ReadyAt0 = _runtime.Phase == LevelPhase.ReadySetPlant && _runtime.ReadyBannerVisible &&
-            _runtime.TimelineTick - _runtime.ReadySetPlantStartTick == 0;
-        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 250);
-        Check("r9 ready runtime: StartTick..+250ms stays ReadySetPlant and elapsed drives the pose",
-            r9ReadyAt0 && _runtime.Phase == LevelPhase.ReadySetPlant &&
-            _runtime.TimelineTick - _runtime.ReadySetPlantStartTick == 250 &&
-            ReadyBannerPoseAt(r9ReadyDef, 250).Scale > ReadyBannerPoseAt(r9ReadyDef, 0).Scale);
-        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 1050);
-        Check("r9 ready runtime: +1050ms switches to Plant banner (after the 970..1040 gap); +1830ms enters Battle",
-            _runtime.Phase == LevelPhase.ReadySetPlant &&
-            ReadyBannerPoseAt(r9ReadyDef, _runtime.TimelineTick - _runtime.ReadySetPlantStartTick).BannerName ==
-                r9ReadyDef.BannerPlant);
-        _runtime.SeekTo(_runtime.BattleStartTick);
-        Check("r9 ready runtime: battle starts at ReadyStart+durationTicks(1830)",
-            _runtime.Phase == LevelPhase.Battle &&
-            _runtime.BattleStartTick - _runtime.ReadySetPlantStartTick == r9ReadyDef.DurationTicks);
+        Check("r9 ready runtime: first-run battle begins at 8550 with BattleTick 1 and no ReadySetPlant phase",
+            _runtime.Phase == LevelPhase.Battle && _runtime.TimelineTick == 8550 && _runtime.BattleTick == 1 &&
+            _runtime.PhaseLog.Count(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) == 0);
 
         // ---- r9: FlagMeter continuous Board::mProgressMeterWidth + 25x25 head ----
         RebuildActorsAndRuntime();
         _runtime.AutoDemo = false;
+        _runtime.DevSkipTutorial(); // system test: flag meter is tutorial-independent
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
         Check("r9 flag meter: hidden at p=0 before first wave; 1-1 has no flags; 4 waves per flag",
             _runtime.ProgressMeterWidth == 0 && !IsFlagMeterVisible() &&

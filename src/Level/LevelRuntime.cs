@@ -80,6 +80,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _sodEndTick;
     private int _lawnEndTick;
     private int _readyStartTick;
+    // v1.0.23: effective ReadySetPlant gate (1051 first-time adventure levels 1/2 have mReady=0).
+    private bool _readySetPlantActive;
     private int _battleStartTick;
     private bool _previewSpawned;
     private bool _previewRemoved;
@@ -344,7 +346,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _lawnEndTick += _bossIntroTicks;
         _readyStartTick = _lawnEndTick;
         var ready = definition.ReadySetPlant;
-        _battleStartTick = _readyStartTick + (ready is { Enabled: true } ? Math.Max(1, ready.DurationTicks) : 0);
+        // 1051 StartLevelIntro: mReadySetPlantTime = 0 for mode0 + first-time adventure + mLevel < 3
+        // (1-1/1-2 data: readySetPlant.enabled=true for replay, firstAdventureEnabled=false).
+        // First-run Battle therefore starts at lawn end 8550, exactly like the original 8550 total.
+        _readySetPlantActive = IsReadySetPlantActive(ready, IsFirstTimeAdventureMode);
+        _battleStartTick = _readyStartTick + (_readySetPlantActive ? Math.Max(1, ready!.DurationTicks) : 0);
         // r141: Board::InitLevel fog initial state (countdown=200, offset=1065-left*80) runs before
         // the cutscene, exactly like the original LawnApp -> Board::InitLevel call.
         InitializeFogForLevel(graveRevealTicks);
@@ -402,7 +408,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Phase = _introEndTick > 0 && intro != null ? LevelPhase.Intro
             : ChooserEnabled ? LevelPhase.Chooser
             : HasLawnLay ? LevelPhase.LawnLay
-            : ready is { Enabled: true } ? LevelPhase.ReadySetPlant
+            : _readySetPlantActive ? LevelPhase.ReadySetPlant
             : LevelPhase.Battle;
         InitializeMowers();
         // r141 Round8 CutScene::PlaceLawnItems 594-612 (mPlacedLawnItems guard) calls
@@ -505,7 +511,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int ChooserRequiredCount => _chooserDecision is { ShowChooser: true } decision ? decision.Required : 0;
     /// <summary>不选卡时自动装入卡槽的植物（选卡模式为空，确认选择后走 ChooserSelected）。</summary>
     public IReadOnlyList<string> AutoCardSeedIds => _autoCardSeedIds;
-    public bool ReadySetPlantEnabled => Definition.ReadySetPlant is { Enabled: true };
+    public bool ReadySetPlantEnabled => _readySetPlantActive;
+
+    /// <summary>1051 CutScene::StartLevelIntro mReadySetPlantTime rule: 0 for first-time
+    /// adventure on levels 1/2 (data.firstAdventureEnabled=false); Ready still plays on replay (
+    /// AdventureFinished → firstTimeAdventure=false). Pure predicate for selftests.</summary>
+    public static bool IsReadySetPlantActive(LevelReadySetPlantDefinition? ready, bool firstTimeAdventure) =>
+        ready is { Enabled: true } r && (!firstTimeAdventure || r.FirstAdventureEnabled);
     public bool HasSod => Definition.Lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
     /// <summary>Post-intro lawn sequence exists: a timed sod reveal and/or a mower-entry tail</summary>
     public bool HasLawnLay => _lawnEndTick > _introEndTick;
@@ -586,8 +598,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _nextProjectileId = 1;
     private List<(string SeedId, int Column, int Row)>? _autoPlantPlan;
     private int _autoPlantPlanIndex;
-    private bool _tutorialBlocks;
-    private LevelTutorialStage _tutorialStage = LevelTutorialStage.None;
+    // v1.0.23: 1-1/1-2 tutorial runtime state moved to LevelRuntime.Tutorial.cs
+    // (_tutorialState 0..8, _tutorialTimer, _tutorialArrowSlot, ...).
 
     // 原版 LawnMower（FUN_00458000 / FUN_004586E0 / FUN_00458A80）：
     // 每行一辆；入场 -160 → -21，待机静止，触发后 3.33 px/tick 向右并辗压同行僵尸。
@@ -777,16 +789,21 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool FinalWaveBannerActive =>
         Phase == LevelPhase.Battle && _finalWaveBannerTick >= 0 &&
         BattleTick - _finalWaveBannerTick < FinalWaveBannerDurationTicks;
-    public bool TutorialBlocksSpawning => _tutorialBlocks;
-    public LevelTutorialStage TutorialStage => _tutorialStage;
-    public string TutorialHintKey => _tutorialStage switch
+    /// <summary>Legacy 1-1 stage view of the original numeric tutorial state (1..4).</summary>
+    public LevelTutorialStage TutorialStage => _tutorialState switch
     {
-        LevelTutorialStage.PickUp => _plantsPlaced == 0
-            ? "ADVICE_CLICK_PEASHOOTER"
-            : "ADVICE_ENOUGH_SUN",
-        LevelTutorialStage.Plant => "ADVICE_CLICK_ON_GRASS",
-        LevelTutorialStage.Refresh => "ADVICE_PLANTED_PEASHOOTER",
-        LevelTutorialStage.Completed => "ADVICE_ZOMBIE_ONSLAUGHT",
+        1 => LevelTutorialStage.PickUp,
+        2 => LevelTutorialStage.Plant,
+        3 => LevelTutorialStage.Refresh,
+        4 => LevelTutorialStage.Completed,
+        _ => LevelTutorialStage.None,
+    };
+    public string TutorialHintKey => _tutorialState switch
+    {
+        1 => TutorialLivePlantCount() == 0 ? "ADVICE_CLICK_SEED_PACKET" : "ADVICE_ENOUGH_SUN",
+        2 => "ADVICE_CLICK_ON_GRASS",
+        3 => "ADVICE_PLANTED_PEASHOOTER",
+        4 => "ADVICE_ZOMBIE_ONSLAUGHT",
         _ => string.Empty,
     };
     /// <summary>任一推车已经触发（原版 mower 一旦滚出就消失，不再保护该行）。</summary>
@@ -1053,7 +1070,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     }
 
     public bool ReadyBannerVisible =>
-        Phase == LevelPhase.ReadySetPlant && Definition.ReadySetPlant is { Enabled: true };
+        Phase == LevelPhase.ReadySetPlant && _readySetPlantActive;
 
     public bool ChooserOpen => Phase == LevelPhase.Chooser;
 }

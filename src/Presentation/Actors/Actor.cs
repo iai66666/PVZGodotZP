@@ -41,6 +41,14 @@ public abstract partial class Actor : Node2D
     /// <summary>v1.0.7: probe/self-test view of the cached neutral-space plant body core.</summary>
     public Vector2 StableHealthAnchorLocal => _stableHealthAnchorLocal;
     public bool HasStableHealthAnchor => _stableHealthAnchorValid;
+    // v1.0.23: rise-from-grave / pool-rise health anchor, cached once when GraveRising is first seen.
+    // It is the final-emergence body-ink centre (ordinary altitude 0, pool -40*totalScale), never
+    // the current underground draw position. Cleared on the tick GraveRising becomes false.
+    private Vector2 _graveRiseHealthAnchorLocal;
+    private bool _graveRiseHealthAnchorValid;
+    /// <summary>v1.0.23: probe/self-test view of the cached rise anchor while the zombie is underground.</summary>
+    public Vector2 GraveRiseHealthAnchorLocal => _graveRiseHealthAnchorLocal;
+    public bool HasGraveRiseHealthAnchor => _graveRiseHealthAnchorValid;
     private bool _healthOverlayHasText;
     private bool _healthOverlayLastZombie;
     private bool _healthOverlayLastChinese;
@@ -327,11 +335,12 @@ public abstract partial class Actor : Node2D
         // Tick(host) already applies state-driven visuals at 100 Hz. A render frame that
         // happens between ticks does not need to repeat that state pass; explicit external
         // SyncVisualFrame calls and the headless Tick() path still apply it.
-        // Airborne sky-drop cargo (BungeeDropImmune) keeps the original per-render Apply:
-        // its single-tick visual offset is sampled by the health-anchor placement on each
-        // frame (the old V100 probe exposed an 8 px label drift otherwise). This is a tiny
-        // transient subset; normal battle actors stay tick-only.
-        if (!_inRenderProcess || (State.IsZombie && State.BungeeDropImmune))
+        // Airborne sky-drop cargo (BungeeDropImmune) and rising-from-grave/pool zombies keep
+        // the original per-render Apply: both carry a single-tick altitude change that the
+        // health-anchor placement samples on each frame. The rise cache must read the ink
+        // already shifted by the current altitude, otherwise the offset is applied twice.
+        // These are tiny transient subsets; normal battle actors stay tick-only.
+        if (!_inRenderProcess || (State.IsZombie && (State.BungeeDropImmune || State.GraveRising)))
             ApplyVisualState();
         // R149 P49: ImitaterMorph washed-out filter is re-applied after all animation/clip
         // materials are assigned each visual sync (body + head + attached extra heads).
@@ -449,6 +458,10 @@ public abstract partial class Actor : Node2D
         }
         var state = State;
         var isZombie = state.IsZombie;
+        // v1.0.23: keep the cached final-emergence anchor alive even while the zombie health HUD
+        // switch is OFF or the label is otherwise hidden; it must exist from the first GraveRising
+        // observation, not from when a label later becomes visible.
+        UpdateGraveRiseHealthAnchor();
         // R5-V3: PHASE_ZOMBIE_BURNED (generic IsBurnedPhase / sled IsBobsledBurned) keeps the
         // body drawn for 300 ticks though IsAlive is false (source IsDeadOrDying). The optional
         // health readout follows the visible body, not the damage/target IsAlive gate.
@@ -491,6 +504,36 @@ public abstract partial class Actor : Node2D
         label.Visible = labelVisible;
     }
 
+    /// <summary>
+    /// v1.0.23: while State.GraveRising (ordinary PHASE_RISING_FROM_GRAVE or PoolGraveRise), the whole
+    /// zombie Sprite is shifted down by -State.Altitude. The label must instead stay at the spot where
+    /// the zombie will finally emerge. Cache that final position once, from the current full-body ink
+    /// centre (TryGetCurrentInkBounds is deliberately un-clipped, so the world-line clip never enters
+    /// this computation) plus the altitude correction currentAltitude - finalAltitude. Ordinary rise
+    /// finishes at 0; pool rise settles at -40 * reanimScaleY * ZombieScale. When GraveRising clears,
+    /// the cache is invalidated and UpdateHealthOverlayPlacement returns to the live ink centre.
+    /// </summary>
+    private void UpdateGraveRiseHealthAnchor()
+    {
+        if (!State.IsZombie || !State.GraveRising)
+        {
+            _graveRiseHealthAnchorValid = false;
+            return;
+        }
+        if (_graveRiseHealthAnchorValid)
+            return;
+        if (Sprite == null || !Sprite.TryGetCurrentInkBounds(out var ink) || ink.Size.X <= 0.5f || ink.Size.Y <= 0.5f)
+            return;
+        var reanimScaleY = State.Definition.Reanim?.ScaleY ?? 1f;
+        var currentCenter = ink.Position + ink.Size * 0.5f;
+        var offsetY = GraveRiseRules.HealthAnchorOffsetFromLiveInkY(State.Altitude, State.PoolGraveRise,
+            State.ZombieScale, reanimScaleY);
+        // X is already the body centre with no horizontal altitude component. Y is shifted from the
+        // live (underground / underwater) draw by altitude -> final altitude. No rise clip is applied.
+        _graveRiseHealthAnchorLocal = new Vector2(currentCenter.X, currentCenter.Y + offsetY);
+        _graveRiseHealthAnchorValid = true;
+    }
+
     private bool UpdateHealthOverlayPlacement(HealthOverlayLabel label, bool isZombie, IActorHealthOverlayHost overlayHost)
     {
         // r141: overlay ON the actor body. NOT above the head, no HUD SafeTop clamp. State.X/Y are
@@ -524,8 +567,17 @@ public abstract partial class Actor : Node2D
                 centerY = HealthOverlayRules.PlantBodyCoreCenterY;
             }
         }
+        else if (State.GraveRising && _graveRiseHealthAnchorValid)
+        {
+            // v1.0.23: fixed at the final-emergence coordinate for the whole GraveRising phase.
+            // The pool waterline clip / underground alt shift never re-enters this centre.
+            centerX = _graveRiseHealthAnchorLocal.X;
+            centerY = _graveRiseHealthAnchorLocal.Y;
+        }
         else if (Sprite != null && Sprite.TryGetCurrentInkBounds(out var ink) && ink.Size.X > 0.5f && ink.Size.Y > 0.5f)
         {
+            // Including the exact tick GraveRising turns false: cached anchor was invalidated above,
+            // so the label immediately resumes following the live ink centre (all zombies/bungee).
             centerX = ink.Position.X + ink.Size.X * 0.5f;
             centerY = ink.Position.Y + ink.Size.Y * 0.5f;
         }

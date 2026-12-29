@@ -104,8 +104,9 @@ public sealed partial class LevelRuntime
         _selectedCard = -1;
         _shovelSelected = false;
         _plantsShoveled = 0;
-        _tutorialBlocks = Plan.Tutorial is { Enabled: true } tutorial && tutorial.RequiredPlants > 0;
-        _tutorialStage = _tutorialBlocks ? LevelTutorialStage.PickUp : LevelTutorialStage.None;
+        // v1.0.23: 1-1/1-2 original tutorial starts at mainCounter==1 (TutorialTick); all
+        // per-state data lives in the level JSON tutorial block.
+        ResetTutorialState();
         _houseEntryActive = false;
         _houseEntryTicks = 0;
         _houseEntryRow = -1;
@@ -113,7 +114,7 @@ public sealed partial class LevelRuntime
         PrepareGravesForBattle();
         ResetRoofSkyDropState();
         GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
-                 $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
+                 $"waves={WaveCount} firstCountdown={_waveCountdown} tutorial={TutorialDef?.Kind ?? "none"}");
     }
 
     private void AddBattleCard(int slot, string seedId, string imitaterTargetId = "")
@@ -214,8 +215,7 @@ public sealed partial class LevelRuntime
         if (_selectedCard >= 0)
             CancelBattleSelection();
         _selectedCard = slot;
-        if (_tutorialStage == LevelTutorialStage.PickUp)
-            _tutorialStage = LevelTutorialStage.Plant;
+        OnTutorialCardSelected(slot);
         Audio.PlayCue("card");
         LogResumeAction("select", a: slot);
         if (Phase == LevelPhase.Battle) DaveOnBattleCardSelected(slot, card.SeedId);
@@ -238,6 +238,7 @@ public sealed partial class LevelRuntime
         if (hadUsableSeed) CancelUsableSeedSelection(playDrop: false);
         // r45: FOLEY_DROP (type 0x09, pitch 0, Rand(1)) -> shared board RNG; muted on replay.
         if (playDropSound) Audio.PlayCue("drop");
+        OnTutorialCursorCleared();
         LogResumeAction("cancel");
         if (Phase == LevelPhase.Battle) DaveOnBattleCursorCleared();
         else if (Phase == LevelPhase.Intro) DaveOnShovelCursorCleared();
@@ -454,6 +455,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        _boardAdviceStyle = sticky ? BoardAdviceStyle.HintStay : BoardAdviceStyle.HintFast;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
@@ -471,6 +473,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = true;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        _boardAdviceStyle = BoardAdviceStyle.HintTallUnlock;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks; // HINT_TALL_UNLOCKMESSAGE = 500
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} style=HINT_TALL_UNLOCKMESSAGE ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
@@ -488,6 +491,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        _boardAdviceStyle = sticky ? BoardAdviceStyle.HintStay : BoardAdviceStyle.HintFast;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
@@ -502,6 +506,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        _boardAdviceStyle = BoardAdviceStyle.HintFast;
     }
 
     /// <summary>v1.0.21 MessageWidget::SetLabel MESSAGE_STYLE_SLOT_MACHINE (750 ticks). The
@@ -515,6 +520,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = true;
         BoardAdviceBigMiddleFast = false;
+        _boardAdviceStyle = BoardAdviceStyle.SlotMachine;
         BoardAdviceTicksRemaining = SlotMachineAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} style=SLOT_MACHINE ticks={SlotMachineAdviceDurationTicks} shown={BoardAdviceShownCount}");
@@ -531,6 +537,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = true;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        _boardAdviceStyle = BoardAdviceStyle.HintTallUnlock;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} style=HINT_TALL_FAST ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
@@ -550,6 +557,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = true;
+        _boardAdviceStyle = BoardAdviceStyle.BigMiddleFast;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} style=BIG_MIDDLE_FAST ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
@@ -903,13 +911,13 @@ public sealed partial class LevelRuntime
         // every other row of the same column that passes the same CanPlantAt predicate (one sun
         // cost, one card use); WALL_NUT/TALL_NUT and PUMPKIN replace their same-kind normal slot.
         ApplyColumnLikePlanting(card, gridX, gridY, placementActorId, imitaterTargetId);
-        if (_tutorialStage == LevelTutorialStage.PickUp)
-            _tutorialStage = LevelTutorialStage.Plant;
-        OnPlantPlaced();
+        // r118 Board::MouseDownWithPlant success branch: ClearAdvice for every water hint.
+        // Local 1051 0x40fd30 clears the water-plant advice BEFORE the tutorial branch; the
+        // tutorial DisplayAdvice uses the same MessageWidget and must survive this plant.
+        ClearBoardAdvice();
+        OnTutorialPlantPlaced(card.SeedId);
         // v1.0.21 Board::AddPlant -> Challenge::PlantAdded 2184-2196 (Seeing Stars only).
         OnSeeingStarsPlantPlaced(gridX, gridY, card.SeedId);
-        // r118 Board::MouseDownWithPlant success branch: ClearAdvice for every water hint.
-        ClearBoardAdvice();
         GD.Print($"LEVEL plant id={card.ActorId} slot={slot} grid=({gridX},{gridY}) sunLeft={_battleSun} " +
                  $"plantsPlaced={_plantsPlaced}");
         return true;
@@ -995,38 +1003,9 @@ public sealed partial class LevelRuntime
                state.GetComponent<ImitaterComponent>() != null;
     }
 
-    private void OnPlantPlaced()
-    {
-        DaveOnBattlePlantPlaced();
-        if (!_tutorialBlocks || _tutorialStage == LevelTutorialStage.None ||
-            Plan.Tutorial is not { Enabled: true } tutorial)
-            return;
-        if (_tutorialStage == LevelTutorialStage.Plant && _plantsPlaced == 1)
-        {
-            var first = tutorial.Steps.FirstOrDefault(step => step.SunCountdownTicks is not null);
-            if (first?.SunCountdownTicks is { } sunTicks)
-                _skySunCountdown = Math.Max(1, sunTicks);
-            _tutorialStage = LevelTutorialStage.Refresh;
-            GD.Print($"LEVEL tutorial PICK_UP -> PLANT -> REFRESH sunCountDown={_skySunCountdown}");
-            return;
-        }
-        if (_plantsPlaced < tutorial.RequiredPlants)
-            return;
-        _tutorialBlocks = false;
-        _tutorialStage = LevelTutorialStage.Completed;
-        var release = tutorial.Steps.FirstOrDefault(step =>
-            step.Trigger == "plantPlaced" && step.ZombieCountdownTicks is not null);
-        if (release?.ZombieCountdownTicks is { } zombieTicks)
-            _waveCountdown = Math.Min(_waveCountdown, Math.Max(1, zombieTicks));
-        else
-            _waveCountdown = Math.Min(_waveCountdown, 99);
-        // 原版教学状态 4：zombieCountdown = zombieCountdownStart = 100，血量提前按新起点算。
-        _waveCountdownStart = _waveCountdown;
-        // Keep the same countdown curve if the tutorial path is enabled later.
-        if (UsesSkySun)
-            _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
-        GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
-    }
+    // v1.0.23: the old four-state 1-1 stub (OnPlantPlaced) is replaced by the original
+    // data-driven 1-1 states 1-4 / 1-2 states 5-8 in LevelRuntime.Tutorial.cs.
+    private void OnPlantPlaced() => DaveOnBattlePlantPlaced();
 
     /// <summary>
     /// Coin::MouseHitTest eligibility + v1.0.10 size-following collection range. 1051 PC

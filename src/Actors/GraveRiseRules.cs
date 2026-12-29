@@ -28,6 +28,19 @@ public static class GraveRiseRules
     /// <summary>UpdateZombiePool HEIGHT_IN_TO_POOL depth = -40 * mScaleZombie; the pool curve's end.</summary>
     public const float PoolDepthAltitude = -40f;
 
+    /// <summary>v1.0.23: altitude at which a rising zombie's live ink settles once GraveRising clears.
+    /// Ordinary graves emerge at altitude 0; pool risers stay at the mInPool depth -40 * total scale
+    /// (the same scale AdvanceGraveRise passes to PoolAltitudeForCounter: reanimScaleY * ZombieScale).</summary>
+    public static float FinalRiseAltitude(bool poolGraveRise, float zombieScale = 1f, float reanimScaleY = 1f) =>
+        poolGraveRise ? PoolDepthAltitude * Math.Max(0.0001f, zombieScale * reanimScaleY) : 0f;
+
+    /// <summary>v1.0.23: vertical offset to add to the current live ink centre during GraveRising to get
+    /// the fixed final-emergence anchor. The current Sprite has -Altitude applied, so
+    /// centre + (currentAltitude - finalAltitude) = the un-shifted body centre at final draw altitude.
+    /// The plain ink query is un-clipped; callers must never use the clipped visible slice here.</summary>
+    public static float HealthAnchorOffsetFromLiveInkY(float currentAltitude, bool poolGraveRise, float zombieScale = 1f, float reanimScaleY = 1f) =>
+        currentAltitude - FinalRiseAltitude(poolGraveRise, zombieScale, reanimScaleY);
+
     /// <summary>UpdateZombieRiseFromGrave pool branch: PvzpAnimateCurve(50,0,counter,-150,-40,LINEAR) * scale.</summary>
     public static float PoolAltitudeForCounter(int phaseCounter, float scale = 1f)
     {

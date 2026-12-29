@@ -44,12 +44,10 @@ public sealed partial class LevelRuntime
             if (card.CooldownTicks > 0)
                 card.CooldownTicks--;
         }
-        if (_tutorialStage == LevelTutorialStage.Refresh &&
-            (_battleCards.Count == 0 || _battleCards[0].CooldownTicks <= 0))
-        {
-            _tutorialStage = LevelTutorialStage.PickUp;
-            GD.Print("LEVEL tutorial REFRESH -> PICK_UP");
-        }
+        // v1.0.23: Board::Update calls UpdateTutorial once per tick (before UpdateGame);
+        // original timer/card-ready/first-wave advice logic lives in LevelRuntime.Tutorial.cs.
+        if (!gameUpdateOnly)
+            TutorialTick();
 
         UpdateSuns();
         // r66: Board::Update money coins after suns, then the HUD coin-bank fade counter.
@@ -363,9 +361,12 @@ public sealed partial class LevelRuntime
     {
         AdvanceSunTokens();
 
-        // Tutorial PICK_UP/PLANT before the first plant: no random sky sun.
-        if (_tutorialBlocks && _plantsPlaced == 0 &&
-            _tutorialStage is LevelTutorialStage.PickUp or LevelTutorialStage.Plant)
+        // Local 1051 UpdateSunSpawning 0x413a70 (0x413a73): skip only when tutorialState==13,
+        // or tutorialState is 1/2 AND mPlants.mSize==0. State 3 is NOT skipped: its
+        // sunCountDown=200 counts down and spawns the first sky sun while waiting for the
+        // packet refresh. 1-2 states 5..8 never skip. (Zombie spawning is the {1,2,3,13}
+        // set in UpdateZombieSpawning 0x413d00, driven by tutorial.blockSpawningStates.)
+        if ((TutorialState is 1 or 2) && TutorialLivePlantCount() == 0)
             return;
         // HasConveyorBeltSeedBank: UpdateSunSpawning returns before the sky-sun roll.
         if (!UsesSkySun)
@@ -430,14 +431,14 @@ public sealed partial class LevelRuntime
 
         if (_plantsPlaced == 0 && BattleTick >= 10)
         {
-            if (_tutorialStage == LevelTutorialStage.PickUp && _battleCards.Count > 0)
+            if (TutorialState == 1 && _battleCards.Count > 0)
                 SelectBattleCard(0);
             TryPlant(0, 1, 2);
         }
         else if (_plantsPlaced == 1 && _battleSun >= 100 && _battleCards.Count > 0 &&
                  _battleCards[0].CooldownTicks <= 0)
         {
-            if (_tutorialStage == LevelTutorialStage.PickUp)
+            if (TutorialState == 1)
                 SelectBattleCard(0);
             TryPlant(0, 3, 2);
         }

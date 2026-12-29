@@ -583,6 +583,70 @@ public sealed class LevelTutorialDefinition
     public List<int> BlockSpawningStates { get; set; } = new();
 
     public List<LevelTutorialStepDefinition> Steps { get; set; } = new();
+
+    // v1.0.23: original 1051 Board::SetTutorialState / UpdateTutorial (1-1 states 1-4,
+    // 1-2 states 5-8). All texts, styles, timers, arrow slots and countdown overrides
+    // come from this block; the runtime keeps only the original transition graph.
+    public bool FirstAdventureOnly { get; set; } = true;
+    /// <summary>Original tutorial family: "level1" (1-1) or "level2" (1-2).</summary>
+    public string Kind { get; set; } = string.Empty;
+    public int InitialState { get; set; }
+    public int PlantsToComplete { get; set; } = 2;
+    public int SunflowersToComplete { get; set; } = 3;
+    public string SunflowerSeedId { get; set; } = "SUNFLOWER";
+    public int SunflowerPacketSlot { get; set; } = 1;
+    /// <summary>Per-state display/timer data. Several entries may share State; the first
+    /// matching plant-count branch wins (MinPlants inclusive, MaxPlants inclusive, -1 = none).</summary>
+    public List<LevelTutorialEntryDefinition> Entries { get; set; } = new();
+    /// <summary>1-2 startup: DisplayAdvice(ADVICE_PLANT_SUNFLOWER1, TUTORIAL_LEVEL2) + timer=500.</summary>
+    public LevelTutorialAdviceDefinition? StartAdvice { get; set; }
+    public int StartTimerTicks { get; set; }
+    /// <summary>UpdateTutorial timer==0: state 1 -> ADVICE_CLICK_PEASHOOTER + arrow 0;
+    /// states 5/6/7 -> ADVICE_PLANT_SUNFLOWER2.</summary>
+    public LevelTutorialAdviceDefinition? TimerAdvice { get; set; }
+    /// <summary>1-2 states 5/6/7 while first wave not started and zombie countdown == 750.</summary>
+    public LevelTutorialAdviceDefinition? FirstWaveAdvice { get; set; }
+    public int FirstWaveCountdownTicks { get; set; } = 750;
+    /// <summary>1051 Board::Plant state 6: planted SUNFLOWER and count == 2.</summary>
+    public LevelTutorialAdviceDefinition? SecondSunflowerAdvice { get; set; }
+    /// <summary>SeedPacket::Draw tutorial gray flash (GetFlashingColor(mainCounter,75)).</summary>
+    public LevelTutorialFlashDefinition? Flash { get; set; }
+}
+
+/// <summary>v1.0.23 tutorial state entry (see LevelTutorialDefinition.Entries).</summary>
+public sealed class LevelTutorialEntryDefinition
+{
+    public int State { get; set; }
+    public int MinPlants { get; set; }
+    public int MaxPlants { get; set; } = -1;
+    public string AdviceKey { get; set; } = string.Empty;
+    public string MessageStyle { get; set; } = string.Empty;
+    public bool ClearAdvice { get; set; }
+    /// <summary>-2 = leave unchanged, -1 = disarm, otherwise timer value.</summary>
+    public int TimerTicks { get; set; } = -2;
+    /// <summary>-2 = unchanged, -1 = TutorialArrowRemove, >= 0 = TutorialArrowShow at packet slot.</summary>
+    public int ArrowSlot { get; set; } = -2;
+    public int SunCountdownTicks { get; set; } = -1;
+    public int ZombieCountdownTicks { get; set; } = -1;
+    public int ZombieCountdownStartTicks { get; set; } = -1;
+    /// <summary>Set both zombie countdown and start to this value when currentWave == 0.</summary>
+    public int ZombieCountdownIfWaveZeroTicks { get; set; } = -1;
+}
+
+/// <summary>v1.0.23 tutorial advice descriptor: key + MessageStyle name.</summary>
+public sealed class LevelTutorialAdviceDefinition
+{
+    public string AdviceKey { get; set; } = string.Empty;
+    public string MessageStyle { get; set; } = string.Empty;
+    public int ArrowSlot { get; set; } = -1;
+}
+
+/// <summary>v1.0.23 tutorial seed packet gray flash descriptor.</summary>
+public sealed class LevelTutorialFlashDefinition
+{
+    public int State { get; set; }
+    public int Slot { get; set; }
+    public bool RequireTimerMinusOne { get; set; }
 }
 
 /// <summary>教学脚本的一步（状态 + 触发 + 动作）。</summary>
@@ -706,7 +770,7 @@ public sealed class LevelRewardDefinition
     /// <summary>掉落实物贴图（非 seed 类）：空 = trophy 用 trophy_hi_res.png、shovel 用 Shovel_hi_res.png、carkeys 用 CarKeys.png；seed 由 SeedPacketRenderer 按 SeedId 合成卡包。</summary>
     public string DropTexture { get; set; } = string.Empty;
 
-    /// <summary>掉落绘制缩放；null = seed 1.0 / 普通 COIN_TROPHY 0.5 / gold_sunflower 0.6 / shovel 0.5。银向日葵由 reward JSON 显式 dropScale=0.6。</summary>
+    /// <summary>掉落绘制缩放；null = seed 1.0 / 普通 COIN_TROPHY 0.5 / money_bag 0.5 / gold_sunflower 0.6 / shovel 0.5。银向日葵由 reward JSON 显式 dropScale=0.6。</summary>
     public float? DropScale { get; set; }
 
     /// <summary>掉落实物横向 cel 数（原版 IMAGE_SUNFLOWER_TROPHY 两格条）；null/1 = 整张贴图。只控制掉落绘制，不影响 AwardScreen.awardArtCel*。</summary>
@@ -715,25 +779,25 @@ public sealed class LevelRewardDefinition
     /// <summary>掉落实物 0 基 cel 列号；仅 DropTextureCelCount &gt; 1 时生效（0=银向日葵，1=金向日葵）。</summary>
     public int DropTextureCel { get; set; }
 
-    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=38；note=39；almanac/carkeys=40；普通 COIN_TROPHY=41.5（hi_res166×.5 后从 mPosX−mWidth/2 的中心缩放）；gold_sunflower=73.5；其余沿用包中心 25）。银/金向日葵详见 JSON 与 BuildAwardReward。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=38；note=39；almanac/carkeys/taco/watering_can=40；普通 COIN_TROPHY=41.5；money_bag=45.5；gold_sunflower=73.5）。本端口始终围绕视觉中心绘制，因此 scale==1 的原版左上角分支要换算成 top-left+半宽；不能用左上角当中心。</summary>
     public float? DropOffsetX { get; set; }
 
-    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 Y 偏移；null = 原版 Coin::Draw 几何（shovel=42.5；note=26；almanac/carkeys=40；普通 COIN_TROPHY=36.5；gold_sunflower=134.5；其余沿用包中心 35）。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 Y 偏移；null = 原版 Coin::Draw 几何（shovel=42.5；note=26；almanac/carkeys/taco/watering_can=40；普通 COIN_TROPHY=36.5；money_bag=46.5；gold_sunflower=134.5）。</summary>
     public float? DropOffsetY { get; set; }
 
     /// <summary>落物落地后附着的 pickup 粒子系统（原版 Coin::Update→AddTodParticle；所有 IsLevelAward 的 CoinGetsBouncyArrow=true）：空 = 按 Kind 默认（seed=seed_packet；shovel/note/almanac/carkeys/taco/watering_can/trophy/gold_sunflower/money_bag=award_pickup_arrow；其余 none）；none 可禁用。</summary>
     public string DropPickupEffect { get; set; } = string.Empty;
 
-    /// <summary>落地 pickup 粒子系统原点相对掉落原点的 X 偏移；null = 原版 Coin::Update 508-529（seed=25；shovel=40；note=39；almanac/carkeys=40；普通 COIN_TROPHY=43.5=mWidth83/2+2；COIN_AWARD_GOLD_SUNFLOWER=72.5=mWidth157/2−6；其它沿用 EffectiveDropOffsetX）。</summary>
+    /// <summary>落地 pickup 粒子系统原点相对掉落原点的 X 偏移；null = 原版 Coin::Update 508-529（seed=25；shovel/almanac/carkeys/taco/watering_can=40；note=39；普通 COIN_TROPHY=43.5=mWidth83/2+2；money_bag=47.5=mWidth91/2+2；gold_sunflower=72.5=mWidth157/2−6）。</summary>
     public float? DropPickupOffsetX { get; set; }
 
-    /// <summary>落地 pickup 粒子系统原点相对掉落原点的 Y 偏移；null = seed=-25；shovel/almanac/carkeys=-20；note=-34；普通 COIN_TROPHY=-28.5=mHeight63/2−60；COIN_AWARD_GOLD_SUNFLOWER=34.5=mHeight269/2−60−40（AwardPickupArrow glow emitter 再加 +62）。</summary>
+    /// <summary>落地 pickup 粒子系统原点相对掉落原点的 Y 偏移；null = seed=-25；shovel/almanac/carkeys/taco/watering_can=-20；note=-34；普通 COIN_TROPHY=-28.5；money_bag=-23=mHeight78/2−60−2；gold_sunflower=34.5=mHeight269/2−60−40（AwardPickupArrow glow emitter 再加 +62）。</summary>
     public float? DropPickupOffsetY { get; set; }
 
-    /// <summary>收集飞行阶段 Award.xml 光束/光晕及目标点相对掉落原点的 X 偏移（原版 Coin::Collect 用 mWidth/2,mHeight/2）；null = shovel/almanac/carkeys等80px 40；普通 COIN_TROPHY 41.5；gold_sunflower 78.5；其余 25。</summary>
+    /// <summary>收集飞行阶段 Award.xml 光束/光晕及目标点相对掉落原点的 X 偏移（原版 Coin::Collect 用 mWidth/2,mHeight/2）；null = 80px 特殊道具40；note39；seed25；普通 COIN_TROPHY 41.5；money_bag45.5；gold_sunflower78.5。</summary>
     public float? DropCollectCenterX { get; set; }
 
-    /// <summary>收集飞行阶段 Award.xml 光束/光晕及目标点相对掉落原点的 Y 偏移；null = 80px 特殊道具 40；普通 COIN_TROPHY 31.5；gold_sunflower 134.5；其余 35。</summary>
+    /// <summary>收集飞行阶段 Award.xml 光束/光晕及目标点相对掉落原点的 Y 偏移；null = 80px 特殊道具40；note26；seed35；普通 COIN_TROPHY31.5；money_bag39；gold_sunflower134.5。</summary>
     public float? DropCollectCenterY { get; set; }
 
     /// <summary>关卡淡出填充色：null = 按 Kind 默认（note→black，其余→white）；white / black 可显式覆盖。</summary>
@@ -808,19 +872,24 @@ public sealed class LevelRewardDefinition
     [JsonIgnore] public string EffectiveKind => string.IsNullOrWhiteSpace(Kind) ? "seed" : Kind.Trim().ToLowerInvariant();
     [JsonIgnore] public string EffectiveSeedId => !string.IsNullOrWhiteSpace(SeedId) ? SeedId.Trim() : Seeds.FirstOrDefault()?.Trim() ?? string.Empty;
     [JsonIgnore] public string EffectiveDropTexture => !string.IsNullOrWhiteSpace(DropTexture) ? DropTexture.Trim()
-        : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", "carkeys" => "CarKeys.png", "taco" => "Taco.png", "watering_can" => "WateringCan.png", _ => string.Empty };
-    [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind switch { "trophy" => 0.5f, "gold_sunflower" => 0.6f, "shovel" => 0.5f, _ => 1.0f });
+        : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "money_bag" => "moneybag_hi_res.png", "shovel" => "Shovel_hi_res.png", "carkeys" => "CarKeys.png", "taco" => "Taco.png", "watering_can" => "WateringCan.png", _ => string.Empty };
+    [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind switch { "trophy" => 0.5f, "money_bag" => 0.5f, "gold_sunflower" => 0.6f, "shovel" => 0.5f, _ => 1.0f });
     // 非 seed 绘制以贴图中心相对 coin 原点定位。原版 COIN_NOTE_SMALL 78x52 以 coin+(0,0) 为左上角、scale=1，
     // 故可见中心 = coin+(39,26)；其 AwardPickupArrow 附着原点 = coin+(mWidth/2, mHeight/2-60) = coin+(39,-34)。
-    // almanac: original COIN_ALMANAC draws IMAGE_ALMANAC (80x80) at the coin origin with no offset/scale.
-    // taco: Coin.cpp:183-188 mWidth=mHeight=IMAGE_TACO(80); Coin.cpp:961-964 draws IMAGE_TACO at mPos
-    // with aOffsetX=aOffsetY=0 and scale 1 → visible rect = coin+(0..80), centre coin+(40,40).
+    // Coin.cpp:993 -> TodDrawImageCelCenterScaledF 750-760: at scale==1 the function calls
+    // DrawImageF(image, posX, posY, srcRect) -> the position is the TOP-LEFT. This port's DrawAward
+    // always draws around a centre, so scale-1 kinds store top-left+(w/2,h/2): 80x80 items
+    // (almanac/carkeys/taco/watering_can) => coin+(40,40); note 78x52 => coin+(39,26).
+    // At mScale>1 (collection flight) the original takes the centre branch around that same
+    // visual centre, so these values are also right for the whole collect flight.
+    // money_bag: Coin.cpp:272-277,903-909 mWidth=IMAGE_MONEYBAG 91x78; hi_res182x171@.5 with
+    // aOffset(-mWidth/2,-mHeight/2)=(-45.5,-39) => visible centre coin+(45.5,46.5).
     // COIN_TROPHY (Coin.cpp:914-920): mWidth/mHeight=IMAGE_TROPHY 83x63; draws trophy_hi_res 166x136 at 0.5
     // with aOffset(-41.5,-31.5) around the tex centre => centre is coin+(41.5,36.5).
     // COIN_AWARD_GOLD_SUNFLOWER (Coin.cpp:927-933): IMAGE_SUNFLOWER_TROPHY cel1 157x269@.6, aOffsetX=-5 =>
     // visible centre coin+(73.5,134.5). Silver is a data record (5-10) with explicit same geometry except cel0.
-    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind switch { "shovel" => 38f, "note" => 39f, "almanac" => 0f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, "trophy" => 41.5f, "gold_sunflower" => 73.5f, _ => 25f });
-    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind switch { "shovel" => 42.5f, "note" => 26f, "almanac" => 0f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, "trophy" => 36.5f, "gold_sunflower" => 134.5f, _ => 35f });
+    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind switch { "shovel" => 38f, "note" => 39f, "almanac" => 40f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, "trophy" => 41.5f, "money_bag" => 45.5f, "gold_sunflower" => 73.5f, _ => 25f });
+    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind switch { "shovel" => 42.5f, "note" => 26f, "almanac" => 40f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, "trophy" => 36.5f, "money_bag" => 46.5f, "gold_sunflower" => 134.5f, _ => 35f });
     [JsonIgnore] public string EffectiveDropPickupEffect
     {
         get
@@ -836,14 +905,17 @@ public sealed class LevelRewardDefinition
     // almanac: Coin::AddPickupParticle uses mWidth/2=40, mHeight/2-60=-20 for the 80x80 IMAGE_ALMANAC.
     // Coin::Update 508-529: COIN_TROPHY adds +2 in X (mWidth83/2+2=43.5), Y=mHeight63/2-60=-28.5.
     // Silver/gold sunflowers use mWidth157/2-6=72.5, mHeight269/2-60-40=34.5. Silver sets this explicitly in JSON.
-    [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, "almanac" => 40f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, "trophy" => 43.5f, "gold_sunflower" => 72.5f, _ => EffectiveDropOffsetX });
-    [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, "almanac" => -20f, "carkeys" => -20f, "taco" => -20f, "watering_can" => -20f, "trophy" => -28.5f, "gold_sunflower" => 34.5f, _ => EffectiveDropOffsetY - 60f });
+    // money_bag: Coin.cpp:516-519 adds +2 X and -2 Y extra => (45.5+2,39-60-2)=(47.5,-23).
+    [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, "note" => 39f, "almanac" => 40f, "carkeys" => 40f, "taco" => 40f, "watering_can" => 40f, "trophy" => 43.5f, "money_bag" => 47.5f, "gold_sunflower" => 72.5f, _ => EffectiveDropOffsetX });
+    [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, "note" => -34f, "almanac" => -20f, "carkeys" => -20f, "taco" => -20f, "watering_can" => -20f, "trophy" => -28.5f, "money_bag" => -23f, "gold_sunflower" => 34.5f, _ => EffectiveDropOffsetY - 60f });
     // Coin::Collect: AddPvzpParticle(mPosX+mWidth/2, mPosY+mHeight/2, ..., PARTICLE_SEED_PACKET_PICKUP).
     // The collect-flight Award.xml system uses the coin's logical size: COIN_SHOVEL is 80x80 →
     // coin+(40,40). Seed packets and the other unchanged reward kinds keep coin+(25,35).
     // COIN_TROPHY mWidth/mHeight=83/63 => 41.5/31.5. Sunflower trophy mWidth/mHeight=157/269 => 78.5/134.5.
-    [JsonIgnore] public float EffectiveDropCollectCenterX => DropCollectCenterX ?? (EffectiveKind switch { "shovel" or "almanac" or "carkeys" or "taco" or "watering_can" => 40f, "trophy" => 41.5f, "gold_sunflower" => 78.5f, _ => 25f });
-    [JsonIgnore] public float EffectiveDropCollectCenterY => DropCollectCenterY ?? (EffectiveKind switch { "shovel" or "almanac" or "carkeys" or "taco" or "watering_can" => 40f, "trophy" => 31.5f, "gold_sunflower" => 134.5f, _ => 35f });
+    // Coin::Collect uses the logical mWidth/2,mHeight/2 for every type: note78x52 =>39,26;
+    // money_bag91x78 =>45.5,39. The scale-1 80x80 items already have 40,40; seed50x70 =>25,35.
+    [JsonIgnore] public float EffectiveDropCollectCenterX => DropCollectCenterX ?? (EffectiveKind switch { "shovel" or "almanac" or "carkeys" or "taco" or "watering_can" => 40f, "note" => 39f, "trophy" => 41.5f, "money_bag" => 45.5f, "gold_sunflower" => 78.5f, _ => 25f });
+    [JsonIgnore] public float EffectiveDropCollectCenterY => DropCollectCenterY ?? (EffectiveKind switch { "shovel" or "almanac" or "carkeys" or "taco" or "watering_can" => 40f, "note" => 26f, "trophy" => 31.5f, "money_bag" => 39f, "gold_sunflower" => 134.5f, _ => 35f });
     [JsonIgnore] public string EffectiveFade =>
         string.Equals(Fade?.Trim(), "black", StringComparison.OrdinalIgnoreCase) ||
         (string.IsNullOrWhiteSpace(Fade) && EffectiveKind == "note") ? "black" : "white";
@@ -1411,6 +1483,12 @@ public sealed class LevelChooserFlowDefinition
 public sealed class LevelReadySetPlantDefinition
 {
     public bool Enabled { get; set; }
+
+    /// <summary>v1.0.23 1051 CutScene::StartLevelIntro (source-12.md:170,187; flow:90-105):
+    /// mReadySetPlantTime = 0 when mode0 + first-time adventure + mLevel &lt; 3; otherwise 1830.
+    /// false = the configured Ready banner/cue only plays on replay (AdventureFinished),
+    /// never in first-time adventure (1-1 / 1-2 → first-run Battle starts at lawn end 8550).</summary>
+    public bool FirstAdventureEnabled { get; set; } = true;
 
     /// <summary>横幅时长（原版 TimeReadySetPlantEnd - Start = 1830 tick）。</summary>
     public int DurationTicks { get; set; } = 1830;

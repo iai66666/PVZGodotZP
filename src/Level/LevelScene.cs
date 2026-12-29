@@ -7518,6 +7518,10 @@ public partial class LevelScene : Control
                 // taking priority over unaffordable/cooldown grayness.
                 if (_runtime.WhackTutorialPickSeed)
                     style = style with { Grayness = _runtime.WhackTutorialFlashGrayness };
+                // v1.0.23 SeedPacket::Draw 0x488220 tutorial flash: 1-1 state 1 (timer -1,
+                // peashooter packet) and 1-2 state 5 (sunflower packet) -> GetFlashingColor(75).
+                if (card.SelectIndex == _runtime.TutorialFlashCardSlot)
+                    style = style with { Grayness = _runtime.TutorialFlashGrayness };
                 _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice,
                     imitaterTargetId: card.ImitaterTargetId);
             }
@@ -8132,6 +8136,8 @@ public partial class LevelScene : Control
         DrawDaveAdvice(canvas);
         // r118: Board::DisplayAdvice plain MessageWidget (water planting hints).
         DrawBoardAdvice(canvas);
+        // v1.0.23: original 1-1/1-2 TutorialArrowShow particle (persists independently of advice).
+        DrawTutorialArrow(canvas);
         if (_runtime.HouseLabelAlpha > 0f && _fontHouse != null && !string.IsNullOrEmpty(_runtime.HouseLabel))
         {
             // Fade the outline together with the fill; an opaque outline turns the label into

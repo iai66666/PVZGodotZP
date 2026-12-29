@@ -65,10 +65,16 @@ public static class MiniGameChallengeRules
                 DropTexture = "moneybag_hi_res.png",
                 DropScale = 0.5f,
                 DropPickupEffect = "award_pickup_arrow",
-                DropOffsetX = 25f,
-                DropOffsetY = 35f,
-                DropCollectCenterX = 25f,
-                DropCollectCenterY = 35f,
+                // Coin.cpp:272-277,903-909: IMAGE_MONEYBAG logical 91x78, hi_res182x171@.5
+                // with aOffset(-mWidth/2,-mHeight/2)=(-45.5,-39) => visible centre coin+(45.5,46.5).
+                // Pickup origin (Coin.cpp:510-519): mWidth/2+2=47.5, mHeight/2-60-2=-23.
+                // Collect centre (Coin.cpp:1216 etc): mWidth/2,mHeight/2 = (45.5,39).
+                DropOffsetX = 45.5f,
+                DropOffsetY = 46.5f,
+                DropPickupOffsetX = 47.5f,
+                DropPickupOffsetY = -23f,
+                DropCollectCenterX = 45.5f,
+                DropCollectCenterY = 39f,
                 AwardButtonLabelKey = "MAIN_MENU_BUTTON",
                 AwardTitleKey = "GOT_TROPHY",
                 Text = "",
