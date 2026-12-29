@@ -270,6 +270,68 @@ public static class SeedChooserPolicy
             };
         }
 
+        // v1.0.21 LAST_STAND: SeedChooserScreen::SeedNotAllowedToPick 319-323 removes the five
+        // sun-producing seeds from the chooser; normal challenge chooser (always shown; the
+        // player picks up to the bank size from the unlocked seeds once those five are gone).
+        if (definition.LastStand is { Enabled: true } lastStandRules)
+        {
+            IReadOnlyList<string> lastStandPool = candidates;
+            if (lastStandRules.BannedSeeds is { Count: > 0 } bannedList)
+            {
+                var banned = new HashSet<string>(bannedList, StringComparer.OrdinalIgnoreCase);
+                lastStandPool = candidates.Where(id => !banned.Contains(id)).ToList();
+            }
+            var lastStandTarget = Math.Min(effectiveCapacity, lastStandPool.Count);
+            return new SeedChooserDecision
+            {
+                Policy = policy,
+                ShowChooser = true,
+                Pool = lastStandPool,
+                Required = lastStandTarget,
+                AutoSeeds = Array.Empty<string>(),
+                AvailableCount = lastStandPool.Count,
+                EffectiveCapacity = effectiveCapacity,
+                BaseCapacity = baseCapacity,
+                Purchases = purchases,
+                RetailSeedsAvailable = retailAvailable,
+                Reason = $"last_stand: chooser always, banned sun producers withheld, target min(cap {effectiveCapacity}, available {lastStandPool.Count}) = {lastStandTarget}",
+            };
+        }
+
+        // v1.0.21 Seeing Stars: Board::ChooseSeedsOnCurrentLevel 1637-1652 is always true for
+        // this non-adventure, non-conveyor, banked mode, and SeedChooserScreen ctor 192-202
+        // force-banks STARFRUIT in slot 0 even when the profile has not unlocked it yet.
+        if (string.Equals(definition.MinigameMode, "seeing_stars", StringComparison.OrdinalIgnoreCase))
+        {
+            var starsPool = candidates.ToList();
+            if (!starsPool.Any(id => string.Equals(id, "STARFRUIT", StringComparison.OrdinalIgnoreCase)))
+            {
+                starsPool.Add("STARFRUIT");
+                var seedOrder = data.Plants.ToDictionary(plant => plant.Id, plant => plant.SeedIndex,
+                    StringComparer.OrdinalIgnoreCase);
+                starsPool.Sort((left, right) => seedOrder.GetValueOrDefault(left, int.MaxValue)
+                    .CompareTo(seedOrder.GetValueOrDefault(right, int.MaxValue)));
+            }
+            // SeedChooserScreen mNumPackets = min(6+purchases, GetSeedsAvailable()): the retail
+            // count gates how many cards the bank holds even though this port normally uses the
+            // unlocked pool size. For the forced-Starfruit fresh-profile edge this yields target 1.
+            var starsTarget = Math.Min(Math.Min(effectiveCapacity, Math.Max(1, retailAvailable)), starsPool.Count);
+            return new SeedChooserDecision
+            {
+                Policy = policy,
+                ShowChooser = true,
+                Pool = starsPool,
+                Required = starsTarget,
+                AutoSeeds = Array.Empty<string>(),
+                AvailableCount = starsPool.Count,
+                EffectiveCapacity = effectiveCapacity,
+                BaseCapacity = baseCapacity,
+                Purchases = purchases,
+                RetailSeedsAvailable = retailAvailable,
+                Reason = $"seeing_stars: chooser always, Starfruit forced into pool, target min(cap {effectiveCapacity}, pool {starsPool.Count}) = {starsTarget}",
+            };
+        }
+
         if (policy == SeedChooserPolicyKind.UnlockCount)
         {
             var show = candidates.Count > effectiveCapacity;

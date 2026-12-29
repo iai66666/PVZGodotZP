@@ -68,6 +68,9 @@ public sealed partial class LevelRuntime
         if (AutoDemo)
             UpdateAutoDemo();
         UpdateWaves();
+        // v1.0.21 Challenge::Update 1953-1956 -> UpdateRainingSeeds runs after Board::UpdateGame
+        // waves, before the later Ice/fog/progress counters (same Challenge::Update block).
+        TickRainingSeedsAfterWaves();
         // Board::UpdateGame 5686-5697: after UpdateZombieSpawning (and UpdateIce) the board
         // Ice-shroom pool-freeze counter is decremented once per 100 Hz tick. IceZombies set
         // it during UpdateGameObjects (earlier this same Step), so 300 becomes 299 now.
@@ -94,6 +97,8 @@ public sealed partial class LevelRuntime
         // (stage retire + next-stage chooser). Ticks after UpdateWaves like Challenge::Update.
         if (IsSurvivalMode)
             TickSurvivalStageCounter();
+        if (IsLastStandMode)
+            TickLastStandBattle();
         // r141 review F-03: the conveyor is NOT ticked here anymore. Board::Update order is
         // UpdateGame(UpdateZombieSpawning)→UpdateFog→Challenge::Update(Stormy→Rain→Conveyor);
         // Step calls UpdateStormyNightTick/UpdateRainTick/TickConveyorAfterWaves after fog.
@@ -111,6 +116,18 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void UpdateProgressMeter()
     {
+        // v1.0.21 SLOT_MACHINE: Challenge::UpdateSlotMachine 1776 replaces the wave-progress
+        // meter with banked sun/2000 -> 0..150 (PvzpAnimateCurve linear, FloatRoundToInt).
+        if (SlotMachineActive)
+        {
+            var slotSun = Math.Clamp(_battleSun, 0, 2000);
+            _progressMeterWidth = (int)(150f * slotSun / 2000f + 0.5f);
+            return;
+        }
+        // v1.0.21 Beghouled: Challenge::UpdateBeghouled 1297 drives mProgressMeterWidth from the
+        // match score (0..75 -> 0..150); the wave-progress formula below must not overwrite it.
+        if (BeghouledActive)
+            return;
         // Board::UpdateProgressMeter 5447-5460: final Boss levels replace the wave meter entirely.
         // mProgressMeterWidth = 150*(mBodyMaxHealth-mBodyHealth)/mBodyMaxHealth while the boss is
         // alive; once dead it is pinned 150. This branch is intentionally before the wave-index
@@ -312,10 +329,13 @@ public sealed partial class LevelRuntime
             // Grounded sun: Coin::UpdateFall's mDisappearCounter++ after mHitGround. Scale
             // growth for FROM_PLANT keeps running after it lands. At 750 ticks StartFade()
             // sets mFadeCount=15; the fade runs on the following ticks (above).
-            sun = sun with { Age = sun.Age + 1 };
+            // Coin.cpp 565-575 (1051): LAST_STAND while the challenge state is not ONSLAUGHT
+            // skips the disappear counter and StartFade entirely (coins persist during prep).
+            var lastStandPrep = IsLastStandMode && !_lastStandOnslaught;
+            sun = sun with { Age = sun.Age + (lastStandPrep ? 0 : 1) };
             if (sun.FromPlant)
                 sun = sun with { Scale = SunCoinRules.GrowProducedScale(sun.Scale, sun.Value) };
-            if (sun.Age >= SunCoinRules.SunDisappearTicks)
+            if (!lastStandPrep && sun.Age >= SunCoinRules.SunDisappearTicks)
                 sun = sun with { FadeTicks = SunCoinRules.SunFadeTicks };
             _suns[i] = sun;
         }
@@ -772,6 +792,27 @@ public sealed partial class LevelRuntime
                 _projectiles.RemoveAt(i);
                 continue;
             }
+            // v1.0.21 ZOMBIE_PEA (ProjectileDefinition.AttacksPlants): Projectile::CheckForCollision
+            // 311-325 tests FindCollisionTargetPlant instead of zombie bodies. Same-row live plants
+            // (low plants excluded), horizontal GetRectOverlap > 8, then the eating-order top plant
+            // of that cell; health -= 20, eaten flash 25, FOLEY_SPLAT, PARTICLE_PEA_SPLAT at
+            // (mPosX-3, mPosY+17) renderOrder+1, Die. CheckForHighGround still runs afterwards.
+            if (projectile.Definition.AttacksPlants)
+            {
+                if (TryHitPlantWithZombiePea(combat, projectile))
+                {
+                    DetachProjectileTrail(projectile.Id);
+                    _projectiles.RemoveAt(i);
+                    continue;
+                }
+                if (ProjectileCheckForHighGround(combat, projectile))
+                {
+                    _projectiles.RemoveAt(i);
+                    continue;
+                }
+                projectile.AfterSurvivingTick(Plan.Terrain);
+                continue;
+            }
             // r116 3-3 Projectile.cpp:301 CheckForCollision early-out: a pea whose shadow is
             // more than 90 px below its flight Y skips the zombie collision test this tick
             // (Threepeater off-row peas). The shadow slope hand-off still runs after the tick.
@@ -928,6 +969,63 @@ public sealed partial class LevelRuntime
     /// impact cues + world splat, or for FIREBALL the ignite cue + capped same-row splash + the
     /// small pop reanimation (no splat). Detaches the trail so the caller removes the projectile.
     /// </summary>
+    // v1.0.21 Projectile.cpp 170-187 (FindCollisionTargetPlant for PROJECTILE_ZOMBIE_PEA) and
+    // 311-325 (collision). Zombie peas cannot hit Puff-shroom, Sun-shroom, Potato Mine, Spikeweed,
+    // Spikerock or Lily Pad; after the first overlapping plant they hit the TOPPLANT_EATING_ORDER
+    // plant of that plant's column (pumpkin shell, then normal, then under plant).
+    private static readonly HashSet<string> ZombiePeaIgnoredPlantIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PUFF_SHROOM", "SUN_SHROOM", "POTATO_MINE", "SPIKEWEED", "SPIKEROCK", "LILY_PAD",
+    };
+
+    private bool TryHitPlantWithZombiePea(IActorCombatBridge combat, BattleProjectile projectile)
+    {
+        if (Bridge is not ActorSceneBridge scene)
+            return false;
+        var plants = scene.PlantInstances;
+        ActorInstance? firstHit = null;
+        for (var i = 0; i < plants.Count; i++)
+        {
+            var plant = plants[i];
+            if (plant is null || !plant.IsPlant || !plant.IsAlive || plant.RemoveRequested)
+                continue;
+            if (plant.Row != projectile.Row)
+                continue;
+            var seedId = !string.IsNullOrEmpty(plant.ImitaterTargetId)
+                ? plant.ImitaterTargetId : plant.Definition.LegacyId;
+            if (ZombiePeaIgnoredPlantIds.Contains(seedId))
+                continue;
+            var (rectLeft, rectWidth) = PlantStackRules.RectSpan(plant.Definition);
+            var plantLeft = plant.X + rectLeft;
+            var plantRight = plantLeft + rectWidth;
+            var projectileLeft = projectile.X - 15f;
+            var projectileRight = projectile.X + 40f;
+            var overlap = MathF.Min(projectileRight, plantRight) - MathF.Max(projectileLeft, plantLeft);
+            if (overlap > 8f)
+            {
+                firstHit = plant;
+                break;
+            }
+        }
+        if (firstHit is null)
+            return false;
+        var column = PlantStackRules.CellColumn(firstHit);
+        var top = PlantStackRules.GetTopPlantAt(plants, column, firstHit.Row, PlantPriority.EatingOrder) ?? firstHit;
+        if (top is null || !top.IsPlant || !top.IsAlive)
+            return false;
+        top.RefreshEatenFlash(25, Tick);
+        scene.InvalidateTickScopedSnapshots();
+        var healthBefore = top.Health;
+        // No umbrella check in the source ZOMBIE_PEA branch: direct health subtraction.
+        combat.ApplyDamageToActor((int)top.Handle, projectile.Damage, DamageKind.Normal);
+        Audio.PlayCue("hit"); // FOLEY_SPLAT
+        _projectileParticles.Spawn(ProjectileSplatKind.Pea, projectile.X - 3f, projectile.Y + 17f, projectile.Row);
+        if (CombatTrace.Enabled)
+            GD.Print($"LEVEL zombie pea hit plant id={projectile.Id} type={projectile.ProjectileId} damage={projectile.Damage} " +
+                     $"hitX={projectile.X:F1} plant={top.Handle} column={column} healthBefore={healthBefore} healthAfter={top.Health} flash={top.EatenFlashCountdown}");
+        return true;
+    }
+
     private bool ProjectileCheckForHighGround(IActorCombatBridge combat, BattleProjectile projectile)
     {
         if (!projectile.CheckForHighGround(Plan.Terrain))

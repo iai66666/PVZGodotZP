@@ -106,7 +106,8 @@ public sealed partial class LevelRuntime
     /// </summary>
     internal void UpdateRainTick()
     {
-        if (!IsStormyNight)
+        // Challenge::Update 1905-1908 calls UpdateRain for RAINING_SEEDS as well as Stormy Night.
+        if (!IsStormyNight && !RainingSeedsActive)
             return;
         _rainCounter--;
         if (_rainCounter >= 0)

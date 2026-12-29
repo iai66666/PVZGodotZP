@@ -24,7 +24,13 @@ public sealed partial class LevelRuntime
         var potPlant = Data.GetPlant("FLOWER_POT");
         if (!Bridge.TryGetActorIdForSeed(potPlant.SeedIndex, out var actorId) || string.IsNullOrEmpty(actorId))
             return;
-        var cells = FlowerPotRules.PreplacedRoofCells(Definition.Index, columnChallenge: false, stageHasRoof: true);
+        // CutScene::AddFlowerPots 1036-1058 runs with mBoard->mLevel == 0 in every Challenge
+        // mode (Board::InitLevel: mLevel = IsAdventureMode() ? profile level : 0), so the
+        // adventure 41/42/43..50 column branches do not apply. Column Like You See 'Em then
+        // takes the explicit COLUMN branch = 8 columns (40 pots); other roof mini-games use
+        // the StageHasRoof fallback = 3 columns. Adventure levels keep their inherited index.
+        var sourceLevel = string.IsNullOrWhiteSpace(Plan.ChallengeModeId) ? Definition.Index : 0;
+        var cells = FlowerPotRules.PreplacedRoofCells(sourceLevel, columnChallenge: ColumnLikeActive, stageHasRoof: true);
         foreach (var (gridX, gridY) in cells)
         {
             var x = BoardGeometry.GridToPixelX(gridX);

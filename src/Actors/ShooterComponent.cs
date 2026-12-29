@@ -138,7 +138,10 @@ public sealed class ShooterComponent : IActorComponent
     private bool HasLaunchTarget(ActorInstance actor, ActorContext context) =>
         _projectile.Motion == ProjectileMotionKind.Homing
             ? context.Host.TryGetCattailTarget(actor, _rangeFlags, out _)
-            : HasTargetInAttackRect(actor, context);
+            : context.Host.UsesPortalCombatTargeting &&
+              actor.Definition.LegacyId is "PEASHOOTER" or "CACTUS" or "REPEATER"
+                ? context.Host.TryGetPortalCombatTarget(actor, _rangeFlags, out _)
+                : HasTargetInAttackRect(actor, context);
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
@@ -285,7 +288,7 @@ public sealed class ShooterComponent : IActorComponent
             actor.AttackCooldown--;
         if (actor.AttackCooldown > 0)
             return;
-        if (!HasTargetInAttackRect(actor, context))
+        if (!HasLaunchTarget(actor, context))
             return;
         FireImmediate(actor, context);
         actor.AttackCooldown = Math.Max(1, actor.Definition.AttackInterval);

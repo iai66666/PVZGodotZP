@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Godot;
 using PVZGodotZP.Core;
+using PVZGodotZP.Data;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -35,19 +36,17 @@ public static class ChallengeMenuSelfTest
         Check(ChallengeMenuCatalog.NormalizePage("puzzle") == "puzzle", "page.normalize.puzzle");
         Check(ChallengeMenuCatalog.NormalizePage("survival") == "survival", "page.normalize.survival");
 
-        var playableMg = new List<string>();
-        var playableIdx = new List<int>();
         for (var i = 0; i < mg.Count; i++)
         {
-            if (!mg[i].Playable) continue;
-            playableMg.Add(mg[i].LevelId);
-            playableIdx.Add(i);
             Check(ChallengeMenuCatalog.TileRect(mg[i]) == new Rect2(38f + mg[i].Col * 155f, 93f + mg[i].Row * 119f, 104f, 115f),
                 $"minigames.tile{i}.rect");
         }
-        Check(string.Join(",", playableMg) == "MG-WALLNUT_BOWLING,MG-LITTLE_TROUBLE,MG-WHACK_A_ZOMBIE", "minigames.playable.ids");
-        Check(string.Join(",", playableIdx) == "1,9,14", "minigames.playable.pageIndex");
-        Check(mg[0].IsPlaceholder && mg[2].IsPlaceholder && mg[19].IsPlaceholder, "minigames.placeholders.notPlayable");
+        // v1.0.21: r165-minigame is making all 20 entries playable (MG-<KEY> record ids keep the
+        // original gChallengeDefs row-major order). These checks name the three classic cells
+        // without assuming the other 17 are still placeholders.
+        Check(mg[1].Playable && mg[1].LevelId == "MG-WALLNUT_BOWLING", "minigames.wallnut.playable");
+        Check(mg[9].Playable && mg[9].LevelId == "MG-LITTLE_TROUBLE", "minigames.littletrouble.playable");
+        Check(mg[14].Playable && mg[14].LevelId == "MG-WHACK_A_ZOMBIE", "minigames.whack.playable");
         Check(mg[1].NameKey == "WALL_NUT_BOWLING" && mg[9].NameKey == "LITTLE_TROUBLE" && mg[14].NameKey == "WHACK_A_ZOMBIE", "minigames.playable.nameKeys");
         Check(mg[1].IconIndex == 6 && mg[9].IconIndex == 12 && mg[14].IconIndex == 16 && mg[19].IconIndex == 19, "minigames.iconCels");
         Check(mg[14].Row == 2 && mg[14].Col == 4 && mg[9].Row == 1 && mg[9].Col == 4, "minigames.rowsCols");
@@ -138,12 +137,94 @@ public static class ChallengeMenuSelfTest
         Check(ChallengeMenuCatalog.IsBeaten(sv[0], 5) && !ChallengeMenuCatalog.IsBeaten(sv[0], 4), "beaten.normal.flags5");
         Check(ChallengeMenuCatalog.IsBeaten(sv[5], 10) && !ChallengeMenuCatalog.IsBeaten(sv[5], 9), "beaten.hard.flags10");
         Check(!ChallengeMenuCatalog.IsBeaten(sv[10], 999) && !ChallengeMenuCatalog.IsBeaten(pz[9], 999), "beaten.endless.neverTrophy");
-        Check(!ChallengeMenuCatalog.IsBeaten(mg[0], 999), "beaten.placeholder.neverTrophy");
+        // v1.0.21: HasBeatenChallenge depends only on the persisted record, never on Playable.
+        Check(ChallengeMenuCatalog.IsBeaten(mg[0], 1) && !ChallengeMenuCatalog.IsBeaten(lb[0], 1), "beaten.recordDriven.limboExcluded");
         Check(ChallengeMenuCatalog.RecordText(pz[9], 7, false) == "7 flags" && ChallengeMenuCatalog.RecordText(pz[9], 1, false) == "1 flag", "recordText.spEndless.en");
         Check(ChallengeMenuCatalog.RecordText(pz[9], 7, true) == "7轮", "recordText.spEndless.cn");
         Check(ChallengeMenuCatalog.RecordText(sv[10], 12, false) == "Longest\nStreak: 12", "recordText.survivalEndless.en");
         Check(ChallengeMenuCatalog.RecordText(sv[10], 12, true) == "最长连胜： 12", "recordText.survivalEndless.cn");
         Check(ChallengeMenuCatalog.RecordText(sv[0], 5, false) == string.Empty, "recordText.normal.none");
+
+        // ---------------- v1.0.21 1051 ChallengeScreen unlock gating (MoreTrophiesNeeded etc.) ----------------
+        var rec0 = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        Check(GateString("minigames", false, rec0) == "UUUL" + new string('B', 16), "gate.minigames.fresh.preAdventure=UUUL+16B");
+        Check(GateString("minigames", true, rec0) == "UUUL" + new string('B', 16), "gate.minigames.fresh.postAdventure.prefix3=UUUL+16B");
+        Check(GateString("survival", false, rec0) == "UUUL" + new string('B', 7), "gate.survival.fresh.preAdventure");
+        Check(GateString("survival", true, rec0) == "UUUL" + new string('B', 7), "gate.survival.fresh.postAdventure");
+        Check(GateString("puzzle", false, rec0) == "UL" + new string('B', 8), "gate.puzzle.fresh.preAdventure=SP1+lockSP2+blank");
+        Check(GateString("puzzle", true, rec0) == "UL" + new string('B', 8), "gate.puzzle.fresh.postAdventure");
+        var mg2 = RecsByIds("MG-WAR_AND_PEAS", "MG-WALLNUT_BOWLING");
+        Check(GateString("minigames", true, mg2) == "UUUUUL" + new string('B', 14), "gate.minigames.2trophies.prefix5");
+        Check(GateString("minigames", false, mg2) == "UUUL" + new string('B', 16), "gate.minigames.2trophies.preAdventureUnchanged");
+        Check(GateString("minigames", true, MiniGameRecs(16)) == new string('U', 19) + "L", "gate.minigames.16trophies.prefix19.idx19Lock");
+        Check(GateString("minigames", true, MiniGameRecs(17)) == new string('U', 20), "gate.minigames.17trophies.all20Unlocked");
+        Check(GateString("survival", true, SurvivalRecs(5, 0)) == "UUUUUUUULBB", "gate.survival.5trophies.prefix8.endlessBlank");
+        Check(GateString("survival", true, SurvivalRecs(5, 1)) == "UUUUUUUUULB", "gate.survival.6trophies.idx9Lock.endlessBlank");
+        Check(GateString("survival", true, SurvivalRecs(5, 2)) == "UUUUUUUUUUL", "gate.survival.7trophies.endlessNeedsOneSpecial");
+        Check(GateString("survival", true, SurvivalRecs(4, 5)) == "UUUUUUUUUUL", "gate.survival.9trophies.endlessLock");
+        Check(GateString("survival", true, SurvivalRecs(5, 5)) == "UUUUUUUUUUU", "gate.survival.10trophies.endlessUnlocked");
+        Check(GateString("survival", false, SurvivalRecs(5, 5)) == "UUUL" + new string('B', 7), "gate.survival.10trophies.preAdventureStill3");
+        Check(GateString("puzzle", false, RecsByIds("P-SP-1")) == "UUL" + new string('B', 7), "gate.puzzle.1done");
+        Check(GateString("puzzle", false, RecsByIds("P-SP-1", "P-SP-2")) == "UUUL" + new string('B', 6), "gate.puzzle.2done.SP4Lock");
+        Check(GateString("puzzle", false, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == "UUUL" + new string('B', 6), "gate.puzzle.3done.preAdventure.SP5plusBlank");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == "UUUUL" + new string('B', 5), "gate.puzzle.3done.postAdventure.prefix4");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3", "P-SP-4", "P-SP-5", "P-SP-6", "P-SP-7", "P-SP-8")) == "UUUUUUUUUL", "gate.puzzle.8done.prefix9.endlessLock");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3", "P-SP-4", "P-SP-5", "P-SP-6", "P-SP-7", "P-SP-8", "P-SP-9")) == new string('U', 10), "gate.puzzle.9done.all10Unlocked(SP_ENDLESS needs0)");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-ENDLESS")) == "UL" + new string('B', 8), "gate.puzzle.endlessRecordNeverTrophy");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(pz[1], false, rec0) == "ONE_MORE_SCARY_POTTER_TOOLTIP", "tooltip.puzzle.oneMoreSP");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(pz[3], false, RecsByIds("P-SP-1", "P-SP-2")) == "FINISH_ADVENTURE_TOOLTIP", "tooltip.puzzle.SP4.finishAdventure");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(pz[3], true, RecsByIds("P-SP-1", "P-SP-2")) == "ONE_MORE_SCARY_POTTER_TOOLTIP", "tooltip.puzzle.SP4.postAdventure.oneMore");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(mg[3], false, rec0) == "FINISH_ADVENTURE_TOOLTIP", "tooltip.minigames.preAdventure");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(mg[3], true, rec0) == "ONE_MORE_CHALLENGE_TOOLTIP", "tooltip.minigames.oneMoreChallenge");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(sv[3], false, rec0) == "FINISH_ADVENTURE_TOOLTIP", "tooltip.survival.preAdventure");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(sv[3], true, rec0) == "ONE_MORE_SURVIVAL_TOOLTIP", "tooltip.survival.oneMoreSurvival");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(sv[10], true, SurvivalRecs(5, 2)) == "10_SURVIVAL_TOOLTIP", "tooltip.survivalEndless.10Trophies");
+        Check(ChallengeMenuCatalog.UnlockTooltipKey(sv[10], true, SurvivalRecs(5, 1)) == string.Empty, "tooltip.survivalEndless.hiddenNone");
+        Check(ChallengeMenuCatalog.HighestUnlockedEntryIndex("minigames", false, rec0) == 2 &&
+              ChallengeMenuCatalog.HighestUnlockedEntryIndex("minigames", true, mg2) == 4 &&
+              ChallengeMenuCatalog.HighestUnlockedEntryIndex("survival", true, SurvivalRecs(5, 5)) == 10 &&
+              ChallengeMenuCatalog.HighestUnlockedEntryIndex("survival", true, SurvivalRecs(5, 2)) == 9 &&
+              ChallengeMenuCatalog.HighestUnlockedEntryIndex("puzzle", false, rec0) == 0 &&
+              ChallengeMenuCatalog.HighestUnlockedEntryIndex("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == 3,
+              "gate.highestUnlockedEntryIndex=" + "2,4,10,9,0,3");
+        // Exhaustive parity with the pre-existing per-mode parity helpers (MiniGameCatalog/SurvivalCatalog).
+        var mgParity = true;
+        for (var fin = 0; fin < 2; fin++)
+        {
+            for (var t = 0; t <= 20; t++)
+            {
+                var dict = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (var k = 0; k < t && k < mg.Count; k++) dict[mg[k].LevelId] = 1;
+                for (var i = 0; i < mg.Count; i++)
+                {
+                    var expected = MiniGameCatalog.MoreTrophiesNeededOriginal(i, fin == 1, t);
+                    var actual = ChallengeMenuCatalog.MoreTrophiesNeeded(mg[i], fin == 1, dict);
+                    mgParity &= expected == actual;
+                }
+            }
+        }
+        Check(mgParity, "gate.parity.MiniGameCatalog.MoreTrophiesNeededOriginal(0..20 trophies, pre/post)");
+        var svParity = true;
+        var svCatalog = SurvivalCatalog.Entries;
+        for (var fin = 0; fin < 2; fin++)
+        {
+            for (var t = 0; t <= 10; t++)
+            {
+                var dict = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (var k = 0; k < t; k++)
+                {
+                    var e = sv[k < 5 ? k : 5 + (k - 5)];
+                    dict[e.LevelId] = k < 5 ? 5 : 10;
+                }
+                for (var i = 0; i < sv.Count; i++)
+                {
+                    var cat = svCatalog.First(item => item.LevelId == sv[i].LevelId);
+                    svParity &= ChallengeMenuCatalog.MoreTrophiesNeeded(sv[i], fin == 1, dict) == SurvivalCatalog.MoreTrophiesNeededOriginal(cat, fin == 1, t);
+                    svParity &= ChallengeMenuCatalog.AccomplishmentsNeeded(sv[i], fin == 1, dict) == SurvivalCatalog.AccomplishmentsNeededOriginal(cat, fin == 1, t);
+                }
+            }
+        }
+        Check(svParity, "gate.parity.SurvivalCatalog(0..10 trophies, pre/post)");
 
         // ChallengeRecords round trip in an isolated temp profile file.
         var previous = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
@@ -170,6 +251,23 @@ public static class ChallengeMenuSelfTest
             UserProfileStore.Save(reloaded);
             var afterFinish = UserProfileStore.LoadOrCreate();
             Check(afterFinish.AdventureClears == 1, "adventureClears.finishedLegacyNormalizedTo1");
+            afterFinish.HasNewMiniGame = true;
+            afterFinish.HasNewScaryPotter = true;
+            afterFinish.HasNewSurvival = true;
+            UserProfileStore.Save(afterFinish);
+            var flagsReloaded = UserProfileStore.LoadOrCreate();
+            Check(flagsReloaded.HasNewMiniGame && flagsReloaded.HasNewScaryPotter && flagsReloaded.HasNewSurvival,
+                "profile.hasNewUnlockFlags.roundtrip");
+            // 1051 UpdatePlayerProfileForFinishingLevel 1403-1418: !HasBeatenChallenge before plus
+            // the Scary Potter 3 exception (no mHasNewScaryPotter before AdventureFinished).
+            Check(ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-1", false, 0) &&
+                  ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-2", false, 0) &&
+                  ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-4", false, 0),
+                "newflag.scaryPotter.preAdventure.firstTwoAndLaterStages");
+            Check(!ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-3", false, 0) &&
+                  ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-3", true, 0) &&
+                  !ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-1", true, 1),
+                "newflag.scaryPotter.sp3OnlyBlockedBeforeAdventureAndNotAfterReplay");
             afterFinish.AdventureClears = 2;
             UserProfileStore.Save(afterFinish);
             Check(UserProfileStore.LoadOrCreate().AdventureClears == 2, "adventureClears.roundtrip2");
@@ -249,5 +347,44 @@ public static class ChallengeMenuSelfTest
 
         GD.Print($"R165_MENU_SELFTEST pass={s_pass} fail={s_fail}");
         return s_fail == 0 ? 0 : 1;
+    }
+
+    private static Dictionary<string, int> RecsByIds(params string[] levelIds)
+    {
+        var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in levelIds) d[id] = 1;
+        return d;
+    }
+
+    private static Dictionary<string, int> SurvivalRecs(int normalTrophies, int hardTrophies)
+    {
+        var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var sv = ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PageSurvival);
+        for (var i = 0; i < normalTrophies && i < 5; i++) d[sv[i].LevelId] = 5;
+        for (var i = 0; i < hardTrophies && i < 5; i++) d[sv[5 + i].LevelId] = 10;
+        return d;
+    }
+
+    private static Dictionary<string, int> MiniGameRecs(int trophies)
+    {
+        var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var mg = ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PageMinigames);
+        for (var i = 0; i < trophies && i < mg.Count; i++) d[mg[i].LevelId] = 1;
+        return d;
+    }
+
+    private static string GateString(string page, bool adventureFinished, IReadOnlyDictionary<string, int>? records)
+    {
+        var chars = new List<char>();
+        foreach (var entry in ChallengeMenuCatalog.EntriesFor(page))
+        {
+            chars.Add(ChallengeMenuCatalog.GateFor(entry, adventureFinished, records) switch
+            {
+                ChallengeGate.Unlocked => 'U',
+                ChallengeGate.NeedsOneTrophy => 'L',
+                _ => 'B',
+            });
+        }
+        return new string(chars.ToArray());
     }
 }

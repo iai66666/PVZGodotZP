@@ -14,6 +14,17 @@ public enum ChallengeMenuPage
     Limbo,
 }
 
+/// <summary>1051 ChallengeScreen::DrawButton state driven by AccomplishmentsNeeded().</summary>
+public enum ChallengeGate
+{
+    /// <summary>AccomplishmentsNeeded &lt;= 0: real icon + name, enterable.</summary>
+    Unlocked,
+    /// <summary>AccomplishmentsNeeded == 1: grey icon, '?', lock.png and the original unlock tooltip; not enterable.</summary>
+    NeedsOneTrophy,
+    /// <summary>AccomplishmentsNeeded &gt;= 2: Challenge_Blank only; no frame/name/lock/tooltip and not enterable.</summary>
+    Hidden,
+}
+
 /// <summary>One visible cell of the original ChallengeScreen page (ChallengeScreen.cpp).</summary>
 public sealed class ChallengeMenuEntry
 {
@@ -144,7 +155,11 @@ public static class ChallengeMenuCatalog
                 Col = source.Col,
                 IconIndex = source.IconIndex,
                 NameKey = nameKey,
-                LevelId = source.Playable ? source.LevelId : string.Empty,
+                // v1.0.21: every one of the 20 original cells owns its persisted record key
+                // (MG-<original gChallengeDefs suffix>); r165-minigame uses the same convention.
+                // Playable only says whether the port can enter the mode, never whether a record
+                // or trophy exists, so gating/trophy counts work while the remaining modes land.
+                LevelId = !string.IsNullOrEmpty(source.LevelId) ? source.LevelId : "MG-" + source.Key,
                 Playable = source.Playable,
                 IsEndless = false,
             });
@@ -307,7 +322,9 @@ public static class ChallengeMenuCatalog
     /// Survival normal needs 5 flags, hard 10; any endless cell never counts as beaten.</summary>
     public static bool IsBeaten(ChallengeMenuEntry entry, int record)
     {
-        if (!entry.Playable || entry.IsEndless || record <= 0)
+        // v1.0.21: HasBeatenChallenge depends on the persisted record only, never on whether
+        // the port can currently enter the mode (Playable is a scope flag, not a save fact).
+        if (entry.Page == ChallengeMenuPage.Limbo || entry.IsEndless || record <= 0)
             return false;
         if (entry.Page == ChallengeMenuPage.Survival)
             return record >= (entry.Row == 0 ? 5 : 10);
@@ -319,11 +336,148 @@ public static class ChallengeMenuCatalog
         var count = 0;
         foreach (var entry in EntriesFor(page))
         {
-            if (!entry.Playable) continue;
+            if (entry.Page == ChallengeMenuPage.Limbo) continue;
             if (TryGetRecord(records, entry.LevelId, out var record) && IsBeaten(entry, record))
                 count++;
         }
         return count;
+    }
+
+    /// <summary>LawnApp::HasBeatenChallenge count over the ten Scary Potter cells (SP_ENDLESS never beaten).</summary>
+    public static int ScaryPotterBeatenCount(IReadOnlyDictionary<string, int>? records)
+    {
+        var count = 0;
+        foreach (var entry in PuzzleEntries)
+        {
+            if (entry.IsEndless) continue;
+            if (TryGetRecord(records, entry.LevelId, out var record) && IsBeaten(entry, record))
+                count++;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// 1051 ChallengeScreen::MoreTrophiesNeeded (ChallengeScreen.cpp 236-333).
+    ///  - Mini-Games / Survival (non-endless): before AdventureFinished only page indexes 0..2 are
+    ///    free, index 3 needs 1 trophy and 4+ are blank; after it the unlocked prefix is
+    ///    3 + GetNumTrophies(page) and every later cell needs an increasing number of trophies.
+    ///  - Survival endless (Pool Endless at page index 12): after AdventureFinished it needs
+    ///    10 - pageTrophies; before that the pre-adventure prefix rule applies (idx 12 -&gt; 2).
+    ///  - Puzzle (Scary Potter only on this port's page): count completed SP cells. While
+    ///    !adventureFinished and fewer than 3 SP are beaten the unlocked prefix is completed+1;
+    ///    with 3+ beaten SP4 needs FINISH_ADVENTURE (need 1) and SP5+ are blank. After
+    ///    AdventureFinished the normal clamp(index - completed, 0, 9) applies to all ten cells.
+    /// </summary>
+    public static int MoreTrophiesNeeded(ChallengeMenuEntry entry, bool adventureFinished,
+        IReadOnlyDictionary<string, int>? records, bool trialStageLocked = false)
+    {
+        if (entry.Page == ChallengeMenuPage.Limbo)
+            return 0; // 1051 313-316: LIMBO cells need no trophies
+        var index = entry.PageIndex;
+        var pageTrophies = TrophiesGot(entry.Page switch
+        {
+            ChallengeMenuPage.Puzzle => PagePuzzle,
+            ChallengeMenuPage.Survival => PageSurvival,
+            _ => PageMinigames,
+        }, records);
+        // 1051 244-258 trial-stage-locked branches: SP4 / Raining Seeds / Survival normal stage 4
+        // are index 3 of their pages (1 needed), everything after is blank. Full port passes false.
+        if (trialStageLocked && index >= 3)
+            return index == 3 ? 1 : 2;
+        if (entry.Page == ChallengeMenuPage.Puzzle)
+        {
+            var completed = ScaryPotterBeatenCount(records);
+            if (index < 3 || adventureFinished || completed < 3)
+                return Math.Clamp(index - completed, 0, 9);
+            return index == 3 ? 1 : 2;
+        }
+        if (!adventureFinished)
+            return index < 3 ? 0 : index == 3 ? 1 : 2;
+        if (entry.IsEndless && entry.Page == ChallengeMenuPage.Survival)
+            return Math.Max(0, 10 - pageTrophies);
+        var unlockedPrefix = pageTrophies + 3;
+        return index >= unlockedPrefix ? index - unlockedPrefix + 1 : 0;
+    }
+
+    /// <summary>1051 ChallengeScreen::AccomplishmentsNeeded (363-370), normal play (no cheat keys).
+    /// The only difference from MoreTrophiesNeeded: a finished-adventure Survival endless cell
+    /// that is 1..3 trophies away shows the one-trophy lock instead of a blank. When 10 survival
+    /// trophies are reached MoreTrophiesNeeded is already 0 so it unlocks.</summary>
+    public static int AccomplishmentsNeeded(ChallengeMenuEntry entry, bool adventureFinished,
+        IReadOnlyDictionary<string, int>? records, bool trialStageLocked = false)
+    {
+        var needed = MoreTrophiesNeeded(entry, adventureFinished, records, trialStageLocked);
+        if (entry.IsEndless && entry.Page == ChallengeMenuPage.Survival && needed <= 3 &&
+            adventureFinished && !trialStageLocked &&
+            TrophiesGot(PageSurvival, records) < 10)
+            needed = 1;
+        return needed;
+    }
+
+    /// <summary>True when the cell is enterable under the 1051 rules (AccomplishmentsNeeded &lt;= 0).</summary>
+    public static bool IsUnlocked(ChallengeMenuEntry entry, bool adventureFinished,
+        IReadOnlyDictionary<string, int>? records, bool trialStageLocked = false) =>
+        AccomplishmentsNeeded(entry, adventureFinished, records, trialStageLocked) <= 0;
+
+    /// <summary>1051 UpdatePlayerProfileForFinishingLevel 1403-1418: a newly beaten Scary Potter
+    /// stage sets mHasNewScaryPotter for the next page open, except the third stage before
+    /// AdventureFinished (the source clears aUnlockedNewChallenge for GAMEMODE_SCARY_POTTER_3
+    /// and GAMEMODE_PUZZLE_I_ZOMBIE_3, so no unlock animation plays for an already free cell).</summary>
+    public static bool MarksNewScaryPotter(string? levelId, bool adventureFinished, int recordBefore)
+    {
+        if (recordBefore > 0)
+            return false;
+        if (adventureFinished)
+            return true;
+        return !string.Equals(levelId?.Trim(), "P-SP-3", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>DrawButton branch selection for one cell (Hidden / NeedsOneTrophy / Unlocked).</summary>
+    public static ChallengeGate GateFor(ChallengeMenuEntry entry, bool adventureFinished,
+        IReadOnlyDictionary<string, int>? records, bool trialStageLocked = false)
+    {
+        var needed = AccomplishmentsNeeded(entry, adventureFinished, records, trialStageLocked);
+        return needed <= 0 ? ChallengeGate.Unlocked : needed == 1 ? ChallengeGate.NeedsOneTrophy : ChallengeGate.Hidden;
+    }
+
+    /// <summary>1051 ChallengeScreen::UpdateToolTip 643-691: the exact label key for a NeedsOneTrophy cell.
+    /// Empty when the cell does not show the one-trophy lock.</summary>
+    public static string UnlockTooltipKey(ChallengeMenuEntry entry, bool adventureFinished,
+        IReadOnlyDictionary<string, int>? records, bool trialStageLocked = false)
+    {
+        if (GateFor(entry, adventureFinished, records, trialStageLocked) != ChallengeGate.NeedsOneTrophy)
+            return string.Empty;
+        if (entry.Page == ChallengeMenuPage.Puzzle)
+        {
+            if (entry.PageIndex == 3 && !adventureFinished)
+                return "FINISH_ADVENTURE_TOOLTIP";
+            return "ONE_MORE_SCARY_POTTER_TOOLTIP";
+        }
+        if (!adventureFinished || trialStageLocked)
+            return "FINISH_ADVENTURE_TOOLTIP";
+        if (entry.IsEndless && entry.Page == ChallengeMenuPage.Survival)
+            return "10_SURVIVAL_TOOLTIP";
+        if (entry.Page == ChallengeMenuPage.Survival)
+            return "ONE_MORE_SURVIVAL_TOOLTIP";
+        if (entry.Page == ChallengeMenuPage.Minigames)
+            return "ONE_MORE_CHALLENGE_TOOLTIP";
+        return string.Empty;
+    }
+
+    /// <summary>1051 ChallengeScreen::SetUnlockChallengeIndex 214-233: the highest page cell
+    /// whose AccomplishmentsNeeded is already 0 (the freshly earned trophy's next lock). Returns
+    /// the index into EntriesFor(page), or -1 when none qualifies.</summary>
+    public static int HighestUnlockedEntryIndex(string page, bool adventureFinished,
+        IReadOnlyDictionary<string, int>? records)
+    {
+        var entries = EntriesFor(page);
+        var result = -1;
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (AccomplishmentsNeeded(entries[i], adventureFinished, records) <= 0)
+                result = i;
+        }
+        return result;
     }
 
     /// <summary>Original ChallengeScreen record caption: 'N flags' / '1 flag' for endless SP,

@@ -36,7 +36,8 @@ public sealed partial class LevelRuntime
         // the InitializeBattle pass must not spawn a second Z_26.
         if (_bossHandle != 0) return;
         var id = Definition.Boss!.ZombieActorId;
-        var h = SpawnZombieActor(new ActorSpawnRequest(id, 700f, GetRowYForRow(Plan, 2, 700f), 2, true, false, string.Empty, Array.Empty<string>()));
+        var h = SpawnZombieActor(new ActorSpawnRequest(id, 700f, GetRowYForRow(Plan, 2, 700f), 2, true, false,
+            string.Empty, Array.Empty<string>(), BodyHealthOverride: Definition.Boss!.BodyHealth));
         _bossHandle = h.Id; _bossDefeated = false; _bossWasFirstClear = false;
         GD.Print($"LEVEL boss battle init actor={id} handle={_bossHandle} background={Definition.Boss.BackgroundId} night={Definition.Boss.Night} wavesSuppressed={Definition.Boss.SuppressNormalWaves}");
     }
@@ -55,6 +56,18 @@ public sealed partial class LevelRuntime
     {
         if (_bossDefeated || !IsBossLevelActive || Phase != LevelPhase.Battle) return;
         _bossDefeated = true;
+        if (IsMiniGameMode)
+        {
+            // 1051 Zombie::TrySpawnLevelAward 7248-7272: non-adventure FINAL_BOSS takes the
+            // challenge reward branch (trophy / gold sunflower / money bag), with
+            // COIN_MOTION_FROM_BOSS. Reuse the MiniGame award rules; never the adventure 5-10
+            // silver sunflower / credits note or first-clear diamond spray.
+            _bossWasFirstClear = !_miniGamePreviouslyBeatenAtStart;
+            if (Bridge is ActorSceneBridge miniSceneBridge) miniSceneBridge.KillOtherZombiesForBoss(_bossHandle);
+            GD.Print($"LEVEL boss defeated mode=minigame handle={_bossHandle} previouslyBeaten={_miniGamePreviouslyBeatenAtStart}");
+            BeginMiniGameLevelAward(fromBoss: true, bossX: boss.X, bossY: boss.Y);
+            return;
+        }
         var profile = UserProfileStore.LoadOrCreate();
         _bossWasFirstClear = !profile.AdventureFinished;
         if (Bridge is ActorSceneBridge sceneBridge) sceneBridge.KillOtherZombiesForBoss(_bossHandle);

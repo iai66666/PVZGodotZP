@@ -16,6 +16,8 @@ public sealed class MowerRuntime
     /// during ROLLING_IN it stays at that value, and each triggered move re-samples the live X.</summary>
     public float Y;
     public int IntroTicks;
+    /// <summary>v1.0.21 original LawnMower::mLastPortalX (initialized -1).</summary>
+    public int LastPortalX = -1;
     public int RunTicks;
     public int ChompTicks;
     public int Kills;

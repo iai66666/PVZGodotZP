@@ -145,7 +145,8 @@ public abstract partial class Actor : Node2D
                 host.IsNight,
                 state.IsZombie ? 0f : PlantDrawHeightOffsetFor(state, host),
                 state.IsZombie ? state.ZombieScale : 1f);
-            Sprite.HideTracksLocked(WithoutTypeAlwaysShownPrefixes(state.Definition, extraHiddenTracks));
+            Sprite.HideTracksLocked(WithoutTypeAlwaysShownPrefixes(state.Definition, extraHiddenTracks,
+                state.PreviewPoolWaterAppearance));
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();
             if (!state.IsZombie && !string.IsNullOrWhiteSpace(idleAnimation))
@@ -218,11 +219,12 @@ public abstract partial class Actor : Node2D
     /// Other tracks in the same list (mustache, tongue, screen door, flag) stay locked.
     /// </summary>
     private static IReadOnlyList<string>? WithoutTypeAlwaysShownPrefixes(
-        ActorDefinition definition, IReadOnlyList<string>? hiddenTracks)
+        ActorDefinition definition, IReadOnlyList<string>? hiddenTracks, bool previewPoolAppearance = false)
     {
         if (hiddenTracks is null)
             return null;
-        if (definition.Reanim?.PoolWaterAppearance is not { AlwaysActive: true } appearance ||
+        if (definition.Reanim?.PoolWaterAppearance is not { } appearance ||
+            (!appearance.AlwaysActive && !previewPoolAppearance) ||
             appearance.ShowTrackPrefixes.Count == 0)
             return hiddenTracks;
         var filtered = new List<string>(hiddenTracks.Count);
@@ -342,6 +344,7 @@ public abstract partial class Actor : Node2D
                     washedExtras[hi]?.ApplyImitaterWashedOutFilter(State.ImitaterLessWashed);
         }
         SyncButterOverlay();
+        ApplyInvisiGhoulVisibility();
         // W5 M3 Plant.cpp 798-809/3288-3302: STATE_KERNELPULT_BUTTER shows Cornpult_butter
         // and hides Cornpult_kernal during the shooting clip; Fire resets to kernel tracks.
         if (State.IsPlant && State.Definition.LegacyId == "KERNEL_PULT" && Sprite?.Body is { } kernelBody)
@@ -912,6 +915,18 @@ public abstract partial class Actor : Node2D
     /// <summary>ZombieActor overrides this for its sibling ice/spotlight nodes (not Sprite children).</summary>
     protected virtual void ApplyWaveSpawnFadeToExtraLayers(float alpha) { }
 
+    /// <summary>v1.0.21 Zombie.cpp 6217-6227/9314 Invisi-ghoul: the host says whether this
+    /// battle zombie's body reanim and shadow are visible (previews always stay visible).</summary>
+    private void ApplyInvisiGhoulVisibility()
+    {
+        if (State is null || !State.IsZombie || Sprite is null)
+            return;
+        var hide = Host is IActorHost host && !host.IsZombieBodyRenderVisible(State);
+        Sprite.SetBodyHidden(hide);
+        if (hide)
+            Sprite.SetShadowVisible(false);
+    }
+
     /// <summary>
     /// Called by the scene bridge once before the actor node is freed. App-layer nodes that
     /// were spawned as siblings (limb particles) must outlive the actor: subclasses hand any
@@ -940,6 +955,7 @@ public abstract partial class Actor : Node2D
             return;
         }
         ApplyVisualState();
+        ApplyInvisiGhoulVisibility();
         // The bridge runs this at 100 Hz, while _Process runs full visual sync once per
         // rendered frame. Keep the simulation-visible shot release and the one state field
         // that simulation reads back from presentation on every tick; the rest of the
@@ -1162,7 +1178,9 @@ public abstract partial class Actor : Node2D
         float zombieScale = 1f,
         int zombieHealthDivisor = 1,
         float groanPitchMin = 0f,
-        float groanPitchMax = 0f)
+        float groanPitchMax = 0f,
+        int bodyHealthOverride = 0,
+        bool previewPoolAppearance = false)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(assets);
@@ -1175,7 +1193,10 @@ public abstract partial class Actor : Node2D
 
         var state = ActorSimulation.Spawn(catalog, definition, handle, worldX, worldY, row, column,
             aiEnabled, host, isPreview, rollInitializeSpawnX, isFlagWave, previewPosition,
-            relatedLeaderHandle, summonSlot, zombieScale, zombieHealthDivisor, groanPitchMin, groanPitchMax);
+            relatedLeaderHandle, summonSlot, zombieScale, zombieHealthDivisor, groanPitchMin, groanPitchMax,
+            bodyHealthOverride, previewPoolAppearance);
+
+        // bodyHealthOverride is applied inside ActorSimulation.Spawn before component OnSpawn.
 
         Actor actor = definition.Kind == ActorKind.Plant ? new PlantActor() : new ZombieActor();
         actor.Bind(state, catalog, assets, host, hideTracks, idleAnimation);

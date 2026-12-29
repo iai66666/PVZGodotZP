@@ -166,6 +166,11 @@ public sealed class ActorDefinition
     /// <summary>Zombie::Initialize 0x52278f..0x522798 IsFlagWave(mFromWave) adds +40 to mPosX.</summary>
     public float FlagWaveSpawnXBonus { get; set; } = 40f;
 
+    /// <summary>v1.0.21 ZOMBIE_TALLNUT_HEAD (Zombie.cpp 780): the Initialize switch adds +30
+    /// to mPosX after LoadReanim. Off-board previews keep their street-slot X (mPosX is
+    /// overwritten by PlaceAZombie), so only real on-board placement uses this shift.</summary>
+    public float InitializeSpawnXShift { get; set; }
+
     /// <summary>
     /// R43A-01 data override: when declared, this zombie's Initialize branch runs after
     /// the generic walk-clip roll and overwrites mPosX with SpawnX + Rand(SpawnXRandomRange)
@@ -295,6 +300,8 @@ public sealed class ActorDefinition
     public ReanimVisualDefinition? Reanim { get; set; }
     public AttachmentDefinition? Attachment { get; set; }
     public AppearanceDefinition? Appearance { get; set; }
+    /// <summary>v1.0.21 ZomBotany plant-head attachment visuals (Z_27..Z_32 only). Null elsewhere.</summary>
+    public ZomBotanyVisualDefinition? ZomBotany { get; set; }
 
     /// <summary>
     /// Optional zombie Foley contract (r43 / R42A2-02; local Zombie::UpdatePlaying 0x52b340
@@ -2408,6 +2415,11 @@ public sealed class ProjectileDefinition
     /// puff1 draw + PuffShroomTrail. Puff-shroom/Sea-shroom pair it with MOTION_PUFF, while
     /// Scaredy-shroom pairs the same body with MOTION_STRAIGHT (Plant.cpp:4510-4513,4740-4743).</summary>
     public ProjectileFamily Family { get; set; } = ProjectileFamily.Pea;
+    /// <summary>v1.0.21 ZOMBIE_PEA: collides with living plants on its row
+    /// (Projectile::FindCollisionTargetPlant) instead of zombie bodies. Skips the low plants
+    /// listed in LevelRuntime.UpdateProjectiles; deals 20 damage, plays FOLEY_SPLAT and spawns
+    /// PARTICLE_PEA_SPLAT at (mPosX-3, mPosY+17). Never set on plant projectiles.</summary>
+    public bool AttacksPlants { get; set; }
 
     /// <summary>r60 particles.json system attached as the flying trail (Puff: puff_shroom_trail).
     /// The runtime creates one system at (spawnX+13, spawnY+13), follows the projectile and
@@ -2839,4 +2851,52 @@ public sealed class ZombieAudioDefinition
     /// ordinary zombies have no spawn sound in the original.
     /// </summary>
     public string AppearCue { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// v1.0.21 ZomBotany plant-head attachment + cracked-helmet visual data (Z_27..Z_32).
+/// Source: Zombie::ZombieInitialize 712-856 attaches a second reanimation to the body track
+/// anim_head1 (Pea/Gatling/Squash) or Zombie_body (Wallnut/Tallnut/Jalapeno) with an offset
+/// matrix ScaleRotateTransformMatrix(offsetX, offsetY, rotation, scaleX, scaleY); the head
+/// plays headIdleAnimation at idleRateFps (or shootAnimation at shootRateFps for pea/gatling),
+/// and TakeHelmDamage 7786-7805 swaps the face/idle image to the cracked1/cracked2 stages.
+/// </summary>
+public sealed class ZomBotanyVisualDefinition
+{
+    public string HeadReanim { get; set; } = string.Empty;
+    /// <summary>Body reanim track the head reanim attaches to (anim_head1 or Zombie_body).</summary>
+    public string AttachTrack { get; set; } = "anim_head1";
+    /// <summary>Original body mFrameBasePose=0: attachment delta = current * inverse(track at this global frame).</summary>
+    public int AttachBaseFrame { get; set; }
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+    /// <summary>Radians (source ScaleRotateTransformMatrix rotation argument, e.g. 0.2).</summary>
+    public float Rotation { get; set; }
+    public float ScaleX { get; set; } = 1f;
+    public float ScaleY { get; set; } = 1f;
+    public string IdleAnimation { get; set; } = "anim_head_idle";
+    public float IdleRateFps { get; set; } = 15f;
+    /// <summary>Pea/Gatling head shoot clip (empty for the other plant heads).</summary>
+    public string ShootAnimation { get; set; } = string.Empty;
+    public float ShootRateFps { get; set; } = 15f;
+    /// <summary>Squash detached head clips (empty for non-squash heads).</summary>
+    public string JumpUpAnimation { get; set; } = string.Empty;
+    public float JumpUpRateFps { get; set; } = 24f;
+    public string JumpDownAnimation { get; set; } = string.Empty;
+    public float JumpDownRateFps { get; set; } = 60f;
+    /// <summary>Wallnut/Tallnut cracked helmet stages (TakeHelmDamage image overrides).</summary>
+    public List<ZomBotanyCrackedStageDefinition> CrackedStages { get; set; } = new();
+    public string Evidence { get; set; } = string.Empty;
+}
+
+public sealed class ZomBotanyCrackedStageDefinition
+{
+    public int DamageIndex { get; set; }
+    public int HealthBelowNumerator { get; set; } = 1;
+    public int HealthBelowDenominator { get; set; } = 3;
+    /// <summary>Head reanim track to override (anim_face for Wallnut, anim_idle for Tallnut).</summary>
+    public string Track { get; set; } = string.Empty;
+    public string ImageSymbol { get; set; } = string.Empty;
+    /// <summary>Image path relative to the asset root (reanim/Wallnut_cracked1.png).</summary>
+    public string ImageFile { get; set; } = string.Empty;
 }

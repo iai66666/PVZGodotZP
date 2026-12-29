@@ -83,6 +83,9 @@ public sealed class ActorCatalog
         "flowerpot",
         "bungee",
         "ladder",
+        "zomBotanyShooter",
+        "zomBotanyJalapeno",
+        "zomBotanySquash",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

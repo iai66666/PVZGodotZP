@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "source": "EN 1.0.0.1051 main.pak compiled/particles/{Powie,WallnutEatLarge,WallnutEatSmall}.xml.compiled, decoded by assetforge to work/pvz_research/rebuild/r24-assets-evidence/extracted_en/particles/*.json (unresolvedImages=[]); track/field schema = PvZ-Portable PvzpLib FloatParameterTrack/ParticleField. Texture grids: images.r24-extraction-manifest. PotatoMine(id30)/PotatoMineRise(id49) decoded from EN main.pak (particles_decoded, source-13-14 evidence); textures ExplosionSpudow/PotatoMine_particles/PotatoMineFlash copied from r6_en/en/particles, dirtsmall.png existing, reanim mashed existing. r60: FumeCloud/PuffShroomMuzzle/PuffShroomTrail added from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); puff1 32x27, puff2 21x21. r65: ZombieRise(id23) and WhackAZombieRise(id53) merged verbatim from local EN 1.0.0.1051 main.pak decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_ZOMBIEARM particles/ZombieArm.png 1x1 and IMAGE_DIRTBIG images/dirtbig.png 4x2 (320x160 / 80x80 cels). r116: PoolSplash/PoolSparkly/PlantingPool/ZamboniSmoke/ZamboniTire/ZombieHeadPool merged verbatim from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled, decoded by tools/assetforge particle to startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_WATERPARTICLE images/waterparticle.png 6x1, IMAGE_POOLSPARKLY particles/PoolSparkly.png 1x1, IMAGE_ZAMBONISMOKE particles/ZamboniSmoke.png 3x1, IMAGE_ZOMBIEHEAD particles/ZombieHead.png 1x1. r116 3-2: Dust_Squash merged verbatim from EN 1.0.0.1051 compiled/particles/Dust_Squash.xml.compiled (decoded by assetforge, sourceEntrySha256 preserved); added IMAGE_DUST_PUFFS particles/Dust_puffs.png 3x1. r116 3-6: ZamboniExplosion/ZamboniExplosion2 merged verbatim from EN 1.0.0.1051 compiled/particles/*.xml.compiled (assetforge decode); added IMAGE_ZOMBOSS_PARTICLES particles/Zomboss_particles.png 5x1 and reanim image symbols for the 4 zamboni damage stages, wheel and brush. r116 3-9: TallNutBlock (PARTICLE_TALL_NUT_BLOCK) merged verbatim from EN 1.0.0.1051 compiled/particles/TallNutBlock.xml.compiled decoded by assetforge to work/pvz_research/rebuild/r6_en/particles/TallNutBlock.json; 1 IMAGE_STAR40 emitter; added IMAGE_STAR40 images/Star40.png 1x1 (existing startup_slice image, sha256 matches EN r6_en/en/particles/Star40.png). r123: zombie_seaweed (PARTICLE_ZOMBIE_SEAWEED id95) merged verbatim from EN r6_en/particles/Zombie_seaweed.json (compiled/particles/Zombie_seaweed.xml.compiled, sourceEntrySha256 preserved); texture IMAGE_ZOMBIE_SEAWEED particles/Zombie_seaweed.png 4x1 (232x58, overlay, original EN bytes sha256 daa2db2785ba2732917bf812f5987aa6ab475a9d3543fb1eab30de4c65352fd8); PARTICLE_PARTICLE_LOOPS (flag bit4) + PvzpParticleSystem::OverrideScale support added in ParticleEffectState for it (name only used by pool-rise data reanim.poolRiseAppearance). r141: vase_shatter/vase_shatter_leaf/vase_shatter_zombie (EN 1.0.0.1051 compiled/particles/VaseShatter*.xml.compiled) and screen_flash (ScreenFlash.xml.compiled) merged verbatim from asset-pipeline out/particles; IMAGE_VASE_CHUNKS particles/vase_chunks.png 288x96 = 9x1 cels. r150: digger_tunnel (PARTICLE_DIGGER_TUNNEL, DiggerTunnel.xml.compiled) and digger_rise (PARTICLE_DIGGER_RISE, DiggerRise.xml.compiled) merged verbatim from asset-pipeline out/particles decoded JSON (sourceEntrySha256 preserved); added IMAGE_REANIM_ZOMBIE_DIGGER_HARDHAT3 reanim/Zombie_digger_hardhat3.png 1x1. r166: mower_cloud (MowerCloud.xml.compiled, decoded asset-pipeline out/particles/MowerCloud.json, sourceEntrySha256 preserved; 2 IMAGE_EXPLOSIONCLOUD emitters) merged verbatim for PARTICLE_MOWER_CLOUD; texture images/particles/ExplosionCloud.png existing. r166 R7-D2: catapult_explosion (CatapultExplosion.xml.compiled → asset-pipeline out/particles/CatapultExplosion.json, sourceEntrySha256 preserved; 6 emitters) merged verbatim; added IMAGE_REANIM_ZOMBIE_CATAPULT_MANHOLE/POLE_DAMAGE/BASKETBALL images (textures in startup_slice/reanim/textures/reanim; pole_damage copied from research). r88: SnowPeaPuff/SnowPeaTrail merged verbatim from asset-pipeline decoded EN 1.0.0.1051 compiled/particles JSON (sourceEntrySha256 preserved), adding IMAGE_SNOWPEA_PUFF particles/SnowPea_puff.png 6x1 and IMAGE_SNOWPEA_PARTICLES particles/SnowPea_particles.png 3x1 (SnowFlakes already 3x1). v1.0.16 dust_foot: Dust_Foot verbatim assetforge decode of EN 1.0.0.1051 compiled/particles/Dust_Foot.xml.compiled (sourceEntrySha256 preserved; 1 emitter DustFoot EMITTER_BOX, spawnMinActive 6..8, particleDuration 20, IMAGE_DUST_PUFFS 3 cels, colors .5/.4/.1); reuses existing IMAGE_DUST_PUFFS particles/Dust_puffs.png; emitted by 1051 Zombie.cpp 4041-4061 timed events.",
+ "source": "EN 1.0.0.1051 main.pak compiled/particles/{Powie,WallnutEatLarge,WallnutEatSmall}.xml.compiled, decoded by assetforge to work/pvz_research/rebuild/r24-assets-evidence/extracted_en/particles/*.json (unresolvedImages=[]); track/field schema = PvZ-Portable PvzpLib FloatParameterTrack/ParticleField. Texture grids: images.r24-extraction-manifest. PotatoMine(id30)/PotatoMineRise(id49) decoded from EN main.pak (particles_decoded, source-13-14 evidence); textures ExplosionSpudow/PotatoMine_particles/PotatoMineFlash copied from r6_en/en/particles, dirtsmall.png existing, reanim mashed existing. r60: FumeCloud/PuffShroomMuzzle/PuffShroomTrail added from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); puff1 32x27, puff2 21x21. r65: ZombieRise(id23) and WhackAZombieRise(id53) merged verbatim from local EN 1.0.0.1051 main.pak decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_ZOMBIEARM particles/ZombieArm.png 1x1 and IMAGE_DIRTBIG images/dirtbig.png 4x2 (320x160 / 80x80 cels). r116: PoolSplash/PoolSparkly/PlantingPool/ZamboniSmoke/ZamboniTire/ZombieHeadPool merged verbatim from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled, decoded by tools/assetforge particle to startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_WATERPARTICLE images/waterparticle.png 6x1, IMAGE_POOLSPARKLY particles/PoolSparkly.png 1x1, IMAGE_ZAMBONISMOKE particles/ZamboniSmoke.png 3x1, IMAGE_ZOMBIEHEAD particles/ZombieHead.png 1x1. r116 3-2: Dust_Squash merged verbatim from EN 1.0.0.1051 compiled/particles/Dust_Squash.xml.compiled (decoded by assetforge, sourceEntrySha256 preserved); added IMAGE_DUST_PUFFS particles/Dust_puffs.png 3x1. r116 3-6: ZamboniExplosion/ZamboniExplosion2 merged verbatim from EN 1.0.0.1051 compiled/particles/*.xml.compiled (assetforge decode); added IMAGE_ZOMBOSS_PARTICLES particles/Zomboss_particles.png 5x1 and reanim image symbols for the 4 zamboni damage stages, wheel and brush. r116 3-9: TallNutBlock (PARTICLE_TALL_NUT_BLOCK) merged verbatim from EN 1.0.0.1051 compiled/particles/TallNutBlock.xml.compiled decoded by assetforge to work/pvz_research/rebuild/r6_en/particles/TallNutBlock.json; 1 IMAGE_STAR40 emitter; added IMAGE_STAR40 images/Star40.png 1x1 (existing startup_slice image, sha256 matches EN r6_en/en/particles/Star40.png). r123: zombie_seaweed (PARTICLE_ZOMBIE_SEAWEED id95) merged verbatim from EN r6_en/particles/Zombie_seaweed.json (compiled/particles/Zombie_seaweed.xml.compiled, sourceEntrySha256 preserved); texture IMAGE_ZOMBIE_SEAWEED particles/Zombie_seaweed.png 4x1 (232x58, overlay, original EN bytes sha256 daa2db2785ba2732917bf812f5987aa6ab475a9d3543fb1eab30de4c65352fd8); PARTICLE_PARTICLE_LOOPS (flag bit4) + PvzpParticleSystem::OverrideScale support added in ParticleEffectState for it (name only used by pool-rise data reanim.poolRiseAppearance). r141: vase_shatter/vase_shatter_leaf/vase_shatter_zombie (EN 1.0.0.1051 compiled/particles/VaseShatter*.xml.compiled) and screen_flash (ScreenFlash.xml.compiled) merged verbatim from asset-pipeline out/particles; IMAGE_VASE_CHUNKS particles/vase_chunks.png 288x96 = 9x1 cels. r150: digger_tunnel (PARTICLE_DIGGER_TUNNEL, DiggerTunnel.xml.compiled) and digger_rise (PARTICLE_DIGGER_RISE, DiggerRise.xml.compiled) merged verbatim from asset-pipeline out/particles decoded JSON (sourceEntrySha256 preserved); added IMAGE_REANIM_ZOMBIE_DIGGER_HARDHAT3 reanim/Zombie_digger_hardhat3.png 1x1. r166: mower_cloud (MowerCloud.xml.compiled, decoded asset-pipeline out/particles/MowerCloud.json, sourceEntrySha256 preserved; 2 IMAGE_EXPLOSIONCLOUD emitters) merged verbatim for PARTICLE_MOWER_CLOUD; texture images/particles/ExplosionCloud.png existing. r166 R7-D2: catapult_explosion (CatapultExplosion.xml.compiled → asset-pipeline out/particles/CatapultExplosion.json, sourceEntrySha256 preserved; 6 emitters) merged verbatim; added IMAGE_REANIM_ZOMBIE_CATAPULT_MANHOLE/POLE_DAMAGE/BASKETBALL images (textures in startup_slice/reanim/textures/reanim; pole_damage copied from research). r88: SnowPeaPuff/SnowPeaTrail merged verbatim from asset-pipeline decoded EN 1.0.0.1051 compiled/particles JSON (sourceEntrySha256 preserved), adding IMAGE_SNOWPEA_PUFF particles/SnowPea_puff.png 6x1 and IMAGE_SNOWPEA_PARTICLES particles/SnowPea_particles.png 3x1 (SnowFlakes already 3x1). v1.0.16 dust_foot: Dust_Foot verbatim assetforge decode of EN 1.0.0.1051 compiled/particles/Dust_Foot.xml.compiled (sourceEntrySha256 preserved; 1 emitter DustFoot EMITTER_BOX, spawnMinActive 6..8, particleDuration 20, IMAGE_DUST_PUFFS 3 cels, colors .5/.4/.1); reuses existing IMAGE_DUST_PUFFS particles/Dust_puffs.png; emitted by 1051 Zombie.cpp 4041-4061 timed events. v1.0.21 portal_combat: portal_circle/portal_square verbatim assetforge decode of EN 1.0.0.1051 compiled/particles/PortalCircle.xml.compiled & PortalSquare.xml.compiled (sourceEntrySha256 preserved); IMAGE_WHITEELLIPSE particles/WhiteEllipse.png 1x1 copied from EN particles.",
  "images": {
   "IMAGE_SPROING": {
    "file": "particles/Sproing.png",
@@ -345,6 +345,11 @@
   "IMAGE_FOG": {
    "file": "particles/CreditsFog.png",
    "columns": 8,
+   "rows": 1
+  },
+  "IMAGE_WHITEELLIPSE": {
+   "file": "particles/WhiteEllipse.png",
+   "columns": 1,
    "rows": 1
   }
  },
@@ -44783,6 +44788,614 @@
      "particleStretch": {
       "nodes": [],
       "default": 1.0
+     },
+     "collisionReflect": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "collisionSpin": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0.0
+     }
+    }
+   ]
+  },
+  "portal_circle": {
+   "name": "portal_circle",
+   "sourceName": "PortalCircle",
+   "effectId": -1,
+   "sourceEntry": "compiled/particles/PortalCircle.xml.compiled",
+   "sourceEntrySha256": "604966efc0592b3a45e56f6e2ed7a37e9431928200d4d4855dd9f1f91eeff7b5",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 0,
+     "imageFrames": 1,
+     "animated": 0,
+     "particleFlags": 9,
+     "emitterType": "EMITTER_CIRCLE",
+     "emitterTypeId": 0,
+     "image": "IMAGE_WHITEELLIPSE",
+     "name": "PortalCircle",
+     "systemDuration": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "spawnRate": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 20.0,
+        "hi": 20.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMinActive": {
+      "nodes": [],
+      "default": -1.0
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1.0
+     },
+     "spawnMaxLaunched": {
+      "nodes": [],
+      "default": -1.0
+     },
+     "emitterRadius": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.0,
+        "hi": 30.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterOffsetX": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 30.0,
+        "hi": 30.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterOffsetY": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 40.0,
+        "hi": 100.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterBoxX": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterBoxY": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 50.0,
+        "hi": 100.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemAlpha": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "launchSpeed": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleFields": [
+      {
+       "fieldType": 6,
+       "x": {
+        "nodes": [
+         {
+          "t": 0.0,
+          "lo": 0.0,
+          "hi": 0.0,
+          "curve": "CURVE_EASE_OUT",
+          "curve_id": 3,
+          "dist": 1
+         },
+         {
+          "t": 1.0,
+          "lo": 10.0,
+          "hi": 10.0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0.0,
+          "lo": 0.0,
+          "hi": 0.0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         },
+         {
+          "t": 1.0,
+          "lo": -5.0,
+          "hi": 5.0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      }
+     ],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleAlpha": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.3333333432674408,
+        "lo": 1.0,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.6666666865348816,
+        "lo": 1.0,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleSpinSpeed": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.10000000149011612,
+        "hi": 0.5,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 2
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.5,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "collisionReflect": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "collisionSpin": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0.0
+     }
+    }
+   ]
+  },
+  "portal_square": {
+   "name": "portal_square",
+   "sourceName": "PortalSquare",
+   "effectId": -1,
+   "sourceEntry": "compiled/particles/PortalSquare.xml.compiled",
+   "sourceEntrySha256": "9eb012aee7a350d7694bd56b273b69308d19e2021f94586960e29e0d6975cfc4",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 0,
+     "imageFrames": 1,
+     "animated": 0,
+     "particleFlags": 9,
+     "emitterType": "EMITTER_BOX",
+     "emitterTypeId": 1,
+     "image": "IMAGE_WHITEELLIPSE",
+     "name": "PortalSquare",
+     "systemDuration": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "spawnRate": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "spawnMinActive": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 20.0,
+        "hi": 20.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1.0
+     },
+     "spawnMaxLaunched": {
+      "nodes": [],
+      "default": -1.0
+     },
+     "emitterRadius": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterBoxX": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 20.0,
+        "hi": 40.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterBoxY": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 10.0,
+        "hi": 110.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 100.0,
+        "hi": 400.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemAlpha": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "launchSpeed": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleFields": [
+      {
+       "fieldType": 6,
+       "x": {
+        "nodes": [
+         {
+          "t": 0.0,
+          "lo": 0.0,
+          "hi": 0.0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         },
+         {
+          "t": 1.0,
+          "lo": 4.0,
+          "hi": 4.0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       },
+       "y": {
+        "nodes": [
+         {
+          "t": 0.0,
+          "lo": 0.0,
+          "hi": 0.0,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         },
+         {
+          "t": 1.0,
+          "lo": -0.5,
+          "hi": 0.5,
+          "curve": "CURVE_LINEAR",
+          "curve_id": 1,
+          "dist": 1
+         }
+        ]
+       }
+      }
+     ],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleAlpha": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.3333333432674408,
+        "lo": 1.0,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 0.6666666865348816,
+        "lo": 1.0,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       },
+       {
+        "t": 1.0,
+        "lo": 0.0,
+        "hi": 0.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleSpinSpeed": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.10000000149011612,
+        "hi": 0.5,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 2
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.5,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
      },
      "collisionReflect": {
       "nodes": [],

@@ -44,6 +44,9 @@ public sealed class MarigoldComponent : IActorComponent
                 if (actor.MarigoldEndingTicks <= 0) return;
             }
         }
+        // Plant::UpdateProductionPlant 1013 (1051): LAST_STAND preparation returns after the
+        // Marigold final-wave ending check and before the launch counter decrement/coin roll.
+        if (context.Host.LastStandPreparationActive) return;
         _counter--; actor.StateTimer = Math.Max(0, _counter);
         // 1051 Plant::UpdateProductionPlant is shared by MakesSun() plants and Marigold: while
         // mLaunchCounter<=100 set mEatenFlashCountdown=max(old, round(TodAnimateCurve(

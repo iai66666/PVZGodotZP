@@ -48,6 +48,16 @@ public sealed partial class LevelScene
             // Share mode-ui's canonical record update (Load latest -> Add -> Save).
             var before = UserProfileStore.GetChallengeRecord(profile, key);
             var after = UserProfileStore.ApplyChallengeRecord(profile, key, 1, ChallengeRecordUpdate.Add);
+            // 1051 UpdatePlayerProfileForFinishingLevel 1425-1437: a newly beaten MiniGame
+            // (!HasBeatenChallenge before -> record 0) plus HasFinishedAdventure sets
+            // mHasNewMiniGame while GetNumTrophies(CHALLENGE) <= 17. Persisted in the profile;
+            // ChallengeMenuScreen consumes it to play the 1051 lock-shake/open unlock animation.
+            if (before <= 0 && profile.AdventureFinished)
+            {
+                var pageTrophies = ChallengeMenuCatalog.TrophiesGot(ChallengeMenuCatalog.PageMinigames, profile.ChallengeRecords);
+                if (pageTrophies <= 17)
+                    profile.HasNewMiniGame = true;
+            }
             var previousLevel = profile.Level;
             var previousFinished = profile.AdventureFinished;
             UserProfileStore.Save(profile);

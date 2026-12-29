@@ -104,6 +104,21 @@ public static class ComponentParameterRules
                 B("hasYuckyFaceImage")),
             // W5 M3 Z_22 LADDER_ZOMBIE: parameters live in top-level actor.ladder block.
             ["ladder"] = Specs(),
+            // v1.0.21 ZomBotany plant-head zombies (Z_27..Z_32).
+            ["zomBotanyShooter"] = Specs(
+                I("initialCounter"), I("shootAnimCounter"), IntL("shotCounters"), I("resetCounter"),
+                S("projectileId"), S("bodyTrack"), N("originOffsetX"), N("originOffsetY"),
+                B("subtractAltitude"), N("fallbackOriginX"), N("fallbackOriginY"), S("shootCue")),
+            ["zomBotanyJalapeno"] = Specs(
+                I("distanceBase"), I("distanceRandom"), I("limbSpeedFactor"), I("damageRangeFlags"),
+                S("fwooshReanim"), S("fwooshAnimation"), S("fwooshDoneAnimation"), I("fwooshCount"),
+                N("fwooshSpanX"), N("fwooshStartX"), N("fwooshYOffset"), N("fwooshRateMin"),
+                N("fwooshRateMax"), N("fwooshScaleMin"), N("fwooshScaleMax"), N("fwooshDoneRateFps"),
+                I("fwooshCountdownTicks"), I("fwooshFadeTicks"), I("fwooshZOffset"), StringL("detonationCues"),
+                I("shakeTicks"), I("shakeX"), I("shakeY")),
+            ["zomBotanySquash"] = Specs(
+                I("risingTicks"), I("fallingTicks"), I("doneTicks"), I("finalDamage"),
+                I("launchShakeTicks"), I("phumpShakeTicks"), StringL("phumpCues")),
             ["vault"] = Specs(I("durationTicks"), I("landOffsetX")),
             ["rowAreaAttack"] = Specs(
                 I("burstCount"), I("launchRate"), I("launchResetJitter"), N("attackOffsetX"),

@@ -228,10 +228,20 @@ public sealed partial class PlantActor : Actor
         var flashGray = State.EatenFlashCountdown > 0
             ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f
             : 0f;
+        // Plant.cpp 2686-2721 precedence: mHighlighted > mBeghouledFlashCountdown > mEatenFlashCountdown.
+        // Beghouled flash (alpha 1..128 CURVE_BOUNCE) sets BOTH the extra additive pass and the
+        // extra overlay pass; the overlay is independent of the highlighted branch.
+        var beghouledFlash = State.BeghouledFlashCountdown;
+        var beghouledAlpha = beghouledFlash > 0
+            ? BeghouledFlashRules.Alpha(beghouledFlash) / 255f
+            : 0f;
         var additiveColor = _highlighted
             ? HighlightAdditiveColor
-            : new Color(flashGray, flashGray, flashGray, 1f);
+            : beghouledFlash > 0
+                ? new Color(1f, 1f, 1f, beghouledAlpha)
+                : new Color(flashGray, flashGray, flashGray, 1f);
         Sprite.SetExtraAdditiveColor(additiveColor);
+        Sprite.SetExtraOverlay(beghouledFlash > 0, new Color(1f, 1f, 1f, beghouledAlpha));
         // Plant::UpdateReanimColor -> PropogateColorToAttachments: the attached blink reanim
         // receives the same eaten-flash additive strength as the body.
         ApplyBlinkFlash(additiveColor);
@@ -2025,7 +2035,10 @@ public sealed partial class ZombieActor : Actor
         // (mZombieType == ZOMBIE_DUCKY_TUBE) that shows the same Zombie reanim's ducky
         // prefixes independent of mPlantRow and mFromWave. That arm runs for the cutscene
         // street preview too; ordinary zombie types keep the r120 preview/row gate.
-        if (!appearance.AlwaysActive && (State.IsPreview || !Host.IsWaterRow(State.Row)))
+        // v1.0.21 ZomBotany 2: a forced pool-stage ducky preview substituted onto a plant-head
+        // actor (Z_27) activates the same ducky appearance for that preview slot only.
+        var poolRowOrForcedPreview = State.IsPreview ? State.PreviewPoolWaterAppearance : Host.IsWaterRow(State.Row);
+        if (!appearance.AlwaysActive && !poolRowOrForcedPreview)
             return;
         _poolWaterAppearanceActive = true;
         Sprite.ShowTracksWithPrefix(appearance.ShowTrackPrefixes);
@@ -2403,6 +2416,7 @@ public sealed partial class ZombieActor : Actor
         ApplyMindControlPose();
         ApplyDancerSpotlight();
         ApplyChillColor();
+        SyncZomBotanyAppearance();
         ApplyShieldArmPose();
         ApplyIceTrapOverlay();
         ApplyYuckyFaceImage();
@@ -2727,6 +2741,12 @@ public sealed partial class ZombieActor : Actor
             _lastBodyBlendHostTick = Host.Tick; // R117: freeze at this same host tick must not decrement again
             return;
         }
+
+        // v1.0.21 ZomBotany plant-head visuals (cracked Wallnut/Tallnut head, Pea/Gatling shoot
+        // clips, detached Squash head jump). Returns true while the detached Squash head owns
+        // the body clip (anim_idle loop @12fps, walker blocked).
+        if (State.Definition.ZomBotany is { } zomBotanySpec && ApplyZomBotanyVisual(zomBotanySpec))
+            return;
 
         switch (State.Phase)
         {
@@ -4104,6 +4124,11 @@ public sealed partial class ZombieActor : Actor
         // before ApplyVisualState on every frame, so a non-locked hide would be undone by
         // SetVariant(true) on the very next sync and the tongue would pop back on.
         Sprite.HideTracksWithPrefixLocked(damageStates.HeadHidePrefixes);
+        // v1.0.21 Zombie::DropHead 3529-3536: IsZombotany removes the special plant-head reanim
+        // and returns BEFORE spawning PARTICLE_ZOMBIE_HEAD. HeadDropParticleRequested is still
+        // set by the generic damage thresholds; suppress the limb particle for these actors.
+        if (State.Definition.ZomBotany is not null)
+            return;
         var mowerDrop = State.MowerSquashStarted;
         // R10-M01/R11-O1: ordinary NEWSPAPER, BALLOON and POGO MowDown call DropHead(0) at
         // the squash-start tick T while the zombie is not yet PHASE_ZOMBIE_MOWERED. DropHead

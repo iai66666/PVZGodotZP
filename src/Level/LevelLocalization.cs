@@ -55,11 +55,38 @@ public sealed class LevelLocalization
         ["ADVICE_MORE_ZOMBIES"] = "More zombies approaching!",
         // R165 5-5 Bungee Blitz flag-wave hint (original EN LawnStrings ADVICE_BUNGEES_INCOMING).
         ["ADVICE_BUNGEES_INCOMING"] = "Bungees incoming!!!",
+        // v1.0.21 Seeing Stars (original EN LawnStrings): StartLevel hint + wrong-art planting hint.
+        ["ADVICE_FILL_IN_STARFRUIT"] = "Fill in all the outlined spaces with starfruit!",
+        ["ADVICE_PORTAL_RELOCATING"] = "Portal Relocating...",
+        ["INVISIGHOUL"] = "Invisi-ghoul",
+        ["PORTAL_COMBAT"] = "Portal Combat",
+        ["ADVICE_WRONG_ART_TYPE"] = "You can only plant {SEED} seeds there",
         ["SURVIVAL_DEATH_MESSAGE"] = "You survived for {FLAGS}\nbefore dying a\nGRUESOME ZOMBIE DEATH!!!",
         ["SUCCESSFULLY_DEFENDED"] = "Successfully defended {FLAGS}",
         ["ONE_FLAG"] = "1 flag",
         ["COUNT_FLAGS"] = "{COUNT} flags",
         ["LONGEST_STREAK"] = "Longest\nStreak: {STREAK}",
+        // v1.0.21 LAST_STAND (1051 LawnStrings keys).
+        ["LAST_STAND"] = "Last Stand",
+        ["START_ONSLAUGHT"] = "Start Onslaught",
+        ["CONTINUE_ONSLAUGHT"] = "Continue Onslaught",
+        ["LAST_STAND_DEATH_MESSAGE"] = "You survived for {FLAGS}!!",
+        // v1.0.21 SLOT_MACHINE (1051 LawnStrings keys).
+        ["SLOT_MACHINE"] = "Slot Machine",
+        ["SLOT_MACHINE_PULL_TOOLTIP"] = "Costs 25 sun for pull",
+        ["SLOT_MACHINE_SUN_TOOLTIP"] = "Sun",
+        ["SLOT_MACHINE_DIAMOND_TOOLTIP"] = "Diamond",
+        ["ADVICE_SLOT_MACHINE_PULL"] = "Pull handle for new seeds!",
+        ["ADVICE_SLOT_MACHINE_COLLECT_SUN"] = "Get {SCORE} sun to pass the level",
+        ["ADVICE_SLOT_MACHINE_SPIN_AGAIN"] = "Spin Again!",
+        ["ADVICE_SLOT_MACHINE_2_DIAMONDS"] = "Two of a kind! Diamonds!",
+        ["ADVICE_SLOT_MACHINE_2_SUNS"] = "Two of a kind! Bonus sun!",
+        ["ADVICE_SLOT_MACHINE_2_OF_A_KIND"] = "Two of a kind! Free plant!",
+        ["ADVICE_SLOT_MACHINE_DIAMOND_JACKPOT"] = "Diamond Jackpot!",
+        ["ADVICE_SLOT_MACHINE_SUN_JACKPOT"] = "Sun Jackpot!",
+        ["ADVICE_SLOT_MACHINE_3_OF_A_KIND"] = "Three of a kind! 3 free plants!",
+        ["ADVICE_ALMOST_THERE"] = "Almost there!",
+        ["SUN"] = "Sun",
     };
 
     private static readonly Dictionary<string, string> ChineseDefaults = new(StringComparer.OrdinalIgnoreCase)
@@ -101,11 +128,41 @@ public sealed class LevelLocalization
         ["ADVICE_SURVIVE_FLAGS"] = "你能坚持到第{FLAGS}波攻击吗？",
         ["ADVICE_SURVIVE_ENDLESS"] = "你能守住多少波攻击？",
         ["ADVICE_MORE_ZOMBIES"] = "更多的僵尸要来了！",
+        // v1.0.21 Seeing Stars 中文兜底（原版 CN LawnStrings 同文）。
+        ["ADVICE_FILL_IN_STARFRUIT"] = "用杨桃填满外线区域！",
+        ["ADVICE_PORTAL_RELOCATING"] = "传送门正在移动...",
+        ["INVISIGHOUL"] = "隐形食脑者",
+        ["PORTAL_COMBAT"] = "保护传送门",
+        ["ADVICE_WRONG_ART_TYPE"] = "你把{SEED}的种子种在那里",
+        // v1.0.21 小游戏 HUD 关卡标题中文兜底（与 ChallengeMenuStrings 一致）。
+        ["ITS_RAINING_SEEDS"] = "雨中种植物",
+        ["SEEING_STARS"] = "看星星",
         ["SURVIVAL_DEATH_MESSAGE"] = "你存活了{FLAGS}，现在接受可怕的僵尸死亡吧！！！",
         ["SUCCESSFULLY_DEFENDED"] = "成功守住了 {FLAGS}",
         ["ONE_FLAG"] = "1波",
         ["COUNT_FLAGS"] = "{COUNT}波",
         ["LONGEST_STREAK"] = "最长连胜：{STREAK}",
+        // v1.0.21 LAST_STAND 官方中文 LawnStrings。
+        ["LAST_STAND"] = "谁笑到最后",
+        ["START_ONSLAUGHT"] = "展开攻击",
+        ["CONTINUE_ONSLAUGHT"] = "继续猛攻",
+        ["LAST_STAND_DEATH_MESSAGE"] = "你活了下来，只用了{FLAGS}！！",
+        // v1.0.21 SLOT_MACHINE 官方中文 LawnStrings。
+        ["SLOT_MACHINE"] = "老虎机",
+        ["SLOT_MACHINE_PULL_TOOLTIP"] = "花费25点阳光拉动拉霸",
+        ["SLOT_MACHINE_SUN_TOOLTIP"] = "太阳",
+        ["SLOT_MACHINE_DIAMOND_TOOLTIP"] = "钻石",
+        ["ADVICE_SLOT_MACHINE_PULL"] = "拉动把手就有新的种子！",
+        ["ADVICE_SLOT_MACHINE_COLLECT_SUN"] = "收集{SCORE}点阳光即可过关",
+        ["ADVICE_SLOT_MACHINE_SPIN_AGAIN"] = "再拉一次！",
+        ["ADVICE_SLOT_MACHINE_2_DIAMONDS"] = "两个相同图案！钻石！",
+        ["ADVICE_SLOT_MACHINE_2_SUNS"] = "2个相同图案！奖励阳光！",
+        ["ADVICE_SLOT_MACHINE_2_OF_A_KIND"] = "2个相同图案！免费植物送上！",
+        ["ADVICE_SLOT_MACHINE_DIAMOND_JACKPOT"] = "钻石头等奖！",
+        ["ADVICE_SLOT_MACHINE_SUN_JACKPOT"] = "阳光头等奖！",
+        ["ADVICE_SLOT_MACHINE_3_OF_A_KIND"] = "3个同一种植物！3株免费的植物！",
+        ["ADVICE_ALMOST_THERE"] = "就要成功了！",
+        ["SUN"] = "太阳",
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);
@@ -133,6 +190,14 @@ public sealed class LevelLocalization
         "ONE_FLAG", "COUNT_FLAGS", "LONGEST_STREAK", "FLAGS_COMPLETED", "ADVICE_MORE_ZOMBIES",
         "TROPHY", "YOU_UNLOCKED_A_SURVIVAL", "YOU_UNLOCKED_ENDLESS_SURVIVAL",
         "EARN_MORE_TROPHIES_FOR_ENDLESS_SURVIVAL",
+        // v1.0.21 LAST_STAND strings (official EN LawnStrings table).
+        "LAST_STAND", "START_ONSLAUGHT", "CONTINUE_ONSLAUGHT", "LAST_STAND_DEATH_MESSAGE",
+        // v1.0.21 SLOT_MACHINE strings (official EN LawnStrings table where present).
+        "SLOT_MACHINE", "SLOT_MACHINE_PULL_TOOLTIP", "SLOT_MACHINE_SUN_TOOLTIP",
+        "SLOT_MACHINE_DIAMOND_TOOLTIP", "ADVICE_SLOT_MACHINE_PULL", "ADVICE_SLOT_MACHINE_COLLECT_SUN",
+        "ADVICE_SLOT_MACHINE_SPIN_AGAIN", "ADVICE_SLOT_MACHINE_2_DIAMONDS", "ADVICE_SLOT_MACHINE_2_SUNS",
+        "ADVICE_SLOT_MACHINE_2_OF_A_KIND", "ADVICE_SLOT_MACHINE_DIAMOND_JACKPOT", "ADVICE_SLOT_MACHINE_SUN_JACKPOT",
+        "ADVICE_SLOT_MACHINE_3_OF_A_KIND", "ADVICE_ALMOST_THERE", "SUN",
         // r86: AwardScreen almanac reward + SeedChooser ALMANAC button (official EN table).
         "FOUND_SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC_DESCRIPTION",
         "VIEW_ALMANAC_BUTTON", "ALMANAC_BUTTON",

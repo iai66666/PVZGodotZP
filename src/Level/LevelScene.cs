@@ -536,6 +536,10 @@ public partial class LevelScene : Control
         _pendingRestartSawYetiLevelId = string.Empty;
         if (!string.IsNullOrWhiteSpace(pendingLevelId))
             _levelId = pendingLevelId.Trim();
+        // v1.0.21 Zombiquarium is a dedicated Control scene (not a board-wave mode): route it
+        // before the LevelRuntime/board setup. TryEnter returns false for every other level.
+        if (ZombiquariumRoute.TryEnter(this, _levelId, _playerName))
+            return;
         if (_maxFps is int explicitMaxFps)
             Engine.MaxFps = explicitMaxFps;
         StartupFrameCapture.Parse();
@@ -608,6 +612,7 @@ public partial class LevelScene : Control
         _plan = LevelInterpreter.Interpret(_definition, _data);
         EnsureLayers();
         EnsureScaryPotterLayers();
+        EnsureBeghouledScreenFlashLayer();
         PrepareResumeAtStartup();
         RebuildActorsAndRuntime();
         if (_pendingResume != null)
@@ -2326,23 +2331,27 @@ public partial class LevelScene : Control
             return;
         // r108: GameOverDialog is click-only again (no drag state / offset).
         var survival = _runtime.IsSurvivalMode;
+        var lastStand = _runtime.IsLastStandMode;
+        var special = survival || lastStand;
         // Original GameOverDialog(message, true) for survival: header=challenge name, non-empty
         // body -> CalcSize grows the dialog; the footer TRY_AGAIN / MAIN MENU stay at their
         // fixed source rects. Use the space above those buttons for the original R173 message.
-        var dialogRect = survival ? new Rect2(240f, 108f, 320f, 319f) : GameOverDialogRect;
+        var dialogRect = special ? new Rect2(240f, 108f, 320f, 319f) : GameOverDialogRect;
         DrawNativeDialogFrame(canvas, dialogRect);
         var titleFont = _loc.IsChinese
             ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
         var title = survival
             ? (_loc.Text(_runtime.SurvivalDefinition?.NameKey ?? string.Empty, _runtime.Definition.DisplayName) ?? string.Empty).Trim()
+            : lastStand
+                ? (_loc.Text("LAST_STAND", _runtime.Definition.DisplayName) ?? string.Empty).Trim()
             : (_loc.Text("GAME_OVER", _loc.IsChinese ? "游戏结束" : "GAME OVER") ?? "").Trim();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var centerX = dialogRect.Position.X + dialogRect.Size.X * 0.5f;
         // contentInsets.top 35+15 (empty message) + 45 + ascent 27 = local baseline 122.
-        var baseline = survival ? dialogRect.Position.Y + 76f : GameOverDialogRect.Position.Y + 122f;
+        var baseline = special ? dialogRect.Position.Y + 76f : GameOverDialogRect.Position.Y + 122f;
         var titleScale = 1f;
-        if (survival && titleFont != null)
+        if (special && titleFont != null)
         {
             var measured = titleFont.Measure(title, 1f);
             if (measured > dialogRect.Size.X - 40f) titleScale = MathF.Max(0.55f, (dialogRect.Size.X - 40f) / measured);
@@ -2353,14 +2362,17 @@ public partial class LevelScene : Control
             DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, baseline, titleScale, ink, Colors.Black, 1);
         else
             DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, titleScale, ink);
-        if (survival)
+        if (special)
         {
             // CutScene::UpdateZombiesWon LostTimeEnd: GameOverDialog(SURVIVAL_DEATH_MESSAGE, true)
             // with {FLAGS} = Pluralize(GetSurvivalFlagsCompleted(), ONE_FLAG, COUNT_FLAGS).
-            var flags = _runtime.SurvivalFlagsCompleted;
+            var flags = lastStand ? _runtime.LastStandFlagsCompleted : _runtime.SurvivalFlagsCompleted;
             var flagsWord = flags == 1 ? _loc.Text("ONE_FLAG", "1 flag")
                 : _loc.Text("COUNT_FLAGS", "{COUNT} flags").Replace("{COUNT}", flags.ToString());
-            var death = (_loc.Text("SURVIVAL_DEATH_MESSAGE", "You survived for {FLAGS}").Replace("{FLAGS}", flagsWord) ?? string.Empty).Trim();
+            var deathTemplate = lastStand
+                ? _loc.Text("LAST_STAND_DEATH_MESSAGE", "You survived for {FLAGS}!!")
+                : _loc.Text("SURVIVAL_DEATH_MESSAGE", "You survived for {FLAGS}");
+            var death = (deathTemplate.Replace("{FLAGS}", flagsWord) ?? string.Empty).Trim();
             GameOverLastBody = death;
             var bodyFont = _loc.IsChinese
                 ? _assets.Font("cn19") ?? _loc.HintFont ?? _assets.Font("cn15") ?? _loc.SmallFont ?? _fontSmall
@@ -2828,10 +2840,12 @@ public partial class LevelScene : Control
 
     private Rect2 ShovelButtonRect()
     {
-        var x = ShovelBankX + SeedBankExtraWidth(BankSlotCount());
+        // v1.0.21 Raining Seeds has GetNumSeedsInBank()==0 and no bank: extra width 0 (x=456) and
+        // a fixed y=0 shovel bank just like Scary Potter's hidden-bank show.
+        var x = ShovelBankX + (_runtime.RainingSeedsActive ? 0 : SeedBankExtraWidth(BankSlotCount()));
         // GetShovelButtonRect has y=0; the battle HUD bank slides down from -87 during the
         // cutscene, but the intro shovel tutorial / 4-5 hidden-bank shovel draw at (x,0).
-        var y = _runtime.Phase == LevelPhase.Intro || _runtime.ScaryPotterActive
+        var y = _runtime.Phase == LevelPhase.Intro || _runtime.ScaryPotterActive || _runtime.RainingSeedsActive
             ? 0f : _runtime.SeedBankSlideOffsetY;
         return new Rect2(x, y, ShovelBankWidth, ShovelBankHeight);
     }
@@ -2843,7 +2857,7 @@ public partial class LevelScene : Control
             return false;
         // r141 4-5: the seed bank stays off-screen (mSunMoney 0), but ShowShovel() includes
         // ScaryPotter and mShowShovel is true, so the shovel bank is visible at its fixed y=0.
-        if (_runtime.Phase == LevelPhase.Battle && _runtime.ScaryPotterActive)
+        if (_runtime.Phase == LevelPhase.Battle && (_runtime.ScaryPotterActive || _runtime.RainingSeedsActive))
             return true;
         if (_runtime.Phase == LevelPhase.Battle)
             return _runtime.SeedBankSlideOffsetY > -70f;
@@ -3045,7 +3059,18 @@ public partial class LevelScene : Control
                 }
                 _bowlingNutNodes[nut.Id] = player;
             }
-            player.Position = new Vector2(nut.X, nut.Y - 3f);
+            // 1051 Plant.cpp:2759-2765: GIANT_WALLNUT (Wall-nut Bowling 2) draws at 2x scale
+            // with the source (-76,-64) offset applied on top of the normal nut placement.
+            if (nut.Giant)
+            {
+                player.Scale = new Vector2(2f, 2f);
+                player.Position = new Vector2(nut.X - 76f, nut.Y - 3f - 64f);
+            }
+            else
+            {
+                player.Scale = Vector2.One;
+                player.Position = new Vector2(nut.X, nut.Y - 3f);
+            }
             // Original Plant mRenderOrder row band. Relative to the Z44 BowlingNutLayer: row0..5
             // becomes -42..8, effective 7,17,27,37,47,57 (same band as ProjectileRowLayerRules).
             player.ZIndex = nut.RenderRow * LevelLayerZ.RowStride +
@@ -3112,8 +3137,17 @@ public partial class LevelScene : Control
         {
             if (nut.RenderRow != renderRow)
                 continue;
-            var topLeft = new Vector2(nut.X + config.ShadowOffsetX, nut.Y - 3f + config.ShadowOffsetY);
-            canvas.DrawTextureRect(texture, new Rect2(topLeft, size), false);
+            if (nut.Giant)
+            {
+                // 1051 Plant.cpp:3914-3919: giant shadow offset (-33,56) at 1.7 scale.
+                var giantTopLeft = new Vector2(nut.X - 33f, nut.Y - 3f + 56f);
+                canvas.DrawTextureRect(texture, new Rect2(giantTopLeft, size * 1.7f), false);
+            }
+            else
+            {
+                var topLeft = new Vector2(nut.X + config.ShadowOffsetX, nut.Y - 3f + config.ShadowOffsetY);
+                canvas.DrawTextureRect(texture, new Rect2(topLeft, size), false);
+            }
         }
     }
 
@@ -3319,6 +3353,7 @@ public partial class LevelScene : Control
         SyncFireImpactNodes();
         SyncSplashNodes();
         SyncRainEffectNodes();
+        SyncPortalCombatNodes();
         foreach (var shadowLayer in _mowerShadowLayers)
             shadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
@@ -3344,6 +3379,7 @@ public partial class LevelScene : Control
         UpdateCobCannonCursorPreview();
         UpdateHammerCursor();
         UpdateFinalWaveBanner();
+        UpdateSlotMachineView();
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
         UpdateAwardScreenVisuals();
@@ -4033,6 +4069,8 @@ public partial class LevelScene : Control
             if (_runtime.Phase == LevelPhase.Lost)
                 _gameOverLayer.QueueRedraw();
             _chooserPointer = motion.Position;
+            if (BeghouledActive)
+                _runtime.BeghouledPointerMove(motion.Position);
             _hudLayer.QueueRedraw();
             _tooltipLayer.QueueRedraw();
             _overlayLayer.QueueRedraw();
@@ -4078,7 +4116,16 @@ public partial class LevelScene : Control
             return;
         }
         if (!button.Pressed)
+        {
+            // v1.0.21 Beghouled: Board::MouseUp 4616 -> Challenge::MouseUp 1104 cancels the drag
+            // capture (and shows the drag hint when the score is still 0).
+            if (_runtime.Phase == LevelPhase.Battle && BeghouledActive)
+            {
+                _runtime.BeghouledMouseUp();
+                AcceptEvent();
+            }
             return;
+        }
         if (_runtime.Phase == LevelPhase.Intro)
         {
             if (button.ButtonIndex is MouseButton.Left or MouseButton.Right)
@@ -4592,6 +4639,8 @@ public partial class LevelScene : Control
 
     private void HandleBattleClick(Vector2 position)
     {
+        // v1.0.21 LAST_STAND onslaught button (original mStoreButton) is a board button.
+        if (TryHandleLastStandButtonClick(position)) return;
         // R148 P48 Board::MouseDownCobcannonFire 3592-3611: a pending target-cursor click
         // consumes the press before shovel/coin/card/board hit tests (ClearCursor in source).
         if (_runtime.CobCannonTargeting && _runtime.TryFireCobCannonTargetAt(position))
@@ -4636,6 +4685,14 @@ public partial class LevelScene : Control
         // r72: one original-mCoins-order hit resolution across money/diamond coins and suns.
         if (_runtime.CollectTopCoinAt(position))
             return;
+
+        // v1.0.21 Beghouled: coins/award keep precedence; then SeedPacket::MouseDown ->
+        // Challenge::BeghouledPacketClicked / Challenge::MouseDown 1031-1049.
+        if (BeghouledActive)
+        {
+            HandleBeghouledBattleClick(position);
+            return;
+        }
 
         // r141 4-5: COIN_USABLE_SEED_PACKET becomes CURSOR_TYPE_PLANT_FROM_USABLE_COIN.
         if (_runtime.UsableSeedInHand)
@@ -4700,6 +4757,10 @@ public partial class LevelScene : Control
             }
             if (!_runtime.TryPlantSelected(selectedX, selectedY))
             {
+                // v1.0.21 Board::MouseDownWithPlant 3712-3717: PLANTING_NOT_ON_ART shows
+                // ADVICE_WRONG_ART_TYPE with the outlined seed's localized name.
+                if (_runtime.ShowSeeingStarsWrongArtAdvice(selectedX, selectedY))
+                    return;
                 // r118 Board::MouseDownWithPlant (Board.cpp:3639-3760): failed planting on a
                 // pool square shows the localized MessageWidget advice (HINT_FAST, 500 ticks).
                 var adviceKey = _runtime.PlantingAdviceKeyForSelected(selectedX, selectedY);
@@ -4710,6 +4771,12 @@ public partial class LevelScene : Control
         }
 
         if (_runtime.TryCollectUsableSeedAt(position))
+            return;
+
+        // v1.0.21 SLOT_MACHINE: handle and fixed reel packets are hit-tested by Board::MouseDown
+        // after coin/usable packet pickup and before generic seed cards. Only normal-state
+        // handle clicks or resting packets consume the click; rolling packets fail MouseHitTest.
+        if (_runtime.SlotMachineActive && _runtime.HandleSlotMachineClick(WsLeftHud(position)))
             return;
 
         // R148 P48 Plant::MouseHitTest READY CobCannon -> CURSOR_TYPE_COBCANNON_TARGET.
@@ -4754,6 +4821,16 @@ public partial class LevelScene : Control
     /// </summary>
     private void SelectBattleCardFromInput(int slot)
     {
+        // v1.0.21 SLOT_MACHINE: bank packets are fixed reel faces; hotkeys never lift them.
+        if (_runtime.SlotMachineActive)
+            return;
+        // v1.0.21 Beghouled: pressing a packet hotkey is the same purchase click as the mouse
+        // (SeedPacket::MouseDown -> BeghouledPacketClicked); it must never lift a plant cursor.
+        if (_runtime.BeghouledActive)
+        {
+            _runtime.BeghouledCardClicked(slot);
+            return;
+        }
         if (slot < 0 || slot >= _runtime.BattleCards.Count)
             return;
         // r109: a keyboard press must be the same as a mouse click on that seed packet.
@@ -5120,6 +5197,13 @@ public partial class LevelScene : Control
     {
         if (_runtime is null)
             return;
+        if (_runtime.BeghouledActive)
+        {
+            // v1.0.21 Beghouled: permanent Challenge crater cells (IMAGE_CRATER cel 1) and the
+            // rotating Twist hover overlay, drawn in the same row layer as ordinary craters.
+            DrawBeghouledCratersAndOverlay(canvas, row);
+            return;
+        }
         foreach (var crater in _runtime.Craters)
         {
             if (!crater.IsAlive || crater.Row != row)
@@ -7312,6 +7396,15 @@ public partial class LevelScene : Control
         var leftShift = new Vector2(-WsOffsetX, 0f);
         if (_runtime.Phase == LevelPhase.Intro)
         {
+            // v1.0.21 Beghouled: original day cutscene shows the seed bank sliding down at
+            // cutscene ticks 4000..4250 and moving right at 4750..6000 (CutScene::AnimateBoard
+            // 1153-1174). The generic Intro HUD returns before the bank; draw it here for this mode.
+            if (BeghouledActive)
+            {
+                canvas.DrawSetTransform(leftShift);
+                DrawBeghouledIntroBank(canvas);
+                canvas.DrawSetTransform(Vector2.Zero);
+            }
             // r67: CutScene::StartLevelIntro sets mShowShovel=true for the adventure
             // Wall-nut Bowling entry, so the shovel bank is drawn at y=0 during the intro.
             if (IsShovelButtonVisible())
@@ -7337,9 +7430,18 @@ public partial class LevelScene : Control
         var bankVisible = !cutscene && bankOffset > -86.5f && (!_runtime.ScaryPotterActive || _runtime.IsVasebreakerPuzzleMode);
         if (bankVisible)
             canvas.DrawSetTransform(leftShift);
-        if (bankVisible && _runtime.IsConveyorActive)
+        if (bankVisible && _runtime.SlotMachineActive)
+        {
+            DrawSlotMachineHud(canvas, bankOffset);
+        }
+        else if (bankVisible && _runtime.IsConveyorActive)
         {
             DrawConveyorBeltHud(canvas, bankOffset);
+        }
+        else if (bankVisible && _runtime.BeghouledActive)
+        {
+            // v1.0.21: Beghouled's dynamic 4/5-packet bank, Beghouled prices and inactive style.
+            DrawBeghouledHud(canvas, bankOffset);
         }
         else if (bankVisible)
         {
@@ -7440,7 +7542,11 @@ public partial class LevelScene : Control
 
         // Right anchors: top-right Menu stone button, bottom-right flag meter + Level label.
         canvas.DrawSetTransform(hudOffset);
-        DrawMenuButton(canvas);
+        // v1.0.21 Beghouled: CutScene::StartLevelIntro 667 hides mMenuButton for the entire
+        // cutscene and CutScene::Update 1425 restores it only at StartPlaying. The generic port
+        // HUD already omits it during Intro; suppress it for the 1830-tick READY SET PLANT band too.
+        if (!(BeghouledActive && _runtime.Phase == LevelPhase.ReadySetPlant))
+            DrawMenuButton(canvas);
 
         if (cutscene || _runtime.Phase != LevelPhase.Battle)
         {
@@ -7470,6 +7576,19 @@ public partial class LevelScene : Control
                 levelLabel = $"{levelLabel} - " + _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed").Replace("{FLAGS}", flagsText);
             }
         }
+        else if (_runtime.IsLastStandMode)
+        {
+            // Board::DrawLevel 6813-6832 also appends the completed-flags text for LAST_STAND.
+            levelLabel = _loc.Text("LAST_STAND", _runtime.Definition.DisplayName);
+            var lastStandFlagsDone = _runtime.LastStandFlagsCompleted;
+            if (lastStandFlagsDone > 0)
+            {
+                var lastStandFlagsText = lastStandFlagsDone == 1
+                    ? _loc.Text("ONE_FLAG", "1 flag")
+                    : _loc.Text("COUNT_FLAGS", "{COUNT} flags").Replace("{COUNT}", lastStandFlagsDone.ToString());
+                levelLabel = $"{levelLabel} - " + _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed").Replace("{FLAGS}", lastStandFlagsText);
+            }
+        }
         else if (_runtime.IsMiniGameMode)
             levelLabel = _loc.Text(MiniGameCatalog.FindPlayable(_runtime.ChallengeModeId)?.NameKey ?? string.Empty, _runtime.Definition.DisplayName);
         else if (_runtime.IsVasebreakerPuzzleMode)
@@ -7481,11 +7600,20 @@ public partial class LevelScene : Control
         if (_loc.IsChinese && _fontSmall != null)
         {
             var labelFont = _loc.HintFont ?? _fontSmall;
-            labelFont.DrawCenteredWithOutline(canvas, levelLabel,
-                meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
-                new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            // v1.0.21: Board::DrawLevel 6745-6755 right-aligns the level/challenge name at x=780,
+            // or x=593 while the progress meter is drawn. The old centred anchor let long names
+            // (the untranslated English fallback) overrun the meter. MiniGames keep the original
+            // right alignment and the localized gChallengeDefs.mChallengeName.
+            if (_runtime.IsMiniGameMode)
+                labelFont.DrawRightTopWithOutline(canvas, levelLabel,
+                    new Vector2(meter ? 593f : 780f, 580f), 0.55f,
+                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            else
+                labelFont.DrawCenteredWithOutline(canvas, levelLabel,
+                    meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
+                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
-        else if (label != null)
+        else if (label != null && !_runtime.IsMiniGameMode)
         {
             canvas.DrawTextureRect(label, meter ? new Rect2(518, 572, 82, 28) : new Rect2(705, 572, 95, 28), false);
         }
@@ -7494,9 +7622,14 @@ public partial class LevelScene : Control
             // Levels without extracted HUD label art (1-3/1-4 have no pak bitmap) still
             // show the localized data label; same anchor/scale as the Chinese text path.
             var fallbackLabelFont = _loc.HintFont ?? _fontSmall ?? _fontHint;
-            fallbackLabelFont?.DrawCenteredWithOutline(canvas, levelLabel,
-                meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
-                new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            if (_runtime.IsMiniGameMode)
+                fallbackLabelFont?.DrawRightTopWithOutline(canvas, levelLabel,
+                    new Vector2(meter ? 593f : 780f, 580f), 0.55f,
+                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            else
+                fallbackLabelFont?.DrawCenteredWithOutline(canvas, levelLabel,
+                    meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
+                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
 
         canvas.DrawSetTransform(Vector2.Zero);
@@ -7627,7 +7760,9 @@ public partial class LevelScene : Control
         if (_runtime.Phase != LevelPhase.Battle || _runtime.SeedBankSlideOffsetY < -70f)
             return -1;
         // r104: the bank is drawn shifted by -O, so the pointer is converted into that HUD space.
-        var mouse = WsLeftHud(GetLocalMousePosition());
+        // v1.0.21: _demoPointer is the existing deterministic pointer hook (same as ShuffleTooltip
+        // and cursor previews); real input leaves it null and uses the live mouse position.
+        var mouse = WsLeftHud(_demoPointer ?? GetLocalMousePosition());
         if (!new Rect2(0, 0, ReferenceWidth + 2f * WsOffsetX, ReferenceHeight).HasPoint(mouse))
             return -1;
         var count = _runtime.IsConveyorActive
@@ -7652,6 +7787,11 @@ public partial class LevelScene : Control
     {
         if (_paused)
             return;
+        if (_runtime.SlotMachineActive)
+        {
+            DrawSlotMachineTooltip(canvas);
+            return;
+        }
         var slot = HoveredCardSlot();
         if (slot < 0)
         {
@@ -7665,9 +7805,19 @@ public partial class LevelScene : Control
             return;
         // PICO129 LayerSetAscent=12; the CN cn12 atlas is also a 12 px font.
         const int ascent = 12;
-        var name = CardDisplayName(card.CardId);
+        // Board::UpdateToolTip 3400-3422: in Beghouled a packet's label is the mode-specific
+        // upgrade/button description instead of the plant name. Board.cpp 3509-3518: an inactive
+        // Beghouled packet shows BEGHOULED_NO_CRATERS (Crater) or BEGHOULED_SEED_ALREADY_PURCHASED.
+        var name = _runtime.BeghouledActive
+            ? _loc.Text(BeghouledTooltipKey(card.SeedId), BeghouledTooltipFallback(card.SeedId))
+            : CardDisplayName(card.CardId);
+        if (string.IsNullOrEmpty(name)) name = CardDisplayName(card.CardId);
         string warning;
-        if (!card.FromConveyor && card.CooldownTicks > 0)
+        if (_runtime.BeghouledActive && !_runtime.BeghouledCardActive(slot))
+            warning = card.SeedId == "BEGHOULED_CRATER"
+                ? _loc.Text("BEGHOULED_NO_CRATERS", "No craters to fill")
+                : _loc.Text("BEGHOULED_SEED_ALREADY_PURCHASED", "Already purchased");
+        else if (!card.FromConveyor && card.CooldownTicks > 0)
             warning = _loc.Text("WAITING_FOR_SEED", "Recharging...");
         else if (!card.FromConveyor && _runtime.SpendableSun < card.Cost)
             warning = _loc.Text("NOT_ENOUGH_SUN", "Not enough sun!");
@@ -7885,6 +8035,12 @@ public partial class LevelScene : Control
         }
         if (plaque != null)
             canvas.DrawTextureRect(plaque, new Rect2(638, 589, 86, 11), false);
+        if (_runtime.BeghouledActive)
+        {
+            // Board::DrawProgressMeter 6621-6625: "score/75 MATCHES", then return (no flags/head).
+            DrawBeghouledMatchLabel(canvas);
+            return;
+        }
         if (_runtime.ProgressMeterHasFlags && parts != null)
         {
             // Flag waves (never 1-1): cel 1 = pole at y=571, cel 2 = cloth at y=572-height.
@@ -7980,6 +8136,7 @@ public partial class LevelScene : Control
         // no victory bitmap/screenshot fallback in this scene any more (r8 A / D-023).
         // LevelPhase.Lost is drawn by the native GameOverDialog layer (z68) on top of the
         // ZombiesWon screen-fade reanim (z67) — never by a screenshot GameOverArt texture.
+        DrawLastStandOnslaughtButton(canvas);
         DrawDaveUpsellModal(canvas);
     }
 

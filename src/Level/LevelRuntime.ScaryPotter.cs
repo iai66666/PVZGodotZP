@@ -50,6 +50,12 @@ public sealed class UsableSeedPacketState
     public int TimesDropped;
     public float Scale = VasebreakerRules.UsableSeedStartScale;
     public bool HitGround;
+    /// <summary>v1.0.21 Raining Seeds: COIN_MOTION_FROM_SKY_SLOW (constant 0.33, no gravity,
+    /// no wall bounce, initial scale 1) instead of the Vasebreaker FROM_PLANT arc.</summary>
+    public bool FromSky;
+    /// <summary>v1.0.21 SLOT_MACHINE: COIN_MOTION_COIN (gravity 0.15, scale 1.0, coin ground
+    /// clamp/offset) instead of the Vasebreaker FROM_PLANT arc.</summary>
+    public bool CoinMotion;
     public bool Collected;
     public int FadeTicks;
     public bool IsAlive = true;
@@ -819,23 +825,30 @@ public sealed partial class LevelRuntime
 
     private void UpdateUsableSeedFall(UsableSeedPacketState packet)
     {
-        // Coin::UpdateFall 484-606 for COIN_MOTION_FROM_PLANT (mWidth=IMAGE_SEEDS cel 50).
+        // Coin::UpdateFall 484-606. Vasebreaker packets use COIN_MOTION_FROM_PLANT
+        // (gravity 0.09, wall bounce, scale growth to 1); Raining Seeds packets use
+        // COIN_MOTION_FROM_SKY_SLOW 324-328 (constant velY 0.33, velX 0, no bounce, scale 1
+        // from CoinInitialize). Both share land -> DisappearCounter -> fade 15 ticks.
         if (packet.Y + packet.VelocityY < packet.GroundY)
         {
             packet.Y += packet.VelocityY;
-            packet.VelocityY += 0.09f;
+            if (!packet.FromSky)
+                packet.VelocityY += packet.CoinMotion ? 0.15f : 0.09f;
             packet.X += packet.VelocityX;
-            const float boardWidth = 800f;
-            const float packetWidth = 50f;
-            if (packet.X > boardWidth - packetWidth)
+            if (!packet.FromSky)
             {
-                packet.X = boardWidth - packetWidth;
-                packet.VelocityX = -0.4f - (float)_rng.NextFloatRange(0.4);
-            }
-            else if (packet.X < 0f)
-            {
-                packet.X = 0f;
-                packet.VelocityX = 0.4f + (float)_rng.NextFloatRange(0.4);
+                const float boardWidth = 800f;
+                const float packetWidth = 50f;
+                if (packet.X > boardWidth - packetWidth)
+                {
+                    packet.X = boardWidth - packetWidth;
+                    packet.VelocityX = -0.4f - (float)_rng.NextFloatRange(0.4);
+                }
+                else if (packet.X < 0f)
+                {
+                    packet.X = 0f;
+                    packet.VelocityX = 0.4f + (float)_rng.NextFloatRange(0.4);
+                }
             }
         }
         else
@@ -845,10 +858,17 @@ public sealed partial class LevelRuntime
             packet.Y = packet.GroundY;
             packet.X = MathF.Round(packet.X);
             packet.DisappearCounter++;
-            if (packet.DisappearCounter >= VasebreakerRules.UsableSeedDisappearTicks)
+            // Coin::GetDisappearTime 1498-1518: 1500 only for ScaryPotter/SlotMachine packets,
+            // 750 for every other usable packet including Raining Seeds' sky drops.
+            var disappearTicks = packet.FromSky
+                ? RainingSeedsRules.DisappearTicks
+                : VasebreakerRules.UsableSeedDisappearTicks;
+            if (packet.DisappearCounter >= disappearTicks)
                 packet.FadeTicks = VasebreakerRules.UsableSeedFadeTicks;
         }
-        if (packet.Scale < 1f)
+        // Coin::UpdateFall 594-605: only COIN_MOTION_FROM_PLANT grows the 0.4 packet to 1.0.
+        // COIN_MOTION_COIN (slot payouts) starts at scale 1 and has no growth pass.
+        if (!packet.FromSky && !packet.CoinMotion && packet.Scale < 1f)
         {
             packet.Scale += 0.02f;
             if (packet.Scale > 1f) packet.Scale = 1f;
@@ -864,7 +884,7 @@ public sealed partial class LevelRuntime
     /// matching packet wins. SOUND_SEEDLIFT, mark collected, cursor usable-seed in hand.</summary>
     public bool TryCollectUsableSeedAt(Vector2 position)
     {
-        if (!ScaryPotterActive || Phase != LevelPhase.Battle || _houseEntryActive) return false;
+        if (!UsableSeedPacketsActive || Phase != LevelPhase.Battle || _houseEntryActive) return false;
         if (_scaryPotterMalletState != 0) return false;
         if (_selectedCard >= 0 || _shovelSelected || UsableSeedInHand) return false;
         if (ScaryPotterDaveTalking) return false;

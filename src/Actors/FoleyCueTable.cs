@@ -109,6 +109,10 @@ public static class FoleyCueTable
     // 110/114/117/132/120/125). All have pitchRange except WATERING; all flags 0.
     public const int Watering = 77;       // 0x4D, pitch 10, watering.ogg
     public const int Fertilizer = 81;     // 0x51, pitch 0, fertilizer.ogg
+    // v1.0.21 Portal Combat GridItem::OpenPortal PlayFoley(FOLEY_PORTAL): 1051 TodFoley.h
+    // enum id 82 (between FERTILIZER 81 and WAKEUP 83); TodFoley.cpp 92 pitchRange 0.0f,
+    // single candidate portal.ogg, flags 0U.
+    public const int Portal = 82;
     public const int BugSpray = 84;       // 0x54, pitch 0, bugspray.ogg
     public const int MoneyFalls = 87;     // 0x57, pitch 0, moneyfalls.ogg
     public const int Ceramic = 92;        // 0x5C, pitch 0, ceramic.ogg
@@ -371,6 +375,9 @@ public static class FoleyCueTable
         ["boss_boulder_attack"] = new(BossBoulderAttack, new[] { "bossboulderattack.ogg" }, 0f),
         // R167 Board::DropLootPiece 9122/9128 PlayFoley(FOLEY_ART_CHALLENGE) → Coin::PlayLaunchSound
         // 1310-1321 PlayFoley(FOLEY_CHIME) → Coin::PlayCollectSound 1358-1366 FOLEY_PRIZE.
+        // v1.0.21 1051 FOLEY_PORTAL row (id 82; TodFoley.cpp 92): pitchRange 0, one portal.ogg,
+        // flags 0. Uses the standard wrapper/core RNG + 8-slot + 10-update guard path.
+        ["portal"] = new(Portal, new[] { "portal.ogg" }, 0f),
         ["art_challenge"] = new(ArtChallenge, new[] { "diamond.ogg" }, 0f),
         ["prize"] = new(Prize, new[] { "prize.ogg" }, 0f),
         ["chime"] = new(Chime, new[] { "chime.ogg" }, 0f),

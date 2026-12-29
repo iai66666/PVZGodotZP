@@ -125,7 +125,12 @@ public sealed partial class LevelScene
     private void EnsureScaryPotterLayers()
     {
         EnsureRakeLayers();
-        if (_plan.ScaryPotter is null) return;
+        if (_plan.ScaryPotter is null)
+        {
+            // v1.0.21 Raining Seeds spells + Seeing Stars ghost outline layer.
+            EnsureRainsStarsLayers();
+            return;
+        }
         _scaryPotLayers = new LevelDrawLayer[BoardGeometry.MaxRows];
         for (var row = 0; row < _scaryPotLayers.Length; row++)
         {
@@ -219,6 +224,8 @@ public sealed partial class LevelScene
         // still ScaryPotterActive-only.
         PersistScaryPotterRakeSpends();
         SyncScaryPotterRakeViews();
+        // v1.0.21 Raining Seeds usable packets and Seeing Stars ghost outlines (no-op otherwise).
+        SyncRainsStarsViews();
         if (!_runtime.ScaryPotterActive) return;
         UpdateScaryPotterHover();
         foreach (var layer in _scaryPotLayers) layer.QueueRedraw();
@@ -449,7 +456,7 @@ public sealed partial class LevelScene
     /// else 255. DrawSeedPacket(..., aCost=false) == SeedPacketStyle(0, grayness, drawCost:false).</summary>
     private void DrawUsableSeedPackets(CanvasItem canvas)
     {
-        if (_runtime is null || !_runtime.ScaryPotterActive) return;
+        if (_runtime is null || !_runtime.UsableSeedPacketsActive) return;
         foreach (var packet in _runtime.UsableSeedPackets)
         {
             if (!packet.IsAlive) continue;
@@ -460,7 +467,10 @@ public sealed partial class LevelScene
             }
             else
             {
-                var disappearTime = VasebreakerRules.UsableSeedDisappearTicks;
+                // Coin::GetDisappearTime 1498-1518: Raining Seeds packets expire at 750 ticks.
+                var disappearTime = packet.FromSky
+                    ? RainingSeedsRules.DisappearTicks
+                    : VasebreakerRules.UsableSeedDisappearTicks;
                 if (packet.DisappearCounter > disappearTime - 300 && packet.DisappearCounter % 60 < 30)
                     grayness = 192;
             }

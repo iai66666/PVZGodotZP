@@ -39,6 +39,9 @@ public sealed partial class ActorInstance
     /// <summary>R165 Vasebreaker SEED_LEFTPEATER: draws mirrored and fires to the left. Its
     /// stats/sprite data are REPEATER's; this transient flag supplies the original seed variant.</summary>
     public bool LeftFacingShooter { get; set; }
+    /// <summary>v1.0.21 original Zombie::mLastPortalX (initialized -1): last portal column
+    /// used by this zombie; blocks re-entry by the same portal and double hops in one tick.</summary>
+    public int LastPortalX { get; set; } = -1;
     public bool ImitaterLessWashed => ImitaterTargetId is "HYPNOSHROOM" or "HYPNO_SHROOM" or "SQUASH"
         or "POTATOMINE" or "POTATO_MINE" or "GARLIC" or "LILYPAD" or "LILY_PAD";
 
@@ -233,6 +236,10 @@ public sealed partial class ActorInstance
     /// be decremented again later in that same tick by a bridge whose actor order differs.</summary>
     public int RecentlyEatenSetTick { get; set; } = -1;
     public int EatenFlashSetTick { get; set; } = -1;
+    /// <summary>Original Plant::mBeghouledFlashCountdown (Challenge.cpp 1174-1206; Plant.cpp
+    /// 2695-2717 white additive + extra overlay with bounce alpha; 3436-3438 one tick decrement).
+    /// The Beghouled runtime owns the countdown and mirrors it here for presentation.</summary>
+    public int BeghouledFlashCountdown { get; set; }
 
     // Zombie::mJustGotShotCounter / mShieldJustGotShotCounter / mShieldRecoilCounter
     // (GOTY Zombie.cpp:175-177 reset, :4378-4386 100Hz decrement, :7607-7617 TakeShieldDamage,
@@ -743,6 +750,7 @@ public sealed partial class ActorInstance
         BungeeTargetPlantHandle = 0;
         BungeeRelatedHandle = 0;
         BungeeCarrierHandle = 0;
+        LastPortalX = -1;
         BungeeAnimElapsed = 0;
         BungeeDropImmune = false;
         OnBungeeState = 0;
@@ -965,6 +973,17 @@ public sealed partial class ActorInstance
             FlyingMaxHealth /= healthDivisor;
             FlyingHealth /= healthDivisor;
         }
+    }
+
+    /// <summary>v1.0.21: per-spawn body health override (Final Boss challenge 60000; Zombie.cpp:697
+    /// IsAdventureMode()?40000:60000). Called before component OnSpawn so BossComponent observes
+    /// the variant health pool at initialization (no post-spawn damage-index jump).</summary>
+    public void ApplyBodyHealthOverride(int health)
+    {
+        if (!IsZombie || health <= 0)
+            return;
+        MaxHealth = health;
+        Health = health;
     }
 
     public void AddComponent(IActorComponent component) => _components.Add(component);

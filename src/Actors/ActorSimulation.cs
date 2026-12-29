@@ -39,7 +39,9 @@ public static partial class ActorSimulation
         float zombieScale = 1f,
         int zombieHealthDivisor = 1,
         float groanPitchMin = 0f,
-        float groanPitchMax = 0f)
+        float groanPitchMax = 0f,
+        int bodyHealthOverride = 0,
+        bool previewPoolAppearance = false)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(definition);
@@ -47,6 +49,11 @@ public static partial class ActorSimulation
 
         var actor = new ActorInstance();
         actor.Initialize(definition, handle, x, y, row, column, aiEnabled, isPreview);
+        // v1.0.21 ZomBotany 2 forced pool ducky preview substitution (read by OnBound).
+        actor.PreviewPoolWaterAppearance = previewPoolAppearance;
+        // v1.0.21 Final Boss challenge: replace the body pool BEFORE any component OnSpawn reads it.
+        if (actor.IsZombie && bodyHealthOverride > 0)
+            actor.ApplyBodyHealthOverride(bodyHealthOverride);
         actor.SimulationHost = host; // R83: synchronous FlowerPot reroll during RequestRemove
         // Relation fields must be visible to component OnSpawn (BackupDancerComponent enters
         // DANCER_RISING when the summoner passes its leader handle + slot).

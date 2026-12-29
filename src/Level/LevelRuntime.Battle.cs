@@ -24,6 +24,7 @@ public sealed partial class LevelRuntime
         ZenPickupParticlesSpawned = 0;
         ResetGraveRiseRuntime();
         ResetIceTrapRuntime();
+        ResetPortalCombat();
         ClearCraters();
         ClearIce();
         ClearFwoosh();
@@ -69,7 +70,10 @@ public sealed partial class LevelRuntime
         PoolPlantingSpawned = 0;
         _waveCountdown = _waveSchedule.FirstCountdownTicks;
         _waveCountdownStart = _waveCountdown;
-        _waveIndex = 0;
+        // Challenge::StartLevel 294-298 (Column): mCurrentWave=9 before the 2400 first countdown;
+        // every other level keeps StartIndex=0.
+        var startWaveIndex = Math.Clamp(Definition.Waves?.StartIndex ?? 0, 0, Math.Max(0, WaveCount - 1));
+        _waveIndex = startWaveIndex;
         // r109: new runs use the data-driven same-wave stagger; an old mid-level snapshot replay
         // sets _legacyWaveSpawnTiming from its missing WaveSpawnStaggerTicks (0) before any Step.
         _waveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0
@@ -178,6 +182,9 @@ public sealed partial class LevelRuntime
     public bool SelectBattleCard(int slot)
     {
         if (slot < 0 || slot >= _battleCards.Count)
+            return false;
+        // v1.0.21 slot machine: the three bank packets are fixed reel faces, never lifted cards.
+        if (SlotMachineActive)
             return false;
         // 铲子在光标中时 Board::MouseDown 走 MouseDownWithTool，不会直接抓卡；
         // 调用方（输入层）必须先走 CancelBattleSelection 的落铲分支。
@@ -420,7 +427,11 @@ public sealed partial class LevelRuntime
     /// (Coin::UpdateCollected 697-706 for COIN_PRESENT_MINIGAMES / PUZZLE_MODE): band y476 h100,
     /// font HouseofTerror28, same (253,245,173)/black-128 band and 75-tick alpha pulse.</summary>
     public bool BoardAdviceTallUnlock { get; private set; }
+    /// <summary>v1.0.21: true = MessageStyle::MESSAGE_STYLE_SLOT_MACHINE (HouseofTerror16, yellow
+    /// (250,250,0), 750 ticks, 75-tick pulse min alpha 64, centre x=340 at y=93, no band).</summary>
+    public bool BoardAdviceSlotMachine { get; private set; }
     public const int BoardAdviceDurationTicks = 500; // MessageWidget.cpp:135-142 HINT_FAST / HINT_TALL_UNLOCKMESSAGE
+    public const int SlotMachineAdviceDurationTicks = 750; // MessageWidget.cpp:159-161
 
     public void ShowBoardAdvice(string key, bool sticky = false)
     {
@@ -430,6 +441,7 @@ public sealed partial class LevelRuntime
         BoardAdviceText = string.Empty;
         BoardAdviceSticky = sticky;
         BoardAdviceTallUnlock = false;
+        BoardAdviceSlotMachine = false;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
@@ -445,6 +457,7 @@ public sealed partial class LevelRuntime
         BoardAdviceText = string.Empty;
         BoardAdviceSticky = false;
         BoardAdviceTallUnlock = true;
+        BoardAdviceSlotMachine = false;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks; // HINT_TALL_UNLOCKMESSAGE = 500
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} style=HINT_TALL_UNLOCKMESSAGE ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
@@ -460,6 +473,7 @@ public sealed partial class LevelRuntime
         BoardAdviceText = text;
         BoardAdviceSticky = sticky;
         BoardAdviceTallUnlock = false;
+        BoardAdviceSlotMachine = false;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} ticks={(sticky ? "stay" : BoardAdviceDurationTicks.ToString())} shown={BoardAdviceShownCount}");
@@ -472,6 +486,37 @@ public sealed partial class LevelRuntime
         BoardAdviceTicksRemaining = 0;
         BoardAdviceSticky = false;
         BoardAdviceTallUnlock = false;
+        BoardAdviceSlotMachine = false;
+    }
+
+    /// <summary>v1.0.21 MessageWidget::SetLabel MESSAGE_STYLE_SLOT_MACHINE (750 ticks). The
+    /// optional text is already localised/replaced (collect-sun's {SCORE}); empty translates key.</summary>
+    public void ShowSlotMachineAdvice(string key, string? text = null)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        BoardAdviceKey = key;
+        BoardAdviceText = text ?? string.Empty;
+        BoardAdviceSticky = false;
+        BoardAdviceTallUnlock = false;
+        BoardAdviceSlotMachine = true;
+        BoardAdviceTicksRemaining = SlotMachineAdviceDurationTicks;
+        BoardAdviceShownCount++;
+        GD.Print($"LEVEL board advice key={key} style=SLOT_MACHINE ticks={SlotMachineAdviceDurationTicks} shown={BoardAdviceShownCount}");
+    }
+
+    /// <summary>v1.0.21 SeedPacket::MouseDown slot packet hint: DisplayAdvice(...,
+    /// MESSAGE_STYLE_HINT_TALL_FAST, ADVICE_NONE) — 500 ticks, tall y476 h100 band, no slot font.</summary>
+    public void ShowBoardAdviceTallFast(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        BoardAdviceKey = key;
+        BoardAdviceText = string.Empty;
+        BoardAdviceSticky = false;
+        BoardAdviceTallUnlock = true;
+        BoardAdviceSlotMachine = false;
+        BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
+        BoardAdviceShownCount++;
+        GD.Print($"LEVEL board advice key={key} style=HINT_TALL_FAST ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
     }
 
     /// <summary>r118: original Board::MouseDownWithPlant advice branch (Board.cpp:3639-3768)
@@ -579,9 +624,18 @@ public sealed partial class LevelRuntime
     {
         if (Phase != LevelPhase.Battle || string.IsNullOrEmpty(actorId))
             return false;
-        if (!IsPlantableTerrain(gridX, gridY))
-            return false;
         if (!Bridge.TryGetActorDefinition(actorId, out var actorDefinition))
+            return false;
+        // v1.0.21 Board::CanPlantAt 2714-2725 calls Challenge::CanPlantAt FIRST: Seeing Stars
+        // outlined cells reject any seed other than STARFRUIT/LILY_PAD/PUMPKIN before terrain,
+        // grave, occupancy or sun checks (PLANTING_NOT_ON_ART).
+        if (SeeingStarsActive)
+        {
+            var artTarget = SeeingStarsRules.TargetSeedAt(gridX, gridY);
+            if (artTarget is not null && !SeeingStarsRules.CanPlantOnTarget(actorDefinition.LegacyId))
+                return false;
+        }
+        if (!IsPlantableTerrain(gridX, gridY))
             return false;
         // Generic Board::CanPlantAt grave rule: only cards whose actor data declares
         // placement.requiresGrave may go on a live gravestone; every other card is rejected
@@ -777,6 +831,10 @@ public sealed partial class LevelRuntime
         _plantHandles.Add(handle);
         _battleSun -= card.Cost;
         card.CooldownTicks = card.RechargeTicks;
+        // v1.0.21 SeedPacket::WasPlanted 867-872: in LAST_STAND preparation (challenge state != 
+        // ONSLAUGHT) a used packet is immediately active again and does NOT enter recharge.
+        if (IsLastStandMode && !_lastStandOnslaught)
+            card.CooldownTicks = 0;
         _selectedCard = -1;
         _plantsPlaced++;
         Audio.PlayCue(plantedInPool ? "plant_water" : "plant_placed");
@@ -798,9 +856,15 @@ public sealed partial class LevelRuntime
         }
         if (card.FromConveyor)
             _conveyor?.OnCardUsed(slot);
+        // Board::Planting 3892-3918: Column Like You See 'Em repeats a successful planting in
+        // every other row of the same column that passes the same CanPlantAt predicate (one sun
+        // cost, one card use); WALL_NUT/TALL_NUT and PUMPKIN replace their same-kind normal slot.
+        ApplyColumnLikePlanting(card, gridX, gridY, placementActorId, imitaterTargetId);
         if (_tutorialStage == LevelTutorialStage.PickUp)
             _tutorialStage = LevelTutorialStage.Plant;
         OnPlantPlaced();
+        // v1.0.21 Board::AddPlant -> Challenge::PlantAdded 2184-2196 (Seeing Stars only).
+        OnSeeingStarsPlantPlaced(gridX, gridY, card.SeedId);
         // r118 Board::MouseDownWithPlant success branch: ClearAdvice for every water hint.
         ClearBoardAdvice();
         GD.Print($"LEVEL plant id={card.ActorId} slot={slot} grid=({gridX},{gridY}) sunLeft={_battleSun} " +

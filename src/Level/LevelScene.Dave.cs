@@ -546,6 +546,13 @@ public partial class LevelScene
             : _loc.Text(key, string.Empty);
         if (string.IsNullOrEmpty(text))
             return;
+        // v1.0.21 MessageWidget MESSAGE_STYLE_SLOT_MACHINE: HouseofTerror16, yellow,
+        // center x=340 near the top, 750-tick pulse. No black band and no outline.
+        if (_runtime.BoardAdviceSlotMachine)
+        {
+            DrawSlotMachineAdvice(canvas, text, WsSpan());
+            return;
+        }
         var font = _fontAdvice ?? _fontHint;
         // R167 MessageWidget::Draw 398-407: MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE (unlock present
         // advice) uses the tall band y476 h100; the regular HINT_FAST advice stays y527 h55.

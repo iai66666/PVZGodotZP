@@ -93,6 +93,7 @@ public sealed partial class LevelRuntime
                 BoardAdviceKey = string.Empty;
                 BoardAdviceText = string.Empty;
                 BoardAdviceTallUnlock = false;
+                BoardAdviceSlotMachine = false;
             }
         }
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
@@ -139,6 +140,9 @@ public sealed partial class LevelRuntime
         // used to Bridge.Tick before the switch (Ready phase, BattlePhaseActive=false) and only
         // moved Enter→Idle at 1889. On the transition tick only, defer one Bridge.Tick until
         // StartBattle has switched Phase, exactly once (no double tick).
+        // v1.0.21 Board::Update 5929-5931: UpdateGridItems (portal reanimations / particle
+        // creation / Die) runs BEFORE UpdateGameObjects (Bridge.Tick) in the same tick.
+        UpdatePortalGridItems();
         var deferBattleBridgeTick = Phase == LevelPhase.ReadySetPlant && _battleUpdateOnTransitionTick &&
                                     TimelineTick + 10 >= _battleStartTick;
         if (!deferBattleBridgeTick)
@@ -216,6 +220,8 @@ public sealed partial class LevelRuntime
                 // all active actors; plants must not start the drum burst. Step() is
                 // one 100 Hz tick, so pass 1 (BattleTick is elapsed time, not a delta).
                 if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
+                // Challenge::Update 1949-1952: SPEED mode runs Board::UpdateGame a second time.
+                RunSpeedSecondGameUpdate();
                 break;
         }
         // r141 review6 F-08: source CutScene::Update calls StartPlaying() (Board::StartLevel,
@@ -236,6 +242,7 @@ public sealed partial class LevelRuntime
             ranBattleStep = true;
             UpdateBattle();
             if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
+            RunSpeedSecondGameUpdate();
         }
         // CutScene::AnimateBoard 1225-1228: at aTimePanLeftStart (= TimePanLeftStart 4500 +
         // mCrazyDaveTime) PlaceLawnItems -> PlaceRake for chooser levels. mPlacedLawnItems is
@@ -268,13 +275,19 @@ public sealed partial class LevelRuntime
         // (if PLAYING) UpdateConveyorBelt. On the transition tick the full UpdateBattle block
         // above has already run, so UpdateWaves/ice/fog counters and stormy/rain/conveyor all
         // step in source order on this same tick (r141 review6 F-08).
-        if (IsStormyNight && Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant or LevelPhase.Battle)
+        if ((IsStormyNight || RainingSeedsActive) &&
+            Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant or LevelPhase.Battle)
         {
             UpdateStormyNightTick(paused: false);
             UpdateRainTick();
         }
         if (ranBattleStep && Phase == LevelPhase.Battle)
+        {
             TickConveyorAfterWaves();
+            // Challenge::Update 2204-2207: UpdatePortalCombat runs after conveyor in the same
+            // end-of-Board::Update challenge block.
+            TickPortalCombatAfterWaves();
+        }
     }
 
     private void AdvanceAudioTimeline()
@@ -436,6 +449,10 @@ public sealed partial class LevelRuntime
         {
             _battleMusicStarted = true;
             InitializeBattle();
+            StartPortalCombatLevel();
+            // Source StartLevel runs inside CutScene::Update before Board::Update's
+            // UpdateGridItems: the newly opened portals advance their first reanim tick now.
+            UpdatePortalGridItems();
             StartStormyNightBattle();
             if (IsStormyNight)
             {
@@ -453,6 +470,8 @@ public sealed partial class LevelRuntime
         }
         if (IsSurvivalMode && _survivalStage == 0)
             ShowSurvivalOpeningAdvice();
+        if (IsLastStandMode && _lastStandStage == 0 && !_lastStandOpeningAdviceShown)
+            ShowLastStandOpeningAdvice();
         if (IsSurvivalMode && _survivalRepickCutscene)
         {
             _survivalRepickCutscene = false;
@@ -492,6 +511,10 @@ public sealed partial class LevelRuntime
             var actorTypeIndex = Data.Zombies.FirstOrDefault(zombie =>
                 string.Equals(zombie.ActorId, actorId, StringComparison.OrdinalIgnoreCase))?.TypeIndex ?? -1;
             var isBungeePreview = StreetPreviewRules.IsBungeePreview(actorTypeIndex);
+            // v1.0.21 ZomBotany 2: this preview slot is the forced pool-stage ducky preview mapped
+            // to a plant-head actor; activate its ducky-tube water appearance for this slot.
+            var isForcedDuckyPreview = StreetPreview?.DuckyPreviewFlags is { } duckyFlags &&
+                i < duckyFlags.Count && duckyFlags[i];
             // R52/R54 CutScene.cpp 268-273/310-313/139-196: Bungee preview does NOT pick a grid
             // cell and does NOT occupy one, but PlaceAZombie still runs the generic post-Initialize
             // jitter else-branch (Y then X Rand(15)) before 183-189 overrides it to (950,50),
@@ -525,6 +548,7 @@ public sealed partial class LevelRuntime
                 // the generic x Rand(40) and the Z_05 branch Rand(10) are consumed from the
                 // shared RNG; the rolled X is then discarded and the street-slot X stays pinned.
                 RollInitializeSpawnX: true,
+                PreviewPoolAppearance: isForcedDuckyPreview,
                 PreviewPosition: host =>
                 {
                     if (isBungeePreview)

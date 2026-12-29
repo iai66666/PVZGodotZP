@@ -2003,6 +2003,28 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.scaryPotter", "only valid when minigameMode=scary_potter"));
         }
 
+        // v1.0.21 LAST_STAND block (MiniGames row15) must accompany minigameMode=last_stand.
+        if (minigameMode == "last_stand")
+        {
+            if (definition.LastStand is not { Enabled: true } lastStand)
+                problems.Add(new LevelProblem(source, "$.lastStand", "required when minigameMode=last_stand"));
+            else
+            {
+                if (lastStand.Stages < 1 || lastStand.Stages > 99)
+                    problems.Add(new LevelProblem(source, "$.lastStand.stages", "must be in 1..99"));
+                if (lastStand.WavesPerStage is < 1 or > 99)
+                    problems.Add(new LevelProblem(source, "$.lastStand.wavesPerStage", "must be in 1..99"));
+                if (lastStand.StartingSun < 0)
+                    problems.Add(new LevelProblem(source, "$.lastStand.startingSun", "must be non-negative"));
+                if (lastStand.AllowedZombies.Count == 0)
+                    problems.Add(new LevelProblem(source, "$.lastStand.allowedZombies", "must not be empty"));
+            }
+        }
+        else if (definition.LastStand is not null)
+        {
+            problems.Add(new LevelProblem(source, "$.lastStand", "only valid when minigameMode=last_stand"));
+        }
+
         var conveyorMode = (definition.ConveyorMode ?? string.Empty).Trim().ToLowerInvariant();
         if (conveyorMode.Length == 0)
         {

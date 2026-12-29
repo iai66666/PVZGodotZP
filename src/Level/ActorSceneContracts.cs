@@ -95,7 +95,14 @@ public readonly record struct ActorSpawnRequest(
     string ImitaterTargetId = "",
     bool IsImitaterCopy = false,
     /// <summary>R165 original SEED_LEFTPEATER (Vasebreaker-only): mirrored Repeater that shoots left.</summary>
-    bool LeftFacingShooter = false);
+    bool LeftFacingShooter = false,
+    /// <summary>v1.0.21: per-spawn zombie body health override (Final Boss challenge 60000,
+    /// Zombie.cpp:697). 0 = actor definition health. Applied before component OnSpawn.</summary>
+    int BodyHealthOverride = 0,
+    /// <summary>v1.0.21 ZomBotany 2: the forced pool-stage ducky preview substitute (Z_27) must
+    /// activate its pool water appearance for this preview slot only (CutScene::PlaceAZombie
+    /// assigns the Zombie_duckytube render group after AddZombieInRow).</summary>
+    bool PreviewPoolAppearance = false);
 
 public readonly record struct ActorSceneHandle(
     int Id,

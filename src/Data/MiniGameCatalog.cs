@@ -39,7 +39,7 @@ public sealed class MiniGameMenuEntry
 /// Challenge::InitLevel / StartLevel / UpdateConveyorBelt and the menu/clear rewards). The 50
 /// adventure JSON files remain untouched.
 /// </summary>
-public static class MiniGameCatalog
+public static partial class MiniGameCatalog
 {
     public const string PageId = "minigames";
     public const string WallnutBowlingLevelId = "MG-WALLNUT_BOWLING";
@@ -49,26 +49,26 @@ public static class MiniGameCatalog
 
     private static readonly MiniGameMenuEntry[] Entries =
     {
-        Row(0, "WAR_AND_PEAS", "ZomBotany", 0),
-        Playable(1, "WALLNUT_BOWLING", WallnutBowlingLevelId, "Wall-nut Bowling", 6),
-        Row(2, "SLOT_MACHINE", "Slot Machine", 2),
-        Row(3, "ITS_RAINING_SEEDS", "It's Raining Seeds", 3),
-        Row(4, "BEGHOULED", "Beghouled", 1),
-        Row(5, "INVISIGHOUL", "Invisi-ghoul", 8),
-        Row(6, "SEEING_STARS", "Seeing Stars", 5),
-        Row(7, "ZOMBIQUARIUM", "Zombiquarium", 7),
-        Row(8, "BEGHOULED_TWIST", "Beghouled Twist", 20),
+        Playable(0, "WAR_AND_PEAS", WarAndPeasLevelId, "ZomBotany", 0),
+        Playable(1, "WALLNUT_BOWLING", WallnutBowlingLevelId, "Wall-nut Bowling", 6, "WALL_NUT_BOWLING"),
+        Playable(2, "SLOT_MACHINE", SlotMachineLevelId, "Slot Machine", 2),
+        Playable(3, "ITS_RAINING_SEEDS", RainingSeedsLevelId, "It's Raining Seeds", 3),
+        Playable(4, "BEGHOULED", BeghouledLevelId, "Beghouled", 1),
+        Playable(5, "INVISIGHOUL", InvisiGhoulLevelId, "Invisi-ghoul", 8),
+        Playable(6, "SEEING_STARS", SeeingStarsLevelId, "Seeing Stars", 5),
+        Playable(7, "ZOMBIQUARIUM", ZombiquariumLevelId, "Zombiquarium", 7),
+        Playable(8, "BEGHOULED_TWIST", BeghouledTwistLevelId, "Beghouled Twist", 20),
         Playable(9, "LITTLE_TROUBLE", LittleTroubleLevelId, "Big Trouble Little Zombie", 12),
-        Row(10, "PORTAL_COMBAT", "Portal Combat", 15),
-        Row(11, "COLUMN_AS_YOU_SEE_EM", "Column Like You See 'Em", 4),
-        Row(12, "BOBSLED_BONANZA", "Bobsled Bonanza", 17),
-        Row(13, "ZOMBIES_ON_SPEED", "Zombies on Speed", 18),
+        Playable(10, "PORTAL_COMBAT", PortalCombatLevelId, "Portal Combat", 15),
+        Playable(11, "COLUMN_AS_YOU_SEE_EM", ColumnAsYouSeeEmLevelId, "Column Like You See 'Em", 4),
+        Playable(12, "BOBSLED_BONANZA", BobsledBonanzaLevelId, "Bobsled Bonanza", 17),
+        Playable(13, "ZOMBIES_ON_SPEED", ZombiesOnSpeedLevelId, "Zombies on Speed", 18),
         Playable(14, "WHACK_A_ZOMBIE", WhackAZombieLevelId, "Whack a Zombie", 16),
-        Row(15, "LAST_STAND", "Last Stand", 21),
-        Row(16, "WAR_AND_PEAS_2", "ZomBotany 2", 0),
-        Row(17, "WALL_NUT_BOWLING_EXTREME", "Wall-nut Bowling Extreme", 6),
-        Row(18, "POGO_PARTY", "Pogo Party", 14),
-        Row(19, "FINAL_BOSS", "Dr. Zomboss's Revenge", 19),
+        Playable(15, "LAST_STAND", LastStandLevelId, "Last Stand", 21),
+        Playable(16, "WAR_AND_PEAS_2", WarAndPeas2LevelId, "ZomBotany 2", 0),
+        Playable(17, "WALL_NUT_BOWLING_EXTREME", WallnutBowling2LevelId, "Wall-nut Bowling Extreme", 6),
+        Playable(18, "POGO_PARTY", PogoPartyLevelId, "Pogo Party", 14),
+        Playable(19, "FINAL_BOSS", FinalBossLevelId, "Dr. Zomboss's Revenge", 19),
     };
 
     private static MiniGameMenuEntry Row(int pageIndex, string key, string displayName, int icon)
@@ -80,11 +80,11 @@ public static class MiniGameCatalog
         };
     }
 
-    private static MiniGameMenuEntry Playable(int pageIndex, string key, string levelId, string displayName, int icon)
+    private static MiniGameMenuEntry Playable(int pageIndex, string key, string levelId, string displayName, int icon, string? nameKey = null)
     {
         return new MiniGameMenuEntry
         {
-            Key = key, NameKey = key, DisplayName = displayName, Row = pageIndex / 5, Col = pageIndex % 5,
+            Key = key, NameKey = nameKey ?? key, DisplayName = displayName, Row = pageIndex / 5, Col = pageIndex % 5,
             IconIndex = icon, Playable = true, LevelId = levelId,
         };
     }
@@ -145,6 +145,23 @@ public static class MiniGameCatalog
             WallnutBowlingLevelId => BuildWallnutBowling(entry, data, canSpawnYetis),
             LittleTroubleLevelId => BuildLittleTrouble(entry, data),
             WhackAZombieLevelId => BuildWhackAZombie(entry, data),
+            RainingSeedsLevelId => BuildRainingSeeds(entry, data, canSpawnYetis),
+            SeeingStarsLevelId => BuildSeeingStars(entry, data, canSpawnYetis),
+            ColumnAsYouSeeEmLevelId => BuildColumnAsYouSeeEm(entry, data, canSpawnYetis),
+            BobsledBonanzaLevelId => BuildBobsledBonanza(entry, data, canSpawnYetis),
+            ZombiesOnSpeedLevelId => BuildZombiesOnSpeed(entry, data, canSpawnYetis),
+            WallnutBowling2LevelId => BuildWallnutBowling2(entry, data, canSpawnYetis),
+            PogoPartyLevelId => BuildPogoParty(entry, data, canSpawnYetis),
+            FinalBossLevelId => BuildFinalBoss(entry, data, canSpawnYetis),
+            LastStandLevelId => BuildLastStand(entry, data),
+            BeghouledLevelId => BuildBeghouled(entry, data, canSpawnYetis),
+            BeghouledTwistLevelId => BuildBeghouledTwist(entry, data, canSpawnYetis),
+            ZombiquariumLevelId => BuildZombiquarium(entry, data, canSpawnYetis),
+            SlotMachineLevelId => BuildSlotMachine(entry, data, canSpawnYetis),
+            InvisiGhoulLevelId => BuildInvisiGhoul(entry, data, canSpawnYetis),
+            PortalCombatLevelId => BuildPortalCombat(entry, data, canSpawnYetis),
+            WarAndPeasLevelId => BuildWarAndPeas(entry, data, canSpawnYetis),
+            WarAndPeas2LevelId => BuildWarAndPeas2(entry, data, canSpawnYetis),
             _ => null,
         };
     }

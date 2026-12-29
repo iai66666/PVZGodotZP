@@ -129,6 +129,11 @@ public sealed class SunProducerComponent : IActorComponent
 
     private void TickProduction(ActorInstance actor, ActorContext context)
     {
+        // Plant::UpdateProductionPlant 1013 (1051): LAST_STAND preparation returns before the
+        // production counter decrement/glow/reset. The sun-shroom growth clock still runs in
+        // UpdateSunShroom, which calls this helper only for production.
+        if (context.Host.LastStandPreparationActive)
+            return;
         actor.StateTimer--;
         // Original 0x45FA60..: only counter <=100 enters the glow branch. TodAnimateCurve(
         // 100,0,counter,0,100,LINEAR) = 100 - counter; max() lets an eaten flash coexist.

@@ -11,11 +11,14 @@ using PVZGodotZP.Presentation.Reanim;
 namespace PVZGodotZP.Level;
 
 /// <summary>Runtime view of one rolling Wall-nut / Explode-o-nut (mode-owned, not a plant actor).</summary>
-public sealed class BowlingNutState
-{
+    public sealed class BowlingNutState
+    {
     public int Id;
     public string CardId = string.Empty;
     public bool Explosive;
+    /// <summary>v1.0.21 SEED_GIANT_WALLNUT (WALL_NUT_BOWLING_2): speed x2, anim rate 6..10,
+    /// damage 1800 bypassing armor, no hit bounce (1051 Plant.cpp 2368-2372/2424-2427/2483).</summary>
+    public bool Giant;
     public float X;
     public float Y;
     public int Row;
@@ -52,7 +55,11 @@ public sealed partial class LevelRuntime
     public float ActiveZombieScale => LittleTroubleActive && Plan.LittleTrouble is { } lt ? lt.ZombieScale : 1f;
     /// <summary>Runtime integer health divisor (body/helmet/shield; 1 = none).</summary>
     public int ActiveZombieHealthDivisor => LittleTroubleActive && Plan.LittleTrouble is { } lt ? lt.HealthDivisor : 1;
-    public int LittleTroubleInterWaveCountdownTicks => LittleTroubleActive && Plan.LittleTrouble is { } lt ? lt.InterWaveCountdownTicks : 0;
+    // v1.0.21: Board.cpp 5504-5507 also uses the fixed 750 tick inter-wave countdown for
+    // LAST_STAND. (Same data-driven value as LittleTrouble; reuse the existing read site.)
+    public int LittleTroubleInterWaveCountdownTicks => LittleTroubleActive && Plan.LittleTrouble is { } lt
+        ? lt.InterWaveCountdownTicks
+        : IsLastStandMode ? Definition.LastStand!.InterWaveCountdownTicks : 0;
 
     /// <summary>Single spawn choke point for every on-board/preview zombie request: applies the
     /// data-resolved LittleTrouble runtime scale/health/pitch options. Plants never pass here.</summary>
@@ -129,6 +136,10 @@ public sealed partial class LevelRuntime
             "whack_a_zombie" => new WhackAZombieMode(this),
             "little_trouble" => new LittleTroubleMode(this),
             "scary_potter" => new ScaryPotterMode(this),
+            "beghouled" => new BeghouledMode(this),
+            "raining_seeds" => new RainingSeedsMode(this),
+            "seeing_stars" => new SeeingStarsMode(this),
+            "slot_machine" => new SlotMachineMode(this),
             _ => new AdventureMode(this),
         };
         GD.Print($"LEVEL mode board={_boardMode.Id} isMinigame={Plan.IsMinigame} " +
@@ -147,6 +158,7 @@ public sealed partial class LevelRuntime
             _bowlingLineVisible = true;
         _boardMode.InitializeBattle();
         _conveyor?.InitializeBattle();
+        ApplyBobsledBonanzaIce(); // Challenge::StartLevel 206-216
         InitializeBossBattle();
     }
 
@@ -166,6 +178,10 @@ public sealed partial class LevelRuntime
     private void TickConveyorAfterWaves()
     {
         _conveyor?.Tick();
+        // v1.0.21 SLOT_MACHINE Challenge::Update -> UpdateSlotMachine: after UpdateWaves/Fog,
+        // before the next tick's GameObjects pass. The slot runtime owns all reels/payouts.
+        if (SlotMachineActive)
+            TickSlotMachineAfterWaves();
     }
 
     private interface IBoardMode
@@ -294,7 +310,7 @@ public sealed partial class LevelRuntime
         private readonly int _rollFrameEnd;
         private static readonly HashSet<string> BowlingCards = new(StringComparer.OrdinalIgnoreCase)
         {
-            "WALL_NUT", "EXPLODE_O_NUT",
+            "WALL_NUT", "EXPLODE_O_NUT", "GIANT_WALLNUT",
         };
 
         public WallnutBowlingMode(LevelRuntime host)
@@ -373,10 +389,12 @@ public sealed partial class LevelRuntime
             var card = _host._battleCards[slot];
             var rowY = BoardGeometry.GridToPixelY(0, gridY, _host.Plan.Terrain);
             var explosive = string.Equals(card.CardId, "EXPLODE_O_NUT", StringComparison.OrdinalIgnoreCase);
+            var giant = string.Equals(card.CardId, "GIANT_WALLNUT", StringComparison.OrdinalIgnoreCase);
             // PlantInitialize: mAnimRate = RandRangeFloat(12.0, 18.0): Sexy RandRangeFloat is
             // RandRangeInt(min*100, max*100)/100, i.e. inclusive 0.01 steps 12.00..18.00.
-            var minRate = Math.Min(_config.MinAnimRate, _config.MaxAnimRate);
-            var maxRate = Math.Max(_config.MinAnimRate, _config.MaxAnimRate);
+            // 1051 Plant.cpp:176-179: GIANT_WALLNUT instead rolls RandRangeFloat(6.0, 10.0).
+            var minRate = giant ? 6f : Math.Min(_config.MinAnimRate, _config.MaxAnimRate);
+            var maxRate = giant ? 10f : Math.Max(_config.MinAnimRate, _config.MaxAnimRate);
             var rateSteps = Math.Max(0, (int)MathF.Round((maxRate - minRate) * 100f));
             var rate = minRate + _host.NextRandom(rateSteps + 1) * 0.01f;
             var nut = new BowlingNutState
@@ -384,6 +402,7 @@ public sealed partial class LevelRuntime
                 Id = _host._nextBowlingNutId++,
                 CardId = card.CardId,
                 Explosive = explosive,
+                Giant = giant,
                 X = BoardGeometry.GridToPixelX(gridX),
                 Y = rowY,
                 Row = gridY,
@@ -415,7 +434,8 @@ public sealed partial class LevelRuntime
                 var nut = Nuts[i];
                 // Plant::Update -> UpdateBowling: X root motion from _ground, then the
                 // UP/DOWN Y interpolation. Reanimation::Update advances the clock afterwards.
-                nut.X = BowlingRules.AdvanceNutMx((int)nut.X, SampleGroundVelocity(nut));
+                // 1051 Plant.cpp:2368-2372: GIANT_WALLNUT multiplies the _ground velocity by 2.
+                nut.X = BowlingRules.AdvanceNutMx((int)nut.X, SampleGroundVelocity(nut) * (nut.Giant ? 2f : 1f));
                 AdvanceRollClock(nut);
                 // r113: 4:3 keeps the original X>800 cull; wide screens use the real visible world
                 // right edge + nut radius so the whole nut has left the screen before it is removed.
@@ -471,7 +491,7 @@ public sealed partial class LevelRuntime
                     // active armor classes: giant; DOOR shield once the nut is no longer
                     // NOTREADY -> full 1800; any other shield -> TakeShieldDamage(400), overflow
                     // discarded; helmet -> TakeHelmDamage(900) after its impact cue; else 1800.
-                    var route = BowlingRules.SelectImpact(false, dir,
+                    var route = BowlingRules.SelectImpact(nut.Giant, dir,
                         snapshot.HasShield ? snapshot.ShieldType : ArmorFoley.ShieldNone,
                         snapshot.HasHelmet ? snapshot.HelmetType : ArmorFoley.HelmetNone);
                     if (route == BowlingImpactRoute.ShieldOnly)
@@ -503,9 +523,13 @@ public sealed partial class LevelRuntime
                     // Hit reversal reads the PRE-HIT state and row. Rand(2) is consumed only
                     // on the interior NOTREADY branch, exactly like original UpdateBowling;
                     // Sexy::Rand(2)==0 chooses DOWN(+1), ==1 chooses UP(-1).
-                    newDir = dir == 0 && nut.Row > 0 && nut.Row < rows - 1
-                        ? BowlingRules.DirectionAfterHit(dir, nut.Row, rows, _host.NextRandom(2))
-                        : BowlingRules.DirectionAfterHit(dir, nut.Row, rows, 0);
+                    // 1051 Plant.cpp:2483: a GIANT_WALLNUT skips the entire hit-bounce block
+                    // (no row/direction change and no Rand(2) draw); only the boundary flip
+                    // computed above still applies to it.
+                    if (!nut.Giant)
+                        newDir = dir == 0 && nut.Row > 0 && nut.Row < rows - 1
+                            ? BowlingRules.DirectionAfterHit(dir, nut.Row, rows, _host.NextRandom(2))
+                            : BowlingRules.DirectionAfterHit(dir, nut.Row, rows, 0);
                 }
 
                 // Post-update: UP decrements Row, DOWN increments Row and records Direction;

@@ -35,7 +35,7 @@ public sealed partial class LevelRuntime
         if (_miniWhackSeedBankY > 0f) _miniWhackSeedBankY = 0f;
     }
 
-    private void BeginMiniGameLevelAward()
+    private void BeginMiniGameLevelAward(bool fromBoss = false, float bossX = 0f, float bossY = 0f)
     {
         var kind = MiniGameChallengeRules.SelectAwardKind(_miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
         var reward = MiniGameChallengeRules.BuildAwardReward(kind);
@@ -44,7 +44,8 @@ public sealed partial class LevelRuntime
                  $"classicAwardScreen={MiniGameAwardScreenExpected}");
         // Zombie::TrySpawnLevelAward: the trophy/money bag is thrown from the last defeated
         // zombie rect centre. It is a clickable level award just like the adventure packet.
-        BeginLevelAward(reward, _lastZombieX + 40f, _lastZombieY + 20f);
+        // Zombie::TrySpawnLevelAward 7268-7272: ZOMBIE_BOSS awards use COIN_MOTION_FROM_BOSS.
+        BeginLevelAward(reward, fromBoss ? bossX : _lastZombieX + 40f, fromBoss ? bossY : _lastZombieY + 20f, fromBoss);
     }
 
     /// <summary>

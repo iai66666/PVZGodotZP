@@ -92,6 +92,14 @@ public sealed partial class UserProfile
     public bool HasUnlockedPuzzleMode { get; set; }
     public bool HasUnlockedSurvivalMode { get; set; }
 
+    /// <summary>v1.0.21: 原版 PlayerInfo::mHasNewMiniGame / mHasNewScaryPotter / mHasNewSurvival.
+    /// 首次得到新奖杯（MiniGame/Survival 还需 AdventureFinished；MiniGame 奖杯数 &lt;= 17；
+    /// Survival 奖杯数 != 8,9）时由结算置位并写入存档；打开对应 ChallengeScreen 页签时
+    /// 1051 ctor 159-181 读取并清零，用 SetUnlockChallengeIndex 播新解锁动画。旧档缺省 false。</summary>
+    public bool HasNewMiniGame { get; set; }
+    public bool HasNewScaryPotter { get; set; }
+    public bool HasNewSurvival { get; set; }
+
     /// <summary>r141: 原版 PlayerInfo::mNeedsMagicTacoReward (+0x340). 4-4 的 COIN_TACO/AwardScreen
     /// 之后保留到下一关入口商店对话（CRAZY_DAVE_603）才清掉并换 1 枚 COIN_DIAMOND。旧档缺省 false。</summary>
     public bool NeedsMagicTacoReward { get; set; }
@@ -211,6 +219,9 @@ public sealed partial class UserProfile
         HasUnlockedMinigames = HasUnlockedMinigames,
         HasUnlockedPuzzleMode = HasUnlockedPuzzleMode,
         HasUnlockedSurvivalMode = HasUnlockedSurvivalMode,
+        HasNewMiniGame = HasNewMiniGame,
+        HasNewScaryPotter = HasNewScaryPotter,
+        HasNewSurvival = HasNewSurvival,
         NeedsMagicTacoReward = NeedsMagicTacoReward,
         MagicTacoRewardLevel = MagicTacoRewardLevel,
         Purchases = Purchases,
@@ -553,6 +564,9 @@ public static class UserProfileStore
         profile.HasUnlockedMinigames = record.HasUnlockedMinigames;
         profile.HasUnlockedPuzzleMode = record.HasUnlockedPuzzleMode;
         profile.HasUnlockedSurvivalMode = record.HasUnlockedSurvivalMode;
+        profile.HasNewMiniGame = record.HasNewMiniGame;
+        profile.HasNewScaryPotter = record.HasNewScaryPotter;
+        profile.HasNewSurvival = record.HasNewSurvival;
         profile.NeedsMagicTacoReward = record.NeedsMagicTacoReward;
         profile.MagicTacoRewardLevel = record.MagicTacoRewardLevel;
         profile.Purchases = record.Purchases;

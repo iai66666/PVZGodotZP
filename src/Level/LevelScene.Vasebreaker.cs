@@ -48,6 +48,11 @@ public sealed partial class LevelScene
             else
             {
                 UserProfileStore.ApplyChallengeRecord(profile, key, 1, ChallengeRecordUpdate.Add);
+                // 1051 UpdatePlayerProfileForFinishingLevel 1403-1418: aUnlockedNewChallenge
+                // (= !HasBeatenChallenge before) sets mHasNewScaryPotter for the next page open;
+                // the source clears it for Scary Potter 3 while Adventure is unfinished.
+                if (ChallengeMenuCatalog.MarksNewScaryPotter(key, profile.AdventureFinished, before))
+                    profile.HasNewScaryPotter = true;
             }
             UserProfileStore.Save(profile);
             UserProfileStore.ClearMidlevelResume(profile);

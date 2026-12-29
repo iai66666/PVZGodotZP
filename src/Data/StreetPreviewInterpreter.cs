@@ -41,6 +41,11 @@ public sealed class StreetPreviewPlan
 
     /// <summary>按原版类型顺序展开后的每个预览槽 ActorId（长度 == Count）。</summary>
     public IReadOnlyList<string> ActorIds { get; init; } = Array.Empty<string>();
+
+    /// <summary>v1.0.21: parallel to ActorIds; true for the pool-stage forced DUCKY_TUBE preview
+    /// slot (CutScene::PlaceAZombie 131-139 may substitute a plant-head actor that must
+    /// activate its pool water appearance for this slot only).</summary>
+    public IReadOnlyList<bool> DuckyPreviewFlags { get; init; } = Array.Empty<bool>();
 }
 
 /// <summary>街景预览中某一僵尸类型的派生数量（原版 floor(c*10/total)，夹在 1..c）。</summary>
@@ -51,6 +56,8 @@ public sealed class StreetPreviewEntry
     public int Count { get; init; }
     public int DerivedCount { get; init; }
     public int CandidateCount { get; init; }
+    /// <summary>v1.0.21: this entry is the StageHasPool forced DUCKY_TUBE preview.</summary>
+    public bool ForcedDuckyPreview { get; init; }
 }
 
 /// <summary>
@@ -75,7 +82,8 @@ public static class StreetPreviewInterpreter
         IReadOnlyList<IReadOnlyList<int>>? composedWavePlan = null,
         bool poolStage = false,
         bool isStormyNight = false,
-        bool bungeeBlitz = false)
+        bool bungeeBlitz = false,
+        IReadOnlyList<int>? lastStandAllowedTypes = null)
     {
         ArgumentNullException.ThrowIfNull(street);
         ArgumentNullException.ThrowIfNull(waves);
@@ -120,6 +128,23 @@ public static class StreetPreviewInterpreter
             foreach (var candidateKey in countsByType.Keys.ToArray())
                 if (StreetPreviewRules.IsBungeePreview(candidateKey))
                     countsByType[candidateKey] = 1;
+            // CutScene::PlaceStreetZombies 536-546 (1051): LAST_STAND bumps every allowed
+            // non-YETI type to at least one preview candidate. aTotalZombieCount is NOT
+            // increased, so the small-pass clamp below still uses the raw composed total.
+            // The original loop scans every allowed zombie type, not data.types; add the
+            // missing allowed types so they take part in the ascending small pass.
+            if (lastStandAllowedTypes is { Count: > 0 })
+            {
+                foreach (var allowedType in lastStandAllowedTypes)
+                {
+                    if (allowedType == StreetPreviewRules.LegacyZombieYeti)
+                        continue;
+                    countsByType[allowedType] = Math.Max(countsByType.GetValueOrDefault(allowedType), 1);
+                    if (resolvedTypes.All(entry => entry.TypeIndex != allowedType))
+                        resolvedTypes.Add(data.GetZombie(allowedType));
+                }
+                resolvedTypes.Sort((left, right) => left.TypeIndex.CompareTo(right.TypeIndex));
+            }
             // r129: original PlaceStreetZombies first runs the large pass (one Zamboni if its
             // type is present, never its floor(c*capacity/total) share), then the small pass
             // in ascending ZombieType order. BOBSLED is skipped
@@ -157,13 +182,18 @@ public static class StreetPreviewInterpreter
                         ? 0
                         : Math.Min(entryCandidateCount, Math.Max(1, entryCandidateCount * capacity / totalCandidates));
                 }
+                var forcedDucky = poolStage && StreetPreviewRules.IsStageHasPoolForcedPreview(entryZombie.TypeIndex);
                 var entry = new StreetPreviewEntry
                 {
-                    ActorId = EffectiveActorId(entryZombie),
+                    // ZomBotany 2 (CutScene::PlaceAZombie 131-139): the forced pool-stage
+                    // DUCKY_TUBE preview is ZOMBIE_PEA_HEAD wearing the ducky tube.
+                    ActorId = forcedDucky && !string.IsNullOrWhiteSpace(street.DuckyPreviewActorId)
+                        ? street.DuckyPreviewActorId : EffectiveActorId(entryZombie),
                     TypeIndex = entryZombie.TypeIndex,
                     Count = entryCount,
                     DerivedCount = entryCount,
                     CandidateCount = entryCandidateCount,
+                    ForcedDuckyPreview = forcedDucky,
                 };
                 if (StreetPreviewRules.IsLargeStreetPreviewZombie(entryZombie.TypeIndex))
                     largeEntries.Add(entry);
@@ -175,13 +205,20 @@ public static class StreetPreviewInterpreter
             // additionally places BUNGEE at columns1 and2 on that same preview row. The
             // plan's slot stream is expanded by two extra entries per BUNGEE preview.
             var previewActorIdsList = new List<string>();
+            var previewDuckyFlags = new List<bool>();
             foreach (var entry in entries)
             {
-                for (var i = 0; i < entry.Count; i++) previewActorIdsList.Add(entry.ActorId);
+                for (var i = 0; i < entry.Count; i++)
+                {
+                    previewActorIdsList.Add(entry.ActorId);
+                    previewDuckyFlags.Add(entry.ForcedDuckyPreview);
+                }
                 if (bungeeBlitz && StreetPreviewRules.IsBungeePreview(entry.TypeIndex))
                 {
                     previewActorIdsList.Add(entry.ActorId);
                     previewActorIdsList.Add(entry.ActorId);
+                    previewDuckyFlags.Add(false);
+                    previewDuckyFlags.Add(false);
                 }
             }
             var previewActorIds = previewActorIdsList.ToArray();
@@ -199,6 +236,7 @@ public static class StreetPreviewInterpreter
                 CandidateCounts = countsByType,
                 Entries = entries,
                 ActorIds = previewActorIds,
+                DuckyPreviewFlags = previewDuckyFlags.ToArray(),
             };
         }
 
@@ -256,10 +294,13 @@ public static class StreetPreviewInterpreter
             // not depend on streetZombies.types, so the single-type legacy shape gets it too.
             derivedEntries.Add(new StreetPreviewEntry
             {
-                ActorId = EffectiveActorId(data.GetZombie(StreetPreviewRules.LegacyZombieDuckyTube)),
+                ActorId = !string.IsNullOrWhiteSpace(street.DuckyPreviewActorId)
+                    ? street.DuckyPreviewActorId
+                    : EffectiveActorId(data.GetZombie(StreetPreviewRules.LegacyZombieDuckyTube)),
                 TypeIndex = StreetPreviewRules.LegacyZombieDuckyTube,
                 Count = 1, DerivedCount = 1,
                 CandidateCount = counts.GetValueOrDefault(StreetPreviewRules.LegacyZombieDuckyTube),
+                ForcedDuckyPreview = true,
             });
             derivedEntries.Sort((left, right) =>
             {
@@ -284,6 +325,7 @@ public static class StreetPreviewInterpreter
             CandidateCounts = counts,
             Entries = derivedEntries,
             ActorIds = singlePreviewActorIds,
+            DuckyPreviewFlags = derivedEntries.SelectMany(entry => Enumerable.Repeat(entry.ForcedDuckyPreview, entry.Count)).ToArray(),
         };
     }
 

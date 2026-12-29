@@ -128,6 +128,17 @@ public abstract class BattleProjectile
     /// that already converted this projectile; ConvertToFireball/ConvertToPea refuse a second
     /// conversion at the same column (Projectile.cpp 1201-1202, 1225-1226).</summary>
     public int HitTorchwoodGridX { get; set; } = -1;
+    /// <summary>v1.0.21 original Projectile::mLastPortalX (initialized -1).</summary>
+    public int LastPortalX { get; set; } = -1;
+    /// <summary>Challenge::UpdatePortal projectile branch: moves the straight projectile
+    /// to the paired portal cell, row and Y delta (source mPosX/mPosY/mShadowY/mRow writes).</summary>
+    public void PortalTeleport(float newX, float newY, float newShadowY, int newRow)
+    {
+        X = newX;
+        Y = newY;
+        ShadowY = newShadowY;
+        Row = newRow;
+    }
     /// <summary>r116 3-8: true for PROJECTILE_FIREBALL (FIRE_PEA).</summary>
     public virtual bool IsFireball => false;
     /// <summary>W4 P_30 PROJECTILE_STAR cel rotation around (X+width/2,Y+height/2); 0 for all other types.</summary>

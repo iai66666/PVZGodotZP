@@ -98,7 +98,7 @@ public sealed partial class LevelRuntime
     private void InitializeMowers()
     {
         _mowers.Clear();
-        if (!_boardMode.UsesMowers)
+        if (!_boardMode.UsesMowers || IsLastStandMode)
             return;
         // Board::InitLawnMowers 1616-1637: StageHasRoof() && !mPurchases[STORE_ITEM_ROOF_CLEANER]
         // returns immediately: a roof board without the shop upgrade has NO mowers at all.
@@ -243,10 +243,14 @@ public sealed partial class LevelRuntime
         AdvanceMowerCombat(combat);
     }
 
-    private void AdvanceMowerCombat(IActorCombatBridge combat)
+    private void AdvanceMowerCombat(IActorCombatBridge combat, MowerRuntime? onlyMower = null)
     {
         foreach (var mower in _mowers.Values)
         {
+            // v1.0.21 Challenge::UpdatePortal mower branch calls mower->Update() once for the
+            // teleported mower in the same Challenge::Update tick (onlyMower = that instance).
+            if (onlyMower is not null && !ReferenceEquals(mower, onlyMower))
+                continue;
             // R163 LawnMower::Update 182-190: MOWER_SQUISHED is handled before any collision
             // scan / movement: decrement mSquishedCounter, Die() at 0, then return. The squished
             // mower never triggers StartMower, so it never writes mWaveRowGotLawnMowered.

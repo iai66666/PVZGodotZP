@@ -1223,13 +1223,20 @@ public sealed partial class LevelRuntime
                 {
                     // PresentPlant/Chocolate/money: DisappearCounter++ and fade from
                     // GetDisappearTime() (1500 for PRESENT_PLANT / CHOCOLATE / diamond).
-                    coin = coin with
+                    // Coin.cpp 565-575 (1051): LAST_STAND while the challenge state is not
+                    // ONSLAUGHT skips the disappear counter and StartFade (coins persist in prep).
+                    if (IsLastStandMode && !_lastStandOnslaught)
+                        coin = coin with { Y = coin.GroundY, X = MathF.Round(coin.X) };
+                    else
                     {
-                        Y = coin.GroundY, X = MathF.Round(coin.X),
-                        DisappearCounter = coin.DisappearCounter + 1,
-                    };
-                    if (coin.DisappearCounter >= coin.DisappearTicks)
-                        coin = coin with { FadeTicks = CoinRules.FadeTicks };
+                        coin = coin with
+                        {
+                            Y = coin.GroundY, X = MathF.Round(coin.X),
+                            DisappearCounter = coin.DisappearCounter + 1,
+                        };
+                        if (coin.DisappearCounter >= coin.DisappearTicks)
+                            coin = coin with { FadeTicks = CoinRules.FadeTicks };
+                    }
                 }
             }
             _coins[i] = coin;

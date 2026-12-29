@@ -66,6 +66,9 @@ public static class ActorComponentFactory
             "flowerpot" => new FlowerPotComponent(),
             "bungee" => new BungeeComponent(definition),
             "ladder" => new LadderComponent(definition, actor),
+            "zombotanyshooter" => new ZomBotanyShooterComponent(definition, actor, catalog),
+            "zombotanyjalapeno" => new ZomBotanyJalapenoComponent(definition, actor, catalog),
+            "zombotanysquash" => new ZomBotanySquashComponent(definition, actor, catalog),
             _ => null,
         };
     }

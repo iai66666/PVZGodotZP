@@ -131,6 +131,18 @@ public sealed class LevelMidlevelSnapshot
     public int SurvivalStage { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int SurvivalNextStageCounter { get; set; }
+    // v1.0.21 LAST_STAND summary (Challenge::mChallengeState / mSurvivalStage /
+    // Board::mNextSurvivalStageCounter / mChallengeStateCounter). Deterministic replay
+    // re-derives them from the seed + Actions (including the recorded onslaught clicks).
+    // Omitted when 0/false so every non-LastStand snapshot stays byte-identical.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LastStandStage { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LastStandOnslaught { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LastStandNextStageCounter { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LastStandStateCounter { get; set; }
     public int SunCollectedCount { get; set; }
     // r66: per-battle coin counters re-derived by deterministic replay. WalletCoinsAtCapture is
     // informational only (the persisted wallet is never credited by replay). Older snapshots

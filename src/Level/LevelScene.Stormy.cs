@@ -56,8 +56,9 @@ public partial class LevelScene
     {
         if (_stormLayer is null)
             return;
-        var stormy = _runtime is { IsStormyNight: true };
-        var visible = stormy && _runtime!.Phase is not (LevelPhase.Won or LevelPhase.Lost);
+        // Challenge::Update 1905-1908 + DrawWeather 2777-2784: Raining Seeds renders rain too.
+        var weather = _runtime is { IsStormyNight: true } or { RainingSeedsActive: true };
+        var visible = weather && _runtime!.Phase is not (LevelPhase.Won or LevelPhase.Lost);
         _stormLayer.Visible = visible;
         if (visible)
         {
@@ -74,10 +75,15 @@ public partial class LevelScene
         StormyLastDrawMaxAmount = -1;
         StormyLastRainBoardOffsetX = 0;
         StormyLastRainBoardMx = float.NaN;
-        if (_runtime is null || _assets is null || !_runtime.IsStormyNight)
+        if (_runtime is null || _assets is null)
+            return;
+        // Challenge::DrawWeather 2777-2784: RAINING_SEEDS draws DrawRain only (no storm night
+        // flashes/blackness); Stormy Night draws rain then DrawStormNight.
+        if (!_runtime.IsStormyNight && !_runtime.RainingSeedsActive)
             return;
         DrawRain(canvas);
-        DrawStormNight(canvas);
+        if (_runtime.IsStormyNight)
+            DrawStormNight(canvas);
     }
 
     /// <summary>

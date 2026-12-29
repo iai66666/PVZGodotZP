@@ -138,6 +138,12 @@ public sealed class LevelDefinition
     /// original Challenge::InitZombieWavesSurvival / Board::PickZombieWaves rules.</summary>
     public LevelSurvivalDefinition? Survival { get; set; }
 
+    /// <summary>v1.0.21 Last Stand (MiniGames row15) rule block; null on every other level.
+    /// Built programmatically by MiniGameCatalog.BuildLastStand; the runtime reads it via
+    /// LevelRuntime.IsLastStandMode. Not minigameMode-based: 1051 Last Stand is a Challenge mode,
+    /// not a board-rule override, and shares the normal day-pool board / seed chooser.</summary>
+    public LevelLastStandDefinition? LastStand { get; set; }
+
     /// <summary>卡牌供应模式：空 = seedBank；weighted_pool = 通用传送带。与 minigame 正交。</summary>
     public string ConveyorMode { get; set; } = string.Empty;
 
@@ -183,6 +189,19 @@ public sealed class LevelDefinition
     public LevelCompletionDefinition? Completion { get; set; }
     /// <summary>W5 M10 final boss challenge config (data-driven, no level-id branches).</summary>
     public LevelBossDefinition? Boss { get; set; }
+    /// <summary>v1.0.21 Column Like You See 'Em (Row 11): plant one seed into the whole column,</summary>
+    /// fixed 750-tick inter-wave countdown, and the source StartLevel wave skip. Data only.</summary>
+    public LevelColumnLikeDefinition? ColumnLike { get; set; }
+    /// <summary>v1.0.21 Bobsled Bonanza (Row 12): every non-pool row starts with a permanent</summary>
+    /// ice trail (Challenge::StartLevel 206-216). Null on every other level.</summary>
+    public LevelBobsledBonanzaDefinition? BobsledBonanza { get; set; }
+    /// <summary>v1.0.21 Zombie Nimble Zombie Quick (Row 13): Challenge::Update 1949-1952</summary>
+    /// calls Board::UpdateGame a second time per 100 Hz board update. Null elsewhere.</summary>
+    public LevelSpeedChallengeDefinition? SpeedChallenge { get; set; }
+    /// <summary>v1.0.21 Invisi-ghoul (Row 5): body+shadow invisibility, row-5 early-wave exclusion.</summary>
+    public LevelInvisiGhoulDefinition? InvisiGhoul { get; set; }
+    /// <summary>v1.0.21 Portal Combat (Row 10): 4 portals, relocation counters, row weights.</summary>
+    public LevelPortalCombatDefinition? PortalCombat { get; set; }
 
     /// <summary>重玩时的首波倒计时（tick）；0 表示与 <see cref="Waves"/>.FirstCountdown 相同。
     /// 例如 1-2 首通 5000 / 重玩 1800。</summary>
@@ -351,6 +370,9 @@ public sealed class LevelWavesDefinition
 
     /// <summary>首波倒计时（tick）；script 模式必须等于第 0 波的 countdown。</summary>
     [JsonRequired] public int FirstCountdown { get; set; }
+    /// <summary>v1.0.21: first wave index spawned at battle start (source Challenge::StartLevel</summary>
+    /// Column sets mCurrentWave=9 before the 2400-tick first countdown). 0 = original start.</summary>
+    public int StartIndex { get; set; }
 
     /// <summary>显式波次脚本（script 模式必填）。</summary>
     public List<LevelScriptWaveDefinition> Script { get; set; } = new();
@@ -438,6 +460,9 @@ public sealed class LevelPointRulesDefinition
 
     /// <summary>最后一波是否补齐本关允许的全部僵尸类型。</summary>
     public bool FinalWaveAddAllAllowed { get; set; } = true;
+    /// <summary>1051 Board.cpp:2446: Pogo Party / Bobsled Bonanza / Air Raid skip the
+    /// FirstAllowedWave and points &gt;= zombie value gate when picking wave zombies.</summary>
+    public bool IgnoreValueAndFirstAllowedGate { get; set; }
 
     /// <summary>新僵尸登场（按起始关卡自动识别或显式指定）。</summary>
     public LevelIntroductionDefinition Introduction { get; set; } = new();
@@ -903,6 +928,10 @@ public sealed class LevelRewardDefinition
 public sealed class LevelBossDefinition
 {
     public bool Enabled { get; set; }
+    /// <summary>1051 Zombie.cpp:697: mBodyHealth = IsAdventureMode() ? 40000 : 60000.</summary>
+    /// <summary>0 = use the actor definition's health (adventure 5-10 = 40000); the mini-game</summary>
+    /// Final Boss variant sets 60000 so BossComponent sees the overridden pool at OnSpawn.</summary>
+    public int BodyHealth { get; set; }
     public string ZombieActorId { get; set; } = "Z_26";
     public string BackgroundId { get; set; } = "BACKGROUND_6_BOSS";
     public bool Night { get; set; } = true;
@@ -1144,6 +1173,12 @@ public sealed class LevelStreetZombiesDefinition
     /// 作为先手大型预览只放一次（详见 StreetPreviewRules）。
     /// </summary>
     public List<string> Types { get; set; } = new();
+
+    /// <summary>v1.0.21 ZomBotany 2 (CutScene::PlaceAZombie 131-139): the pool stage's forced
+    /// ZOMBIE_DUCKY_TUBE street preview is placed as ZOMBIE_PEA_HEAD with the "Zombie_duckytube"
+    /// track shown. Non-empty swaps the forced ducky entry's actor id to this actor and activates
+    /// that actor's pool water appearance for this preview slot only. Empty = original Z_11.</summary>
+    public string DuckyPreviewActorId { get; set; } = string.Empty;
 
     /// <summary>
     /// 可选预览容量（原版 CutScene::PlaceStreetZombies 的 aPreviewCapacity）；缺省 10。
@@ -1718,7 +1753,7 @@ public static class LevelVocab
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
 
     /// <summary>isMinigame/minigameMode 已实现的棋盘规则 id。</summary>
-    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble", "scary_potter" };
+    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble", "scary_potter", "last_stand", "beghouled", "raining_seeds", "seeing_stars", "slot_machine", "invisi_ghoul", "portal_combat" };
 
     /// <summary>conveyorMode 已实现的传送带算法 id（不是关卡名）。</summary>
     public static readonly string[] ConveyorModes = { "weighted_pool" };

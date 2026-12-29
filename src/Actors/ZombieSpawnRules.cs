@@ -47,6 +47,7 @@ public static class ZombieSpawnRules
         var x = definition.InitializeSpawnX + (range > 0 ? rng.NextBelow(range) : 0);
         if (isFlagWave)
             x += definition.FlagWaveSpawnXBonus;
+        x += definition.InitializeSpawnXShift;
         return x;
     }
 

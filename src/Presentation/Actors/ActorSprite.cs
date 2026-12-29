@@ -28,6 +28,9 @@ public abstract partial class ActorSprite : Node2D
     // SetShadowVisible(State.IsAlive) cannot re-enable it.
     private bool _shadowSuppressed;
     private bool _shadowVisibleRequested = true;
+    /// <summary>v1.0.21 Invisi-ghoul: hides the body/head/companion draw players while
+    /// keeping the Sprite root alive so ice traps, butter and attached effects still draw.</summary>
+    private bool _bodyHidden;
     private string _bodyAnimation = string.Empty;
     private string _headAnimation = string.Empty;
     private string _attachmentTrack = string.Empty;
@@ -485,6 +488,22 @@ public abstract partial class ActorSprite : Node2D
             _shadow.Visible = visible && !_squishedPose && !_shadowSuppressed;
     }
 
+    /// <summary>v1.0.21 Zombie.cpp 6217-6227 Invisi-ghoul body invisibility. Only the body
+    /// reanim draw players (body/head/companion/attached extra heads) are hidden; the Sprite
+    /// root, ice overlay, butter overlays and dropped limb particles are unaffected.</summary>
+    public void SetBodyHidden(bool hidden)
+    {
+        if (_bodyHidden == hidden)
+            return;
+        _bodyHidden = hidden;
+        var visible = !hidden;
+        if (Body is not null) Body.Visible = visible;
+        if (Head is not null) Head.Visible = visible;
+        if (Companion is not null) Companion.Visible = visible;
+        foreach (var extraHead in _extraHeads)
+            extraHead.Visible = visible;
+    }
+
     /// <summary>
     /// v1.0.16: 1051 Plant::DrawShadow 3961-3966 flying-plant gate: when a normal-position or
     /// pumpkin plant occupies the cell, the shadow returns before the draw. This only hides
@@ -523,6 +542,26 @@ public abstract partial class ActorSprite : Node2D
         // mColorOverride + additive to every attached reanimation. Threepeater's three attached
         // heads must flash with the body while being eaten (before this they stayed unflashed).
         foreach (var extraHead in _extraHeads) extraHead.SetExtraAdditiveColor(color);
+    }
+
+    /// <summary>
+    /// Original Plant.cpp 2712-2721: Reanimation::mEnableExtraOverlayDraw/mExtraOverlayColor
+    /// (white alpha 1..128 through the Beghouled CURVE_BOUNCE). Mirrored to every attached layer
+    /// like PropogateColorToAttachments does.
+    /// </summary>
+    public void SetExtraOverlay(bool enabled, Color color)
+    {
+        SetLayerExtraOverlay(Body, enabled, color);
+        SetLayerExtraOverlay(Head, enabled, color);
+        SetLayerExtraOverlay(Companion, enabled, color);
+        foreach (var extraHead in _extraHeads) SetLayerExtraOverlay(extraHead, enabled, color);
+    }
+
+    private static void SetLayerExtraOverlay(ReanimPlayer? layer, bool enabled, Color color)
+    {
+        if (layer == null) return;
+        layer.ExtraOverlayEnabled = enabled;
+        layer.ExtraOverlayColor = color;
     }
 
     /// <summary>

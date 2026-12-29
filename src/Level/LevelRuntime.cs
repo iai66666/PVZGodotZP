@@ -190,6 +190,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // PickZombieWaves. ApplySurvivalStageWaves replaces the interpreter budgets.
             ApplySurvivalStageWaves(0);
         }
+        else if (IsLastStandMode)
+        {
+            // v1.0.21 Last Stand: PickZombieWaves on the shared board RNG before previews,
+            // 10-wave stage0 with the fixed 10-type pool. Re-applied at each stage transition.
+            ApplyLastStandStageWaves(0);
+        }
         else
         {
             // r141 4-5: an AdventureFinished profile replays PickZombieWaves with 30 waves
@@ -229,7 +235,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 waveSchedule = WaveReplayRules.BuildFinishedAdventureSchedule(Plan.Waves, Data,
                     bungeeBlitz: Definition.BungeeBlitz is { Enabled: true },
                     finalBossLevel: Definition.Boss is { Enabled: true });
-            _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(waveSchedule, Data, _rng);
+        _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(waveSchedule, Data, _rng,
+            Definition.Waves.Points?.IgnoreValueAndFirstAllowedGate == true);
         }
         _waveSchedule = waveSchedule;
         GD.Print($"LEVEL wave plan pregenerated seed={_seed} mode={waveSchedule.Mode} " +
@@ -240,11 +247,18 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // r141 Board::InitLevel -> Challenge::InitLevel -> ScaryPotterPopulate (stage 0) runs
         // after InitZombieWaves (the composed wave table above) and before CutScene previews.
         InitializeScaryPotterLevel();
+        // v1.0.21 Board::InitLevel -> Challenge::InitLevel Raining Seeds (counter 100 + FOLEY_RAIN)
+        // runs in the same InitLevel window before the stormy branch.
+        InitializeRainingSeedsLevel();
         // r141 Board::InitLevel → Challenge::InitLevel (stormy FLASH_2/100 + FOLEY_RAIN) runs
         // after the composed wave table and before CutScene preview placement.
         InitializeStormyNightLevel();
         // 选卡策略（默认 unlock-count；可切 first-time）：由存档快照在运行时派生，
         // 不再读取静态 chooser.enabled。未提供存档快照时保留原静态 seedBank 回退（Core 测试用）。
+        // v1.0.21 Raining Seeds needs the player profile (GetSeedsAvailable / HasSeedType) even
+        // though its board has no seed chooser.
+        if (!UsesSeedChooser && RainingSeedsActive)
+            _chooserProfileSnapshot = BuildEffectiveChooserProfile(chooserProfile);
         if (UsesSeedChooser)
         {
             // r70: keep an owned copy of the profile inputs so a live Dave YES that is
@@ -358,7 +372,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // the shared BoardGeometry.HasPool predicate (Pool|Fog) is the only stage gate; no
             // level-id branch and no string terrain-name switch.
             var poolStage = BoardGeometry.HasPool(Plan.Terrain);
-            StreetPreview = StreetPreviewInterpreter.Interpret(street, _waveSchedule, Data, _seed, _waveZombiePlan, poolStage, IsStormyNight, BungeeBlitzActive);
+            StreetPreview = StreetPreviewInterpreter.Interpret(street, _waveSchedule, Data, _seed, _waveZombiePlan, poolStage, IsStormyNight, BungeeBlitzActive,
+                IsLastStandMode ? LastStandAllowedZombieTypeIndices : null);
             if (StreetPreview.Count > 0)
             {
                 // r45 / critic preview RNG: local CutScene::PlaceStreetZombies calls
@@ -735,7 +750,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>Original Board::HasProgressMeter for the port: wave meter appears after the first
     /// wave; final Boss levels always show their meter (empty frame at full HP, then gains green
     /// right-to-left as the Boss loses body health; 150 = dead).</summary>
-    public bool ProgressMeterVisible => Phase == LevelPhase.Battle && (IsBossLevelActive || _progressMeterWidth > 0);
+    public bool ProgressMeterVisible => Phase == LevelPhase.Battle && (BeghouledActive || IsBossLevelActive || _progressMeterWidth > 0);
     /// <summary>Original Board::GetNumWavesPerFlag: first-time adventure &lt;10 waves -> mNumWaves, else 10.</summary>
     public int ProgressMeterWavesPerFlag => WaveCount < 10 ? Math.Max(1, WaveCount) : 10;
     /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>
@@ -939,6 +954,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (ScaryPotterActive)
                 return Phase is LevelPhase.Intro or LevelPhase.Chooser ? -87f : _scaryPotterSeedBankY;
+            // v1.0.21 LawnApp::IsChallengeWithoutSeedBank + CutScene skips the seed-bank slide-in:
+            // the bank (and sun counter) stays at mY=-87 for the whole Raining Seeds run.
+            if (RainingSeedsActive)
+                return -87f;
+            // v1.0.21 Beghouled/Twist standalone: the intro is cancelled and the battle begins with
+            // the (initially empty) seed bank already on screen, as after the original cutscene.
+            if (BeghouledActive)
+                return 0f;
             // R165 standalone Wallnut Bowling has its intro cancelled (CutScene::CancelIntro):
             // the original fast-forward calls Move(..., 0) before battle, so the conveyor bank is
             // already on screen on the first Battle tick. Without this, Intro=null would leave

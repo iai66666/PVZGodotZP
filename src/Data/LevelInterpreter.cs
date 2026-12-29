@@ -475,6 +475,19 @@ public static class LevelInterpreter
                 "scaryPotter is only valid when minigameMode=scary_potter");
         }
 
+        // v1.0.21 LAST_STAND (MiniGames row15): challenge rules block required with the mode id.
+        if (minigameMode == "last_stand")
+        {
+            if (definition.LastStand is not { Enabled: true })
+                throw new LevelInterpretationException(id,
+                    "minigameMode last_stand requires lastStand with enabled=true");
+        }
+        else if (definition.LastStand is not null)
+        {
+            throw new LevelInterpretationException(id,
+                "lastStand is only valid when minigameMode=last_stand");
+        }
+
         // Original Board::Initialize only skips the initial 425 + Rand(276) draw on
         // StageIsNight backgrounds (local asm skips background ids {1,3,5,6,8} =
         // night, fog, boss, mushroom garden, zombiquarium). Conveyor/bowling modes

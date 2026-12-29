@@ -256,6 +256,8 @@ public partial class LevelScene
             ApplyCrazyDaveChooserPicks();
         if (_runtime.Phase == LevelPhase.Chooser && _runtime.RestoredChooserSelection.Count > 0)
             RestoreChooserSelection(_runtime.RestoredChooserSelection, _runtime.RestoredChooserImitaterTargetId);
+        // v1.0.21 SeedChooserScreen ctor 192-202: Seeing Stars pre-banks Starfruit in slot 0.
+        ApplySeeingStarsChooserPreselection();
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
                  $"grid={(_chooserSevenRows ? 6 : 5)}x8 slots={SeedChooserLayout.GridSlotCount(_chooserSevenRows)} " +
                  $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +

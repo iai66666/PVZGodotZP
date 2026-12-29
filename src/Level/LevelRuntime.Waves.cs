@@ -22,6 +22,10 @@ public sealed partial class LevelRuntime
         // is retained only because original PickZombieWaves consumed those RNG draws at InitLevel.
         if (ScaryPotterActive)
             return;
+        // v1.0.21 SLOT_MACHINE: Board::UpdateZombieSpawning 5277-5281 returns while
+        // TUTORIAL_SLOT_MACHINE_PULL; no wave countdown advances until the first paid pull.
+        if (SlotMachineActive && !_slotMachineHasPulled)
+            return;
         // W5 M10 Challenge::UpdateZombieSpawning returns true for IsFinalBossLevel
         // (Challenge.cpp 2653-2671): normal zombie waves are suppressed; the boss is the only
         // spawner via BossComponent and victory is handled by its BossDefeated callback.
@@ -34,6 +38,10 @@ public sealed partial class LevelRuntime
             UpdateWhackWaves();
             return;
         }
+        // v1.0.21 LAST_STAND: Challenge::UpdateZombieSpawning returns early while the challenge
+        // state is not ONSLAUGHT (2935). The player can plant freely; no countdown/wave spawns.
+        if (IsLastStandMode && !_lastStandOnslaught)
+            return;
         // r109: release any staged follower of a triggered wave whose interval tick has arrived.
         // Runs before every early return / win check so the last wave drains and a pending
         // follower can never be skipped by WinLevel or by _waveIndex >= WaveCount.
@@ -66,9 +74,26 @@ public sealed partial class LevelRuntime
         if (AliveEnemyZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0 &&
             _pendingWaveSpawns.Count == 0)
         {
-            if (IsSurvivalMode) OnSurvivalAllEnemiesDefeated();
-            else WinLevel();
-            return;
+            if (IsSurvivalMode)
+            {
+                OnSurvivalAllEnemiesDefeated();
+                return;
+            }
+            if (IsLastStandMode)
+            {
+                // Zombie::TrySpawnLevelAward 7163-7173: non-final -> FadeOutLevel + 10 suns;
+                // final stage -> WinLevel (generic mini-game trophy/moneybag award).
+                OnLastStandAllEnemiesDefeated();
+                return;
+            }
+            // v1.0.21 Seeing Stars is IsContinuousChallenge (LawnApp.cpp 2032-2042): wave
+            // exhaustion never ends the level; only the art pattern drops the award. The
+            // original 5335-5349 falls through and keeps the last wave cycling.
+            if (!SeeingStarsActive && !SlotMachineActive && !BeghouledActive)
+            {
+                WinLevel();
+                return;
+            }
         }
         if (IsSurvivalMode && _waveIndex >= WaveCount && WaveCount > 0)
         {
@@ -86,7 +111,9 @@ public sealed partial class LevelRuntime
                 SurvivalBeginStageFadeOut();
             return;
         }
-        if (_waveIndex >= WaveCount)
+        // Both Seeing Stars and Slot Machine are IsContinuousChallenge(): once the 40-wave
+        // table is exhausted they keep cycling the final wave instead of ending the level.
+        if (_waveIndex >= WaveCount && !SeeingStarsActive && !SlotMachineActive && !BeghouledActive)
             return;
         if (_tutorialBlocks)
             return;
@@ -157,7 +184,12 @@ public sealed partial class LevelRuntime
         if (_waveCountdown > 0)
             return;
 
-        SpawnWave(_waveIndex);
+        // Continuous final-wave recycle (SpawnZombieWave 2722-2724 resets mCurrentWave to
+        // mNumWaves-1 inside SpawnZombieWave before reading the wave table).
+        if ((SeeingStarsActive || SlotMachineActive || BeghouledActive) && _waveIndex >= WaveCount)
+            SpawnWave(WaveCount - 1);
+        else
+            SpawnWave(_waveIndex);
     }
 
     /// <summary>
@@ -170,10 +202,16 @@ public sealed partial class LevelRuntime
         var incoming = _waveIndex;
         // Board::NextWaveComing 5350-5356: a survival stage with repick suppresses the FINAL WAVE
         // banner/sound; only the final normal/hard stage (IsSurvivalStageWithRepick()==false) shows it.
-        var isFinal = incoming + 1 >= WaveCount && !(IsSurvivalMode && !IsFinalSurvivalStage);
+        // Board::NextWaveComing 5340-5356 adds FINAL_WAVE only for currentWave+1 == mNumWaves
+        // and NOT IsContinuousChallenge(). Seeing Stars never shows the final-wave banner.
+        var isFinal = incoming + 1 == WaveCount && !(IsSurvivalMode && !IsFinalSurvivalStage) &&
+            !SeeingStarsActive && !SlotMachineActive && !BeghouledActive && !IsLastStandMode;
         // Whack boards have no flag waves; NextWaveComing plays the siren for the wave
-        // entering the final wave (mCurrentWave == mNumWaves - 1).
-        var incomingFlag = WhackAZombieActive ? incoming == WaveCount - 1 : _waveSchedule.IsFlagWave(incoming);
+        // entering the final wave (mCurrentWave == mNumWaves - 1). After a continuous recycle
+        // mCurrentWave is mNumWaves (40), so IsFlagWave(incoming) is false.
+        var incomingFlag = WhackAZombieActive
+            ? incoming == WaveCount - 1
+            : incoming < WaveCount && _waveSchedule.IsFlagWave(incoming);
         // Source-r12b: NextWaveComing plays awooga only for the very first wave and
         // siren only for the incoming flag wave; ordinary later waves are silent.
         if (!ResumeAudioSilent)
@@ -261,7 +299,15 @@ public sealed partial class LevelRuntime
         // r41/B17: use the table precomposed at init (original PickZombieWaves / mZombiesInWave).
         // SpawnWave must not spend composition RNG: only row/x/threshold/countdown draws remain,
         // identical to the original battle consuming the already-filled wave table.
-        var typeIndices = _waveZombiePlan[waveIndex];
+        // v1.0.21 Seeing Stars: Challenge::SpawnZombieWave 2722-2737 recycles the final wave.
+        // When mCurrentWave == mNumWaves it resets CurrentWave to mNumWaves-1 and replaces the
+        // flag zombie in that wave table with ZOMBIE_NORMAL. The wave index stays the flag wave
+        // for IsFlagWave (siren / spawn x offset) and the post-spawn countdown uses the
+        // incremented CurrentWave == mNumWaves (not a flag wave). No extra RNG is drawn here.
+        // SLOT_MACHINE is continuous too: Challenge::SpawnZombieWave resets mCurrentWave to
+        // mNumWaves-1 and replaces the flag zombie in the final wave table with ZOMBIE_NORMAL.
+        var seeingStarsRecycle = (SeeingStarsActive || SlotMachineActive || BeghouledActive) && _waveIndex >= WaveCount;
+        var typeIndices = seeingStarsRecycle ? SeeingStarsRecycleWaveTypes() : _waveZombiePlan[waveIndex];
         var spawned = new List<int>(typeIndices.Count);
         var spawnedRows = new List<int>(typeIndices.Count);
         // r44 / R43A-01: Board::SpawnZombieWave -> AddZombieInRow -> Zombie::Initialize now
@@ -365,7 +411,8 @@ public sealed partial class LevelRuntime
             }
             else if (hasDefinition)
                 row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
-                    r => RowCanHaveZombieType(zombieDefinition, r, waveIndex, IsSurvivalMode));
+                    r => RowCanHaveZombieType(zombieDefinition, r, waveIndex, IsSurvivalMode), false,
+                    r => PortalRowWeightOverride(r) ?? InvisiGhoulRowWeightOverride(r, waveIndex));
             else
                 row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
             spawnedRows.Add(row);
@@ -386,9 +433,14 @@ public sealed partial class LevelRuntime
         }
         _waveZombieHandles[waveIndex] = spawned;
         _waveIndex++;
+        // Continuous Seeing Stars: mCurrentWave resets to mNumWaves-1 for the recycle, then
+        // increments back to mNumWaves; it never runs past the 40-wave table.
+        if ((SeeingStarsActive || SlotMachineActive || BeghouledActive) && _waveIndex > WaveCount)
+            _waveIndex = WaveCount;
         // Board::SpawnZombieWave 4969-4972: only the real final wave (currentWave ==
-        // mNumWaves-1 at spawn time; not every flag wave) schedules the extra grave pass.
-        if (waveIndex == WaveCount - 1)
+        // mNumWaves-1 at spawn time; not every flag wave, and never IsContinuousChallenge)
+        // schedules the extra grave pass.
+        if (waveIndex == WaveCount - 1 && !SeeingStarsActive && !SlotMachineActive && !BeghouledActive)
         {
             _riseFromGraveCounter = BungeeBlitzActive && Definition.BungeeBlitz!.FinalSkyDelayTicks > 0
                 ? Definition.BungeeBlitz.FinalSkyDelayTicks : GraveRiseRules.FinalWaveDelayTicks;
@@ -421,10 +473,10 @@ public sealed partial class LevelRuntime
         // spawning one. Out of range (after the final wave) is not flagged and rolls normally.
         var nextIsFlag = waves.IsFlagWave(_waveIndex);
         // Board.cpp:5388: the zero-threshold / 4500 after-flag-style segment is skipped for
-        // Wall-nut Bowling (1-5 / any wallnut_bowling mode) and Last Stand (not ported).
+        // Wall-nut Bowling (1-5 / any wallnut_bowling mode) and Last Stand.
         // Original 1-5 therefore rolls 50..65% HP + 2500+Rand(600) before its final flag wave.
         // The countdown==5 huge-wave warning has no such guard and stays for 1-5.
-        if (nextIsFlag && !WallnutBowlingActive)
+        if (nextIsFlag && !WallnutBowlingActive && !IsLastStandMode)
         {
             _zombieHealthToNextWave = 0;
             countdown = Math.Max(1, points?.AfterFlagCountdown ?? 4500);
@@ -432,12 +484,14 @@ public sealed partial class LevelRuntime
         else
         {
             _zombieHealthToNextWave = RollHealthThreshold(_zombieHealthWaveStart);
-            if (LittleTroubleInterWaveCountdownTicks > 0)
+            // Original Board.cpp:5394-5401 (LittleTrouble / Column / LastStand): after the
+            // 50-65% health threshold roll, countdown is the fixed 750 with NO Rand(600) draw.
+            // The threshold draw above is still consumed exactly like the source.
+            var fixedInterWave = ColumnLikeInterWaveCountdownTicks;
+            if (fixedInterWave <= 0) fixedInterWave = LittleTroubleInterWaveCountdownTicks;
+            if (fixedInterWave > 0)
             {
-                // Original Board.cpp:5396-5399 (LittleTrouble/Column/LastStand): after the
-                // 50-65% health threshold roll, countdown is the fixed 750 with NO Rand(600)
-                // draw. The threshold draw above is still consumed exactly like the source.
-                countdown = Math.Max(1, LittleTroubleInterWaveCountdownTicks);
+                countdown = Math.Max(1, fixedInterWave);
             }
             else
             {

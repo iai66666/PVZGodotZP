@@ -57,7 +57,7 @@ public sealed class DataCrossValidationException : Exception
 ///    dataOnly mention would break the shipped pending-level and almanac/store data;
 ///  * component types and parameter keys/shapes are checked when the ActorCatalog is supplied
 ///    (ComponentParameterRules is also used by ActorCatalog itself);
-///  * cross counts are pinned to the shipped baseline 49 plants / 33 zombies / 50 cards
+///  * cross counts are pinned to the shipped baseline 49 plants / 33 zombies / 51 cards
 ///    (plus 49 almanac plants / 26 almanac zombies / 82 actors). Synthetic callers can pass
 ///    requireBaselineCounts: false while still enforcing cross-table equality.
 /// </summary>
@@ -65,7 +65,9 @@ public static class DataCrossValidator
 {
     public const int BaselinePlantCount = 49;
     public const int BaselineZombieCount = 33;
-    public const int BaselineCardCount = 50;
+    /// <summary>49 plant cards + the two original non-Actor challenge cards EXPLODE_O_NUT and</summary>
+    /// <summary>GIANT_WALLNUT (1051 Plant.cpp:99-100); 1.0.0.1051 has 51 card identities.</summary>
+    public const int BaselineCardCount = 51;
     public const int BaselineAlmanacPlantCount = 49;
     public const int BaselineAlmanacZombieCount = 26;
     public const int BaselineActorCount = BaselinePlantCount + BaselineZombieCount;
@@ -169,7 +171,7 @@ public static class DataCrossValidator
                     $"zombies.json has {zombies.Count} zombies; the pinned baseline is {BaselineZombieCount}.");
             if (cards is not null && cards.Count != BaselineCardCount)
                 Add(issues, CountsSource, "$.cards", "count.baseline.cards",
-                    $"CardCatalog has {cards.Count} card identities; the pinned baseline is {BaselineCardCount} (49 plant cards + non-actor cards).");
+        $"CardCatalog has {cards.Count} card identities; the pinned baseline is {BaselineCardCount} (49 plant cards + EXPLODE_O_NUT + GIANT_WALLNUT).");
         }
 
         if (plants.Count != actors.Plants.Count)

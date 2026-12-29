@@ -437,7 +437,9 @@ public sealed class StartupLocalization
             {
                 if (property.Value.ValueKind != JsonValueKind.String)
                     continue;
-                var key = property.Name;
+                // 1051 CN table ships a few keys with stray trailing spaces (e.g.
+                // "ITS_RAINING_SEEDS "); the source lookup uses the canonical key, so trim.
+                var key = property.Name.Trim();
                 var value = property.Value.GetString() ?? string.Empty;
                 if (string.IsNullOrEmpty(value))
                     continue;

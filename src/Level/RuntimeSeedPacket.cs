@@ -306,6 +306,34 @@ public sealed class RuntimeSeedPacketRenderer
         }
     }
     /// <summary>
+    /// v1.0.21 SLOT_MACHINE special reel faces: SeedPacket.cpp DrawSeedPacket 308-316 selects
+    /// seeds.png cel 5 (SLOT_MACHINE_SUN) / cel 6 (DIAMOND) and sets aDrawSeedInMiddle=false.
+    /// There is no plant illustration and no price; the caller's style supplies grayness 128
+    /// while rolling or 255 at rest, exactly like SeedPacket::Draw.
+    /// </summary>
+    public void DrawSlotSymbol(CanvasItem canvas, string symbol, Vector2 origin, SeedPacketStyle style,
+        Rect2? clipRect = null, float alpha = 1f)
+    {
+        var cel = symbol == "SLOT_SUN" ? 5 : symbol == "SLOT_DIAMOND" ? 6 : -1;
+        if (cel < 0 || alpha <= 0f)
+            return;
+        var seeds = _assets.Texture(SeedsTextureName);
+        if (seeds == null)
+            return;
+        var gray = SeedPacketLayout.BaseGrayness(style.Grayness, style.PercentDark);
+        var tint = gray == SeedPacketLayout.FullGrayness
+            ? new Color(1f, 1f, 1f, alpha)
+            : new Color(gray / 255f, gray / 255f, gray / 255f, alpha);
+        LastBackgroundSource = "seeds";
+        LastBackgroundVariantCel = cel;
+        LastBackgroundTextureWidth = seeds.GetWidth();
+        LastIllustrationSource = "none";
+        DrawTextureRegionClipped(canvas, seeds, new Rect2(origin.X, origin.Y, SeedPacketLayout.Width, SeedPacketLayout.Height),
+            new Rect2(cel * SeedPacketLayout.SeedsCelWidth, 0f, SeedPacketLayout.SeedsCelWidth, SeedPacketLayout.SeedsCelHeight),
+            tint, clipRect);
+    }
+
+    /// <summary>
     /// Draw one packet by card id. Plant seed ids ("PEASHOOTER", "WALL_NUT", ...) and
     /// non-Actor card ids ("EXPLODE_O_NUT") both resolve through CardCatalog.
     /// </summary>

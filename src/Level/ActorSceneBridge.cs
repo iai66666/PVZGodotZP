@@ -382,7 +382,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 zombieScale: request.ZombieScale,
                 zombieHealthDivisor: request.ZombieHealthDivisor,
                 groanPitchMin: request.GroanPitchMin,
-                groanPitchMax: request.GroanPitchMax);
+                groanPitchMax: request.GroanPitchMax,
+                bodyHealthOverride: request.BodyHealthOverride,
+                previewPoolAppearance: request.PreviewPoolAppearance);
             var stagedEvents = _stagingEventsSink;
             _stagingEventsSink = null;
             actor.State.IsPreview = request.IsPreview;
@@ -1055,6 +1057,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public bool HasLevelAwardDropped =>
         _host is LevelRuntime runtime && (runtime.LevelAwardActive || runtime.Phase == LevelPhase.Won);
     public bool IsFinalWaveStarted => _host is LevelRuntime runtime && runtime.WaveIndex >= runtime.WaveCount;
+    public bool LastStandPreparationActive =>
+        _host is LevelRuntime runtime && runtime.IsLastStandMode && !runtime.LastStandOnslaughtActive;
     public void BossDefeated(ActorInstance boss) { if (_host is LevelRuntime runtime) runtime.OnBossDefeated(boss); }
     public void KillOtherZombiesForBoss(long bossHandle)
     {
@@ -1138,6 +1142,18 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         if (!_actors.TryGetValue(actor.Handle, out var node) || !GodotObject.IsInstanceValid(node))
             return false;
         if (!node.TryGetBodyTrackCenterStageWorld(track, out var world))
+            return false;
+        point = new ActorPoint(world.X, world.Y);
+        return true;
+    }
+
+    /// <summary>v1.0.21 ZomBotany: Actor.X/Y + raw body track translation (no overlay / no half-cel).</summary>
+    public bool TryGetActorTrackOrigin(ActorInstance actor, string track, out ActorPoint point)
+    {
+        point = default;
+        if (!_actors.TryGetValue(actor.Handle, out var node) || !GodotObject.IsInstanceValid(node))
+            return false;
+        if (!node.TryGetBodyTrackOriginStageWorld(track, out var world))
             return false;
         point = new ActorPoint(world.X, world.Y);
         return true;
@@ -1561,6 +1577,20 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return true;
     }
 
+    /// <summary>v1.0.21 IActorHost portal targeting (1051 Plant::FindTargetZombie 4841-4869).</summary>
+    public bool UsesPortalCombatTargeting => _host is LevelRuntime portalRuntime && portalRuntime.PortalCombatActive;
+
+    public bool TryGetPortalCombatTarget(ActorInstance actor, DamageRangeFlags rangeFlags, out ActorTarget target)
+    {
+        target = default;
+        return _host is LevelRuntime portalTargetRuntime &&
+            portalTargetRuntime.TryGetPortalCombatTarget(actor, rangeFlags, out target);
+    }
+
+    /// <summary>v1.0.21 IActorHost Invisi-ghoul visibility predicate (Zombie.cpp 6217/9314).</summary>
+    public bool IsZombieBodyRenderVisible(ActorInstance state) =>
+        _host is not LevelRuntime invisibilityRuntime || invisibilityRuntime.IsZombieBodyRenderVisible(state);
+
     public void SpawnHomingProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
         int row, long targetHandle)
     {
@@ -1881,6 +1911,25 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         if (_actors.TryGetValue(handle, out var actor) && GodotObject.IsInstanceValid(actor))
             return actor.State;
         return null;
+    }
+
+    /// <summary>v1.0.21 Challenge::UpdatePortal zombie branch: mX/mPosX, SetRow, mY/mPosY,
+    /// mLastPortalX then refresh the visual root (same as SetRow's render-order rewrite).</summary>
+    public bool TeleportZombieForPortal(int handle, float x, int row, float y, int lastPortalX)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor) ||
+            actor.State is null || !actor.State.IsZombie || !actor.State.IsAlive)
+            return false;
+        var state = actor.State;
+        state.X = x;
+        state.Row = row;
+        state.Y = y;
+        state.LastPortalX = lastPortalX;
+        _snapshotCache = null;
+        _tickSnapshotCache = null;
+        InvalidateActorLists();
+        actor.SyncVisualFrame();
+        return true;
     }
 
     /// <summary>v1.0.13: chooser preview actors are simulated by StepChooserPreviewActors instead of

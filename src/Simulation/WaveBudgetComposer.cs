@@ -25,7 +25,8 @@ public static class WaveBudgetComposer
     public static IReadOnlyList<IReadOnlyList<int>> Compose(
         ResolvedPointRules rules,
         IReadOnlyDictionary<int, ZombieDef> zombiesByTypeIndex,
-        Mt19937 rng)
+        Mt19937 rng,
+        bool ignoreValueAndFirstAllowedGate = false)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(zombiesByTypeIndex);
@@ -53,7 +54,7 @@ public static class WaveBudgetComposer
         budgets.Sort((left, right) => left.Index.CompareTo(right.Index));
         var waves = new List<IReadOnlyList<int>>(budgets.Count);
         foreach (var budget in budgets)
-            waves.Add(ComposeWave(rules, zombiesByTypeIndex, rng, budget));
+            waves.Add(ComposeWave(rules, zombiesByTypeIndex, rng, budget, ignoreValueAndFirstAllowedGate));
         return waves;
     }
 
@@ -72,7 +73,8 @@ public static class WaveBudgetComposer
     public static IReadOnlyList<IReadOnlyList<int>> ComposeSchedule(
         LevelWaveSchedule schedule,
         GameData data,
-        Mt19937 rng)
+        Mt19937 rng,
+        bool ignoreValueAndFirstAllowedGate = false)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(data);
@@ -86,7 +88,7 @@ public static class WaveBudgetComposer
 
         var waves = new List<IReadOnlyList<int>>(Math.Max(0, schedule.WaveCount));
         for (var waveIndex = 0; waveIndex < schedule.WaveCount; waveIndex++)
-            waves.Add(ComposeWave(schedule, zombiesByTypeIndex, rng, waveIndex));
+            waves.Add(ComposeWave(schedule, zombiesByTypeIndex, rng, waveIndex, ignoreValueAndFirstAllowedGate));
         return waves;
     }
 
@@ -101,7 +103,8 @@ public static class WaveBudgetComposer
         LevelWaveSchedule schedule,
         IReadOnlyDictionary<int, ZombieDef> zombiesByTypeIndex,
         Mt19937 rng,
-        int waveIndex)
+        int waveIndex,
+        bool ignoreValueAndFirstAllowedGate = false)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(zombiesByTypeIndex);
@@ -153,7 +156,7 @@ public static class WaveBudgetComposer
                     $"Wave {waveIndex} has no budget in waves.points.budgets; refusing to fall back to zombie type 0.");
             }
 
-            return ComposeWave(rules, zombiesByTypeIndex, rng, budget);
+            return ComposeWave(rules, zombiesByTypeIndex, rng, budget, ignoreValueAndFirstAllowedGate);
         }
 
         throw new WaveCompositionException($"Unknown wave mode '{schedule.Mode}'.");
@@ -164,13 +167,14 @@ public static class WaveBudgetComposer
         LevelWaveSchedule schedule,
         GameData data,
         Mt19937 rng,
-        int waveIndex)
+        int waveIndex,
+        bool ignoreValueAndFirstAllowedGate = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         var zombiesByTypeIndex = new Dictionary<int, ZombieDef>(data.Zombies.Count);
         foreach (var zombie in data.Zombies)
             zombiesByTypeIndex[zombie.TypeIndex] = zombie;
-        return ComposeWave(schedule, zombiesByTypeIndex, rng, waveIndex);
+        return ComposeWave(schedule, zombiesByTypeIndex, rng, waveIndex, ignoreValueAndFirstAllowedGate);
     }
 
     /// <summary>
@@ -185,7 +189,8 @@ public static class WaveBudgetComposer
         ResolvedPointRules rules,
         IReadOnlyDictionary<int, ZombieDef> zombiesByTypeIndex,
         Mt19937 rng,
-        PlannedWaveBudget budget)
+        PlannedWaveBudget budget,
+        bool ignoreValueAndFirstAllowedGate = false)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(zombiesByTypeIndex);
@@ -234,7 +239,12 @@ public static class WaveBudgetComposer
             foreach (var typeIndex in allowed)
             {
                 var def = zombiesByTypeIndex[typeIndex];
-                if (def.PickWeight > 0 && def.FirstAllowedWave <= budget.Index + 1 && def.Value <= points)
+                // 1051 Board.cpp:2446: POGO_PARTY / BOBSLED_BONANZA / AIR_RAID skip the
+                // FirstAllowedWave and points >= mZombieValue gate in PickZombieType. A Pogo
+                // Party wave 0 (1 point) therefore still picks its only allowed POGO (value 4).
+                var gatePassed = ignoreValueAndFirstAllowedGate ||
+                    (def.FirstAllowedWave <= budget.Index + 1 && def.Value <= points);
+                if (def.PickWeight > 0 && gatePassed)
                 {
                     totalWeight += def.PickWeight;
                 }
@@ -248,7 +258,10 @@ public static class WaveBudgetComposer
             foreach (var typeIndex in allowed)
             {
                 var def = zombiesByTypeIndex[typeIndex];
-                if (def.PickWeight <= 0 || def.FirstAllowedWave > budget.Index + 1 || def.Value > points)
+                if (def.PickWeight <= 0)
+                    continue;
+                if (!ignoreValueAndFirstAllowedGate &&
+                    (def.FirstAllowedWave > budget.Index + 1 || def.Value > points))
                     continue;
 
                 roll -= def.PickWeight;

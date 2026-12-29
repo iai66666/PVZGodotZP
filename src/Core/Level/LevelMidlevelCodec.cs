@@ -190,6 +190,7 @@ public static class LevelMidlevelCodec
                 case "dig":
                 case "chooser":
                 case "skipintro":
+                case "onslaught":
                     break;
                 case "hammer":
                 case "pot":

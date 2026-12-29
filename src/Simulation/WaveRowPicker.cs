@@ -178,13 +178,14 @@ public sealed class WaveRowPicker
     /// source (PoolOnly zombies only on water rows, every other zombie unchanged).
     /// </summary>
     public int PickWithRowFilter(Mt19937 rng, int currentWave, int totalWaves,
-        Func<int, bool> rowAllowed, bool continuousChallenge = false)
+        Func<int, bool> rowAllowed, bool continuousChallenge = false,
+        Func<int, float?>? rawWeightOverride = null)
     {
         ArgumentNullException.ThrowIfNull(rowAllowed);
         var allowed = new bool[MaxRows];
         for (var row = 0; row < _boardRows; row++)
             allowed[row] = _eligible[row] && rowAllowed(row);
-        return PickCore(rng, currentWave, totalWaves, allowed, continuousChallenge);
+        return PickCore(rng, currentWave, totalWaves, allowed, continuousChallenge, rawWeightOverride);
     }
 
     /// <summary>r141 Round8 Board::PickRowForNewZombie 2574-2583: an ATTRACTING rake forces
@@ -208,7 +209,8 @@ public sealed class WaveRowPicker
         return row;
     }
 
-    private int PickCore(Mt19937 rng, int currentWave, int totalWaves, bool[]? allowed, bool continuousChallenge)
+    private int PickCore(Mt19937 rng, int currentWave, int totalWaves, bool[]? allowed, bool continuousChallenge,
+        Func<int, float?>? rawWeightOverride = null)
     {
         ArgumentNullException.ThrowIfNull(rng);
         var bypassMowerProtection = continuousChallenge && currentWave == totalWaves - 1;
@@ -219,9 +221,16 @@ public sealed class WaveRowPicker
         for (var row = 0; row < _boardRows; row++)
         {
             var rowEligible = allowed is null ? _eligible[row] : allowed[row];
-            var weight = rowEligible
-                ? RawWeightForWave(currentWave, _mowerWave[row], bypassMowerProtection)
-                : 0f;
+            // v1.0.21 Board::PickRowForNewZombie 2625-2633: Portal Combat row weight and
+            // Invisi-ghoul row-5 early-wave exclusion override the ordinary mower-protection
+            // raw weight per eligible row; every other row keeps the source formula.
+            float weight;
+            if (!rowEligible)
+                weight = 0f;
+            else if (rawWeightOverride is not null && rawWeightOverride(row) is { } overridden)
+                weight = overridden;
+            else
+                weight = RawWeightForWave(currentWave, _mowerWave[row], bypassMowerProtection);
             _rawWeights[row] = weight;
             totalRawWeight += weight;
         }

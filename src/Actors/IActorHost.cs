@@ -58,6 +58,10 @@ public interface IActorHost
     bool HasLevelAwardDropped => false;
     /// <summary>W5 M8: Marigold checks Board::mCurrentWave == mNumWaves to enter STATE_MARIGOLD_ENDING.</summary>
     bool IsFinalWaveStarted => false;
+    /// <summary>v1.0.21 LAST_STAND Plant::UpdateProductionPlant 1013: true while the challenge
+    /// state is not ONSLAUGHT, so sun and Marigold production return before decrementing
+    /// mLaunchCounter. Bare hosts stay false.</summary>
+    bool LastStandPreparationActive => false;
 
     /// <summary>Legacy row helper: logical zombie mPosY for this row at X=0 (original
     /// Zombie::GetPosYBasedOnRow). Flat terrains ignore X; real x-dependent roof slope callers
@@ -259,6 +263,20 @@ public interface IActorHost
         target = default;
         return false;
     }
+
+    /// <summary>v1.0.21 Portal Combat: FindTargetZombie 4841-4869 swaps the same-row gate
+    /// for CanTargetZombieWithPortals for PEASHOOTER/CACTUS/REPEATER and skips the attack
+    /// rect overlap test. Bare hosts keep the ordinary path.</summary>
+    bool UsesPortalCombatTargeting => false;
+    bool TryGetPortalCombatTarget(ActorInstance actor, DamageRangeFlags rangeFlags, out ActorTarget target)
+    {
+        target = default;
+        return false;
+    }
+
+    /// <summary>v1.0.21 Invisi-ghoul: Zombie::Draw 6217 skips the body reanim and HasShadow
+    /// 9314 is false for battle zombies. Preview actors stay visible. Default true.</summary>
+    bool IsZombieBodyRenderVisible(ActorInstance state) => true;
 
     /// <summary>R147 P44: spawn PROJECTILE_HOMING_SPIKE with locked target handle. Initial
     /// VelocityX=2, VelocityY=0, range flags 11; the runtime steers only this locked target.</summary>
@@ -551,6 +569,17 @@ public interface IActorHost
     /// false and callers fall back to their documented actor-origin offsets.
     /// </summary>
     bool TryGetActorTrackCenter(ActorInstance actor, string track, out ActorPoint point)
+    {
+        point = default;
+        return false;
+    }
+
+    /// <summary>v1.0.21 ZomBotany: raw reanim track translation in stage world = Actor.X/Y + the
+    /// body reanim's current track transform origin (mTransX/mTransY), WITHOUT the visual-root
+    /// overlay or half-cel centre. Zombie.cpp UpdateZombiePeaHead 2345-2350 / UpdateZombieGatlingHead
+    /// 2465-2470 build their projectile origin from mPosX + aTransform.mTransX and mPosY +
+    /// aTransform.mTransY. Bare hosts inherit false and components use their fallback offset.</summary>
+    bool TryGetActorTrackOrigin(ActorInstance actor, string track, out ActorPoint point)
     {
         point = default;
         return false;

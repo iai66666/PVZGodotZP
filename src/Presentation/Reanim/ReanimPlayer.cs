@@ -928,6 +928,17 @@ void fragment() {
         return basePose ? point : OverlayTransform.BasisXform(point) + OverlayTransform.Origin;
     }
 
+    /// <summary>v1.0.21: raw current track transform origin (mTransX/mTransY) without the
+    /// player's OverlayTransform. Source Zombie::UpdateZombiePeaHead uses ReanimatorTransform
+    /// mTransX/mTransY directly (no attachment / visual-root overlay).</summary>
+    public Vector2 GetRawTrackOriginLocal(string trackName)
+    {
+        if (_definition?.FindTrack(trackName) is not { } track)
+            return Vector2.Zero;
+        var matrix = GetTrackTransform(track.Name, basePose: false);
+        return matrix.Origin;
+    }
+
     /// <summary>
     /// Image centre of the track at the current time: the original GetTrackMatrix() applies
     /// the track's half-cel pivot before the transform, so GetTrackPosition() returns this

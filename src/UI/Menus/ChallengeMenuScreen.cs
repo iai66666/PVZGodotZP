@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
@@ -76,6 +77,7 @@ public partial class ChallengeMenuScreen : Control
     private Texture2D? _challengeWindow;
     private Texture2D? _challengeWindowHighlight;
     private Texture2D? _challengeBlank;
+    private Texture2D? _lockOpen;
     private Texture2D? _challengeThumbnails;
     private Texture2D? _survivalThumbnails;
     private Texture2D? _lock;
@@ -90,6 +92,23 @@ public partial class ChallengeMenuScreen : Control
     private MenuFont? _fontAchievementFill;
     private MenuFont? _fontAchievementOutline;
 
+    // ---- v1.0.21: 1051 ChallengeScreen unlock gating (MoreTrophiesNeeded / AccomplishmentsNeeded) ----
+    private bool _adventureFinished;
+    private AudioStream? _paperSfx;
+    private const int UnlockStateOff = 0;
+    private const int UnlockStateShaking = 1;
+    private const int UnlockStateFading = 2;
+    private const float BlankLogicalWidth = 104f;
+    private const float BlankLogicalHeight = 115f;
+    private const float LockLogicalWidth = 80f;
+    private int _unlockIndex = -1;
+    private int _unlockState = UnlockStateOff;
+    private int _unlockCounter;
+    private float _unlockShakeX;
+    private float _unlockShakeY;
+    private float _unlockAccum;
+    private readonly RandomNumberGenerator _unlockRng = new();
+
     public bool IsOpen => !_closed && GodotObject.IsInstanceValid(this);
     public string PageId => Page;
     public int EntryCount => _entries.Count;
@@ -103,6 +122,27 @@ public partial class ChallengeMenuScreen : Control
         }
     }
     public bool IsChinese => _chinese;
+    /// <summary>1051 HasFinishedAdventure() used by every gating decision (profile snapshot at open).</summary>
+    public bool AdventureFinished => _adventureFinished;
+    public int UnlockIndex => _unlockIndex;
+    public string UnlockStateName => _unlockState switch { UnlockStateShaking => "shaking", UnlockStateFading => "fading", _ => "off" };
+    public int UnlockCounter => _unlockCounter;
+    public float UnlockShakeX => _unlockShakeX;
+    public float UnlockShakeY => _unlockShakeY;
+    public bool UnlockAnimationRunning => _unlockState != UnlockStateOff;
+    public int UnlockedCount => CountGate(ChallengeGate.Unlocked);
+    public int OneTrophyCount => CountGate(ChallengeGate.NeedsOneTrophy);
+    public int HiddenCount => CountGate(ChallengeGate.Hidden);
+    public int UnavailableCount
+    {
+        get
+        {
+            var n = 0;
+            for (var i = 0; i < _entries.Count; i++)
+                if (GateAt(i) == ChallengeGate.Unlocked && IsUnavailable(_entries[i])) n++;
+            return n;
+        }
+    }
     public int HoverIndex => _hoverIndex;
     public int PressedIndex => _pressedIndex;
     public int HoverPageIndex => _hoverPageIndex;
@@ -127,7 +167,7 @@ public partial class ChallengeMenuScreen : Control
         get
         {
             if (_hoverIndex < 0 || _hoverIndex >= _entries.Count) return string.Empty;
-            return _entries[_hoverIndex].IsPlaceholder ? ChallengeMenuStrings.Get(NoticeKey, _chinese) : string.Empty;
+            return TooltipTextFor(_hoverIndex);
         }
     }
 
@@ -164,14 +204,19 @@ public partial class ChallengeMenuScreen : Control
         TextureFilter = TextureFilterEnum.Linear;
         ZIndex = 3000;
         _chinese = Localization?.IsChinese == true;
+        _adventureFinished = Profile?.AdventureFinished == true;
+        _unlockRng.Seed = 0x5EED121u;
         _entries.AddRange(ChallengeMenuCatalog.EntriesFor(Page));
         LoadArt();
+        BeginPendingUnlockAnimation();
         var viewport = GetViewport();
         if (viewport != null)
             viewport.SizeChanged += OnViewportSizeChanged;
         ParseProbeArgs();
         GD.Print($"CHALLENGE menu ready page={Page} entries={_entries.Count} playable={PlayableCount} " +
                  $"chinese={_chinese} background={BackgroundKind} trophies={TrophyText} " +
+                 $"adventureFinished={_adventureFinished} unlocked={UnlockedCount} needsOne={OneTrophyCount} " +
+                 $"hidden={HiddenCount} unavailable={UnavailableCount} unlockIndex={_unlockIndex} unlockState={UnlockStateName} " +
                  $"wide={WidescreenArt.IsActive(this)} {WidescreenLayout.DescribeState()}");
         QueueRedraw();
     }
@@ -183,6 +228,7 @@ public partial class ChallengeMenuScreen : Control
         _challengeWindow = Assets.Texture("images/Challenge_Window.png");
         _challengeWindowHighlight = Assets.Texture("images/Challenge_Window_Highlight.png");
         _challengeBlank = Assets.Texture("images/Challenge_Blank.png");
+        _lockOpen = Assets.Texture("images/lock_open.png");
         _challengeThumbnails = Assets.Texture("images/Challenge_Thumbnails.jpg");
         _survivalThumbnails = Assets.Texture("images/Survival_Thumbnails.jpg");
         _lock = Assets.Texture("images/lock.png");
@@ -190,6 +236,7 @@ public partial class ChallengeMenuScreen : Control
         _minigameTrophy = Assets.Texture("images/Minigame_trophy.png");
         _backNormal = Assets.Texture("images/SeedChooser_Button2.png");
         _backGlow = Assets.Texture("images/SeedChooser_Button2_Glow.png");
+        _paperSfx = Assets.HasFile("sounds/paper.ogg") ? Assets.Sound("paper.ogg") : null;
         _fontTitle = _chinese ? (Localization?.HintFont ?? Assets.Font("cn24b")) : Assets.Font("HouseofTerror28");
         _fontName = _chinese ? (Localization?.SmallFont ?? Assets.Font("cn12")) : Assets.Font("BrianneTod12");
         _fontTrophy = Assets.Font("DwarvenTodcraft15");
@@ -327,6 +374,7 @@ public partial class ChallengeMenuScreen : Control
 
     public override void _Process(double delta)
     {
+        AdvanceUnlockAnimation(delta);
         if (_probeHoverForced)
         {
             SetHover(_probeHoverIndex);
@@ -338,6 +386,136 @@ public partial class ChallengeMenuScreen : Control
         _hoverLocal = local;
         SetHover(inside ? HitIndex(local) : -1);
         SetHoverPage(inside ? HitPageTab(local) : -1);
+    }
+
+    // ------------------------------------------------------------------ 1051 unlock gating / animation
+
+    private IReadOnlyDictionary<string, int>? Records => Profile?.ChallengeRecords;
+
+    /// <summary>1051 ChallengeScreen::DrawButton branch for one cell (Hidden / NeedsOneTrophy / Unlocked).</summary>
+    public ChallengeGate GateAt(int index) =>
+        index >= 0 && index < _entries.Count
+            ? ChallengeMenuCatalog.GateFor(_entries[index], _adventureFinished, Records)
+            : ChallengeGate.Hidden;
+
+    /// <summary>Port-scope "not implemented" flag; gating itself never depends on Playable.</summary>
+    private static bool IsUnavailable(ChallengeMenuEntry entry) =>
+        entry.Page == ChallengeMenuPage.Limbo || !entry.Playable;
+
+    /// <summary>Only an unlocked, implemented cell may be pressed (1051 mDisabled cells ignore clicks).</summary>
+    public bool IsEntryClickable(int index) =>
+        index >= 0 && index < _entries.Count && GateAt(index) == ChallengeGate.Unlocked &&
+        !IsUnavailable(_entries[index]);
+
+    private int CountGate(ChallengeGate gate)
+    {
+        var n = 0;
+        for (var i = 0; i < _entries.Count; i++)
+            if (GateAt(i) == gate) n++;
+        return n;
+    }
+
+    /// <summary>1051 ChallengeScreen ctor 158-181: on opening the page with a persisted
+    /// mHasNew* flag, clear it (saving the profile) and start SetUnlockChallengeIndex 214-233
+    /// (mUnlockState=UNLOCK_SHAKING, counter=100, highest freshly-unlocked cell on the page).</summary>
+    private void BeginPendingUnlockAnimation()
+    {
+        _unlockIndex = -1;
+        _unlockState = UnlockStateOff;
+        _unlockCounter = 0;
+        _unlockShakeX = 0f;
+        _unlockShakeY = 0f;
+        _unlockAccum = 0f;
+        var profile = Profile;
+        if (profile == null)
+            return;
+        var hasNew = Page switch
+        {
+            ChallengeMenuCatalog.PageMinigames => profile.HasNewMiniGame,
+            ChallengeMenuCatalog.PagePuzzle => profile.HasNewScaryPotter,
+            ChallengeMenuCatalog.PageSurvival => profile.HasNewSurvival,
+            _ => false,
+        };
+        if (!hasNew)
+            return;
+        // Consume the persisted flag exactly once (source clears mHasNew* in the constructor).
+        if (Page == ChallengeMenuCatalog.PageMinigames) profile.HasNewMiniGame = false;
+        else if (Page == ChallengeMenuCatalog.PagePuzzle) profile.HasNewScaryPotter = false;
+        else if (Page == ChallengeMenuCatalog.PageSurvival) profile.HasNewSurvival = false;
+        try
+        {
+            UserProfileStore.Save(profile);
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"CHALLENGE unlock flag save failed page={Page}: {exception.Message}");
+        }
+        var index = ChallengeMenuCatalog.HighestUnlockedEntryIndex(Page, _adventureFinished, profile.ChallengeRecords);
+        if (index < 0 || index >= _entries.Count)
+            return;
+        _unlockIndex = index;
+        _unlockState = UnlockStateShaking;
+        _unlockCounter = 100;
+        GD.Print($"CHALLENGE unlock start page={Page} index={index} level={_entries[index].LevelId} " +
+                 $"state=shaking counter=100 flagConsumedSaved=true");
+    }
+
+    /// <summary>1051 ChallengeScreen::Update 544-574 advanced at the widget update rate (100 Hz).</summary>
+    private void AdvanceUnlockAnimation(double delta)
+    {
+        if (_unlockState == UnlockStateOff)
+            return;
+        _unlockAccum += (float)Math.Clamp(delta, 0.0, 0.25) * 100f;
+        var steps = Math.Min((int)_unlockAccum, 8);
+        if (steps <= 0)
+            return;
+        _unlockAccum -= steps;
+        for (var i = 0; i < steps && _unlockState != UnlockStateOff; i++)
+            TickUnlockAnimation();
+        QueueRedraw();
+    }
+
+    private void TickUnlockAnimation()
+    {
+        if (_unlockCounter > 0) _unlockCounter--;
+        if (_unlockState == UnlockStateShaking)
+        {
+            if (_unlockCounter == 0)
+            {
+                PlayUnlockPaperFoley();
+                _unlockState = UnlockStateFading;
+                _unlockCounter = 50;
+                _unlockShakeX = 0f;
+                _unlockShakeY = 0f;
+                GD.Print($"CHALLENGE unlock state=fading index={_unlockIndex} counter=50 foley=paper");
+            }
+            else
+            {
+                _unlockShakeX = _unlockRng.RandfRange(-2f, 2f);
+                _unlockShakeY = _unlockRng.RandfRange(-2f, 2f);
+            }
+        }
+        else if (_unlockState == UnlockStateFading && _unlockCounter == 0)
+        {
+            _unlockState = UnlockStateOff;
+            _unlockCounter = 0;
+            _unlockIndex = -1;
+            GD.Print("CHALLENGE unlock state=off");
+        }
+    }
+
+    private void PlayUnlockPaperFoley()
+    {
+        if (_paperSfx == null) return;
+        if (AudioDirector.Instance != null) AudioDirector.Instance.PlaySfx(_paperSfx);
+    }
+
+    /// <summary>TodAnimateCurve(aStart, aEnd, aCounter, vStart, vEnd, CURVE_LINEAR).</summary>
+    private static float LinearCurve(float start, float end, float counter, float from, float to)
+    {
+        var span = end - start;
+        var t = Mathf.Abs(span) < 0.0001f ? 0f : Mathf.Clamp((counter - start) / span, 0f, 1f);
+        return Mathf.Lerp(from, to, t);
     }
 
     public override void _GuiInput(InputEvent @event)
@@ -373,7 +551,7 @@ public partial class ChallengeMenuScreen : Control
             return;
         }
         var index = HitIndex(point);
-        if (index >= 0 && !_entries[index].IsPlaceholder)
+        if (IsEntryClickable(index))
         {
             _pressedIndex = index;
             _pressedPageIndex = -1;
@@ -431,8 +609,10 @@ public partial class ChallengeMenuScreen : Control
         var target = ChallengeMenuCatalog.PageTabOrder[pageTabIndex];
         if (target == Page) return;
         Page = target;
+        _adventureFinished = Profile?.AdventureFinished == true;
         _entries.Clear();
         _entries.AddRange(ChallengeMenuCatalog.EntriesFor(Page));
+        BeginPendingUnlockAnimation();
         _hoverIndex = -1;
         _pressedIndex = -1;
         _hoverPageIndex = -1;
@@ -442,7 +622,9 @@ public partial class ChallengeMenuScreen : Control
         _probeHoverIndex = -1;
         _probeHoverPageIndex = -1;
         LastRequestedLevelId = null;
-        GD.Print($"CHALLENGE tab page={Page} entries={_entries.Count} playable={PlayableCount} trophies={TrophyText}");
+        GD.Print($"CHALLENGE tab page={Page} entries={_entries.Count} playable={PlayableCount} trophies={TrophyText} " +
+                 $"adventureFinished={_adventureFinished} unlocked={UnlockedCount} needsOne={OneTrophyCount} hidden={HiddenCount} " +
+                 $"unavailable={UnavailableCount} unlockIndex={_unlockIndex} unlockState={UnlockStateName}");
         QueueRedraw();
     }
 
@@ -450,7 +632,7 @@ public partial class ChallengeMenuScreen : Control
     {
         if (_activating || index < 0 || index >= _entries.Count) return;
         var entry = _entries[index];
-        if (entry.IsPlaceholder) return;
+        if (!IsEntryClickable(index)) return;
         _activating = true;
         LastRequestedLevelId = entry.LevelId;
         GD.Print($"CHALLENGE click page={Page} index={index} row={entry.Row} col={entry.Col} levelId={entry.LevelId}");
@@ -557,36 +739,87 @@ public partial class ChallengeMenuScreen : Control
         }
     }
 
+    /// <summary>
+    /// 1051 ChallengeScreen::DrawButton 373-515:
+    ///   AccomplishmentsNeeded &gt;= 2  -&gt; IMAGE_CHALLENGE_BLANK only;
+    ///   == 1 / port-unavailable -&gt; grey icon, '?', lock.png at +(24,9) scale .7, no record overlay unless record &gt; 0;
+    ///   == 0 -&gt; real icon + name + record/trophy overlay;
+    ///   unlock target -&gt; shaking: grey icon + '?' + shaking lock; fading: icon 92→255, lock_open alpha 255→0.
+    /// </summary>
     private void DrawEntry(int index)
     {
         var entry = _entries[index];
         var rect = ChallengeMenuCatalog.TileRect(entry);
         var pos = rect.Position;
-        var down = _pressedIndex == index;
-        if (down) pos += Vector2.One;
-        var placeholder = entry.IsPlaceholder;
-        var highlight = !placeholder && _hoverIndex == index;
-
-        DrawIconCel(entry, pos, placeholder);
+        if (_pressedIndex == index) pos += Vector2.One;
+        var gate = GateAt(index);
+        if (gate == ChallengeGate.Hidden)
+        {
+            // 1051 510-513: blank cell (no frame/name/lock/tooltip) until the trophy prefix reaches it.
+            if (_challengeBlank != null)
+                DrawTextureRect(_challengeBlank, new Rect2(pos.X, pos.Y, BlankLogicalWidth, BlankLogicalHeight), false, Colors.White);
+            return;
+        }
+        var unavailable = IsUnavailable(entry);
+        var lockedLook = gate == ChallengeGate.NeedsOneTrophy || unavailable;
+        var isUnlockTarget = index == _unlockIndex;
+        var shakingTarget = isUnlockTarget && _unlockState == UnlockStateShaking;
+        var fadingTarget = isUnlockTarget && _unlockState == UnlockStateFading;
+        var disabledLook = lockedLook || shakingTarget;
+        // 1051 423: highlight = mIsOver && index != mUnlockChallengeIndex (disabled non-target cells can hover).
+        var highlight = !unavailable && _hoverIndex == index && !isUnlockTarget;
+        var iconTint = Colors.White;
+        if (disabledLook)
+            iconTint = DisabledTint;
+        else if (fadingTarget)
+        {
+            var v = LinearCurve(50f, 25f, _unlockCounter, 92f, 255f) / 255f;
+            iconTint = new Color(v, v, v, 1f);
+        }
+        DrawIconCel(entry, pos, iconTint);
         var frame = highlight ? _challengeWindow : _challengeWindowHighlight;
         if (frame != null)
             DrawTextureRect(frame, new Rect2(pos.X - 6f, pos.Y - 2f, frame.GetWidth(), frame.GetHeight()), false, Colors.White);
-
-        if (placeholder)
+        var nameColor = highlight ? NameHoverColor : NameColor;
+        if (disabledLook)
         {
-            DrawWrappedName("?", pos, false, NameColor);
-            if (_lock != null)
-                DrawTextureRect(_lock, new Rect2(pos.X + 24f, pos.Y + 9f, _lock.GetWidth() * 0.7f, _lock.GetHeight() * 0.7f),
-                    false, Colors.White);
+            DrawWrappedName("?", pos, false, nameColor);
+        }
+        else
+        {
+            var name = ChallengeMenuStrings.Get(entry.NameKey, _chinese);
+            DrawWrappedName(name, pos, entry.Page == ChallengeMenuPage.Survival, nameColor);
+        }
+        if (isUnlockTarget)
+        {
+            // 1051 473-484: the unlock target always draws the lock instead of record overlays.
+            if (fadingTarget && _lockOpen != null)
+            {
+                var a = LinearCurve(25f, 0f, _unlockCounter, 255f, 0f) / 255f;
+                DrawTextureRect(_lockOpen, new Rect2(pos.X + 24f, pos.Y + 9f, LockLogicalWidth * 0.7f, LockLogicalWidth * 0.7f),
+                    false, new Color(1f, 1f, 1f, a));
+            }
+            else if (_lock != null)
+            {
+                DrawTextureRect(_lock, new Rect2(pos.X + 24f + _unlockShakeX, pos.Y + 9f + _unlockShakeY,
+                    LockLogicalWidth * 0.7f, LockLogicalWidth * 0.7f), false, Colors.White);
+            }
             return;
         }
-
-        var name = ChallengeMenuStrings.Get(entry.NameKey, _chinese);
-        DrawWrappedName(name, pos, entry.Page == ChallengeMenuPage.Survival, highlight ? NameHoverColor : NameColor);
-        DrawRecordOverlay(entry, pos);
+        // 1051 485-508: record > 0 draws the beaten trophy / endless caption; otherwise a
+        // disabled (locked or port-unavailable) cell draws lock.png.
+        var hasRecord = ChallengeMenuCatalog.TryGetRecord(Records, entry.LevelId, out var record) && record > 0;
+        if (hasRecord)
+        {
+            DrawRecordOverlay(entry, pos);
+            return;
+        }
+        if (lockedLook && _lock != null)
+            DrawTextureRect(_lock, new Rect2(pos.X + 24f, pos.Y + 9f, LockLogicalWidth * 0.7f, LockLogicalWidth * 0.7f),
+                false, Colors.White);
     }
 
-    private void DrawIconCel(ChallengeMenuEntry entry, Vector2 pos, bool disabled)
+    private void DrawIconCel(ChallengeMenuEntry entry, Vector2 pos, Color tint)
     {
         var strip = entry.Page == ChallengeMenuPage.Survival ? _survivalThumbnails : _challengeThumbnails;
         if (strip == null) return;
@@ -595,7 +828,7 @@ public partial class ChallengeMenuScreen : Control
         if (entry.IconIndex < 0 || (entry.IconIndex + 1) * celWidth > strip.GetWidth() + 0.5f) return;
         var src = new Rect2(entry.IconIndex * celWidth, 0f, celWidth, celHeight);
         var dst = new Rect2(pos.X + 13f, pos.Y + 4f, celWidth, celHeight);
-        DrawTextureRectRegion(strip, dst, src, disabled ? DisabledTint : Colors.White);
+        DrawTextureRectRegion(strip, dst, src, tint);
     }
 
     /// <summary>ChallengeScreen.cpp 448-515: the original 13-character / half-position space split.</summary>
@@ -767,14 +1000,32 @@ public partial class ChallengeMenuScreen : Control
         if (start < text.Length) yield return text.Substring(start);
     }
 
+    /// <summary>1051 ChallengeScreen::UpdateToolTip 625-697: NeedsOneTrophy cells show the
+    /// original unlock hint (FINISH_ADVENTURE / ONE_MORE_* / 10_SURVIVAL); port-unavailable
+    /// cells keep the scope notice; Hidden cells never show a tooltip.</summary>
+    private string TooltipTextFor(int index)
+    {
+        if (index < 0 || index >= _entries.Count) return string.Empty;
+        var entry = _entries[index];
+        var gate = GateAt(index);
+        if (gate == ChallengeGate.NeedsOneTrophy)
+        {
+            var key = ChallengeMenuCatalog.UnlockTooltipKey(entry, _adventureFinished, Records);
+            return key.Length > 0 ? ChallengeMenuStrings.Get(key, _chinese) : string.Empty;
+        }
+        if (gate == ChallengeGate.Unlocked && IsUnavailable(entry))
+            return ChallengeMenuStrings.Get(NoticeKey, _chinese);
+        return string.Empty;
+    }
+
     private void DrawTooltip()
     {
         if (_hoverIndex < 0 || _hoverIndex >= _entries.Count) return;
         var entry = _entries[_hoverIndex];
-        if (!entry.IsPlaceholder) return;
+        var text = TooltipTextFor(_hoverIndex);
+        if (string.IsNullOrEmpty(text)) return;
         var font = _fontTooltip;
         if (font == null) return;
-        var text = ChallengeMenuStrings.Get(NoticeKey, _chinese);
         var lines = WrapTooltip(text, font, TooltipWrapWidth);
         var maxWidth = 0f;
         foreach (var line in lines) maxWidth = Mathf.Max(maxWidth, font.Measure(line, 1f));

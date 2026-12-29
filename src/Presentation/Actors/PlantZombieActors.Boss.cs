@@ -317,10 +317,10 @@ public sealed partial class ZombieActor
             _bossDriver.Tint = body.Tint;
             _bossDriver.SetExtraAdditiveColor(body.ExtraAdditiveColor);
         }
-        if (_bossBallPlayer is not null && GodotObject.IsInstanceValid(_bossBallPlayer))
-            _bossBallPlayer.Tint = body.Tint;
-        if (_bossBallGlowPlayer is not null && GodotObject.IsInstanceValid(_bossBallGlowPlayer))
-            _bossBallGlowPlayer.Tint = body.Tint;
+        // v1.0.20: 1051 DrawReanim 5637-5639 sets mColorOverride/mExtraAdditiveColor only on
+        // aBodyReanim (boss body), while DrawBossFireBall 9696-9709 draws mBossFireBallReanimID
+        // separately without copying that tint. The boss chilled blue body tint must NOT be
+        // applied to the ball or its additive glow (it made orange fireball multiply dark).
     }
 
     /// <summary>Zombie::BossSetupReanim / UpdateBoss driver contract. The driver is attached
@@ -525,6 +525,7 @@ public sealed partial class ZombieActor
             }
         }
         var player = _bossBallPlayer!;
+        player.Tint = Colors.White; // v1.0.20: ball never inherits the chilled body ColorOverride
         var age = Math.Max(0, boss.FireballAgeTicks);
         const int formTicks = 100; // 16 frames at the authored 16fps
         // The loopCount->anim_role switch is evaluated in UpdateBossFireball before the
@@ -558,7 +559,7 @@ public sealed partial class ZombieActor
             glowPlayer.Position = player.Position;
             glowPlayer.ZAsRelative = player.ZAsRelative;
             glowPlayer.ZIndex = player.ZIndex;
-            glowPlayer.Tint = Sprite?.Body?.Tint ?? Colors.White;
+            glowPlayer.Tint = Colors.White; // source ball reanim has no body chilled tint
             glowPlayer.Visible = true;
         }
         _bossBallWasActive = true;
@@ -865,14 +866,13 @@ public sealed partial class ZombieActor
         foreach (var part in _bossParts) SetBossPartCursor(part, t);
         SyncBossSpitEffect(body, boss);
         SyncBossPartDepth(body, boss);
-        // v1.0.15 wide-only entrance: phase0..80 slides the separated outer arm in from past the
-        // right viewport edge. Other phases/animations are untouched original offsets (0).
+        // v1.0.20 follow-up: the v1.0.15 wide-only outerarm slide-in was a port invention,
+        // not 1051 or any wide-screen reference. It left the separated outer arm displaced
+        // during Spawning and (with the old `:1f`) teleported it on Idle. Remove the entrance
+        // offset entirely: the wide outerarm always uses the authored transform (0,0), in every
+        // state and at every keyframe, exactly like the unsplit 4:3 body.
         if (_bossOuterArm is { } outerArm)
-        {
-            var extra = MathF.Max(0f, BossWideVisibleWidth() - 800f);
-            var k = State.State == BossComponent.Spawning ? Math.Clamp((1f - (boss?.PhaseTicks ?? 0) / 80f),0f,1f) : 1f;
-            outerArm.Position = new Vector2(extra * k, 0f);
-        }
+            outerArm.Position = Vector2.Zero;
         SyncBossGlow(body, boss);
         SyncBossDamageImages(body, boss);
         SyncBossDriver();

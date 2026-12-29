@@ -77,6 +77,10 @@ public sealed partial class LevelRuntime
             ScaryPotterRakeCount = _scaryPotterRakes.Count(r => r.IsAlive),
             SurvivalStage = _survivalStage,
             SurvivalNextStageCounter = _survivalNextStageCounter,
+            LastStandStage = _lastStandStage,
+            LastStandOnslaught = _lastStandOnslaught,
+            LastStandNextStageCounter = _lastStandNextStageCounter,
+            LastStandStateCounter = _lastStandStateCounter,
             SunCollectedCount = SunCollectedCount,
             CoinsCollected = _coinsCollected,
             LevelCoinsCollected = _levelCoinsCollected,
@@ -383,6 +387,20 @@ public sealed partial class LevelRuntime
                         $"nextStageCounter={_survivalNextStageCounter}/{snapshot.SurvivalNextStageCounter}";
                 return false;
             }
+            // v1.0.21 LAST_STAND: replay must rebuild the same stage, onslaught state and
+            // counters; the onslaught button clicks are replayed as "onslaught" actions.
+            if (IsLastStandMode && (_lastStandStage != snapshot.LastStandStage ||
+                                    _lastStandOnslaught != snapshot.LastStandOnslaught ||
+                                    _lastStandNextStageCounter != snapshot.LastStandNextStageCounter ||
+                                    _lastStandStateCounter != snapshot.LastStandStateCounter))
+            {
+                error = "resume replay last stand state mismatch: " +
+                        $"stage={_lastStandStage}/{snapshot.LastStandStage} " +
+                        $"onslaught={_lastStandOnslaught}/{snapshot.LastStandOnslaught} " +
+                        $"nextStageCounter={_lastStandNextStageCounter}/{snapshot.LastStandNextStageCounter} " +
+                        $"stateCounter={_lastStandStateCounter}/{snapshot.LastStandStateCounter}";
+                return false;
+            }
             if (snapshot.Dave is { } daveCheck)
             {
                 var daveMismatch = DescribeDaveReplayMismatch(daveCheck);
@@ -592,6 +610,12 @@ public sealed partial class LevelRuntime
                     ok = _whackSwingCount == swingsBefore + 1;
                     break;
                 }
+                case "onslaught":
+                    // v1.0.21 LAST_STAND store-button click (Board::MouseDown 4742-4749).
+                    // Replays the same production path; LastStandButtonAvailable must hold at
+                    // the recorded tick exactly as it did in the captured run.
+                    ok = TryStartLastStandOnslaught();
+                    break;
                 default:
                     ok = false;
                     break;

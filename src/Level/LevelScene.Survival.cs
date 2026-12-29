@@ -36,6 +36,19 @@ public sealed partial class LevelScene
             var before = UserProfileStore.GetChallengeRecord(profile, key);
             var flags = _runtime.SurvivalRecordValue;
             var stored = UserProfileStore.ApplyChallengeRecord(profile, key, flags, ChallengeRecordUpdate.Maximum);
+            // 1051 UpdatePlayerProfileForFinishingLevel 1386-1401: when the final stage flips
+            // HasBeatenChallenge false->true after HasFinishedAdventure, set mHasNewSurvival
+            // unless GetNumTrophies(SURVIVAL) is 8 or 9 (those pages unlock the 8th/9th trophy
+            // without the shake animation, matching source).
+            var survivalEntry = SurvivalCatalog.FindEntry(key);
+            var beatenBefore = survivalEntry != null && SurvivalCatalog.HasBeatenOriginal(survivalEntry, before);
+            var beatenAfter = survivalEntry != null && SurvivalCatalog.HasBeatenOriginal(survivalEntry, stored);
+            if (!beatenBefore && beatenAfter && profile.AdventureFinished)
+            {
+                var pageTrophies = ChallengeMenuCatalog.TrophiesGot(ChallengeMenuCatalog.PageSurvival, profile.ChallengeRecords);
+                if (pageTrophies != 8 && pageTrophies != 9)
+                    profile.HasNewSurvival = true;
+            }
             UserProfileStore.Save(profile);
             UserProfileStore.ClearMidlevelResume(profile);
             _survivalFlagsPersisted = Math.Max(_survivalFlagsPersisted, stored);

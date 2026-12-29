@@ -854,6 +854,8 @@ public partial class AudioDirector : Node
         ["use_shovel"] = Foley("use_shovel"),
         ["foley_digger"] = Foley("foley_digger"),
         ["wakeup"] = Foley("wakeup"),
+        // v1.0.21 Portal Combat GridItem::OpenPortal PlayFoley(FOLEY_PORTAL): full Foley row.
+        ["portal"] = Foley("portal"),
         ["coffee"] = Foley("coffee"), // W5 M4 P_36 FOLEY_COFFEE (source coffee.ogg extracted to startup_slice/sounds)
         ["basketball"] = Foley("basketball"), // W5 M6 Z_23 FOLEY_BASKETBALL
         ["jackinthebox"] = Foley("jackinthebox"),
