@@ -231,6 +231,14 @@ public sealed partial class ZombieActor
         return player;
     }
 
+    /// <summary>v1.0.17 D: called every frozen host tick (IceTrap/butter) so the missed-render
+    /// catch-up below never counts frozen ticks as animation updates. Progress/cursor stays put.</summary>
+    public void HoldBossAnimationClocks()
+    {
+        _bossBodyProgressHostTick = Host.Tick;
+        _bossDriverProgressHostTick = Host.Tick;
+    }
+
     private int BossElapsedTicks(BossComponent? boss)
     {
         var elapsed = boss?.PhaseTicks ?? 0;
@@ -387,8 +395,11 @@ public sealed partial class ZombieActor
         }
         else if (State.State == BossComponent.HeadSpit)
         {
-            var contact = boss?.HeadSpitContactTicks ?? 140;
-            if (boss is not null && boss.PhaseTicks >= contact) { clip = "anim_laugh"; rate = 18f; }
+            // v1.0.17 B: source BossHeadSpitContact switches the driver to anim_laugh at
+            // BODY mAnimTime .42 (ShouldTriggerTimedEvent), not at raw tick140. With chilled
+            // halving the body rate this would otherwise smile 140 ticks early while jaw is
+            // still in anim_drive. _bossBodyAnimTime was advanced just above for this tick.
+            if (_bossBodyAnimTime >= 0.42f) { clip = "anim_laugh"; rate = 18f; }
             else { clip = "anim_drive"; rate = 36f; }
         }
         var fps = MathF.Max(0.001f, _bossDriver.Definition?.Fps ?? 17f);
@@ -403,9 +414,27 @@ public sealed partial class ZombieActor
             if (State.State == BossComponent.HeadSpit)
             {
                 // PlayReanim runs inside UpdateBoss; UpdateReanim at tick end advances one update.
+                // v1.0.17 B/D: if this is the first render after several skipped host ticks,
+                // seed the driver at the BODY mAnimTime-derived number of updates: anim_drive
+                // starts with HeadSpit, anim_laugh starts at the .42 contact tick. This keeps
+                // the driver mouth/laugh cursor aligned under both chilled and low-FPS pacing.
                 var startFrames = _bossDriver.CurrentAnimation?.FrameCount ?? 1;
                 var startRate = State.ChilledTicks > 0 ? 6f : rate;
-                _bossDriverProgress += 0.01 * startRate / Math.Max(1, startFrames);
+                var startUpdates = 1;
+                if (boss is not null && _bossBodyProgressHostTick == Host.Tick)
+                {
+                    var hsFrames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
+                    var bodyUpdate = 0.01 * (State.ChilledTicks > 0 ? 6.0 : 12.0) / hsFrames;
+                    if (bodyUpdate > 0.0)
+                    {
+                        if (string.Equals(clip, "anim_laugh", StringComparison.Ordinal))
+                            startUpdates = Math.Max(1, (int)Math.Floor((_bossBodyAnimTime - 0.42f) / bodyUpdate + 0.0001) + 1);
+                        else
+                            startUpdates = Math.Max(1, (int)Math.Floor(_bossBodyAnimTime / bodyUpdate + 0.0001));
+                    }
+                }
+                for (var dt = 0; dt < Math.Clamp(startUpdates, 1, 10000); dt++)
+                    _bossDriverProgress += 0.01 * startRate / Math.Max(1, startFrames);
             }
         }
         if (State.State == BossComponent.HeadSpit)
@@ -419,9 +448,16 @@ public sealed partial class ZombieActor
             var driverRate = State.ChilledTicks > 0 ? 6f : rate;
             if (!driverClipChanged && _bossDriverProgressHostTick != Host.Tick)
             {
+                // v1.0.17 D: one render frame can span several 100Hz host steps. Advance the
+                // normalized body/driver clock for EVERY missed step, not just one per frame
+                // (otherwise the arm pose lags behind BossBungeeSpawn at tick84 in real time).
+                var missed = Math.Clamp(Host.Tick - _bossDriverProgressHostTick, 0, 10000);
                 _bossDriverProgressHostTick = Host.Tick;
-                _bossDriverProgress += 0.01 * driverRate / Math.Max(1, frames);
-                _bossDriverProgress -= Math.Floor(_bossDriverProgress); // original laugh/drive are LOOP
+                for (var mt = 0; mt < missed; mt++)
+                {
+                    _bossDriverProgress += 0.01 * driverRate / Math.Max(1, frames);
+                    _bossDriverProgress -= Math.Floor(_bossDriverProgress); // original laugh/drive are LOOP
+                }
             }
             SetBossPartCursor(_bossDriver, (float)_bossDriverProgress);
         }
@@ -792,19 +828,39 @@ public sealed partial class ZombieActor
             // one authored update on its entry tick. (The old PhaseTicks formula showed frame0.)
             _bossBodyProgress = 0.0;
             _bossBodyProgressHostTick = Host.Tick;
-            _bossBodyProgress += 0.01 * rate / Math.Max(1, frames);
-            if (loop) _bossBodyProgress -= Math.Floor(_bossBodyProgress);
-            else _bossBodyProgress = Math.Min(1.0, _bossBodyProgress);
+            // v1.0.17 D: if multiple 100Hz steps elapsed between the state transition and the
+            // first render of this clip, consume all of its updates (phaseTicks counts steps
+            // after the entry tick; entry tick itself is +1). Previously only one update was
+            // applied, leaving the arm pose permanently behind at low FPS/high simulation rate.
+            var initialUpdates = _bossBodyProgressHostTick == int.MinValue
+                ? 1
+                : Math.Clamp(Host.Tick - _bossBodyProgressHostTick, 1, 10000);
+            for (var ut = 0; ut < initialUpdates; ut++)
+            {
+                _bossBodyProgress += 0.01 * rate / Math.Max(1, frames);
+                if (loop) _bossBodyProgress -= Math.Floor(_bossBodyProgress);
+                else _bossBodyProgress = Math.Min(1.0, _bossBodyProgress);
+            }
         }
         else if (_bossBodyProgressHostTick != Host.Tick)
         {
+            // v1.0.17 D: catch up all host steps since the previous render, preserving the
+            // exact per-step Reanimation::Update float/double accumulation. The old single
+            // advance per frame made the body timeline lag whenever real-time frames skipped
+            // 100Hz ticks: at tick84 the game had spawned bungees but the hand pose could still
+            // be at an earlier anim_bungee_1_enter frame (D wide/4:3 early-hand-off).
+            var missed = Math.Clamp(Host.Tick - _bossBodyProgressHostTick, 0, 10000);
             _bossBodyProgressHostTick = Host.Tick;
-            _bossBodyProgress += 0.01 * rate / Math.Max(1, frames);
-            if (loop) _bossBodyProgress -= Math.Floor(_bossBodyProgress);
-            else _bossBodyProgress = Math.Min(1.0, _bossBodyProgress);
+            for (var mt = 0; mt < missed; mt++)
+            {
+                _bossBodyProgress += 0.01 * rate / Math.Max(1, frames);
+                if (loop) _bossBodyProgress -= Math.Floor(_bossBodyProgress);
+                else _bossBodyProgress = Math.Min(1.0, _bossBodyProgress);
+            }
         }
         var t = (float)_bossBodyProgress;
         _bossBodyAnimTime = t;
+        if (boss is not null) boss.BodyAnimTime = t;
         SetBossPartCursor(body, t);
         foreach (var part in _bossParts) SetBossPartCursor(part, t);
         SyncBossSpitEffect(body, boss);

@@ -34,7 +34,15 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
 
     public bool DeathFlagStarted => _deathFlagStarted;
     /// <summary>increment per HeadSpit .37 effect event; presentation spawns the jaw fire/ice puff.</summary>
+    /// <summary>v1.0.17 D/E: normalized body Reanimation mAnimTime as actually presented;
+    /// BungeeCord top-clip fade reads the boss body mAnimTime like source 5785, not raw ticks.</summary>
+    public float BodyAnimTime { get; set; }
     public int SpitEffectSerial { get; private set; }
+    // v1.0.17 B: source 1051 HeadSpit events use the body Reanimation mAnimTime
+    // (ShouldTriggerTimedEvent .37/.42, mLoopCount>0), whose mAnimRate is halved by
+    // UpdateAnimSpeed while ChilledCounter>0 (PlayZombieReanim→ApplyAnimRate). Normalized
+    // 0..1+ clock; -1 lazily takes the entry tick update (see Tick HeadSpit).
+    private double _headSpitAnimTime = -1.0;
     /// <summary>v1.0.14 ApplyBossSmokeParticles state: true after damage idx2 / 1-10 threshold /
     /// HeadEnter .37 while idx2; false at normal HeadLeave end/death-retract end.</summary>
     public bool BossSmokeEnabled { get; private set; }
@@ -99,7 +107,7 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
         _introThump1=false; _introThump2=false; _headEnterCuePlayed=false; _spitEffectFired=false;
         _headLeaveSlowCleared=false; _headLeaveThumpMid=false; _headLeaveThumpLate=false;
         _observedHealth=actor.Health; DamageVisualIndex=0;
-        _bossDeathStarted=false; Array.Clear(_deathEventFired,0,_deathEventFired.Length); _deathFlagStarted=false; _deathFlagStartTick=0; SpitEffectSerial=0; BossSmokeEnabled=false;
+        _bossDeathStarted=false; Array.Clear(_deathEventFired,0,_deathEventFired.Length); _deathFlagStarted=false; _deathFlagStartTick=0; SpitEffectSerial=0; BossSmokeEnabled=false; _headSpitAnimTime=-1.0;
         _bungees.Clear(); FireballActive=false; FireballX=-999f; FireRow=-1; FireballAgeTicks=0; FireballDestructionReason=string.Empty;
     }
     public void PreTick(ActorInstance actor, ActorContext context) { _=context; actor.ComponentOwnsWalk=true; }
@@ -117,13 +125,13 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
         {
             _introThump1 = true;
             context.Cue("thump");
-            context.ScreenShake(1, 4, 8);
+            context.ScreenShake(1, 4, 12);
         }
         if (!_introThump2 && _phaseTicks >= 264)
         {
             _introThump2 = true;
             context.Cue("thump");
-            context.ScreenShake(1, 4, 8);
+            context.ScreenShake(1, 4, 12);
         }
     }
     public void Tick(ActorInstance actor, ActorContext context)
@@ -252,22 +260,45 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
                 // so HeadSpit (and therefore the boss fireball) was unreachable. Original
                 // Zombie.cpp 4347-4350 decrements mPhaseCounter every tick and UpdateBoss
                 // 10394-10405 spits when the 500-tick counter reaches 0.
-                if (_phaseTicks>=500) { FireRow=context.Rng.NextBelow(5); IsFireBall=context.Rng.NextBelow(2)==0; actor.State=HeadSpit; _phaseTicks=0; _fired=false; _spitEffectFired=false; }
+                if (_phaseTicks>=500)
+                {
+                    FireRow=context.Rng.NextBelow(5); IsFireBall=context.Rng.NextBelow(2)==0; actor.State=HeadSpit; _phaseTicks=0; _fired=false; _spitEffectFired=false;
+                    // PlayZombieReanim(anim_head_attack_N,12) resets mAnimTime then UpdateAnimSpeed;
+                    // UpdateReanim at end of this same tick performs the first update at the
+                    // chilled rate (12*.5=6 when ChilledCounter>0).
+                    _headSpitAnimTime=0.01 * (actor.ChilledTicks>0 ? 6.0 : 12.0) / HeadSpitFrameCountForRow(FireRow);
+                }
                 return;
             case HeadSpit:
-                // 1051 BossHeadSpitEffect at animTime .37: jaw flash particle + FOLEY_BOSS_BOULDER_ATTACK.
-                // BossHeadSpitContact at .42: ball + driver laugh + FOLEY_HYDRAULIC_SHORT.
-                // mLoopCount>0 at animTime 1. Row4 uses attack_5 43f.
-                if (!_spitEffectFired && _phaseTicks>=ClipTriggerTicks(0.37f,HeadSpitFrameCountForRow(FireRow),12f))
+            {
+                // v1.0.17 B: 1051 UpdateBoss 10418-10437 checks the BODY Reanimation mAnimTime
+                // through ShouldTriggerTimedEvent(.37/.42) and mLoopCount>0. PlayZombieReanim
+                // 2864-2876 calls UpdateAnimSpeed 6563-6616 / ApplyAnimRate 6553-6559: while
+                // ChilledCounter>0 the body mAnimRate is multiplied by .5 (12→6 fps), so the
+                // mouth animation and BOTH spit events/finish take twice as many ticks. Old code
+                // compared raw ticks to unchilled thresholds -> ball released before jaw contact.
+                // Advance this normalized clock exactly like Reanimation::Update 407-438:
+                // mAnimTime += .01*mAnimRate/mFrameCount; chilled uses effective 6 fps. If
+                // ChilledCounter clears mid-clip next ticks use 12 again from accumulated value.
+                var hsFrames=HeadSpitFrameCountForRow(FireRow);
+                var hsRate=actor.ChilledTicks>0?6.0:12.0;
+                if(_headSpitAnimTime<0.0) _headSpitAnimTime=0.01*hsRate/hsFrames * Math.Max(1, _phaseTicks); // direct-state probe seed: PhaseTicks already top-incremented
+                if (!_spitEffectFired && _headSpitAnimTime>=0.37)
                 { _spitEffectFired=true; SpitEffectSerial++; context.Cue("boss_boulder_attack"); }
-                if (!_fired && _phaseTicks>=HeadSpitContactTicksForRow(FireRow))
+                if (!_fired && _headSpitAnimTime>=0.42)
                 {
                     _fired=true; FireballX=455f; FireballActive=true; FireballAgeTicks=0;
                     FireballDestructionReason=string.Empty;
                     context.Cue("hydraulic_short");
                 }
-                if (_phaseTicks>=HeadSpitFinishTicksForRow(FireRow)) { actor.State=HeadIdleAfter; _phaseTicks=0; }
+                if (_headSpitAnimTime>=1.0)
+                {
+                    actor.State=HeadIdleAfter; _phaseTicks=0; _headSpitAnimTime=-1.0;
+                    return;
+                }
+                _headSpitAnimTime += 0.01*hsRate/hsFrames;
                 return;
+            }
             case HeadIdleAfter:
                 if (actor.Health<=1) { BeginDeathRetract(actor,context); return; }
                 if (_phaseTicks>=300) { EnterHeadLeave(actor); }
@@ -356,7 +387,7 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
         }
         var t93=ClipTriggerTicks(0.93f,frames,rate);
         var t99=ClipTriggerTicks(0.99f,frames,rate);
-        if(_phaseTicks==t93) { context.ScreenShake(1,2,6); context.Cue("boss_explosion_small"); context.Cue("thump"); }
+        if(_phaseTicks==t93) { context.ScreenShake(1,2,12); context.Cue("boss_explosion_small"); context.Cue("thump"); }
         if(!_deathFlagStarted && _phaseTicks>=t99) { _deathFlagStarted=true; _deathFlagStartTick=_phaseTicks; }
         if(_phaseTicks>=ClipFinishTicks(frames,rate))
         {
@@ -405,8 +436,8 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     }
     private void StompContact(ActorInstance actor, ActorContext context)
     {
-        foreach(var p in context.Host.PlantInstances) if(p.IsPlant&&p.IsAlive&&!PlantStackRules.IsNotOnGround(p)&&p.Row>=TargetRow&&p.Row<=TargetRow+1&&PlantStackRules.CellColumn(p)>=5) context.Host.SquishPlantsInCellRequest(actor,PlantStackRules.CellColumn(p),p.Row);
-        context.Cue("thump"); context.ScreenShake(1,4,8);
+        foreach(var p in context.Host.PlantInstances) if(p.IsPlant&&p.IsAlive&&p.Row>=TargetRow&&p.Row<=TargetRow+1&&PlantStackRules.CellColumn(p)>=5) context.Host.SquishPlantsInCellRequest(actor,PlantStackRules.CellColumn(p),p.Row);
+        context.Cue("thump"); context.ScreenShake(1,4,12);
     }
     private void RvAttack(ActorInstance actor, ActorContext context)
     {
@@ -417,7 +448,7 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
     private void RvLanding(ActorInstance actor, ActorContext context)
     {
         for(var r=TargetRow;r<=TargetRow+1;r++) for(var c=TargetCol;c<=TargetCol+2;c++) context.Host.SquishPlantsInCellRequest(actor,c,r);
-        context.ScreenShake(1,2,6); context.PlaySample("RVthrow.ogg"); SummonCounter=500; HeadCounter=5000; if(BossMode>=1) StompCounter=4000; if(BossMode>=2) BungeeCounter=6500;
+        context.ScreenShake(1,2,12); context.PlaySample("RVthrow.ogg"); SummonCounter=500; HeadCounter=5000; if(BossMode>=1) StompCounter=4000; if(BossMode>=2) BungeeCounter=6500;
     }
     private void SpawnAttack(ActorInstance actor, ActorContext context)
     {

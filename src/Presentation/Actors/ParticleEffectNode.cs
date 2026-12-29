@@ -6,6 +6,15 @@ using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
 
+/// <summary>One additive child CanvasItem so BlendMode.Add applies only to flag-256 emitter
+/// particles, never the normal ground soot of the same system. v1.0.17 A: source
+/// PvzpParticle RenderParticle uses Graphics::DRAWMODE_ADDITIVE when ParticleFlags 256 is set.</summary>
+internal sealed partial class ParticleAdditivePassNode : Node2D
+{
+    public Action? OnDraw;
+    public override void _Draw() => OnDraw?.Invoke();
+}
+
 /// <summary>
 /// Draws one original 100 Hz particle system (Powie, WallnutEatLarge, WallnutEatSmall).
 /// The pure <see cref="ParticleEffectState"/> owns positions/colors/cels; this node only
@@ -17,6 +26,7 @@ namespace PVZGodotZP.Presentation.Actors;
 public sealed partial class ParticleEffectNode : Node2D
 {
     private readonly List<ParticleRenderItem> _items = new();
+    private readonly List<ParticleRenderItem> _additiveItems = new();
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private ParticleEffectState? _state;
     private ReanimAssetLibrary? _library;
@@ -24,12 +34,22 @@ public sealed partial class ParticleEffectNode : Node2D
     private int _spawnHostTick;
     private double _accumulator;
     private bool _tickDriven;
+    private ParticleAdditivePassNode? _additivePass;
 
     public ParticleEffectState? State => _state;
     /// <summary>When true, only explicit <see cref="AdvanceOneTick"/> / <see cref="SyncToHostTick"/> steps the state.</summary>
     public bool ManualStep { get; set; }
     public int DrawnItemCount { get; private set; }
+    public int DrawnAdditiveItemCount { get; private set; }
     public int MissingTextureCount { get; private set; }
+    public CanvasItem? AdditiveLayer => _additivePass;
+    public bool LastWasAdditive { get; private set; }
+    // v1.0.17 A diagnostics: actual arguments passed to DrawTextureRectRegion for the last item.
+    public Rect2 LastSourceRect { get; private set; }
+    public Rect2 LastDestRect { get; private set; }
+    public Vector2 LastDrawScale { get; private set; }
+    public Vector2 LastTextureSize { get; private set; }
+    public int LastColumns { get; private set; }
 
     public void Configure(ParticleEffectState state, ReanimAssetLibrary? library, IActorHost? host, int spawnHostTick,
         bool tickDriven = true)
@@ -40,8 +60,30 @@ public sealed partial class ParticleEffectNode : Node2D
         _spawnHostTick = spawnHostTick;
         _tickDriven = tickDriven && host is not null;
         Position = Vector2.Zero;
+        EnsureAdditivePass();
         AddToGroup("pvz_particle_effect");
+        QueueAllRedraw();
+    }
+
+    private void EnsureAdditivePass()
+    {
+        if (_additivePass is not null && GodotObject.IsInstanceValid(_additivePass)) return;
+        _additivePass = new ParticleAdditivePassNode
+        {
+            Name = "AdditivePass",
+            ZIndex = 0,
+            ZAsRelative = true,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+            OnDraw = DrawAdditivePass,
+        };
+        AddChild(_additivePass);
+    }
+
+    private void QueueAllRedraw()
+    {
         QueueRedraw();
+        if (_additivePass is not null && GodotObject.IsInstanceValid(_additivePass))
+            _additivePass.QueueRedraw();
     }
 
     /// <summary>Bring the state to host tick nowHostTick: target Updates = nowHostTick - spawn tick.</summary>
@@ -55,7 +97,7 @@ public sealed partial class ParticleEffectNode : Node2D
         if (_state.Finished)
             QueueFree();
         else
-            QueueRedraw();
+            QueueAllRedraw();
     }
 
     /// <summary>Advance the pure simulation exactly one 100 Hz update (tests / fixed-step hosts).</summary>
@@ -69,7 +111,7 @@ public sealed partial class ParticleEffectNode : Node2D
     private void StepOnce()
     {
         _state!.Step();
-        QueueRedraw();
+        QueueAllRedraw();
         if (_state.Finished)
             QueueFree();
     }
@@ -91,19 +133,40 @@ public sealed partial class ParticleEffectNode : Node2D
         for (var i = 0; i < steps && !_state.Finished; i++)
             StepOnce();
         if (!_state.Finished)
-            QueueRedraw();
+            QueueAllRedraw();
     }
 
     public override void _Draw()
     {
         DrawnItemCount = 0;
+        DrawnAdditiveItemCount = 0;
         if (_state is null)
             return;
         _state.FillRenderItems(_items);
-        var catalog = ParticleCatalog.Default;
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        _additiveItems.Clear();
         foreach (var item in _items)
+            if (item.Additive) _additiveItems.Add(item);
+        DrawItemList(this, _items, additivePass: false);
+        // Child additive CanvasItem draws after this normal pass (same Z). Its material is
+        // BlendMode.Add; the same quad math/color/scale is shared with normal particles.
+        EnsureAdditivePass();
+        _additivePass!.QueueRedraw();
+    }
+
+    private void DrawAdditivePass()
+    {
+        if (_state is null || _additivePass is null) return;
+        DrawnAdditiveItemCount = 0;
+        DrawItemList(_additivePass, _additiveItems, additivePass: true);
+    }
+
+    private void DrawItemList(CanvasItem canvas, List<ParticleRenderItem> items, bool additivePass)
+    {
+        var catalog = ParticleCatalog.Default;
+        canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        foreach (var item in items)
         {
+            if (item.Additive != additivePass) continue;
             if (!catalog.Images.TryGetValue(item.ImageSymbol, out var image))
                 continue;
             var texture = Resolve(item.ImageSymbol, image.File);
@@ -129,15 +192,17 @@ public sealed partial class ParticleEffectNode : Node2D
             var drawH = celH - Mathf.RoundToInt(celH * Mathf.Clamp(clipT + Mathf.Clamp(item.ClipBottom, 0f, 1f), 0f, 1f));
             if (drawW <= 0f || drawH <= 0f)
                 continue;
-            DrawSetTransform(new Vector2(item.X + trimL, item.Y + trimT), -item.SpinRadians,
-                new Vector2(Mathf.Max(0.0001f, item.ScaleX), Mathf.Max(0.0001f, item.ScaleY)));
-            DrawTextureRectRegion(texture,
-                new Rect2(-drawW * 0.5f, -drawH * 0.5f, drawW, drawH),
-                new Rect2(frame * celW + trimL, row * celH + trimT, drawW, drawH),
-                color);
+            var drawScale = new Vector2(Mathf.Max(0.0001f, item.ScaleX), Mathf.Max(0.0001f, item.ScaleY));
+            var destRect = new Rect2(-drawW * 0.5f, -drawH * 0.5f, drawW, drawH);
+            var srcRect = new Rect2(frame * celW + trimL, row * celH + trimT, drawW, drawH);
+            canvas.DrawSetTransform(new Vector2(item.X + trimL, item.Y + trimT), -item.SpinRadians, drawScale);
+            canvas.DrawTextureRectRegion(texture, destRect, srcRect, color);
+            LastSourceRect = srcRect; LastDestRect = destRect; LastDrawScale = drawScale;
+            LastTextureSize = texture.GetSize(); LastColumns = columns; LastWasAdditive = additivePass;
             DrawnItemCount++;
+            if (additivePass) DrawnAdditiveItemCount++;
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     private Texture2D? Resolve(string symbol, string relative)

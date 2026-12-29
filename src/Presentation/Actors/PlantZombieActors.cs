@@ -2587,6 +2587,9 @@ public sealed partial class ZombieActor : Actor
             HoldBodyForIceTrap();
             if (State.IsBossZombie)
             {
+                // v1.0.17 D: frozen ticks do not advance boss body/driver mAnimTime, so do not
+                // let the render catch-up count them as missed updates after thaw.
+                HoldBossAnimationClocks();
                 SyncBossDriver(frozen: true);
                 // 1051 UpdateBoss 10235 calls UpdateBossFireball BEFORE the ice-trap branch:
                 // the ball and its trail keep moving/animating while only the boss body/driver
@@ -3405,7 +3408,10 @@ public sealed partial class ZombieActor : Actor
         var component = boss.GetComponent<BossComponent>();
         if (component is null || State.BungeeTargetCol <= component.TargetCol) return float.NaN;
         if (boss.State != BossComponent.BungeesLeave) return 55f;
-        var animTime = (component.PhaseTicks + 1) / 100f;
+        // v1.0.17 E/B: 1051 DrawBungeeCord 5784-5785 uses the BOSS BODY Reanimation mAnimTime
+        // (TodAnimateCurveFloatTime 0..0.2 →55..0). Raw PhaseTicks was wrong when chilled
+        // (body mAnimTime halves) and lagged when a render frame skipped host ticks.
+        var animTime = component.BodyAnimTime;
         var t = Mathf.Clamp(animTime / 0.2f, 0f, 1f);
         return 55f * (1f - t);
     }
