@@ -129,6 +129,13 @@ public sealed partial class ZombieActor
             return;
         }
         Sprite.AddChild(head);
+        // 1051 Zombie.cpp 722-725 / 816-819 / 842-845: the body's anim_head1 track keeps its
+        // attachment anchor but its image is overridden with IMAGE_BLANK. Model that invisible
+        // cel as a runtime hide of the host track only (the inline plant head still renders at
+        // that track). Data hiddenTracks deliberately does NOT list anim_head1 for these heads.
+        for (var i = 0; i < spec.BlankBodyTracks.Count; i++)
+            if (!string.IsNullOrWhiteSpace(spec.BlankBodyTracks[i]))
+                body.HiddenTracks.Add(spec.BlankBodyTracks[i]);
         head.OverlayTransform = body.GetAttachOverlayTransform(spec.AttachTrack, spec.AttachBaseFrame)
             * ZomAttachOffsetMatrix(spec);
         _zomHead = head;

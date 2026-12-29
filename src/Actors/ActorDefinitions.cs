@@ -2884,6 +2884,12 @@ public sealed class ZomBotanyVisualDefinition
     public float JumpUpRateFps { get; set; } = 24f;
     public string JumpDownAnimation { get; set; } = string.Empty;
     public float JumpDownRateFps { get; set; } = 60f;
+    /// <summary>v1.0.22 1051 Zombie.cpp 722-725/816-819/842-845: Pea/Gatling/Squash head Initialize
+    /// sets the host body track anim_head1's image override to IMAGE_BLANK (the attached plant
+    /// head sits on that track). The port models the invisible IMAGE_BLANK cel as a runtime hide
+    /// of the host track (inline attachments still draw); data hiddenTracks keeps the source
+    /// ReanimShowPrefix set only (anim_hair + anim_head2, never anim_head1).</summary>
+    public List<string> BlankBodyTracks { get; set; } = new();
     /// <summary>Wallnut/Tallnut cracked helmet stages (TakeHelmDamage image overrides).</summary>
     public List<ZomBotanyCrackedStageDefinition> CrackedStages { get; set; } = new();
     public string Evidence { get; set; } = string.Empty;

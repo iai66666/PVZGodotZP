@@ -16196,8 +16196,7 @@
           "anim_cone",
           "anim_bucket",
           "anim_hair",
-          "anim_head2",
-          "anim_head1"
+          "anim_head2"
         ],
         "visibleTracks": [],
         "poolWaterAppearance": {
@@ -16294,7 +16293,10 @@
         "jumpDownAnimation": "",
         "jumpDownRateFps": 60,
         "crackedStages": [],
-        "evidence": "Zombie.cpp 712-736: LoadPlainZombieReanim; hide anim_hair/anim_head2; body SetFramesForLayer anim_walk2; anim_head1 blank; REANIM_PEASHOOTER (Reanimator.cpp 54 = PeaShooterSingle.reanim) anim_head_idle loop 15fps; AttachReanim on anim_head1 offset (65,-5,rot0.2,scale -1,1)."
+        "evidence": "Zombie.cpp 712-736: LoadPlainZombieReanim; hide anim_hair/anim_head2; body SetFramesForLayer anim_walk2; anim_head1 blank; REANIM_PEASHOOTER (Reanimator.cpp 54 = PeaShooterSingle.reanim) anim_head_idle loop 15fps; AttachReanim on anim_head1 offset (65,-5,rot0.2,scale -1,1).",
+        "blankBodyTracks": [
+          "anim_head1"
+        ]
       },
       "components": [
         {
@@ -16797,7 +16799,8 @@
           "anim_cone",
           "anim_bucket",
           "anim_hair",
-          "anim_head",
+          "anim_head1",
+          "anim_head2",
           "Zombie_tie"
         ],
         "visibleTracks": [],
@@ -16912,7 +16915,8 @@
             "imageFile": "reanim/Wallnut_cracked2.png"
           }
         ],
-        "evidence": "Zombie.cpp 738-759: hide anim_hair/anim_head/Zombie_tie; REANIM_WALLNUT anim_idle loop 15fps attached to Zombie_body offset (50,0,rot0.2,scale -0.8,0.8); HELMTYPE_WALLNUT mHelmHealth=1100. TakeHelmDamage 7786-7794 overrides anim_face with IMAGE_REANIM_WALLNUT_CRACKED1/2. DropHelm has no WALLNUT particle/branch (mHelmType=NONE only); the head reanim is removed by DropHead (IsZombotany 3532-3536)."
+        "evidence": "Zombie.cpp 738-759: hide anim_hair/anim_head/Zombie_tie; REANIM_WALLNUT anim_idle loop 15fps attached to Zombie_body offset (50,0,rot0.2,scale -0.8,0.8); HELMTYPE_WALLNUT mHelmHealth=1100. TakeHelmDamage 7786-7794 overrides anim_face with IMAGE_REANIM_WALLNUT_CRACKED1/2. DropHelm has no WALLNUT particle/branch (mHelmType=NONE only); the head reanim is removed by DropHead (IsZombotany 3532-3536).",
+        "blankBodyTracks": []
       },
       "components": [
         {
@@ -17396,7 +17400,8 @@
           "anim_cone",
           "anim_bucket",
           "anim_hair",
-          "anim_head",
+          "anim_head1",
+          "anim_head2",
           "Zombie_tie"
         ],
         "visibleTracks": [],
@@ -17494,7 +17499,8 @@
         "jumpDownAnimation": "",
         "jumpDownRateFps": 60,
         "crackedStages": [],
-        "evidence": "Zombie.cpp 783-804: hide anim_hair/anim_head/Zombie_tie; REANIM_JALAPENO anim_idle loop 15fps attached to Zombie_body offset (55,-5,rot0.2,scale -1,1); mBodyHealth=500; mPhaseCounter=(int)((275+Rand(175))/mVelX)*ZOMBIE_LIMP_SPEED_FACTOR(2)."
+        "evidence": "Zombie.cpp 783-804: hide anim_hair/anim_head/Zombie_tie; REANIM_JALAPENO anim_idle loop 15fps attached to Zombie_body offset (55,-5,rot0.2,scale -1,1); mBodyHealth=500; mPhaseCounter=(int)((275+Rand(175))/mVelX)*ZOMBIE_LIMP_SPEED_FACTOR(2).",
+        "blankBodyTracks": []
       },
       "components": [
         {
@@ -18009,8 +18015,7 @@
           "anim_cone",
           "anim_bucket",
           "anim_hair",
-          "anim_head2",
-          "anim_head1"
+          "anim_head2"
         ],
         "visibleTracks": [],
         "poolWaterAppearance": {
@@ -18107,7 +18112,10 @@
         "jumpDownAnimation": "",
         "jumpDownRateFps": 60,
         "crackedStages": [],
-        "evidence": "Zombie.cpp 806-831: hide anim_hair/anim_head2; body anim_walk2; anim_head1 blank; REANIM_GATLINGPEA (GatlingPea.reanim) anim_head_idle loop 15fps attached to anim_head1 offset (65,-5,rot0.2,scale -1,1)."
+        "evidence": "Zombie.cpp 806-831: hide anim_hair/anim_head2; body anim_walk2; anim_head1 blank; REANIM_GATLINGPEA (GatlingPea.reanim) anim_head_idle loop 15fps attached to anim_head1 offset (65,-5,rot0.2,scale -1,1).",
+        "blankBodyTracks": [
+          "anim_head1"
+        ]
       },
       "components": [
         {
@@ -18613,8 +18621,7 @@
           "anim_cone",
           "anim_bucket",
           "anim_hair",
-          "anim_head2",
-          "anim_head1"
+          "anim_head2"
         ],
         "visibleTracks": [],
         "poolWaterAppearance": {
@@ -18711,7 +18718,10 @@
         "jumpDownAnimation": "anim_jumpdown",
         "jumpDownRateFps": 60,
         "crackedStages": [],
-        "evidence": "Zombie.cpp 832-856: hide anim_hair/anim_head2; body anim_walk2; anim_head1 blank; REANIM_SQUASH anim_idle loop 15fps attached to anim_head1 offset (55,-15,rot0.2,scale -0.75,0.75); phase SQUASH_PRE_LAUNCH. PickRandomSpeed 1209-1211 .79...81 for ZOMBIE_SQUASH_HEAD. UpdateZombieSquashHead 2490-2614: eating -> body anim_idle loop 12, head detaches anim_jumpup 24fps; 95-tick rise curve(50,20) to cell centre; anim_jumpdown 60fps 10 ticks, posY curve(10,0) -20..74; squish cell at counter 2; thump at 0; 100 ticks later head removed + TakeDamage(1800,9)."
+        "evidence": "Zombie.cpp 832-856: hide anim_hair/anim_head2; body anim_walk2; anim_head1 blank; REANIM_SQUASH anim_idle loop 15fps attached to anim_head1 offset (55,-15,rot0.2,scale -0.75,0.75); phase SQUASH_PRE_LAUNCH. PickRandomSpeed 1209-1211 .79...81 for ZOMBIE_SQUASH_HEAD. UpdateZombieSquashHead 2490-2614: eating -> body anim_idle loop 12, head detaches anim_jumpup 24fps; 95-tick rise curve(50,20) to cell centre; anim_jumpdown 60fps 10 ticks, posY curve(10,0) -20..74; squish cell at counter 2; thump at 0; 100 ticks later head removed + TakeDamage(1800,9).",
+        "blankBodyTracks": [
+          "anim_head1"
+        ]
       },
       "components": [
         {
@@ -19210,7 +19220,8 @@
           "anim_cone",
           "anim_bucket",
           "anim_hair",
-          "anim_head",
+          "anim_head1",
+          "anim_head2",
           "Zombie_tie"
         ],
         "visibleTracks": [],
@@ -19325,7 +19336,8 @@
             "imageFile": "reanim/Tallnut_cracked2.png"
           }
         ],
-        "evidence": "Zombie.cpp 760-782: hide anim_hair/anim_head/Zombie_tie; REANIM_TALLNUT anim_idle loop 15fps attached to Zombie_body offset (37,0,rot0.2,scale -0.8,0.8); HELMTYPE_TALLNUT mHelmHealth=2200; mPosX += 30. TakeHelmDamage 7796-7804 overrides anim_idle with IMAGE_REANIM_TALLNUT_CRACKED1/2. DropHelm only clears mHelmType; the head reanim is removed by DropHead (IsZombotany)."
+        "evidence": "Zombie.cpp 760-782: hide anim_hair/anim_head/Zombie_tie; REANIM_TALLNUT anim_idle loop 15fps attached to Zombie_body offset (37,0,rot0.2,scale -0.8,0.8); HELMTYPE_TALLNUT mHelmHealth=2200; mPosX += 30. TakeHelmDamage 7796-7804 overrides anim_idle with IMAGE_REANIM_TALLNUT_CRACKED1/2. DropHelm only clears mHelmType; the head reanim is removed by DropHead (IsZombotany).",
+        "blankBodyTracks": []
       },
       "components": [
         {
