@@ -43,6 +43,8 @@ internal static class CnV2FontText
     {
         if (string.IsNullOrEmpty(text))
             return;
+        // v1.0.24 i18n guard: report unsupported glyphs once (Draw skips them silently otherwise).
+        font.ReportMissingGlyphs(text);
         var bounds = font.InkBounds(text, scale);
         var pen = inkTopLeft.X - bounds.Left;
         var top = inkTopLeft.Y - bounds.Top;

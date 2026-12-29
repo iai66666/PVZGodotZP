@@ -30,6 +30,7 @@ public sealed class MenuFont
     private readonly Dictionary<long, int> _kerning = new();
 
     public string Name { get; private set; } = "font";
+    private static readonly HashSet<string> MissingGlyphLogged = new(StringComparer.Ordinal);
     public Texture2D Page { get; private set; } = null!;
     public int LineHeight { get; private set; } = 1;
     public int Base { get; private set; }
@@ -196,7 +197,10 @@ public sealed class MenuFont
         {
             var id = (int)character;
             if (!_glyphs.TryGetValue(id, out var glyph))
+            {
+                ReportMissingGlyph(character);
                 continue;
+            }
             if (previous >= 0 && _kerning.TryGetValue(Key(previous, id), out var kern))
                 width += kern;
             width += glyph.XAdvance;
@@ -314,6 +318,25 @@ public sealed class MenuFont
     }
 
     private static long Key(int first, int second) => ((long)first << 32) | (uint)second;
+
+    /// <summary>v1.0.24 i18n guard: log each unsupported character once per font, so a CN
+    /// string routed through an English-only face is visible in the runtime log instead of
+    /// silently disappearing. Rendering still skips the glyph exactly as before.</summary>
+    public void ReportMissingGlyphs(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        foreach (var character in text)
+            ReportMissingGlyph(character);
+    }
+
+    private void ReportMissingGlyph(char character)
+    {
+        if (character == '\n' || character == '\r' || character == ' ' || character == '\t') return;
+        if (_glyphs.ContainsKey(character)) return;
+        var key = Name + ":" + ((int)character).ToString("X4", CultureInfo.InvariantCulture);
+        if (MissingGlyphLogged.Add(key))
+            GD.Print($"missingGlyph.{Name} U+{(int)character:X4}");
+    }
 
     private static int IntField(Dictionary<string, string> fields, string key) =>
         fields.TryGetValue(key, out var text) &&

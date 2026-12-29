@@ -172,6 +172,21 @@ public sealed class LevelLocalization
         ["ADVICE_SLOT_MACHINE_3_OF_A_KIND"] = "3个同一种植物！3株免费的植物！",
         ["ADVICE_ALMOST_THERE"] = "就要成功了！",
         ["SUN"] = "太阳",
+        // v1.0.24 i18n-level: zombie preview tooltip / houseLabel / survival nameKey.
+        // The 1051 CN V2 LawnStrings has no entries for the six plant-head zombie types
+        // (their original mZombieName is unused for names). These six are 补译 from the
+        // official CN plant names (PEASHOOTER 豌豆射手, WALL_NUT 坚果墙, JALAPENO 火爆辣椒,
+        // GATLING_PEA 机枪射手, SQUASH 窝瓜, TALL_NUT 高坚果) + 僵尸.
+        ["ZOMBIE_PEA_HEAD"] = "豌豆射手僵尸",
+        ["ZOMBIE_WALLNUT_HEAD"] = "坚果墙僵尸",
+        ["ZOMBIE_JALAPENO_HEAD"] = "火爆辣椒僵尸",
+        ["ZOMBIE_GATLING_HEAD"] = "机枪射手僵尸",
+        ["ZOMBIE_SQUASH_HEAD"] = "窝瓜僵尸",
+        ["ZOMBIE_TALLNUT_HEAD"] = "高坚果僵尸",
+        // Official CN V2 LawnStrings [REDEYED_GARGANTUAR] = 暴走伽刚特尔 (the actor data key
+        // REDEYE_GARGANTUAR is one D short of the original table key; CN maps it here, EN
+        // keeps its existing humanized fallback "Redeye Gargantuar").
+        ["REDEYE_GARGANTUAR"] = "暴走伽刚特尔",
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);

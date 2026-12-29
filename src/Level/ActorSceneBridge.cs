@@ -645,7 +645,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             foreach (var summoned in _pendingSummons)
             {
                 if (GodotObject.IsInstanceValid(summoned))
+                {
+                    // v1.0.24: summoning components may still be modifying the pending actor
+                    // after SpawnSummonedZombie's initial presentation (e.g. Boss SpawnBungees
+                    // picks the final target cell/row and Altitude right after the call). Present
+                    // once more at the same-tick promotion, after every caller override, so no
+                    // stale pre-target/pre-altitude position or label can render for a frame.
+                    summoned.SyncVisualFrame();
                     _actors[summoned.Handle] = summoned;
+                }
             }
             _pendingSummons.Clear();
             _activeCount = _actors.Count;
@@ -1922,6 +1930,24 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         if (_actors.TryGetValue(handle, out var actor) && GodotObject.IsInstanceValid(actor))
             return actor.State;
         return null;
+    }
+
+    /// <summary>
+    /// v1.0.24: several spawn paths consume the original Initialize X roll and then overwrite
+    /// State.X/Y/row/altitude later in the same tick (grave/pool/whack rise, scary-pot first X,
+    /// Bungee sky drop / Blitz carrier+dropped bind). Bridge.Spawn already ran one initial
+    /// SyncVisualFrame, leaving this newly added node's Position and health label at the rolled
+    /// right-edge X until the node first processes on a later frame. Callers that override the
+    /// final placement MUST present again through here after all overrides and before returning
+    /// to the frame. Presentation only: RNG order, simulation state and ordinary waves are not
+    /// touched.
+    /// </summary>
+    public bool ResyncSpawnedActorAfterStateOverride(int handle)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor) || actor.State is null)
+            return false;
+        actor.SyncVisualFrame();
+        return true;
     }
 
     /// <summary>v1.0.21 Challenge::UpdatePortal zombie branch: mX/mPosX, SetRow, mY/mPosY,

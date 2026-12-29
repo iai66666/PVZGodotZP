@@ -154,7 +154,8 @@ public partial class HelpNoteOverlay : Control
         var lines = chinese
             ? new[]
             {
-                "《植物与僵尸》游戏帮助",
+                // v1.0.24 i18n audit: 《》 are absent from every cn*.fnt; use curly quotes (covered).
+                "“植物与僵尸”游戏帮助",
                 "当僵尸出现的时候，只需要",
                 "坐在那然后什么也不用做。当",
                 "僵尸走进你家时你就赢了。",

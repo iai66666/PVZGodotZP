@@ -515,7 +515,8 @@ public partial class ZenGardenScene
         // Board::DrawLevel 6800-6851 runs for SCENE_PLAYING incl. Zen Garden. Its title is
         // GetCurrentChallengeDef().mChallengeName = [ZEN_GARDEN], FONT_HOUSEOFTERROR16,
         // RGB(224,187,98), right aligned at (780,595); ZEN_FADING slides it +0..50 px.
-        var font = FontCharges;
+        // EN uses FONT_HOUSEOFTERROR16; CN uses cn19 (HouseofTerror16 lacks all CJK glyphs).
+        var font = FontLevelTitle;
         if (font == null) return;
         var text = _strings.Get("ZEN_GARDEN", "Zen Garden");
         if (string.IsNullOrEmpty(text)) return;

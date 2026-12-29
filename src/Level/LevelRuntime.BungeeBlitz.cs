@@ -81,7 +81,11 @@ public sealed partial class LevelRuntime
             if (droppedHandle.Id == 0) break;
             if (scene is not null && scene.TryGetActorState(carrierHandle.Id) is { } carrier &&
                 scene.TryGetActorState(droppedHandle.Id) is { } dropped)
+            {
                 BungeeComponent.BungeeDropZombie(carrier, dropped, col, row, scene);
+                scene.ResyncSpawnedActorAfterStateOverride(carrierHandle.Id);
+                scene.ResyncSpawnedActorAfterStateOverride(droppedHandle.Id);
+            }
             _bungeeDropDroppedHandles.Add(droppedHandle.Id);
             spawned.Add(droppedHandle.Id); spawnedRows.Add(row);
             GD.Print($"LEVEL bungee drop wave={waveIndex}/{WaveCount} type={actorId} carrier={carrierHandle.Id} dropped={droppedHandle.Id} cell=({col},{row}) tick={BattleTick}");

@@ -394,6 +394,7 @@ public sealed partial class LevelRuntime
             state.Row = row;
             state.Speed = speed;
             state.BeginGraveRise(WhackRiseTicks);
+            scene.ResyncSpawnedActorAfterStateOverride(handle);
         }
         _whackRising[handle] = WhackRiseTicks;
     }

@@ -105,7 +105,11 @@ public sealed partial class LevelRuntime
                 break;
             if (scene is not null && scene.TryGetActorState(carrierHandle.Id) is { } carrier &&
                 scene.TryGetActorState(droppedHandle.Id) is { } dropped)
+            {
                 BungeeComponent.BungeeDropZombie(carrier, dropped, col, row, scene);
+                scene.ResyncSpawnedActorAfterStateOverride(carrierHandle.Id);
+                scene.ResyncSpawnedActorAfterStateOverride(droppedHandle.Id);
+            }
             _skyDropDroppedHandles.Add(droppedHandle.Id);
             spawnedThisCall++;
             GD.Print($"LEVEL sky drop type={droppedId}({droppedType}) carrier={carrierHandle.Id} dropped={droppedHandle.Id} " +

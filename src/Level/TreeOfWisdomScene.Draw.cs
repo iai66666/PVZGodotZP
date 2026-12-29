@@ -16,6 +16,15 @@ public partial class TreeOfWisdomScene
     private static readonly Color CnGreen = new(0f, 214f / 255f, 0f, 1f);
     private static readonly Color CnGreenHover = new(0f, 1f, 0f, 1f);
 
+    // CN supplement (v1.0.24 i18n audit): the CN LawnStrings table has no
+    // TREE_OF_WISDOM_101 row (the original CN V2 line is truncated/corrupted), so a
+    // Chinese bubble at height >= 5 could fall through to the English table. Keep the
+    // line localized in CN. This is our translation, not an original CN row.
+    private static readonly Dictionary<string, string> CnSupplement = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["TREE_OF_WISDOM_101"] = "嗯，我确实需要一些\n美味的肥料！",
+    };
+
     private float HalfWidth => WidescreenLayout.ContentOffset(WidescreenLayout.VisibleSize(this)).X;
 
     public override void _Draw()
@@ -54,6 +63,7 @@ public partial class TreeOfWisdomScene
     private string TowString(string key)
     {
         if (_strings != null && _strings.TryGet(key, out var value) && !string.IsNullOrEmpty(value)) return value;
+        if (_chinese && CnSupplement.TryGetValue(key, out var cn) && !string.IsNullOrEmpty(cn)) return cn;
         if (_englishStrings != null && _englishStrings.TryGet(key, out var en) && !string.IsNullOrEmpty(en)) return en;
         return key;
     }

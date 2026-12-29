@@ -2150,6 +2150,27 @@ public partial class LevelScene
             AwardDescriptionFor(r8bZhLoc, "SUNFLOWER") == "提供你额外的阳光" &&
             AwardNextLevelLabelFor(r8bEnLoc) == "NEXT LEVEL!" &&
             AwardNextLevelLabelFor(r8bZhLoc) == "下一关！");
+        // v1.0.24 i18n-level: all seven preview zombie display names used by the chooser
+        // tooltip (and any houseLabel/survival.nameKey that references them). Six plant-head
+        // names are 补译 (CN V2 has no table entry); REDEYE_GARGANTUAR maps to the official
+        // CN V2 [REDEYED_GARGANTUAR] = 暴走伽刚特尔. EN stays on its pre-existing fallback.
+        var r1024ZombieNames = new (string Key, string Zh, string En)[]
+        {
+            ("ZOMBIE_PEA_HEAD", "豌豆射手僵尸", "Zombie Pea Head"),
+            ("ZOMBIE_WALLNUT_HEAD", "坚果墙僵尸", "Zombie Wallnut Head"),
+            ("ZOMBIE_JALAPENO_HEAD", "火爆辣椒僵尸", "Zombie Jalapeno Head"),
+            ("ZOMBIE_GATLING_HEAD", "机枪射手僵尸", "Zombie Gatling Head"),
+            ("ZOMBIE_SQUASH_HEAD", "窝瓜僵尸", "Zombie Squash Head"),
+            ("ZOMBIE_TALLNUT_HEAD", "高坚果僵尸", "Zombie Tallnut Head"),
+            ("REDEYE_GARGANTUAR", "暴走伽刚特尔", "Redeye Gargantuar"),
+        };
+        Check("v1.0.24 CN preview zombie names: 6 plant-head 补译 + official 暴走伽刚特尔",
+            r1024ZombieNames.All(entry =>
+                r8bZhLoc.Text(entry.Key, ChooserHumanizeToken(entry.Key)) == entry.Zh) &&
+            r8bZhLoc.Text("REDEYED_GARGANTUAR", string.Empty) == "暴走伽刚特尔");
+        Check("v1.0.24 EN preview zombie names stay unchanged (humanized fallback)",
+            r1024ZombieNames.All(entry =>
+                r8bEnLoc.Text(entry.Key, ChooserHumanizeToken(entry.Key)) == entry.En));
         Check("Award copy is generic: any SeedId resolves via LawnStrings; trophy title from Reward.Kind",
             AwardPlantNameFor(r8bEnLoc, "WALL_NUT") == "Wall-nut" &&
             AwardPlantNameFor(r8bZhLoc, "WALL_NUT") == "坚果" &&

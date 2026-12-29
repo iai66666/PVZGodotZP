@@ -1009,7 +1009,10 @@ public sealed partial class LevelRuntime
         // AddZombieInRow(...)->mPosX = aXPos (Challenge 3884): the Initialize x roll above is
         // consumed first and then overridden by the pot's grid X.
         if (Bridge is ActorSceneBridge scene && scene.TryGetActorState(handle.Id) is { } state)
+        {
             state.X = potPixelX;
+            scene.ResyncSpawnedActorAfterStateOverride(handle.Id);
+        }
         GD.Print($"LEVEL scary potter zombie spawn handle={handle.Id} actor={actorId} row={pot.Row} x={potPixelX} " +
                  $"tick={BattleTick}");
     }

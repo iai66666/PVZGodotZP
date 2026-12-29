@@ -129,6 +129,7 @@ public sealed partial class LevelRuntime
             var speed = (float)(0.23 + _rng.NextFloatRange(0.37f - 0.23f));
             state.Speed = speed;
             state.ApplyPoolSwimGait();
+            scene.ResyncSpawnedActorAfterStateOverride(handle);
         }
         _finalWaveRising[handle] = GraveRiseRules.PoolRiseTicks;
         // r118 residual-b B-01: Zombie::RiseFromGrave pool branch 8248 calls PoolSplash(false):

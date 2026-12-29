@@ -326,6 +326,14 @@ public partial class StoreScreenOverlay : Control
             // the Chinese shop show English Buy/Not-enough/More-slots dialogs even though the
             // shipped store_strings.json zh already has all six translations (plus Visit Tree).
             // T(key, EN fallback) still uses English defaults for missing keys (EN table, etc.).
+            if (_chinese)
+            {
+                // v1.0.24 i18n audit: the shipped zh row says "携带", but 携 (U+643A) is not
+                // in any cn*.fnt glyph set (1543 glyphs). The more-slots result dialog is drawn
+                // with cn15/cn19 and has no system-font fallback, so the character rendered blank.
+                // Use equivalent wording fully covered by the CN bitmap font (project supplement).
+                _strings["NOW_YOU_CAN_CHOOSE_X_SEEDS"] = "现在每关你可以选择带上 %d 颗种子了！";
+            }
         }
         catch (Exception exception)
         {

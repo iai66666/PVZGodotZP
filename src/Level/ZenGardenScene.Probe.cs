@@ -224,6 +224,7 @@ public partial class ZenGardenScene
     internal Rect2 ProbeSellNoRectLive => BuildSellDialogLayout().NoRect;
     internal void ProbeShowAdvice(string key, int ticks = 1500) => ShowAdvice(key, tall: false, ticks: ticks);
     internal string ProbeAdviceFontName => FontAdvice?.Name ?? string.Empty;
+    internal string ProbeLevelTitleText => _strings?.Get("ZEN_GARDEN", "Zen Garden") ?? string.Empty;
     internal string ProbeMoneyFontName => FontMoney?.Name ?? string.Empty;
     internal int ProbeCoinBankFade => _coinBankFadeCount;
     internal bool ProbeGoldWatering => ZenGardenProfiles.GetInventory(_profile).HasGoldWateringCan;
@@ -982,6 +983,16 @@ public sealed class ZenProbeDriver
         Check("extra.a07.finished45true", ZenGardenAccessRules.ShouldAwardContinueGoToZenTutorial(new UserProfile { Level = 45, AdventureFinished = true }));
         Check("extra.a07.level44false", !ZenGardenAccessRules.ShouldAwardContinueGoToZenTutorial(new UserProfile { Level = 44 }));
         Check("extra.font.chargesHouseofTerror16", scene.FontCharges != null && scene.FontCharges.Name == "HouseofTerror16", $"font={scene.FontCharges?.Name}");
+        var levelTitle = scene.ProbeLevelTitleText;
+        Check("extra.font.levelTitleCoversResolved",
+            scene.FontLevelTitle != null && !string.IsNullOrEmpty(levelTitle) && scene.FontLevelTitle.Covers(levelTitle),
+            $"chinese={scene.IsChinese} title={levelTitle} font={scene.FontLevelTitle?.Name}");
+        Check("extra.font.levelTitleChineseFace",
+            !scene.IsChinese || (scene.FontLevelTitle != null && scene.FontLevelTitle.Name == "cn19"),
+            $"chinese={scene.IsChinese} font={scene.FontLevelTitle?.Name}");
+        Check("extra.font.levelTitleEnglishFace",
+            scene.IsChinese || (scene.FontLevelTitle != null && scene.FontLevelTitle.Name == "HouseofTerror16"),
+            $"chinese={scene.IsChinese} font={scene.FontLevelTitle?.Name}");
         Check("extra.shadow.main0", scene.ProbeShadowCount == 0, $"count={scene.ProbeShadowCount}");
         scene.ProbeSwitchGarden(GardenKind.Mushroom);
         await NextFrame(scene);

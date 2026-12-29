@@ -210,6 +210,7 @@ public sealed partial class LevelRuntime
             state.Y = graveY;
             state.Row = graveRow;
             state.BeginGraveRise(GraveRiseRules.NormalPhaseTicks);
+            scene.ResyncSpawnedActorAfterStateOverride(handle);
         }
         _finalWaveRising[handle] = GraveRiseRules.NormalPhaseTicks;
     }

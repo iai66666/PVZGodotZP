@@ -43,6 +43,9 @@ public partial class ZenGardenScene : Control
     private ActorCatalog? _actorCatalog;
 
     internal MenuFont? FontCharges { get; private set; }
+    /// <summary>Font for the [ZEN_GARDEN] level title drawn at (780,595). EN keeps the original
+    /// FONT_HOUSEOFTERROR16; CN uses cn19 because HouseofTerror16 has no CJK glyphs.</summary>
+    internal MenuFont? FontLevelTitle { get; private set; }
     internal MenuFont? FontAdvice { get; private set; }
     internal MenuFont? FontDialogTitle { get; private set; }
     internal MenuFont? FontDialogBody { get; private set; }
@@ -251,6 +254,13 @@ public partial class ZenGardenScene : Control
             GD.PushWarning("ZEN HouseofTerror16 charge font load failed: " + ex.Message);
         }
         FontCharges = whiteHouse ?? _assets.Font("HouseofTerror16") ?? _loc?.SmallFont;
+        // v1.0.24 i18n: Board::DrawLevel [ZEN_GARDEN] is FONT_HOUSEOFTERROR16 in EN; that face
+        // has no CJK glyphs, so the CN string 禅境花园 was invisible. Keep EN unchanged and
+        // use the CN menu-title face (cn19, 19px) for the right-aligned title; charge counts
+        // above keep FONT_HOUSEOFTERROR16 in both locales.
+        FontLevelTitle = IsChinese
+            ? _assets.Font("cn19") ?? _loc?.Font ?? FontCharges
+            : FontCharges;
         FontTiny = _loc?.SmallFont ?? FontCharges;
         // MessageWidget::GetFont = FONT_HOUSEOFTERROR28. CN V2's MessageWidget draws
         // font3 (cn36) at 7/9 with the gdi42 cell advance; cn24b was a synthetic face,
