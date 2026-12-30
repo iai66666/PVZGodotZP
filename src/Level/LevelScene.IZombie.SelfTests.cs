@@ -135,6 +135,12 @@ public sealed partial class LevelScene
                 var coinX = BoardGeometry.GridToPixelX(0) + 40f + 20f;
                 var coinY = BoardGeometry.GridToPixelY(0, Math.Max(0, lastRow), _plan.Terrain) + 40f + 20f;
                 _runtime.CollectTopCoinAt(new Vector2(coinX, coinY));
+                // Coin::Collect (the pending award item) is processed by UpdateCoins inside the
+                // next Step and only then calls Board::FadeOutLevel (nextStageCounter=500).
+                // A clean profile with Auto Collect OFF needs this tick before the assertion;
+                // with Auto Collect ON the coin was already collected and pending is false here.
+                for (var wait = 0; wait < 5 && _runtime.IZombieEndlessAwardPending; wait++)
+                    _runtime.Step();
             }
             Check("izombie ENDLESS: stage0 award → FadeOutLevel 500-tick fade (PuzzleIsAwardStage 0%3==0)",
                 _runtime.IZombieNextStageCounter is >= IZombieRules.StageClearTicks - 5 and <= IZombieRules.StageClearTicks &&
