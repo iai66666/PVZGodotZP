@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>v1.0.28 survival audit assertions. Runs at the end of the clean 1-1 selftest;
+/// adds only pure/rule checks (plus a fresh headless actor host), never mutates the live runtime.</summary>
+public partial class LevelScene
+{
+    /// <summary>Minimal simulated host for the v1.0.28 award-drop production assertion.</summary>
+    private sealed class SurvivalSelfTestHost : IActorHost
+    {
+        public int Tick { get; private set; }
+        public bool IsNight => false;
+        public Mt19937 Rng { get; }
+        public bool HasLevelAwardDropped { get; set; }
+        public List<(int Value, float X, float Y)> Suns { get; } = new();
+        public SurvivalSelfTestHost(uint seed) { Rng = new Mt19937(seed); }
+        public float GetRowY(int row) => 80f + row * 100f;
+        public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+        public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+        public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction) { }
+        public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind) { }
+        public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows) { }
+        public void SunRequest(ActorInstance source, int value, float x, float y) => Suns.Add((value, x, y));
+        public void ChompRequest(ActorInstance source, ActorTarget target) { }
+        public void ReportActorEvent(in ActorEvent evt) { }
+        public void PlayCue(string cue) { }
+    }
+
+    /// <summary>v1.0.28 S01-S07/S11 regression assertions (pure/headless).</summary>
+    private void RunSurvivalSelfTests()
+    {
+        // S01: MessageWidget::SetLabel BIG_MIDDLE duration 1500 vs BIG_MIDDLE_FAST 500.
+        Check("v1.0.28 S01 MessageStyle BIG_MIDDLE=12 (BIG_MIDDLE_FAST=13) and 1500-tick duration",
+            (int)BoardAdviceStyle.BigMiddle == 12 && (int)BoardAdviceStyle.BigMiddleFast == 13 &&
+            LevelRuntime.BoardAdviceDurationForStyle(BoardAdviceStyle.BigMiddle) == 1500 &&
+            LevelRuntime.BoardAdviceDurationForStyle(BoardAdviceStyle.BigMiddleFast) == 500 &&
+            LevelRuntime.BoardAdviceDurationForStyle(BoardAdviceStyle.HintFast) == 500);
+
+        // S03: Plant::UpdateProductionPlant 994-1000 HasLevelAwardDropped early return.
+        var catalog = ActorCatalog.LoadEmbedded();
+        var sunflower = catalog.Get("P_02");
+        var twin = catalog.Get("P_42");
+        if (sunflower is not null)
+        {
+            var host = new SurvivalSelfTestHost(20261230u);
+            var actor = ActorSimulation.Spawn(catalog, sunflower, 0x5A02, 80f, 180f, 0, 0, aiEnabled: true, host: host);
+            actor.StateTimer = 1;
+            host.HasLevelAwardDropped = true;
+            for (var i = 0; i < 40; i++)
+                ActorSimulation.Step(actor, host);
+            Check("v1.0.28 S03 sunflower pauses its production counter and emits no sun while HasLevelAwardDropped",
+                actor.StateTimer == 1 && host.Suns.Count == 0);
+            host.HasLevelAwardDropped = false;
+            ActorSimulation.Step(actor, host);
+            Check("v1.0.28 S03 sunflower resumes production the tick after HasLevelAwardDropped clears",
+                host.Suns.Count == 1 && host.Suns[0].Value == 25 && actor.StateTimer >= 2350);
+        }
+        else
+        {
+            Check("v1.0.28 S03 sunflower P_02 exists in the actor catalog", false);
+        }
+        if (twin is not null)
+        {
+            var host = new SurvivalSelfTestHost(20261231u);
+            var actor = ActorSimulation.Spawn(catalog, twin, 0x5A42, 120f, 180f, 1, 1, aiEnabled: true, host: host);
+            actor.StateTimer = 1;
+            host.HasLevelAwardDropped = true;
+            for (var i = 0; i < 10; i++)
+                ActorSimulation.Step(actor, host);
+            var blocked = actor.StateTimer == 1 && host.Suns.Count == 0;
+            host.HasLevelAwardDropped = false;
+            ActorSimulation.Step(actor, host);
+            Check("v1.0.28 S03 twin sunflower pauses under award-drop and then emits its two 25-sun coins",
+                blocked && host.Suns.Count == 2 && host.Suns[0].Value == 25 && host.Suns[1].Value == 25);
+        }
+        else
+        {
+            Check("v1.0.28 S03 twin sunflower P_42 exists in the actor catalog", false);
+        }
+
+        // S07: Board::InitSurvivalStage 1300-1303 mWaveRowGotLawnMowered=-100 per stage only.
+        var picker = new WaveRowPicker(5, new[] { 0, 1, 2, 3, 4 });
+        picker.RecordMowerTriggered(2, 4);
+        var pickRng = new Mt19937(20261230u);
+        for (var i = 0; i < 9; i++)
+            picker.Pick(pickRng, 6 + i, 20);
+        var keepLast = new[] { picker.LastPicked(0), picker.LastPicked(2), picker.LastPicked(4) };
+        var keepSecond = new[] { picker.SecondLastPicked(0), picker.SecondLastPicked(2), picker.SecondLastPicked(4) };
+        var recentWeight = WaveRowPicker.RawWeightForWave(6, picker.MowerWave(2), false);
+        picker.ResetMowerHistory();
+        Check("v1.0.28 S07 ResetMowerHistory clears every mower wave to -100 (row weight 0.5 -> 1.0) and keeps last/second",
+            recentWeight == 0.5f && picker.MowerWave(0) == -100 && picker.MowerWave(2) == -100 && picker.MowerWave(4) == -100 &&
+            WaveRowPicker.RawWeightForWave(6, picker.MowerWave(2), false) == 1f &&
+            picker.LastPicked(0) == keepLast[0] && picker.LastPicked(2) == keepLast[1] && picker.LastPicked(4) == keepLast[2] &&
+            picker.SecondLastPicked(0) == keepSecond[0] && picker.SecondLastPicked(2) == keepSecond[1] &&
+            picker.SecondLastPicked(4) == keepSecond[2]);
+
+        // S06: Board::StartLevel 1690-1695 erases the old mid-level save when a new stage starts.
+        Check("v1.0.28 S06 survival stage advance (seen < current) requires resume-slot clear",
+            SurvivalStageNeedsResumeClear(0, 1) && SurvivalStageNeedsResumeClear(1, 3) &&
+            !SurvivalStageNeedsResumeClear(1, 1) && !SurvivalStageNeedsResumeClear(2, 1));
+
+        // S05/S11: PARTICLE_GRAVE_STONE_RISE converted source data merged into particles.json.
+        var hasGraveStoneRise = ParticleCatalog.TryGet(LevelRuntime.GraveStoneRiseParticleName, out var graveStoneRise);
+        Check("v1.0.28 S05/S11 particle grave_stone_rise = source GraveStoneRise (effectId 20, IMAGE_DIRTSMALL 8 cels, 1 box emitter, 120t)",
+            hasGraveStoneRise && graveStoneRise.EffectId == 20 && graveStoneRise.SourceName == "GraveStoneRise" &&
+            graveStoneRise.Emitters.Count == 1 && graveStoneRise.Emitters[0].Image == "IMAGE_DIRTSMALL" &&
+            graveStoneRise.Emitters[0].ImageCol == 0 && graveStoneRise.Emitters[0].ImageRow == 1 &&
+            graveStoneRise.Emitters[0].ImageFrames == 8 && graveStoneRise.Emitters[0].EmitterTypeId == 1 &&
+            graveStoneRise.Emitters[0].SystemDuration.Nodes.Count == 1 &&
+            graveStoneRise.Emitters[0].SystemDuration.Nodes[0].Lo == 120f);
+
+        // S15: SeedPacket::SetPacketType 1099-1137 initial packet refresh charge (all modes).
+        Check("v1.0.28 S15 SetPacketType initial refresh: 5000->3500, 3000->2000, survival upgrade->8000, non-survival upgrade->3500, 750->0",
+            LevelRuntime.InitialPacketCooldownTicks(false, "JALAPENO", 5000) == 3500 &&
+            LevelRuntime.InitialPacketCooldownTicks(true, "JALAPENO", 5000) == 3500 &&
+            LevelRuntime.InitialPacketCooldownTicks(false, "SQUASH", 3000) == 2000 &&
+            LevelRuntime.InitialPacketCooldownTicks(true, "SQUASH", 3000) == 2000 &&
+            LevelRuntime.InitialPacketCooldownTicks(false, "PEASHOOTER", 750) == 0 &&
+            LevelRuntime.InitialPacketCooldownTicks(false, "GATLING_PEA", 5000) == 3500 &&
+            LevelRuntime.InitialPacketCooldownTicks(true, "GATLING_PEA", 5000) == 8000 &&
+            LevelRuntime.InitialPacketCooldownTicks(true, "PEASHOOTER", 750) == 0);
+
+        // S14: Board::UpdateZombieSpawning 5420-5436 burst starting countdown.
+        Check("v1.0.28 S14 huge-wave music burst: scheme1/day at warning-350=400, scheme2/night at warning-50=700",
+            LevelRuntime.HugeWaveBurstTriggerCountdown(750, false) == 400 &&
+            LevelRuntime.HugeWaveBurstTriggerCountdown(750, true) == 700 &&
+            LevelRuntime.HugeWaveBurstTriggerCountdown(100, false) == 0 &&
+            LevelRuntime.HugeWaveBurstTriggerCountdown(100, true) == 50);
+
+        // S16: SeedChooserScreen::CheckSeedUpgrade 599-608 returns true immediately in survival.
+        var survivalDefinition = new LevelDefinition
+        {
+            Index = 999,
+            Survival = new LevelSurvivalDefinition { Enabled = true },
+        };
+        var normalDefinition = new LevelDefinition { Index = 999 };
+        var survivalStartWarnings = SeedChooserAdvisor.EvaluateStartButtonWarnings(
+            survivalDefinition, new[] { "GATLING_PEA" });
+        var normalStartWarnings = SeedChooserAdvisor.EvaluateStartButtonWarnings(
+            normalDefinition, new[] { "GATLING_PEA" });
+        Check("v1.0.28 S16 survival chooser skips SEED_CHOOSER_UPGRADE_WARNING; non-survival still warns",
+            !survivalStartWarnings.Any(d => d.Warning == SeedChooserStartWarning.Upgrade) &&
+            normalStartWarnings.Any(d => d.Warning == SeedChooserStartWarning.Upgrade));
+
+        // S20: OnStartButton 630-657 skips SUN/POOL warnings on a Survival repick chooser.
+        var repSun = SeedChooserAdvisor.EvaluateStartButtonWarnings(survivalDefinition, new[] { "PEASHOOTER" });
+        var repSunSkipped = SeedChooserAdvisor.EvaluateStartButtonWarnings(survivalDefinition, new[] { "PEASHOOTER" }, survivalRepick: true);
+        Check("v1.0.28 S20 survival repick chooser skips SUN warning; stage-0 chooser keeps it",
+            repSun.Any(d => d.Warning == SeedChooserStartWarning.Sun) &&
+            !repSunSkipped.Any(d => d.Warning == SeedChooserStartWarning.Sun || d.Warning == SeedChooserStartWarning.Pool));
+
+        // S21: Flyer warning consults living Cattail/Cactus (FlyProtectionCurrentlyPlanted 585-596).
+        var flyerNoPlant = SeedChooserAdvisor.EvaluateStartButtonWarnings(survivalDefinition, new[] { "PEASHOOTER", "SUNFLOWER" },
+            waveZombieIds: new[] { "BALLOON_ZOMBIE" });
+        var flyerProtected = SeedChooserAdvisor.EvaluateStartButtonWarnings(survivalDefinition, new[] { "PEASHOOTER", "SUNFLOWER" },
+            waveZombieIds: new[] { "BALLOON_ZOMBIE" }, plantedSeedIds: new[] { "CATTAIL" });
+        Check("v1.0.28 S21 flyer warning shows without Cattail/Cactus but is suppressed by a planted one",
+            flyerNoPlant.Any(d => d.Warning == SeedChooserStartWarning.Flyer) &&
+            !flyerProtected.Any(d => d.Warning == SeedChooserStartWarning.Flyer));
+
+        // S17: original NewOptionsDialog.cpp 349-353 restart dialog strings resolve from cn_shared.
+        var s17Header = _loc.Text("RESTART_SURVIVAL_HEADER", string.Empty) ?? string.Empty;
+        var s17Body = _loc.Text("RESTART_SURVIVAL_BODY", string.Empty) ?? string.Empty;
+        var s17LevelHeader = _loc.Text("RESTART_LEVEL_HEADER", string.Empty) ?? string.Empty;
+        Check("v1.0.28 S17 RESTART_SURVIVAL_HEADER/BODY are localized and distinct from RESTART_LEVEL_*",
+            s17Header.Length > 0 && s17Body.Length > 0 && s17Header != s17LevelHeader);
+
+        // S18: Board::GetCurrentPlantCost 9791-9799 accelerated pricing rule.
+        Check("v1.0.28 S18 Survival Endless upgrade pricing +50 per planted same seed only in Endless upgrades",
+            SurvivalEndlessPricing.GetCurrentPlantCost(250, true, true, 2) == 350 &&
+            SurvivalEndlessPricing.GetCurrentPlantCost(250, true, true, 0) == 250 &&
+            SurvivalEndlessPricing.GetCurrentPlantCost(250, true, false, 2) == 250 &&
+            SurvivalEndlessPricing.GetCurrentPlantCost(100, false, true, 5) == 100);
+    }
+}

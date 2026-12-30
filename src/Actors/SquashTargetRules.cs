@@ -82,7 +82,9 @@ public static class SquashTargetRules
     /// mApp-&gt;IsScaryPotterLevel(). The port keeps FOOTBALL's value in Melee.squashTargetShift
     /// (Z_08=60); the vault phases and DOLPHIN_WALKING_IN_POOL use the Squash component's
     /// vaultTargetShift data value (60). Z_25 IMP and the vasebreaker/Scary Potter mode are
-    /// not implemented in this runtime; scaryPotterLevel exists for the pure rule/tests.
+    /// V128-51: Z_25 IMP (LegacyId IMP) also takes the 60px shift, which this pure rule used to
+    /// omit (port actors.json Z_25 has melee=null so no Melee.SquashTargetShift). Scary Potter
+    /// is passed in by the caller; both are 60px in Plant.cpp:1454-1461.
     /// PRE_VAULT and POST_VAULT are InPreVaultPhase and Vaulted respectively (IN_VAULT is
     /// already excluded by rangeFlags=13 before this gate).
     /// </summary>
@@ -91,7 +93,8 @@ public static class SquashTargetRules
     {
         if (zombie.Definition.Melee is { } melee && melee.SquashTargetShift != 0f)
             return attackLeft - (int)MathF.Truncate(melee.SquashTargetShift);
-        var shifted = scaryPotterLevel
+        var isImp = string.Equals(zombie.Definition.LegacyId, "IMP", StringComparison.OrdinalIgnoreCase);
+        var shifted = scaryPotterLevel || isImp
             || (zombie.Definition.Vault is not null && (preVault || zombie.Vaulted))
             || (zombie.Definition.DolphinRider is not null && zombie.DolphinPhase == DolphinRiderPhase.WalkingInPool);
         return shifted ? attackLeft - specialTargetShift : attackLeft;

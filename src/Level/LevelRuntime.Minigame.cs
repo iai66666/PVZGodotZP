@@ -12,6 +12,7 @@ public sealed partial class LevelRuntime
     private readonly bool _miniGamePreviouslyBeatenAtStart;
     private readonly bool _miniGameAdventureFinishedAtStart;
     private readonly int _miniGameTotalTrophiesBefore;
+    private readonly int _miniGamePageTrophiesBefore;
     private float _miniWhackSeedBankY = -87f;
 
     /// <summary>True only for the standalone MiniGames-page variants built by MiniGameCatalog.
@@ -27,6 +28,17 @@ public sealed partial class LevelRuntime
     public float MiniGameWhackSeedBankY => _miniWhackSeedBankY;
 
     /// <summary>Challenge::Update 1925-1935 for standalone Whack: mY<0 + sun>0 -> mY+=2 until 0.</summary>
+    /// <summary>v1.0.28 V128-39: build the minigame award with the challenge-page trophy count AFTER
+    /// this win (GetNumTrophies(CHALLENGE_PAGE_CHALLENGE)); a first-clear trophy adds one.
+    /// Used by every standalone minigame award site (wave clear, Beghouled/Twist, Raining
+    /// Seeds/Seeing Stars and Slot Machine fixed-reward spawns).</summary>
+    private LevelRewardDefinition BuildMiniGameAwardReward(string kind)
+    {
+        var pageAfter = _miniGamePageTrophiesBefore +
+            (string.Equals(kind, MiniGameChallengeRules.Trophy, StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+        return MiniGameChallengeRules.BuildAwardReward(kind, pageAfter);
+    }
+
     private void TickMiniGameWhackSeedBank()
     {
         if (!IsMiniGameMode || !WhackAZombieActive || _miniWhackSeedBankY >= 0f || SpendableSun <= 0)
@@ -38,7 +50,7 @@ public sealed partial class LevelRuntime
     private void BeginMiniGameLevelAward(bool fromBoss = false, float bossX = 0f, float bossY = 0f)
     {
         var kind = MiniGameChallengeRules.SelectAwardKind(_miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
-        var reward = MiniGameChallengeRules.BuildAwardReward(kind);
+        var reward = BuildMiniGameAwardReward(kind);
         GD.Print($"LEVEL minigame award kind={reward.EffectiveKind} mode={Plan.ChallengeModeId} " +
                  $"previouslyBeaten={_miniGamePreviouslyBeatenAtStart} adventureFinished={_miniGameAdventureFinishedAtStart} " +
                  $"classicAwardScreen={MiniGameAwardScreenExpected}");

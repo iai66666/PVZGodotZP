@@ -95,6 +95,7 @@ public sealed partial class LevelRuntime
                 BoardAdviceTallUnlock = false;
                 BoardAdviceSlotMachine = false;
                 BoardAdviceBigMiddleFast = false;
+                BoardAdviceBigMiddle = false;
                 _boardAdviceStyle = BoardAdviceStyle.HintFast;
             }
         }

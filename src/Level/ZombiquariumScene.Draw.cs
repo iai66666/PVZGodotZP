@@ -35,6 +35,8 @@ public partial class ZombiquariumScene
     private Node2D _fanoutLayer = null!;
     private ZenSceneLayer _fadeLayer = null!;
     private ZenSceneLayer _dialogLayer = null!;
+    private ZenSceneLayer _dialogUnderLayer = null!;
+    private ReanimPlayer? _pauseDialogZombie;
 
     // ---- views
     private sealed class ZombieView
@@ -61,7 +63,7 @@ public partial class ZombiquariumScene
     private Texture2D? _coinGlowTex, _goldDollarTex, _awardGlowTex, _star40Tex, _raysStarTex;
     private Texture2D? _dialogTl, _dialogTm, _dialogTr, _dialogCl, _dialogCm, _dialogCr, _dialogBl, _dialogBm, _dialogBr, _dialogHeader;
     private ReanimDefinition? _zombieDef, _sunDef, _coinGoldDef, _coinDiamondDef;
-    private MenuFont? _fontSun, _fontPrice, _fontProgress, _fontLevelLabel, _fontAdvice, _fontTitle, _fontBody, _fontButton, _fontSmallButton, _fontGameOverBody;
+    private MenuFont? _fontSun, _fontPrice, _fontProgress, _fontLevelLabel, _fontAdvice, _fontTitle, _fontDialogTitle, _fontAwardName, _fontBody, _fontButton, _fontSmallButton, _fontGameOverBody;
 
     private static readonly Color SunMoneyBlack = Colors.Black;
     private static readonly Color ProgressTextColor = new(224f / 255f, 187f / 255f, 98f / 255f, 1f);
@@ -102,7 +104,10 @@ public partial class ZombiquariumScene
         ["BEAT_GAME_MESSAGE1"] = "你获得了金向日葵作为战利品",
         ["BEAT_GAME_MESSAGE2"] = "哇哦！你集齐了所有的道具！现在是时候挑战无尽的试炼了！还有别忘了时不时去一趟你的禅境花园浇浇花锄锄草！",
         ["GOLD_SUNFLOWER_TROPHY"] = "金向日葵奖杯",
-        ["SUN"] = "阳光",
+        // v1.0.28 M24: CN_V2 reference mg_zombiquarium_b.png bottom progress reads
+        // 『僵尸水族馆 50/1000 太阳』 (the advice sentence still uses 阳光, matching its own
+        // key). cn_shared/prototype used 太阳 for Slot but 阳光 here was a port choice.
+        ["SUN"] = "太阳",
     };
 
     private string Loc(string key, string fallback)
@@ -185,8 +190,20 @@ public partial class ZombiquariumScene
             ? _assets.Font("cn36") ?? _loc?.HintFont ?? _assets.Font("HouseofTerror28")
             : _assets.Font("HouseofTerror28") ?? _loc?.HintFont;
         _fontTitle = chinese
+            // AwardScreen title (AwardScreen.cpp:176-179) stays FONT_DWARVENTODCRAFT24 -> CN cn36.
             ? _assets.Font("cn36") ?? _loc?.HintFont ?? _assets.Font("DwarvenTodcraft24")
             : _assets.Font("DwarvenTodcraft24") ?? _loc?.HintFont;
+        // v1.0.28 M07: LawnDialog headers (dialog frame/title) use the 24px CN face cn24b, not cn36
+        // (V127-09 mapping in LevelScene GameOver; CN_V2 f12943/fail_p4 ~22px ink).
+        _fontDialogTitle = chinese
+            ? _assets.Font("cn24b") ?? _loc?.HintFont ?? _assets.Font("DwarvenTodcraft24")
+            : _assets.Font("DwarvenTodcraft24") ?? _loc?.HintFont;
+        // v1.0.28 M19 / V128-46: AwardScreen DrawBottom name line Font_DWARVENTODCRAFT18YELLOW
+        // (NOT DwarvenTodcraft15, which is only the start-button face). CN uses cn19 like the
+        // LevelScene award name line.
+        _fontAwardName = chinese
+            ? _assets.Font("cn19") ?? _assets.Font("cn15") ?? _loc?.SmallFont
+            : _assets.Font("DwarvenTodcraft18Yellow") ?? _assets.Font("DwarvenTodcraft18") ?? _loc?.SmallFont;
         _fontBody = chinese
             ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _loc?.SmallFont
             : _assets.Font("BrianneTod16") ?? _loc?.SmallFont;
@@ -252,6 +269,43 @@ public partial class ZombiquariumScene
         AddChild(_fanoutLayer);
         _fadeLayer = new ZenSceneLayer { Name = "ScreenFade", ZIndex = 30, DrawAction = DrawFadeLayer };
         AddChild(_fadeLayer);
+        // v1.0.28 M09: 1051 LawnApp::DoPauseDialog adds the Zombie_paper anim_idle ReanimationWidget
+        // between the dialog frame and the dialog front (title/buttons). LevelScene already
+        // implements it; the dedicated Zombiquarium scene never drew it. Layer 39 draws the frame,
+        // the child ReanimPlayer draws above it, and _dialogLayer (40) draws the title/button.
+        _dialogUnderLayer = new ZenSceneLayer { Name = "DialogUnder", ZIndex = 39, DrawAction = DrawDialogUnderLayer };
+        AddChild(_dialogUnderLayer);
+        var paperDefinition = _assets.Reanim("Zombie_paper");
+        if (paperDefinition != null)
+        {
+            _pauseDialogZombie = new ReanimPlayer
+            {
+                Name = "PauseDialogZombie",
+                Position = new Vector2(337f, 220f),
+                ZIndex = 0,
+                Tint = Colors.White,
+                Opacity = 1f,
+                AutoAdvance = true,
+                Visible = false,
+                ProcessMode = ProcessModeEnum.Always,
+            };
+            _dialogUnderLayer.AddChild(_pauseDialogZombie);
+            try
+            {
+                _pauseDialogZombie.Configure(paperDefinition, "anim_idle", loop: true, speed: 1f);
+                _pauseDialogZombie.SeekFramePosition(0f);
+            }
+            catch (Exception exception)
+            {
+                GD.PushWarning($"ZOMBIQUARIUM pause Zombie_paper configure failed: {exception.Message}");
+                _pauseDialogZombie.QueueFree();
+                _pauseDialogZombie = null;
+            }
+        }
+        else
+        {
+            GD.PushWarning("ZOMBIQUARIUM pause Zombie_paper reanim missing");
+        }
         _dialogLayer = new ZenSceneLayer { Name = "Dialogs", ZIndex = 40, DrawAction = DrawDialogLayer };
         AddChild(_dialogLayer);
         QueueAllRedraws();
@@ -662,7 +716,7 @@ public partial class ZombiquariumScene
         if (plaque != null) canvas.DrawTextureRect(plaque, new Rect2(638f, 589f, 86f, 11f), false, Colors.White);
         // Text "%d / 1000 %s" at x = 600 + celWidth/2 = 679, baseline 589, DwarvenTodcraft12, (224,187,98).
         var pct = Math.Clamp(_sim.SunMoney, 0, 1000);
-        var sunWord = LocText("SUN", _loc?.IsChinese == true ? "阳光" : "sun");
+        var sunWord = LocText("SUN", _loc?.IsChinese == true ? "太阳" : "sun");
         var text = $"{pct} / 1000 {sunWord}";
         var font = _loc?.IsChinese == true ? _assets.Font("cn12") ?? _fontProgress : _fontProgress;
         DrawFontBaselineCentered(canvas, font, text, 679f, 589f, 1f, ProgressTextColor);
@@ -797,6 +851,16 @@ public partial class ZombiquariumScene
         if (_paused) DrawPauseDialog(canvas);
     }
 
+    /// <summary>v1.0.28 M09: dialog background below the Zombie_paper (LevelScene _pauseZombieLayer).</summary>
+    private void DrawDialogUnderLayer(CanvasItem canvas)
+    {
+        var show = _started && _paused && !_lostDialog && !_showAwardScreen;
+        if (_pauseDialogZombie != null)
+            _pauseDialogZombie.Visible = show;
+        if (show)
+            DrawNativeDialogFrame(canvas, PauseDialogRect);
+    }
+
     private void DrawNativeDialogFrame(CanvasItem canvas, Rect2 dialog)
     {
         // LawnDialog::Draw: thirteen dialog tiles. top row headerOffset=45; center rows 54 high;
@@ -842,11 +906,16 @@ public partial class ZombiquariumScene
 
     private Rect2 ComputeGameOverRect()
     {
-        // LawnDialog::CalcSize 83-139 with the GameOverDialog ctor: header = challenge name,
+        // LawnDialog::CalcSize 83-139 with the GameOverDialog ctor: header = [GAME_OVER],
         // lines = ZOMBIQUARIUM_DEATH_MESSAGE, footer = TRY_AGAIN, button mode FOOTER.
-        var header = LocalizedChallengeName();
+        // v1.0.28 M06: the LawnDialog header is [GAME_OVER] (the challenge name bug is fixed
+        // in DrawGameOverDialog); width must be measured from the same header text.
+        var header = LocText("GAME_OVER", _loc?.IsChinese == true ? "游戏结束" : "GAME OVER");
         var body = LocText("ZOMBIQUARIUM_DEATH_MESSAGE", "All your pet zombies have perished!");
-        var headerWidth = _fontTitle?.Measure(header, 1f) ?? 0f;
+        // v1.0.28 M07: LevelScene's V127-09 CN header mapping uses cn24b at 0.9 (ink ~92x22 vs
+        // 1051 93x20); measure/draw at the same scale so the dialog is not 10% too tall.
+        var titleScale = _loc?.IsChinese == true ? 0.9f : 1f;
+        var headerWidth = _fontDialogTitle?.Measure(header, titleScale) ?? 0f;
         var width = 36f + 46f + headerWidth; // contentInsets left/right + header width
         const float imageWidth = 107f + 120f + 93f; // topleft + topright + topmiddle
         if (width <= imageWidth) width = imageWidth;
@@ -856,7 +925,7 @@ public partial class ZombiquariumScene
             if (extra != 0) width += 93 - extra;
         }
         if (body.Length > 0) width += 93f;
-        var headerBlock = (_fontTitle?.LineHeight ?? 30f) + 10f;
+        var headerBlock = ((_fontDialogTitle?.LineHeight ?? 30f) * titleScale) + 10f;
         var bodyLines = 0;
         if (body.Length > 0)
         {
@@ -880,16 +949,20 @@ public partial class ZombiquariumScene
     {
         var rect = _gameOverRect;
         DrawNativeDialogFrame(canvas, rect);
-        var header = LocalizedChallengeName();
+        // v1.0.28 M06: 1051 Board::ZombiesWon 5206-5241 passes ZOMBIQUARIUM_DEATH_MESSAGE as
+        // the GameOverDialog body, whose header is always [GAME_OVER]; the old port put the
+        // challenge name (僵尸水族馆 / Zombiquarium) in the header instead of 游戏结束 / GAME OVER.
+        var header = LocText("GAME_OVER", _loc?.IsChinese == true ? "游戏结束" : "GAME OVER");
         var body = LocText("ZOMBIQUARIUM_DEATH_MESSAGE", "All your pet zombies have perished!");
         var centerX = rect.Position.X + rect.Size.X * 0.5f;
-        var headerBaseline = rect.Position.Y + 35f + 45f + (_fontTitle?.Base ?? 27f);
-        DrawFontBaselineCentered(canvas, _fontTitle, header, centerX, headerBaseline, 1f, ProgressTextColor);
+        var titleScale = _loc?.IsChinese == true ? 0.9f : 1f;
+        var headerBaseline = rect.Position.Y + 35f + 45f + (_fontDialogTitle?.Base ?? 27f) * titleScale;
+        DrawFontBaselineCentered(canvas, _fontDialogTitle, header, centerX, headerBaseline, titleScale, ProgressTextColor);
         if (_fontGameOverBody != null && body.Length > 0)
         {
             var lines = WrapLines(_fontGameOverBody, body, rect.Size.X - 36f - 46f - 4f);
             var lineHeight = Math.Max(1, _fontGameOverBody.LineHeight);
-            var bodyTop = rect.Position.Y + 35f + 45f + (_fontTitle?.LineHeight ?? 30f) + 6f;
+            var bodyTop = rect.Position.Y + 35f + 45f + (_fontDialogTitle?.LineHeight ?? 30f) * titleScale + 6f;
             for (var i = 0; i < lines.Count; i++)
             {
                 if (lines[i].Length == 0) continue;
@@ -910,11 +983,12 @@ public partial class ZombiquariumScene
 
     private void DrawPauseDialog(CanvasItem canvas)
     {
-        DrawNativeDialogFrame(canvas, PauseDialogRect);
+        // Frame is drawn on _dialogUnderLayer below the Zombie_paper (M09).
         var header = LocText("GAME_PAUSED", _loc?.IsChinese == true ? "游戏暂停" : "GAME PAUSED");
         var centerX = PauseDialogRect.Position.X + PauseDialogRect.Size.X * 0.5f;
-        var headerBaseline = PauseDialogRect.Position.Y + 35f + 15f + 45f + (_fontTitle?.Base ?? 27f);
-        DrawFontBaselineCentered(canvas, _fontTitle, header, centerX, headerBaseline, 1f, ProgressTextColor);
+        var titleScale = _loc?.IsChinese == true ? 0.9f : 1f;
+        var headerBaseline = PauseDialogRect.Position.Y + 35f + 15f + 45f + (_fontDialogTitle?.Base ?? 27f) * titleScale;
+        DrawFontBaselineCentered(canvas, _fontDialogTitle, header, centerX, headerBaseline, titleScale, ProgressTextColor);
         var resumeLabel = LocText("BACK_TO_GAME", _loc?.IsChinese == true ? "返回游戏" : "Back To Game");
         DrawStoneButton(canvas, PauseResumeRect, resumeLabel, false, PauseResumeRect.HasPoint(_pointer));
         var mainLabel = LocText("MAIN_MENU_BUTTON", _loc?.IsChinese == true ? "主菜单" : "Main Menu");
@@ -937,7 +1011,10 @@ public partial class ZombiquariumScene
             desc = LocText("BEAT_GAME_MESSAGE2", "You have collected all the trophies!");
             if (_sunflowerTex != null)
             {
-                var scale = 0.6f;
+                // 1051 AwardScreen: TodDrawImageCelCenterScaledF(Sunflower_trophy cel1, 325, 65, 0.6)
+                // — V128-42 confirms this port position/scale is the correct reference (the
+                // LevelScene generic AwardScreen was the one drawing it at (400,137)@0.7).
+                const float scale = 0.6f;
                 var w = _sunflowerTex.GetWidth() * scale;
                 var h = _sunflowerTex.GetHeight() * scale;
                 canvas.DrawTextureRect(_sunflowerTex, new Rect2(325f - w / 2f, 65f - h / 2f, w, h), false, Colors.White);
@@ -955,7 +1032,8 @@ public partial class ZombiquariumScene
         }
         // AwardScreen::DrawBottom 179-185.
         DrawFontBaselineCentered(canvas, _fontTitle, title, 400f, 58f, 1f, AwardTitleGold);
-        DrawFontBaselineCentered(canvas, _fontButton, name, 400f, 326f, 1f, Colors.White);
+        // v1.0.28 M19 / V128-46: name line uses DwarvenTodcraft18Yellow / cn19 (not the button face).
+        DrawFontBaselineCentered(canvas, _fontAwardName ?? _fontButton, name, 400f, 326f, 1f, Colors.White);
         if (_fontBody != null && desc.Length > 0)
         {
             var lines = WrapLines(_fontBody, desc, 230f);
@@ -970,12 +1048,19 @@ public partial class ZombiquariumScene
         }
         // Non-adventure AwardScreen (AwardScreen.cpp 127-132): primary = MAIN_MENU_BUTTON, top-right hidden.
         var hover = AwardPrimaryRect.HasPoint(_pointer);
-        var button = hover && _seedButtonGlowTex != null ? _seedButtonGlowTex : _seedButtonTex;
-        if (button != null) canvas.DrawTextureRect(button, AwardPrimaryRect, false, Colors.White);
+        // v1.0.28 V128-45: GameButton::Draw paints mButtonImage then mOverOverlayImage (Glow) on
+        // top when hovered. SeedChooser_Button_Glow.png is alpha-only (no opaque pixels), so
+        // replacing the base image made the button body vanish; draw base + overlay instead.
+        if (_seedButtonTex != null) canvas.DrawTextureRect(_seedButtonTex, AwardPrimaryRect, false, Colors.White);
         else canvas.DrawRect(AwardPrimaryRect, new Color(0.45f, 0.32f, 0.13f));
-        var label = LocText("AWARD_MAIN_MENU_BUTTON", _loc?.IsChinese == true ? "主菜单" : "MAIN MENU");
+        if (hover && _seedButtonGlowTex != null)
+            canvas.DrawTextureRect(_seedButtonGlowTex, AwardPrimaryRect, false, Colors.White);
+        // v1.0.28 V128-43: non-adventure primary start button label is [MAIN_MENU_BUTTON]
+        // (EN "Main Menu"); AWARD_MAIN_MENU_BUTTON is only the hidden top-right mMenuButton.
+        var label = LocText("MAIN_MENU_BUTTON", _loc?.IsChinese == true ? "主菜单" : "Main Menu");
         DrawFontBaselineCentered(canvas, _fontButton, label, AwardPrimaryRect.Position.X + AwardPrimaryRect.Size.X * 0.5f,
-            AwardPrimaryRect.Position.Y + 27f, 1f, ProgressTextColor);
+            // v1.0.28 V128-44: start button COLOR_LABEL/HILITE = (213,159,43) = AwardTitleGold.
+            AwardPrimaryRect.Position.Y + 27f, 1f, AwardTitleGold);
         // AwardScreen::Draw 333-335: white fade-in over 180 ticks (mFadeInCounter).
         if (_awardFadeInCounter > 0)
         {

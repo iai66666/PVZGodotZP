@@ -196,7 +196,7 @@ public sealed partial class LevelRuntime
         SeeingStarsCompleted = false;
         SeeingStarsMatchedPlantCount = 0;
         SeeingStarsCompletionCheckCount = 0;
-        GD.Print("LEVEL seeing stars start battle advice=ADVICE_FILL_IN_STARFRUIT targets=14");
+        GD.Print($"LEVEL seeing stars start battle advice=ADVICE_FILL_IN_STARFRUIT targets={SeeingStarsRules.TargetCount}");
     }
 
     /// <summary>Challenge::PlantAdded 2184-2196, called from Board::AddPlant after a seed-bank
@@ -262,7 +262,7 @@ public sealed partial class LevelRuntime
         var x = BoardGeometry.GridToPixelX(gridX) + 40f;
         var y = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40f;
         var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(_miniGamePreviouslyBeatenAtStart);
-        var reward = MiniGameChallengeRules.BuildAwardReward(kind);
+var reward = BuildMiniGameAwardReward(kind);
         SeeingStarsCompleted = true;
         SeeingStarsAwardSpawnCount++;
         SeeingStarsLastAwardGridX = gridX;

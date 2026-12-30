@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 3,
+  "index": 65,
+  "id": "izombie-5",
+  "area": 4,
+  "sub": 14,
+  "type": "izombie",
+  "displayName": "Dead Zeppelin",
+  "capabilities": {
+    "levelScene": true
+  },
+  "terrain": {
+    "kind": "night",
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "startingSun": 150,
+  "coinDropEnabled": true,
+  "seedBank": {
+    "mode": "locked",
+    "capacity": 4,
+    "seeds": []
+  },
+  "allowedZombies": [
+    "ZOMBIE",
+    "CONEHEAD_ZOMBIE",
+    "BUCKETHEAD_ZOMBIE"
+  ],
+  "isMinigame": true,
+  "minigameMode": "izombie",
+  "waves": {
+    "mode": "script",
+    "count": 1,
+    "firstCountdown": 0,
+    "hugeWave": {
+      "warningTicks": 0,
+      "triggerAtCountdown": 0
+    },
+    "script": [
+      {
+        "countdown": 0,
+        "zombies": []
+      }
+    ]
+  },
+  "music": {
+    "track": "cerebrawl",
+    "loopOffsetSeconds": 0
+  },
+  "ui": {
+    "label": "Dead Zeppelin"
+  },
+  "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": false,
+    "seedBankSlots": 4
+  },
+  "background": {
+    "texture": "background2.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 0,
+    "mowerRows": []
+  },
+  "readySetPlant": {
+    "enabled": false
+  },
+  "reward": {
+    "kind": "trophy",
+    "text": "You got a trophy!",
+    "awardTitleKey": "GOT_TROPHY",
+    "awardNameKey": "TROPHY",
+    "awardDescriptionKey": "UNLOCKED_I_ZOMBIE_LEVEL"
+  }
+}

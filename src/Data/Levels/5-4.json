@@ -660,9 +660,6 @@
   "nextLevel": "5-5",
   "reward": {
     "kind": "watering_can",
-    "unlockIds": [
-      "WATERING_CAN"
-    ],
     "money": 0,
     "text": "You found a Watering Can!",
     "dropTexture": "WateringCan.png",

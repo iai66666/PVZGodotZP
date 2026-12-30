@@ -120,6 +120,16 @@ public sealed class WaveRowPicker
         _mowerWave[row] = currentWave;
     }
 
+    /// <summary>v1.0.28 Board::InitSurvivalStage (1051 Board.cpp 1300-1303): a new survival
+    /// stage resets every mWaveRowGotLawnMowered[row] to -100 so the mower-loss row protection
+    /// from the previous stage no longer suppresses rows. Unlike <see cref="Reset"/> this
+    /// keeps the smooth-pick last/second-last counters untouched, exactly like the source loop.</summary>
+    public void ResetMowerHistory()
+    {
+        for (var row = 0; row < MaxRows; row++)
+            _mowerWave[row] = NeverMoweredWave;
+    }
+
     /// <summary>
     /// Raw row weight before smooth normalization (FUN_0040dc50 loop). For an mower-triggered
     /// row: d &lt;= 1 → 0.01, d == 2 → 0.5, d &gt;= 3 → 1.0. With
@@ -295,4 +305,3 @@ public sealed class WaveRowPicker
 
     private bool InRange(int row) => row >= 0 && row < MaxRows;
 }
-

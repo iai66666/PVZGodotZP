@@ -17,6 +17,8 @@ public sealed partial class LevelScene
 {
     private const string SurvivalSelectPage = "survival";
     private int _survivalFlagsPersisted;
+    private LevelRuntime? _survivalResumeRuntime;
+    private int _survivalResumeStageSeen;
     /// <summary>Last drawn GameOverDialog strings (probe assertions for the survival-specific header/body).</summary>
     internal string GameOverLastTitle { get; private set; } = string.Empty;
     internal string GameOverLastBody { get; private set; } = string.Empty;
@@ -75,7 +77,27 @@ public sealed partial class LevelScene
     /// writes only when the running best increases (Board::SurvivalSaveScore 5149-5164).</summary>
     private void SyncSurvivalProgress()
     {
-        if (_runtime == null || !_runtime.IsSurvivalMode || _selfTest || _awardNextLevelRequested)
+        if (_runtime == null || !_runtime.IsSurvivalMode || _awardNextLevelRequested)
+            return;
+        // v1.0.28 Board::StartLevel (1051 Board.cpp 1690-1695): when a survival stage > 0
+        // starts, the previous mid-level save is erased with
+        // EraseFile(GetSavedGameName(gameMode, playerInfo->mId)) before the battle begins.
+        // The port writes its resume slot only on Leave Game YES / app close and erases it on
+        // Continue, so a stale slot is normally unreachable (latent); enforce the invariant
+        // anyway. Never erase while the Continue prompt is still waiting for the player, and
+        // let a freshly replayed runtime adopt its current stage without clearing.
+        if (!ReferenceEquals(_survivalResumeRuntime, _runtime))
+        {
+            _survivalResumeRuntime = _runtime;
+            _survivalResumeStageSeen = _runtime.SurvivalStage;
+        }
+        if (!_resumePrompt && _pendingResume == null && SurvivalStageNeedsResumeClear(_survivalResumeStageSeen, _runtime.SurvivalStage))
+        {
+            _survivalResumeStageSeen = _runtime.SurvivalStage;
+            if (!_selfTest)
+                ClearCurrentLevelResume("survival-stage-advance");
+        }
+        if (_selfTest)
             return;
         var flags = _runtime.SurvivalFlagsCompleted;
         if (flags <= _survivalFlagsPersisted)
@@ -93,6 +115,11 @@ public sealed partial class LevelScene
     }
 
     /// <summary>Called from _Process right after a Won was persisted (LawnApp::CheckForGameEnd 1484-1501).</summary>
+    /// <summary>v1.0.28 Board::StartLevel 1690-1695: a survival stage strictly past the one
+    /// this runtime started on erases the previous mid-level save (latent invariant).</summary>
+    internal static bool SurvivalStageNeedsResumeClear(int seenStage, int currentStage) =>
+        currentStage > seenStage;
+
     private void ContinueSurvivalAfterWin(string source)
     {
         if (_runtime == null || !_runtime.IsSurvivalMode)

@@ -1073,8 +1073,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// Board::HasLevelAwardDropped (local 0x413a40): the award is falling/collecting or
     /// the level has been won. Ambient groans skip playing and do not reset the counter.
     /// </summary>
+    /// v1.0.28: delegate to the runtime property, which also includes the survival
+    /// 500-tick stage-clear window (1051 mLevelAwardSpawned || mNextSurvivalStageCounter).
     public bool HasLevelAwardDropped =>
-        _host is LevelRuntime runtime && (runtime.LevelAwardActive || runtime.Phase == LevelPhase.Won);
+        _host is LevelRuntime runtime && runtime.HasLevelAwardDropped;
     public bool IsFinalWaveStarted => _host is LevelRuntime runtime && runtime.WaveIndex >= runtime.WaveCount;
     public bool LastStandPreparationActive =>
         _host is LevelRuntime runtime && runtime.IsLastStandMode && !runtime.LastStandOnslaughtActive;

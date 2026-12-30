@@ -243,14 +243,8 @@ public partial class SelectorMenuScreen
             _storeOverlay = null;
             if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
                 return;
-            // SS:1001-1005 -> GameSelector.cpp 1186-1192: mGoToTreeNow -> KillGameSelector +
-            // PreNewGame(GAMEMODE_TREE_OF_WISDOM,false). ZenGardenRouter performs the real swap.
-            if (overlay.GoToTreeNow)
-            {
-                LogEvent("store_menu -> tree_of_wisdom");
-                ZenGardenRouter.EnterTreeOfWisdom(_userProfile?.Name, fromZen: false, source: "store_menu");
-                return;
-            }
+            // v1.0.28: TREE_OF_WISDOM is removed from the store, so mGoToTreeNow can no longer
+            // become true; the store always closes back to this selector.
             UpdateChangeUserHotspot();
         };
         AddChild(overlay);

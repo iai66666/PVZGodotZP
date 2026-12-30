@@ -1,3 +1,4 @@
+using System;
 using PVZGodotZP.Data;
 
 namespace PVZGodotZP.Level;
@@ -19,7 +20,26 @@ public sealed partial class LevelRuntime
     /// dropped reward; for the 5-10 replay it is the credits note (AWARD_CREDITS_ZOMBIENOTE) while
     /// the physical drop is COIN_AWARD_MONEY_BAG (Zombie.cpp 7199-7202), so both are kept apart.
     /// </summary>
-    public LevelRewardDefinition? AwardScreenReward => _awardScreenRewardOverride ?? _levelAwardReward ?? Definition.Reward;
+    public LevelRewardDefinition? AwardScreenReward
+    {
+        get
+        {
+            if (_awardScreenRewardOverride != null)
+                return _awardScreenRewardOverride;
+            var reward = _levelAwardReward ?? Definition.Reward;
+            // v1.0.28 V128-41 / 1051 AwardScreen.cpp:231-236: the AwardScreen shows the gold page
+            // when EarnedGoldTrophy() (threshold 48 across all three pages), regardless of whether
+            // the physical drop was COIN_AWARD_GOLD_SUNFLOWER or COIN_TROPHY. Fixed-reward
+            // minigames (Beghouled/Twist, Raining Seeds/Seeing Stars, Slot Machine) drop a trophy
+            // even for the 48th (Challenge::SpawnLevelAward has no 48 branch), so convert here when
+            // this newly-won minigame trophy brings the three-page total to 48.
+            if (IsMiniGameMode && reward != null &&
+                string.Equals(reward.EffectiveKind, MiniGameChallengeRules.Trophy, StringComparison.OrdinalIgnoreCase) &&
+                _miniGameTotalTrophiesBefore + 1 >= 48)
+                return MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.GoldSunflower);
+            return reward;
+        }
+    }
 
     /// <summary>v1.0.18 1051 AwardScreen::StartButtonPressed 394-397: after the FIRST-CLEAR 5-10
     /// trophy page the persisted profile is Level==1 && HasFinishedAdventure, so the primary button

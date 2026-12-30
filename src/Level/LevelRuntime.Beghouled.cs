@@ -704,7 +704,7 @@ public sealed partial class LevelRuntime
     {
         if (_levelAwardActive || _levelAwardCollecting) return;
         var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(_miniGamePreviouslyBeatenAtStart);
-        var reward = MiniGameChallengeRules.BuildAwardReward(kind);
+var reward = BuildMiniGameAwardReward(kind);
         var x = BoardGeometry.GridToPixelX(gridX) + 40f;
         var y = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40f;
         BeginLevelAward(reward, x, y);

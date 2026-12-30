@@ -243,6 +243,22 @@ public sealed partial class PlantActor : Actor
         // Plant::AnimateNuts health-stage image override (track anim_face -> CRACKED1/2).
         // Data comes from Definition.HealthStages; the stage particle fires once per change.
         ApplyHealthStage();
+        // v1.0.28 I,Zombie: source IZombieSetupPlant sets all reanim rates to 0 and Potato Mine
+        // immediately plays anim_armed. Logic components keep running; only the pose freezes.
+        if (State.IZombieFrozenAnimation)
+        {
+            if (State.Definition.FindComponent("proximityMine") is { } izMine)
+                ApplyProximityMineVisual(izMine);
+            // Plant::Draw 4076-4079 -> IZombieDrawPlant: every plant is drawn as a ghost with
+            // the main pass tinted (255,201,160) (plus offset beige silhouette passes and a
+            // white filter). The port applies the main-pass tint; the body pose is frozen.
+            // Tint (255,201,160) + a warm additive pass approximates the original's beige
+            // silhouette copies at (+4,+4)/(+2,+2)/(-2,-2) and the white-filter ghost pass.
+            Sprite?.SetColorOverride(new Color(1f, 201f / 255f, 160f / 255f, 1f),
+                new Color(0.42f, 0.33f, 0.24f, 1f));
+            FreezeIZombieAnimations();
+            return;
+        }
         // r153 P_31 PUMPKIN: inner plant draws the shell back group; the shell hides its own back
         // while a normal-position plant is present (Plant::Draw 3967-4023).
         ApplyPumpkinShellVisual();
@@ -970,6 +986,17 @@ public sealed partial class PlantActor : Actor
     ///    hidden to only that track (original ShowOnlyTrack("anim_glow")), rate armed-2, attached
     ///    through the body's anim_light track (GetAttachOverlayTransform, base = anim_armed start).
     /// </summary>
+    private void FreezeIZombieAnimations()
+    {
+        if (Sprite?.Body is { } body) body.AutoAdvance = false;
+        if (Sprite?.Head is { } head) head.AutoAdvance = false;
+        if (Sprite?.Companion is { } companion) companion.AutoAdvance = false;
+        if (Sprite?.ExtraHeads is { Count: > 0 } extras)
+            for (var i = 0; i < extras.Count; i++)
+                if (extras[i] is { } extra) extra.AutoAdvance = false;
+        if (_glowPlayer is not null) _glowPlayer.AutoAdvance = false;
+    }
+
     private void ApplyProximityMineVisual(ComponentDefinition mine)
     {
         var sprite = Sprite!;

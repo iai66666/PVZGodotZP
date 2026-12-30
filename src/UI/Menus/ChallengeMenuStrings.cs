@@ -6,6 +6,8 @@ namespace PVZGodotZP.UI.Menus;
 /// <summary>
 /// R165 ChallengeScreen text. Every title/name below is copied verbatim from the 1.0.0.1051
 /// LawnStrings (EN base + CN V2 GB18030 text) captured in docs/evidence/R165/menus;
+/// v1.0.28: CN values re-verified against the CN_V2 reference install's properties/LawnStrings.txt
+/// (the port cn_shared JSON is from a different 图鉴加强 CN install and diverges for these keys);
 /// CHALLENGE_NOT_AVAILABLE is the only port-added notice (for the 17 unimplemented MiniGames
 /// placeholders, which must not pretend to be original trophy-locked content).
 /// </summary>
@@ -79,6 +81,18 @@ public static class ChallengeMenuStrings
         ["SCARY_POTTER_8"] = "Another Chain Reaction",
         ["SCARY_POTTER_9"] = "Ace of Vase",
         ["SCARY_POTTER_ENDLESS"] = "Vasebreaker Endless",
+        // v1.0.28: I, Zombie 1..9 + Endless, original EN LawnStrings (LawnStrings_almanac_en.json).
+        ["I_ZOMBIE_1"] = "I, Zombie",
+        ["I_ZOMBIE_2"] = "I, Zombie Too",
+        ["I_ZOMBIE_3"] = "Can You Dig It?",
+        ["I_ZOMBIE_4"] = "Totally Nuts",
+        ["I_ZOMBIE_5"] = "Dead Zeppelin",
+        ["I_ZOMBIE_6"] = "Me Smash!",
+        ["I_ZOMBIE_7"] = "ZomBoogie",
+        ["I_ZOMBIE_8"] = "Three Hit Wonder",
+        ["I_ZOMBIE_9"] = "All your brainz r belong to us",
+        ["I_ZOMBIE_ENDLESS"] = "I, Zombie Endless",
+        ["ONE_MORE_IZOMBIE_TOOLTIP"] = "Earn 1 more I, Zombie trophy to unlock",
         ["FINISH_ADVENTURE_TOOLTIP"] = "Finish adventure mode to unlock",
         ["ONE_MORE_SCARY_POTTER_TOOLTIP"] = "Earn 1 more vasebreaker trophy to unlock",
         ["ONE_MORE_SURVIVAL_TOOLTIP"] = "Earn 1 more survival trophy to unlock",
@@ -158,10 +172,22 @@ public static class ChallengeMenuStrings
         ["SCARY_POTTER_8"] = "另一个连锁反应",
         ["SCARY_POTTER_9"] = "罐子王牌",
         ["SCARY_POTTER_ENDLESS"] = "无尽的试炼",
+        // v1.0.28: I, Zombie 1..9 + Endless, original CN_V2 LawnStrings (CN shop strings).
+        ["I_ZOMBIE_1"] = "我是僵尸！",
+        ["I_ZOMBIE_2"] = "我也是僵尸！",
+        ["I_ZOMBIE_3"] = "你能铲了它么？",
+        ["I_ZOMBIE_4"] = "完全傻了",
+        ["I_ZOMBIE_5"] = "死亡飞艇",
+        ["I_ZOMBIE_6"] = "我烂了！",
+        ["I_ZOMBIE_7"] = "僵尸摇摆",
+        ["I_ZOMBIE_8"] = "三连击",
+        ["I_ZOMBIE_9"] = "你所有大脑 都是属于我的",
+        ["I_ZOMBIE_ENDLESS"] = "我是僵尸无尽版",
+        ["ONE_MORE_IZOMBIE_TOOLTIP"] = "再打一次我是僵尸模式, 以战利品来解锁",
         ["FINISH_ADVENTURE_TOOLTIP"] = "完成冒险模式来解锁",
         ["ONE_MORE_SCARY_POTTER_TOOLTIP"] = "再打一次砸花瓶模式, 以战利品来解锁",
         ["ONE_MORE_SURVIVAL_TOOLTIP"] = "再打一次生存模式, 以战利品来解锁",
-        ["ONE_MORE_CHALLENGE_TOOLTIP"] = "再完成1个迷你他游戏来解锁",
+        ["ONE_MORE_CHALLENGE_TOOLTIP"] = "完成更多的迷你游戏来解锁",
         ["10_SURVIVAL_TOOLTIP"] = "获得10个生存模式战利品来解锁",
         ["LONGEST_STREAK"] = "最长连胜： {STREAK}",
         ["COUNT_FLAGS"] = "{COUNT}轮",

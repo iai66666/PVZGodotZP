@@ -244,7 +244,11 @@ public static class GameDataLoader
                 errors.Add($"Level {level.Id} has negative starting sun.");
             }
 
-            if (level.AvailableSeedCount is < 1 or > 40)
+            // v1.0.28 I,Zombie: the packet bank is fixed by IZombieRules.BankSeedIds, not by
+            // plant seeds in seedBank/cards, so AvailableSeedCount is legitimately 0.
+            var izombieLevel = string.Equals((level.Definition?.MinigameMode ?? string.Empty).Trim(),
+                "izombie", StringComparison.OrdinalIgnoreCase);
+            if (!izombieLevel && level.AvailableSeedCount is < 1 or > 40)
             {
                 errors.Add($"Level {level.Id} availableSeedCount {level.AvailableSeedCount} is outside 1..40.");
             }

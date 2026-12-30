@@ -10,7 +10,7 @@ namespace PVZGodotZP.Level;
 
 /// <summary>
 /// v1.0.21 presentation for It's Raining Seeds (creates the shared usable seed-packet layer)
-/// and Seeing Stars (14 ghost Starfruit outlines + forced chooser slot 0).
+/// and Seeing Stars (13 ghost Starfruit outlines + forced chooser slot 0).
 /// Challenge::DrawArtChallenge 2062-2085: tint Color(255,255,255,100) (ColorizeImages) and
 /// draw Plant::DrawSeedType(STARFRUIT) at GridToPixelX/Y for every outlined cell with no
 /// normal-position plant. SeedChooserScreen ctor 192-202 pre-banks Starfruit in slot 0.

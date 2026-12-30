@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.Core.ZenGarden;
 
 namespace PVZGodotZP.Level;
 
@@ -64,6 +65,14 @@ public static class ZenGardenRouter
     public static void ArmZen(string? profileName = null, bool tutorial = false, string source = "menu",
         bool fromTreeOfWisdom = false, string? probe = null)
     {
+        // v1.0.28: no launch request may be staged while Zen runtime is disabled.
+        if (!ZenGardenFeatureGate.RuntimeEnabled)
+        {
+            _pendingZen = null;
+            _pendingTree = null;
+            GD.Print($"ZEN route BLOCKED (disabled) arm profile={profileName ?? "(current)"} source={source}");
+            return;
+        }
         _pendingZen = new ZenLaunchRequest
         {
             ProfileName = profileName, Tutorial = tutorial, Source = source,
@@ -74,16 +83,30 @@ public static class ZenGardenRouter
     public static bool EnterZenGarden(string? profileName = null, bool tutorial = false, string source = "menu",
         bool fromTreeOfWisdom = false, string? probe = null)
     {
-        ArmZen(profileName, tutorial, source, fromTreeOfWisdom, probe);
-        GD.Print($"ZEN route -> zen profile={profileName ?? "(current)"} tutorial={tutorial} source={source} fromTree={fromTreeOfWisdom}");
-        return ChangeSceneDeferred(ZenScenePath);
+        // v1.0.28: Zen Garden entry is disabled for every source (selector/award/store/ToW).
+        _pendingZen = null;
+        _pendingTree = null;
+        GD.Print($"ZEN route BLOCKED (disabled) -> zen profile={profileName ?? "(current)"} tutorial={tutorial} source={source} fromTree={fromTreeOfWisdom}");
+        return false;
     }
 
     public static bool EnterTreeOfWisdom(string? profileName = null, bool fromZen = false, string source = "zen")
     {
-        _pendingTree = new TreeOfWisdomLaunchRequest { ProfileName = profileName, FromZen = fromZen, Source = source };
-        GD.Print($"ZEN route -> tree profile={profileName ?? "(current)"} fromZen={fromZen} source={source}");
-        return ChangeSceneDeferred(TreeOfWisdomScenePath);
+        // v1.0.28: Tree of Wisdom entry is disabled for every source.
+        _pendingZen = null;
+        _pendingTree = null;
+        GD.Print($"ZEN route BLOCKED (disabled) -> tree profile={profileName ?? "(current)"} fromZen={fromZen} source={source}");
+        return false;
+    }
+
+    /// <summary>Boot/dev --scene guard: direct loading of the removed Zen scenes is refused.</summary>
+    public static bool IsDisabledScenePath(string? scenePath)
+    {
+        if (ZenGardenFeatureGate.RuntimeEnabled || string.IsNullOrWhiteSpace(scenePath))
+            return false;
+        var key = scenePath.Trim();
+        return string.Equals(key, ZenScenePath, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(key, TreeOfWisdomScenePath, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool ReturnToMainMenu(string? profileName = null)

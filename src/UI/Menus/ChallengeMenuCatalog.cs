@@ -46,7 +46,8 @@ public sealed class ChallengeMenuEntry
 /// R165 menu-side view of the three original ChallengeScreen pages. Layout (row/col/icon) is
 /// copied from gChallengeDefs in PvZ-Portable ChallengeScreen.cpp (1.0.0.1051).
 ///  - MiniGames: 20 original cells, 3 R165-playable (in-memory MiniGameCatalog table).
-///  - Puzzle: the 10 original Scary Potter cells (5x2), all playable; I, Zombie not listed (lead scope).
+///  - Puzzle: the 10 Scary Potter cells (row0/1) + the 10 I, Zombie cells (row2/3), all 20
+///    playable (v1.0.28: I, Zombie 1..9 + Endless added from gChallengeDefs 76-85).
 ///  - Survival: the 11 cells the original page actually shows (5 normal + 5 hard + Pool Endless at r2c2).
 /// Trophy counts follow LaunchApp::HasBeatenChallenge/GetNumTrophies: survival normal needs 5 flags,
 /// hard 10; endless never earns a trophy; the page totals stay the original 20 / 18 / 10.
@@ -183,6 +184,24 @@ public static class ChallengeMenuCatalog
                 IconIndex = 10,
                 NameKey = endless ? "SCARY_POTTER_ENDLESS" : $"SCARY_POTTER_{i + 1}",
                 LevelId = endless ? "P-SP-ENDLESS" : $"P-SP-{i + 1}",
+                Playable = true,
+                IsEndless = endless,
+            });
+        }
+        // v1.0.28: gChallengeDefs 76-85 — I, Zombie 1..9 + I, Zombie Endless on the Puzzle
+        // page, rows 2/3 cols 0..4 (page-index 10..19), icon cel 11 for all ten. LevelIds are
+        // the documented runtime convention izombie-1..9 / izombie-endless (r165-vasebreaker).
+        for (var i = 0; i < 10; i++)
+        {
+            var endless = i == 9;
+            list.Add(new ChallengeMenuEntry
+            {
+                Page = ChallengeMenuPage.Puzzle,
+                Row = 2 + i / 5,
+                Col = i % 5,
+                IconIndex = 11,
+                NameKey = endless ? "I_ZOMBIE_ENDLESS" : $"I_ZOMBIE_{i + 1}",
+                LevelId = endless ? "izombie-endless" : $"izombie-{i + 1}",
                 Playable = true,
                 IsEndless = endless,
             });
@@ -346,14 +365,13 @@ public static class ChallengeMenuCatalog
     /// <summary>LawnApp::TrophiesNeedForGoldSunflower 3273-3277: the page totals of SURVIVAL,
     /// CHALLENGE and PUZZLE. ChallengeRecords also holds non-trophy values (partial survival
     /// flags, endless streaks, TREE_OF_WISDOM); TrophiesGot applies HasBeatenChallenge, so none
-    /// of those count. (I, Zombie is not a page in this port.)</summary>
+    /// of those count. v1.0.28: Puzzle includes I, Zombie (9 trophies; Endless never counts).</summary>
     public static int TrophiesAllPages(IReadOnlyDictionary<string, int>? records) =>
         TrophiesGot(PageMinigames, records) + TrophiesGot(PageSurvival, records) + TrophiesGot(PagePuzzle, records);
 
-    /// <summary>1051 LawnApp::TrophiesNeedForGoldSunflower reference threshold (48). The
-    /// current port catalogs only model 20 Mini-Games + 10 Survival + 9 Scary Potter = 39
-    /// awardable trophies; I,Zombie / Vasebreaker cells are not catalogued yet. The original
-    /// 48 is kept for parity tests/comments only; product gating uses TrophiesAvailable().</summary>
+    /// <summary>1051 LawnApp::TrophiesNeedForGoldSunflower threshold (48) = 20 Mini-Games +
+    /// 10 Survival + 18 Puzzle (9 Scary Potter + 9 I, Zombie; both Endless modes award none).
+    /// v1.0.28: all 48 are now catalogued and awardable, so TrophiesAvailable() == 48.</summary>
     public const int OriginalGoldSunflowerTrophyTotal = 48;
 
     /// <summary>Number of trophy cells the current page catalog can actually award: every
@@ -371,9 +389,8 @@ public static class ChallengeMenuCatalog
         return count;
     }
 
-    /// <summary>Sum of the three original trophy pages: currently 20 + 10 + 9 = 39.
-    /// When the missing I,Zombie / Vasebreaker cells are catalogued this grows to 48
-    /// automatically (lead decision 2026-12-30 for v1.0.26: no strict-48 dead gate).</summary>
+    /// <summary>Sum of the three original trophy pages: 20 + 10 + 18 = 48 (v1.0.28, with
+    /// I, Zombie 1..9 added; both endless cells never award a trophy). Matches 1051.</summary>
     public static int TrophiesAvailable() =>
         TrophiesAvailable(PageMinigames) + TrophiesAvailable(PageSurvival) + TrophiesAvailable(PagePuzzle);
 
@@ -391,13 +408,30 @@ public static class ChallengeMenuCatalog
     public static bool EarnedGoldTrophy(bool adventureFinished, IReadOnlyDictionary<string, int>? records) =>
         adventureFinished && TrophiesAvailable() > 0 && TrophiesAllPages(records) >= TrophiesAvailable();
 
+    /// <summary>True for the 10 I, Zombie cells (row2/3).</summary>
+    public static bool IsIZombieEntry(ChallengeMenuEntry entry) =>
+        entry.Page == ChallengeMenuPage.Puzzle && entry.Row >= 2;
+
     /// <summary>LawnApp::HasBeatenChallenge count over the ten Scary Potter cells (SP_ENDLESS never beaten).</summary>
     public static int ScaryPotterBeatenCount(IReadOnlyDictionary<string, int>? records)
     {
         var count = 0;
         foreach (var entry in PuzzleEntries)
         {
-            if (entry.IsEndless) continue;
+            if (IsIZombieEntry(entry) || entry.IsEndless) continue;
+            if (TryGetRecord(records, entry.LevelId, out var record) && IsBeaten(entry, record))
+                count++;
+        }
+        return count;
+    }
+
+    /// <summary>1051 MoreTrophiesNeeded I, Zombie counter: beaten I_ZOMBIE_1..9 (Endless never beaten).</summary>
+    public static int IZombieBeatenCount(IReadOnlyDictionary<string, int>? records)
+    {
+        var count = 0;
+        foreach (var entry in PuzzleEntries)
+        {
+            if (!IsIZombieEntry(entry) || entry.IsEndless) continue;
             if (TryGetRecord(records, entry.LevelId, out var record) && IsBeaten(entry, record))
                 count++;
         }
@@ -434,6 +468,19 @@ public static class ChallengeMenuCatalog
             return index == 3 ? 1 : 2;
         if (entry.Page == ChallengeMenuPage.Puzzle)
         {
+            if (IsIZombieEntry(entry))
+            {
+                // ChallengeScreen.cpp 282-300: completed = beaten I, Zombie cells; index is
+                // mode - I_ZOMBIE_1 (page index 10..19 -> 0..9). Before I_ZOMBIE_4, after
+                // AdventureFinished, or while <3 IZ are beaten the normal sequential clamp
+                // applies; otherwise I_ZOMBIE_4 shows the single-trophy lock and the rest are
+                // hidden (the pre-adventure IZ4 tooltip is FINISH_ADVENTURE_TOOLTIP).
+                var modeIndex = index - 10;
+                var izCompleted = IZombieBeatenCount(records);
+                if (modeIndex < 3 || adventureFinished || izCompleted < 3)
+                    return Math.Clamp(modeIndex - izCompleted, 0, 9);
+                return modeIndex == 3 ? 1 : 2;
+            }
             var completed = ScaryPotterBeatenCount(records);
             if (index < 3 || adventureFinished || completed < 3)
                 return Math.Clamp(index - completed, 0, 9);
@@ -497,6 +544,12 @@ public static class ChallengeMenuCatalog
             return string.Empty;
         if (entry.Page == ChallengeMenuPage.Puzzle)
         {
+            if (IsIZombieEntry(entry))
+            {
+                if (entry.PageIndex == 13 && !adventureFinished)
+                    return "FINISH_ADVENTURE_TOOLTIP";
+                return "ONE_MORE_IZOMBIE_TOOLTIP";
+            }
             if (entry.PageIndex == 3 && !adventureFinished)
                 return "FINISH_ADVENTURE_TOOLTIP";
             return "ONE_MORE_SCARY_POTTER_TOOLTIP";

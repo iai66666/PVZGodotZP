@@ -226,10 +226,22 @@ public sealed partial class LevelScene
     /// </summary>
     private void DrawBeghouledMatchLabel(CanvasItem canvas)
     {
-        var font = _fontSmall ?? _fontHint ?? _fontSun;
+        // v1.0.28 M02: 1051 Board::DrawProgressMeter 6696-6701 + 6756: the match string is
+        // StrFormat("%d / %d %s", score, 75, [MATCHES]), DwarvenTodcraft12, colour (224,187,98),
+        // drawn at (679, 589) BEFORE the LEVEL PROGRESS plaque. TodDrawString y is the baseline
+        // (ZombiquariumScene.Draw 663-668 already uses the same baseline-589 convention); the old
+        // port centred an 18px ink box at y=594.5, overlaying the localized plaque text, and
+        // omitted the source spaces around '/'.
+        var font = _loc.IsChinese
+            ? _assets.Font("cn12") ?? _fontSmall ?? _fontHint ?? _fontSun
+            : _assets.Font("DwarvenTodcraft12") ?? _fontSmall ?? _fontHint ?? _fontSun;
         if (font == null) return;
-        var text = $"{_runtime.BeghouledScore}/75 {_loc.Text("MATCHES", "matches")}";
-        font.DrawCentered(canvas, text, new Vector2(679f, 594.5f), 1f,
+        // v1.0.28 M22: CN_V2 reference f_tour_53 shows the bottom label 『宝石迷阵 0/75 比赛』;
+        // the port's cn_shared MATCHES string is 『达成』 (a different CN localisation), so use
+        // the CN_V2 wording for the in-level label. EN keeps [MATCHES] = Matches.
+        var matchesWord = _loc.IsChinese ? "比赛" : _loc.Text("MATCHES", "Matches");
+        var text = $"{_runtime.BeghouledScore} / 75 {matchesWord}";
+        DrawFontBaselineCentered(canvas, font, text, 679f, 589f, 1f,
             new Color(224f / 255f, 187f / 255f, 98f / 255f));
     }
 
@@ -267,7 +279,11 @@ public sealed partial class LevelScene
             {
                 var center = new Vector2(BoardGeometry.GridToPixelX(_runtime.BeghouledHoverX) + 80f,
                     BoardGeometry.GridToPixelY(_runtime.BeghouledHoverX, row, _plan.Terrain) + 100f);
-                var rotation = -(_runtime.BattleTick % 1000) * (2f * MathF.PI * 0.001f);
+                // v1.0.28 M04: 1051 Challenge::DrawBeghouled 2351-2366 rotates the twist overlay by
+                // -mMainCounter * 2*PI * 0.01f (EN1051 Challenge.cpp:2361), i.e. one full turn every
+                // 100 ticks (1 s). The old port used 0.001f (10 s per turn), 10x too slow. Modulo 100
+                // is rotation-equivalent and avoids float drift; mMainCounter is BattleTick.
+                var rotation = -((_runtime.BattleTick % 100) * 2f * MathF.PI * 0.01f);
                 canvas.DrawSetTransform(center, rotation, Vector2.One);
                 canvas.DrawTexture(overlay,
                     new Vector2(-overlay.GetWidth() * 0.5f, -overlay.GetHeight() * 0.5f),

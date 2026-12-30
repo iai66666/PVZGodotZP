@@ -22,6 +22,10 @@ public sealed partial class LevelRuntime
         // is retained only because original PickZombieWaves consumed those RNG draws at InitLevel.
         if (ScaryPotterActive)
             return;
+        // v1.0.28 I,Zombie: Challenge::UpdateZombieSpawning returns for IsIZombieLevel; the 40
+        // source waves exist only for the shared PickZombieWaves RNG consumed in the ctor.
+        if (IZombieActive)
+            return;
         // v1.0.21 SLOT_MACHINE: Board::UpdateZombieSpawning 5277-5281 returns while
         // TUTORIAL_SLOT_MACHINE_PULL; no wave countdown advances until the first paid pull.
         if (SlotMachineActive && !_slotMachineHasPulled)
@@ -46,8 +50,6 @@ public sealed partial class LevelRuntime
         // Runs before every early return / win check so the last wave drains and a pending
         // follower can never be skipped by WinLevel or by _waveIndex >= WaveCount.
         PumpPendingWaveSpawns();
-        if (_levelAwardActive)
-            return;
         // 原版 mFinalWaveSoundCounter 在函数最前面递减（最后一波后 _waveIndex 已到头）。
         if (_finalWaveCueCountdown > 0)
         {
@@ -61,6 +63,13 @@ public sealed partial class LevelRuntime
                          "sfx=finalwave.ogg");
             }
         }
+        // v1.0.28 Board::UpdateZombieSpawning 5391-5392: HasLevelAwardDropped() returns
+        // after the final-wave sound counter (5376-5383) and before the rise-from-grave /
+        // wave countdown / huge-wave blocks. HasLevelAwardDropped covers the dropped award,
+        // the Won phase and the survival 500-tick stage-clear (mLevelAwardSpawned ||
+        // mNextSurvivalStageCounter > 0, 5304-5308); _levelAwardActive alone missed the clear.
+        if (HasLevelAwardDropped)
+            return;
         // Board::UpdateZombieSpawning 5286-5293: decremented at the top of the tick, before
         // the mCurrentWave==mNumWaves early return. At zero the grave pass spawns one rising
         // zombie for each valid stone, independent of the normal wave table.
@@ -141,9 +150,15 @@ public sealed partial class LevelRuntime
             else
             {
                 var warning = Math.Max(1, waves.HugeWaveWarningTicks);
-                if (_hugeWaveCountdown == Math.Max(0, warning - 350))
+                // v1.0.28 Board::UpdateZombieSpawning 5420-5436: day/pool/fog/roof (scheme-1
+                // tunes) call Music::StartBurst at mHugeWaveCountDown == 400 (warning 750 =>
+                // 350 ticks after the warning starts); NIGHT_MOONGRAINS (scheme 2) calls it at
+                // 700 (only 50 ticks after). The old shared warning-350 trigger fired the night
+                // tune 300 ticks late.
+                var nightTune = string.Equals(Audio.LastMusicTrack, "nightmusic", StringComparison.OrdinalIgnoreCase);
+                var burstAt = HugeWaveBurstTriggerCountdown(warning, nightTune);
+                if (_hugeWaveCountdown == burstAt)
                 {
-                    // Grasswalk 音乐在 400（750-350）进入 huge burst。
                     if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, true);
                 }
                 return;
@@ -233,6 +248,12 @@ public sealed partial class LevelRuntime
             GD.Print($"LEVEL final wave banner added battle={BattleTick} x=0 y=30 layer=above_ui reanim=FinalWave");
         }
     }
+
+    /// <summary>v1.0.28 Board::UpdateZombieSpawning 5420-5436: huge-wave warning countdown
+    /// value at which Music::StartBurst is called. Day/pool/fog/roof (scheme 1) start at 400
+    /// (750-tick warning - 350); NIGHT_MOONGRAINS (scheme 2) starts at 700 (warning - 50).</summary>
+    internal static int HugeWaveBurstTriggerCountdown(int warningTicks, bool nightTune) =>
+        Math.Max(0, warningTicks - (nightTune ? 50 : 350));
 
     /// <summary>r118 Board::RowCanHaveZombieType (Board.cpp:2519-2572, adventure path).
     /// RowCanHaveZombies = playable row; pool rows restrict types and are empty for ordinary
@@ -614,6 +635,8 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void UpdateLoseCheck()
     {
+        if (IZombieActive)
+            return; // v1.0.28 I,Zombie: reaching the house is DieNoLoot, not a loss cutscene
         if (Bridge is not IActorCombatBridge combat || _houseEntryActive)
             return;
         foreach (var snapshot in combat.SnapshotActors())

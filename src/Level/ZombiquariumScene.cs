@@ -201,20 +201,17 @@ public partial class ZombiquariumScene : Control
 
     private static int CountTrophies(UserProfile profile)
     {
-        if (profile.ChallengeRecords == null) return 0;
-        var count = 0;
-        foreach (var pair in profile.ChallengeRecords) if (pair.Value > 0) count++;
-        return count;
+        // v1.0.28 M32: the 48-trophy gold AwardScreen test uses HasBeatenChallenge trophies only
+        // (LawnApp::TrophiesNeedForGoldSunflower / GetNumTrophies(SURVIVAL)+CHALLENGE+PUZZLE).
+        // Counting every ChallengeRecords value > 0 counted partial survival flags, endless
+        // streaks, TREE_OF_WISDOM and unknown keys (v118 B13 fixed the same helper in LevelScene).
+        return ChallengeMenuCatalog.TrophiesAllPages(profile.ChallengeRecords);
     }
 
     private static int CountChallengePageTrophies(UserProfile profile)
     {
-        if (profile.ChallengeRecords == null) return 0;
-        var count = 0;
-        foreach (var pair in profile.ChallengeRecords)
-            if (pair.Value > 0 && pair.Key.StartsWith(MiniGameCatalog.RecordKeyPrefix, StringComparison.OrdinalIgnoreCase))
-                count++;
-        return count;
+        // v1.0.28 M32: AwardScreen.cpp:253 GetNumTrophies(CHALLENGE_PAGE_CHALLENGE) <= 17.
+        return ChallengeMenuCatalog.TrophiesGot(ChallengeMenuCatalog.PageMinigames, profile.ChallengeRecords);
     }
 
     private void Fail(string message)
@@ -273,6 +270,7 @@ public partial class ZombiquariumScene : Control
         if (_paused || _lostDialog)
         {
             _dialogLayer?.QueueRedraw();
+            _dialogUnderLayer?.QueueRedraw(); // M09: redraw the pause frame + Zombie_paper visibility
             _probe?.Tick(delta);
             return;
         }
@@ -655,7 +653,7 @@ public partial class ZombiquariumScene : Control
                 AudioDirector.Instance?.StopSfx("win");
                 AudioDirector.Instance?.PlayMusic("zen_garden", 0.0, 0f, 0f, 0.0);
                 GD.Print($"ZOMBIQUARIUM AWARD_SCREEN kind={(_awardGold ? "gold_sunflower" : "trophy")} " +
-                         $"challengePageTrophies={_challengePageTrophiesAfter} primary=AWARD_MAIN_MENU_BUTTON");
+                         $"challengePageTrophies={_challengePageTrophiesAfter} primary=MAIN_MENU_BUTTON");
                 QueueAllRedraws();
             }
             else
@@ -678,7 +676,7 @@ public partial class ZombiquariumScene : Control
     {
         if (!_showAwardScreen || _exitRequested) return;
         PlayUiClick();
-        GD.Print($"ZOMBIQUARIUM AWARD_BUTTON key=AWARD_MAIN_MENU_BUTTON kind={(_awardGold ? "gold_sunflower" : "trophy")} -> minigames page");
+        GD.Print($"ZOMBIQUARIUM AWARD_BUTTON key=MAIN_MENU_BUTTON kind={(_awardGold ? "gold_sunflower" : "trophy")} -> minigames page");
         ReturnToMiniGames("award-main-menu");
     }
 

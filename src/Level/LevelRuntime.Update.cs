@@ -139,6 +139,13 @@ public sealed partial class LevelRuntime
             _progressMeterWidth = (int)(150f * slotSun / 2000f + 0.5f);
             return;
         }
+        // v1.0.28 I,Zombie: Challenge::IZombieUpdate 4913 sets mProgressMeterWidth =
+        // TodAnimateCurve(0,5,score,0,150,CURVE_LINEAR); the wave meter formula never applies.
+        if (IZombieActive)
+        {
+            _progressMeterWidth = Math.Clamp((int)(150f * _izombieScore / 5f), 0, 150);
+            return;
+        }
         // v1.0.21 Beghouled: Challenge::UpdateBeghouled 1297 drives mProgressMeterWidth from the
         // match score (0..75 -> 0..150); the wave-progress formula below must not overwrite it.
         if (BeghouledActive)
@@ -371,6 +378,11 @@ public sealed partial class LevelRuntime
         // HasConveyorBeltSeedBank: UpdateSunSpawning returns before the sky-sun roll.
         if (!UsesSkySun)
             return;
+        // v1.0.28 Board::UpdateSunSpawning (1051 Board.cpp 5311-5320): StageIsNight() ||
+        // HasLevelAwardDropped() returns before mSunCountDown-- / any sun RNG draw. The
+        // countdown therefore pauses during an award drop and the survival stage clear.
+        if (HasLevelAwardDropped)
+            return;
 
         if (--_skySunCountdown > 0)
             return;
@@ -482,7 +494,7 @@ public sealed partial class LevelRuntime
                 continue;
             }
             var card = _battleCards[slot];
-            if (_battleSun < card.Cost || card.CooldownTicks > 0)
+        if (_battleSun < GetCurrentPlantCost(card) || card.CooldownTicks > 0)
                 return;
             // TryPlant enforces the same terrain/occupancy/sun/cooldown rules as a real click.
             TryPlant(slot, step.Column, step.Row);

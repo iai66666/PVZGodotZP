@@ -23,6 +23,7 @@ public enum BoardAdviceStyle
     HintFast = 7,
     HintStay = 8,
     HintTallUnlock = 10,
+    BigMiddle = 12,
     BigMiddleFast = 13,
     SlotMachine = 16,
 }
@@ -99,9 +100,10 @@ public sealed partial class LevelRuntime
         }
     }
 
-    private static int BoardAdviceDurationForStyle(BoardAdviceStyle style) => style switch
+    internal static int BoardAdviceDurationForStyle(BoardAdviceStyle style) => style switch
     {
         BoardAdviceStyle.TutorialLevel1Stay or BoardAdviceStyle.TutorialLaterStay or BoardAdviceStyle.HintStay => 10000,
+        BoardAdviceStyle.BigMiddle => 1500,
         BoardAdviceStyle.SlotMachine => 750,
         _ => 500,
     };
@@ -155,6 +157,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
         BoardAdviceTicksRemaining = BoardAdviceDurationForStyle(style);
         BoardAdviceShownCount++;
         if (showArrow && advice.ArrowSlot >= 0)

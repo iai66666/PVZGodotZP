@@ -80,6 +80,10 @@ public sealed class SunProducerComponent : IActorComponent
         // r59: mIsAsleep early return before UpdateSunShroom / UpdateProductionPlant.
         if (actor.Sleeping)
             return;
+        // v1.0.28 I,Zombie: Plant::UpdateProductionPlant returns immediately for the mode
+        // (IZombieSetupPlant also freezes the reanim); no sun is produced or scheduled.
+        if (actor.IZombieFrozenAnimation)
+            return;
 
         if (_growthTicks > 0)
         {
@@ -129,6 +133,12 @@ public sealed class SunProducerComponent : IActorComponent
 
     private void TickProduction(ActorInstance actor, ActorContext context)
     {
+        // v1.0.28 Plant::UpdateProductionPlant (1051 Plant.cpp 994-1000): HasLevelAwardDropped()
+        // returns before the counter decrement/glow/reset, so every production plant (sunflower,
+        // twin sunflower, sun-shroom, marigold) pauses during an award drop and the survival
+        // 500-tick stage-clear countdown (Board::HasLevelAwardDropped 5304-5308).
+        if (context.Host.HasLevelAwardDropped)
+            return;
         // Plant::UpdateProductionPlant 1013 (1051): LAST_STAND preparation returns before the
         // production counter decrement/glow/reset. The sun-shroom growth clock still runs in
         // UpdateSunShroom, which calls this helper only for production.

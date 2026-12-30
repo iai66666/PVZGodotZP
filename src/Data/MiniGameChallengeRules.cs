@@ -55,7 +55,10 @@ public static class MiniGameChallengeRules
         Math.Max(Math.Max(previousClears, previouslyFinished ? 1 : 0) + 1, 1);
 
     /// <summary>Reward record used by the generic runtime drop/AwardScreen presentation.</summary>
-    public static LevelRewardDefinition BuildAwardReward(string kind)
+    /// <param name="challengePageTrophiesAfter">v1.0.28 V128-39: GetNumTrophies(CHALLENGE_PAGE_CHALLENGE)
+    /// after this win (1051 AwardScreen.cpp:253); &gt;17 selects GET_MORE_TROPHIES instead of
+    /// CHALLENGE_UNLOCKED for the GOT_TROPHY trophy page. -1 keeps the default unlock key.</param>
+    public static LevelRewardDefinition BuildAwardReward(string kind, int challengePageTrophiesAfter = -1)
     {
         if (string.Equals(kind, MoneyBag, StringComparison.OrdinalIgnoreCase))
         {
@@ -104,7 +107,12 @@ public static class MiniGameChallengeRules
                 AwardNameKey = "GOLD_SUNFLOWER_TROPHY",
                 AwardDescriptionKey = "BEAT_GAME_MESSAGE2",
                 AwardArt = "Sunflower_trophy_gold.png",
-                AwardArtScale = 0.7f,
+                // v1.0.28 V128-42 / 1051 AwardScreen.cpp:233-235:
+                // TodDrawImageCelCenterScaledF(Sunflower_trophy cel1 157x269, 325, 65, 0.6).
+                // DrawAwardBannerArt uses top-left coordinates: (325-94.2/2, 65-161.4/2) = (277.9,-15.7).
+                AwardArtX = 277.9f,
+                AwardArtY = -15.7f,
+                AwardArtScale = 0.6f,
                 AwardButtonLabelKey = "MAIN_MENU_BUTTON",
             };
         }
@@ -125,7 +133,11 @@ public static class MiniGameChallengeRules
             DropCollectCenterX = 41.5f,
             DropCollectCenterY = 31.5f,
             AwardTitleKey = "GOT_TROPHY",
-            AwardDescriptionKey = "CHALLENGE_UNLOCKED", // <=17 trophies: original AwardScreen.cpp 337
+            // v1.0.28 V128-37: AwardScreen.cpp:255 DrawBottom(GOT_TROPHY, TROPHY, msg) needs the
+            // second-line name key (survival/SP already supplied their own; minigame trophy was empty).
+            AwardNameKey = "TROPHY",
+            // v1.0.28 V128-39: AwardScreen.cpp:253 <=17 -> CHALLENGE_UNLOCKED else GET_MORE_TROPHIES.
+            AwardDescriptionKey = challengePageTrophiesAfter > 17 ? "GET_MORE_TROPHIES" : "CHALLENGE_UNLOCKED",
             AwardButtonLabelKey = "MAIN_MENU_BUTTON",
         };
     }

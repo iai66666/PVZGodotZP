@@ -19,19 +19,22 @@ public static class SeeingStarsRules
     public const string LilyPadSeedId = "LILY_PAD";
     public const string PumpkinSeedId = "PUMPKIN";
 
-    // gArtChallengeStarFruit[6][9] in Challenge.h 509-516, row-major, zero-based:
-    // row0 col3; row1 col3,4; row2 col1..6; row3 col3,4,5; row4 col3,6 = 14 Starfruits.
+    // v1.0.28 M05: authoritative EN 1.0.0.1051 global gArtChallengeStarFruit (Challenge.cpp
+    // 279-286, address 0x6A3410) is row-major, zero-based: row0 col3; row1 col3,4; row2
+    // col2..6; row3 col3,4,5; row4 col3,6 = 13 Starfruits. The old port copied the Portable
+    // copy's Challenge.h inline constexpr, which has an extra (col1,row2) and therefore drew
+    // and required 14 Starfruits (an extra ghost cell + extra required plant vs 1051).
     private static readonly (int Column, int Row)[] TargetCells =
     {
         (3, 0),
         (3, 1), (4, 1),
-        (1, 2), (2, 2), (3, 2), (4, 2), (5, 2), (6, 2),
+        (2, 2), (3, 2), (4, 2), (5, 2), (6, 2),
         (3, 3), (4, 3), (5, 3),
         (3, 4), (6, 4),
     };
 
     public static IReadOnlyList<(int Column, int Row)> Cells => TargetCells;
-    public const int TargetCount = 14;
+    public const int TargetCount = 13;
 
     public static bool IsTargetCell(int column, int row)
     {

@@ -70,8 +70,18 @@ public partial class LevelScene
             var dst = new Rect2(posX, posY, deltaX, height);
             canvas.DrawTextureRectRegion(ice, dst, src, color);
         }
-        if (cap is not null)
-            canvas.DrawTextureRect(cap, new Rect2(minX, posY, cap.GetWidth(), cap.GetHeight()), false, color);
+        // v1.0.28 S09: the source draws ICE_CAP at mIceMinX on an 800px-wide screen, so any
+        // part at x >= 800 is off-screen (e.g. the survival stage-clear 500-tick timer sets
+        // every row to 500 with mIceMinX unchanged at 800). This port's 16:9 side band exposes
+        // that off-board area; clip the cap to the 800px board so 1280x720 shows exactly the
+        // visible portion the original 800x600 frame shows.
+        if (cap is not null && minX < 800)
+        {
+            var capWidth = Math.Min(cap.GetWidth(), 800 - minX);
+            if (capWidth > 0)
+                canvas.DrawTextureRectRegion(cap, new Rect2(minX, posY, capWidth, cap.GetHeight()),
+                    new Rect2(0, 0, capWidth, cap.GetHeight()), color);
+        }
     }
 
     /// <summary>r116 3-6 Board::DoFwoosh/UpdateFwoosh presentation: the runtime owns the 100 Hz

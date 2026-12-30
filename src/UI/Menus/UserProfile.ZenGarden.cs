@@ -17,6 +17,20 @@ public static class ZenGardenMigration
     public static ZenGardenMigrationResult Apply(UserProfile profile, IZenClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        if (!ZenGardenFeatureGate.RuntimeEnabled)
+        {
+            // v1.0.28: Zen runtime disabled. Loading an old save must not mint a ZenGarden state,
+            // merge legacy counters, clear legacy fields or change StorePurchases. Old fields
+            // remain readable exactly as persisted; this is a strict no-op migration.
+            return new ZenGardenMigrationResult
+            {
+                State = profile.ZenGarden,
+                Migrated = false,
+                StateCreated = false,
+                ClearLegacyCounters = false,
+                StorePurchasesChanged = false,
+            };
+        }
         profile.StorePurchases ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var result = ZenGardenMigrationRules.Apply(profile.Id, profile.ZenGarden, profile.StorePurchases,
             profile.VasebreakerPottedPlants, profile.VasebreakerChocolateCount);
@@ -46,12 +60,16 @@ public static class ZenGardenProfiles
     public static ZenGardenState EnsureState(UserProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        if (!ZenGardenFeatureGate.RuntimeEnabled)
+            return profile.ZenGarden ?? new ZenGardenState(); // never assign the field while disabled
         return profile.ZenGarden ??= new ZenGardenState();
     }
 
     public static ZenGardenValidationReport Normalize(UserProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        if (!ZenGardenFeatureGate.RuntimeEnabled)
+            return new ZenGardenValidationReport(); // v1.0.28: no load-time repair/write
         return ZenGardenValidator.Normalize(profile.ZenGarden);
     }
 
@@ -62,6 +80,8 @@ public static class ZenGardenProfiles
     public static int AddPottedPlantToMain(UserProfile profile, ZenPottedPlant spec, Mt19937 rng, bool daveSpeaking = false)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        if (!ZenGardenFeatureGate.RuntimeEnabled)
+            return -1; // v1.0.28: never create ZenGarden or add plants
         return ZenGardenRules.AddPottedPlantToMain(EnsureState(profile), spec, rng, daveSpeaking);
     }
 
@@ -81,6 +101,13 @@ public static class ZenGardenProfiles
     public static ZenChocolateAddResult AddChocolate(UserProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        if (!ZenGardenFeatureGate.RuntimeEnabled)
+        {
+            var raw = profile.StorePurchases != null
+                ? ZenStoreIds.GetRaw(profile.StorePurchases, ZenStoreIds.Chocolate)
+                : 0;
+            return new ZenChocolateAddResult(raw, raw, false);
+        }
         profile.StorePurchases ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         return ZenInventoryRules.AddChocolate(profile.StorePurchases);
     }
@@ -88,6 +115,7 @@ public static class ZenGardenProfiles
     /// <summary>K08: a purchased Tree of Wisdom (nonzero store value) implies at least record 1.</summary>
     internal static bool EnsureTreeOfWisdomRecordForPurchasedTree(UserProfile profile)
     {
+        if (!ZenGardenFeatureGate.RuntimeEnabled) return false; // v1.0.28: no Zen/ToW profile writes
         if (ZenStoreIds.GetRaw(profile.StorePurchases, ZenStoreIds.TreeOfWisdom) <= 0) return false;
         profile.ChallengeRecords ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         const string canonical = ZenStoreIds.TreeOfWisdomRecordKey;

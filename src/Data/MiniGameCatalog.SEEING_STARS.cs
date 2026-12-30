@@ -13,7 +13,8 @@ public static partial class MiniGameCatalog
 
     // 1051 source evidence: Challenge.cpp 259-262 StartLevel advice, 1990-2002 GetArtChallengeSeed,
     // 2039-2060 CheckForCompleteArtChallenge, 2062-2085 DrawArtChallenge, 2184-2196 PlantAdded,
-    // 2227-2241 CanPlantAt, H 509-516 gArtChallengeStarFruit (14 Starfruits), LawnApp.cpp
+    // 2227-2241 CanPlantAt, EN1051 Challenge.cpp 279-286 gArtChallengeStarFruit (13 Starfruits;
+    // M05 fixed from the Portable header copy's 14), LawnApp.cpp
     // 2032-2053 IsArtChallenge/IsContinuousChallenge, Board.cpp 914 day background, 598-795
     // non-adventure 40 waves, SeedChooserScreen.cpp 192-202 forced slot-0 Starfruit.
     public static LevelDefinition BuildSeeingStars(MiniGameMenuEntry entry, GameData data, bool canSpawnYetis = false)
@@ -55,7 +56,7 @@ public static partial class MiniGameCatalog
             d.AllowedZombies.Add("ZOMBIE_YETI");
         // Board::PickZombieWaves: 40 waves, aWave/3+1 points, flags at 9/19/29/39, x1.0 multiplier,
         // no final PutInMissingZombies. IsContinuousChallenge recycles the final wave; only the
-        // 14-Starfruit art pattern drops the award (never wave exhaustion).
+        // 13-Starfruit art pattern drops the award (never wave exhaustion).
         ApplyMiniPointWaves(d, data, 40, 1.0);
         d.FirstCountdownReplay = 1800;
         if (d.Waves is not null)

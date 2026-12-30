@@ -562,7 +562,7 @@ public partial class LevelScene
         // Every other style keeps the shared interior textOffsetY=-4. 1-1/1-2 tutorials reuse
         // this exact MessageWidget band/font/colour/pulse/centring path via BoardAdviceStyle.
         var messageStyle = _runtime.BoardAdviceMessageStyle;
-        var bigMiddle = messageStyle == BoardAdviceStyle.BigMiddleFast;
+        var bigMiddle = messageStyle is BoardAdviceStyle.BigMiddle or BoardAdviceStyle.BigMiddleFast;
         var level1 = messageStyle is BoardAdviceStyle.TutorialLevel1 or BoardAdviceStyle.TutorialLevel1Stay;
         var tallUnlock = messageStyle is BoardAdviceStyle.HintTallUnlock or BoardAdviceStyle.TutorialLevel2
             or BoardAdviceStyle.TutorialLater or BoardAdviceStyle.TutorialLaterStay;

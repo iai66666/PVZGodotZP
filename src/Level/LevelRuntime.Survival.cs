@@ -186,12 +186,24 @@ public sealed partial class LevelRuntime
             return;
         _survivalFadeOutStarted = true;
         _survivalNextStageCounter = SurvivalWaveComposer.StageClearCounterTicks;
-        ShowBoardAdvice("ADVICE_MORE_ZOMBIES");
+        // v1.0.28 Board::FadeOutLevel 1955: DisplayAdvice(_S("[ADVICE_MORE_ZOMBIES]"),
+        // MESSAGE_STYLE_BIG_MIDDLE, ADVICE_NONE). MessageWidget::SetLabel BIG_MIDDLE = 1500
+        // updates at 100 Hz = 15 s, band y300 h110, HouseofTerror28, (253,245,173).
+        var moreZombies = Assets.Localization.Text("ADVICE_MORE_ZOMBIES", "More zombies approaching!");
+        ShowBoardAdviceBigMiddle("ADVICE_MORE_ZOMBIES", moreZombies);
         if (!ResumeAudioSilent)
         {
             Audio.StopMusic(5f); // mApp->mMusic->FadeOut(500)
             Audio.PlaySfx("hugewave.ogg", -8f); // PlaySample(SOUND_HUGE_WAVE)
         }
+        // v1.0.28 Board::FadeOutLevel 1958-1961: every row's mIceTimer is set to the 500-tick
+        // stage-clear counter. Board::UpdateGame keeps running AdvanceIce during the clear, so
+        // Zomboni/Bobsled trails expire exactly when the next stage begins. Without this the
+        // port kept old ice across survival stages (Bobsled row gate HasIceAtRow stayed open
+        // and the ice overlay remained). mIceMinX is intentionally left untouched; it returns
+        // to BOARD_ICE_START (800) when the timer reaches zero, exactly like the source.
+        for (var iceRow = 0; iceRow < BoardGeometry.MaxRows; iceRow++)
+            SetIceTimer(iceRow, _survivalNextStageCounter);
         NotifySurvivalRecordProgress();
         GD.Print($"LEVEL survival stage clear stage={_survivalStage} flags={SurvivalFlagsCompleted} " +
                  $"nextStageCounter={_survivalNextStageCounter} tick={BattleTick}");
@@ -345,6 +357,10 @@ public sealed partial class LevelRuntime
         _flagRaiseCounter = 0;
         _progressMeterWidth = 0;
         _survivalFinalAwardStarted = false;
+        // v1.0.28 Board::InitSurvivalStage 1300-1303: every new survival stage clears
+        // mWaveRowGotLawnMowered[row] = -100 (mower-loss row protection history). Only the
+        // mower history is reset; the smooth picker last/second counters keep their values.
+        _rowPicker.ResetMowerHistory();
     }
 
     /// <summary>Re-build the seed bank from the repick chooser confirmation; carry cooldowns.</summary>
@@ -354,7 +370,8 @@ public sealed partial class LevelRuntime
         var index = 0;
         foreach (var seedId in _chooserSelected)
             AddBattleCard(index++, seedId,
-                string.Equals(seedId, "IMITATER", StringComparison.OrdinalIgnoreCase) ? _chooserImitaterTargetId : string.Empty);
+                string.Equals(seedId, "IMITATER", StringComparison.OrdinalIgnoreCase) ? _chooserImitaterTargetId : string.Empty,
+                initialRefresh: false);
         foreach (var card in _battleCards)
         {
             if (_survivalCarryCooldowns.TryGetValue(card.SeedId, out var cooldown) && cooldown > 0)
@@ -477,7 +494,7 @@ public sealed partial class LevelRuntime
         }
         _gravesEnabled = true;
         var counter = -_rng.NextBelow(50); // AddAGraveStone: mGridItemCounter = -Rand(50)
-        _graves.Add(new GraveRuntime
+        var newGrave = new GraveRuntime
         {
             Column = gridX,
             Row = gridY,
@@ -486,7 +503,13 @@ public sealed partial class LevelRuntime
             CelLook = _gridCelLook[gridX, gridY],
             CelOffsetX = _gridCelOffsetX[gridX, gridY],
             CelOffsetY = _gridCelOffsetY[gridX, gridY],
-        });
+        };
+        _graves.Add(newGrave);
+        // v1.0.28 Challenge::GraveDangerSpawnGraveAt 2951-2955 ->
+        // GridItem::AddGraveStoneParticles (GridItem.cpp 423-431): the newly added danger
+        // grave gets its own PARTICLE_GRAVE_STONE_RISE at (gridX+14, gridY+78) and
+        // FOLEY_DIRT_RISE, exactly like the timed night grave reveal.
+        AddGraveStoneParticles(newGrave);
         GD.Print($"LEVEL survival night final grave added col={gridX} row={gridY} counter={counter} " +
                  $"graves={before}->{GraveCount} limit={limit} weight={weights[pick]} stage={_survivalStage} " +
                  $"stageWave={_waveIndex}/{WaveCount} tick={BattleTick}");

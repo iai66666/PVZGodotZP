@@ -122,12 +122,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
         bool miniGamePreviouslyBeaten = false,
         bool miniGameAdventureFinished = false,
         int miniGameTotalTrophiesBefore = 0,
+        int miniGamePageTrophiesBefore = 0,
         bool survivalPreviouslyBeaten = false,
         int survivalTrophiesBefore = 0,
         bool survivalAdventureFinished = false,
         int survivalPageTrophiesBefore = 0,
         bool vasebreakerPreviouslyBeaten = false,
-        int survivalPlayerId = 0)
+        int survivalPlayerId = 0,
+        bool izombiePreviouslyBeaten = false)
     {
         PoolCleanerOwned = poolCleanerOwned;
         RoofCleanerOwned = roofCleanerOwned;
@@ -139,11 +141,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _miniGamePreviouslyBeatenAtStart = miniGamePreviouslyBeaten;
         _miniGameAdventureFinishedAtStart = miniGameAdventureFinished || chooserProfile?.AdventureFinished == true;
         _miniGameTotalTrophiesBefore = Math.Max(0, miniGameTotalTrophiesBefore);
+        _miniGamePageTrophiesBefore = Math.Max(0, miniGamePageTrophiesBefore);
         _survivalPreviouslyBeatenAtStart = survivalPreviouslyBeaten;
         _survivalTrophiesBeforeAtStart = Math.Max(0, survivalTrophiesBefore);
         _survivalAdventureFinishedAtStart = survivalAdventureFinished || chooserProfile?.AdventureFinished == true;
         _survivalPageTrophiesBeforeAtStart = Math.Max(0, survivalPageTrophiesBefore);
         _vasebreakerPreviouslyBeatenAtStart = vasebreakerPreviouslyBeaten;
+        _izombiePreviouslyBeatenAtStart = izombiePreviouslyBeaten;
+        _izombieCanSpawnYetis = chooserProfile is { } izYetiProfile &&
+            StormyNightRules.CanSpawnYetis(izYetiProfile.AdventureFinished, izYetiProfile.Level);
         _survivalPlayerId = survivalPlayerId;
         // r141 Round8: profile.StorePurchases["RAKE"] (0..3 charges) feeds Board::PlaceRake on
         // EVERY level, not only ScaryPotter; Board::PlaceRake 1564-1614 consumes one charge
@@ -303,6 +309,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
                      $"reason={_chooserDecision.Reason}");
         }
         Bridge.Initialize(entityLayer, this);
+        // v1.0.28 Board::InitLevel -> Challenge::InitLevel -> IZombieInitLevel (after the
+        // 40-wave PickZombieWaves RNG above). Spawns plants through the bridge, so it must run
+        // after Bridge.Initialize; no RNG consumer sits between the wave composition and here.
+        InitializeIZombieLevel();
         // r67: select the Dave variant from the live profile snapshot BEFORE timeline-derived
         // fields are computed; an active script shifts every cutscene boundary by mCrazyDaveTime
         // (2500) exactly like CutScene::AnimateBoard (base + aShift).
@@ -762,13 +772,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int ProgressMeterWidth => _progressMeterWidth;
     /// <summary>Original Board::mFlagRaiseCounter (FLAG_RAISE_TIME=100): flag raise animation on a flag wave.</summary>
     public int FlagRaiseCounter => _flagRaiseCounter;
-    /// <summary>Original Board::ProgressMeterHasFlags: 1-1 first-time adventure draws no flags;
-    /// IsFinalBossLevel returns false unconditionally (no flags on the health bar).</summary>
-    public bool ProgressMeterHasFlags => !IsBossLevelActive && _waveSchedule.Flags.Any(flag => flag);
-    /// <summary>Original Board::HasProgressMeter for the port: wave meter appears after the first
-    /// wave; final Boss levels always show their meter (empty frame at full HP, then gains green
-    /// right-to-left as the Boss loses body health; 150 = dead).</summary>
-    public bool ProgressMeterVisible => Phase == LevelPhase.Battle && (BeghouledActive || IsBossLevelActive || _progressMeterWidth > 0);
+    /// <summary>v1.0.28 M20 / 1051 Board::ProgressMeterHasFlags 6659-6674: false for
+    /// Whack-a-Zombie, Final Boss, Beghouled, Beghouled Twist, Slot Machine, Squirrel and IZombie
+    /// (in addition to the 1-1 first-time rule). The old port only excluded the Boss, so the
+    /// Slot Machine (40 waves, flags 9/19/29/39) and Whack (12 waves, flag 9) drew red flags that
+    /// the original never draws. The final Boss still returns false (no flags on the health bar).</summary>
+    public bool ProgressMeterHasFlags => !IsBossLevelActive && !SlotMachineActive && !BeghouledActive &&
+        !WhackAZombieActive && _waveSchedule.Flags.Any(flag => flag);
+    /// <summary>Original Board::HasProgressMeter 6636-6656: Beghouled/Twist, final Boss, Slot
+    /// Machine, Squirrel and IZombie always show the meter; for everyone else mProgressMeterWidth==0
+    /// hides it and IsContinuousChallenge hides it (M20: Seeing Stars is an art challenge,
+    /// IsArtChallenge 2088-2097 -> IsContinuousChallenge 2076-2086, so the wave meter must never
+    /// appear even after the first wave; the old port showed it once width &gt; 0).</summary>
+    public bool ProgressMeterVisible => Phase == LevelPhase.Battle && (BeghouledActive || IsBossLevelActive ||
+        SlotMachineActive || (!SeeingStarsActive && _progressMeterWidth > 0));
     /// <summary>Original Board::GetNumWavesPerFlag: first-time adventure &lt;10 waves -> mNumWaves, else 10.</summary>
     public int ProgressMeterWavesPerFlag => WaveCount < 10 ? Math.Max(1, WaveCount) : 10;
     /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>
@@ -839,6 +856,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool LevelAwardActive => _levelAwardActive;
     public bool LevelAwardLanded => _levelAwardLanded;
     public bool LevelAwardCollecting => _levelAwardCollecting;
+    /// <summary>v1.0.28 Board::HasLevelAwardDropped (1051 Board.cpp 5304-5308):
+    /// mLevelAwardSpawned || mNextSurvivalStageCounter &gt; 0 || mBoardFadeOutCounter &gt;= 0.
+    /// The port flags cover the dropped/collecting award (LevelAwardActive/Collecting), the
+    /// Won phase, and the survival non-final stage clear: Zombie::TrySpawnLevelAward 7101 sets
+    /// mLevelAwardSpawned=true before FadeOutLevel sets the 500-tick mNextSurvivalStageCounter.
+    /// While true: plant sun production, sky suns and ambient groans stop (Plant.cpp 999,
+    /// Board.cpp 5314, Zombie.cpp 4480).</summary>
+    public bool HasLevelAwardDropped =>
+        _levelAwardActive || _levelAwardCollecting || Phase == LevelPhase.Won ||
+        (IsSurvivalMode && (_survivalNextStageCounter > 0 || _survivalFadeOutStarted || _survivalFinalAwardStarted));
     public bool LevelAwardAutoCollect { get; set; }
     public string LevelAwardSeedId => _levelAwardSeedId;
     /// <summary>当前掉落的通用 Reward 定义（kind/seed/drop/award 全部由数据派生）。</summary>
@@ -977,6 +1004,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (ScaryPotterActive)
                 return Phase is LevelPhase.Intro or LevelPhase.Chooser ? -87f : _scaryPotterSeedBankY;
+            // v1.0.28 I,Zombie: IZ1's first-clear Dave intro keeps the bank off-screen; after
+            // the intro it slides in 8500..8750 (port Battle ticks 0..250). IZ2..9/ENDLESS take
+            // CutScene::CancelIntro's Move(10,0) so it is on screen on the first Battle tick.
+            if (IZombieActive)
+            {
+                if (Phase is LevelPhase.Intro or LevelPhase.Chooser) return -87f;
+                // IZ1 first-clear: CutScene::AnimateBoard 8500..8750 (after IntroEnd=8500 and
+                // before BattleStart=9050 with the 550-tick mower entry) slides the bank in.
+                // IZ2..9/ENDLESS took CancelIntro -> Move(10,0): _izombieSeedBankY is already 0.
+                if (_izombieSeedBankY < 0f)
+                    return Mathf.Lerp(-87f, 0f,
+                        Math.Clamp((TimelineTick - _introEndTick) / 250f, 0f, 1f));
+                return _izombieSeedBankY;
+            }
             // v1.0.21 LawnApp::IsChallengeWithoutSeedBank + CutScene skips the seed-bank slide-in:
             // the bank (and sun counter) stays at mY=-87 for the whole Raining Seeds run.
             if (RainingSeedsActive)

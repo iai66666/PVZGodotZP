@@ -31,7 +31,7 @@ public static class ChallengeMenuSelfTest
         var pz = ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PagePuzzle);
         var sv = ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PageSurvival);
         Check(mg.Count == 20, "minigames.entries=20");
-        Check(pz.Count == 10, "puzzle.entries=10");
+        Check(pz.Count == 20, "puzzle.entries=20 (10 Scary Potter + 10 I, Zombie)");
         Check(sv.Count == 11, "survival.entries=11");
         Check(ChallengeMenuCatalog.NormalizePage("minigames") == "minigames", "page.normalize.minigames");
         Check(ChallengeMenuCatalog.NormalizePage("puzzle") == "puzzle", "page.normalize.puzzle");
@@ -56,14 +56,18 @@ public static class ChallengeMenuSelfTest
         for (var i = 0; i < pz.Count; i++)
         {
             pzAllPlayable &= pz[i].Playable && !pz[i].IsPlaceholder;
-            pzIcons &= pz[i].IconIndex == 10;
+            pzIcons &= pz[i].IconIndex == (i < 10 ? 10 : 11);
             Check(pz[i].Row == i / 5 && pz[i].Col == i % 5, $"puzzle.tile{i}.rowCol");
             Check(ChallengeMenuCatalog.TileRect(pz[i]) == new Rect2(38f + (i % 5) * 155f, 93f + (i / 5) * 119f, 104f, 115f), $"puzzle.tile{i}.rect");
         }
-        Check(pzAllPlayable, "puzzle.all10.playable");
-        Check(pzIcons, "puzzle.icon10");
-        Check(pz[0].LevelId == "P-SP-1" && pz[8].LevelId == "P-SP-9" && pz[9].LevelId == "P-SP-ENDLESS", "puzzle.levelIds");
-        Check(pz[9].IsEndless && !pz[8].IsEndless && pz[9].NameKey == "SCARY_POTTER_ENDLESS", "puzzle.endlessCell");
+        Check(pzAllPlayable, "puzzle.all20.playable");
+        Check(pzIcons, "puzzle.icon10.sp / icon11.iz");
+        Check(pz[0].LevelId == "P-SP-1" && pz[8].LevelId == "P-SP-9" && pz[9].LevelId == "P-SP-ENDLESS", "puzzle.levelIds.sp");
+        Check(pz[9].IsEndless && !pz[8].IsEndless && pz[9].NameKey == "SCARY_POTTER_ENDLESS", "puzzle.endlessCell.sp");
+        Check(pz[10].LevelId == "izombie-1" && pz[18].LevelId == "izombie-9" && pz[19].LevelId == "izombie-endless", "puzzle.levelIds.iz");
+        Check(pz[10].NameKey == "I_ZOMBIE_1" && pz[18].NameKey == "I_ZOMBIE_9" && pz[19].NameKey == "I_ZOMBIE_ENDLESS", "puzzle.nameKeys.iz");
+        Check(pz[10].Row == 2 && pz[10].Col == 0 && pz[14].Row == 2 && pz[14].Col == 4 && pz[15].Row == 3 && pz[15].Col == 0 && pz[19].Row == 3 && pz[19].Col == 4, "puzzle.rowsCols.iz");
+        Check(!pz[18].IsEndless && pz[19].IsEndless && !ChallengeMenuCatalog.IsBeaten(pz[19], 999), "puzzle.endlessCell.iz");
 
         var svAllPlayable = true;
         for (var i = 0; i < sv.Count; i++) svAllPlayable &= sv[i].Playable && !sv[i].IsPlaceholder;
@@ -120,7 +124,23 @@ public static class ChallengeMenuSelfTest
         Check(ChallengeMenuStrings.Get("PICK_AREA", false) == "Survival" && ChallengeMenuStrings.Get("PICK_CHALLENGE", false) == "Mini-Games" && ChallengeMenuStrings.Get("SCARY_POTTER", false) == "Puzzle", "titles.en");
         Check(ChallengeMenuStrings.Get("PICK_AREA", true) == "生存模式" && ChallengeMenuStrings.Get("PICK_CHALLENGE", true) == "迷你游戏" && ChallengeMenuStrings.Get("SCARY_POTTER", true) == "解谜模式", "titles.cn");
         Check(ChallengeMenuStrings.Get("BACK_TO_MENU", false) == "Back to Menu" && ChallengeMenuStrings.Get("BACK_TO_MENU", true) == "返回菜单", "backLabel");
-        Check(ChallengeMenuStrings.Get("WALL_NUT_BOWLING", false) == "Wall-nut Bowling" && ChallengeMenuStrings.Get("WALL_NUT_BOWLING", true) == "坚果保龄球模式", "wallnut.name");
+        Check(ChallengeMenuStrings.Get("WALL_NUT_BOWLING", false) == "Wall-nut Bowling" && ChallengeMenuStrings.Get("WALL_NUT_BOWLING", true) == "坚果保龄球模式", "wallnut.name.cn=坚果保龄球模式 (CN_V2 reference; HUD source is LevelLocalization)");
+        // v1.0.28 reference follow-up: these CN values are the actual CN_V2 LawnStrings
+        // (properties/LawnStrings.txt). v103's 7-key list matched the port's cn_shared JSON
+        // from a different 图鉴加强 CN install; CN_V2 screenshots (mg_list.png) show the same
+        // values below. Menu uses ChallengeMenuStrings; the in-level HUD reads LevelLocalization
+        // (cn_shared JSON) and is owned by the minigame/level team.
+        Check(ChallengeMenuStrings.Get("ART_CHALLENGE_WALL_NUT", true) == "坚果保龄球 艺术锦标赛" &&
+              ChallengeMenuStrings.Get("ART_CHALLENGE_SUNFLOWER", true) == "挑战 种太阳花的艺术" &&
+              ChallengeMenuStrings.Get("HIGH_GRAVITY", true) == "超乎寻常的压力" &&
+              ChallengeMenuStrings.Get("GRAVE_DANGER", true) == "坟墓模式", "cnStrings.cnv2.fourNames");
+        Check(ChallengeMenuStrings.Get("ONE_MORE_SCARY_POTTER_TOOLTIP", true) == "再打一次砸花瓶模式, 以战利品来解锁" &&
+              ChallengeMenuStrings.Get("ONE_MORE_SURVIVAL_TOOLTIP", true) == "再打一次生存模式, 以战利品来解锁" &&
+              ChallengeMenuStrings.Get("ONE_MORE_CHALLENGE_TOOLTIP", true) == "完成更多的迷你游戏来解锁", "cnStrings.cnv2.oneMoreTooltips");
+        Check(ChallengeMenuStrings.Get("I_ZOMBIE_1", false) == "I, Zombie" && ChallengeMenuStrings.Get("I_ZOMBIE_9", false) == "All your brainz r belong to us" &&
+              ChallengeMenuStrings.Get("I_ZOMBIE_ENDLESS", false) == "I, Zombie Endless" && ChallengeMenuStrings.Get("ONE_MORE_IZOMBIE_TOOLTIP", false) == "Earn 1 more I, Zombie trophy to unlock", "izStrings.en");
+        Check(ChallengeMenuStrings.Get("I_ZOMBIE_1", true) == "我是僵尸！" && ChallengeMenuStrings.Get("I_ZOMBIE_9", true) == "你所有大脑 都是属于我的" &&
+              ChallengeMenuStrings.Get("I_ZOMBIE_ENDLESS", true) == "我是僵尸无尽版" && ChallengeMenuStrings.Get("ONE_MORE_IZOMBIE_TOOLTIP", true) == "再打一次我是僵尸模式, 以战利品来解锁", "izStrings.cn");
         Check(ChallengeMenuStrings.Get("LITTLE_TROUBLE", false) == "Big Trouble Little Zombie" && ChallengeMenuStrings.Get("WHACK_A_ZOMBIE", false) == "Whack a Zombie", "minigame.names");
         Check(ChallengeMenuStrings.Get("CHALLENGE_NOT_AVAILABLE", true) == "本版本未开放该小游戏", "placeholderNotice.cn");
         Check(ChallengeMenuCatalog.TitleKeyFor("minigames") == "PICK_CHALLENGE" && ChallengeMenuCatalog.TitleKeyFor("puzzle") == "SCARY_POTTER" && ChallengeMenuCatalog.TitleKeyFor("survival") == "PICK_AREA", "titleKeys");
@@ -148,35 +168,43 @@ public static class ChallengeMenuSelfTest
         };
         Check(ChallengeMenuCatalog.TrophiesAllPages(partialOnly) == 0 && partialOnly.Count == 5,
             "trophies.allPages.partialEndlessTree=0(oldCount=5)");
-        var all39 = MiniGameRecs(20);
-        foreach (var pair in SurvivalRecs(5, 5)) all39[pair.Key] = pair.Value;
-        for (var i = 1; i <= 9; i++) all39["P-SP-" + i] = 1;
-        Check(ChallengeMenuCatalog.TrophiesAllPages(all39) == 39, "trophies.allPages.20MG+10survival+9SP=39");
-        var oldCount47 = new Dictionary<string, int>(all39, StringComparer.OrdinalIgnoreCase);
-        oldCount47["survival-endless"] = 12;
-        oldCount47["P-SP-ENDLESS"] = 5;
-        oldCount47["TREE_OF_WISDOM"] = 1;
-        for (var i = 1; i <= 5; i++) oldCount47["UNKNOWN_MODE_" + i] = 1;
-        Check(oldCount47.Count == 47 && ChallengeMenuCatalog.TrophiesAllPages(oldCount47) == 39,
-            "trophies.allPages.ignore8nonTrophyKeys(oldCount=47,new=39)");
+        // v1.0.28: 20 Mini-Games + 10 Survival + 18 Puzzle (9 Scary Potter + 9 I, Zombie) = 48.
+        var all48 = MiniGameRecs(20);
+        foreach (var pair in SurvivalRecs(5, 5)) all48[pair.Key] = pair.Value;
+        for (var i = 1; i <= 9; i++) all48["P-SP-" + i] = 1;
+        for (var i = 1; i <= 9; i++) all48["izombie-" + i] = 1;
+        Check(ChallengeMenuCatalog.TrophiesAllPages(all48) == 48, "trophies.allPages.20MG+10survival+9SP+9IZ=48");
+        var junk47 = new Dictionary<string, int>(all48, StringComparer.OrdinalIgnoreCase);
+        junk47["survival-endless"] = 12;
+        junk47["P-SP-ENDLESS"] = 5;
+        junk47["izombie-endless"] = 9;
+        junk47["TREE_OF_WISDOM"] = 1;
+        for (var i = 1; i <= 5; i++) junk47["UNKNOWN_MODE_" + i] = 1;
+        Check(junk47.Count == 57 && ChallengeMenuCatalog.TrophiesAllPages(junk47) == 48,
+            "trophies.allPages.ignore9nonTrophyKeys(oldCount=57,new=48)");
+        var trophies47 = new Dictionary<string, int>(all48, StringComparer.OrdinalIgnoreCase);
+        trophies47.Remove("izombie-9");
+        Check(ChallengeMenuCatalog.TrophiesAllPages(trophies47) == 47,
+            "trophies.allPages.oneShort=47 (missing izombie-9)");
         Check(MiniGameChallengeRules.SelectAwardKind(false, 47) == MiniGameChallengeRules.GoldSunflower &&
-              MiniGameChallengeRules.SelectAwardKind(false, ChallengeMenuCatalog.TrophiesAllPages(oldCount47)) == MiniGameChallengeRules.Trophy,
-            "trophies.goldSunflowerOnlyAtTrue47");
-        // ---------------- v1.0.26 main-menu silver/gold sunflower trophy ----------------
+              MiniGameChallengeRules.SelectAwardKind(false, ChallengeMenuCatalog.TrophiesAllPages(trophies47)) == MiniGameChallengeRules.GoldSunflower &&
+              MiniGameChallengeRules.SelectAwardKind(false, 46) == MiniGameChallengeRules.Trophy,
+            "trophies.goldSunflowerAtTrue47th (48th reachable with 48 catalogued)");
+        // ---------------- v1.0.26/v1.0.28 main-menu silver/gold sunflower trophy ----------------
         Check(ChallengeMenuCatalog.TrophiesAvailable("minigames") == 20 &&
               ChallengeMenuCatalog.TrophiesAvailable("survival") == 10 &&
-              ChallengeMenuCatalog.TrophiesAvailable("puzzle") == 9 &&
-              ChallengeMenuCatalog.TrophiesAvailable() == 39, "trophy.available.20+10+9=39");
+              ChallengeMenuCatalog.TrophiesAvailable("puzzle") == 18 &&
+              ChallengeMenuCatalog.TrophiesAvailable() == 48, "trophy.available.20+10+18=48");
         Check(ChallengeMenuCatalog.OriginalGoldSunflowerTrophyTotal == 48 &&
-              ChallengeMenuCatalog.TrophiesNeedForGoldSunflowerOriginal(all39) == 9, "trophy.original48.referenceOnly");
-        Check(ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(all39) == 0 &&
-              ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(null) == 39, "trophy.needPortAdapted");
-        var silver38 = new Dictionary<string, int>(all39, StringComparer.OrdinalIgnoreCase);
-        silver38.Remove("P-SP-9");
-        Check(ChallengeMenuCatalog.EarnedGoldTrophy(true, all39) && !ChallengeMenuCatalog.EarnedGoldTrophy(false, all39) &&
-              !ChallengeMenuCatalog.EarnedGoldTrophy(true, silver38) && ChallengeMenuCatalog.EarnedGoldTrophy(true, oldCount47) &&
-              ChallengeMenuCatalog.TrophiesAllPages(oldCount47) == 39 && !ChallengeMenuCatalog.EarnedGoldTrophy(true, partialOnly) &&
-              ChallengeMenuCatalog.TrophiesAllPages(silver38) == 38, "trophy.goldRequiresFinishedAndAll39(38/junk=false)");
+              ChallengeMenuCatalog.TrophiesNeedForGoldSunflowerOriginal(all48) == 0 &&
+              ChallengeMenuCatalog.TrophiesNeedForGoldSunflowerOriginal(trophies47) == 1, "trophy.original48.48/47");
+        Check(ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(all48) == 0 &&
+              ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(null) == 48 &&
+              ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(trophies47) == 1, "trophy.needPortAdapted.48/47");
+        Check(ChallengeMenuCatalog.EarnedGoldTrophy(true, all48) && !ChallengeMenuCatalog.EarnedGoldTrophy(false, all48) &&
+              !ChallengeMenuCatalog.EarnedGoldTrophy(true, trophies47) && ChallengeMenuCatalog.EarnedGoldTrophy(true, junk47) &&
+              ChallengeMenuCatalog.TrophiesAllPages(junk47) == 48 && !ChallengeMenuCatalog.EarnedGoldTrophy(true, partialOnly) &&
+              ChallengeMenuCatalog.TrophiesAllPages(trophies47) == 47, "trophy.goldRequiresFinishedAndAll48(47/junk=false)");
         Check(MainMenuTrophyRules.HasTrophy(new UserProfile { AdventureFinished = true }) &&
               !MainMenuTrophyRules.HasTrophy(new UserProfile()) &&
               MainMenuTrophyRules.AdventureClears(new UserProfile { AdventureFinished = true, AdventureClears = 0 }) == 1 &&
@@ -203,8 +231,9 @@ public static class ChallengeMenuSelfTest
         Check(GateString("minigames", true, rec0) == "UUUL" + new string('B', 16), "gate.minigames.fresh.postAdventure.prefix3=UUUL+16B");
         Check(GateString("survival", false, rec0) == "UUUL" + new string('B', 7), "gate.survival.fresh.preAdventure");
         Check(GateString("survival", true, rec0) == "UUUL" + new string('B', 7), "gate.survival.fresh.postAdventure");
-        Check(GateString("puzzle", false, rec0) == "UL" + new string('B', 8), "gate.puzzle.fresh.preAdventure=SP1+lockSP2+blank");
-        Check(GateString("puzzle", true, rec0) == "UL" + new string('B', 8), "gate.puzzle.fresh.postAdventure");
+        // Puzzle now has 20 cells: first 10 Scary Potter, then IZ1..IZ3 unlocked, IZ4.. hidden.
+        Check(GateString("puzzle", false, rec0) == "UL" + new string('B', 8) + "UL" + new string('B', 8), "gate.puzzle.fresh.preAdventure=SP1+lockSP2+blank + IZ1+lockIZ2+blank");
+        Check(GateString("puzzle", true, rec0) == "UL" + new string('B', 8) + "UL" + new string('B', 8), "gate.puzzle.fresh.postAdventure + IZ1+lockIZ2+blank");
         var mg2 = RecsByIds("MG-WAR_AND_PEAS", "MG-WALLNUT_BOWLING");
         Check(GateString("minigames", true, mg2) == "UUUUUL" + new string('B', 14), "gate.minigames.2trophies.prefix5");
         Check(GateString("minigames", false, mg2) == "UUUL" + new string('B', 16), "gate.minigames.2trophies.preAdventureUnchanged");
@@ -216,13 +245,27 @@ public static class ChallengeMenuSelfTest
         Check(GateString("survival", true, SurvivalRecs(4, 5)) == "UUUUUUUUUUL", "gate.survival.9trophies.endlessLock");
         Check(GateString("survival", true, SurvivalRecs(5, 5)) == "UUUUUUUUUUU", "gate.survival.10trophies.endlessUnlocked");
         Check(GateString("survival", false, SurvivalRecs(5, 5)) == "UUUL" + new string('B', 7), "gate.survival.10trophies.preAdventureStill3");
-        Check(GateString("puzzle", false, RecsByIds("P-SP-1")) == "UUL" + new string('B', 7), "gate.puzzle.1done");
-        Check(GateString("puzzle", false, RecsByIds("P-SP-1", "P-SP-2")) == "UUUL" + new string('B', 6), "gate.puzzle.2done.SP4Lock");
-        Check(GateString("puzzle", false, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == "UUUL" + new string('B', 6), "gate.puzzle.3done.preAdventure.SP5plusBlank");
-        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == "UUUUL" + new string('B', 5), "gate.puzzle.3done.postAdventure.prefix4");
-        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3", "P-SP-4", "P-SP-5", "P-SP-6", "P-SP-7", "P-SP-8")) == "UUUUUUUUUL", "gate.puzzle.8done.prefix9.endlessLock");
-        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3", "P-SP-4", "P-SP-5", "P-SP-6", "P-SP-7", "P-SP-8", "P-SP-9")) == new string('U', 10), "gate.puzzle.9done.all10Unlocked(SP_ENDLESS needs0)");
-        Check(GateString("puzzle", true, RecsByIds("P-SP-ENDLESS")) == "UL" + new string('B', 8), "gate.puzzle.endlessRecordNeverTrophy");
+        Check(GateString("puzzle", false, RecsByIds("P-SP-1")) == "UUL" + new string('B', 7) + "UL" + new string('B', 8), "gate.puzzle.1done");
+        Check(GateString("puzzle", false, RecsByIds("P-SP-1", "P-SP-2")) == "UUUL" + new string('B', 6) + "UL" + new string('B', 8), "gate.puzzle.2done.SP4Lock");
+        Check(GateString("puzzle", false, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == "UUUL" + new string('B', 6) + "UL" + new string('B', 8), "gate.puzzle.3done.preAdventure.SP5plusBlank");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == "UUUUL" + new string('B', 5) + "UL" + new string('B', 8), "gate.puzzle.3done.postAdventure.prefix4");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3", "P-SP-4", "P-SP-5", "P-SP-6", "P-SP-7", "P-SP-8")) == "UUUUUUUUUL" + "UL" + new string('B', 8), "gate.puzzle.8done.prefix9.endlessLock");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3", "P-SP-4", "P-SP-5", "P-SP-6", "P-SP-7", "P-SP-8", "P-SP-9")) == new string('U', 10) + "UL" + new string('B', 8), "gate.puzzle.9done.SPallUnlocked(SP_ENDLESS needs0) + IZ1+lockIZ2+blank");
+        Check(GateString("puzzle", true, RecsByIds("P-SP-ENDLESS")) == "UL" + new string('B', 8) + "UL" + new string('B', 8), "gate.puzzle.endlessRecordNeverTrophy");
+        // v1.0.28 I, Zombie gates (1051 ChallengeScreen.cpp 282-300): restored by the exact
+        // completed-IZ count; pre-adventure IZ4 needs FINISH_ADVENTURE once 3 IZ are beaten.
+        Check(GateString("puzzle", false, RecsByIds("izombie-1", "izombie-2", "izombie-3")) == "UL" + new string('B', 8) + "UUUL" + new string('B', 6), "gate.puzzle.iz.3done.preAdventure.IZ4Lock");
+        Check(GateString("puzzle", true, RecsByIds("izombie-1", "izombie-2", "izombie-3")) == "UL" + new string('B', 8) + "UUUUL" + new string('B', 5), "gate.puzzle.iz.3done.postAdventure.IZ4Unlocked.IZ5Lock");
+        Check(GateString("puzzle", false, RecsByIds("izombie-1", "izombie-2")) == "UL" + new string('B', 8) + "UUUL" + new string('B', 6), "gate.puzzle.iz.2done.preAdventure.IZ3OneTrophy");
+        Check(GateString("puzzle", true, RecsByIds("izombie-1", "izombie-2", "izombie-3", "izombie-4", "izombie-5", "izombie-6", "izombie-7", "izombie-8", "izombie-9")) == "UL" + new string('B', 8) + new string('U', 10), "gate.puzzle.iz.9done.postAdventure.endlessUnlocked");
+        Check(ChallengeMenuCatalog.IZombieBeatenCount(RecsByIds("izombie-1", "izombie-2", "izombie-3", "izombie-endless")) == 3 &&
+              ChallengeMenuCatalog.ScaryPotterBeatenCount(RecsByIds("izombie-1", "izombie-2", "P-SP-1")) == 1, "gate.puzzle.spAndIzCountersSeparate");
+        Check(GateString("puzzle", false, RecsByIds("izombie-1", "izombie-2", "izombie-3")) == "UL" + new string('B', 8) + "UUUL" + new string('B', 6) &&
+              ChallengeMenuCatalog.UnlockTooltipKey(pz[13], false, RecsByIds("izombie-1", "izombie-2", "izombie-3")) == "FINISH_ADVENTURE_TOOLTIP" &&
+              ChallengeMenuCatalog.UnlockTooltipKey(pz[13], true, RecsByIds("izombie-1", "izombie-2")) == "ONE_MORE_IZOMBIE_TOOLTIP" &&
+              ChallengeMenuCatalog.UnlockTooltipKey(pz[14], true, RecsByIds("izombie-1", "izombie-2", "izombie-3")) == "ONE_MORE_IZOMBIE_TOOLTIP", "tooltip.puzzle.iz4.finishAdventure / oneMoreI,Zombie");
+        Check(ChallengeMenuCatalog.AccomplishmentsNeeded(pz[10], true, rec0, true) == 2 &&
+              ChallengeMenuCatalog.AccomplishmentsNeeded(pz[19], true, rec0, true) == 2, "gate.puzzle.iz.trialLockedAllHidden");
         Check(ChallengeMenuCatalog.UnlockTooltipKey(pz[1], false, rec0) == "ONE_MORE_SCARY_POTTER_TOOLTIP", "tooltip.puzzle.oneMoreSP");
         Check(ChallengeMenuCatalog.UnlockTooltipKey(pz[3], false, RecsByIds("P-SP-1", "P-SP-2")) == "FINISH_ADVENTURE_TOOLTIP", "tooltip.puzzle.SP4.finishAdventure");
         Check(ChallengeMenuCatalog.UnlockTooltipKey(pz[3], true, RecsByIds("P-SP-1", "P-SP-2")) == "ONE_MORE_SCARY_POTTER_TOOLTIP", "tooltip.puzzle.SP4.postAdventure.oneMore");
@@ -236,9 +279,9 @@ public static class ChallengeMenuSelfTest
               ChallengeMenuCatalog.HighestUnlockedEntryIndex("minigames", true, mg2) == 4 &&
               ChallengeMenuCatalog.HighestUnlockedEntryIndex("survival", true, SurvivalRecs(5, 5)) == 10 &&
               ChallengeMenuCatalog.HighestUnlockedEntryIndex("survival", true, SurvivalRecs(5, 2)) == 9 &&
-              ChallengeMenuCatalog.HighestUnlockedEntryIndex("puzzle", false, rec0) == 0 &&
-              ChallengeMenuCatalog.HighestUnlockedEntryIndex("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == 3,
-              "gate.highestUnlockedEntryIndex=" + "2,4,10,9,0,3");
+              ChallengeMenuCatalog.HighestUnlockedEntryIndex("puzzle", false, rec0) == 10 &&
+              ChallengeMenuCatalog.HighestUnlockedEntryIndex("puzzle", true, RecsByIds("P-SP-1", "P-SP-2", "P-SP-3")) == 10,
+              "gate.highestUnlockedEntryIndex=" + "2,4,10,9,10,10 (IZ1 is cell 10; IZ2 needs one)");
         // Exhaustive parity with the pre-existing per-mode parity helpers (MiniGameCatalog/SurvivalCatalog).
         var mgParity = true;
         for (var fin = 0; fin < 2; fin++)

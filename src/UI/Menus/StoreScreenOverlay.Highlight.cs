@@ -48,7 +48,7 @@ public partial class StoreScreenOverlay
     {
         slot = _hoverItemSlot;
         item = null!;
-        if (_dialog != null || _buttonsLocked || _bubbleClickToContinue || !_hatchOpen || _hatchTicks > 0 || _storeTimeTicks < StoreOpenTicks)
+        if (_dialog != null || _buttonsLocked || _bubbleClickToContinue || !_hatchOpen || _hatchTicks > 0 || _storeTimeTicks < StoreInteractTicks)
             return false;
         if (slot < 0 || slot > 7)
             return false;

@@ -117,7 +117,7 @@ public sealed partial class LevelRuntime
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorial={TutorialDef?.Kind ?? "none"}");
     }
 
-    private void AddBattleCard(int slot, string seedId, string imitaterTargetId = "")
+    private void AddBattleCard(int slot, string seedId, string imitaterTargetId = "", bool initialRefresh = true)
     {
         if (string.IsNullOrWhiteSpace(seedId))
             return;
@@ -127,6 +127,7 @@ public sealed partial class LevelRuntime
             var target = string.Empty;
             var cost = plant.Cost;
             var recharge = plant.RechargeTicks;
+            var effectiveSeedId = plant.Id;
             if (string.Equals(plant.Id, "IMITATER", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.IsNullOrWhiteSpace(imitaterTargetId))
@@ -141,9 +142,12 @@ public sealed partial class LevelRuntime
                     return;
                 }
                 target = targetPlant.Id;
+                effectiveSeedId = targetPlant.Id;
                 cost = targetPlant.Cost;         // Plant::GetCost: imitater uses mImitaterType
                 recharge = targetPlant.RechargeTicks; // Plant::GetRefreshTime
             }
+            // v1.0.28 SeedPacket::SetPacketType 1099-1137: initial packet refresh charge.
+            var initialCooldown = initialRefresh ? InitialPacketCooldownTicks(IsSurvivalMode, effectiveSeedId, recharge) : 0;
             Bridge.TryGetActorIdForSeed(plant.SeedIndex, out var actorId);
             _battleCards.Add(new BattleCardState
             {
@@ -154,6 +158,7 @@ public sealed partial class LevelRuntime
                 ActorId = actorId,
                 Cost = cost,
                 RechargeTicks = recharge,
+                CooldownTicks = initialCooldown,
                 ImitaterTargetId = target,
                 ShowPrice = true,
             });
@@ -162,6 +167,26 @@ public sealed partial class LevelRuntime
         {
             GD.PrintErr($"LEVEL battle card unknown seed '{seedId}'");
         }
+    }
+
+    /// <summary>v1.0.28 SeedPacket::SetPacketType (1051 SeedPacket.cpp 1099-1137): the initial
+    /// refresh charge of a newly assigned packet. A 5000-tick packet (Jalapeno, Ice-shroom, the
+    /// eight upgrade plants, ...) starts with 3500 ticks of dark recharge and a 3000-tick packet
+    /// (Squash, ...) with 2000. In Survival mode an upgrade plant (Plant::IsUpgrade; for an
+    /// Imitater card the imitated type decides) starts with 8000 instead. Packets with any other
+    /// recharge start ready. Survival repick stages (mSurvivalStage > 0) return before this in
+    /// the source and carry the old bank counters; ApplySurvivalRepickCards passes
+    /// initialRefresh:false. After planting, SeedPacket::WasPlanted always uses the full
+    /// Plant::GetRefreshTime (card.RechargeTicks), which is already the port's TryPlant value.</summary>
+    internal static int InitialPacketCooldownTicks(bool isSurvival, string effectiveSeedId, int rechargeTicks)
+    {
+        if (isSurvival && SeedChooserAdvisor.IsUpgradeSeed(effectiveSeedId))
+            return 8000;
+        if (rechargeTicks == 5000)
+            return 3500;
+        if (rechargeTicks == 3000)
+            return 2000;
+        return 0;
     }
 
     /// <summary>
@@ -181,9 +206,79 @@ public sealed partial class LevelRuntime
             return CardPickupResult.Ok;
         if (card.CooldownTicks > 0)
             return CardPickupResult.Cooldown;
-        if (SpendableSun < card.Cost)
+        if (SpendableSun < GetCurrentPlantCost(card))
             return CardPickupResult.NotEnoughSun;
         return CardPickupResult.Ok;
+    }
+
+    /// <summary>v1.0.28 Board::GetCurrentPlantCost (1051 Board.cpp 9791-9799): Plant::GetCost
+    /// plus 50 per already-planted plant of the same seed when Plant::IsUpgrade(seed) and the
+    /// level is Survival Endless (Board.cpp 9785-9788). Imitater is not an upgrade seed, so an
+    /// Imitater card never uses accelerated pricing. Used by the pickup/affordability check,
+    /// the sun charge in TryPlant and the SeedPacket HUD price/grayness.</summary>
+    public int GetCurrentPlantCost(BattleCardState card)
+    {
+        if (card is null)
+            return 0;
+        var isUpgrade = SeedChooserAdvisor.IsUpgradeSeed(card.SeedId);
+        var accelerated = isUpgrade && SurvivalIsEndless;
+        return SurvivalEndlessPricing.GetCurrentPlantCost(card.Cost, isUpgrade, SurvivalIsEndless,
+            accelerated ? CountLivePlantsBySeed(card.SeedId) : 0);
+    }
+
+    /// <summary>Board::CountPlantByType (1051 Board.cpp 2301-2313): living plants whose
+    /// mSeedType is exactly theSeedType. A planted Imitater copy keeps mSeedType == SEED_IMITATER
+    /// (Plant.cpp 109-110) while its actor is the imitated plant, so IsImitaterCopy actors are
+    /// excluded here. Only the real upgrade seed plants count toward Endless pricing.</summary>
+    internal int CountLivePlantsBySeed(string seedId)
+    {
+        if (string.IsNullOrWhiteSpace(seedId) || Bridge is not ActorSceneBridge live)
+            return 0;
+        try
+        {
+            var plant = Data.GetPlant(seedId);
+            if (!Bridge.TryGetActorIdForSeed(plant.SeedIndex, out var actorId) || string.IsNullOrEmpty(actorId))
+                return 0;
+            var count = 0;
+            foreach (var handle in _plantHandles)
+            {
+                var state = live.TryGetActorState(handle.Id);
+                if (state is null || !state.IsPlant || !state.IsAlive || state.IsImitaterCopy)
+                    continue;
+                if (string.Equals(state.ActorId.Value, actorId, StringComparison.OrdinalIgnoreCase))
+                    count++;
+            }
+            return count;
+        }
+        catch (KeyNotFoundException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>v1.0.28 SeedChooserScreen::FlyProtectionCurrentlyPlanted (585-596): the
+    /// effective seed ids of living, non-Imitater plants on the board, for the chooser start
+    /// warning (Cattail/Cactus). Read-only presentation-rule helper; no RNG.</summary>
+    public IReadOnlyList<string> LivingPlantSeedIdsForWarnings()
+    {
+        var ids = new List<string>();
+        if (Bridge is not ActorSceneBridge live)
+            return ids;
+        var actorToSeed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var definition in Data.Plants)
+        {
+            if (Bridge.TryGetActorIdForSeed(definition.SeedIndex, out var actorId) && !string.IsNullOrEmpty(actorId))
+                actorToSeed[actorId] = definition.Id;
+        }
+        foreach (var handle in _plantHandles)
+        {
+            var state = live.TryGetActorState(handle.Id);
+            if (state is null || !state.IsPlant || !state.IsAlive || state.IsImitaterCopy)
+                continue;
+            if (actorToSeed.TryGetValue(state.ActorId.Value, out var seedId))
+                ids.Add(seedId);
+        }
+        return ids;
     }
 
     public bool SelectBattleCard(int slot)
@@ -442,7 +537,13 @@ public sealed partial class LevelRuntime
     /// SUCCESSFULLY_DEFENDED use this style: band y300 h110, HouseofTerror28, colour
     /// (253,245,173), 75-tick pulse with min alpha 192.</summary>
     public bool BoardAdviceBigMiddleFast { get; private set; }
+    /// <summary>v1.0.28: true for both MessageStyle::BIG_MIDDLE (1500 ticks, survival
+    /// ADVICE_MORE_ZOMBIES) and BIG_MIDDLE_FAST (500 ticks, Last Stand). The drawing band
+    /// (y300 h110, textOffsetY 0) is identical; BoardAdviceBigMiddleFast keeps its original
+    /// 500-tick-only meaning for the Last Stand probes/tests.</summary>
+    public bool BoardAdviceBigMiddle { get; private set; }
     public const int BoardAdviceDurationTicks = 500; // MessageWidget.cpp:135-142 HINT_FAST / HINT_TALL_UNLOCKMESSAGE
+    public const int BoardAdviceBigMiddleDurationTicks = 1500; // MessageWidget.cpp:129-133 BIG_MIDDLE
     public const int SlotMachineAdviceDurationTicks = 750; // MessageWidget.cpp:159-161
 
     public void ShowBoardAdvice(string key, bool sticky = false)
@@ -455,6 +556,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
         _boardAdviceStyle = sticky ? BoardAdviceStyle.HintStay : BoardAdviceStyle.HintFast;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
@@ -473,6 +575,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = true;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
         _boardAdviceStyle = BoardAdviceStyle.HintTallUnlock;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks; // HINT_TALL_UNLOCKMESSAGE = 500
         BoardAdviceShownCount++;
@@ -491,6 +594,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
         _boardAdviceStyle = sticky ? BoardAdviceStyle.HintStay : BoardAdviceStyle.HintFast;
         BoardAdviceTicksRemaining = sticky ? int.MaxValue : BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
@@ -506,6 +610,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
         _boardAdviceStyle = BoardAdviceStyle.HintFast;
     }
 
@@ -520,6 +625,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = true;
         BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
         _boardAdviceStyle = BoardAdviceStyle.SlotMachine;
         BoardAdviceTicksRemaining = SlotMachineAdviceDurationTicks;
         BoardAdviceShownCount++;
@@ -537,6 +643,7 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = true;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
         _boardAdviceStyle = BoardAdviceStyle.HintTallUnlock;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
@@ -557,10 +664,32 @@ public sealed partial class LevelRuntime
         BoardAdviceTallUnlock = false;
         BoardAdviceSlotMachine = false;
         BoardAdviceBigMiddleFast = true;
+        BoardAdviceBigMiddle = true;
         _boardAdviceStyle = BoardAdviceStyle.BigMiddleFast;
         BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
         BoardAdviceShownCount++;
         GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} style=BIG_MIDDLE_FAST ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
+    }
+
+    /// <summary>v1.0.28 MessageWidget::SetLabel/Draw MESSAGE_STYLE_BIG_MIDDLE (1051
+    /// MessageWidget.cpp 129-133, 285-286, 354-360): 1500 updates at 100 Hz = 15 s, band
+    /// y300 h110, font HouseofTerror28 (CN advice face), colour (253,245,173), 75-tick pulse
+    /// with min alpha 192. Used by the survival stage-clear ADVICE_MORE_ZOMBIES
+    /// (Board::FadeOutLevel 1955, AdviceType::ADVICE_NONE). Text is already localized.</summary>
+    public void ShowBoardAdviceBigMiddle(string key, string text)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(text)) return;
+        BoardAdviceKey = key;
+        BoardAdviceText = text;
+        BoardAdviceSticky = false;
+        BoardAdviceTallUnlock = false;
+        BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = true;
+        _boardAdviceStyle = BoardAdviceStyle.BigMiddle;
+        BoardAdviceTicksRemaining = BoardAdviceBigMiddleDurationTicks;
+        BoardAdviceShownCount++;
+        GD.Print($"LEVEL board advice key={key} text={text.Replace("\n", " ")} style=BIG_MIDDLE ticks={BoardAdviceBigMiddleDurationTicks} shown={BoardAdviceShownCount}");
     }
 
     /// <summary>r118: original Board::MouseDownWithPlant advice branch (Board.cpp:3639-3768)
@@ -880,7 +1009,7 @@ public sealed partial class LevelRuntime
         }
 
         _plantHandles.Add(handle);
-        _battleSun -= card.Cost;
+        _battleSun -= GetCurrentPlantCost(card);
         card.CooldownTicks = card.RechargeTicks;
         // v1.0.21 SeedPacket::WasPlanted 867-872: in LAST_STAND preparation (challenge state != 
         // ONSLAUGHT) a used packet is immediately active again and does NOT enter recharge.

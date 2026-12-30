@@ -2,6 +2,7 @@ using System.Globalization;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Core.ZenGarden;
 using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
@@ -917,6 +918,12 @@ public partial class LevelScene
             RunModeUnlockSelfTest();
             return;
         }
+        // v1.0.28 I,Zombie: dedicated suite in LevelScene.IZombie.SelfTests.cs.
+        if (IZombieNameKey(_definition.Id).Length > 0)
+        {
+            RunIZombieSelfTest();
+            return;
+        }
         if (_selfTestChooser)
         {
             RunChooserPolicySelfTest();
@@ -1588,6 +1595,100 @@ public partial class LevelScene
             AwardScreenFadeFill(r123Catalog.Find("1-9")!.Reward!, 1f) == new Color(0f, 0f, 0f, 1f) &&
             AwardScreenFadeFill(new LevelRewardDefinition { Kind = "trophy" }, 0.5f) == new Color(1f, 1f, 1f, 0.5f) &&
             AwardScreenFadeFill(null, 1f) == new Color(1f, 1f, 1f, 1f));
+
+        // r128: v1.0.28 Zen Garden runtime removal. The old pure rules/save fields stay readable,
+        // but no coin/drop, ENDLESS puzzle award, 5-4 unlock, Zen tutorial or router entry may run.
+        var r128Catalog = r123Catalog;
+        var r128Level54 = r128Catalog.Find("5-4")!;
+        var r128WaterCan = r128Level54.Reward!;
+        Check("r128 5-4 keeps Watering Can drop/award art but its reward grants no unlockIds and next is 5-5",
+            r128WaterCan.EffectiveKind == "watering_can" && r128WaterCan.GetUnlockIds().Count == 0 &&
+            r128WaterCan.EffectiveDropTexture == "WateringCan.png" && r128WaterCan.EffectiveAwardArt == "WateringCan.png" &&
+            r128Level54.NextLevel == "5-5");
+        Check("r128 no level reward in the catalog grants WATERING_CAN; ordinary 1-1 SUNFLOWER / 1-4 SHOVEL unlocks remain",
+            r128Catalog.Levels.All(level => !(level.Reward?.GetUnlockIds().Any(id => string.Equals(id, "WATERING_CAN", StringComparison.OrdinalIgnoreCase)) ?? false)) &&
+            r128Catalog.Find("1-1")!.Reward!.GetUnlockIds().Contains("SUNFLOWER") &&
+            r128Catalog.Find("1-4")!.Reward!.GetUnlockIds().Contains("SHOVEL"));
+        var r128Finished45 = new UserProfile { Level = 45, AdventureFinished = true };
+        var r128Unfinished45 = new UserProfile { Level = 45 };
+        var r128LegacyZen = new UserProfile { Id = 7, Level = 45, AdventureFinished = true, VasebreakerPottedPlants = 3, VasebreakerChocolateCount = 2,
+            ZenGarden = new ZenGardenState { Plants = new List<ZenPottedPlant> { new() } },
+            StorePurchases = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["CHOCOLATE"] = 1001, ["STINKY"] = 1 } };
+        var r128LegacyZenRef = r128LegacyZen.ZenGarden;
+        var r128OldCount = ZenGardenAccessRules.NumPottedPlants(r128LegacyZen);
+        Check("r128 ZenGardenAccessRules closes Selector/Award/tutorial/needs for finished45, unfinished45 and level44 while old-state count stays readable",
+            !ZenGardenAccessRules.CanShowZenGarden(r128Finished45) && !ZenGardenAccessRules.CanShowZenGarden(r128Unfinished45) &&
+            !ZenGardenAccessRules.CanShowZenGarden(new UserProfile { Level = 44 }) &&
+            !ZenGardenAccessRules.ShouldDoZenTutorial(r128Unfinished45) &&
+            !ZenGardenAccessRules.ShouldAwardContinueGoToZenTutorial(r128Finished45) &&
+            !ZenGardenAccessRules.ShouldAwardContinueGoToZenTutorial(r128Unfinished45) &&
+            !ZenGardenAccessRules.PlantsNeedWater(r128LegacyZen, null!) && r128OldCount == 1);
+        ZenGardenRouter.ClearPending();
+        var r128ZenOk = ZenGardenRouter.EnterZenGarden("selftest", tutorial: true, source: "selftest");
+        var r128TreeOk = ZenGardenRouter.EnterTreeOfWisdom("selftest", fromZen: true, source: "selftest");
+        ZenGardenRouter.ArmZen("selftest", tutorial: true, source: "selftest");
+        Check("r128 ZenGardenRouter refuses Zen/ToW/Arm entry and clears pending; Boot also refuses both scene paths",
+            !r128ZenOk && !r128TreeOk && ZenGardenRouter.PendingZen == null && ZenGardenRouter.PendingTree == null &&
+            ZenGardenRouter.IsDisabledScenePath("res://src/Scenes/ZenGardenScene.tscn") &&
+            ZenGardenRouter.IsDisabledScenePath("res://src/Scenes/TreeOfWisdomScene.tscn") &&
+            !ZenGardenRouter.IsDisabledScenePath("res://src/Scenes/TitleScene.tscn"));
+        var r128Mig = ZenGardenMigration.Apply(r128LegacyZen);
+        var r128NoLegacy = new UserProfile { Id = 9, Level = 10, VasebreakerPottedPlants = 2, VasebreakerChocolateCount = 1 };
+        var r128NoLegacyMig = ZenGardenMigration.Apply(r128NoLegacy);
+        Check("r128 old Zen save load is a strict no-op: state identity/legacy counters/StorePurchases preserved; no new state for legacy profile",
+            !r128Mig.Migrated && !r128Mig.StateCreated && !r128Mig.ClearLegacyCounters && !r128Mig.StorePurchasesChanged &&
+            ReferenceEquals(r128LegacyZen.ZenGarden, r128LegacyZenRef) && r128LegacyZen.ZenGarden!.Plants.Count == 1 &&
+            r128LegacyZen.VasebreakerPottedPlants == 3 && r128LegacyZen.VasebreakerChocolateCount == 2 &&
+            r128LegacyZen.StorePurchases["CHOCOLATE"] == 1001 && !ZenGardenProfiles.Normalize(r128LegacyZen).Changed &&
+            !r128NoLegacyMig.StateCreated && r128NoLegacy.ZenGarden == null && r128NoLegacy.VasebreakerPottedPlants == 2 &&
+            r128NoLegacy.VasebreakerChocolateCount == 1);
+        var r128FreshProfile = new UserProfile { Id = 11 };
+        var r128Spec = ZenGardenRules.CreatePotted("SUNFLOWER", new Mt19937(123u));
+        var r128AddIndex = ZenGardenProfiles.AddPottedPlantToMain(r128FreshProfile, r128Spec, new Mt19937(456u));
+        var r128ChocRes = ZenGardenProfiles.AddChocolate(r128LegacyZen);
+        Check("r128 Zen inventory adapters never create ZenGarden or add plant/chocolate: AddPotted=-1, no new state, chocolate raw unchanged",
+            r128AddIndex == -1 && r128FreshProfile.ZenGarden == null &&
+            r128ChocRes.RawBefore == 1001 && r128ChocRes.RawAfter == 1001 && !r128ChocRes.ShowsAdvice &&
+            r128LegacyZen.StorePurchases["CHOCOLATE"] == 1001 && r128LegacyZen.StorePurchases["STINKY"] == 1);
+        Check("r128 all four Zen reward coin kinds are refused by the AddCoin factory gate; ordinary money and mode-unlock presents remain allowed",
+            LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.PresentPlant) &&
+            LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.Chocolate) &&
+            LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.AwardPresent) &&
+            LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.AwardChocolate) &&
+            !LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.Silver) && !LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.Gold) &&
+            !LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.Diamond) && !LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.AwardMoneyBag) &&
+            !LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.PresentMinigames) && !LevelRuntime.IsZenRewardCoinSuppressed(CoinKind.PresentPuzzleMode));
+        var r128LootGold = CoinRules.ResolveDropLootPiece(new CoinDropRequest(1, 96, PottedPlantChance: 24, ChocolateChance: 96));
+        var r128LootSilver = CoinRules.ResolveDropLootPiece(new CoinDropRequest(1, 1000, PottedPlantChance: 24, ChocolateChance: 96));
+        Check("r128 former Zen bands keep original C/D offsets: hit0/30 = Present/Chocolate suppressed; hit96 still Gold, hit1000 still Silver",
+            CoinRules.ResolveDropLootPiece(new CoinDropRequest(1, 0, PottedPlantChance: 24, ChocolateChance: 96)) == CoinDropOutcome.PresentPlant &&
+            CoinRules.ResolveDropLootPiece(new CoinDropRequest(1, 30, PottedPlantChance: 24, ChocolateChance: 96)) == CoinDropOutcome.Chocolate &&
+            r128LootGold == CoinDropOutcome.Gold && r128LootSilver == CoinDropOutcome.Silver &&
+            LevelRuntime.IsZenLootOutcomeSuppressed(CoinDropOutcome.PresentPlant) &&
+            LevelRuntime.IsZenLootOutcomeSuppressed(CoinDropOutcome.Chocolate) &&
+            !LevelRuntime.IsZenLootOutcomeSuppressed(CoinDropOutcome.Gold) && !LevelRuntime.IsZenLootOutcomeSuppressed(CoinDropOutcome.Silver) &&
+            !LevelRuntime.IsZenLootOutcomeSuppressed(CoinDropOutcome.Diamond) && !LevelRuntime.IsZenLootOutcomeSuppressed(CoinDropOutcome.SunBurst) &&
+            !LevelRuntime.IsZenLootOutcomeSuppressed(CoinDropOutcome.None));
+        Check("r128 ScaryPotter ENDLESS awards keep Rand(100) bands but never Zen: rolls 0/14/15/29 -> AwardMoneyBag, 30/99 -> AwardBagDiamond",
+            LevelRuntime.ResolveScaryPotterEndlessAwardKind(0) == CoinKind.AwardMoneyBag &&
+            LevelRuntime.ResolveScaryPotterEndlessAwardKind(14) == CoinKind.AwardMoneyBag &&
+            LevelRuntime.ResolveScaryPotterEndlessAwardKind(15) == CoinKind.AwardMoneyBag &&
+            LevelRuntime.ResolveScaryPotterEndlessAwardKind(29) == CoinKind.AwardMoneyBag &&
+            LevelRuntime.ResolveScaryPotterEndlessAwardKind(30) == CoinKind.AwardBagDiamond &&
+            LevelRuntime.ResolveScaryPotterEndlessAwardKind(99) == CoinKind.AwardBagDiamond);
+        // V128-40: 1051 AwardScreen constructor checks !IsAdventureMode before aLevel labels.
+        var r128MainMenuLabel = _loc.Text("MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "MAIN MENU");
+        var r128ContinueLabel = _loc.Text("CONTINUE_BUTTON", _loc.IsChinese ? "继续" : "Continue");
+        var r128NextLabel = _loc.Text("NEXT_LEVEL_BUTTON", _loc.IsChinese ? "下一关！" : "NEXT LEVEL!");
+        var r128PspReward = r128Catalog.Find("P-SP-1")!.Reward!;
+        Check("r128 V128-40 P-SP/non-adventure AwardScreen primary is MAIN_MENU_BUTTON (never NEXT_LEVEL); adventure Level=1 CONTINUE and normal NEXT_LEVEL stay",
+            r128PspReward.EffectiveKind == "trophy" &&
+            AwardPrimaryLabelFor(_loc, r128PspReward, false, 1) == r128MainMenuLabel &&
+            AwardPrimaryLabelFor(_loc, r128PspReward, false, 45) == r128MainMenuLabel &&
+            AwardPrimaryLabelFor(_loc, new LevelRewardDefinition { Kind = "seed", AwardButtonLabelKey = "VIEW_ALMANAC_BUTTON" }, false, 1) == r128MainMenuLabel &&
+            AwardPrimaryLabelFor(_loc, new LevelRewardDefinition { Kind = "seed" }, true, 1) == r128ContinueLabel &&
+            AwardPrimaryLabelFor(_loc, new LevelRewardDefinition { Kind = "seed" }, true, 2) == r128NextLabel &&
+            AwardPrimaryLabelFor(_loc, new LevelRewardDefinition { Kind = "seed" }, null, 1) == r128NextLabel);
 
         var r24ShovelWidth = 116f * r24ShovelReward.EffectiveDropScale;
         var r24ShovelHeight = 125f * r24ShovelReward.EffectiveDropScale;
@@ -2837,6 +2938,15 @@ public partial class LevelScene
         foreach (var entry in ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PageSurvival))
             if (!entry.IsEndless) r126Records[entry.LevelId] = entry.Row == 0 ? 5 : 10;
         for (var i = 1; i <= 9; i++) r126Records["P-SP-" + i] = 1;
+        // v1.0.28: I,Zombie 1..9 are the final 9 Puzzle cups (Endless never beaten). r126Records
+        // models the pre-I,Zombie 39-cup profile; r126FullRecords is all 48.
+        var r126FullRecords = new Dictionary<string, int>(r126Records, StringComparer.OrdinalIgnoreCase);
+        for (var i = 1; i <= 9; i++) r126FullRecords["izombie-" + i] = 1;
+        var r126Full = new UserProfile
+        {
+            AdventureFinished = true, AdventureClears = 3,
+            ChallengeRecords = new Dictionary<string, int>(r126FullRecords, StringComparer.OrdinalIgnoreCase),
+        };
         var r126Silver = new UserProfile
         {
             AdventureFinished = true, AdventureClears = 1,
@@ -2858,28 +2968,37 @@ public partial class LevelScene
             AdventureFinished = false, AdventureClears = 0,
             ChallengeRecords = new Dictionary<string, int>(r126Records, StringComparer.OrdinalIgnoreCase),
         };
-        Check("r126 trophy: available=39 (20 mini + 10 survival + 9 Scary Potter); 1051 original 48 kept as reference",
-            ChallengeMenuCatalog.TrophiesAvailable() == 39 && ChallengeMenuCatalog.TrophiesAvailable("minigames") == 20 &&
-            ChallengeMenuCatalog.TrophiesAvailable("survival") == 10 && ChallengeMenuCatalog.TrophiesAvailable("puzzle") == 9 &&
+        Check("r126/v128 trophy: available=48 (20 mini + 10 survival + 18 Puzzle = 9 SP + 9 IZ); 1051 original 48",
+            ChallengeMenuCatalog.TrophiesAvailable() == 48 && ChallengeMenuCatalog.TrophiesAvailable("minigames") == 20 &&
+            ChallengeMenuCatalog.TrophiesAvailable("survival") == 10 && ChallengeMenuCatalog.TrophiesAvailable("puzzle") == 18 &&
             ChallengeMenuCatalog.OriginalGoldSunflowerTrophyTotal == 48 &&
             ChallengeMenuCatalog.TrophiesNeedForGoldSunflowerOriginal(r126Records) == 9 &&
-            ChallengeMenuCatalog.TrophiesAllPages(r126Records) == 39);
+            ChallengeMenuCatalog.TrophiesNeedForGoldSunflowerOriginal(r126FullRecords) == 0 &&
+            ChallengeMenuCatalog.TrophiesAllPages(r126Records) == 39 &&
+            ChallengeMenuCatalog.TrophiesAllPages(r126FullRecords) == 48);
         Check("r126 trophy: unfinished Adventure => no trophy even with every record",
             !MainMenuTrophyRules.HasTrophy(r126Unfinished) && !MainMenuTrophyRules.EarnedGoldTrophy(r126Unfinished) &&
             !ChallengeMenuCatalog.EarnedGoldTrophy(false, r126Records));
-        Check("r126 trophy: finished Adventure => silver at 0 or 38 records; gold only with all 39",
+        Check("r126/v128 trophy: finished Adventure => silver at 0/38/39; gold only with all 48",
             MainMenuTrophyRules.HasTrophy(r126Silver) && !MainMenuTrophyRules.EarnedGoldTrophy(r126Silver) &&
             MainMenuTrophyRules.HasTrophy(r126Missing) && !MainMenuTrophyRules.EarnedGoldTrophy(r126Missing) &&
             ChallengeMenuCatalog.TrophiesAllPages(r126Missing.ChallengeRecords) == 38 &&
-            MainMenuTrophyRules.HasTrophy(r126Gold) && MainMenuTrophyRules.EarnedGoldTrophy(r126Gold) &&
-            ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(r126Records) == 0 &&
-            ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(r126Missing.ChallengeRecords) == 1);
+            MainMenuTrophyRules.HasTrophy(r126Gold) && !MainMenuTrophyRules.EarnedGoldTrophy(r126Gold) &&
+            MainMenuTrophyRules.HasTrophy(r126Full) && MainMenuTrophyRules.EarnedGoldTrophy(r126Full) &&
+            ChallengeMenuCatalog.EarnedGoldTrophy(true, r126FullRecords) &&
+            !ChallengeMenuCatalog.EarnedGoldTrophy(true, r126Gold.ChallengeRecords) &&
+            ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(r126Records) == 9 &&
+            ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(r126Missing.ChallengeRecords) == 10 &&
+            ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(r126FullRecords) == 0);
         r126Gold.ChallengeRecords["survival-endless"] = 99;
         r126Gold.ChallengeRecords["P-SP-ENDLESS"] = 7;
         r126Gold.ChallengeRecords["TREE_OF_WISDOM"] = 1;
         r126Gold.ChallengeRecords["UNKNOWN_MODE"] = 1;
-        Check("r126 trophy: gold uses only true HasBeatenChallenge records (endless/partial/unknown junk ignored)",
-            ChallengeMenuCatalog.TrophiesAllPages(r126Gold.ChallengeRecords) == 39 && MainMenuTrophyRules.EarnedGoldTrophy(r126Gold));
+        r126Gold.ChallengeRecords["izombie-endless"] = 99;
+        r126Gold.ChallengeRecords["izombie-1"] = 0;
+        Check("r126/v128 trophy: gold uses only true HasBeatenChallenge records (endless/partial/unknown junk ignored)",
+            ChallengeMenuCatalog.TrophiesAllPages(r126Gold.ChallengeRecords) == 39 &&
+            !MainMenuTrophyRules.EarnedGoldTrophy(r126Gold));
         Check("r126 trophy: 1051 mFinishedAdventure normalized >=1 and LawnApp::Pluralize count==1 rule",
             MainMenuTrophyRules.AdventureClears(new UserProfile { AdventureFinished = true, AdventureClears = 0 }) == 1 &&
             MainMenuTrophyRules.AdventureClears(r126Gold) == 3 &&
@@ -2887,6 +3006,8 @@ public partial class LevelScene
             MainMenuTrophyRules.Pluralize(2, "You've finished \nadventure 1 time!", "You've finished \nadventure {COUNT} times!") == "You've finished \nadventure 2 times!" &&
             MainMenuTrophyRules.Pluralize(3, "你已经完成1次冒险咯!", "你已经完成{COUNT} 次冒险！") == "你已经完成3 次冒险！");
 
+        RunMiniGameV128SelfTests();
+        RunSurvivalSelfTests();
         RunAshShakeSelfTests();
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }

@@ -17,10 +17,9 @@ namespace PVZGodotZP.UI.Menus;
 /// Variants:
 ///   finished (default) : Level 50, AdventureFinished, 99999 coins, regular plants unlocked, nothing bought
 ///   level25            : Level 25, not finished, 1500 coins           -> just-unlocked store, page 1 only
-///   level42            : Level 42, not finished, 99999 coins          -> pages 1-2
-///   level45            : Level 45, not finished, 99999 coins          -> pages 1-3
-///   all                : finished + TREE_OF_WISDOM=1, TREE_FOOD=1005, MUSHROOM_GARDEN=1
-///                        (the post-tree-visit fixture state; every shelf item is then purchasable)
+///   level42            : Level 42, not finished, 99999 coins          -> 2 pages (SLOT + PLANT)
+///   level45            : Level 45, not finished, 99999 coins          -> 2 pages after ZEN1/ZEN2 removal
+///   all                : finished + regular 40 seeds unlocked           -> 2 pages, all shelf items purchasable
 /// </summary>
 public static class StorePreviewFixture
 {
@@ -89,9 +88,7 @@ public static class StorePreviewFixture
             case "all":
                 profile.Level = 50; profile.AdventureFinished = true; profile.Coins = 99999;
                 FillFinishedUnlocks(profile);
-                profile.StorePurchases["TREE_OF_WISDOM"] = 1;
-                profile.StorePurchases["TREE_FOOD"] = 1005;
-                profile.StorePurchases["MUSHROOM_GARDEN"] = 1;
+                // v1.0.28: the Zen shelves (TREE_OF_WISDOM/TREE_FOOD/MUSHROOM_GARDEN) are gone.
                 break;
             default:
                 profile.Level = 50; profile.AdventureFinished = true; profile.Coins = 99999;

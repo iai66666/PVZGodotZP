@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 3,
+  "index": 61,
+  "id": "izombie-1",
+  "area": 4,
+  "sub": 10,
+  "type": "izombie",
+  "displayName": "I, Zombie",
+  "capabilities": {
+    "levelScene": true
+  },
+  "terrain": {
+    "kind": "night",
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "startingSun": 150,
+  "coinDropEnabled": true,
+  "seedBank": {
+    "mode": "locked",
+    "capacity": 3,
+    "seeds": []
+  },
+  "allowedZombies": [
+    "ZOMBIE",
+    "CONEHEAD_ZOMBIE",
+    "BUCKETHEAD_ZOMBIE"
+  ],
+  "isMinigame": true,
+  "minigameMode": "izombie",
+  "waves": {
+    "mode": "script",
+    "count": 1,
+    "firstCountdown": 0,
+    "hugeWave": {
+      "warningTicks": 0,
+      "triggerAtCountdown": 0
+    },
+    "script": [
+      {
+        "countdown": 0,
+        "zombies": []
+      }
+    ]
+  },
+  "music": {
+    "track": "cerebrawl",
+    "loopOffsetSeconds": 0
+  },
+  "ui": {
+    "label": "I, Zombie"
+  },
+  "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": false,
+    "seedBankSlots": 3
+  },
+  "background": {
+    "texture": "background2.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550,
+    "mowerRows": []
+  },
+  "readySetPlant": {
+    "enabled": false
+  },
+  "reward": {
+    "kind": "trophy",
+    "text": "You got a trophy!",
+    "awardTitleKey": "GOT_TROPHY",
+    "awardNameKey": "TROPHY",
+    "awardDescriptionKey": "UNLOCKED_I_ZOMBIE_LEVEL"
+  },
+  "intro": {
+    "durationTicks": 8500,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": 0
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "music": {
+      "track": "crazy_dave",
+      "fromStart": true,
+      "loopOffsetSeconds": 0,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": -1,
+      "fadeOutTicks": 0
+    }
+  },
+  "dave": {
+    "musicTrack": "crazy_dave",
+    "nonScrollingCutscene": true,
+    "variants": [
+      {
+        "id": "izombie-2200",
+        "startKey": 2200,
+        "hooks": []
+      }
+    ]
+  }
+}

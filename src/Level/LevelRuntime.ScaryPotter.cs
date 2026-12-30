@@ -454,43 +454,30 @@ public sealed partial class LevelRuntime
     ///   CanDropPottedPlantLoot = AdventureFinished &amp;&amp; !IsZenGardenFull(true)
     ///   CanDropChocolate = HasPurchasedStinky &amp;&amp; (purchases[CHOCOLATE]-1000 &lt; 10).
     /// The coin must be collected (or auto-collected by the option) before FadeOutLevel.</summary>
+    /// <summary>v1.0.28 pure award resolver: with Zen disabled (canPresent/canChocolate false) the
+    /// original 1051 ENDLESS fallback is money bag for rolls 0..29 (<15 and <30 bands) and diamond
+    /// bag for 30..99. The single Rand(100) draw/order is unchanged; only ENDLESS awards use this.</summary>
+    internal static CoinKind ResolveScaryPotterEndlessAwardKind(int roll) =>
+        roll < 30 ? CoinKind.AwardMoneyBag : CoinKind.AwardBagDiamond;
+
     private void ScaryPotterSpawnEndlessAward(int gridX, int gridY)
     {
+        // v1.0.28: Zen Garden runtime is removed. ENDLESS awards keep the original single
+        // Rand(100) roll and the 15/15/70 bands, but canPresent/canChocolate are permanently
+        // false (the original 1051 fallback when Zen loot is unavailable): roll<15 and <30
+        // become the normal COIN_AWARD_MONEY_BAG (5 gold fan-out), >=30 stays COIN_AWARD_BAG_DIAMOND
+        // (1 diamond). No Zen profile read/write, no AwardPresent/AwardChocolate can spawn.
+        // Only ENDLESS puzzle awards change here; ordinary adventure/vasebreaker awards and the
+        // vase contents (seeds/suns used in the current battle) are untouched.
         var hit = _rng.NextBelow(100);
-        var canPresent = false;
-        var canChocolate = false;
-        var adventureFinished = false;
-        var pottedPlants = 0;
-        var chocolateCount = 0;
-        var stinky = false;
-        try
-        {
-            var profile = UserProfileStore.LoadOrCreate();
-            adventureFinished = profile.AdventureFinished;
-            pottedPlants = ZenGardenLootRules.CountMainPlants(profile.ZenGarden);
-            var inventory = ZenInventoryView.Read(profile.StorePurchases);
-            chocolateCount = inventory.ChocolateCount;
-            stinky = inventory.HasStinky;
-            // CountCoinByType(COIN_AWARD_PRESENT)+CountCoinByType(COIN_PRESENT_PLANT) over the
-            // live _coins list (Collected tokens still count until removed; H22).
-            var droppedPresents = CountDroppedPresentsForZen();
-            canPresent = ZenGardenLootRules.CanDropPottedPlantLoot(adventureFinished, profile.ZenGarden, droppedPresents);
-            canChocolate = ZenGardenLootRules.CanDropChocolate(profile.StorePurchases);
-        }
-        catch (Exception exception)
-        {
-            GD.PushWarning($"LEVEL scary potter ENDLESS reward profile read failed: {exception.Message}");
-        }
-        // Challenge::PuzzlePhaseComplete 4198-4209: <15 / <30 / else (15/15/70) over the same roll.
-        var kind = ZenGardenLootRules.ResolvePuzzleAward(hit, canPresent, canChocolate);
+        var kind = ResolveScaryPotterEndlessAwardKind(hit);
         var coinX = BoardGeometry.GridToPixelX(gridX) + 40;
         var coinY = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40;
         _scaryPotterEndlessAwardCoinId = SpawnCoinForTest(kind, coinX, coinY, CoinSpawnMotion.Coin);
         _scaryPotterEndlessAwardPending = true;
         GD.Print($"LEVEL scary potter ENDLESS AWARD stage={_scaryPotterStage} streak={_scaryPotterClearedStages} " +
                  $"roll={hit} kind={kind} coinId={_scaryPotterEndlessAwardCoinId} at=({coinX},{coinY}) " +
-                 $"adventureFinished={adventureFinished} pottedPlants={pottedPlants} stinky={stinky} chocolate={chocolateCount} " +
-                 $"canPresent={canPresent} canChocolate={canChocolate} tick={BattleTick}");
+                 $"zenDisabled=true fallback={(hit < 30 ? "moneyBag" : "diamondBag")} tick={BattleTick}");
         // Source SpawnLevelAward / PuzzlePhaseComplete start the win result immediately; here
         // the next-stage transition waits for the award coin collection below.
     }

@@ -425,7 +425,7 @@ public partial class StoreScreenOverlay
     private void UpdateStoreMouse()
     {
         _hoverItemSlot = -1;
-        if (_storeTimeTicks < StoreOpenTicks || _bubbleClickToContinue || _hatchTicks > 0 || _dialog != null || _buttonsLocked)
+        if (_storeTimeTicks < StoreInteractTicks || _bubbleClickToContinue || _hatchTicks > 0 || _dialog != null || _buttonsLocked)
             return;
         var slot = HitItemSlot(_lastPointerLocal);
         if (slot < 0)

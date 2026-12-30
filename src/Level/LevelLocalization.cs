@@ -190,6 +190,23 @@ public sealed class LevelLocalization
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>v1.0.28 M26-M31 / V128-30..35: CN_V2 is the UI-text canon for in-level HUD/tooltips/advice
+    /// (the CN_V2 install's properties/LawnStrings.txt, GBK). The port cn_shared JSON is the
+    /// 图鉴加强 variant and differs for these runtime UI keys; 图鉴/植物描述 remain cn_shared.
+    /// Checked before _lawnStrings when IsChinese so menu/HUD/advice all use CN_V2 values.</summary>
+    private static readonly Dictionary<string, string> ChineseV2UiOverrides = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ADVICE_CLICK_SEED_PACKET"] = "点击拾取种子包！",
+        ["ADVICE_NOT_PASSED_LINE"] = "在红线的左边才能放坚果墙",
+        ["SLOT_MACHINE_PULL_TOOLTIP"] = "花费25点阳光拉动拉霸",
+        ["SLOT_MACHINE_SUN_TOOLTIP"] = "太阳",
+        ["BEGHOULED_TALLNUT_UPGRADE_TOOLTIP"] = "将所有的坚果墙升为高坚果",
+        ["CHOMPER"] = "大嘴花",
+        ["UMBRELLA_LEAF_TOOLTIP"] = "保护邻近的植物, 免受蹦极僵尸和投石车僵尸的攻击",
+        ["GIANT_WALLNUT"] = "巨大坚果墙",
+        ["MATCHES"] = "比赛",
+        ["WALL_NUT_BOWLING"] = "坚果保龄球模式",
+    };
     // English fallback data (/text/LawnStrings_en.json) is limited to seed names/tooltips and
     // reward titles so existing English menu/HUD defaults are not changed.
     private static readonly HashSet<string> EnglishRewardKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -340,6 +357,8 @@ public sealed class LevelLocalization
 
     public string Text(string key, string englishFallback)
     {
+        if (IsChinese && ChineseV2UiOverrides.TryGetValue(key, out var cnV2Ui))
+            return cnV2Ui;
         if (_lawnStrings.TryGetValue(key, out var lawn) && !string.IsNullOrEmpty(lawn))
             return lawn;
         if (IsChinese && ChineseDefaults.TryGetValue(key, out var chinese))

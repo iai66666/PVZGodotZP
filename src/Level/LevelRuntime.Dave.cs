@@ -766,10 +766,11 @@ public sealed partial class LevelRuntime
         _gravesEnabled = true;
         _graveRevealStartTick = -1;
         _graveRevealEndTick = -1;
-        // Original AddGraveStoneParticles -> FOLEY_DIRT_RISE per live stone. Use the file-based
-        // non-Foley SFX so the shared board RNG stream stays exactly calibrated for the battle.
-        if (!ResumeAudioSilent)
-            Audio.PlaySfx("dirt_rise.ogg", -6f);
+        // v1.0.28 CutScene.cpp 1690-1694 (message 406): mEnableGraveStones = true and
+        // AddGraveStoneParticles() for every live stone: one PARTICLE_GRAVE_STONE_RISE at
+        // (GridToPixelX+14, GridToPixelY+78, renderOrder+1) plus FOLEY_DIRT_RISE each.
+        // PlayCue runs the original Foley pitch/slot draws; silent resume replays them muted.
+        AddGraveStoneParticlesForAllLiveGraves();
         GD.Print($"LEVEL dave action=enableGraves tick={TimelineTick} graves={GraveCount} " +
                  $"counters=[{string.Join(",", _graves.Select(g => g.Counter))}]");
     }
@@ -1021,7 +1022,7 @@ public sealed partial class LevelRuntime
         if (card.FromConveyor)
             return true;
         // r80: same CanTakeSunMoney input as SelectBattleCard (banked + pending sun).
-        return card.CooldownTicks <= 0 && SpendableSun >= card.Cost;
+        return card.CooldownTicks <= 0 && SpendableSun >= GetCurrentPlantCost(card);
     }
 
     private void UpdateDaveMoreSunTutorial()

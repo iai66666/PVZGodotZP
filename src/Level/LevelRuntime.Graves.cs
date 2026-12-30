@@ -189,6 +189,9 @@ public sealed partial class LevelRuntime
         if (!_gravesEnabled && _graveRevealStartTick >= 0 && TimelineTick >= _graveRevealStartTick)
         {
             _gravesEnabled = true;
+            // v1.0.28 CutScene.cpp 1246-1250: mEnableGraveStones = true; AddGraveStoneParticles()
+            // (one PARTICLE_GRAVE_STONE_RISE + FOLEY_DIRT_RISE per live stone).
+            AddGraveStoneParticlesForAllLiveGraves();
             GD.Print($"LEVEL graves reveal start tick={TimelineTick} count={GraveCount} " +
                      $"window={_graveRevealStartTick}..{_graveRevealEndTick}");
         }

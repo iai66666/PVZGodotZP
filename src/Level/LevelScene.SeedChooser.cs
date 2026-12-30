@@ -1132,7 +1132,10 @@ public partial class LevelScene
             foreach (var typeIndex in wave)
                 if (zombiesById.TryGetValue(typeIndex, out var zombieId)) actualWaveZombies.Add(zombieId);
         var decisions = SeedChooserAdvisor.EvaluateStartButtonWarnings(_runtime.Definition, _chooserSelection,
-            _runtime.ChooserIsFirstTimeAdventure, actualWaveZombies, availableSeedIds: _runtime.ChooserPoolSeedIds);
+            _runtime.ChooserIsFirstTimeAdventure, actualWaveZombies,
+            plantedSeedIds: _runtime.LivingPlantSeedIdsForWarnings(),
+            survivalRepick: _runtime.IsSurvivalMode && _runtime.SurvivalRepickPending,
+            availableSeedIds: _runtime.ChooserPoolSeedIds);
         _chooserWarningQueue.Clear(); _chooserWarningIndex = 0;
         if (decisions.Count > 0)
         {

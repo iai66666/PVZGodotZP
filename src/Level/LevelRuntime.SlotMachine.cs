@@ -431,7 +431,7 @@ public sealed partial class LevelRuntime
         if (SlotMachineLevelAwardDropped)
             return;
         var kind = SlotAwardKind(_miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
-        var reward = MiniGameChallengeRules.BuildAwardReward(kind);
+var reward = BuildMiniGameAwardReward(kind);
         BeginLevelAward(reward, 400f, 320f);
         // Challenge.cpp SpawnLevelAward: AddTodParticle(400,300,TOP,PARTICLE_SCREEN_FLASH)
         // is unconditional, independent of the award kind and collected state.

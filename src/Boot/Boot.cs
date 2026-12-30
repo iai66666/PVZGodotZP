@@ -1,6 +1,7 @@
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Data;
+using PVZGodotZP.Level;
 using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
@@ -54,6 +55,13 @@ public partial class Boot : Control
         var requestedScene = FindSceneOverride(args);
         if (!string.IsNullOrWhiteSpace(requestedScene))
         {
+            // v1.0.28: Zen Garden / Tree of Wisdom are removed from runtime; refuse direct
+            // --scene launch as well and fall back to the normal title entry point.
+            if (ZenGardenRouter.IsDisabledScenePath(requestedScene))
+            {
+                GD.Print($"BOOT scene override REFUSED (Zen runtime disabled): {requestedScene}");
+                requestedScene = "res://src/Scenes/TitleScene.tscn";
+            }
             GD.Print($"BOOT scene override: {requestedScene}");
             GetTree().CallDeferred("change_scene_to_file", requestedScene);
             return;

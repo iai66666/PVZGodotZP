@@ -159,6 +159,10 @@ public partial class ChallengeMenuScreen : Control
     public string PageTitle => ChallengeMenuStrings.Get(ChallengeMenuCatalog.TitleKeyFor(Page), _chinese);
     public int TrophiesTotal => ChallengeMenuCatalog.TrophyTotalFor(Page);
     public int TrophiesGot => ChallengeMenuCatalog.TrophiesGot(Page, Profile?.ChallengeRecords);
+    /// <summary>For the v1.0.28 font/pixel probe: original 1051 ChallengeScreen.cpp 526/462/533 fonts.</summary>
+    public string TitleFontName => _fontTitle?.Name ?? string.Empty;
+    public string NameFontName => _fontName?.Name ?? string.Empty;
+    public string TrophyFontName => _fontTrophy?.Name ?? string.Empty;
     /// <summary>ChallengeScreen::Draw draws the count only for totals &gt; 0 (LIMBO has 0).</summary>
     public string TrophyText => TrophiesTotal > 0 ? $"{TrophiesGot}/{TrophiesTotal}" : string.Empty;
     public string BackLabel => ChallengeMenuStrings.Get(BackLabelKey, _chinese);
@@ -239,7 +243,8 @@ public partial class ChallengeMenuScreen : Control
         _paperSfx = Assets.HasFile("sounds/paper.ogg") ? Assets.Sound("paper.ogg") : null;
         _fontTitle = _chinese ? (Localization?.HintFont ?? Assets.Font("cn24b")) : Assets.Font("HouseofTerror28");
         _fontName = _chinese ? (Localization?.SmallFont ?? Assets.Font("cn12")) : Assets.Font("BrianneTod12");
-        _fontTrophy = Assets.Font("DwarvenTodcraft15");
+        // 1051 ChallengeScreen.cpp 533: FONT_DWARVENTODCRAFT12 for the trophy count (was 15).
+        _fontTrophy = Assets.Font("DwarvenTodcraft12");
         _fontTooltip = _chinese ? _fontName : Assets.Font("Pico129");
         if (_chinese)
         {

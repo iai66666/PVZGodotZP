@@ -1830,12 +1830,12 @@ public static class LevelVocab
 {
     public static readonly string[] TerrainKinds = { "day", "night", "pool", "fog", "roof" };
 
-    public static readonly string[] LevelTypes = { "adventure", "tutorial", "scary_potter", "survival" };
+    public static readonly string[] LevelTypes = { "adventure", "tutorial", "scary_potter", "survival", "izombie" };
 
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
 
     /// <summary>isMinigame/minigameMode 已实现的棋盘规则 id。</summary>
-    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble", "scary_potter", "last_stand", "beghouled", "raining_seeds", "seeing_stars", "slot_machine", "invisi_ghoul", "portal_combat", "zom_botany", "challenge" };
+    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble", "scary_potter", "last_stand", "beghouled", "raining_seeds", "seeing_stars", "slot_machine", "invisi_ghoul", "portal_combat", "zom_botany", "challenge", "izombie" };
 
     /// <summary>conveyorMode 已实现的传送带算法 id（不是关卡名）。</summary>
     public static readonly string[] ConveyorModes = { "weighted_pool" };

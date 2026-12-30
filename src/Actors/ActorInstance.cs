@@ -313,6 +313,10 @@ public sealed partial class ActorInstance
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
+    /// <summary>v1.0.28 I,Zombie: Challenge::IZombieSetupPlant sets every plant reanim's
+    /// mAnimRate=0. Logic components still run (plants shoot/eat/explode); presentation keeps
+    /// the current pose and SunProducer never produces sun.</summary>
+    public bool IZombieFrozenAnimation { get; set; }
     /// <summary>Plant::mSquished (Zamboni DRIVE_OVER Squish); plants remain on the board for
     /// mDisappearCountdown 500 ticks and skip UpdateAbilities while this is true.</summary>
     public bool Squished { get; set; }

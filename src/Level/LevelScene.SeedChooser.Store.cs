@@ -148,12 +148,12 @@ public partial class LevelScene
             if (wasCurrent) _chooserStoreOverlay = null;
             if (!wasCurrent || !GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion())
                 return;
-            // SeedChooserScreen.cpp 744-754: mGoToTreeNow -> KillBoard + PreNewGame(TOW,false).
+            // v1.0.28: SeedChooserScreen.cpp 744-754's mGoToTreeNow route is disabled with the
+            // Zen/Tree of Wisdom runtime removal. There is no TreeOfWisdom navigation anymore;
+            // a stale GoToTreeNow result simply closes the store back to the chooser.
             if (overlay.GoToTreeNow)
             {
-                GD.Print($"LEVEL chooser STORE -> Tree of Wisdom profile={profile.Name}");
-                ZenGardenRouter.EnterTreeOfWisdom(profile.Name, fromZen: false, source: "store_chooser");
-                return;
+                GD.Print($"LEVEL chooser STORE -> Tree of Wisdom DISABLED (v1.0.28) profile={profile.Name}; closing store back to chooser");
             }
             ApplyChooserStoreClosed(overlay);
         };

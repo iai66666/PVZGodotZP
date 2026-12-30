@@ -96,7 +96,6 @@ public sealed partial class LevelRuntime
     public int CoinDropZenGiftCount => _coinDropZenGiftCount;
     /// <summary>v1.0.8 diagnostics: the C / C+D windows computed for the latest RequestLootPiece.</summary>
     public ZenGardenLootChances LastZenDropChances { get; private set; }
-    private ZenStrings? _zenStrings;
     // v1.0.8 Coin::Collect PARTICLE_PRESENT_PICKUP (Coin.cpp 1065/1128): 100 Hz pure states drawn
     // by LevelScene's ParticleStateLayer; constructor Update + one Step per battle tick.
     private readonly List<ParticleEffectState> _zenPickupParticles = new();
@@ -397,9 +396,10 @@ public sealed partial class LevelRuntime
             dropHit *= CoinRules.ColumnDropMultiplier;
         _lastCoinDropHit = dropHit;
 
-        // v1.0.8 Board::DropLootPiece 9497-9522: restore the real Zen windows. The gates read
-        // the live profile (original mPlayerInfo). dropped = CountCoinByType(COIN_AWARD_PRESENT)
-        // + CountCoinByType(COIN_PRESENT_PLANT) over _coins with no Collected filter (B:9419-9433).
+        // v1.0.28: Zen Garden runtime is removed, but Board::DropLootPiece uses the historical
+        // C / C+D Zen bands as offsets for the ordinary gold/silver/diamond thresholds. Keep
+        // reading the old gates ONLY to preserve those normal coin windows; the former Zen
+        // outcomes below are suppressed to no-drop and never create a Zen coin or write profile.
         var zenDropped = CountDroppedPresentsForZen();
         var zenCanPotted = false;
         var zenCanChocolate = false;
@@ -444,6 +444,16 @@ public sealed partial class LevelRuntime
             NextUpgradeCost: upgradeCost);
         var outcome = CoinRules.ResolveDropLootPiece(in request);
         _lastCoinDropOutcome = outcome;
+
+        if (IsZenLootOutcomeSuppressed(outcome))
+        {
+            // v1.0.28: former Zen present/chocolate bands now drop nothing. Do not call AddCoin,
+            // do not consume gift RNG draws, do not touch ZenGarden/StorePurchases. The normal
+            // gold/silver/diamond branches for every higher hit remain byte-for-byte identical.
+            GD.Print($"LEVEL coin loot ZEN GIFT SUPPRESSED outcome={outcome} hit={dropHit} v={dropFactor} " +
+                     $"pos=({posX:F1},{posY:F1}) roll=#{_coinDropRollCount} canPotted={zenCanPotted} canChoc={zenCanChocolate}");
+            return;
+        }
 
         if (outcome == CoinDropOutcome.SunBurst)
         {
@@ -581,6 +591,14 @@ public sealed partial class LevelRuntime
     {
         if (WhackAZombieActive)
             return false;
+        // v1.0.28 Zombie::DropLoot 7222-7224 -> TrySpawnLevelAward 7072-7102: the last
+        // zombie of EVERY survival stage (non-final repick and final trophy stage, normal/
+        // hard/endless) sets mLevelAwardSpawned=true before DropLoot checks
+        // HasLevelAwardDropped, so it never makes the regular DropLootPiece/Rand(30000)
+        // roll. Survival definitions carry no Definition.Reward; the repick FadeOutLevel/
+        // final award is decided by OnSurvivalAllEnemiesDefeated after this death.
+        if (IsSurvivalMode && WaveCount > 0 && _waveIndex >= WaveCount && AliveEnemyZombieCount == 0)
+            return true;
         if (Definition.Reward is not { HasDrop: true })
             return false;
         if (WaveCount <= 0 || _waveIndex < WaveCount)
@@ -607,8 +625,27 @@ public sealed partial class LevelRuntime
     /// velY=-3-RandFloat(2), velX=-0.5+RandFloat(1), ground=clamp(posY+45+Rand(20),80,521).
     /// COIN_MOTION_FROM_PRESENT draws no motion RNG.
     /// </summary>
+    /// <summary>v1.0.28 testable gate: the single coin factory refuses every Zen-only coin kind
+    /// (PresentPlant/Chocolate/AwardPresent/AwardChocolate) while ZenGardenFeatureGate is false.</summary>
+    internal static bool IsZenRewardCoinSuppressed(CoinKind kind) =>
+        !ZenGardenFeatureGate.RuntimeEnabled && CoinRules.IsZenGiftCoin(kind);
+
+    /// <summary>v1.0.28 testable gate: former Zen loot outcomes become no-drop while keeping the
+    /// original C/D thresholds for every ordinary gold/silver/diamond hit.</summary>
+    internal static bool IsZenLootOutcomeSuppressed(CoinDropOutcome outcome) =>
+        !ZenGardenFeatureGate.RuntimeEnabled &&
+        outcome is CoinDropOutcome.PresentPlant or CoinDropOutcome.Chocolate;
+
     private int AddCoin(CoinKind kind, int x, int y, CoinSpawnMotion motion, bool bouncyArrow = false)
     {
+        // v1.0.28: all four Zen reward coin kinds (normal present/chocolate + Vasebreaker
+        // award present/chocolate) are hard-disabled at the single coin factory. No board path
+        // may create them; callers (RequestLootPiece / ScaryPotter) never ask for them anymore.
+        if (IsZenRewardCoinSuppressed(kind))
+        {
+            GD.Print($"LEVEL coin ZEN GIFT SUPPRESSED kind={kind} x={x} y={y} tick={BattleTick}");
+            return 0;
+        }
         float posX = x;
         float posY = y;
         float animPhase;
@@ -646,13 +683,8 @@ public sealed partial class LevelRuntime
             animRateFps = 0f;
         }
 
-        // Coin::CoinInitialize 176-270: the potted-plant spec is fixed at drop time for BOTH
-        // present kinds (COIN_PRESENT_PLANT and COIN_AWARD_PRESENT). Source order: seed pick,
-        // facing, feedingsPerGrow — all before the COIN_MOTION_COIN velocity/ground draws.
-        ZenPottedPlant? pottedSpec = null;
-        if (kind is CoinKind.PresentPlant or CoinKind.AwardPresent)
-            pottedSpec = GiftPlantPicker.CreateGiftSpec(_rng, ZenLootBackgroundForBoard(), ZenGiftEndlessSeedTable);
-
+        // v1.0.28: Zen present kinds are rejected at the top of AddCoin, so no potted-plant
+        // spec / gift seed RNG is ever generated here.
         float velocityX;
         float velocityY;
         float groundY;
@@ -686,7 +718,7 @@ public sealed partial class LevelRuntime
             Age: 0, DisappearCounter: 0, HitGround: false, Collected: false,
             FromPresent: motion == CoinSpawnMotion.FromPresent, Scale: 1f, FadeTicks: 0,
             DisappearTicks: disappear, HasBouncyArrow: arrow, AnimPhase: animPhase,
-            AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder(), PottedPlantSpec: pottedSpec);
+            AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder(), PottedPlantSpec: null);
         // Coin::PlayLaunchSound: FOLEY_CHIME for diamond. Only the audible sample is available in
         // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
         if (motion != CoinSpawnMotion.FromPresent && CoinRules.IsModeUnlockPresent(kind))
@@ -804,14 +836,11 @@ public sealed partial class LevelRuntime
     /// </summary>
     private CoinToken ApplyZenGiftCollection(CoinToken coin)
     {
-        coin = coin with { ZenRewardApplied = true, DisappearCounter = 0 };
-        var isPresent = CoinRules.IsZenPresent(coin.Kind);
-        if (isPresent) GrantZenPresent(coin);
-        else GrantZenChocolate(coin);
-        coin = coin with { FadeTicks = isPresent ? 0 : CoinRules.FadeTicks };
-        // The aIsEndlessAward FadeOutLevel check runs on the first UpdateCoins tick after the
-        // Collect (see UpdateCoins), where the ScaryPotter award pending flag is guaranteed set
-        // even when the r109 Auto Collect option collects the coin inside AddCoin.
+        // v1.0.28: Zen Garden runtime removed. This is a defensive no-op for legacy/probe-only
+        // tokens that bypass AddCoin: never touch profile.ZenGarden/StorePurchases, never show
+        // Zen advice, never count a plant/chocolate reward. The coin fades out and disappears.
+        coin = coin with { ZenRewardApplied = true, DisappearCounter = 0, FadeTicks = CoinRules.FadeTicks };
+        GD.Print($"LEVEL zen gift SUPPRESSED (no profile write) kind={coin.Kind} id={coin.Id} tick={BattleTick}");
         return coin;
     }
 
@@ -844,103 +873,6 @@ public sealed partial class LevelRuntime
             state.Step();
             if (state.Finished)
                 _zenPickupParticles.RemoveAt(i);
-        }
-    }
-
-    private void GrantZenPresent(in CoinToken coin)
-    {
-        try
-        {
-            var profile = UserProfileStore.LoadOrCreate();
-            if (ZenGardenProfiles.IsZenGardenFull(profile, includeDroppedPresents: false))
-            {
-                ShowZenAdvice("DIALOG_ZEN_GARDEN_FULL", tallFast: false);
-                GD.Print($"LEVEL zen present BLOCKED kind={coin.Kind} id={coin.Id} reason=full mainCount={ZenGardenLootRules.CountMainPlants(profile.ZenGarden)}");
-                return;
-            }
-            if (coin.PottedPlantSpec is not { } spec)
-            {
-                GD.PushWarning($"LEVEL zen present missing spawn spec kind={coin.Kind} id={coin.Id}");
-                return;
-            }
-            if (_replayingResume)
-            {
-                // Deterministic resume: the plant was already added+persisted before the snapshot;
-                // replay only reproduces the board counter/advice and never duplicates the reward.
-                _pottedPlantsCollected++;
-                ShowZenAdvice("ADVICE_FOUND_PLANT", tallFast: false);
-                SpawnZenPickupParticle(coin);
-                return;
-            }
-            var index = ZenGardenProfiles.AddPottedPlantToMain(profile, spec, _rng);
-            if (index < 0)
-            {
-                ShowZenAdvice("DIALOG_ZEN_GARDEN_FULL", tallFast: false);
-                GD.Print($"LEVEL zen present BLOCKED kind={coin.Kind} id={coin.Id} reason=add-full mainCount={ZenGardenLootRules.CountMainPlants(profile.ZenGarden)}");
-                return;
-            }
-            UserProfileStore.Save(profile);
-            _pottedPlantsCollected++;
-            ShowZenAdvice("ADVICE_FOUND_PLANT", tallFast: false);
-            SpawnZenPickupParticle(coin);
-            GD.Print($"LEVEL zen present GRANTED kind={coin.Kind} id={coin.Id} index={index} seed={spec.Seed} " +
-                     $"variation={spec.DrawVariation} age={spec.Age} facingLeft={spec.FacingLeft} feedings={spec.FeedingsPerGrow} " +
-                     $"plants={profile.ZenGarden?.Plants.Count ?? 0} count={_pottedPlantsCollected}");
-        }
-        catch (Exception exception)
-        {
-            GD.PushWarning($"LEVEL zen present grant failed kind={coin.Kind} id={coin.Id}: {exception.Message}");
-        }
-    }
-
-    private void GrantZenChocolate(in CoinToken coin)
-    {
-        _chocolateCollected++;
-        try
-        {
-            var profile = UserProfileStore.LoadOrCreate();
-            if (_replayingResume)
-            {
-                // Inventory was already persisted before the snapshot; reproduce advice/counter only.
-                if (ZenInventoryView.Read(profile.StorePurchases).ChocolateRaw < ZenStoreIds.PurchaseCountOffset)
-                    ShowZenAdvice("ADVICE_FOUND_CHOCOLATE", tallFast: true);
-                SpawnZenPickupParticle(coin);
-                return;
-            }
-            var result = ZenGardenProfiles.AddChocolate(profile);
-            UserProfileStore.Save(profile);
-            if (result.ShowsAdvice)
-                ShowZenAdvice(result.AdviceKey ?? "ADVICE_FOUND_CHOCOLATE", tallFast: true);
-            // Coin::Collect 1123-1141: mBoard->mChocolateCollected++ then AddTodParticle(PRESENT_PICKUP)
-            // unconditionally (normal COIN_CHOCOLATE and COIN_AWARD_CHOCOLATE alike).
-            SpawnZenPickupParticle(coin);
-            GD.Print($"LEVEL zen chocolate GRANTED kind={coin.Kind} id={coin.Id} raw={result.RawBefore}->{result.RawAfter} " +
-                     $"advice={result.ShowsAdvice} count={_chocolateCollected}");
-        }
-        catch (Exception exception)
-        {
-            GD.PushWarning($"LEVEL zen chocolate grant failed kind={coin.Kind} id={coin.Id}: {exception.Message}");
-        }
-    }
-
-    /// <summary>Board::DisplayAdvice for the three Zen gift keys. StartupLocalization does not
-    /// carry these LawnStrings entries, so the text comes from the real startup table
-    /// (ZenStrings: EN LawnStrings_almanac_en / CN cn_shared LawnStrings). tallFast = the
-    /// 476/100 band (MESSAGE_STYLE_HINT_TALL_FAST, 500 ticks) used by chocolate.</summary>
-    private void ShowZenAdvice(string key, bool tallFast)
-    {
-        try
-        {
-            _zenStrings ??= ZenStrings.Load(Assets.AssetRoot, Assets.Localization.IsChinese ? "zh" : "en");
-            var text = _zenStrings.Get(key, key);
-            ShowBoardAdviceText(key, text);
-            if (tallFast) BoardAdviceTallUnlock = true;
-        }
-        catch (Exception exception)
-        {
-            GD.PushWarning($"LEVEL zen advice text failed key={key}: {exception.Message}");
-            ShowBoardAdvice(key);
-            if (tallFast) BoardAdviceTallUnlock = true;
         }
     }
 
@@ -1391,6 +1323,20 @@ public sealed partial class LevelRuntime
             _vasebreakerReplayAwardPending = false;
             _vasebreakerReplayAwardCoinId = -1;
             BeginNoRewardFadeOut();
+        }
+        // v1.0.28 I,Zombie: replay money bag's Coin::Collect ends in Board::FadeOutLevel.
+        if (_izombieReplayAwardPending && _izombieReplayAwardCoinId == coin.Id)
+        {
+            _izombieReplayAwardPending = false;
+            _izombieReplayAwardCoinId = -1;
+            BeginNoRewardFadeOut();
+        }
+        // v1.0.28 ENDLESS I,Zombie award item: collection starts the 500-tick streak fade.
+        if (_izombieEndlessAwardPending && _izombieEndlessAwardCoinId == coin.Id)
+        {
+            _izombieEndlessAwardPending = false;
+            _izombieEndlessAwardCoinId = -1;
+            IZombieEndlessFadeOut();
         }
         if (_scaryPotterEndlessAwardPending && _scaryPotterEndlessAwardCoinId == coin.Id)
         {

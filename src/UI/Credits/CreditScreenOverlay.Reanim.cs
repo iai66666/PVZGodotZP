@@ -330,6 +330,12 @@ public sealed partial class CreditScreenOverlay
             p.ConfigureFrameRange(def, host.Label, host.StartFrame, host.EndFrame, host.Loop, imageSpeed);
             foreach (var t in def.Tracks)
                 if (!names.Contains(t.Name)) p.HiddenTracks.Add(t.Name);
+            // v1.0.28 (B33): 1051 ReanimatorTrackInstance ctor (Reanimator.cpp 270-285) sets
+            // mTruncateDisappearingFrames = true by default, and GetTransformAtTime 568-571
+            // hides the track as soon as before.F>=0 / after.F==-1 / fraction>0. Without this
+            // flag every disappearing cel of the credits (Credits_Main 58, Main2 46, Main3 77
+            // events) lingers one full 1/7 s MTK frame interval (~8-9 display frames at 60fps).
+            p.TruncateDisappearingFrames = true;
             p.Tint = host.ColorOverride;
             p.OverlayTransform = host.Clock.OverlayTransform;
             advanceList.Add(p);
@@ -602,12 +608,22 @@ public sealed partial class CreditScreenOverlay
             if (!GodotObject.IsInstanceValid(host) || host.Definition == null || host.CurrentAnimation == null) continue;
             if (!_hostByClock.TryGetValue(host, out var hostObj)) continue;
             var def = host.Definition;
-            var beforeIdx = Math.Min(HostFramePair(hostObj).Before, def.TimelineFrames - 1);
+            var hostPair = HostFramePair(hostObj);
+            var beforeIdx = Math.Min(hostPair.Before, def.TimelineFrames - 1);
+            var afterIdx = Math.Min(hostPair.After, def.TimelineFrames - 1);
             foreach (var track in def.Tracks)
             {
                 if (!IsAttacherTrackName(track.Name)) continue;
                 var fr = track.Frames[Math.Clamp(beforeIdx, 0, track.Frames.Length - 1)];
-                if (fr.F < 0f || string.IsNullOrEmpty(fr.Text) ||
+                var fa = track.Frames[Math.Clamp(afterIdx, 0, track.Frames.Length - 1)];
+                // v1.0.28 (B34): 1051 UpdateAttacherTrack 1380-1382 -> ParseAttacherTrack 1271-1278
+                // first does "if (theTransform.mFrame == -1.0f) return;" and GetCurrentTransform /
+                // GetTransformAtTime 568-571 sets mFrame=-1 when before.F>=0 / after.F==-1 /
+                // fraction>0 (mTruncateDisappearingFrames=true). Without this check the attached
+                // child (Sunflower / ZombieArmy / dancers / giants …) stayed alive one MTK frame
+                // interval (0.143s, 8-9 display frames) after its host cel had already been hidden
+                // by B33 — visible as old plants/zombies standing on the black cut.
+                if (fr.F < 0f || (fa.F < 0f && hostPair.Frac > 0f) || string.IsNullOrEmpty(fr.Text) ||
                     !TryParseAttacher(fr.Text, out var name, out var animTrack, out var rate, out var loopType))
                 {
                     RemoveAttachment(host, track.Index);
@@ -924,6 +940,10 @@ public sealed partial class CreditScreenOverlay
             var fb = tr.Frames[Math.Clamp(beforeIdx, 0, tr.Frames.Length - 1)];
             var fa = tr.Frames[Math.Clamp(afterIdx, 0, tr.Frames.Length - 1)];
             if (fb.F < 0f) continue;                       // GetTransformAtTime: blank before frame
+            // B33: 1051 GetTransformAtTime 568-571 with mTruncateDisappearingFrames=true: when
+            // the before cel is visible but the after cel is the blank (-1) frame and fraction>0,
+            // the track is hidden immediately (no extra 0.143s tail of the last text cel).
+            if (fa.F < 0f && frac > 0f) continue;
             if (string.IsNullOrEmpty(fb.Text)) continue;   // mText from the before transform only
             if (string.IsNullOrEmpty(fb.Font)) continue;   // mFont from the before transform only
             var alpha = Mathf.Lerp(fb.A, fa.A, frac);
@@ -1467,7 +1487,10 @@ public sealed partial class CreditScreenOverlay
         var fb = track.Frames[Math.Clamp(beforeIdx, 0, track.Frames.Length - 1)];
         var fa = track.Frames[Math.Clamp(afterIdx, 0, track.Frames.Length - 1)];
         var info = string.IsNullOrEmpty(fb.Image) ? null : def.GetTexture(fb.Image);
-        var visible = fb.F >= 0f && !string.IsNullOrEmpty(fb.Image) && info != null;
+        // B33: 1051 GetTransformAtTime truncate rule also applies to the transform used by
+        // CreditScreen::Draw's Background/Background2 visible tests (DrawClippedBackgrounds,
+        // pool/disco/fog flags) and to SampleTrackForClip's clip-window sampling.
+        var visible = fb.F >= 0f && !(fa.F < 0f && fi > 0f) && !string.IsNullOrEmpty(fb.Image) && info != null;
         return new CreditTrackSample(visible, fb.Image, info?.CelWidth ?? 0, info?.CelHeight ?? 0,
             Mathf.Lerp(fb.X, fa.X, fi), Mathf.Lerp(fb.Y, fa.Y, fi));
     }
@@ -1565,8 +1588,10 @@ public sealed partial class CreditScreenOverlay
         var idx = Math.Clamp(HostFramePair(_rootHost!).Before, 0, _phaseDef.TimelineFrames - 1);
         foreach (var track in _phaseDef.Tracks)
         {
+            var ni = Math.Min(idx + 1, track.Frames.Length - 1);
             var frame = track.Frames[Math.Clamp(idx, 0, track.Frames.Length - 1)];
-            if (frame.F >= 0f && string.Equals(frame.Image, "IMAGE_REANIM_CREDITS_CIRCLEFADE", StringComparison.OrdinalIgnoreCase))
+            if (frame.F >= 0f && !(track.Frames[ni].F < 0f && _rootHost != null && HostFramePair(_rootHost).Frac > 0f) &&
+                string.Equals(frame.Image, "IMAGE_REANIM_CREDITS_CIRCLEFADE", StringComparison.OrdinalIgnoreCase))
                 return true;
         }
         return false;
@@ -1599,6 +1624,7 @@ public sealed partial class CreditScreenOverlay
             var b = track.Frames[pair.Before];
             if (b.F < 0f || !string.Equals(b.Image, "IMAGE_REANIM_CREDITS_CIRCLEFADE", StringComparison.OrdinalIgnoreCase)) continue;
             var a = track.Frames[Math.Clamp(pair.After, 0, track.Frames.Length - 1)];
+            if (a.F < 0f && pair.Frac > 0f) continue; // B33: 1051 truncates the last cel at frac>0
             var sx = Mathf.Lerp(b.Sx, a.Sx, pair.Frac);
             var sy = Mathf.Lerp(b.Sy, a.Sy, pair.Frac);
             var s = Mathf.Min(Mathf.Abs(sx), Mathf.Abs(sy));
@@ -1637,7 +1663,7 @@ public sealed partial class CreditScreenOverlay
             if (!track.Name.StartsWith("Background", StringComparison.OrdinalIgnoreCase)) continue;
             var b = track.Frames[Math.Clamp(bIdx, 0, track.Frames.Length - 1)];
             var a = track.Frames[Math.Clamp(aIdx, 0, track.Frames.Length - 1)];
-            if (b.F < 0f || string.IsNullOrEmpty(b.Image)) continue;
+            if (b.F < 0f || (a.F < 0f && frac > 0f) || string.IsNullOrEmpty(b.Image)) continue; // B33 truncate
             var info = _phaseDef.GetTexture(b.Image);
             if (info == null) continue;
             var alpha = Mathf.Lerp(b.A, a.A, frac);

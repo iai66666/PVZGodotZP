@@ -23,10 +23,13 @@ public static partial class MiniGameCatalog
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(data);
-        // Board::PickBackground 930-931 -> BACKGROUND_1_DAY. 1-10 is the full-grass day board
-        // (background1.jpg) and supplies the original scrolling day intro / mower entry / READY
-        // SET PLANT / battle music template; every level-10 or mini-game-only field is replaced below.
-        var d = BaseClone("1-10", entry, data);
+        // v1.0.28 M21: 1051 Board::PickBackground 928-957 puts GAMEMODE_CHALLENGE_BEGHOULED and
+        // BEGHOULED_TWIST in the BACKGROUND_2_NIGHT case (the old builder comment claimed 1-day).
+        // CN_V2 reference mg_beghouled_a.png is the night street preview; 2-1 supplies the 5-row
+        // night board (no sky sun, StageIsNight -> UpdateSunSpawning 5313-5328 returns), the night
+        // scrolling intro, mower entry, READY SET PLANT and the Moongrains battle tune. All
+        // minigame-specific fields are still replaced below.
+        var d = BaseClone("2-1", entry, data);
         d.IsMinigame = true;
         d.MinigameMode = "beghouled";
         d.ConveyorMode = string.Empty;
@@ -45,6 +48,8 @@ public static partial class MiniGameCatalog
         d.Boss = null;
         // Board::InitLevel 1365-1369: both Beghouled modes start with mSunMoney = 0.
         d.StartingSun = 0;
+        // Night levels have no sky sun in 1051 (UpdateSunSpawning 5313 returns on StageIsNight).
+        d.SkySunEnabled = false;
         // Board::CanDropLoot 9232-9235 is true outside first-time adventure.
         d.CoinDropEnabled = true;
         // Challenge::InitZombieWaves 2397-2405.
@@ -77,9 +82,9 @@ public static partial class MiniGameCatalog
             }
             street.Capacity = 10;
         }
-        // Music::StartGameMusic 570-601: Beghouled is a day / 5-row / non-bowling mode, so the
-        // battle tune is MUSIC_TUNE_DAY_GRASSWALK = the port's mainmusic.
-        d.Music = new LevelMusicDefinition { Track = "mainmusic", LoopOffsetSeconds = 50.050635 };
+        // v1.0.28 M21: 1051 Music::StartGameMusic 703-706: StageIsNight (BACKGROUND_2_NIGHT) ->
+        // MUSIC_TUNE_NIGHT_MOONGRAINS (the old mainmusic/grasswalk was the day tune).
+        d.Music = new LevelMusicDefinition { Track = "nightmusic", LoopOffsetSeconds = 0.0, VolumeDb = d.Music?.VolumeDb ?? -6.0 };
         // Board::PickZombieWaves non-adventure else: 40 waves, aWave/3+1 points, flags 9/19/29/39,
         // multiplier 1.0, no final PutInMissingZombies. ZOMBIE_COUNTDOWN_FIRST_WAVE = 1800
         // (Board.cpp 77 / 1236), later waves 2500 + Rand(600), after flag 4500 (Board.cpp 5393-5403).

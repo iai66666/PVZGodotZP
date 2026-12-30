@@ -612,6 +612,7 @@ public partial class LevelScene : Control
         _plan = LevelInterpreter.Interpret(_definition, _data);
         EnsureLayers();
         EnsureScaryPotterLayers();
+        EnsureIZombieLayers();
         EnsureBeghouledScreenFlashLayer();
         PrepareResumeAtStartup();
         RebuildActorsAndRuntime();
@@ -1372,6 +1373,21 @@ public partial class LevelScene : Control
             MiniGameRecordCount(chooserProfile, _definition.ChallengeModeId) > 0;
         var vasebreakerPreviouslyBeaten = VasebreakerNameKey(_definition.Id).Length > 0 &&
             UserProfileStore.GetChallengeRecord(chooserProfile, _definition.Id) > 0;
+        // v1.0.28 I,Zombie: IZ1's first-clear Dave opening (CutScene mCrazyDaveDialogStart=2200)
+        // is skipped on replay (StartLevelIntro CancelIntro 868-871), like Vasebreaker SP1.
+        var izombiePreviouslyBeaten = IZombieNameKey(_definition.Id).Length > 0 &&
+            UserProfileStore.GetChallengeRecord(chooserProfile, _definition.Id) > 0;
+        if (izombiePreviouslyBeaten && _definition.Intro != null &&
+            _definition.Dave is { NonScrollingCutscene: true } &&
+            string.Equals((_definition.MinigameMode ?? string.Empty).Trim(), "izombie", StringComparison.OrdinalIgnoreCase))
+        {
+            _definition = MiniGameCatalog.CloneDefinition(_definition);
+            _definition.Intro = null;
+            _definition.Dave = null;
+            if (_definition.Lawn != null)
+                _definition.Lawn.MowerEntryTicks = 0;
+            GD.Print("LEVEL izombie IZ1 replay: first-clear Dave intro skipped (HasBeatenChallenge)");
+        }
         // v1.0.18: 1051 CutScene::StartLevelIntro 821-823 gives SCARY_POTTER_1 an opening Dave
         // (dialogStart 3000, mCrazyDaveTime 2500 -> non-scrolling Intro with DaveEnter at 2000
         // and TalkIndex at 2750) ONLY while !HasBeatenChallenge(SP1). A replay has no Dave and
@@ -1391,6 +1407,10 @@ public partial class LevelScene : Control
             GD.Print("LEVEL vasebreaker SP1 replay: first-clear Dave intro skipped (HasBeatenChallenge)");
         }
         var miniGameTrophiesBefore = IsMiniGameDefinition ? MiniGameTrophyCount(chooserProfile) : 0;
+        // v1.0.28 V128-39: AwardScreen.cpp:253 uses GetNumTrophies(CHALLENGE_PAGE_CHALLENGE) after
+        // this win for the GOT_TROPHY description (>17 -> GET_MORE_TROPHIES).
+        var miniGamePageTrophiesBefore = IsMiniGameDefinition
+            ? ChallengeMenuCatalog.TrophiesGot(ChallengeMenuCatalog.PageMinigames, chooserProfile.ChallengeRecords) : 0;
         // R165 Survival: HasBeatenChallenge (normal >=5 flags, hard >=10; endless never) before
         // this run, plus the pre-run trophy count for the 48-trophy gold sunflower rule.
         var survivalEntry = _definition.Survival is { Enabled: true }
@@ -1449,12 +1469,14 @@ public partial class LevelScene : Control
             miniGamePreviouslyBeaten: miniGamePreviouslyBeaten,
             miniGameAdventureFinished: chooserProfile.AdventureFinished,
             miniGameTotalTrophiesBefore: miniGameTrophiesBefore,
+            miniGamePageTrophiesBefore: miniGamePageTrophiesBefore,
             survivalPreviouslyBeaten: survivalPreviouslyBeaten,
             survivalTrophiesBefore: survivalTrophiesBefore,
             survivalAdventureFinished: chooserProfile.AdventureFinished,
             survivalPageTrophiesBefore: survivalPageTrophiesBefore,
             vasebreakerPreviouslyBeaten: vasebreakerPreviouslyBeaten,
-            survivalPlayerId: chooserProfile.Id);
+            survivalPlayerId: chooserProfile.Id,
+            izombiePreviouslyBeaten: izombiePreviouslyBeaten);
         // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
         _sawYetiFromRestart = false;
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
@@ -2418,6 +2440,25 @@ public partial class LevelScene : Control
             }
             GD.Print($"LEVEL survival gameover title={title} body={death.Replace("\n", " ")} flags={flags} dialog={dialogRect.Position.X},{dialogRect.Position.Y},{dialogRect.Size.X},{dialogRect.Size.Y}");
         }
+        else if (_runtime.IZombieActive)
+        {
+            // v1.0.28 I,Zombie src ZombiesWon(nullptr): I_ZOMBIE_DEATH_MESSAGE, or the ENDLESS
+            // variant ENDLESS_PUZZLE_DEATH_MESSAGE with {STREAK}=mSurvivalStage (completed).
+            var izDeathKey = _runtime.IsIZombieEndless ? "ENDLESS_PUZZLE_DEATH_MESSAGE" : "I_ZOMBIE_DEATH_MESSAGE";
+            var izFallback = _runtime.IsIZombieEndless
+                ? "You made it to a streak of {STREAK}" : "You lost all your zombies!";
+            var izDeathText = (_loc.Text(izDeathKey, izFallback) ?? string.Empty)
+                .Replace("{STREAK}", Math.Max(0, _runtime.IZombieStage).ToString()).Trim();
+            if (izDeathText.Length > 0)
+            {
+                var bodyFont = _loc.IsChinese ? (_loc.HintFont ?? _fontSmall ?? titleFont) : (_fontSmall ?? titleFont);
+                var bodyBaseline = baseline + (_loc.IsChinese ? 32f : 30f);
+                if (_loc.IsChinese)
+                    DrawFontBaselineCenteredWithOutline(canvas, bodyFont, izDeathText, centerX, bodyBaseline, 0.9f, ink, Colors.Black, 1);
+                else
+                    DrawFontBaselineCentered(canvas, bodyFont, izDeathText, centerX, bodyBaseline, 0.85f, ink);
+            }
+        }
         else if (_runtime.IsVasebreakerEndless)
         {
             // Board.cpp 5113-5137: endless Scary Potter GameOverDialog body is
@@ -2873,7 +2914,16 @@ public partial class LevelScene : Control
         // ban is followed by IsSlotMachineLevel() || IsSquirrelLevel() -> aRect.mX=600).
         var x = _runtime.SlotMachineActive
             ? 600f
-            : ShovelBankX + (_runtime.RainingSeedsActive ? 0 : SeedBankExtraWidth(BankSlotCount()));
+            // v1.0.28 M01: 1051 Board::GetShovelButtonRect 1307-1315 uses GetSeedBankExtraWidth(),
+            // which is driven by mSeedBank->mNumPackets. Board::InitLevel 1425 sets mNumPackets =
+            // GetNumSeedsInBank(); HasConveyorBeltSeedBank 8805-8807 returns 10, so a conveyor
+            // level always has extra width 153 -> shovel rect x = 456 + 153 = 609. The old port
+            // passed BankSlotCount(), whose conveyor branch read Presentation.SeedBankSlots (<=6),
+            // so the shovel was drawn and hit-tested at 456 on top of the belt (EN 1051 original
+            // screenshot orig_04_invis_battle.png shows the shovel at x=609, outside the belt).
+            : ShovelBankX + (_runtime.RainingSeedsActive ? 0
+                : _runtime.IsConveyorActive ? SeedBankExtraWidth(10)
+                : SeedBankExtraWidth(BankSlotCount()));
         // GetShovelButtonRect has y=0; the battle HUD bank slides down from -87 during the
         // cutscene, but the intro shovel tutorial / 4-5 hidden-bank shovel draw at (x,0).
         var y = _runtime.Phase == LevelPhase.Intro || _runtime.ScaryPotterActive || _runtime.RainingSeedsActive
@@ -3328,6 +3378,8 @@ public partial class LevelScene : Control
         SyncHealthOverlayViewLimits();
         AdvanceRuntime(delta);
         SyncVasebreakerProgress();
+        SyncIZombieProgress();
+        TickIZombieAutoDave();
         SyncSurvivalProgress();
         TickSlowModePhaseGuard();
         DrainAlmanacDefeats();
@@ -3346,6 +3398,8 @@ public partial class LevelScene : Control
                     ContinueMiniGameAfterWin("won");
                 if (persisted && _runtime.IsVasebreakerPuzzleMode)
                     ContinueVasebreakerAfterWin("won");
+                if (persisted && _runtime.IZombieActive)
+                    ContinueIZombieAfterWin("won");
                 if (persisted && _runtime.IsSurvivalMode)
                     ContinueSurvivalAfterWin("won");
                 // R165 finished-adventure replay (5-1..5-8): LawnApp::CheckForGameEnd
@@ -3366,6 +3420,7 @@ public partial class LevelScene : Control
         SyncSunViews();
         SyncCoinViews();
         SyncScaryPotterViews();
+        SyncIZombieViews();
         SyncBowlingNutNodes();
         _bowlingShadowLayer.QueueRedraw();
         foreach (var shadowLayer in _bowlingShadowLayers)
@@ -4198,6 +4253,8 @@ public partial class LevelScene : Control
             {
                 _runtime.CancelCobCannonTargeting();
                 _runtime.CancelBattleSelection();
+                if (_runtime.IZombieActive)
+                    _runtime.CancelIZombieSelection();
                 AcceptEvent();
                 return;
             }
@@ -4390,7 +4447,9 @@ public partial class LevelScene : Control
         _audio.StopMusic(0.2f);
         if (_selfTest)
             return;
-        if (_runtime.IsMiniGameMode)
+        if (_runtime.IZombieActive)
+            ReturnToIZombieSelectPage("award-main-menu:" + source);
+        else if (_runtime.IsMiniGameMode)
             ReturnToMiniGameSelectPage("award-main-menu:" + source);
         else if (_runtime.IsVasebreakerPuzzleMode)
             ReturnToVasebreakerSelectPage("award-main-menu:" + source);
@@ -4516,6 +4575,10 @@ public partial class LevelScene : Control
     {
         if (_awardCompletionPersisted)
             return true;
+        // v1.0.28 I,Zombie is isMinigame=true for the chooser/HUD data path but settles on the
+        // Puzzle page exactly like Vasebreaker, never as a MiniGames-page trophy.
+        if (_runtime != null && _runtime.IZombieActive)
+            return PersistIZombieCompletion(source);
         if (_runtime != null && _runtime.IsMiniGameMode)
             return PersistMiniGameCompletion(source);
         if (_runtime != null && _runtime.IsVasebreakerPuzzleMode)
@@ -4617,6 +4680,16 @@ public partial class LevelScene : Control
         // KillAwardScreen(); ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE); (the Sunflower ending MV).
         if (TryRedirectFirstClearAwardToCreditsNote(source))
             return true;
+        if (_runtime.IZombieActive)
+        {
+            _awardNextLevelRequested = true;
+            GD.Print($"LEVEL izombie award PRIMARY source={source} key={_definition.Id} -> Puzzle page");
+            GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+            _audio.StopMusic(0.2f);
+            if (!_selfTest)
+                ReturnToIZombieSelectPage("award-primary:" + source);
+            return true;
+        }
         if (_runtime.IsMiniGameMode)
         {
             _awardNextLevelRequested = true;
@@ -4647,19 +4720,10 @@ public partial class LevelScene : Control
                 ReturnToSurvivalSelectPage("award-primary:" + source);
             return true;
         }
-        // v1.0.8 A07: AwardScreen::StartButtonPressed after clearing 5-4 (profile.Level == 45)
-        // goes to the Zen Garden tutorial instead of the next adventure level.
-        var zenAwardProfile = UserProfileStore.LoadOrCreate();
-        if (ZenGardenAccessRules.ShouldAwardContinueGoToZenTutorial(zenAwardProfile))
-        {
-            _awardNextLevelRequested = true;
-            GD.Print($"LEVEL award ZEN TUTORIAL source={source} level={_awardSavedLevel}");
-            GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
-            _audio.StopMusic(0.2f);
-            if (!_selfTest)
-                ZenGardenRouter.EnterZenGarden(zenAwardProfile.Name, tutorial: true, source: "award");
-            return true;
-        }
+        // v1.0.28: the old 5-4 AwardScreen -> Zen Garden tutorial jump is removed. The Watering
+        // Can remains a normal display/collection reward, but grants no unlock and the primary
+        // button now follows the normal persisted NEXT LEVEL route (5-4 -> 5-5). Together with
+        // the closed ZenGardenAccessRules/Router, no Award can enter ZenGardenScene/ToW.
         // Persisted routing target: normal levels use NextLevel; final boss resets to 1-1
         // even though NextLevel is intentionally empty. _awardNextLevelId is set by
         // PersistLevelCompletion and survives the already-persisted early return above.
@@ -4753,6 +4817,14 @@ public partial class LevelScene : Control
             return;
         }
 
+        // v1.0.28 I,Zombie: zombie packet click / zombie cursor placement. Coins and the level
+        // award (including the replay money bag) keep their precedence above.
+        if (_runtime.IZombieActive)
+        {
+            HandleIZombieBattleClick(position);
+            return;
+        }
+
         // r141 4-5: COIN_USABLE_SEED_PACKET becomes CURSOR_TYPE_PLANT_FROM_USABLE_COIN.
         if (_runtime.UsableSeedInHand)
         {
@@ -4811,6 +4883,13 @@ public partial class LevelScene : Control
             }
             if (!_runtime.IsPlantableTerrain(selectedX, selectedY))
             {
+                // v1.0.28 M25 / V128-29: 1051 Board::CanPlantAt Challenge::CanPlantAt 2452-2454
+                // returns PLANTING_NOT_PASSED_LINE for Wall-nut Bowling gridX > 2 and Board.cpp
+                // 3748-3750 displays [ADVICE_NOT_PASSED_LINE] (HINT_FAST, 500 ticks). The old
+                // port silently dropped the card cursor on the red line's right side. The CN_V2
+                // wording is 在红线的左边才能放坚果墙 (LevelLocalization CN_V2 override).
+                if (_runtime.WallnutBowlingActive)
+                    _runtime.ShowBoardAdvice("ADVICE_NOT_PASSED_LINE");
                 _runtime.CancelBattleSelection();
                 return;
             }
@@ -4883,6 +4962,12 @@ public partial class LevelScene : Control
         // v1.0.21 SLOT_MACHINE: bank packets are fixed reel faces; hotkeys never lift them.
         if (_runtime.SlotMachineActive)
             return;
+        // v1.0.28 I,Zombie: a hotkey on a zombie packet is the same click as the mouse.
+        if (_runtime.IZombieActive)
+        {
+            _runtime.IZombieCardClicked(slot);
+            return;
+        }
         // v1.0.21 Beghouled: pressing a packet hotkey is the same purchase click as the mouse
         // (SeedPacket::MouseDown -> BeghouledPacketClicked); it must never lift a plant cursor.
         if (_runtime.BeghouledActive)
@@ -5180,6 +5265,15 @@ public partial class LevelScene : Control
             var stripe = _assets.Texture(bowling.StripeTexture);
             if (stripe != null)
                 canvas.DrawTexture(stripe, new Vector2(bowling.StripeX - camera, bowling.StripeY));
+        }
+        // v1.0.28 I,Zombie: Challenge::DrawBackdrop draws the red line at
+        // x = 40 + columnLimit*80 - 8 (IZ1-5 352 / IZ6-8+ENDLESS 432 / IZ9 512), y=77.
+        if (_runtime.IZombieActive && _runtime.Phase != LevelPhase.Chooser)
+        {
+            var izStripe = _assets.Texture("Wallnut_bowlingstripe.png");
+            if (izStripe != null)
+                canvas.DrawTexture(izStripe, new Vector2(
+                    40f + IZombieRules.ColumnLimit(_plan.Id) * 80f - 8f - camera, 77f));
         }
 
     }
@@ -5953,9 +6047,13 @@ public partial class LevelScene : Control
 
         canvas.DrawSetTransform(_pauseGamePausedDrag.Offset);
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            // v1.0.28 M08: 1051 LawnDialog header FONT_DWARVENTODCRAFT24 localizes to the CN
+            // 24px header face (cn24b; V127-09 established the same mapping for GameOver).
+            // The old cn36 drew the in-level GAME PAUSED title 1.5x too large (CN_V2 reference
+            // fail_p4.png: 游戏暂停 ink is ~22 px tall, not 36).
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var bodyFont = _loc.IsChinese
+            var bodyFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _fontSmall
             : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
@@ -5991,16 +6089,31 @@ public partial class LevelScene : Control
     {
         var dialog = RestartConfirmDialogRect;
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
         var bodyFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _fontSmall
             : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
-        var title = (_loc.Text("RESTART_LEVEL_HEADER", _loc.IsChinese ? "重新开始本关？" : "Restart Level?") ?? "").Trim();
-        var body = (_loc.Text("RESTART_LEVEL_BODY", _loc.IsChinese
-            ? "你想要重新尝试本关吗？"
-            : "Do you want to try this level \nagain from the beginning?") ?? "");
+        // v1.0.28 NewOptionsDialog.cpp 333-358: Survival uses its own restart dialog text
+        // (RESTART_SURVIVAL_HEADER / RESTART_SURVIVAL_BODY). CN from cn_shared LawnStrings:
+        // 重新开始生存模式？ / 想要从头再尝试一次这个生存关卡吗？
+        string title;
+        string body;
+        if (_runtime != null && _runtime.IsSurvivalMode)
+        {
+            title = (_loc.Text("RESTART_SURVIVAL_HEADER", _loc.IsChinese ? "重新开始生存模式？" : "Restart Survival?") ?? "").Trim();
+            body = (_loc.Text("RESTART_SURVIVAL_BODY", _loc.IsChinese
+                ? "想要从头再尝试一次这个生存关卡吗？"
+                : "Do you want to try this survival \nlevel again from the beginning?") ?? "");
+        }
+        else
+        {
+            title = (_loc.Text("RESTART_LEVEL_HEADER", _loc.IsChinese ? "重新开始本关？" : "Restart Level?") ?? "").Trim();
+            body = (_loc.Text("RESTART_LEVEL_BODY", _loc.IsChinese
+                ? "你想要重新尝试本关吗？"
+                : "Do you want to try this level \nagain from the beginning?") ?? "");
+        }
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var titleBaseline = dialog.Position.Y + 107f;
         if (_loc.IsChinese)
@@ -6036,7 +6149,7 @@ public partial class LevelScene : Control
     {
         var dialog = ResumePromptDialogRect;
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
         var bodyFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _fontSmall
@@ -6078,7 +6191,7 @@ public partial class LevelScene : Control
     {
         var dialog = ResumeRestartConfirmRect;
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
         var bodyFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _fontSmall
@@ -6115,7 +6228,7 @@ public partial class LevelScene : Control
     {
         var dialog = LeaveGameDialogRect;
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
         var bodyFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _fontSmall
@@ -7446,7 +7559,7 @@ public partial class LevelScene : Control
         {
             foreach (var card in _runtime.BattleCards)
             {
-                result.Add(new CardHudState(card.SeedId, card.Cost, card.CooldownTicks,
+                result.Add(new CardHudState(card.SeedId, _runtime.GetCurrentPlantCost(card), card.CooldownTicks,
                     card.RechargeTicks, result.Count, card.ImitaterTargetId));
             }
             return result;
@@ -7510,6 +7623,11 @@ public partial class LevelScene : Control
         {
             DrawConveyorBeltHud(canvas, bankOffset);
         }
+        else if (bankVisible && _runtime.IZombieActive)
+        {
+            // v1.0.28: zombie seed bank (packet_0 + thumbnail + price + red sun flash).
+            DrawIZombieHud(canvas, bankOffset);
+        }
         else if (bankVisible && _runtime.BeghouledActive)
         {
             // v1.0.21: Beghouled's dynamic 4/5-packet bank, Beghouled prices and inactive style.
@@ -7559,8 +7677,9 @@ public partial class LevelScene : Control
                 // PlantDef.Cost (or a reanim texture) updates the card on the next draw.
                 // R150: Imitater's displayed/affordability cost is the target dynamic cost
                 // already stored on BattleCardState (source GetCost/mImitaterType).
-                var liveCost = !string.IsNullOrEmpty(card.ImitaterTargetId)
-                    ? card.Cost : _packetRenderer.FindCost(card.SeedId) ?? card.Cost;
+                // v1.0.28 SeedPacket::Draw 618 GetCurrentPlantCost: Survival Endless upgrade
+                // plants display the live base+50*CountPlantByType price (Imitater never).
+                var liveCost = card.Cost;
                 var selected = card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex;
                 // Source SeedPacket::Draw: while gameScene != PLAYING the packet grayness is
                 // mSeedBank->mCutSceneDarken (255 -> 128 across the bank right-shift); battle
@@ -7675,8 +7794,30 @@ public partial class LevelScene : Control
                 levelLabel = $"{levelLabel} - " + _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed").Replace("{FLAGS}", lastStandFlagsText);
             }
         }
+        else if (_runtime.IZombieActive)
+        {
+            // v1.0.28 Board::DrawLevel: I,Zombie draws gChallengeDefs.mChallengeName; ENDLESS
+            // additionally shows the ENDLESS_STREAK template with mSurvivalStage (+1 while the
+            // streak fade is on screen).
+            var izName = _loc.Text(IZombieNameKey(_plan.Id), _runtime.Definition.DisplayName);
+            if (_runtime.IsIZombieEndless)
+            {
+                var streak = _runtime.IZombieStage + (_runtime.IZombieNextStageCounter > 0 ? 1 : 0);
+                var streakText = _loc.Text("ENDLESS_STREAK", "{STREAK} streak").Replace("{STREAK}", streak.ToString());
+                levelLabel = izName + " - " + streakText;
+            }
+            else levelLabel = izName;
+        }
         else if (_runtime.IsMiniGameMode)
-            levelLabel = _loc.Text(MiniGameCatalog.FindPlayable(_runtime.ChallengeModeId)?.NameKey ?? string.Empty, _runtime.Definition.DisplayName);
+        {
+            // v1.0.28 M23 / CN_V2 wording ruling: the in-level HUD name must equal the
+            // Challenge menu CN_V2 name. cn_shared (图鉴加强) diverges for WALL_NUT_BOWLING:
+            // CN_V2 = 坚果保龄球模式 (menu fixed by r165-mode-ui), cn_shared = 坚果保龄球.
+            // ChallengeMenuStrings holds the CN_V2 name table for all 20 MiniGames.
+            var miniNameKey = MiniGameCatalog.FindPlayable(_runtime.ChallengeModeId)?.NameKey ?? string.Empty;
+            levelLabel = ChallengeMenuStrings.Get(miniNameKey, _loc.IsChinese,
+                _loc.Text(miniNameKey, _runtime.Definition.DisplayName));
+        }
         else if (_runtime.IsVasebreakerPuzzleMode)
             // Original ChallengeScreen CHALLENGE_PAGE_PUZZLE names SCARY_POTTER_1..9/ENDLESS;
             // Board::DrawLevel draws the localised challenge name, never the internal level id.
@@ -7690,7 +7831,13 @@ public partial class LevelScene : Control
             // or x=593 while the progress meter is drawn. The old centred anchor let long names
             // (the untranslated English fallback) overrun the meter. MiniGames keep the original
             // right alignment and the localized gChallengeDefs.mChallengeName.
-            if (_runtime.IsMiniGameMode)
+            // v1.0.28 S08: Board::DrawLevel 6800-6852 right-aligns every challenge/survival
+            // name (FONT_HOUSEOFTERROR16, (224,187,98)) at x=780 (593 with the meter),
+            // y=595. CN_V2 reference sv_day_level1.png: gold "生存模式：白天" ink x=657..785,
+            // y=572..597, no centering. Survival and Last Stand now use the same right-aligned
+            // path as MiniGames (which itself was already right-aligned since v1.0.21).
+            var rightAlignedLabel = _runtime.IsMiniGameMode || _runtime.IsSurvivalMode || _runtime.IsLastStandMode;
+            if (rightAlignedLabel)
                 labelFont.DrawRightTopWithOutline(canvas, levelLabel,
                     new Vector2(meter ? 593f : 780f, 580f), 0.55f,
                     new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
@@ -7699,7 +7846,7 @@ public partial class LevelScene : Control
                     meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
                     new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
-        else if (label != null && !_runtime.IsMiniGameMode)
+        else if (label != null && !_runtime.IsMiniGameMode && !_runtime.IsSurvivalMode && !_runtime.IsLastStandMode)
         {
             canvas.DrawTextureRect(label, meter ? new Rect2(518, 572, 82, 28) : new Rect2(705, 572, 95, 28), false);
         }
@@ -7708,7 +7855,7 @@ public partial class LevelScene : Control
             // Levels without extracted HUD label art (1-3/1-4 have no pak bitmap) still
             // show the localized data label; same anchor/scale as the Chinese text path.
             var fallbackLabelFont = _loc.HintFont ?? _fontSmall ?? _fontHint;
-            if (_runtime.IsMiniGameMode)
+            if (_runtime.IsMiniGameMode || _runtime.IsSurvivalMode || _runtime.IsLastStandMode)
                 fallbackLabelFont?.DrawRightTopWithOutline(canvas, levelLabel,
                     new Vector2(meter ? 593f : 780f, 580f), 0.55f,
                     new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
@@ -7908,7 +8055,7 @@ public partial class LevelScene : Control
                 : _loc.Text("BEGHOULED_SEED_ALREADY_PURCHASED", "Already purchased");
         else if (!card.FromConveyor && card.CooldownTicks > 0)
             warning = _loc.Text("WAITING_FOR_SEED", "Recharging...");
-        else if (!card.FromConveyor && _runtime.SpendableSun < card.Cost)
+        else if (!card.FromConveyor && _runtime.SpendableSun < _runtime.GetCurrentPlantCost(card))
             warning = _loc.Text("NOT_ENOUGH_SUN", "Not enough sun!");
         else
             warning = string.Empty;
@@ -8130,6 +8277,21 @@ public partial class LevelScene : Control
             DrawBeghouledMatchLabel(canvas);
             return;
         }
+        if (_runtime.SlotMachineActive)
+        {
+            // v1.0.28 M03: 1051 Board::DrawProgressMeter 6708-6713 draws
+            // StrFormat("%d / %d %s", ClampInt(mSunMoney,0,2000), 2000, [PROGRESS_METER_SUN_SLOT_MACHINE])
+            // in DwarvenTodcraft12 (CN cn12) gold (224,187,98) at (679,589); 6758-6764 returns
+            // before the zombie-head cel for Slot Machine. The old port drew the generic plaque,
+            // flags and the zombie head, but no sun label at all.
+            var slotFont = _loc.IsChinese
+                ? _assets.Font("cn12") ?? _fontSmall ?? _fontHint ?? _fontSun
+                : _assets.Font("DwarvenTodcraft12") ?? _fontSmall ?? _fontHint ?? _fontSun;
+            var slotSun = Math.Clamp(_runtime.Sun, 0, 2000);
+            var sunWord = _loc.Text("SUN", _loc.IsChinese ? "阳光" : "SUN");
+            DrawFontBaselineCentered(canvas, slotFont, $"{slotSun} / 2000 {sunWord}", 679f, 589f, 1f,
+                new Color(224f / 255f, 187f / 255f, 98f / 255f));
+        }
         if (_runtime.ProgressMeterHasFlags && parts != null)
         {
             // Flag waves (never 1-1): cel 1 = pole at y=571, cel 2 = cloth at y=572-height.
@@ -8155,7 +8317,7 @@ public partial class LevelScene : Control
         }
         // DrawProgressMeter 6665-6670: final Boss levels return after frame + plaque; no
         // zombie-head / flag cels are drawn. The green fill above is the Boss health bar.
-        if (parts != null && !_runtime.IsBossLevelActive)
+        if (parts != null && !_runtime.IsBossLevelActive && !_runtime.SlotMachineActive)
         {
             // Original DrawImageCel(IMAGE_FLAGMETERPARTS, aCelWidth - aHeadProgress + 580,
             // 572, 0, 0). FlagMeterParts.png is 75x25 / cols=3 -> three 25x25 cels; the
@@ -8287,12 +8449,23 @@ public partial class LevelScene : Control
     /// (the 5-10 first-clear silver trophy page after Level was reset to 1) the primary label is
     /// [CONTINUE_BUTTON] and the menu button is hidden; all other pages fall back to the data
     /// label / NEXT_LEVEL_BUTTON. Replay credits-note uses its own ROLL_CREDITS branch earlier.</summary>
-    private string AwardPrimaryLabelForDisplay(LevelRewardDefinition? reward)
+    private string AwardPrimaryLabelForDisplay(LevelRewardDefinition? reward) =>
+        AwardPrimaryLabelFor(_loc, reward, _runtime?.IsAdventureMode, _awardSavedLevel);
+
+    /// <summary>v1.0.28 V128-40, 1051 AwardScreen.cpp 97-145 constructor order: credits/help
+    /// special pages first, then non-adventure modes always use [MAIN_MENU_BUTTON] (the
+    /// primary returns to the mode page through the existing award routes), and ONLY adventure
+    /// pages reach the aLevel==1 CONTINUE / data-label / NEXT_LEVEL branches. P-SP-1..9 first
+    /// clears are non-adventure trophy awards, so their old NEXT_LEVEL label was wrong.</summary>
+    internal static string AwardPrimaryLabelFor(LevelLocalization loc, LevelRewardDefinition? reward,
+        bool? isAdventureMode, int savedLevel)
     {
-        if (_runtime != null && _runtime.IsAdventureMode &&
-            string.IsNullOrEmpty(reward?.EffectiveAwardButtonLabelKey) && _awardSavedLevel == 1)
-            return _loc.Text("CONTINUE_BUTTON", _loc.IsChinese ? "继续" : "Continue");
-        return AwardNextLevelLabelFor(_loc, reward);
+        if (isAdventureMode == false)
+            return loc.Text("MAIN_MENU_BUTTON", loc.IsChinese ? "主菜单" : "MAIN MENU");
+        if (isAdventureMode == true &&
+            string.IsNullOrEmpty(reward?.EffectiveAwardButtonLabelKey) && savedLevel == 1)
+            return loc.Text("CONTINUE_BUTTON", loc.IsChinese ? "继续" : "Continue");
+        return AwardNextLevelLabelFor(loc, reward);
     }
 
     /// <summary>Last-resort label only; every shipped seed has a LawnStrings name/tooltip loaded by LevelLocalization.</summary>
@@ -8429,6 +8602,24 @@ public partial class LevelScene : Control
             {
                 DrawAwardPacketFallback(canvas, seedId);
             }
+        }
+        else if (kind == "trophy" && IsMiniGameDefinition)
+        {
+            // v1.0.28 V128-37/38/39 + 1051 AwardScreen.cpp:240-256: the non-adventure GOT_TROPHY
+            // page draws DrawBottom(GOT_TROPHY, TROPHY, msg) using DwarvenTodcraft18Yellow name at
+            // baseline 326, then IMAGE_TROPHY_HI_RES (166x136) at (400-w/2, 137) original size.
+            // The old legacy branch omitted the TROPHY line, enlarged the icon via DrawAwardIcon
+            // (200x164 centred at 400,199 = 1.205x) and ignored the >17 description rule.
+            var nameFont = _loc.IsChinese
+                ? _assets.Font("cn19") ?? _assets.Font("cn24b") ?? _fontSmall
+                : _assets.Font("DwarvenTodcraft18Yellow") ?? _fontSmall;
+            DrawFontBaselineCentered(canvas, nameFont, AwardItemNameFor(_loc, reward!), 400f, 326f, 1f, Colors.White);
+            DrawAwardDescriptionBlock(canvas, descFont, AwardItemDescriptionFor(_loc, reward!));
+            var trophyHi = _assets.TextureLocalized("trophy_hi_res.png") ?? _assets.Texture("trophy_hi_res.png");
+            if (trophyHi != null)
+                canvas.DrawTextureRect(trophyHi,
+                    new Rect2(400f - trophyHi.GetWidth() * 0.5f, 137f, trophyHi.GetWidth(), trophyHi.GetHeight()),
+                    false, Colors.White);
         }
         else if (reward != null && !string.IsNullOrWhiteSpace(reward.EffectiveAwardNameKey))
         {
@@ -8898,6 +9089,9 @@ public partial class LevelScene : Control
                     break;
                 case "r166-present-demo":
                     _r166PresentDemo = true;
+                    break;
+                case "izombie-auto-dave":
+                    _izombieAutoDave = true;
                     break;
                 case "r167-advice-demo":
                     // R167 evidence probe only: same real drop as --r166-present-demo, then one

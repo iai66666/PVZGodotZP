@@ -30,7 +30,10 @@ public sealed partial class LevelRuntime
     private readonly record struct DancerRiseRequest(float CenterX, float CenterY, int Row, long Handle);
     private int _riseFromGraveCounter;
     private int _graveRiseParticleSpawnCount;
+    private int _graveStoneParticleSpawnCount;
     private int _dancerRiseParticleSpawnCount;
+    /// <summary>ParticleSystemDefinition key for 1051 PARTICLE_GRAVE_STONE_RISE (GridItem.cpp 429).</summary>
+    public const string GraveStoneRiseParticleName = "grave_stone_rise";
 
     private static List<ParticleEffectState>[] CreateGraveRiseFxRows()
     {
@@ -51,6 +54,8 @@ public sealed partial class LevelRuntime
     public int GraveRiseParticleSystemsSpawned => _graveRiseParticleSpawnCount;
     /// <summary>r94 100 Hz PARTICLE_DANCER_RISE systems created by successful backup summons.</summary>
     public int DancerRiseParticleSystemsSpawned => _dancerRiseParticleSpawnCount;
+    /// <summary>v1.0.28 100 Hz PARTICLE_GRAVE_STONE_RISE systems from GridItem::AddGraveStoneParticles.</summary>
+    public int GraveStoneParticleSystemsSpawned => _graveStoneParticleSpawnCount;
 
     /// <summary>Active runtime-owned row particle systems for the grave-rise layer (100 Hz simulation):
     /// zombie_rise / whack_a_zombie_rise and r94 summoned-backup dancer_rise share this original
@@ -67,6 +72,7 @@ public sealed partial class LevelRuntime
         _finalWaveGraveSpawnedHandles.Clear();
         _riseFromGraveCounter = 0;
         _graveRiseParticleSpawnCount = 0;
+        _graveStoneParticleSpawnCount = 0;
         _dancerRiseParticleSpawnCount = 0;
         _pendingDancerRiseFx.Clear();
         foreach (var row in _graveRiseFxByRow)
@@ -98,6 +104,54 @@ public sealed partial class LevelRuntime
         _graveRiseParticleSpawnCount++;
         GD.Print($"LEVEL grave rise particle system={particleName} row={row} handle={handle} " +
                  $"x={particleX:F1} y={particleY:F1} emitters={definition.Emitters.Count} live={state.LiveParticleCount}");
+    }
+
+    /// <summary>v1.0.28 GridItem::AddGraveStoneParticles (1051 GridItem.cpp 423-431):
+    /// AddTodParticle(GridToPixelX(col)+14+celOffsetX, GridToPixelY(col,row)+78+celOffsetY,
+    /// mRenderOrder+1, PARTICLE_GRAVE_STONE_RISE) then PlayFoley(FOLEY_DIRT_RISE, pitch 5).
+    /// The original render order is GRAVE_STONE row +4 (below plants); this port steps the
+    /// converted GraveStoneRise system in the existing per-row grave particle list drawn by
+    /// RowBandZ.Particle(row) (same as zombie_rise/dancer_rise). Caller must pass a live grave.
+    /// Only the Foley call uses the shared board RNG (pitch/guard/slot), as in the original.</summary>
+    internal void AddGraveStoneParticles(GraveRuntime grave)
+    {
+        if (grave is null || !grave.IsAlive)
+            return;
+        var particleX = BoardGeometry.GridToPixelX(grave.Column) + 14f + grave.CelOffsetX;
+        var particleY = BoardGeometry.GridToPixelY(grave.Column, grave.Row, Plan.Terrain) + 78f + grave.CelOffsetY;
+        SpawnGraveStoneRiseParticles(grave.Row, particleX, particleY, grave.Column * 16 + grave.Row);
+        Audio.PlayCue("dirt_rise"); // FOLEY_DIRT_RISE id 0x50, pitch 5
+    }
+
+    /// <summary>CutScene::AddGraveStoneParticles (1051 CutScene.cpp 1034-1044): one
+    /// GridItem::AddGraveStoneParticles call for every live gravestone, in grid-item order.
+    /// Used by the timed night reveal (CutScene.cpp 1246-1250) and by Crazy Dave message 406
+    /// (CutScene.cpp 1690-1694).</summary>
+    internal void AddGraveStoneParticlesForAllLiveGraves()
+    {
+        foreach (var grave in _graves)
+        {
+            if (grave.IsAlive)
+                AddGraveStoneParticles(grave);
+        }
+    }
+
+    private void SpawnGraveStoneRiseParticles(int row, float particleX, float particleY, int cellKey)
+    {
+        if (!ParticleCatalog.TryGet(GraveStoneRiseParticleName, out var definition))
+        {
+            GD.PushWarning($"LEVEL grave stone particle '{GraveStoneRiseParticleName}' missing from ParticleCatalog");
+            return;
+        }
+        if (row < 0 || row >= _graveRiseFxByRow.Length)
+            return;
+        var seed = unchecked((uint)(BattleTick + 1) * 2246822519u ^ (uint)cellKey * 3266489917u ^
+            (uint)_graveStoneParticleSpawnCount * 2654435761u ^ 0x47535253u);
+        var state = new ParticleEffectState(definition, particleX, particleY, seed);
+        _graveRiseFxByRow[row].Add(state);
+        _graveStoneParticleSpawnCount++;
+        GD.Print($"LEVEL grave stone particle system={GraveStoneRiseParticleName} col={cellKey / 16} row={row} " +
+                 $"x={particleX:F1} y={particleY:F1} emitters={definition.Emitters.Count} live={state.LiveParticleCount} tick={BattleTick}");
     }
 
     /// <summary>Original Board::Update 100 Hz particle updates; new systems already ran their constructor Update.</summary>

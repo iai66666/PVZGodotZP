@@ -26,6 +26,7 @@ public static class LevelSceneRoute
         "adventure",
         "scary_potter", // R165 standalone CHALLENGE_PAGE_PUZZLE Vasebreaker (P-SP-1..9/ENDLESS)
         "survival", // R165 11 original Survival-page runs (separate SurvivalCatalog, index 101..111)
+        "izombie", // v1.0.28 Puzzle-page I,Zombie (P-IZ-1..9/ENDLESS, ids izombie-1..9/izombie-endless)
     };
 
     /// <summary>Returns null when LevelScene can execute the level; otherwise the concrete capability gap.</summary>

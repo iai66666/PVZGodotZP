@@ -1307,15 +1307,8 @@ public partial class SelectorMenuScreen : Control
             _transitioning = true;
             StartupFrameCapture.Mark("adventure_done");
             var requestedLevelId = ResolveAdventureLevelId();
-            // v1.0.8 A06: GameSelector::Update -&gt; ShouldDoZenTuturialBeforeAdventure goes to
-            // the Zen tutorial instead of the next adventure level (level 45, first run, 0 plants).
-            if (ZenGardenAccessRules.ShouldDoZenTutorial(_userProfile))
-            {
-                LogEvent($"adventure_start_done -> zen_tutorial level={_userProfile!.Level}");
-                ZenGardenRouter.EnterZenGarden(_userProfile.Name, tutorial: true, source: "selector-adventure");
-                _phase = Phase.Idle;
-                return;
-            }
+            // v1.0.28: the 5-4 Zen tutorial detour is removed with the Zen Garden entry; the
+            // original adventure start always proceeds to the resolved level.
             // r141 4-4 taco: after the 450-tick start animation, a pending magic taco reward for
             // this level opens the store intro 601 first (GameSelector.cpp:775-782). Its Closed
             // callback then calls RequestBattle for the same resolved level; no immediate route.
@@ -1771,10 +1764,7 @@ public partial class SelectorMenuScreen : Control
         Discard(_levelLabel); _levelLabel = null;
         Discard(_toast); _toast = null;
         Discard(_changeUserHotspot); _changeUserHotspot = null;
-        Discard(_zenGardenButton); _zenGardenButton = null;
-        Discard(_zenSpeechBubble); _zenSpeechBubble = null;
-        Discard(_zenWaterDrop); _zenWaterDrop = null;
-        _zenGardenNeedsWater = false;
+        // v1.0.28: the Zen Garden menu button/badges were removed entirely.
         _changeUserPressShown = false;
     }
 

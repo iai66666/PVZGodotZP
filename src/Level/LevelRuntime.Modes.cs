@@ -136,6 +136,7 @@ public sealed partial class LevelRuntime
             "whack_a_zombie" => new WhackAZombieMode(this),
             "little_trouble" => new LittleTroubleMode(this),
             "scary_potter" => new ScaryPotterMode(this),
+            "izombie" => new IZombieMode(this),
             "beghouled" => new BeghouledMode(this),
             "raining_seeds" => new RainingSeedsMode(this),
             "seeing_stars" => new SeeingStarsMode(this),
@@ -243,6 +244,28 @@ public sealed partial class LevelRuntime
         public bool IsCellAllowed(int gridX, int gridY) => true;
         public bool CanUseCard(int slot, int gridX, int gridY) => _host.CanPlant(slot, gridX, gridY);
         public bool TryUseCard(int slot, int gridX, int gridY) => _host.TryPlant(slot, gridX, gridY);
+    }
+
+    /// <summary>
+    /// v1.0.28 I,Zombie board (minigameMode=izombie): 5 brains, zombie seed packets with no
+    /// recharge, 150 starting sun, no mowers/chooser/sky sun/waves. All rules live in
+    /// LevelRuntime.IZombie.cs; LevelScene draws the zombie packet HUD and brains.
+    /// </summary>
+    private sealed class IZombieMode : IBoardMode
+    {
+        private readonly LevelRuntime _host;
+        public IZombieMode(LevelRuntime host) => _host = host;
+        public string Id => "izombie";
+        public bool UsesStandardSeedBankHud => true;
+        public bool UsesSunCounter => true;
+        public bool UsesSkySun => false;
+        public bool UsesMowers => false;
+        public bool UsesSeedChooser => false;
+        public void InitializeBattle() => _host.InitializeIZombieBattle();
+        public void Tick() => _host.TickIZombie();
+        public bool IsCellAllowed(int gridX, int gridY) => true;
+        public bool CanUseCard(int slot, int gridX, int gridY) => false;
+        public bool TryUseCard(int slot, int gridX, int gridY) => false;
     }
 
     /// <summary>

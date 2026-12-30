@@ -109,7 +109,7 @@ public partial class SelectorMenuScreen
     {
         UpdateAlmanacMenu(delta);
         UpdateStoreMenu();
-        UpdateZenGardenMenu(delta);
+        // v1.0.28: the Zen Garden water-can entry is removed from the selector (user request).
         UpdateAlmanacShadow();
     }
 
@@ -117,7 +117,7 @@ public partial class SelectorMenuScreen
     {
         CreateAlmanacButton();
         CreateStoreButton();
-        CreateZenGardenButton();
+        // v1.0.28: no CreateZenGardenButton (Zen Garden entry removed).
     }
 
     /// <summary>Per-frame: track the live BG_Right transform, reflect the unlock and handle the

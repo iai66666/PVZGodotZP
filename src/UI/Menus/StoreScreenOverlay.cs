@@ -48,6 +48,9 @@ public partial class StoreScreenOverlay : Control
     // entrance elements (storeTime0), not after an extra50-tick delay. Input becomes ready
     // when that real opening animation completes; other Dave/hatch/prewarm timing untouched.
     public const int StoreOpenTicks = 60;
+    // v1.0.28 C: 1051 StoreScreen::CanInteractWithButtons/UpdateMouse gate is mStoreTime >= 120
+    // (the 60-tick constant above is only the sign-drop/UI-visible threshold).
+    public const int StoreInteractTicks = 120;
     public const int StoreSignStartTicks = 0;
     public const int StoreSignDropTicks = 60;
     public const int HatchFlipTicks = 50;
@@ -62,8 +65,16 @@ public partial class StoreScreenOverlay : Control
 
     public int Page => _page;
     public int StoreTimeTicks => _storeTimeTicks;
-    public bool IsInteractive => _dialog == null && _storeTimeTicks >= StoreOpenTicks && _hatchTicks <= 0 &&
-                                 !_buttonsLocked && !_bubbleClickToContinue;
+    public int HatchTicks => _hatchTicks;
+    /// <summary>1051 StoreScreen::CanInteractWithButtons (StoreScreen.cpp 616-619):
+    /// mStoreTime >= 120 && !mBubbleClickToContinue && mHatchTimer <= 0 && !mWaitForDialog.</summary>
+    public bool CanInteractWithButtons => _dialog == null && _storeTimeTicks >= StoreInteractTicks &&
+                                          _hatchTicks <= 0 && !_buttonsLocked && !_bubbleClickToContinue;
+    public bool IsInteractive => CanInteractWithButtons;
+    /// <summary>True when the catalog/profile shows more than one page (1051 IsPageShown(PLANT_UPGRADES)).</summary>
+    public bool HasMultiplePages => StoreRules.GetVisiblePages(_catalog, _state).Count > 1;
+    /// <summary>Prev/Next can be clicked now (multi-page store, 120-tick gate, no dialog/bubble/hatch/intro).</summary>
+    public bool PrevNextInteractable => HasMultiplePages && CanInteractWithButtons;
     public StoreCatalog Catalog => _catalog;
     public StoreState State => _state;
     public UserProfile OwnedProfile => _profile;
@@ -75,7 +86,6 @@ public partial class StoreScreenOverlay : Control
     public int HoverItemSlot => _hoverItemSlot;
     public int HoverChromeButton => _hoverChrome;
     public IReadOnlyList<int> VisiblePages => StoreRules.GetVisiblePages(_catalog, _state);
-    public int HatchTicks => _hatchTicks;
 
     public static Vector2 GetStorePosition(int spotIndex) => spotIndex <= 3
         ? ItemRow1Origin + new Vector2(ItemSize * spotIndex, 0f)
@@ -85,7 +95,7 @@ public partial class StoreScreenOverlay : Control
 
     public StoreItemDefinition? GetItemAtSlot(int slot) => _catalog.ItemAt(_page, slot);
     public StoreItemStatus GetStatus(StoreItemDefinition? item) =>
-        StoreRules.GetStatus(_catalog, _state, item, TodayDayNumber(), IsZenGardenFullForShop());
+        StoreRules.GetStatus(_catalog, _state, item, TodayDayNumber(), zenGardenFull: false);
     public int GetCost(StoreItemDefinition item) => StoreRules.GetCost(_catalog, _state, item);
 
     public Rect2 GetDialogButtonRect(int index)
@@ -189,7 +199,7 @@ public partial class StoreScreenOverlay : Control
         _chinese = Localization?.IsChinese == true;
         // r137: only the car-key/Taco Award entry sets IntroDialogue before AddChild; v1.0.8 Zen
         // tutorial uses the same SetupForIntro path with dialog 2600 (Z:2380-2384).
-        _introMode = IntroDialogue || ZenTutorialIntro;
+        _introMode = IntroDialogue;
         if (!_visualsWarmed)
         {
             LoadFonts();
@@ -206,15 +216,13 @@ public partial class StoreScreenOverlay : Control
         TryCreateDave();
         var pages = StoreRules.GetVisiblePages(_catalog, _state);
         _page = pages.Count > 0 ? pages[0] : 0;
-        // v1.0.8: Zen tutorial SetupForIntro(2600)+FERTILIZER=1005 before the page is chosen
-        // (both are set by ZenGarden::OpenStore 2380-2387 before WaitForResult).
-        ApplyZenTutorialStoreGrant();
+        // v1.0.28: the Zen tutorial FERTILIZER=1005 grant and ZEN1 page are removed.
         ApplyConfiguredInitialPage(pages);
         if (_introMode)
         {
             // AwardScreen.cpp StartButtonPressed aLevel==25: ShowStoreScreen()->SetupForIntro(301).
             // r141: aLevel==35 taco -> SetupForIntro(601) via IntroDialogIndex; 301 stays default.
-            SetupForIntro(ZenTutorialIntro ? 2600 : IntroDialogIndex);
+            SetupForIntro(IntroDialogIndex);
             EnsureStoreMusic();
         }
         GD.Print($"SHOP overlay ready profile={_profile.Name} level={_profile.Level} finished={_profile.AdventureFinished} " +
@@ -726,7 +734,10 @@ public partial class StoreScreenOverlay : Control
             return -1;
         if (BackButtonRect.HasPoint(point) && _hatchTicks <= 0)
             return 0;
-        if (_hatchTicks <= 0 && StoreRules.GetVisiblePages(_catalog, _state).Count > 1)
+        // 1051 UpdateMouse (StoreScreen.cpp 531) / CanInteractWithButtons (616-619): Prev/Next
+        // interaction starts at mStoreTime >= 120 and is blocked while bubble/hatch/dialog.
+        if (_storeTimeTicks >= StoreInteractTicks && _dialog == null && _hatchTicks <= 0 &&
+            StoreRules.GetVisiblePages(_catalog, _state).Count > 1)
         {
             if (PrevButtonRect.HasPoint(point))
                 return 1;
@@ -738,7 +749,7 @@ public partial class StoreScreenOverlay : Control
 
     private int HitItemSlot(Vector2 point)
     {
-        if (_buttonsLocked || _bubbleClickToContinue || _storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+        if (_buttonsLocked || _bubbleClickToContinue || _storeTimeTicks < StoreInteractTicks || _hatchTicks > 0)
             return -1;
         for (var slot = 0; slot < 8; slot++)
         {
@@ -843,7 +854,8 @@ public partial class StoreScreenOverlay : Control
 
     private void ChangePage(bool forward)
     {
-        if (_dialog != null || _hatchTicks > 0 || _buttonsLocked || _bubbleClickToContinue)
+        if (_dialog != null || _hatchTicks > 0 || _buttonsLocked || _bubbleClickToContinue ||
+            _storeTimeTicks < StoreInteractTicks)
             return;
         var next = StoreRules.StepVisiblePage(_catalog, _state, _page, forward);
         // StoreScreen::ButtonDepress Prev/Next: mBubbleCountDown=0; CrazyDaveStopTalking(); then hatch close.
@@ -859,7 +871,7 @@ public partial class StoreScreenOverlay : Control
 
     private void OnItemClicked(int slot)
     {
-        if (_dialog != null || _buttonsLocked || _bubbleClickToContinue || _storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+        if (_dialog != null || _buttonsLocked || _bubbleClickToContinue || _storeTimeTicks < StoreInteractTicks || _hatchTicks > 0)
             return;
         var item = _catalog.ItemAt(_page, slot);
         if (item == null)
@@ -936,7 +948,7 @@ public partial class StoreScreenOverlay : Control
 
     private void ConfirmPurchase(StoreItemDefinition item)
     {
-        var result = StoreRules.ApplyPurchase(_catalog, _state, item.Id, NowUnixSeconds(), TodayDayNumber(), IsZenGardenFullForShop());
+        var result = StoreRules.ApplyPurchase(_catalog, _state, item.Id, NowUnixSeconds(), TodayDayNumber(), zenGardenFull: false);
         if (!result.Success)
         {
             GD.PushWarning($"SHOP purchase rejected item={item.Id} outcome={result.Outcome}");
@@ -960,23 +972,7 @@ public partial class StoreScreenOverlay : Control
             ShowDialog(T("MORE_SLOTS", "More slots!"), body, new[] { T("DIALOG_BUTTON_OK", "OK") },
                 _ => { }, cancelIndex: 0, defaultIndex: 0);
         }
-        else if (result.AsksVisitTree)
-        {
-            ShowDialog(T("VISIT_TREE_HEADER", "Visit Tree?"),
-                T("VISIT_TREE_BODY", "Do you want to visit the Tree of Wisdom now?"),
-                new[] { T("DIALOG_BUTTON_YES", "YES"), T("DIALOG_BUTTON_NO", "NO") },
-                choice =>
-                {
-                    if (choice == 0)
-                    {
-                        // SS:1001-1005 mGoToTreeNow = true; mResult = aResult -> WaitForResult returns.
-                        // The owner (Zen/TOW/selector/chooser) routes after Closed; never a fake button.
-                        GoToTreeNow = true;
-                        GD.Print("SHOP visit tree confirmed GoToTreeNow=true; closing store for TOW route");
-                        CloseStore();
-                    }
-                }, cancelIndex: 1, defaultIndex: 0);
-        }
+        // v1.0.28: TREE_OF_WISDOM is no longer sold; the Visit Tree dialog branch is removed.
     }
 
     private bool PersistResult(StorePurchaseResult result)
@@ -1000,9 +996,7 @@ public partial class StoreScreenOverlay : Control
         if (!string.IsNullOrWhiteSpace(result.UnlockedPlantId) &&
             !_profile.Unlocks.Any(existing => string.Equals(existing, result.UnlockedPlantId, StringComparison.OrdinalIgnoreCase)))
             _profile.Unlocks.Add(result.UnlockedPlantId!);
-        // v1.0.8 Zen side effects on the SAME profile object: potted Marigold -> real Zen
-        // plant now; TREE_OF_WISDOM -> ChallengeRecords[TOW]=1 before the Yes/No dialog.
-        ApplyZenPurchaseSideEffects(result);
+        // v1.0.28: Zen purchase side effects (potted Marigold, TREE_OF_WISDOM) are removed.
         UserProfileStore.Save(_profile);
         // Save() normalizes the record in place; mirror any normalized values back into the live state.
         _state.Coins = _profile.Coins;
@@ -1139,14 +1133,20 @@ public partial class StoreScreenOverlay : Control
     {
         var pages = StoreRules.GetVisiblePages(_catalog, _state);
         var multi = pages.Count > 1;
-        var enabled = _hatchTicks <= 0 && _dialog == null && _storeTimeTicks >= StoreOpenTicks && !_buttonsLocked;
-        // Prev / Next (NewLawnButton: disabled texture while one page or during hatch flip).
-        if (!multi || !enabled || _hatchTicks > 0)
+        var enabled = _hatchTicks <= 0 && _dialog == null && _storeTimeTicks >= StoreInteractTicks && !_buttonsLocked;
+        // v1.0.28 C (1051 StoreScreen.cpp 114-120 + ButtonWidget/NewLawnButton draw):
+        // mDisabledImage = STORE_*BUTTONDISABLED + SetDisabled(true) is applied in the ctor
+        // ONLY when !IsPageShown(PLANT_UPGRADES) — the one-page shop. Those profiles therefore
+        // see the red tail-light disabled art; a multi-page shop (SLOT_UPGRADES +
+        // PLANT_UPGRADES) has no disabled image, so ButtonWidget::Draw falls through to the
+        // normal PREV/NEXT art from the first frame, including Dave entrance / intro / hatch
+        // flips. Hover and clicks are separately gated by CanInteractWithButtons (120 ticks).
+        if (!multi)
         {
             var disabledPrev = BaseTexture("images/Store_PrevButtonDisabled.png");
             var disabledNext = BaseTexture("images/Store_NextButtonDisabled.png");
             if (disabledPrev != null)
-                DrawTexture(disabledPrev, PrevButtonRect.Position, _hatchTicks > 0 || _storeTimeTicks < StoreOpenTicks ? Colors.White : Colors.White);
+                DrawTexture(disabledPrev, PrevButtonRect.Position, Colors.White);
             if (disabledNext != null)
                 DrawTexture(disabledNext, NextButtonRect.Position, Colors.White);
         }
@@ -1156,10 +1156,14 @@ public partial class StoreScreenOverlay : Control
             DrawChromeButton(2, NextButtonRect, "images/Store_NextButton", "images/Store_NextButtonHighlight");
         }
 
-        if (multi && _hatchTicks <= 0)
+        if (multi && !_buttonsLocked && _hatchTicks <= 0)
         {
+            // 1051 Draw 490-503: the label only exists while mPrevButton is enabled; its
+            // ordinal is the visible-page position, not the raw catalog index.
+            var pageOrdinal = pages.IndexOf(_page) + 1;
+            if (pageOrdinal <= 0) pageOrdinal = 1;
             var label = T("STORE_PAGE", "Page {PAGE} of {NUM_PAGES}")
-                .Replace("{PAGE}", (_page + 1).ToString(CultureInfo.InvariantCulture))
+                .Replace("{PAGE}", pageOrdinal.ToString(CultureInfo.InvariantCulture))
                 .Replace("{NUM_PAGES}", pages.Count.ToString(CultureInfo.InvariantCulture));
             _fontPage?.DrawCentered(this, label, PageStringPosition, 1f, new Color(80f / 255f, 80f / 255f, 80f / 255f));
         }
@@ -1191,7 +1195,7 @@ public partial class StoreScreenOverlay : Control
 
     private void DrawChromeButton(int id, Rect2 rect, string normalBase, string highlightBase)
     {
-        var hovered = _hoverChrome == id;
+        var hovered = CanInteractWithButtons && _hoverChrome == id;
         var pressed = _pressedChrome == id && hovered;
         var suffix = (hovered || pressed) ? highlightBase : normalBase;
         var texture = LocalizedTexture(suffix + ".png") ?? BaseTexture(suffix + ".png");
