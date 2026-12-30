@@ -401,6 +401,7 @@ public sealed partial class CreditScreenOverlay : Control
             return;
         }
         _phaseTicks++;
+        UpdateBoardClip();
 
         var cur = CurrentAnimTime();
         _lastAnimTime = cur;

@@ -151,29 +151,34 @@ public sealed partial class CreditScreenOverlay
         _stageRoot.AddChild(_wideBackdropLayer);
         RegisterPhaseRedraw(_wideBackdropLayer);
 
-        // v1.0.26-R01: the ONLY art allowed outside the 800x600 board is the MV's own 1400x600
-        // background art (and the mirror extension above). Group 1 (root tracks whose name
+        // v1.0.26-R01/R02: group 1 (root tracks whose name
         // starts with "Background") is rendered by this custom layer: the 1400-wide images are
         // drawn unclipped, while Credits_box panels (290x210, sliding in from x=810 in
         // Main2/Main3 frames 0..~6) are geometrically clipped to the board. The built-in
-        // group-1 BuildHostSequence is skipped so nothing unclipped draws panels.
+        // group-1 BuildHostSequence is skipped so nothing unclipped draws panels. This is the
+        // ONLY art clipped to the board (plus the preview windows in DrawClippedAt).
         _wideBackgroundLayer = MakeFx("CreditWideBackground", DrawGroup1Backgrounds);
         _stageRoot.AddChild(_wideBackgroundLayer);
         RegisterPhaseRedraw(_wideBackgroundLayer);
 
-        // v1.0.26-R01: pool/door water FX must stay unclipped: background3.jpg contains a white
-        // hole filled by PoolWaterEffect (1051 draws it in the 800 board; the 1400 art extends
-        // into the side bands, so the same FX has to cover the side-band part of that hole or
-        // a white strip appears at the board edge in wide scenes). Order: group1 -> bgFx ->
-        // group0 (inside the board clip below), exactly as 1051.
+        // Pool/door water FX stays unclipped (background3.jpg contains a white hole filled by
+        // PoolWaterEffect; the 1400 art extends into the side bands so the FX covers that
+        // side-band part, otherwise a white strip appears at the board edge in wide scenes).
+        // Order: group1 -> bgFx -> group0, exactly as 1051.
         _bgFxLayer = MakeFx("CreditBackgroundEffects", DrawBackgroundEffects);
         _stageRoot.AddChild(_bgFxLayer);
         RegisterPhaseRedraw(_bgFxLayer);
 
-        // v1.0.26-R01: every remaining stage layer/player (group0/2/3, attachments, text,
-        // fx) lives inside this 800x600 clipping Control, so no foreground art can spill into
-        // the 16:9 side bands. Wide backgrounds above, the strobe (full-screen FX) and the
-        // CircleFade side mask stay outside it.
+        // v1.0.26-R02/B14 (conditional clip): B12's CreditBoardClip800 was active for the whole
+        // phase (hard vertical cuts at the 800 edge in big 16:9 scenes); B13 clipped only the
+        // panels (the opening football zombie then floated alone in the right band). Final:
+        // the Clip800 container is toggled ON only during the 1051 clipped-window opening
+        // (Main2/Main3 while DrawClippedBackgrounds is active: animTime < frameFactor*125).
+        // In that window all board content - panels, previews, group0/2/3, attachers, blink,
+        // text, particles, fog, brain - is clipped to 800 (right band naturally black, no
+        // floating entrance sprites). From frame 125 on ClipContents=false: every stage
+        // player/layer is unclipped again (B09 seamless wide scenes). Group1 panels remain
+        // geometrically clipped at all times (DrawGroup1Backgrounds).
         _boardClipRoot = new Control
         {
             Name = "CreditBoardClip800", Position = Vector2.Zero, Size = new Vector2(BoardWidth, BoardHeight),
@@ -241,6 +246,7 @@ public sealed partial class CreditScreenOverlay
         _boardClipRoot.AddChild(_brainLayer);
         RegisterPhaseRedraw(_brainLayer);
 
+        UpdateBoardClip();
         _loadedDefinitionCounts.Add(_phaseDef.Tracks.Count);
         GD.Print($"CREDITS phase={phase} def={defName} fps={_phaseDef.Fps} frames={_phaseDef.TimelineFrames} tracks={_phaseDef.Tracks.Count} " +
                  $"groups1/0/2/3={counts[1]}/{counts[0]}/{counts[2]}/{counts[3]} texts={GetTextTracks(_phaseDef).Count} " +
@@ -1561,6 +1567,25 @@ public sealed partial class CreditScreenOverlay
                 inter.Size.X / sxAbs, inter.Size.Y / syAbs);
             canvas.DrawTextureRectRegion(info.Texture, inter, src, new Color(1f, 1f, 1f, alpha));
         }
+    }
+
+    /// <summary>v1.0.26-R02/B14: true while the phase is in the 1051 "clipped background
+    /// windows" opening. Mirrors DrawClippedBackgrounds: Main2/Main3 only and
+    /// CurrentAnimTime() < frameFactor * 125 (frames 0..124).</summary>
+    private bool CreditOpeningWindowPhase()
+    {
+        if (_phase is not (PhaseMain2 or PhaseMain3) || _phaseDef == null) return false;
+        var factor = 1f / Math.Max(1, _phaseDef.TimelineFrames - 1);
+        return CurrentAnimTime() < factor * 125f;
+    }
+
+    /// <summary>Toggle the Clip800 container: ON only during the opening window phase, OFF
+    /// afterwards so every stage group overflows the 800 board in wide scenes (B09).</summary>
+    private void UpdateBoardClip()
+    {
+        if (_boardClipRoot == null || !GodotObject.IsInstanceValid(_boardClipRoot)) return;
+        var clip = CreditOpeningWindowPhase();
+        if (_boardClipRoot.ClipContents != clip) _boardClipRoot.ClipContents = clip;
     }
 
     private static readonly string[] WideBackdropTracks = { "Background", "Background2" };
