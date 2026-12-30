@@ -3009,6 +3009,9 @@ public partial class LevelScene
         RunMiniGameV128SelfTests();
         RunSurvivalSelfTests();
         RunAshShakeSelfTests();
+        RunAudioPauseSelfTests();
+        RunExtraBalanceSelfTests();
+        RunPacketSelfTests();
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

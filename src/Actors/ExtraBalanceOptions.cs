@@ -19,4 +19,17 @@ public static class ExtraBalanceOptions
     /// OFF = original behaviour (the out-of-range head is skipped and the edge volley is two peas).
     /// </summary>
     public static bool ThreepeaterEdgeLaneCompensation => Enabled;
+
+    /// <summary>
+    /// v1.0.29: a straight Cactus Spike (never CATTAIL's HomingSpike) may hit up to three
+    /// distinct zombies (20 damage each), passing through the first two and producing the
+    /// third-hit impact splat before disappearing.
+    /// </summary>
+    public static bool CactusPiercing => Enabled;
+
+    /// <summary>
+    /// v1.0.29: an already-fired Cattail HomingSpike whose locked target became invalid
+    /// reuses the fresh-shot Cattail target selector every tick instead of freezing steering.
+    /// </summary>
+    public static bool CattailHomingRetarget => Enabled;
 }

@@ -346,6 +346,15 @@ public partial class AlmanacOverlay : Control
     {
         foreach (var plant in _catalog.Plants)
         {
+            // v1.0.29 K01: almanac.json cardScale/offset/cacheOrigin are legacy pre-R152 values.
+            // cards.json actorCardArt is the canonical SeedPacketDrawSeed geometry and carries the
+            // R152 wide caches: Melon-pult/Winter Melon 160x120 origin(40,20) scale .7 delta(6,10),
+            // Cob Cannon 200x120 origin(20,20) scale .52 delta(1,13). Without these fields the
+            // Almanac rendered those three cards from a clipped 120x120 cache.
+            CardCatalog.Default.TryGet(plant.Id, out var liveCard);
+            var useCanonicalWideCache = liveCard != null &&
+                (liveCard.ActorArtCacheWidth > SeedPacketLayout.CachedFrameSize ||
+                 liveCard.ActorArtCacheHeight > SeedPacketLayout.CachedFrameSize);
             _plantIdentities[plant.SeedIndex] = new CardIdentity
             {
                 Id = "ALMANAC_" + plant.Id,
@@ -364,17 +373,18 @@ public partial class AlmanacOverlay : Control
                 HiddenAnimTracks = plant.CacheHiddenTracks,
                 // Original SeedPacket.cpp:308-316 / Plant::IsUpgrade: the 8 upgrade packets use
                 // the purple cel 1 and Imitater cel 0; every other plant keeps the day cel 2.
-                PacketBackgroundCel = CardCatalog.Default.TryGet(plant.Id, out var liveCard)
-                    ? liveCard.PacketBackgroundCel : SeedPacketLayout.NormalDayPacketCel,
+                PacketBackgroundCel = liveCard?.PacketBackgroundCel ?? SeedPacketLayout.NormalDayPacketCel,
                 ArtTint = CardTint.White,
-                ActorArtScaleX = plant.CardScaleX,
-                ActorArtScaleY = plant.CardScaleY,
-                ActorArtOffsetX = plant.CardOffsetX,
-                ActorArtOffsetY = plant.CardOffsetY,
-                ActorArtCacheOriginX = plant.CacheOriginX,
-                ActorArtCacheOriginY = plant.CacheOriginY,
-                ActorArtCacheScaleX = plant.CacheScaleX,
-                ActorArtCacheScaleY = plant.CacheScaleY,
+                ActorArtScaleX = useCanonicalWideCache ? liveCard!.ActorArtScaleX : plant.CardScaleX,
+                ActorArtScaleY = useCanonicalWideCache ? liveCard!.ActorArtScaleY : plant.CardScaleY,
+                ActorArtOffsetX = useCanonicalWideCache ? liveCard!.ActorArtOffsetX : plant.CardOffsetX,
+                ActorArtOffsetY = useCanonicalWideCache ? liveCard!.ActorArtOffsetY : plant.CardOffsetY,
+                ActorArtCacheOriginX = useCanonicalWideCache ? liveCard!.ActorArtCacheOriginX : plant.CacheOriginX,
+                ActorArtCacheOriginY = useCanonicalWideCache ? liveCard!.ActorArtCacheOriginY : plant.CacheOriginY,
+                ActorArtCacheScaleX = useCanonicalWideCache ? liveCard!.ActorArtCacheScaleX : plant.CacheScaleX,
+                ActorArtCacheScaleY = useCanonicalWideCache ? liveCard!.ActorArtCacheScaleY : plant.CacheScaleY,
+                ActorArtCacheWidth = useCanonicalWideCache ? liveCard!.ActorArtCacheWidth : SeedPacketLayout.CachedFrameSize,
+                ActorArtCacheHeight = useCanonicalWideCache ? liveCard!.ActorArtCacheHeight : SeedPacketLayout.CachedFrameSize,
                 Source = "r67-almanac",
                 Evidence = "almanac.json cached-frame rules",
             };

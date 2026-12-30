@@ -795,7 +795,12 @@ public sealed partial class LevelRuntime
             if (projectile is HomingSpikeProjectile homingSteer)
             {
                 // R147 P44 steering uses only the locked handle while it is alive and damage-
-                // eligible (range flags 11). Target centre = zombieRect centre; no retarget.
+                // eligible (range flags 11). Target centre = zombieRect centre.
+                // v1.0.29 Extra Balance: with CattailHomingRetarget ON, an invalid locked
+                // target reuses the same CattailTargetingRules.Select as a fresh shot every
+                // tick (owner Cattail centre anchor, projectile position fallback); with no
+                // candidate the shot keeps its velocity and retries next tick. OFF retains the
+                // original ClearTarget freeze/no-retarget behavior.
                 var targetValid = false;
                 foreach (var locked in ProjectileSnapshots(combat))
                 {
@@ -803,14 +808,39 @@ public sealed partial class LevelRuntime
                         continue;
                     if (locked.IsZombie && locked.IsAlive && locked.EffectedByDamage(projectile.RangeFlags))
                     {
-                        homingSteer.SetTargetCenter(
-                            locked.X + locked.Body.Left + locked.Body.Width / 2f,
-                            locked.Y - locked.Altitude + locked.BodyTopOffset + 57.5f);
+                        var center = CattailTargetingRules.TargetCenter(locked);
+                        homingSteer.SetTargetCenter(center.X, center.Y);
                         targetValid = true;
                     }
                     break;
                 }
-                if (!targetValid) homingSteer.ClearTarget();
+                if (!targetValid)
+                {
+                    homingSteer.ClearTarget();
+                    if (ExtraBalanceOptions.CattailHomingRetarget)
+                    {
+                        var oldHandle = homingSteer.TargetHandle;
+                        var anchorX = projectile.X;
+                        var anchorY = projectile.Y;
+                        if (projectile.OwnerHandle != 0 && Bridge is ActorSceneBridge ownerBridge &&
+                            ownerBridge.TryGetActorState((int)projectile.OwnerHandle) is { IsPlant: true, IsAlive: true } owner)
+                        {
+                            anchorX = owner.X + CattailTargetingRules.PlantCenterOffset;
+                            anchorY = owner.Y + CattailTargetingRules.PlantCenterOffset;
+                        }
+                        if (CattailTargetingRules.Select(ProjectileSnapshots(combat), anchorX, anchorY,
+                                projectile.RangeFlags) is { } newTarget)
+                        {
+                            var center = CattailTargetingRules.TargetCenter(newTarget);
+                            homingSteer.Retarget(newTarget.Handle, center.X, center.Y);
+                            targetValid = true;
+                            if (CombatTrace.Enabled)
+                                GD.Print($"LEVEL cattail homing retarget id={projectile.Id} old={oldHandle} " +
+                                         $"new={newTarget.Handle} anchor=({anchorX:F1},{anchorY:F1}) " +
+                                         $"center=({center.X:F1},{center.Y:F1})");
+                        }
+                    }
+                }
             }
             projectile.AdvanceMotion();
             // r118: Pre-check against the real-view window (4:3 = original 0..800; 16:9 = the
@@ -873,6 +903,12 @@ public sealed partial class LevelRuntime
 
             ActorSnapshot? hit = null;
             var homingHit = projectile as HomingSpikeProjectile;
+            // v1.0.29: only straight Cactus Spike + ExtraBalanceOptions.CactusPiercing uses
+            // the widened Ground|Flying eligibility and per-projectile already-hit set.
+            var piercingSpike = CactusPiercingRules.IsActive(projectile) ? (SpikeProjectile)projectile : null;
+            var collisionFlags = piercingSpike is null
+                ? projectile.RangeFlags
+                : CactusPiercingRules.EffectiveHitFlags(projectile.RangeFlags);
             foreach (var snapshot in ProjectileSnapshots(combat))
             {
                 // R147 P44 MOTION_HOMING only collides with its locked handle (all rows allowed).
@@ -884,9 +920,11 @@ public sealed partial class LevelRuntime
                 if (homingHit is not null &&
                     (!homingHit.HasTarget || snapshot.Handle != homingHit.TargetHandle))
                     continue;
+                if (piercingSpike is not null && piercingSpike.HasPiercingHit(snapshot.Handle))
+                    continue;
                 // r60 Zombie::EffectedByDamage(mDamageRangeFlags): Ground flags cannot reach a
                 // mid-vault zombie; mind-controlled zombies only for OnlyMindControlled sources.
-                if (!snapshot.EffectedByDamage(projectile.RangeFlags))
+                if (!snapshot.EffectedByDamage(collisionFlags))
                     continue;
                 // Projectile::FindCollisionTarget 246-249: a STAR younger than 25 ticks with
                 // mVelX >= 0 skips Digger targets (all of left-moving vx<0 is exempt).
@@ -928,6 +966,15 @@ public sealed partial class LevelRuntime
                     _projectiles.RemoveAt(i);
                     continue;
                 }
+                var piercingThird = false;
+                if (piercingSpike is not null)
+                {
+                    piercingSpike.RecordPiercingHit(zombie.Handle);
+                    piercingThird = CactusPiercingRules.IsThirdHit(piercingSpike.PiercingHitCount);
+                    if (CombatTrace.Enabled)
+                        GD.Print($"LEVEL cactus piercing hit id={projectile.Id} target={zombie.Handle} " +
+                                 $"hitNo={piercingSpike.PiercingHitCount} third={piercingThird} damage={projectile.Damage}");
+                }
                 // Projectile::DoImpact 0x46e000 calls Projectile::PlayImpactSound 0x46dd30
                 // BEFORE TakeDamage 0x5317c0. The helmet class sampled here is therefore the
                 // pre-hit mHelmType: PAIL → FOLEY_SHIELD_HIT only; CONE/FOOTBALL/DIGGER →
@@ -968,6 +1015,24 @@ public sealed partial class LevelRuntime
                 }
                 combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal, hitFlags);
                 SpawnProjectileHitParticles(projectile, projectile.X, zombie);
+                if (piercingSpike is not null)
+                {
+                    if (!piercingThird)
+                    {
+                        // Extra Balance: first two distinct targets damage but do not consume
+                        // the shot and do not spawn a splat. The hit tick itself never kills on
+                        // high-ground (that check only followed the original lethal collision);
+                        // later surviving ticks still run the normal high-ground/expiry path.
+                        projectile.AfterSurvivingTick(Plan.Terrain);
+                        continue;
+                    }
+                    SpawnCactusPiercingThirdHitParticles(projectile, zombie);
+                    if (projectile.CheckForHighGround(Plan.Terrain))
+                        ApplyProjectileGroundImpact(combat, projectile);
+                    DetachProjectileTrail(projectile.Id);
+                    _projectiles.RemoveAt(i);
+                    continue;
+                }
                 // Same source order as above: CheckForHighGround still runs after CheckForCollision.
                 if (projectile.CheckForHighGround(Plan.Terrain))
                     ApplyProjectileGroundImpact(combat, projectile);
@@ -1054,6 +1119,32 @@ public sealed partial class LevelRuntime
             GD.Print($"LEVEL zombie pea hit plant id={projectile.Id} type={projectile.ProjectileId} damage={projectile.Damage} " +
                      $"hitX={projectile.X:F1} plant={top.Handle} column={column} healthBefore={healthBefore} healthAfter={top.Health} flash={top.EatenFlashCountdown}");
         return true;
+    }
+
+    /// <summary>
+    /// v1.0.29 Extra Balance Cactus piercing third-hit splat. Original PROJECTILE_SPIKE
+    /// has SplatKind None (no source splat), but the user-facing balance effect requires a
+    /// visible hit/splash particle after the third distinct target. Reuse the existing
+    /// original PeaSplat system at the third zombie hit, attached like a normal pea impact;
+    /// the first two hits deliberately call only the no-op SPIKE SplatKind path.
+    /// </summary>
+    private void SpawnCactusPiercingThirdHitParticles(BattleProjectile projectile, ActorSnapshot zombie)
+    {
+        const ProjectileSplatKind kind = ProjectileSplatKind.Pea;
+        var poolWalking = false;
+        if (Bridge is ActorSceneBridge sceneBridge && sceneBridge.TryGetActorState(zombie.Handle) is { } zstate)
+            poolWalking = zstate.SnorkelPhase == SnorkelPhase.WalkingInPool ||
+                          zstate.DolphinPhase == DolphinRiderPhase.WalkingInPool;
+        var (splatX, splatY) = ProjectileHitParticles.ZombieAttachedPosition(
+            kind, projectile.X, projectile.Y, zombie.X, zombie.Y,
+            lobbed: false, backwards: false, poolWalking: poolWalking);
+        _projectileParticles.Spawn(kind, splatX, splatY, projectile.Row, zombie.Handle, zombie.X, zombie.Y);
+        ProjectileHitCount++;
+        LastProjectileHit = new ProjectileHitRecord(projectile.Id, projectile.ProjectileId, projectile.X,
+            zombie.X, splatX, splatY, projectile.Row);
+        if (CombatTrace.Enabled)
+            GD.Print($"LEVEL cactus piercing third-hit splat id={projectile.Id} zX={zombie.X:F1} " +
+                     $"splat=({splatX:F1},{splatY:F1}) row={projectile.Row}");
     }
 
     private bool ProjectileCheckForHighGround(IActorCombatBridge combat, BattleProjectile projectile)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Actors;
@@ -523,6 +524,15 @@ public class SpikeProjectile : PeaProjectile
 
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
         ProjectileShadow.TryAnchor(SpikeShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
+
+    // v1.0.29 Extra Balance Adjustments (Cactus piercing): each straight Cactus spike
+    // remembers the distinct zombie handles it already damaged. The runtime never calls
+    // these methods when CactusPiercing is OFF; HomingSpikeProjectile inherits the storage
+    // but is excluded by CactusPiercingRules.IsActive, so Cattail always keeps its own path.
+    private readonly HashSet<long> _piercingHitHandles = new();
+    public int PiercingHitCount => _piercingHitHandles.Count;
+    public bool HasPiercingHit(long handle) => _piercingHitHandles.Contains(handle);
+    public bool RecordPiercingHit(long handle) => _piercingHitHandles.Add(handle);
 }
 
 /// <summary>
@@ -533,8 +543,10 @@ public class SpikeProjectile : PeaProjectile
 /// rotation=-atan2(velY,velX). pos += velocity; shadowY += velY; row recomputed from pos.
 /// Collision only with the locked handle (not any other zombie), with strict vertical
 ///   zombieRect.top &lt; Y &lt; zombieRect.top+115 and the usual inclusive horizontal overlap.
-/// Target death/ineligibility freezes steering (keeps current velocity), never retargets; the
-/// shot then leaves the board bounds and Dies normally. No ground torchwood conversion.
+/// Target death/ineligibility freezes steering (keeps current velocity), never retargets in
+/// the original/OFF path; with v1.0.29 ExtraBalanceOptions.CattailHomingRetarget ON the
+/// runtime reuses CattailTargetingRules.Select and calls Retarget(handle,cx,cy), otherwise
+/// the shot leaves the board bounds and Dies normally. No ground torchwood conversion.
 /// </summary>
 public sealed class HomingSpikeProjectile : SpikeProjectile
 {
@@ -551,7 +563,7 @@ public sealed class HomingSpikeProjectile : SpikeProjectile
         _rows = Math.Max(1, rows);
     }
 
-    public long TargetHandle { get; }
+    public long TargetHandle { get; private set; }
     public float VelocityY { get; private set; }
     public float RotationRadians { get; private set; }
     public bool HasTarget { get; private set; }
@@ -572,6 +584,19 @@ public sealed class HomingSpikeProjectile : SpikeProjectile
     }
 
     public void ClearTarget() => HasTarget = false;
+
+    /// <summary>
+    /// v1.0.29 Cattail Homing retarget: replace the locked handle and centre while keeping
+    /// the current velocity/age trajectory. Invalid-target path still uses ClearTarget()
+    /// and preserves velocity; OFF never calls this method, so original freeze semantics stay.
+    /// </summary>
+    public void Retarget(long targetHandle, float targetCenterX, float targetCenterY)
+    {
+        TargetHandle = targetHandle;
+        TargetCenterX = targetCenterX;
+        TargetCenterY = targetCenterY;
+        HasTarget = true;
+    }
 
     public override void AdvanceMotion()
     {

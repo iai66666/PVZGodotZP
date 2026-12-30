@@ -43,6 +43,14 @@ public partial class StoreScreenOverlay
     public static float HighlightAlphaForIcon(string icon) =>
         string.Equals(icon, "packetUpgrade", StringComparison.Ordinal) ? PacketUpgradeHighlightAlpha : OtherIconHighlightAlpha;
 
+    /// <summary>v1.0.29 K03 (lead correction, 1051 ConstEnums.h): StoreItem enum 0..8 are the nine
+    /// seed packets GATLING..IMITATER; DrawItem draws IMAGE_SEEDPACKETFLASH for those and the
+    /// additive DrawItemIcon highlight for every non-seed item (enum >8). The port already
+    /// flashed all icon="seed:*" entries; Imitater (enum 8, icon="imitaterSeed") was missing.</summary>
+    public static bool UsesSeedPacketFlash(StoreItemDefinition item) =>
+        item.Icon.StartsWith("seed:", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(item.Icon, "imitaterSeed", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True while the additive hover pass must paint the item in this slot.</summary>
     private bool AdditiveHighlightActive(out int slot, out StoreItemDefinition item)
     {
@@ -53,7 +61,7 @@ public partial class StoreScreenOverlay
         if (slot < 0 || slot > 7)
             return false;
         var candidate = _catalog.ItemAt(_page, slot);
-        if (candidate == null || candidate.Icon.StartsWith("seed:", StringComparison.OrdinalIgnoreCase))
+        if (candidate == null || UsesSeedPacketFlash(candidate))
             return false;
         if (GetStatus(candidate) != StoreItemStatus.Available)
             return false;
@@ -78,7 +86,6 @@ public partial class StoreScreenOverlay
             case "poolCleaner": AdditiveTexture(canvas, ItemTexture("icon_poolcleaner.png"), new Vector2(x + 1f, y + 7f), tint); break;
             case "rake": AdditiveTexture(canvas, ItemTexture("icon_rake.png"), new Vector2(x - 5f, y + 10f), tint); break;
             case "roofCleaner": AdditiveTexture(canvas, ItemTexture("icon_roofcleaner.png"), new Vector2(x, y + 28f), tint); break;
-            case "imitaterSeed": AdditiveTexture(canvas, ItemTexture("ImitaterSeed.png"), new Vector2(x, y), tint); break;
             case "firstAid": AdditiveTexture(canvas, ItemTexture("Store_FirstAidWallnutIcon.png"), new Vector2(x - 1f, y + 13f), tint); break;
             case "mushroomGarden": AdditiveTexture(canvas, ItemTexture("Store_MushroomGardenIcon.png"), new Vector2(x - 8f, y + 2f), tint); break;
             case "aquariumGarden": AdditiveTexture(canvas, ItemTexture("Store_AquariumGardenIcon.png"), new Vector2(x - 8f, y + 2f), tint); break;

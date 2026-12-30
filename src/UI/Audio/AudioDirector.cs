@@ -1065,6 +1065,14 @@ public partial class AudioDirector : Node
     // silence the music that was already playing (seed chooser preview / AwardScreen Zen Garden).
     // While this guard is set, SyncTreePause does not mirror the tree pause to StreamPaused.
     // PauseMusic(paused) for the pause menu is unchanged; Foley pause state still follows the tree.
+    // v1.0.29 (B36): modal-dialog music latch (Credits ESC PauseCredits 1051 1651-1677).
+    // The credits pause does NOT pause the scene tree, so SyncTreePause's tree-pause rule
+    // would clear a manual PauseMusic(true) on the very next _Process frame. While this latch
+    // is set the Music bus (and its layers/fade tails) stays StreamPaused regardless of the
+    // tree state; SetDialogMusicPause(false) re-runs SyncTreePause so an actual tree pause
+    // still keeps the music paused and an unpaused tree resumes from the exact position.
+    // Other PauseMusic callers (Zombiquarium / in-level pause / Almanac guard) are untouched.
+    private bool _dialogMusicPause;
     private bool _musicKeepsPlayingInTreePause;
     // r141 review6 N-02: source Board::Pause 4687-4691 skips BOTH GamePause and GameMusicPause
     // when pausing inside SCENE_LEVEL_INTRO. LevelScene.SetPaused holds this bypass only for
@@ -1342,6 +1350,23 @@ public partial class AudioDirector : Node
     /// <summary>r92: true while an in-level overlay (Suburban Almanac) has paused the board but
     /// the current music must keep playing. Read by probes / LevelAudioBridge.</summary>
     public bool MusicKeepsPlayingInTreePause => _musicKeepsPlayingInTreePause;
+    /// <summary>v1.0.29: true while a modal dialog (CreditScreen PauseCredits) holds the music
+    /// paused independently of the scene tree. Probe / selftest readable.</summary>
+    public bool DialogMusicPause => _dialogMusicPause;
+
+    /// <summary>v1.0.29: dialog/manual music pause latch. Set true when a modal dialog that does
+    /// not pause the scene tree freezes the BGM (1051 CreditScreen::PauseCredits →
+    /// GameMusicPause(true)); set false when the dialog closes / the screen is destroyed.
+    /// Idempotent. Applies immediately through SyncTreePause (same StreamPaused machinery as
+    /// the in-level pause: song clock/volume preserved, SFX voices untouched).</summary>
+    public void SetDialogMusicPause(bool paused)
+    {
+        if (_dialogMusicPause == paused) return;
+        _dialogMusicPause = paused;
+        SyncTreePause();
+        GD.Print($"[AUDIO] dialog music pause={(paused ? "on" : "off")} " +
+                 $"track={_state?.Track ?? "-"} treePaused={GetTree().Paused} musicPaused={_musicPaused} pos={MusicPositionSeconds:F2}s");
+    }
     public bool TreePauseAudioBypass => _treePauseAudioBypass;
 
     /// <summary>r141 review6 N-02: bypass the tree pause for audio (Board::Pause SCENE_LEVEL_INTRO).</summary>
@@ -1367,6 +1392,35 @@ public partial class AudioDirector : Node
                  $"track={_state?.Track ?? "-"} treePaused={GetTree().Paused} musicPaused={_musicPaused}");
     }
 
+    /// <summary>v1.0.29 (B36): pure rule used by SyncTreePause and by the selftest. A dialog
+    /// latch (Credits ESC PauseCredits) forces the Music bus paused regardless of the scene
+    /// tree / Almanac music guard / Intro bypass; without the latch the pre-existing tree-pause
+    /// rule (PauseAudioRules.ShouldPauseMusic) is unchanged.</summary>
+    public static bool ResolveMusicPause(bool dialogMusicPause, bool treePaused, bool musicKeepsPlayingInTreePause, bool introPauseBypass) =>
+        dialogMusicPause || PauseAudioRules.ShouldPauseMusic(treePaused, musicKeepsPlayingInTreePause, introPauseBypass);
+
+    /// <summary>v1.0.29 (B36): pure-logic assertion helper for LevelScene's clean selftest
+    /// (RunSelfTests). Verifies the dialog latch dominates every tree/guard combination and
+    /// that clearing it falls back to the exact pre-existing tree-pause rule.</summary>
+    public static bool SelfTestDialogMusicPauseLatch()
+    {
+        var ok = true;
+        foreach (var treePaused in new[] { false, true })
+        foreach (var keeps in new[] { false, true })
+        foreach (var bypass in new[] { false, true })
+        {
+            var baseRule = PauseAudioRules.ShouldPauseMusic(treePaused, keeps, bypass);
+            ok &= ResolveMusicPause(false, treePaused, keeps, bypass) == baseRule;
+            ok &= ResolveMusicPause(true, treePaused, keeps, bypass);
+        }
+        // the specific credits case: dialog latch on an unpaused tree keeps music paused
+        ok &= ResolveMusicPause(true, false, false, false);
+        // after resume the unpaused tree resumes, a real tree pause still pauses unless guarded
+        ok &= !ResolveMusicPause(false, false, false, false) && ResolveMusicPause(false, true, false, false) &&
+              !ResolveMusicPause(false, true, true, false) && !ResolveMusicPause(false, true, false, true);
+        return ok;
+    }
+
     /// <summary>
     /// Mirrors the scene-tree pause (in-level ESC menu / GAME PAUSED) onto the
     /// music streams only. The Director is ProcessMode.Always, so this runs
@@ -1378,7 +1432,7 @@ public partial class AudioDirector : Node
     {
         var paused = GetTree().Paused;
         var pausedForAudio = PauseAudioRules.ShouldApplyPauseAudio(paused, _treePauseAudioBypass);
-        var musicPaused = PauseAudioRules.ShouldPauseMusic(paused, _musicKeepsPlayingInTreePause, _treePauseAudioBypass);
+        var musicPaused = ResolveMusicPause(_dialogMusicPause, paused, _musicKeepsPlayingInTreePause, _treePauseAudioBypass);
         if (_musicPaused != musicPaused) PauseMusic(musicPaused);
         SyncFoleyPauseState(pausedForAudio);
     }

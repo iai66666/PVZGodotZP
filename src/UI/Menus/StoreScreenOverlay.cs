@@ -1230,7 +1230,7 @@ public partial class StoreScreenOverlay : Control
             // Seed packets use the original SeedPacketFlash overlay (DrawItem: item type 0..8).
             // Every other icon's hover is the original additive pass (StoreScreenOverlay.Highlight.cs)
             // and must NOT be drawn again here as a second normal-alpha copy.
-            if (item.Icon.StartsWith("seed:", StringComparison.OrdinalIgnoreCase) && _texFlash != null)
+            if (UsesSeedPacketFlash(item) && _texFlash != null)
                 DrawTexture(_texFlash, pos, new Color(1f, 1f, 1f, 0.85f));
         }
     }
@@ -1321,9 +1321,15 @@ public partial class StoreScreenOverlay : Control
         var plant = AlmanacCatalog.Embedded.FindPlant(plantId);
         if (plant == null || string.IsNullOrWhiteSpace(plant.Reanim))
             return null;
-        var packetCel = SeedPacketLayout.NormalDayPacketCel;
-        if (_packets != null && _packets.CardCatalog.TryGet(plantId, out var liveCard))
-            packetCel = liveCard.PacketBackgroundCel;
+        // v1.0.29 K01: cards.json actorCardArt is the canonical SeedPacketDrawSeed geometry
+        // (R152 wide caches: Melon-pult/Winter Melon 160x120 origin(40,20) scale .7 delta(6,10);
+        // Cob Cannon 200x120 origin(20,20) scale .52 delta(1,13)). almanac.json cardScale/
+        // cardOffset are legacy pre-R152 values; taking them here rendered Winter Melon and
+        // Cob Cannon from a 120x120 cache with a stale anchor, clipping half the plant.
+        CardIdentity? liveCard = null;
+        if (_packets != null && _packets.CardCatalog.TryGet(plantId, out var live))
+            liveCard = live;
+        var packetCel = liveCard?.PacketBackgroundCel ?? SeedPacketLayout.NormalDayPacketCel;
         var card = new CardIdentity
         {
             Id = plantId,
@@ -1334,14 +1340,16 @@ public partial class StoreScreenOverlay : Control
             ExtraAnimations = plant.ExtraAnims ?? new List<string>(),
             HiddenAnimTracks = plant.CacheHiddenTracks ?? new List<string>(),
             PacketBackgroundCel = packetCel,
-            ActorArtScaleX = plant.CardScaleX,
-            ActorArtScaleY = plant.CardScaleY,
-            ActorArtOffsetX = plant.CardOffsetX,
-            ActorArtOffsetY = plant.CardOffsetY,
-            ActorArtCacheOriginX = plant.CacheOriginX,
-            ActorArtCacheOriginY = plant.CacheOriginY,
-            ActorArtCacheScaleX = plant.CacheScaleX,
-            ActorArtCacheScaleY = plant.CacheScaleY,
+            ActorArtScaleX = liveCard?.ActorArtScaleX ?? plant.CardScaleX,
+            ActorArtScaleY = liveCard?.ActorArtScaleY ?? plant.CardScaleY,
+            ActorArtOffsetX = liveCard?.ActorArtOffsetX ?? plant.CardOffsetX,
+            ActorArtOffsetY = liveCard?.ActorArtOffsetY ?? plant.CardOffsetY,
+            ActorArtCacheOriginX = liveCard?.ActorArtCacheOriginX ?? plant.CacheOriginX,
+            ActorArtCacheOriginY = liveCard?.ActorArtCacheOriginY ?? plant.CacheOriginY,
+            ActorArtCacheScaleX = liveCard?.ActorArtCacheScaleX ?? plant.CacheScaleX,
+            ActorArtCacheScaleY = liveCard?.ActorArtCacheScaleY ?? plant.CacheScaleY,
+            ActorArtCacheWidth = liveCard?.ActorArtCacheWidth ?? SeedPacketLayout.CachedFrameSize,
+            ActorArtCacheHeight = liveCard?.ActorArtCacheHeight ?? SeedPacketLayout.CachedFrameSize,
             ShowPrice = false,
             Cost = null,
             IsPlant = false,
@@ -1349,7 +1357,8 @@ public partial class StoreScreenOverlay : Control
         };
         _storeSeedCards[plantId] = card;
         GD.Print($"SHOP seed card id={plantId} reanim={plant.Reanim} anim={card.Animation} extra=[{string.Join(",", card.ExtraAnimations)}] " +
-                 $"hidden=[{string.Join(",", card.HiddenAnimTracks)}] cel={packetCel} scale={plant.CardScaleX:0.###} offset=({plant.CardOffsetX:0.###},{plant.CardOffsetY:0.###})");
+                 $"hidden=[{string.Join(",", card.HiddenAnimTracks)}] cel={packetCel} scale={card.ActorArtScaleX:0.###} offset=({card.ActorArtOffsetX:0.###},{card.ActorArtOffsetY:0.###}) " +
+                 $"cache={card.ActorArtCacheWidth}x{card.ActorArtCacheHeight} cacheOrigin=({card.ActorArtCacheOriginX:0.###},{card.ActorArtCacheOriginY:0.###})");
         return card;
     }
 

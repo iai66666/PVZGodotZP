@@ -574,7 +574,7 @@ public sealed class RuntimeSeedPacketRenderer
                 DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
             }
             else if (allowOriginalSheet &&
-                     TryResolveSheetArt(identity, out var sheetFallback, out var sheetFallbackRect))
+                     TryResolveSheetArt(artIdentity, out var sheetFallback, out var sheetFallbackRect))
             {
                 // Last-resort only: this Actor has no reanim cache at all (sheet-only cards, or
                 // the cache could not be built). Keep the original pre-baked cel visible rather

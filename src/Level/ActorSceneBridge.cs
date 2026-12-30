@@ -1571,27 +1571,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
 
     /// <summary>R147 P44 Plant::FindTargetZombie CATTAIL special 4771-4906: all rows; only
     /// EffectedByDamage(11) gates; weight=-Distance2D(plant+40, zombieRect centre) with a
-    /// +10000 flying bonus; strict > means ties keep the first actor in board order.</summary>
+    /// +10000 flying bonus; strict > means ties keep the first actor in board order.
+    /// v1.0.29: selection is delegated to CattailTargetingRules.Select, shared with in-flight
+    /// HomingSpike retargeting so fresh and retarget candidates always use one rule.</summary>
     public bool TryGetCattailTarget(ActorInstance actor, DamageRangeFlags flags, out ActorTarget target)
     {
         target = default;
-        ActorSnapshot? best = null;
-        var bestWeight = float.NegativeInfinity;
-        foreach (var snapshot in SnapshotActors())
-        {
-            if (!snapshot.IsZombie || !snapshot.IsAlive || !snapshot.EffectedByDamage(flags))
-                continue;
-            var cx = snapshot.X + snapshot.Body.Left + snapshot.Body.Width / 2f;
-            var cy = snapshot.Y - snapshot.Altitude + snapshot.BodyTopOffset + 57.5f;
-            var dx = (actor.X + 40f) - cx;
-            var dy = (actor.Y + 40f) - cy;
-            var weight = -MathF.Sqrt(dx * dx + dy * dy) + (snapshot.Flying ? 10000f : 0f);
-            if (best is null || weight > bestWeight)
-            {
-                best = snapshot;
-                bestWeight = weight;
-            }
-        }
+        var best = CattailTargetingRules.Select(SnapshotActors(),
+            actor.X + CattailTargetingRules.PlantCenterOffset,
+            actor.Y + CattailTargetingRules.PlantCenterOffset, flags);
         if (best is not { } pick)
             return false;
         target = new ActorTarget(pick.Handle, new ActorId(pick.ActorId), pick.X, pick.Y, pick.Row, pick.Health, null);

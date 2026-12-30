@@ -1709,7 +1709,20 @@ public sealed partial class CreditScreenOverlay
     {
         if (_phase is not (PhaseMain2 or PhaseMain3) || _phaseDef == null) return false;
         var factor = 1f / Math.Max(1, _phaseDef.TimelineFrames - 1);
-        return CurrentAnimTime() < factor * 125f;
+        // v1.0.29 (B35 / A): 1051 only clips on the physical 800x600 screen; in 16:9 the MV must
+        // not cut its wide content at the 4:3 board edge. The conditional Clip800 existed for the
+        // Credits_box entrance (R01/R02: frames 0..~9, panels + preview windows + floating
+        // foreground). The undead scene begins at anim frame 92 (Main2 root track 21 /
+        // Main3 track 58 "attacher__undead" text key at 92): Credits_WeAreTheUndead head,
+        // ShakyText caption from 112 (threshold), bubbletexts, the zombieheadwipe particle
+        // system spawned at 120 and the opening strobes from 111.5 all live inside the 800
+        // board clip until frame 125 in v1.0.27/28 — on 16:9 the head/effect/text were cut at
+        // x=800 for those frames (user report). End the whole-board Clip800 at frame 92
+        // (earlier than 125): the group1 Credits_box panels + preview windows keep their own
+        // 800 clip (DrawGroup1Backgrounds / DrawClippedBackgrounds) so panel spill stays 0 and
+        // the R01 windows (ticks 5715..5778 / 11202..11262 = frames 0..~9) are unchanged.
+        // 4:3 800 has no side bands, so nothing changes there.
+        return CurrentAnimTime() < factor * 92f;
     }
 
     /// <summary>Toggle the Clip800 container: ON only during the opening window phase, OFF

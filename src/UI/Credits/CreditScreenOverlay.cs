@@ -640,7 +640,11 @@ public sealed partial class CreditScreenOverlay : Control
         // 1051 PauseCredits 1656-1660: StopFoley(FOLEY_SCREAM) before pausing the music.
         StopCreditsSfx("scream");
         _musicPausedByDialog = true;
-        AudioDirector.Instance?.PauseMusic(true);
+        // v1.0.29 (B36 / B): the 1051 PauseCredits freezes music for the whole modal dialog;
+        // AudioDirector::SyncTreePause reads GetTree().Paused (false for the credits dialog)
+        // and used to undo a bare PauseMusic(true) on the very next frame. The latch keeps the
+        // song paused across frames and is cleared on resume / main menu / exit / replay.
+        AudioDirector.Instance?.SetDialogMusicPause(true);
         AudioDirector.Instance?.PlaySfx("pause.ogg", -4f);
         GD.Print($"CREDITS pause tick={_tickCount} phase={_phase} header={_pauseHeader}");
         // The dialog is drawn on _postLayer. Without queuing it, keyboard pause (no mouse
@@ -657,7 +661,7 @@ public sealed partial class CreditScreenOverlay : Control
         if (_musicPausedByDialog)
         {
             _musicPausedByDialog = false;
-            AudioDirector.Instance?.PauseMusic(false);
+            AudioDirector.Instance?.SetDialogMusicPause(false);
         }
         // 1051 PauseCredits 1676: SetStartTime(aDurationOnPause). The movie clock must continue
         // from the pause point; without rewinding _syncStartMsec the whole pause duration is
@@ -678,8 +682,10 @@ public sealed partial class CreditScreenOverlay : Control
         if (_musicPausedByDialog)
         {
             _musicPausedByDialog = false;
-            AudioDirector.Instance?.PauseMusic(false);
+            AudioDirector.Instance?.SetDialogMusicPause(false);
         }
+        // Defensive: always release the music latch when leaving the credits screen.
+        AudioDirector.Instance?.SetDialogMusicPause(false);
         GD.Print($"CREDITS main menu source={source} tick={_tickCount}");
         MainMenuRequested?.Invoke();
     }
@@ -698,6 +704,7 @@ public sealed partial class CreditScreenOverlay : Control
         _brainY = 0f;
         _pauseOpen = false;
         _musicPausedByDialog = false;
+        AudioDirector.Instance?.SetDialogMusicPause(false);
         _musicStarted = false;
         _lastAnimTime = 0f;
         ClearStage();
@@ -847,7 +854,9 @@ public sealed partial class CreditScreenOverlay : Control
 
     public override void _ExitTree()
     {
-        if (_musicPausedByDialog) AudioDirector.Instance?.PauseMusic(false);
+        // v1.0.29 (B36): always release the dialog music latch when the overlay leaves the tree.
+        AudioDirector.Instance?.SetDialogMusicPause(false);
+        _musicPausedByDialog = false;
         if (_volumeAdjusted) { _volumeAdjusted = false; MenuAudio.SetMusicVolume(_originalMusicVolume); }
     }
 }

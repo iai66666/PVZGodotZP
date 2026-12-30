@@ -148,6 +148,7 @@ public partial class SelectorMenuScreen : Control
     private string _lockedDialogArg = string.Empty;
     private string _challengePageArg = string.Empty;
     private bool _challengeSelfTest;
+    private bool _trophyModalSelfTest;
     private ProfileDialogOverlay? _profileDialog;
     private WoodSignHotspot? _changeUserHotspot;
     private bool _pressSymbolRegistered;
@@ -304,6 +305,12 @@ public partial class SelectorMenuScreen : Control
             GetTree().Quit(ChallengeMenuSelfTest.Run());
             return;
         }
+        if (_trophyModalSelfTest)
+        {
+            // v1.0.29 modal-trophy self-test (independent of the 268/0 Challenge selftest).
+            _ = RunTrophyModalSelfTest();
+            return;
+        }
 
         // R165: a mode runtime returned to its select page (ChallengeMenuRoute.Remember... set by
         // the tile click / ReturnToSelectPage). Reopen the same ChallengeScreen page on this load,
@@ -364,6 +371,9 @@ public partial class SelectorMenuScreen : Control
                     break;
                 case "challenge-selftest":
                     _challengeSelfTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "trophy-modal-selftest":
+                    _trophyModalSelfTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     break;
                 case "locked-dialog":
                     _lockedDialogArg = value;

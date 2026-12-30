@@ -164,6 +164,12 @@ public partial class SelectorMenuScreen
     public int TrophySparkleCount => _trophySparkles.Count;
     public bool TrophySparkleActive => _trophySparkleActive;
     public bool TrophySparkleLayerVisible => _trophySparkleLayer != null && _trophySparkleLayer.Visible;
+    /// <summary>v1.0.29: true while the 1051 selector itself would not be drawn: Store/Almanac
+    /// (GameSelector::Draw 485-486 early return) and the port's full-screen replacement pages
+    /// (Challenge / MoreSettings / Help-Award / Credits). Window dialogs do not suppress it.</summary>
+    public bool TrophySelectorDrawSuppressed =>
+        IsStoreOverlayOpen() || IsAlmanacOverlayOpen() || IsChallengeMenuOpen() || IsMoreSettingsOpen() ||
+        IsTrophyCreditsOpen() || (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay));
     public bool TrophyTooltipLayerVisible => _trophyTooltipLayer != null && _trophyTooltipLayer.Visible;
     public bool TrophyItemLayerVisible => _trophyItemLayer != null && _trophyItemLayer.Visible;
     public bool TrophyHasTrophy => MainMenuTrophyRules.HasTrophy(_userProfile);
@@ -295,16 +301,32 @@ public partial class SelectorMenuScreen
         if (_trophyItemLayer == null || _menu == null || !GodotObject.IsInstanceValid(_menu))
             return;
         var hasTrophy = TrophyHasTrophy;
-        var modal = HasOpenDialog();
-        var showItem = hasTrophy && !modal && _phase != Phase.Error;
+        // HasOpenDialog() excludes the Options overlay (it is gated separately in
+        // IsMenuEntryInteractive), but 1051 modal dialogs own the mouse; include it here so the
+        // trophy hover/tooltip is hidden while Options is open (and restored after closing).
+        var modal = HasOpenDialog() || (_options != null && GodotObject.IsInstanceValid(_options));
+        // v1.0.29: 1051 GameSelector::Draw 537-547 draws the trophy every frame regardless of
+        // window dialogs (Quit/Options/Profile/ModeLocked/message boxes); dialogs are drawn on
+        // top by the widget manager (port: dialog ZIndex 3000-4000 vs trophy 35/sparkle 70).
+        // The only Draw-time selector suppression in 1051 is the early return at 485-486 for
+        // DIALOG_STORE / DIALOG_ALMANAC; the port's other full-screen replacement pages
+        // (Challenge, MoreSettings, Help/Award, Credits) likewise cover the selector. Window
+        // dialogs must NOT hide the trophy layer any more.
+        var suppressed = TrophySelectorDrawSuppressed;
+        var showItem = hasTrophy && !suppressed && _phase != Phase.Error;
         if (_trophyItemLayer.Visible != showItem)
             _trophyItemLayer.Visible = showItem;
         if (showItem)
             _trophyItemLayer.QueueRedraw();
 
-        // SyncProfile kills the sparkle system and recreates it only outside SELECTOR_OPEN;
-        // the port starts after anim_open (Sign) and stops once Starting/Error/modals take over.
-        var sparkleActive = hasTrophy && !modal && !_transitioning && _phase is Phase.Sign or Phase.Idle;
+        // 1051 GameSelector::Update 692-694 updates mTrophyParticle unconditionally (no
+        // GetDialog/modal check); SyncProfile 429-434 is the only place that dies the system and
+        // AddTrophySparkle runs at anim_sign completion (783-784 / SyncProfile 474-475). The
+        // port therefore keeps the particle system alive and advancing through every dialog;
+        // the sparkle layer is hidden only while the selector itself is not drawn (Store/
+        // Almanac early return, full-screen Challenge/MoreSettings/Help/Credits). Closing such
+        // a page resumes the same sparkle system/seed instead of restarting it.
+        var sparkleActive = hasTrophy && _phase is Phase.Sign or Phase.Idle;
         if (sparkleActive != _trophySparkleActive)
         {
             if (sparkleActive)
@@ -312,15 +334,20 @@ public partial class SelectorMenuScreen
             else
                 StopTrophySparkles();
         }
-        if (_trophySparkleLayer != null && _trophySparkleLayer.Visible != sparkleActive)
-            _trophySparkleLayer.Visible = sparkleActive;
+        var sparkleVisible = sparkleActive && !suppressed;
+        if (_trophySparkleLayer != null && _trophySparkleLayer.Visible != sparkleVisible)
+            _trophySparkleLayer.Visible = sparkleVisible;
         if (sparkleActive)
         {
             AdvanceTrophySparkles(Mathf.Clamp((float)delta, 0f, 0.1f));
             TrophySparkleMaxLive = Math.Max(TrophySparkleMaxLive, _trophySparkles.Count);
-            _trophySparkleLayer?.QueueRedraw();
+            if (sparkleVisible)
+                _trophySparkleLayer?.QueueRedraw();
         }
 
+        // Modal dialogs own the mouse; the tooltip/hover stay hidden while any modal is open
+        // (1051 UpdateTooltip 652 blocks DIALOG_MESSAGE; other dialogs intercept the pointer).
+        // Closing the dialog re-evaluates this each frame, so hover+tooltip restore immediately.
         var canHover = hasTrophy && !modal && !_transitioning &&
                        _phase is Phase.Opening or Phase.Sign or Phase.Idle;
         _trophyHovered = canHover && _trophyTooltipFont != null && showItem &&
