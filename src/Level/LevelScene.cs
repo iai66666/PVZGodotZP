@@ -437,9 +437,10 @@ public partial class LevelScene : Control
     private bool _demoMowerStarted;
     private bool _demoHouseStarted;
     private Vector2? _demoPointer;
-    // Source SeedPacket::MouseDown sets mOutOfMoneyCounter=70 on a failed purchase;
-    // SeedBank::Draw reds the sun number while counter%20 < 10 (0.7 s @100 Hz).
-    private int _sunMoneyFlashUntilTick = -1;
+    // v1.1.0 V110-81: the 70-tick out-of-money flash now lives on LevelRuntime
+    // (mOutOfMoneyCounter: SeedPacket::MouseDown 741 / Board::TakeSunMoney 8699 set 70,
+    // Board::Update 5886-5889 decrements in every non-paused scene; SeedBank::Draw 966-969
+    // reds the sun number while counter%20 < 10). No per-scene clone remains.
     private bool _mute;
     // r111: explicit --max-fps only; otherwise keep the persisted PerformanceDisplay cap.
     private int? _maxFps;
@@ -5026,7 +5027,7 @@ public partial class LevelScene : Control
         // all three reasons share the same 70-tick red/black counter flash.
         var pickup = _runtime.GetCardPickupResult(slot);
         if (pickup != CardPickupResult.Ok && pickup != CardPickupResult.Unavailable)
-            _sunMoneyFlashUntilTick = _runtime.Tick + 70;
+            _runtime.SetOutOfMoneyCounter(70); // SeedPacket::MouseDown 741 mOutOfMoneyCounter=70
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -8014,7 +8015,7 @@ public partial class LevelScene : Control
             SeedPacketLayout.PercentDark(selected, cooldownTicks, rechargeTicks));
     }
 
-    private bool SunMoneyIsRed() => SunMoneyFlashOn(_sunMoneyFlashUntilTick - _runtime.Tick);
+    private bool SunMoneyIsRed() => SunMoneyFlashOn(_runtime.OutOfMoneyCounter);
 
     private int HoveredCardSlot()
     {

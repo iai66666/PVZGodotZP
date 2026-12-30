@@ -248,5 +248,32 @@ public partial class LevelScene
         {
             Check("v1.1.0 S19 P_11 fume-shroom exists in the actor catalog", false);
         }
+
+        // v1.1.0 V110-81: Board::mOutOfMoneyCounter (1051 Board.cpp 5886-5889 decrements after
+        // mAdvice->Update/UpdateTutorial in every non-paused Board::Update; SeedBank::Draw
+        // 966-969 red while counter>0 && counter%20<10). SeedPacket::MouseDown 741 and
+        // Board::TakeSunMoney 8699 set 70. Pure counter/tick sequence + live setter (no Step).
+        {
+            var counter = 70;
+            var red = new bool[71];
+            for (var i = 0; i < red.Length; i++)
+            {
+                red[i] = LevelRuntime.OutOfMoneyFlashOn(counter);
+                counter = LevelRuntime.DecrementOutOfMoneyCounter(counter);
+            }
+            // c_i = 70 - i: 70 black, 69..60 red, 59..50 black, 49..40 red, 39..30 black,
+            // 29..20 red, 19..10 black, 9..1 red, 0 black (counter>0 guard).
+            var seqOk = !red[0] && red[1] && red[10] && !red[11] && red[20] == false && red[21] &&
+                red[30] && !red[31] && red[40] == false && red[41] && red[50] && !red[51] &&
+                red[60] == false && red[61] && red[69] && !red[70] && counter == 0 &&
+                LevelRuntime.DecrementOutOfMoneyCounter(0) == 0;
+            _runtime.SetOutOfMoneyCounter(70);
+            var set70 = _runtime.OutOfMoneyCounter == 70 && !_runtime.OutOfMoneyFlashRed;
+            _runtime.SetOutOfMoneyCounter(69);
+            var set69 = _runtime.OutOfMoneyCounter == 69 && _runtime.OutOfMoneyFlashRed;
+            _runtime.SetOutOfMoneyCounter(0);
+            Check("v1.1.0 V110-81 mOutOfMoneyCounter: 70 set, per-Board-Update decrement, red iff >0 && %20<10 (70 black; 69..60 red; 59..50 black; ...; 0 black)",
+                seqOk && set70 && set69 && _runtime.OutOfMoneyCounter == 0 && !_runtime.OutOfMoneyFlashRed);
+        }
     }
 }

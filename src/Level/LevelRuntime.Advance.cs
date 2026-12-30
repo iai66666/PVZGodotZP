@@ -66,6 +66,12 @@ public sealed partial class LevelRuntime
         // Step() (LevelScene calls AdvancePaused); the 10000-tick STAY style never decrements
         // in MessageWidget::Update (mDuration < 10000) and stays gated by BoardAdviceSticky.
         TickBoardAdvice();
+        // v1.1.0 V110-81: 1051 Board::Update 5886-5889 decrements mOutOfMoneyCounter once per
+        // 100 Hz update after mAdvice->Update 5879 / UpdateTutorial 5880. Board::Update skips it
+        // only when mPaused (5858-5864 early return); Step() is never called while paused, and
+        // this sits beside TickBoardAdvice so Intro/Chooser/LawnLay/ReadySetPlant/Battle/Award
+        // all tick it exactly like the source (SCENE_LEVEL_INTRO chooser included).
+        _outOfMoneyCounter = DecrementOutOfMoneyCounter(_outOfMoneyCounter);
         // v1.1.0 G06: 1051 Board::Update -> UpdateGame -> UpdateGameObjects runs in every
         // non-paused scene. Projectile::Update 930-936 increments mProjectileAge before its
         // non-SCENE_PLAYING early return; LawnMower::Update 161-171 runs MOWER_SQUISHED before

@@ -8,6 +8,23 @@ namespace PVZGodotZP.Level;
 
 public sealed partial class LevelRuntime
 {
+    // v1.1.0 V110-81: Board::mOutOfMoneyCounter (1051 Board.h). Set to 70 by
+    // SeedPacket::MouseDown 741 (CanTakeSunMoney failed for the clicked packet) and by
+    // Board::TakeSunMoney 8699 (planting charge failure); Board::Update 5886-5889 decrements
+    // it once per 100 Hz update after mAdvice->Update / UpdateTutorial in every non-paused
+    // scene (mPaused returns at 5858-5864). SeedBank::Draw 966-969 renders the sun number red
+    // while counter > 0 && counter % 20 < 10, black otherwise. Runtime-only (not serialized).
+    private int _outOfMoneyCounter;
+
+    public int OutOfMoneyCounter => _outOfMoneyCounter;
+    public bool OutOfMoneyFlashRed => OutOfMoneyFlashOn(_outOfMoneyCounter);
+    /// <summary>SeedBank::Draw 966: red while mOutOfMoneyCounter&gt;0 &amp;&amp; counter%20&lt;10.</summary>
+    public static bool OutOfMoneyFlashOn(int counter) => counter > 0 && counter % 20 < 10;
+    /// <summary>Board::Update 5886-5889: if (mOutOfMoneyCounter &gt; 0) mOutOfMoneyCounter--.</summary>
+    public static int DecrementOutOfMoneyCounter(int counter) => counter > 0 ? counter - 1 : 0;
+    /// <summary>Board::TakeSunMoney 8699 / SeedPacket::MouseDown 741 set mOutOfMoneyCounter = 70.</summary>
+    public void SetOutOfMoneyCounter(int ticks) => _outOfMoneyCounter = Math.Max(0, ticks);
+
     // ---------------------------------------------------------------------
     // Battle (1-1 slice; Actor runtime owns actors, LevelScene owns pools)
     // ---------------------------------------------------------------------
@@ -17,6 +34,7 @@ public sealed partial class LevelRuntime
         _battleCards.Clear();
         _suns.Clear();
         ResetCoinsForBattle();
+        _outOfMoneyCounter = 0; // fresh board: no carry-over out-of-money flash
         _projectiles.Clear();
         ClearProjectileTrails();
         _projectileParticles.Clear();
@@ -974,6 +992,8 @@ public sealed partial class LevelRuntime
         var plantingCost = GetPlantingCost(card);
         if (SpendableSun < plantingCost)
         {
+            // Board::TakeSunMoney 8690-8701: PlaySample(SOUND_BUZZER) + mOutOfMoneyCounter = 70.
+            _outOfMoneyCounter = 70;
             if (!ResumeAudioSilent) Audio.PlaySfx("buzzer.ogg", -8f);
             GD.Print($"LEVEL planting rejected not-enough-sun card={card.SeedId} target={card.ImitaterTargetId} " +
                      $"plantingCost={plantingCost} sun={_battleSun} spendable={SpendableSun}");
