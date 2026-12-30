@@ -2830,6 +2830,63 @@ public partial class LevelScene
         Check("r22-wavetiming 1-1 autoplay full battle: Phase=Won, 4 waves [1,1,1,2], all segments normal (no 4500/0)",
             _runtime.Phase == LevelPhase.Won && _runtime.WaveIndex == 4 && wave11CountsOk && wave11NormalOk);
 
+        // ---- v1.0.26 main-menu silver/gold sunflower trophy (1051 GameSelector + LawnApp) ----
+        var r126Records = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PageMinigames))
+            r126Records[entry.LevelId] = 1;
+        foreach (var entry in ChallengeMenuCatalog.EntriesFor(ChallengeMenuCatalog.PageSurvival))
+            if (!entry.IsEndless) r126Records[entry.LevelId] = entry.Row == 0 ? 5 : 10;
+        for (var i = 1; i <= 9; i++) r126Records["P-SP-" + i] = 1;
+        var r126Silver = new UserProfile
+        {
+            AdventureFinished = true, AdventureClears = 1,
+            ChallengeRecords = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+        };
+        var r126Gold = new UserProfile
+        {
+            AdventureFinished = true, AdventureClears = 3,
+            ChallengeRecords = new Dictionary<string, int>(r126Records, StringComparer.OrdinalIgnoreCase),
+        };
+        var r126Missing = new UserProfile
+        {
+            AdventureFinished = true, AdventureClears = 2,
+            ChallengeRecords = new Dictionary<string, int>(r126Records, StringComparer.OrdinalIgnoreCase),
+        };
+        r126Missing.ChallengeRecords.Remove("P-SP-9");
+        var r126Unfinished = new UserProfile
+        {
+            AdventureFinished = false, AdventureClears = 0,
+            ChallengeRecords = new Dictionary<string, int>(r126Records, StringComparer.OrdinalIgnoreCase),
+        };
+        Check("r126 trophy: available=39 (20 mini + 10 survival + 9 Scary Potter); 1051 original 48 kept as reference",
+            ChallengeMenuCatalog.TrophiesAvailable() == 39 && ChallengeMenuCatalog.TrophiesAvailable("minigames") == 20 &&
+            ChallengeMenuCatalog.TrophiesAvailable("survival") == 10 && ChallengeMenuCatalog.TrophiesAvailable("puzzle") == 9 &&
+            ChallengeMenuCatalog.OriginalGoldSunflowerTrophyTotal == 48 &&
+            ChallengeMenuCatalog.TrophiesNeedForGoldSunflowerOriginal(r126Records) == 9 &&
+            ChallengeMenuCatalog.TrophiesAllPages(r126Records) == 39);
+        Check("r126 trophy: unfinished Adventure => no trophy even with every record",
+            !MainMenuTrophyRules.HasTrophy(r126Unfinished) && !MainMenuTrophyRules.EarnedGoldTrophy(r126Unfinished) &&
+            !ChallengeMenuCatalog.EarnedGoldTrophy(false, r126Records));
+        Check("r126 trophy: finished Adventure => silver at 0 or 38 records; gold only with all 39",
+            MainMenuTrophyRules.HasTrophy(r126Silver) && !MainMenuTrophyRules.EarnedGoldTrophy(r126Silver) &&
+            MainMenuTrophyRules.HasTrophy(r126Missing) && !MainMenuTrophyRules.EarnedGoldTrophy(r126Missing) &&
+            ChallengeMenuCatalog.TrophiesAllPages(r126Missing.ChallengeRecords) == 38 &&
+            MainMenuTrophyRules.HasTrophy(r126Gold) && MainMenuTrophyRules.EarnedGoldTrophy(r126Gold) &&
+            ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(r126Records) == 0 &&
+            ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(r126Missing.ChallengeRecords) == 1);
+        r126Gold.ChallengeRecords["survival-endless"] = 99;
+        r126Gold.ChallengeRecords["P-SP-ENDLESS"] = 7;
+        r126Gold.ChallengeRecords["TREE_OF_WISDOM"] = 1;
+        r126Gold.ChallengeRecords["UNKNOWN_MODE"] = 1;
+        Check("r126 trophy: gold uses only true HasBeatenChallenge records (endless/partial/unknown junk ignored)",
+            ChallengeMenuCatalog.TrophiesAllPages(r126Gold.ChallengeRecords) == 39 && MainMenuTrophyRules.EarnedGoldTrophy(r126Gold));
+        Check("r126 trophy: 1051 mFinishedAdventure normalized >=1 and LawnApp::Pluralize count==1 rule",
+            MainMenuTrophyRules.AdventureClears(new UserProfile { AdventureFinished = true, AdventureClears = 0 }) == 1 &&
+            MainMenuTrophyRules.AdventureClears(r126Gold) == 3 &&
+            MainMenuTrophyRules.Pluralize(1, "You've finished \nadventure 1 time!", "You've finished \nadventure {COUNT} times!") == "You've finished \nadventure 1 time!" &&
+            MainMenuTrophyRules.Pluralize(2, "You've finished \nadventure 1 time!", "You've finished \nadventure {COUNT} times!") == "You've finished \nadventure 2 times!" &&
+            MainMenuTrophyRules.Pluralize(3, "你已经完成1次冒险咯!", "你已经完成{COUNT} 次冒险！") == "你已经完成3 次冒险！");
+
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

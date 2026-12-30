@@ -54,6 +54,11 @@ public sealed class StartupLocalization
         ["MENU_WELCOME_BACK"] = "Welcome back, neighbor!",
         ["MENU_START_ADVENTURE"] = "Let's Go!",
         ["MENU_IF_NOT_YOU"] = "If this is not you, click me!",
+        // v1.0.26 GameSelector sunflower trophy tooltips: the EN text lives in the almanac
+        // LawnStrings table (not the base EN table the menu loads), so the menu defaults carry it.
+        ["SILVER_SUNFLOWER_TOOLTIP"] = "Collect all the trophies in mini-games, puzzle, & survival to get the Gold Sunflower Trophy!",
+        ["GOLD_SUNFLOWER_TOOLTIP"] = "You've finished \nadventure 1 time!",
+        ["GOLD_SUNFLOWER_TOOLTIP_PLURAL"] = "You've finished \nadventure {COUNT} times!",
     };
 
     // Code-only keys whose text is not present in LawnStrings (options/help/locked/title).
@@ -461,6 +466,13 @@ public sealed class StartupLocalization
                         break;
                     case "SURVIVAL_LOCKED_MESSAGE":
                         result["LOCKED_SURVIVAL"] = value;
+                        break;
+                    // v1.0.26 GameSelector::UpdateTooltip 663-673: the CN LawnStrings table
+                    // ships these three keys; keep them in the loaded menu strings.
+                    case "SILVER_SUNFLOWER_TOOLTIP":
+                    case "GOLD_SUNFLOWER_TOOLTIP":
+                    case "GOLD_SUNFLOWER_TOOLTIP_PLURAL":
+                        result[key] = value;
                         break;
                 }
             }

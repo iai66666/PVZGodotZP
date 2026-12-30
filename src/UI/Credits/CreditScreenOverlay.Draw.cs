@@ -175,10 +175,13 @@ public sealed partial class CreditScreenOverlay
     }
 
     // ---------------------------------------------------------------- root canvas
-    /// <summary>v1.0.25 16:9: the original 800x600 CreditScreen stays centered inside the
-    /// project content root (LevelScene positions that root at the widescreen offset). Full
-    /// screen layers - black base, strobe, END fade, pillarbox mask - cover the complete local
-    /// visible span (-offsetX..800+offsetX) so no LevelScene/Award art leaks through the sides.</summary>
+    /// <summary>v1.0.26 true 16:9: the original 800x600 CreditScreen stays centered inside the
+    /// project content root (LevelScene positions that root at the widescreen offset, content
+    /// overflow enabled). Full-screen layers - black base, strobe, END fade - cover the complete
+    /// local visible span (-offsetX..800+offsetX). There is no black pillarbox: the MV's own wide
+    /// 1400x600 backgrounds extend into those side bands exactly like LevelScene's lawn art.
+    /// Genuinely black 1051 segments (spotlight opening, the ZombiesWon card, the END card) stay
+    /// naturally black because nothing is painted there.</summary>
     private Rect2 VisibleLocalRect()
     {
         var viewport = GetViewport();
@@ -187,27 +190,10 @@ public sealed partial class CreditScreenOverlay
         return new Rect2(-offset.X, -offset.Y, visible.X, visible.Y);
     }
 
-    private void DrawPillarboxMask(CanvasItem canvas)
-    {
-        var viewport = GetViewport();
-        var visible = viewport != null ? viewport.GetVisibleRect().Size : new Vector2(BoardWidth, BoardHeight);
-        var offset = WidescreenLayout.ContentOffset(visible);
-        if (offset.X > 0.01f)
-        {
-            canvas.DrawRect(new Rect2(-offset.X, -offset.Y, offset.X, visible.Y), Colors.Black);
-            canvas.DrawRect(new Rect2(BoardWidth, -offset.Y, offset.X, visible.Y), Colors.Black);
-        }
-        if (offset.Y > 0.01f)
-        {
-            canvas.DrawRect(new Rect2(-offset.X, -offset.Y, visible.X, offset.Y), Colors.Black);
-            canvas.DrawRect(new Rect2(-offset.X, BoardHeight, visible.X, offset.Y), Colors.Black);
-        }
-    }
-
     public override void _Draw()
     {
-        // 4:3: exactly the original 800x600 black fill. 16:9: extend it to the full visible span
-        // (the real reanim art remains 800x600, centered, unscaled).
+        // 4:3: exactly the original 800x600 black fill. 16:9: full visible span black base; the
+        // MV's 1400-wide background art (and the stage sprites) draw over the side bands.
         DrawRect(VisibleLocalRect(), Colors.Black);
         if (_phase == PhaseEnd)
             DrawFinalCredits(this);
@@ -486,7 +472,6 @@ public sealed partial class CreditScreenOverlay
         // second group3 -> brain and they live inside the stage layer sequence.
         if (_pauseOpen)
             DrawPauseDialog(canvas);
-        DrawPillarboxMask(canvas);
     }
 
     private void DrawEndButtons(CanvasItem canvas)
@@ -671,11 +656,10 @@ public sealed partial class CreditScreenOverlay
     private void DrawCreditEffects(CanvasItem canvas)
     {
         if (_creditStrobeTicks.Count == 0) return;
-        // 1051 PARTICLE_CREDIT_STROBE FullScreen emitter: FillRect(0,0,800,600) white alpha .5.
-        // v1.0.25 widescreen norm (lead correction): the full-screen white flash is drawn in the
-        // visible span, but the final pillarbox side bars (DrawPillarboxMask on _postLayer) stay
-        // pure black. Only the centred 4:3 MV content area visibly flashes; sides never flash and
-        // never reveal the underlying scene. This final visible behaviour is correct, not a bug.
+        // 1051 PARTICLE_CREDIT_STROBE FullScreen emitter: white alpha .5 for 6 updates. v1.0.26:
+        // true 16:9 has no pillarbox bars, so the full-screen flash covers the complete visible
+        // span (the 1051 FullScreen particle is a screen-space white overlay, not 800-wide art).
+        // The 4:3 800x600 case is unchanged.
         var color = new Color(1f, 1f, 1f, 0.5f);
         foreach (var _ in _creditStrobeTicks)
             canvas.DrawRect(VisibleLocalRect(), color);

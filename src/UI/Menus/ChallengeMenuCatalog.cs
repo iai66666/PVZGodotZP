@@ -350,6 +350,47 @@ public static class ChallengeMenuCatalog
     public static int TrophiesAllPages(IReadOnlyDictionary<string, int>? records) =>
         TrophiesGot(PageMinigames, records) + TrophiesGot(PageSurvival, records) + TrophiesGot(PagePuzzle, records);
 
+    /// <summary>1051 LawnApp::TrophiesNeedForGoldSunflower reference threshold (48). The
+    /// current port catalogs only model 20 Mini-Games + 10 Survival + 9 Scary Potter = 39
+    /// awardable trophies; I,Zombie / Vasebreaker cells are not catalogued yet. The original
+    /// 48 is kept for parity tests/comments only; product gating uses TrophiesAvailable().</summary>
+    public const int OriginalGoldSunflowerTrophyTotal = 48;
+
+    /// <summary>Number of trophy cells the current page catalog can actually award: every
+    /// non-Limbo, non-endless entry (records are what make a cell beaten, so this is also the
+    /// maximum TrophiesGot can reach). Survival / Challenge / Puzzle only.</summary>
+    public static int TrophiesAvailable(string page)
+    {
+        var count = 0;
+        foreach (var entry in EntriesFor(page))
+        {
+            if (entry.Page == ChallengeMenuPage.Limbo || entry.IsEndless)
+                continue;
+            count++;
+        }
+        return count;
+    }
+
+    /// <summary>Sum of the three original trophy pages: currently 20 + 10 + 9 = 39.
+    /// When the missing I,Zombie / Vasebreaker cells are catalogued this grows to 48
+    /// automatically (lead decision 2026-12-30 for v1.0.26: no strict-48 dead gate).</summary>
+    public static int TrophiesAvailable() =>
+        TrophiesAvailable(PageMinigames) + TrophiesAvailable(PageSurvival) + TrophiesAvailable(PagePuzzle);
+
+    /// <summary>Port-adapted TrophiesNeedForGoldSunflower: how many currently awardable
+    /// trophies are still missing from the real profile records.</summary>
+    public static int TrophiesNeedForGoldSunflower(IReadOnlyDictionary<string, int>? records) =>
+        Math.Max(0, TrophiesAvailable() - TrophiesAllPages(records));
+
+    /// <summary>Original 1051 formula (48 - three-page total); reference/tests only.</summary>
+    public static int TrophiesNeedForGoldSunflowerOriginal(IReadOnlyDictionary<string, int>? records) =>
+        Math.Max(0, OriginalGoldSunflowerTrophyTotal - TrophiesAllPages(records));
+
+    /// <summary>1051 LawnApp::EarnedGoldTrophy port rule: AdventureFinished and every
+    /// currently awardable trophy (real ChallengeRecords) has been earned.</summary>
+    public static bool EarnedGoldTrophy(bool adventureFinished, IReadOnlyDictionary<string, int>? records) =>
+        adventureFinished && TrophiesAvailable() > 0 && TrophiesAllPages(records) >= TrophiesAvailable();
+
     /// <summary>LawnApp::HasBeatenChallenge count over the ten Scary Potter cells (SP_ENDLESS never beaten).</summary>
     public static int ScaryPotterBeatenCount(IReadOnlyDictionary<string, int>? records)
     {

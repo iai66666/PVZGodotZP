@@ -292,6 +292,7 @@ public partial class SelectorMenuScreen : Control
         EnsureMenuEntryButtons();
         UpdateMenuEntryButtons(0.0);
         BuildToast();
+        InitializeTrophy();
 
         GD.Print($"STARTUP selector ready profile={_profileMode} level={_levelText} modesUnlocked={_modesUnlocked} warnings={_assets.Warnings.Count}");
         foreach (var warning in _assets.Warnings)
@@ -677,6 +678,7 @@ public partial class SelectorMenuScreen : Control
             }
         }
 
+        UpdateTrophy(delta);
         QueueRedraw();
     }
 
@@ -1568,7 +1570,8 @@ public partial class SelectorMenuScreen : Control
         IsChallengeMenuOpen() ||
         IsMoreSettingsOpen() ||
         IsAlmanacOverlayOpen() ||
-        IsStoreOverlayOpen();
+        IsStoreOverlayOpen() ||
+        IsTrophyCreditsOpen();
 
     /// <summary>R165: the ChallengeScreen-style select page currently covering the selector.</summary>
     public bool IsChallengeMenuOpen() =>
@@ -1676,6 +1679,7 @@ public partial class SelectorMenuScreen : Control
             StartupTransition.Instance.PlayerName = _playerName;
         if (_phase == Phase.Idle)
             RebuildForeground();
+        OnTrophyProfileChanged();
         LogEvent($"profile_applied name={_playerName} level={_levelText} advanced={IsAdvancedProfile} modesUnlocked={_modesUnlocked}");
     }
 
@@ -1820,6 +1824,18 @@ public partial class SelectorMenuScreen : Control
 
     public override void _Input(InputEvent @event)
     {
+        // v1.0.26: the trophy lives in the 16:9 left overflow band, outside this Control's
+        // 800x600 rect, so its click is read here (before GUI dispatch) from the raw mouse event.
+        if (@event is InputEventMouseMotion motion)
+        {
+            TrackTrophyPointer(motion.Position);
+            return;
+        }
+        if (@event is InputEventMouseButton mouseButton)
+        {
+            HandleTrophyMouseButton(mouseButton);
+            return;
+        }
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
         if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay))

@@ -4,6 +4,7 @@ using System.IO;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -161,6 +162,30 @@ public static class ChallengeMenuSelfTest
         Check(MiniGameChallengeRules.SelectAwardKind(false, 47) == MiniGameChallengeRules.GoldSunflower &&
               MiniGameChallengeRules.SelectAwardKind(false, ChallengeMenuCatalog.TrophiesAllPages(oldCount47)) == MiniGameChallengeRules.Trophy,
             "trophies.goldSunflowerOnlyAtTrue47");
+        // ---------------- v1.0.26 main-menu silver/gold sunflower trophy ----------------
+        Check(ChallengeMenuCatalog.TrophiesAvailable("minigames") == 20 &&
+              ChallengeMenuCatalog.TrophiesAvailable("survival") == 10 &&
+              ChallengeMenuCatalog.TrophiesAvailable("puzzle") == 9 &&
+              ChallengeMenuCatalog.TrophiesAvailable() == 39, "trophy.available.20+10+9=39");
+        Check(ChallengeMenuCatalog.OriginalGoldSunflowerTrophyTotal == 48 &&
+              ChallengeMenuCatalog.TrophiesNeedForGoldSunflowerOriginal(all39) == 9, "trophy.original48.referenceOnly");
+        Check(ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(all39) == 0 &&
+              ChallengeMenuCatalog.TrophiesNeedForGoldSunflower(null) == 39, "trophy.needPortAdapted");
+        var silver38 = new Dictionary<string, int>(all39, StringComparer.OrdinalIgnoreCase);
+        silver38.Remove("P-SP-9");
+        Check(ChallengeMenuCatalog.EarnedGoldTrophy(true, all39) && !ChallengeMenuCatalog.EarnedGoldTrophy(false, all39) &&
+              !ChallengeMenuCatalog.EarnedGoldTrophy(true, silver38) && ChallengeMenuCatalog.EarnedGoldTrophy(true, oldCount47) &&
+              ChallengeMenuCatalog.TrophiesAllPages(oldCount47) == 39 && !ChallengeMenuCatalog.EarnedGoldTrophy(true, partialOnly) &&
+              ChallengeMenuCatalog.TrophiesAllPages(silver38) == 38, "trophy.goldRequiresFinishedAndAll39(38/junk=false)");
+        Check(MainMenuTrophyRules.HasTrophy(new UserProfile { AdventureFinished = true }) &&
+              !MainMenuTrophyRules.HasTrophy(new UserProfile()) &&
+              MainMenuTrophyRules.AdventureClears(new UserProfile { AdventureFinished = true, AdventureClears = 0 }) == 1 &&
+              MainMenuTrophyRules.AdventureClears(new UserProfile { AdventureFinished = true, AdventureClears = 3 }) == 3,
+            "trophy.hasTrophyAndClears1051");
+        Check(MainMenuTrophyRules.Pluralize(1, "You've finished \nadventure 1 time!", "You've finished \nadventure {COUNT} times!") == "You've finished \nadventure 1 time!" &&
+              MainMenuTrophyRules.Pluralize(2, "You've finished \nadventure 1 time!", "You've finished \nadventure {COUNT} times!") == "You've finished \nadventure 2 times!" &&
+              MainMenuTrophyRules.Pluralize(3, "你已经完成1次冒险咯!", "你已经完成{COUNT} 次冒险！") == "你已经完成3 次冒险！" &&
+              MainMenuTrophyRules.Pluralize(0, "ONE {COUNT}", "N {COUNT}") == "N 0", "trophy.pluralizeLawnApp3262");
         Check(ChallengeMenuCatalog.IsBeaten(sv[0], 5) && !ChallengeMenuCatalog.IsBeaten(sv[0], 4), "beaten.normal.flags5");
         Check(ChallengeMenuCatalog.IsBeaten(sv[5], 10) && !ChallengeMenuCatalog.IsBeaten(sv[5], 9), "beaten.hard.flags10");
         Check(!ChallengeMenuCatalog.IsBeaten(sv[10], 999) && !ChallengeMenuCatalog.IsBeaten(pz[9], 999), "beaten.endless.neverTrophy");
@@ -370,6 +395,33 @@ public static class ChallengeMenuSelfTest
         {
             System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", previous);
             try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+        }
+
+        // ---------------- v1.0.26 trophy tooltip localization (real tables) ----------------
+        try
+        {
+            var enAssets = new StartupAssets();
+            enAssets.Validate();
+            enAssets.LoadLocalization("en");
+            var enLoc = enAssets.Localization;
+            Check(enLoc != null && !enLoc.IsChinese &&
+                  enLoc.Get("SILVER_SUNFLOWER_TOOLTIP") == "Collect all the trophies in mini-games, puzzle, & survival to get the Gold Sunflower Trophy!" &&
+                  enLoc.Get("GOLD_SUNFLOWER_TOOLTIP") == "You've finished \nadventure 1 time!" &&
+                  enLoc.Get("GOLD_SUNFLOWER_TOOLTIP_PLURAL") == "You've finished \nadventure {COUNT} times!",
+                "trophy.localization.enDefaults");
+            var zhAssets = new StartupAssets();
+            zhAssets.Validate();
+            zhAssets.LoadLocalization("zh-Hans");
+            var zhLoc = zhAssets.Localization;
+            Check(zhLoc != null && zhLoc.IsChinese &&
+                  zhLoc.Get("SILVER_SUNFLOWER_TOOLTIP") == "收集齐所有迷你游戏, 解谜模式和生存模式里的战利品, 将获得金色向日葵!" &&
+                  zhLoc.Get("GOLD_SUNFLOWER_TOOLTIP") == "你已经完成1次冒险咯!" &&
+                  zhLoc.Get("GOLD_SUNFLOWER_TOOLTIP_PLURAL") == "你已经完成{COUNT} 次冒险！",
+                "trophy.localization.zhLawnStrings");
+        }
+        catch (Exception exception)
+        {
+            Check(false, "trophy.localization.exception " + exception.Message);
         }
 
         GD.Print($"R165_MENU_SELFTEST pass={s_pass} fail={s_fail}");

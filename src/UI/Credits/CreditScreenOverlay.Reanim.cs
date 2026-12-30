@@ -16,9 +16,13 @@ public sealed partial class CreditScreenOverlay
     private ReanimDefinition? _phaseDef;
     private readonly List<ReanimPlayer> _stagePlayers = new();
     private readonly List<ReanimPlayer> _attachmentPlayers = new();
-    private sealed class CreditBlinkState { public ReanimPlayer Player = null!; public CreditHost Host = null!; }
+    private sealed class CreditBlinkState { public ReanimPlayer Player = null!; public CreditHost Host = null!; public int BasePoseFrame; }
     private readonly List<CreditBlinkState> _creditBlinks = new();
     private CreditScreenDrawLayer? _phasePreLayer;
+    private CreditScreenDrawLayer? _wideBackdropLayer;
+    private CreditScreenDrawLayer? _wideBackgroundLayer;
+    private Control? _boardClipRoot;
+    private CreditScreenDrawLayer? _widePanelMaskLayer;
     private CreditScreenDrawLayer? _bgFxLayer;
     private CreditScreenDrawLayer? _midFxLayer;
     private CreditScreenDrawLayer? _maskFxLayer;
@@ -28,6 +32,17 @@ public sealed partial class CreditScreenOverlay
     private readonly Dictionary<ReanimPlayer, Dictionary<int, CreditAttachment>> _attachments = new();
     private readonly Dictionary<ReanimDefinition, List<ReanimTrack>> _textTrackCache = new();
     private readonly HashSet<string> _attachmentWarned = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>v1.0.26: literal placeholder attacher strings present in the ORIGINAL 1051
+    /// compiled reanim data that do not resolve to any ReanimationType. Credits_WeAreTheUndead
+    /// track 12 carries the keyframe text "attacher__Zombie9" (no "__anim" part / tags) in
+    /// assets/pak/compiled/reanim/Credits_WeAreTheUndead.reanim.compiled. 1051
+    /// Reanimator.cpp 1386-1401 builds "reanim\Zombie9.reanim", finds no ReanimationParams
+    /// entry (the table has Zombie.reanim and Zombie_credits_dance.reanim, no Zombie9) ->
+    /// REANIM_NONE -> AttachmentDie(track) -> the track draws nothing. It is NOT a missing
+    /// dancer: the other 11 attachers of the definition all resolve to Zombie_credits_dance.
+    /// 1051 therefore silently drops it; log once as informational, not as a warning.</summary>
+    private static readonly HashSet<string> CreditDataPlaceholderAttachers = new(StringComparer.OrdinalIgnoreCase) { "Zombie9" };
+    private readonly HashSet<string> _creditPlaceholderLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(ReanimPlayer Host, int TrackIndex), Node2D> _attachContainers = new();
     private readonly List<CreditScreenDrawLayer> _textLayers = new();
     private readonly List<CanvasItem> _phaseRedrawItems = new();
@@ -101,7 +116,7 @@ public sealed partial class CreditScreenOverlay
     {
         var defName = phase switch { PhaseMain1 => "Credits_Main", PhaseMain2 => "Credits_Main2", PhaseMain3 => "Credits_Main3", _ => "" };
         if (defName.Length == 0) return;
-        _phaseDef = Assets.Reanim(defName);
+        _phaseDef = LoadCreditDefinition(defName);
         if (_phaseDef == null)
         {
             _missingCreditAssets.Add(defName);
@@ -110,7 +125,7 @@ public sealed partial class CreditScreenOverlay
             return;
         }
         ClearStage();
-        _phaseDef = Assets.Reanim(defName);
+        _phaseDef = LoadCreditDefinition(defName);
         _textTrackCache.Remove(_phaseDef, out _);
         var groups = ComputeRenderGroups(_phaseDef, phase);
         var counts = new int[4];
@@ -127,17 +142,52 @@ public sealed partial class CreditScreenOverlay
         _stageRoot.AddChild(_phasePreLayer);
         RegisterPhaseRedraw(_phasePreLayer);
 
-        _rootHost = CreateHost(_phaseDef, "credit_root_", 0, _phaseDef.TimelineFrames - 1,
-            false, 1f, _stageRoot, _stagePlayers);
-        _mainClock = _rootHost.Clock;
-        _rootHostClocks.Add(_mainClock);
+        // v1.0.26 true 16:9: the MV's own 1400x600 Background/Background2 art is centered on
+        // the 800x600 content, but the authored pans start at x=0 so the left band has no
+        // source art for the first ~3s of each scene. Extend the MV's own background into the
+        // uncovered side bands (mirror of the adjacent image edge) behind the real group-1
+        // background. The 1051 0..800 window itself is never moved, scaled or cropped.
+        _wideBackdropLayer = MakeFx("CreditWideBackdropExtension", DrawWideBackdropExtension);
+        _stageRoot.AddChild(_wideBackdropLayer);
+        RegisterPhaseRedraw(_wideBackdropLayer);
 
-        BuildHostSequence(_rootHost, 1, _stageRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
+        // v1.0.26-R01: the ONLY art allowed outside the 800x600 board is the MV's own 1400x600
+        // background art (and the mirror extension above). Group 1 (root tracks whose name
+        // starts with "Background") is rendered by this custom layer: the 1400-wide images are
+        // drawn unclipped, while Credits_box panels (290x210, sliding in from x=810 in
+        // Main2/Main3 frames 0..~6) are geometrically clipped to the board. The built-in
+        // group-1 BuildHostSequence is skipped so nothing unclipped draws panels.
+        _wideBackgroundLayer = MakeFx("CreditWideBackground", DrawGroup1Backgrounds);
+        _stageRoot.AddChild(_wideBackgroundLayer);
+        RegisterPhaseRedraw(_wideBackgroundLayer);
+
+        // v1.0.26-R01: pool/door water FX must stay unclipped: background3.jpg contains a white
+        // hole filled by PoolWaterEffect (1051 draws it in the 800 board; the 1400 art extends
+        // into the side bands, so the same FX has to cover the side-band part of that hole or
+        // a white strip appears at the board edge in wide scenes). Order: group1 -> bgFx ->
+        // group0 (inside the board clip below), exactly as 1051.
         _bgFxLayer = MakeFx("CreditBackgroundEffects", DrawBackgroundEffects);
         _stageRoot.AddChild(_bgFxLayer);
         RegisterPhaseRedraw(_bgFxLayer);
 
-        BuildHostSequence(_rootHost, 0, _stageRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
+        // v1.0.26-R01: every remaining stage layer/player (group0/2/3, attachments, text,
+        // fx) lives inside this 800x600 clipping Control, so no foreground art can spill into
+        // the 16:9 side bands. Wide backgrounds above, the strobe (full-screen FX) and the
+        // CircleFade side mask stay outside it.
+        _boardClipRoot = new Control
+        {
+            Name = "CreditBoardClip800", Position = Vector2.Zero, Size = new Vector2(BoardWidth, BoardHeight),
+            ClipContents = true, MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _stageRoot.AddChild(_boardClipRoot);
+
+        _rootHost = CreateHost(_phaseDef, "credit_root_", 0, _phaseDef.TimelineFrames - 1,
+            false, 1f, _boardClipRoot, _stagePlayers);
+        _mainClock = _rootHost.Clock;
+        _rootHostClocks.Add(_mainClock);
+
+
+        BuildHostSequence(_rootHost, 0, _boardClipRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
 
         _doorClipControl = new Control
         {
@@ -146,17 +196,26 @@ public sealed partial class CreditScreenOverlay
         };
         var doorClipInner = new Node2D { Name = "CreditDoorClipInner", Position = new Vector2(-48, 0) };
         _doorClipControl.AddChild(doorClipInner);
-        _stageRoot.AddChild(_doorClipControl);
+        _boardClipRoot.AddChild(_doorClipControl);
         _midFxLayer = MakeFx("CreditMidEffects", DrawMidEffects);
         doorClipInner.AddChild(_midFxLayer);
         RegisterPhaseRedraw(_midFxLayer);
         BuildHostSequence(_rootHost, 2, doorClipInner, _stagePlayers, skipAttachments: false, groupMap: groups);
 
+        // v1.0.26 true 16:9: 1051 Main3 frames 240..299 draw the 801x801 Credits_CircleFade
+        // black-out around the closing circular window. That square only covers the 800-wide
+        // 4:3 board; without masking, the wide background shows in the side bands and the
+        // "fade to black" becomes a black square in the middle. Black the two side bands while
+        // any CircleFade image track is visible (strobe/fog/group3 still draw above this).
+        _widePanelMaskLayer = MakeFx("CreditWidePanelSideMask", DrawWidePanelSideMask);
+        _stageRoot.AddChild(_widePanelMaskLayer);
+        RegisterPhaseRedraw(_widePanelMaskLayer);
+
         _maskFxLayer = MakeFx("CreditMaskEffects", DrawMaskEffects);
-        _stageRoot.AddChild(_maskFxLayer);
+        _boardClipRoot.AddChild(_maskFxLayer);
         RegisterPhaseRedraw(_maskFxLayer);
 
-        BuildHostSequence(_rootHost, 3, _stageRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
+        BuildHostSequence(_rootHost, 3, _boardClipRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
 
         _effectsLayer = MakeFx("CreditEffectsLayer", DrawCreditEffects);
         _stageRoot.AddChild(_effectsLayer);
@@ -166,20 +225,20 @@ public sealed partial class CreditScreenOverlay
         {
             Name = "CreditParticleLayer", TextureResolver = Assets.Texture, Source = () => _creditParticleStates,
         };
-        _stageRoot.AddChild(_phaseParticleLayer);
+        _boardClipRoot.AddChild(_phaseParticleLayer);
         RegisterPhaseRedraw(_phaseParticleLayer);
 
         _fogLayer = MakeFx("CreditFogEffectLayer", DrawFogGrid);
-        _stageRoot.AddChild(_fogLayer);
+        _boardClipRoot.AddChild(_fogLayer);
         RegisterPhaseRedraw(_fogLayer);
 
         // 1051 CreditScreen.cpp 973 + 989: DrawRenderGroup(3) is called twice, once before the
         // particle pass and once after the fog effect. The second pass has no stored group-3
         // attacher in the shipped credits (cattail attacher is unused); images + text are cloned.
-        BuildHostSequence(_rootHost, 3, _stageRoot, _stagePlayers, skipAttachments: true);
+        BuildHostSequence(_rootHost, 3, _boardClipRoot, _stagePlayers, skipAttachments: true);
 
         _brainLayer = MakeFx("CreditBrainLayer", DrawBrainLayer);
-        _stageRoot.AddChild(_brainLayer);
+        _boardClipRoot.AddChild(_brainLayer);
         RegisterPhaseRedraw(_brainLayer);
 
         _loadedDefinitionCounts.Add(_phaseDef.Tracks.Count);
@@ -189,7 +248,7 @@ public sealed partial class CreditScreenOverlay
     }
 
     private CreditHost CreateHost(ReanimDefinition def, string namePrefix, int startFrame, int endFrame,
-        bool loop, float speed, Node2D parent, List<ReanimPlayer> advanceList)
+        bool loop, float speed, Node parent, List<ReanimPlayer> advanceList)
     {
         var clock = new ReanimPlayer
         {
@@ -225,7 +284,7 @@ public sealed partial class CreditScreenOverlay
     /// <summary>Split one host's render group into the source track order: consecutive image
     /// tracks form one ReanimPlayer, text tracks a text layer, attacher tracks an attachment
     /// container drawn immediately after the track's own image (1051 DrawRenderGroup 865-877).</summary>
-    private void BuildHostSequence(CreditHost host, int? rootGroup, Node2D parent,
+    private void BuildHostSequence(CreditHost host, int? rootGroup, Node parent,
         List<ReanimPlayer> advanceList, bool skipAttachments, Dictionary<string, int>? groupMap = null)
     {
         var def = host.Def;
@@ -339,7 +398,26 @@ public sealed partial class CreditScreenOverlay
         _lastAnimTime = 0f;
         _brainDraw = false;
         _brainPosValid = false;
+        // v1.0.26: 1051 PlayReanim/JumpToFrame -> EffectSystemFreeAll() drops every particle
+        // system of the previous phase. Without this the old strobe/rayswipe/zombie-head-wipe/
+        // fog systems stay alive in _creditParticleStates and are drawn by the NEW phase's
+        // particle layer (and strobe) for whatever lifetime they had left.
+        ClearCreditEffectStates();
         BeginPhase(phase);
+    }
+
+    /// <summary>1051 EffectSystemFreeAll at a Credits phase change: drop all particle systems,
+    /// strobe fills and the fog handle. Seeds/counters stay (1051 does not re-seed).</summary>
+    private void ClearCreditEffectStates()
+    {
+        for (var i = 0; i < _creditParticleStates.Count; i++)
+        {
+            try { _creditParticleStates[i].KillImmediately(); } catch { }
+        }
+        _creditParticleStates.Clear();
+        _creditParticleAdditiveStates.Clear();
+        _creditStrobeTicks.Clear();
+        _creditFogState = null;
     }
 
     private void EnterEnd()
@@ -382,6 +460,10 @@ public sealed partial class CreditScreenOverlay
         _rootHost = null;
         _mainClock = null;
         _phasePreLayer = null;
+        _wideBackdropLayer = null;
+        _wideBackgroundLayer = null;
+        _boardClipRoot = null;
+        _widePanelMaskLayer = null;
         _bgFxLayer = null;
         _midFxLayer = null;
         _maskFxLayer = null;
@@ -591,11 +673,22 @@ public sealed partial class CreditScreenOverlay
             map = new Dictionary<int, CreditAttachment>();
             _attachments[host] = map;
         }
-        var def = Assets.Reanim(reanimName);
+        var def = LoadCreditDefinition(reanimName);
         if (def == null)
         {
-            if (_attachmentWarned.Add("def:" + reanimName))
+            if (CreditDataPlaceholderAttachers.Contains(reanimName))
+            {
+                // Original 1051 data placeholder (see CreditDataPlaceholderAttachers). 1051
+                // Reanimator.cpp 1398-1401 calls AttachmentDie for REANIM_NONE; no visual.
+                var key = reanimName + "@" + host.Definition?.Name + ":" + hostTrack.Name;
+                if (_creditPlaceholderLogged.Add(key))
+                    GD.Print($"CREDITS 1051 placeholder attacher skipped (no ReanimationType, no visual): {reanimName} " +
+                             $"(host {host.Definition?.Name}:{hostTrack.Name}); original compiled reanim text is literal 'attacher__{reanimName}'");
+            }
+            else if (_attachmentWarned.Add("def:" + reanimName))
+            {
                 GD.PushWarning($"CREDITS attachment definition missing: {reanimName} (host {host.Definition?.Name}:{hostTrack.Name})");
+            }
             RemoveAttachment(host, hostTrack.Index);
             return;
         }
@@ -662,12 +755,15 @@ public sealed partial class CreditScreenOverlay
         var parentAlpha = SampleTrackAlphaCurrent(hostObj, hostTrack);
         var effective = MultiplyColor(hostObj.ColorOverride, new Color(1f, 1f, 1f, parentAlpha));
         child.ColorOverride = effective;
+        // v1.0.26: 1051 Reanimator.cpp 1404-1413 UpdateAttacherTrack: a newly created child
+        // sets the HOST's mFrameBasePose = NO_BASE_POSE; GetAttachmentOverlayMatrix then uses an
+        // identity base pose (Reanimator.cpp 923-926). The previous v1.0.25 "first attach only"
+        // inverse produced a one-tick offset correction: every new attachment was drawn at
+        // (0,0)/its base pose for its first visible tick and snapped to the authored transform
+        // on the next tick (the "new zombie flashes at the refresh point" report). Do NOT invert
+        // here. The only Credits caller that sets a real base pose is UpdateBlink's
+        // AttachToAnotherReanimation(Sunflower, "anim_idle"), handled in UpdateCreditBlink.
         var overlay = TrackTransformCurrent(hostObj, hostTrack, out _, out _, out _);
-        if (!hostObj.HasEverAttached)
-        {
-            var basePose = TrackTransformAt(hostObj, hostTrack, hostObj.StartFrame);
-            overlay = overlay * basePose.AffineInverse();
-        }
         hostObj.HasEverAttached = true;
         foreach (var p in child.Players)
         {
@@ -931,21 +1027,29 @@ public sealed partial class CreditScreenOverlay
         return null;
     }
 
+    /// <summary>All live attachment hosts with this definition (1051 FindSubReanim returns only
+    /// the first; during the 1051 stage crossfade two Sunflowers are visible at once and the
+    /// second kept the idle smiling head for ~14 ticks while the other was singing).</summary>
+    private List<CreditHost> FindAttachmentHosts(string defName)
+    {
+        var result = new List<CreditHost>();
+        for (var i = 0; i < _attachmentHostClocks.Count; i++)
+        {
+            var clock = _attachmentHostClocks[i];
+            if (!GodotObject.IsInstanceValid(clock) || !_hostByClock.TryGetValue(clock, out var host)) continue;
+            if (host.Def.Name.Equals(defName, StringComparison.OrdinalIgnoreCase)) result.Add(host);
+        }
+        return result;
+    }
+
     private void ApplySunflowerImageOverride()
     {
         if (_phase >= PhaseEnd || _phaseDef == null) return;
-        var sunHost = FindAttachmentHost("Sunflower");
-        if (sunHost == null) return;
-        var def = sunHost.Def;
-        if (_sunflowerAliasesRegistered.Add(def))
-        {
-            for (var i = 1; i <= 5; i++)
-                Assets.ReanimLibrary?.RegisterImageAlias(def, $"IMAGE_REANIM_SUNFLOWER_HEAD_SING{i}", $"reanim/SunFlower_head_sing{i}.png");
-            Assets.ReanimLibrary?.RegisterImageAlias(def, "IMAGE_REANIM_SUNFLOWER_HEAD_WINK", "reanim/SunFlower_head_wink.png");
-        }
+        var sunHosts = FindAttachmentHosts("Sunflower");
+        if (sunHosts.Count == 0) return;
         var frameFactor = 1f / Math.Max(1, _phaseDef.TimelineFrames - 1);
         var wink = _phase == PhaseMain3 && CurrentAnimTime() > frameFactor * 255f;
-        string? symbol = wink ? "IMAGE_REANIM_SUNFLOWER_HEAD_WINK" : _sunflowerFrame switch
+        var symbol = wink ? "IMAGE_REANIM_SUNFLOWER_HEAD_WINK" : _sunflowerFrame switch
         {
             1 => "IMAGE_REANIM_SUNFLOWER_HEAD_SING1",
             2 => "IMAGE_REANIM_SUNFLOWER_HEAD_SING2",
@@ -954,22 +1058,36 @@ public sealed partial class CreditScreenOverlay
             5 => "IMAGE_REANIM_SUNFLOWER_HEAD_SING5",
             _ => null,
         };
-        foreach (var p in sunHost.Players)
+        foreach (var sunHost in sunHosts)
         {
-            if (symbol == null) p.ClearTrackImageOverride("anim_idle");
-            else p.SetTrackImageOverride("anim_idle", symbol);
+            var def = sunHost.Def;
+            if (_sunflowerAliasesRegistered.Add(def))
+            {
+                for (var i = 1; i <= 5; i++)
+                    Assets.ReanimLibrary?.RegisterImageAlias(def, $"IMAGE_REANIM_SUNFLOWER_HEAD_SING{i}", $"reanim/SunFlower_head_sing{i}.png");
+                Assets.ReanimLibrary?.RegisterImageAlias(def, "IMAGE_REANIM_SUNFLOWER_HEAD_WINK", "reanim/SunFlower_head_wink.png");
+            }
+            foreach (var p in sunHost.Players)
+            {
+                if (symbol == null) p.ClearTrackImageOverride("anim_idle");
+                else p.SetTrackImageOverride("anim_idle", symbol);
+            }
+            if (wink)
+            {
+                // 1051 UpdateMovie 1401-1407: once the wink starts both the sunflower and the
+                // stage reanim cancel the current 100 Hz advance (their mAnimTime is decremented
+                // by exactly one Update step). Every per-track player of those hosts must freeze.
+                foreach (var p in sunHost.Players) p.Advance(-0.01f);
+                foreach (var p in sunHost.Players) p.QueueRedraw();
+            }
         }
         if (wink)
         {
-            // 1051 UpdateMovie 1401-1407: once the wink starts both the sunflower and the
-            // stage reanim cancel the current 100 Hz advance (their mAnimTime is decremented
-            // by exactly one Update step). Every per-track player of those hosts must freeze.
-            foreach (var p in sunHost.Players) p.Advance(-0.01f);
-            var stageHost = FindAttachmentHost("Credits_stage");
-            if (stageHost != null)
+            foreach (var stageHost in FindAttachmentHosts("Credits_stage"))
+            {
                 foreach (var p in stageHost.Players) p.Advance(-0.01f);
-            foreach (var p in sunHost.Players) p.QueueRedraw();
-            if (stageHost != null) foreach (var p in stageHost.Players) p.QueueRedraw();
+                foreach (var p in stageHost.Players) p.QueueRedraw();
+            }
         }
     }
 
@@ -1167,30 +1285,37 @@ public sealed partial class CreditScreenOverlay
         if (_blinkCountdown > 0) return;
         _blinkCountdown = 700;
         if (_phaseDef == null || _phase >= PhaseEnd) return;
-        var sunflower = FindAttachmentHost("Sunflower");
-        if (sunflower == null) return;
         if (_phase == PhaseMain3)
         {
             var f = 1f / Math.Max(1, _phaseDef.TimelineFrames - 1);
             if (CurrentAnimTime() > f * 200f) return;
         }
-        var def = sunflower.Def;
-        if (def.FindTrack("anim_blink") == null && def.FindAnimation("anim_blink") == null) return;
-        var (start, end) = TrackLayerRange(def, "anim_blink");
-        var idle = def.FindTrack("anim_idle");
-        if (idle == null) return;
-        var player = new ReanimPlayer { Name = "CreditSunflowerBlink", AutoAdvance = false, Visible = true };
-        // 1051 UpdateBlink attaches this reanim to the sunflower anim_idle track with rate 15
-        // and PLAY_ONCE_FULL_LAST_FRAME; its draw follows the sunflower's sequence.
-        var container = sunflower.Clock.GetParent() as Node2D ?? _stageRoot;
-        container.AddChild(player);
-        player.SetProcess(false);
-        player.ConfigureFrameRange(def, "anim_blink", start, end, false, 15f / Mathf.Max(0.001f, def.Fps));
-        player.OverlayTransform = sunflower.Clock.OverlayTransform * TrackTransformCurrent(
-            sunflower, idle, out _, out _, out _);
-        player.Tint = sunflower.ColorOverride;
-        RegisterPhaseRedraw(player);
-        _creditBlinks.Add(new CreditBlinkState { Player = player, Host = sunflower });
+        foreach (var sunflower in FindAttachmentHosts("Sunflower"))
+        {
+            if (!GodotObject.IsInstanceValid(sunflower.Clock)) continue;
+            var def = sunflower.Def;
+            if (def.FindTrack("anim_blink") == null && def.FindAnimation("anim_blink") == null) continue;
+            var (start, end) = TrackLayerRange(def, "anim_blink");
+            var idle = def.FindTrack("anim_idle");
+            if (idle == null) continue;
+            // 1051 UpdateBlink 1042-1046: aBlinkReanim->AttachToAnotherReanimation(aSunFlowerReanim,
+            // "anim_idle") sets the SUNFLOWER's mFrameBasePose = its current mFrameStart (idle start,
+            // frame 4). GetAttachmentOverlayMatrix (Reanimator.cpp 948-961) then always draws the
+            // blink with idleCurrent * hostOverlay * inverse(idle base pose at that frame). Without
+            // inverse(idle@4) the 30x16 eyelid cels are offset by the whole head position (~+10,+15)
+            // and land on the mouth/cheek - the reported "singing mouth glitches" during blinks.
+            var basePose = TrackTransformAt(sunflower, idle, sunflower.StartFrame);
+            var player = new ReanimPlayer { Name = "CreditSunflowerBlink", AutoAdvance = false, Visible = true };
+            var container = sunflower.Clock.GetParent() as Node2D ?? _stageRoot;
+            container.AddChild(player);
+            player.SetProcess(false);
+            player.ConfigureFrameRange(def, "anim_blink", start, end, false, 15f / Mathf.Max(0.001f, def.Fps));
+            player.OverlayTransform = sunflower.Clock.OverlayTransform *
+                (TrackTransformCurrent(sunflower, idle, out _, out _, out _) * basePose.AffineInverse());
+            player.Tint = sunflower.ColorOverride;
+            RegisterPhaseRedraw(player);
+            _creditBlinks.Add(new CreditBlinkState { Player = player, Host = sunflower, BasePoseFrame = sunflower.StartFrame });
+        }
     }
 
     private void AdvanceCreditBlinks(float delta)
@@ -1210,8 +1335,11 @@ public sealed partial class CreditScreenOverlay
             b.Player.Advance(delta);
             var idle = b.Host.Def.FindTrack("anim_idle");
             if (idle != null)
+            {
+                var idleBase = TrackTransformAt(b.Host, idle, b.BasePoseFrame);
                 b.Player.OverlayTransform = b.Host.Clock.OverlayTransform *
-                    TrackTransformCurrent(b.Host, idle, out _, out _, out _);
+                    (TrackTransformCurrent(b.Host, idle, out _, out _, out _) * idleBase.AffineInverse());
+            }
             b.Player.Tint = b.Host.ColorOverride;
             b.Player.QueueRedraw();
             if (b.Player.IsFinished)
@@ -1298,6 +1426,145 @@ public sealed partial class CreditScreenOverlay
         }
     }
 
+    /// <summary>v1.0.26 true 16:9 side-band extension for the MV's own wide backgrounds.
+    /// Draws behind the real group-1 background. Only the uncovered band left of the image
+    /// (when the 1051 pan has x > visible-left) or right of it (x+width < visible-right) is
+    /// filled, using a horizontally mirrored copy of the adjacent image columns. The original
+    /// 800x600 region is untouched (1051 artwork, no scaling/cropping/moving).</summary>
+    private void DrawWideBackdropExtension(CanvasItem canvas)
+    {
+        if (_phaseDef == null || _mainClock == null || _mainClock.CurrentAnimation == null) return;
+        var viewport = GetViewport();
+        var visible = viewport != null ? viewport.GetVisibleRect().Size : new Vector2(BoardWidth, BoardHeight);
+        var offset = WidescreenLayout.ContentOffset(visible);
+        if (offset.X <= 0.01f) return;
+        var left = -offset.X;
+        var right = BoardWidth + offset.X;
+        foreach (var trackName in WideBackdropTracks)
+        {
+            var sample = SampleTrackForClip(_mainClock, trackName);
+            if (!sample.Visible || string.IsNullOrEmpty(sample.Image)) continue;
+            var info = _phaseDef.GetTexture(sample.Image);
+            var tex = info?.Texture;
+            if (tex == null) continue;
+            var w = info!.CelWidth;
+            var h = info.CelHeight;
+            // Only the 1400x600 background art (the 290x210 Credits_box windows are skipped).
+            if (w <= BoardWidth + 1) continue;
+            var x = sample.X;
+            var y = sample.Y;
+            var track = _phaseDef.FindTrack(trackName);
+            var tint = track != null
+                ? new Color(1f, 1f, 1f, Mathf.Clamp(SampleTrackAlphaCurrent(_rootHost!, track), 0f, 1f))
+                : Colors.White;
+            var leftGap = Mathf.Min((float)w, x - left);
+            if (leftGap > 0.5f)
+            {
+                canvas.DrawSetTransformMatrix(new Transform2D(new Vector2(-1f, 0f), new Vector2(0f, 1f), new Vector2(x, y)));
+                canvas.DrawTextureRectRegion(tex, new Rect2(0f, 0f, leftGap, h), new Rect2(0f, 0f, leftGap, h), tint);
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+            }
+            var imageRight = x + w;
+            var rightGap = Mathf.Min((float)w, right - imageRight);
+            if (rightGap > 0.5f)
+            {
+                canvas.DrawSetTransformMatrix(new Transform2D(new Vector2(-1f, 0f), new Vector2(0f, 1f), new Vector2(imageRight + rightGap, y)));
+                canvas.DrawTextureRectRegion(tex, new Rect2(0f, 0f, rightGap, h), new Rect2(w - rightGap, 0f, rightGap, h), tint);
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+            }
+        }
+    }
+
+    /// <summary>True while the root reanim draws a Credits_CircleFade (Main3 frames 240..299).</summary>
+    private bool CreditCircleFadeVisible()
+    {
+        if (_phaseDef == null || _mainClock?.CurrentAnimation is not { } anim) return false;
+        var count = Math.Max(1, anim.FrameCount);
+        var local = Math.Clamp((int)MathF.Floor(Mathf.Clamp(_mainClock.Cursor, 0f, count - 0.0001f)), 0, count - 1);
+        var idx = Math.Clamp(anim.StartFrame + local, 0, _phaseDef.TimelineFrames - 1);
+        foreach (var track in _phaseDef.Tracks)
+        {
+            var frame = track.Frames[Math.Clamp(idx, 0, track.Frames.Length - 1)];
+            if (frame.F >= 0f && string.Equals(frame.Image, "IMAGE_REANIM_CREDITS_CIRCLEFADE", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private void DrawWidePanelSideMask(CanvasItem canvas)
+    {
+        var viewport = GetViewport();
+        var visible = viewport != null ? viewport.GetVisibleRect().Size : new Vector2(BoardWidth, BoardHeight);
+        var offset = WidescreenLayout.ContentOffset(visible);
+        if (offset.X <= 0.01f) return;
+        if (!CreditCircleFadeVisible()) return;
+        canvas.DrawRect(new Rect2(-offset.X, -offset.Y, offset.X, visible.Y), Colors.Black);
+        canvas.DrawRect(new Rect2(BoardWidth, -offset.Y, offset.X, visible.Y), Colors.Black);
+    }
+
+    /// <summary>v1.0.26-R01: group-1 replacement (root tracks whose name starts with
+    /// "Background"). The MV's 1400-wide background images are drawn unclipped so they fill the
+    /// true-16:9 visible span; all non-wide group-1 art (Credits_box 290x210 panel frames,
+    /// including Main2 track1 / Main3 track0 sliding in from x=810) is geometrically clipped to
+    /// the original 800x600 board. In 4:3 the same function draws the whole 800x600 screen.
+    /// Output matches the old group-1 ReanimPlayer sampling (before-frame image, interpolated
+    /// transform/alpha) in definition track order.</summary>
+    private void DrawGroup1Backgrounds(CanvasItem canvas)
+    {
+        if (_phaseDef == null || _mainClock?.CurrentAnimation is not { } anim) return;
+        var count = Math.Max(1, anim.FrameCount);
+        var cursor = Mathf.Clamp(_mainClock.Cursor, 0f, count - 0.0001f);
+        var local = Mathf.Clamp((int)MathF.Floor(cursor), 0, count - 1);
+        var frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
+        var bIdx = Mathf.Clamp(anim.StartFrame + local, 0, _phaseDef.TimelineFrames - 1);
+        var aIdx = Mathf.Clamp(bIdx + 1, 0, _phaseDef.TimelineFrames - 1);
+        var board = new Rect2(0f, 0f, BoardWidth, BoardHeight);
+        foreach (var track in _phaseDef.Tracks)
+        {
+            if (!track.Name.StartsWith("Background", StringComparison.OrdinalIgnoreCase)) continue;
+            var b = track.Frames[Math.Clamp(bIdx, 0, track.Frames.Length - 1)];
+            var a = track.Frames[Math.Clamp(aIdx, 0, track.Frames.Length - 1)];
+            if (b.F < 0f || string.IsNullOrEmpty(b.Image)) continue;
+            var info = _phaseDef.GetTexture(b.Image);
+            if (info == null) continue;
+            var alpha = Mathf.Lerp(b.A, a.A, frac);
+            if (alpha <= 0.001f) continue;
+            var x = Mathf.Lerp(b.X, a.X, frac);
+            var y = Mathf.Lerp(b.Y, a.Y, frac);
+            var kx = Mathf.Lerp(b.Kx, a.Kx, frac);
+            var ky = Mathf.Lerp(b.Ky, a.Ky, frac);
+            var sx = Mathf.Lerp(b.Sx, a.Sx, frac);
+            var sy = Mathf.Lerp(b.Sy, a.Sy, frac);
+            var w = (float)info.CelWidth;
+            var h = (float)info.CelHeight;
+            if (w > BoardWidth + 1f)
+            {
+                // 1400-wide background art: the only group-1 art allowed outside the board.
+                canvas.DrawSetTransformMatrix(ReanimPlayer.BuildMatrix(x, y, kx, ky, sx, sy));
+                canvas.DrawTextureRectRegion(info.Texture, new Rect2(0f, 0f, w, h), new Rect2(0f, 0f, w, h),
+                    new Color(1f, 1f, 1f, alpha));
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+                continue;
+            }
+            // No rotated panel exists in the shipped credits data. Guard so an unexpected
+            // rotated non-wide background can never spill outside the board.
+            if (MathF.Abs(kx) > 0.0001f || MathF.Abs(ky) > 0.0001f) continue;
+            var left = x + MathF.Min(0f, sx * w);
+            var right = x + MathF.Max(0f, sx * w);
+            var top = y + MathF.Min(0f, sy * h);
+            var bottom = y + MathF.Max(0f, sy * h);
+            var inter = new Rect2(left, top, right - left, bottom - top).Intersection(board);
+            if (inter.Size.X <= 0.001f || inter.Size.Y <= 0.001f) continue;
+            var sxAbs = MathF.Abs(sx) < 0.0001f ? 1f : sx;
+            var syAbs = MathF.Abs(sy) < 0.0001f ? 1f : sy;
+            var src = new Rect2((inter.Position.X - x) / sxAbs, (inter.Position.Y - y) / syAbs,
+                inter.Size.X / sxAbs, inter.Size.Y / syAbs);
+            canvas.DrawTextureRectRegion(info.Texture, inter, src, new Color(1f, 1f, 1f, alpha));
+        }
+    }
+
+    private static readonly string[] WideBackdropTracks = { "Background", "Background2" };
+
     private static void DrawClipWindow(CanvasItem canvas, CreditTrackSample t, Texture2D? bg, float dx, float dy)
     {
         if (!t.Visible || bg == null) return;
@@ -1308,6 +1575,9 @@ public sealed partial class CreditScreenOverlay
     {
         if (texture == null) return;
         var dest = new Rect2(destPos, new Vector2(texture.GetWidth(), texture.GetHeight()));
+        // v1.0.26-R01: preview windows are 1051 board art; never draw them in the 16:9 side bands
+        // (Main2/Main3 opening: the Credits_box windows slide in from x=810..).
+        clip = clip.Intersection(new Rect2(0f, 0f, BoardWidth, BoardHeight));
         var intersection = dest.Intersection(clip);
         if (intersection.Size.X <= 0f || intersection.Size.Y <= 0f) return;
         var src = new Rect2(intersection.Position - dest.Position, intersection.Size);
