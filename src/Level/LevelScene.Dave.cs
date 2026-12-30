@@ -670,7 +670,9 @@ public partial class LevelScene
     /// existing SeedPacketPick arrow texture/renderer (same as MoreSun/shovel arrows).</summary>
     private void DrawTutorialArrow(CanvasItem canvas)
     {
-        if (_runtime == null || !_runtime.TutorialArrowVisible)
+        // v1.0.27 C04: Board::ZombiesWon 5134 calls TutorialArrowRemove(); the 1-1 yellow
+        // seed-packet arrow stayed on top of the loss cutscene for the whole 11 s.
+        if (_runtime == null || !_runtime.TutorialArrowVisible || _runtime.HouseEntryActive)
             return;
         var slot = _runtime.TutorialArrowSlot;
         if (slot < 0 || slot >= _runtime.BattleCards.Count)

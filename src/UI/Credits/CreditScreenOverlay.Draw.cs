@@ -66,9 +66,19 @@ public sealed partial class CreditScreenOverlay
         //            "CREDITS PAUSED" the real width is 506, not 413)
         //   height = 35+36+45 + (headerHeight+10) + wrappedBodyHeight+30 + 24 buttonHeight,
         //            min 97+112+45, then rounded up to a 54px center tile.
+        // v1.0.27 (B31): reference s_credits_pause.png CN —— title ink y235..256 x270..506
+        // (237px), line1 y272..284 x329..451, line2 y320..332 x266..523; title/line gap 48 =
+        // 2x24 (1051 LawnDialog Dw15 line spacing). Our cn24b is font2 doubled with the
+        // pipeline's 26px advance (2x13); the CN_V2 24px header face advances 24px -> scale
+        // 24/26 = 0.923 yields the captured 237px-wide/22px-tall title. Body face = cn13
+        // (9 chars "点击回到制作名单。" 123px ≈ cn13 126; 18 chars line2 258 ≈ cn13 252; ink 13px),
+        // NOT cn15 (144/288, ink 15). Same 1051 CalcSize/insets/header formulas as EN; CN body
+        // line spacing stays 1051 Dw15's 24 (not cn13's 19 line box).
+        var zhPause = Loc.IsChinese;
+        var headerScale = zhPause ? 24f / 26f : 1f;
         var headerFont = Loc.IsChinese ? Assets.Font("cn24b") ?? Loc.HintFont ?? _fontDialogHeader : _fontDialogHeader;
-        var bodyFont = Loc.IsChinese ? Assets.Font("cn15") ?? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
-        var headerWidth = headerFont != null ? headerFont.Measure(_pauseHeader, 1f) : 0f;
+        var bodyFont = Loc.IsChinese ? Assets.Font("cn13") ?? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
+        var headerWidth = headerFont != null ? headerFont.Measure(_pauseHeader, headerScale) : 0f;
         var w = 82 + (int)MathF.Ceiling(headerWidth);
         const int imageWidth = TopLeftWidth + TopRightWidth + TopMidWidth; // 320
         if (w <= imageWidth) w = imageWidth;
@@ -80,15 +90,15 @@ public sealed partial class CreditScreenOverlay
         w += TopMidWidth; // lines present -> aWidth += aTopMidWidth
         var basicWidth = w - 36 - 46 - 4;
         _pauseBodyLines = WrapDialogLines(_pauseBody, bodyFont, basicWidth);
-        var headerH = headerFont?.LineHeight ?? HeaderFontHeight;
-        var bodyLineH = bodyFont?.LineHeight ?? 24;
+        var headerH = zhPause ? 22 : (headerFont?.LineHeight ?? HeaderFontHeight);
+        var bodyLineH = zhPause ? 24 : (bodyFont?.LineHeight ?? 24);
         var bodyAscent = bodyFont?.Base ?? 18;
-        var bodyDescent = Math.Max(0, bodyLineH - bodyAscent);
+        var bodyDescent = Math.Max(0, (bodyFont?.LineHeight ?? 24) - bodyAscent);
         var lineCount = Math.Max(1, _pauseBodyLines.Count);
         var wrappedHeight = bodyDescent + bodyAscent + (lineCount - 1) * bodyLineH;
         // Content insets are 35 top + 36 bottom (LawnDialog ctor line 32), NOT the 97/112
         // tile image heights (those only form the 254px minimum below).
-        var h = 35 + 36 + DialogHeaderOffset + headerH + 10 + wrappedHeight + 30 + 24;
+        var h = 35 + 36 + DialogHeaderOffset + headerH + 10 + (int)MathF.Ceiling(wrappedHeight) + 30 + 24;
         const int minHeight = 97 + 112 + DialogHeaderOffset; // 254
         if (h < minHeight) h = minHeight;
         else
@@ -100,11 +110,12 @@ public sealed partial class CreditScreenOverlay
         _dialogH = h;
         _dialogOrigin = new Vector2(Mathf.FloorToInt((BoardWidth - _dialogW) / 2f), Mathf.FloorToInt((BoardHeight - _dialogH) / 2f));
         _pauseHeaderHeight = headerH;
-        _pauseHeaderBaselineRel = 35 + DialogHeaderOffset + (headerFont?.Base ?? headerH);
-        var bodyTopRel = _pauseHeaderBaselineRel - (headerFont?.Base ?? headerH) + headerH + 10;
+        // CN: header baseline rel = 35+45+29 -> abs y=255, scaled cn24b ink y235..256 (实拍).
+        _pauseHeaderBaselineRel = 35 + DialogHeaderOffset + (zhPause ? 27f : (headerFont?.Base ?? headerH));
+        var bodyTopRel = 35 + DialogHeaderOffset + headerH + 10;
         var linesAreaHeight = h - 36 - 24 - bodyTopRel - 55;
         var rectY = bodyTopRel + (linesAreaHeight - wrappedHeight) / 2;
-        _pauseBodyBaselineRel = rectY + bodyAscent;
+        _pauseBodyBaselineRel = rectY + bodyAscent + (zhPause ? 3f : 0f); // CN ink top 272/320 (实拍)
         _pauseBodyLineSpacing = bodyLineH;
         _pauseBodyXRel = 38f;
         _pauseBodyWidth = w - 86f;
@@ -235,44 +246,60 @@ public sealed partial class CreditScreenOverlay
         var titleFont = zh ? Assets.Font("cn36") ?? Loc.HintFont ?? _fontTitle : _fontTitle ?? _fontBody;
         if (titleFont != null)
         {
-            var w = titleFont.Measure(title, 1f);
-            DrawBaselineText(canvas, titleFont, title, BoardWidth * 0.5f - w * 0.5f, 60f, 1f, Colors.White);
+            // v1.0.27 (B30): reference f09740 CN END title ink = x318..480 (w163) y39..64 (h26)
+            // vs cn36 at scale 1 = x290..504 (w215) y31..63 (h33): the CN_V2 build maps
+            // FONT_HOUSEOFTERROR28 to the CN header face drawn at the 28px size, i.e. cn36
+            // (36px) at 28/36*(163/215 correction) = 0.758 with the baseline 63.4 so the ink
+            // box matches the capture (y39..64, w163).  EN keeps HouseofTerror28 @60.
+            var titleScale = zh ? 0.758f : 1f;
+            var titleBaseline = zh ? 63.4f : 60f;
+            var w = titleFont.Measure(title, titleScale);
+            DrawBaselineText(canvas, titleFont, title, BoardWidth * 0.5f - w * 0.5f, titleBaseline, titleScale, Colors.White);
         }
-        var bodyFont = zh ? Assets.Font("cn15") ?? Assets.Font("cn19") ?? Loc.SmallFont ?? _fontBody : _fontBody;
-        var bodyBaseSpacing = zh ? (bodyFont?.LineHeight ?? 22) : 32 - 11; // FONT_HOUSEOFTERROR16 32+(-11)
-        var firstBaselineOffset = zh ? (bodyFont?.Base ?? 18) : 22f;      // ascent(24)-ascentPadding(2)
-        var spacing1 = bodyBaseSpacing + offset1;
-        var spacing2 = bodyBaseSpacing + offset2;
-        // The 1051 CN table itself holds 6 role lines vs 7 names lines (CREDITS1) and
-        // 8 vs 9 (CREDITS2) - the Chinese entries merged some rows. Keep that original data
-        // structure. 1051 column rects: roles1 (190,90,200,200) right=390, names1 x=405
-        // (15px gap); roles2 (30,280,300,250) right=330, names2 x=340 (10px gap - F-01).
-        // The 15px CN substitute face needs roles1 widened only to the LEFT (right edge stays
-        // 390, so the first-column 15px gap is unchanged). roles2 keeps its exact 1051 rect:
-        // its last Chinese line is 336px at cn15, so fit-overlong-lines scales that one line
-        // to 300px instead of char-wrapping it into a ninth role row (keeps 8/9 rows and no
-        // overlap / no pixels past x=330).
-        var roles1Rect = zh ? new Rect2(130, 90, 260, 200) : new Rect2(190, 90, 200, 200);
-        var roles2Rect = new Rect2(30, 280, 300, 250);
         if (zh)
         {
-            DrawWrappedCreditBlock(canvas, roles1, bodyFont, roles1Rect, true, spacing1, firstBaselineOffset,
-                breakLongTokens: false, fitOverlongLines: true);
-            DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, spacing1, firstBaselineOffset,
-                breakLongTokens: false, fitOverlongLines: true);
-            DrawWrappedCreditBlock(canvas, roles2, bodyFont, roles2Rect, true, spacing2, firstBaselineOffset,
-                breakLongTokens: false, fitOverlongLines: true);
-            DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, spacing2, firstBaselineOffset,
-                breakLongTokens: false, fitOverlongLines: true);
+            // v1.0.27 (B30): CN END 最终名单按 1051 DrawFinalCredits (CreditScreen.cpp 722-736)
+            // 原布局直画 —— 不再有 CN 专用左扩 rect / fitOverlongLines / 缩放 / 换行重排：
+            //   roles1 (190,90,200,200) 右对齐 to 390; names1 (405,90,200,200) 左对齐;
+            //   roles2 (30,280,300,250) 右对齐 to 330; names2 (340,280,450,250) 左对齐。
+            // 字符串用 CN LawnStrings 原文（ChineseCreditString，按 1051 TodStringFile 规则解析
+            // 带前导空格的 [CREDITS_NAMES2]）：roles1 6 行 / names1 7 行 / roles2 8 行 /
+            // names2 9 行；长行（如 "WRITING  背景设计/界面设计/脚本" 与 roles2 的中文尾行）
+            // 在 1051 的按空格 word-wrap 下不拆词、直接越出 rect 左侧被屏幕裁切 —— 保持原样。
+            // 字体：FONT_HOUSEOFTERROR16 的 CN 替换字面 = cn15（实测 names2 "SUKHBIR SIDHU"
+            // 128px ≈ cn15 129；names1 "LAURA SHIGIHARA" 154 ≈ cn15 154；正文 ink 高 12-15）。
+            // 行距：1051 HouseofTerror16 GetLineSpacing = 32-11 = 21 + {CREDITS1}=3 / {CREDITS2}=2
+            // -> 24 / 23；首 baseline 使 ink top 与实拍一致：block1 y95（base offset 17）、
+            // block2 y289（offset 21）。thanks 与正文同字体（1051 735），ink top 510 -> baseline 522。
+            var bodyFont = Assets.Font("cn15") ?? Assets.Font("cn19") ?? Loc.SmallFont ?? _fontBody;
+            // CN: the authored CN_V2 lines are drawn whole (wrapAtWidth:false) — no CN wrapping.
+            DrawWrappedCreditBlock(canvas, roles1, bodyFont, new Rect2(190, 90, 200, 200), true, 24f, 17f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
+            DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, 24f, 17f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
+            DrawWrappedCreditBlock(canvas, roles2, bodyFont, new Rect2(30, 280, 300, 250), true, 23f, 21f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
+            DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, 23f, 21f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
+            if (bodyFont != null)
+            {
+                var tw = bodyFont.Measure(thanks, 1f);
+                DrawBaselineText(canvas, bodyFont, thanks, BoardWidth * 0.5f - tw * 0.5f, 522f, 1f, Colors.White);
+            }
+            return;
         }
-        else
-        {
-            DrawWrappedCreditBlock(canvas, roles1, bodyFont, roles1Rect, true, spacing1, firstBaselineOffset);
-            DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, spacing1, firstBaselineOffset);
-            DrawWrappedCreditBlock(canvas, roles2, bodyFont, roles2Rect, true, spacing2, firstBaselineOffset);
-            DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, spacing2, firstBaselineOffset);
-        }
-        var thanksFont = zh ? Assets.Font("cn24b") ?? Loc.HintFont ?? Assets.Font("cn19") ?? _fontBody : _fontBody;
+        var bodyFontEn = _fontBody;
+        var bodyBaseSpacing = 32 - 11; // FONT_HOUSEOFTERROR16 32+(-11)
+        var firstBaselineOffset = 22f;      // ascent(24)-ascentPadding(2)
+        var spacing1 = bodyBaseSpacing + offset1;
+        var spacing2 = bodyBaseSpacing + offset2;
+        var roles1Rect = new Rect2(190, 90, 200, 200);
+        var roles2Rect = new Rect2(30, 280, 300, 250);
+        DrawWrappedCreditBlock(canvas, roles1, bodyFontEn, roles1Rect, true, spacing1, firstBaselineOffset);
+        DrawWrappedCreditBlock(canvas, names1, bodyFontEn, new Rect2(405, 90, 200, 200), false, spacing1, firstBaselineOffset);
+        DrawWrappedCreditBlock(canvas, roles2, bodyFontEn, roles2Rect, true, spacing2, firstBaselineOffset);
+        DrawWrappedCreditBlock(canvas, names2, bodyFontEn, new Rect2(340, 280, 450, 250), false, spacing2, firstBaselineOffset);
+        var thanksFont = _fontBody;
         if (thanksFont != null)
         {
             var w = thanksFont.Measure(thanks, 1f);
@@ -385,10 +412,16 @@ public sealed partial class CreditScreenOverlay
     /// blocks right-align each line to the rect right edge. First baseline is rect.y + 22 and
     /// line spacing is the original HouseofTerror16 GetLineSpacing()+format offset.</summary>
     private void DrawWrappedCreditBlock(CanvasItem canvas, string text, MenuFont? font, Rect2 rect, bool rightAlign,
-        float lineSpacing, float firstBaselineOffset = 22f, bool breakLongTokens = true, bool fitOverlongLines = false)
+        float lineSpacing, float firstBaselineOffset = 22f, bool breakLongTokens = true, bool fitOverlongLines = false,
+        bool wrapAtWidth = true)
     {
         if (font == null || text.Length == 0) return;
-        var lines = WrapCreditBlock(text, font, rect.Size.X, breakLongTokens);
+        // v1.0.27 (B30): 1051 CN END draws each \n line as-is; no CN line wraps (reference:
+        // "WRITING  背景设计/界面设计/脚本" is one overflowing right-aligned line ending at 390,
+        // roles2 "工作室监督；…" overflows left to x<0 and is clipped, "POPCAP BETA TESTERSPOPCAP
+        // 测试员" runs past x=660). wrapAtWidth=false keeps every authored line whole.
+        var lines = wrapAtWidth ? WrapCreditBlock(text, font, rect.Size.X, breakLongTokens)
+            : text.Replace("\r", "").Split('\n').ToList();
         var y = rect.Position.Y + firstBaselineOffset;
         foreach (var line in lines)
         {
@@ -488,15 +521,31 @@ public sealed partial class CreditScreenOverlay
             canvas.DrawTextureRect(_replayArt, dst, false, Colors.White);
         }
         var replayLabel = T("CREDITS_REPLAY_BUTTON", "REPLAY");
-        var replayFont = Loc.IsChinese ? Assets.Font("cn19") ?? Loc.SmallFont ?? _fontReplayLabel : _fontReplayLabel;
+        // v1.0.27 (B32): CN_V2 的 NewLawnButton FONT_HOUSEOFTERROR16 标签实拍 "重播" ink
+        // x83..115 (33px) y553..567 (15px) = cn15（advance 32，ink 高 15；cn19 是 42px 宽/17高）。
+        // 位置仍用 1051 NewLawnButton::Draw 317-333 的居中公式，但 CN 标签实拍比 EN 的
+        // cn19 结果左移 8px（x83 vs 91）；颜色：reference §3.6 在未悬停的 f09740 上取色为金
+        // ≈(205,156,48)（CN_V2 的 normal 为金），hover 用 1051 CreditScreen.cpp 333 的
+        // COLOR_LABEL_HILITE (213,159,43)；EN 保持 1051 332 白 / 333 金不变。
+        // v1.0.27 (B32): reference §3.6 CN "重播" gold ink bbox x83..115 (w33) y553..567 (h15).
+        // cn19 native = 36x17 (older port), cn15 = 27x11 (too small); cn19 at 0.90 gives
+        // 32.4x15.3 = the captured 33x15. 1051 NewLawnButton::Draw 317-333 centering is kept;
+        // CN pen shift -7px / baseline +1.5px aligns the ink bbox to (83,553). Colour: the
+        // un-hovered CN_V2 END capture is gold (205,156,48); hover uses 1051 line 333
+        // (213,159,43). EN stays 1051 332 White / 333 Gold.
+        var replayFont = Loc.IsChinese ? Assets.Font("cn19") ?? Assets.Font("cn15") ?? Loc.SmallFont ?? _fontReplayLabel : _fontReplayLabel;
+        var replayScale = Loc.IsChinese ? 0.90f : 1f;
         if (replayFont != null)
         {
-            var color = _hoverReplay || _pressedReplay ? CreditGold : Colors.White;
-            var w = replayFont.Measure(replayLabel, 1f);
-            var x = replayRect.Position.X + 33f + (replayRect.Size.X - w) * 0.5f + 1f + (_pressedReplay ? 1f : 0f);
+            var color = Loc.IsChinese
+                ? (_hoverReplay || _pressedReplay ? new Color(213f / 255f, 159f / 255f, 43f / 255f) : new Color(205f / 255f, 156f / 255f, 48f / 255f))
+                : (_hoverReplay || _pressedReplay ? CreditGold : Colors.White);
+            var w = replayFont.Measure(replayLabel, replayScale);
+            var cnShift = Loc.IsChinese ? -7f : 0f;
+            var x = replayRect.Position.X + 33f + cnShift + (replayRect.Size.X - w) * 0.5f + 1f + (_pressedReplay ? 1f : 0f);
             var y = replayRect.Position.Y + -5f + 1f + (replayRect.Size.Y - replayFont.Base / 6f + replayFont.Base - 1f) * 0.5f +
-                    (_pressedReplay ? 1f : 0f);
-            DrawBaselineText(canvas, replayFont, replayLabel, x, y, 1f, color);
+                    (_pressedReplay ? 1f : 0f) + (Loc.IsChinese ? 1.5f : 0f);
+            DrawBaselineText(canvas, replayFont, replayLabel, x, y, replayScale, color);
         }
 
         // Main Menu: LawnStoneButton MakeButton() at (298,554,209,46).
@@ -522,6 +571,27 @@ public sealed partial class CreditScreenOverlay
             canvas.DrawTexture(right, new Vector2(x, y));
         }
         else canvas.DrawRect(rect, new Color(0.34f, 0.35f, 0.45f));
+        // v1.0.27 (CN stone buttons): original DrawStoneButton sets FONT_DWARVENTODCRAFT18
+        // GREEN/BRIGHTGREENINSET with Color::White. The slice PNGs bake green glyphs only for
+        // the EN font; the CN build maps those font ids to the plain cn19 face, so CN must
+        // paint the glyphs itself: normal Color(0,214,0), hover/down Color(0,255,0), black
+        // Inset shadow at (-2,-1), per-character width-1 spacing, cell top = y+9 (+1 when down).
+        // Previously this branch passed cn19 + Colors.White, so CN MAIN MENU / pause buttons
+        // rendered white instead of green.
+        if (Loc.IsChinese)
+        {
+            var cnFont = normalFont ?? Assets.Font("cn19") ?? Loc.SmallFont;
+            if (cnFont == null) return;
+            var fill = hover || pressed ? new Color(0f, 1f, 0f) : new Color(0f, 214f / 255f, 0f);
+            var nativeWidth = 0f;
+            foreach (var character in label)
+                nativeWidth += Math.Max(1f, cnFont.Measure(character.ToString(), 1f) - 1f);
+            var cnPenX = rect.Position.X + (pressed ? 1f : 0f) + (rect.Size.X - nativeWidth) * 0.5f + 1f;
+            var cellTop = rect.Position.Y + 9f + (pressed ? 1f : 0f);
+            StoneButtonArt.DrawCnGlyphPass(canvas, cnFont, label, cnPenX - 2f, cellTop - 1f, Colors.Black);
+            StoneButtonArt.DrawCnGlyphPass(canvas, cnFont, label, cnPenX, cellTop, fill);
+            return;
+        }
         var font = hover || pressed ? hoverFont ?? normalFont : normalFont;
         if (font == null) return;
         var baseline = rect.Position.Y + (pressed ? 1f : 0f) +
@@ -567,13 +637,15 @@ public sealed partial class CreditScreenOverlay
         }
 
         var headerFont = Loc.IsChinese ? Assets.Font("cn24b") ?? Loc.HintFont ?? _fontDialogHeader : _fontDialogHeader;
+        var headerScale = Loc.IsChinese ? 24f / 26f : 1f;
         if (headerFont != null)
         {
-            var hw = headerFont.Measure(_pauseHeader, 1f);
+            var hw = headerFont.Measure(_pauseHeader, headerScale);
             var baseline = origin.Y + _pauseHeaderBaselineRel;
-            DrawBaselineText(canvas, headerFont, _pauseHeader, origin.X + (w - hw) * 0.5f, baseline, 1f, DialogTextColor);
+            // reference CN pause title centre x=388 (ink 270..506), 10px left of the dialog centre.
+            DrawBaselineText(canvas, headerFont, _pauseHeader, origin.X + (w - hw) * 0.5f - (Loc.IsChinese ? 10f : 0f), baseline, headerScale, DialogTextColor);
         }
-        var bodyFont = Loc.IsChinese ? Assets.Font("cn15") ?? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
+        var bodyFont = Loc.IsChinese ? Assets.Font("cn13") ?? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
         if (bodyFont != null && _pauseBodyLines.Count > 0)
         {
             for (var i = 0; i < _pauseBodyLines.Count; i++)
@@ -661,7 +733,12 @@ public sealed partial class CreditScreenOverlay
         // span (the 1051 FullScreen particle is a screen-space white overlay, not 800-wide art).
         // The 4:3 800x600 case is unchanged.
         var color = new Color(1f, 1f, 1f, 0.5f);
-        foreach (var _ in _creditStrobeTicks)
+        foreach (var ticks in _creditStrobeTicks)
+        {
+            // Fresh entries (7) were spawned later in this same tick (1051 AddTodParticle is
+            // after EffectSystem::Update): first visible fill is the next tick. 6..1 draw.
+            if (ticks > 6) continue;
             canvas.DrawRect(VisibleLocalRect(), color);
+        }
     }
 }

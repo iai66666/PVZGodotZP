@@ -24,8 +24,11 @@ namespace PVZGodotZP.Actors;
 /// (end of Plant::Update, after Animate/UpdateBlink), and stores the offsets on ActorInstance.
 /// The override only exists while the state that set it is live: it is applied when the
 /// stateAnimations entry with shakeOverrides is the actor's current State, the actor is a live
-/// awake in-play plant, and its removal has not been requested (the DoSpecial tick dies before
-/// Reanimation::Update, so it consumes no shake draws).
+/// awake in-play plant, its body reanimation still exists, and its removal has not been
+/// requested. v1.0.27 A06: Plant::Squish already ran RemoveEffects(), and a lethal-health
+/// plant gets Die()->RemoveEffects() before Plant::UpdateReanim; both therefore have no
+/// body reanimation to consume the 2 draws per override track. The old early-exit set missed
+/// both cases and advanced the shared RNG six extra times.
 /// </summary>
 public static class ReanimShakeRules
 {
@@ -35,7 +38,7 @@ public static class ReanimShakeRules
     public static StateAnimationDefinition? ActiveEntry(ActorInstance? actor)
     {
         if (actor is null || !actor.IsPlant || actor.IsPreview || !actor.AiEnabled || !actor.IsAlive ||
-            actor.RemoveRequested || actor.Sleeping)
+            actor.RemoveRequested || actor.Sleeping || actor.Squished || actor.Health <= 0)
             return null;
         var entries = actor.Definition.StateAnimations;
         if (entries is null || entries.Count == 0)

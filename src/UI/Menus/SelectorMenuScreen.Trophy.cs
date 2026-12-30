@@ -49,11 +49,22 @@ public static class MainMenuTrophyRules
 ///   * Draw 534-544: IMAGE_SUNFLOWER_TROPHY cel 0 (silver) / cel 1 (gold) at the live
 ///     SelectorScreen_BG_Left transform + (10, 390). The layer is track-relative so the 16:9
 ///     selector art (BG_Left x=-133, content root offset +133) keeps the original screen spot.
-///   * AddTrophySparkle 407-412 + TrophySparkle.xml: two emitters at track +(85,380) and
-///     +(85,510), IMAGE_ICE_SPARKLES 20x20 x 3 frames, rates .5/.9, lifetimes 70-100/80-150
-///     ticks, circle radius [0 40], alpha 0..20% = 1 then linear to 0 at 80%.
-///   * UpdateTooltip 650-682 + ToolTipWidget.cpp: hover [50,135)x[325,550), silver at
-///     (20,495), gold Pluralize(mFinishedAdventure) at (32,510), PICO129/cn12, 100px wrap.
+///   * AddTrophySparkle 407-412 + TrophySparkle.xml: two emitters at the FIXED screen/board
+///     coordinates (85,380) and (85,510) (SparkleBottom EmitterOffsetY=130; they do NOT ride
+///     BG_Left), IMAGE_ICE_SPARKLES 20x20 x 3 frames, rates .5/.9, lifetimes 70-100/80-150
+///     ticks, circle radius [0 40], alpha 0..20% = 1 then linear to 0 at 80%, and the XML
+///     ParticleSpinSpeed "0 -100 0" = -1 degree per 100 Hz tick (TodParticle.cpp 638-642),
+///     rotating each sprite around its centre.
+///   * UpdateTooltip 650-682 + ToolTipWidget.cpp: FIXED screen hover [50,135)x[325,550]
+///     (y upper bound inclusive; does not follow the trophy), silver at (20,495), gold
+///     Pluralize(mFinishedAdventure) at (32,510), PICO129/cn12, 100px wrap.
+///     v1.0.27 V127-08: CN runs the 汉化第二版 PICO129 (data/Pico129.txt LayerSetAscent 12,
+///     EN 10) and gdi42 advances CN glyphs by cell_w = BMFont xadvance - 1. Applying the
+///     cn12 BMFont's own base 10 / xadvance 13 produced a 199x40 silver box instead of the
+///     original 184x46 (and 141x16 gold instead of 130x18).
+///   * v1.0.27: trophy cel draw/hit reads the live BG_Left transform of the background player
+///     (_background, which actually draws it) + (10,390); no clamp. Content-root offset is
+///     removed only when converting fixed screen coords to local (16:9 = +133).
 ///   * PORT EXTENSION (explicit user request, not in 1051): clicking the visible trophy opens
 ///     the full CreditScreenOverlay (Zombies on Your Lawn MV) and MAIN MENU returns to this
 ///     same selector with the title theme restored. CreditScreenOverlay itself is untouched.
@@ -78,6 +89,15 @@ public partial class SelectorMenuScreen
     private const float TrophySparkleRadius = 40f;
     private const float TrophySparkleFrameSize = 20f;
     private const int TrophySparkleFrameCount = 3;
+    // TrophySparkle.xml ParticleSpinSpeed "0 -100 0": TodParticle.cpp 638-642 evaluates the
+    // track * 0.01 per 100 Hz update and adds DEG_TO_RAD(...) to mSpinPosition, i.e. -1 degree
+    // per centisecond = -100 degrees/second, applied around the particle centre.
+    private const float TrophySparkleSpinDegreesPerSecond = -100f;
+    // CN_V2 (汉化第二版) PICO129 override: data/Pico129.txt LayerSetAscent Main 12 (EN 1051: 10),
+    // and gdi42.dll advances each CN glyph by cell_w = BMFont xadvance - 1 (the same convention
+    // already verified for the CN dialog/prompt in Level/CnV2FontText.cs). The tooltip's own
+    // glyphs stay cn12; only its original CN layout metrics are applied.
+    private const float CnV2TooltipAscent = 12f;
     private const float TrophyCelWidth = 157f;
     private const float TrophyCelHeight = 269f;
     private const int TrophyCelSilver = 0;
@@ -96,6 +116,7 @@ public partial class SelectorMenuScreen
         public float Y;
         public float Age;
         public float Life;
+        public float Spin;
         public int Frame;
     }
 
@@ -126,6 +147,18 @@ public partial class SelectorMenuScreen
     // ---------------------------------------------------------------- observability (probes)
     public bool TrophyAtlasLoaded => _trophyAtlas != null;
     public bool TrophySparkleSheetLoaded => _trophySparkleSheet != null;
+    /// <summary>Largest |spin| (radians) among live sparkles for the motion/font probe.</summary>
+    public float TrophySparkleMaxAbsSpin
+    {
+        get
+        {
+            var max = 0f;
+            foreach (var p in _trophySparkles) max = MathF.Max(max, MathF.Abs(p.Spin));
+            return max;
+        }
+    }
+    public float TrophySparkleFirstX => _trophySparkles.Count > 0 ? _trophySparkles[0].X + Position.X : -1f;
+    public float TrophySparkleFirstY => _trophySparkles.Count > 0 ? _trophySparkles[0].Y + Position.Y : -1f;
     public int TrophySparklesSpawned { get; private set; }
     public int TrophySparkleMaxLive { get; private set; }
     public int TrophySparkleCount => _trophySparkles.Count;
@@ -147,69 +180,70 @@ public partial class SelectorMenuScreen
     public string TrophyTooltipKey => _trophyTooltipKey;
     public string TrophyTooltipText => _trophyTooltipText;
     public int TrophyTooltipLineCount => _trophyTooltipLines.Count;
+    public IReadOnlyList<string> TrophyTooltipLines => _trophyTooltipLines;
     public Rect2 TrophyTooltipBoxScreen => _trophyTooltipBoxScreen;
     public string TrophyTooltipFontName => _trophyTooltipFont?.Name ?? string.Empty;
+    public float TrophyTooltipAscent => _trophyTooltipFont == null ? 0f :
+        TrophyTooltipIsCnV2 ? CnV2TooltipAscent : _trophyTooltipFont.Base;
+    private bool TrophyTooltipIsCnV2 => _localization?.IsChinese == true;
     public CreditScreenOverlay? ActiveTrophyCredits => IsTrophyCreditsOpen() ? _trophyCreditsOverlay : null;
 
     public bool IsTrophyCreditsOpen() =>
         _trophyCreditsOverlay != null && GodotObject.IsInstanceValid(_trophyCreditsOverlay);
 
-    /// <summary>1051 GameSelector::Draw 534-542 original rectangle: SelectorScreen_BG_Left
-    /// current transform + (10, 390), cel size 157x269.</summary>
-    public Rect2 TrophyItemOriginalRectLocal =>
+    /// <summary>1051 GameSelector::Draw 534-542: cel 157x269 at the LIVE
+    /// SelectorScreen_BG_Left transform + (10, 390). BG_Left is drawn by the real background
+    /// ReanimPlayer (the foreground player hides that track); reading the background player's
+    /// current pose is what makes the trophy rise/swing with the painted background and the
+    /// foreground tombstone from frame 0 of anim_open through Sign/Idle.
+    /// v1.0.27: the v1.0.26 visible-span clamp is removed. It pinned the trophy at y=331 during
+    /// anim_open (the opening trophy legitimately starts partly below the 600px board) and at
+    /// x=10 in 4:3 windows while BG_Left was moving (baseline CSV: first 15 frames pinned in
+    /// every mode, all 149 frames pinned with 800x600+Widescreen16x9=ON).</summary>
+    public Rect2 TrophyItemRectLocal =>
         new(TrophyTrackOriginLocal + new Vector2(TrophyOffsetX, TrophyOffsetY), new Vector2(TrophyCelWidth, TrophyCelHeight));
+    public Rect2 TrophyItemOriginalRectLocal => TrophyItemRectLocal;
+    public bool TrophyItemClamped => false;
     public Rect2 TrophyVisibleSpanLocal => WidescreenLayout.VisibleSpanInContent(this);
-
-    private static bool TrophyRectFullyInside(Rect2 rect, Rect2 span) =>
-        span.Position.X <= rect.Position.X && rect.End.X <= span.End.X &&
-        span.Position.Y <= rect.Position.Y && rect.End.Y <= span.End.Y;
-
-    /// <summary>Effective draw/hit rectangle. 1051 puts the trophy at track+(10,390). In the
-    /// port's Widescreen16x9=ON mode the 16:9 variant shifts BG_Left by -133; a 4:3 (800x600)
-    /// window crops those overflow bands, which would hide the trophy at content x=-123.
-    /// Lead decision v1.0.26: if the original rect is not completely inside the visible span,
-    /// clamp it to span.Left+10 (same vertical position) so it is always fully visible.
-    /// 16:9 ON and 4:3 OFF (where the original rect fits) keep the untouched 1051 position.</summary>
-    public Rect2 TrophyItemRectLocal
+    /// <summary>1051 GameSelector::UpdateTooltip 657-659: FIXED screen hover region
+    /// [50,135) x [325,550] (x upper-exclusive, y upper-INCLUSIVE). It does NOT follow the trophy /
+    /// BG_Left: during anim_open the cel moves while the hot zone stays at these board coordinates.
+    /// v1.0.27 T10: previously derived from the item rect, which (BG_Left idle y=-79.8) put it at
+    /// y=245.2..470.2 — 80px too high and 1px short at the bottom. 16:9 note: screen coordinates
+    /// here are the 1051 board/screen coordinates; the content root's +133 offset is applied by
+    /// subtracting Position when converting to local (same visual spot at 16:9 and 4:3).</summary>
+    public Rect2 TrophyHoverRectScreen => new(TrophyHoverX, TrophyHoverY, TrophyHoverWidth, TrophyHoverHeight);
+    public Rect2 TrophyHoverRectLocal => new(TrophyHoverRectScreen.Position - Position, TrophyHoverRectScreen.Size);
+    /// <summary>Exact 1051 predicate in content-root local coordinates: x∈[50,135), y∈[325,550].</summary>
+    public bool TrophyHoverContainsLocal(Vector2 local)
     {
-        get
-        {
-            var original = TrophyItemOriginalRectLocal;
-            var span = TrophyVisibleSpanLocal;
-            if (TrophyRectFullyInside(original, span))
-                return original;
-            var x = span.Position.X + TrophyOffsetX;
-            var y = original.Position.Y;
-            if (y + original.Size.Y > span.End.Y)
-                y = span.End.Y - original.Size.Y;
-            if (y < span.Position.Y)
-                y = span.Position.Y;
-            return new Rect2(x, y, original.Size);
-        }
-    }
-    public bool TrophyItemClamped => TrophyItemRectLocal.Position != TrophyItemOriginalRectLocal.Position;
-    /// <summary>1051 UpdateTooltip hover region [50,135)x[325,550) in board/screen coordinates:
-    /// item top-left + (40,-65), 85x225. Tying it to the effective (possibly clamped) item keeps
-    /// the original screen-space hover box wherever the trophy is drawn.</summary>
-    public Rect2 TrophyHoverRectLocal
-    {
-        get
-        {
-            var item = TrophyItemRectLocal;
-            return new Rect2(item.Position + new Vector2(TrophyHoverX - TrophyOffsetX, TrophyHoverY - TrophyOffsetY),
-                new Vector2(TrophyHoverWidth, TrophyHoverHeight));
-        }
+        var screen = local + Position;
+        return screen.X >= TrophyHoverX && screen.X < TrophyHoverX + TrophyHoverWidth &&
+               screen.Y >= TrophyHoverY && screen.Y <= TrophyHoverY + TrophyHoverHeight;
     }
     public Rect2 TrophyItemRectScreen =>
         new(TrophyItemRectLocal.Position + Position, new Vector2(TrophyCelWidth, TrophyCelHeight));
-    public Rect2 TrophyHoverRectScreen =>
-        new(TrophyHoverRectLocal.Position + Position, new Vector2(TrophyHoverWidth, TrophyHoverHeight));
 
-    private Vector2 GetTrophyTrackOriginLocal() =>
+    /// <summary>Live BG_Left pose from the player that actually draws it (_background). _menu
+    /// hides BG_Left and keeps its own cursor; reading it was the v1.0.26 mismatch (during Sign
+    /// the foreground cursor was one frame behind the background). A missing player yields an
+    /// off-screen sentinel so a stale trophy can never be painted at the origin.</summary>
+    private Vector2 GetTrophyTrackOriginLocal()
+    {
+        if (_background == null || !GodotObject.IsInstanceValid(_background))
+            return new Vector2(-99999f, -99999f);
+        return _background.GetTrackTransform("SelectorScreen_BG_Left").Origin;
+    }
+    public Vector2 TrophyTrackOriginLocal => GetTrophyTrackOriginLocal();
+    /// <summary>Foreground reference for the motion probe (tombstone/stone tracks live on _menu).</summary>
+    public Vector2 TrophyForegroundReferenceLocal =>
         _menu != null && GodotObject.IsInstanceValid(_menu)
-            ? _menu.GetTrackTransform("SelectorScreen_BG_Left").Origin
-            : Vector2.Zero;
-    private Vector2 TrophyTrackOriginLocal => GetTrophyTrackOriginLocal();
+            ? _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin
+            : new Vector2(-99999f, -99999f);
+    public Vector2 TrophyForegroundSignLocal =>
+        _menu != null && GodotObject.IsInstanceValid(_menu)
+            ? _menu.GetTrackTransform("woodsign1").Origin
+            : new Vector2(-99999f, -99999f);
 
     private void InitializeTrophy()
     {
@@ -231,6 +265,12 @@ public partial class SelectorMenuScreen
         GD.Print($"STARTUP selector trophy init hasTrophy={TrophyHasTrophy} gold={TrophyIsGold} " +
                  $"clears={TrophyAdventureClears} earned={TrophyEarnedCount}/{TrophyAvailableCount} " +
                  $"atlas={_trophyAtlas != null} sparkleSheet={_trophySparkleSheet != null} font={_trophyTooltipFont?.Name ?? "null"}");
+        // v1.0.27 V127-13: the original GameSelector ctor SyncProfile sets mHasTrophy and Draw
+        // paints the trophy from the very first rendered frame. InitializeTrophy runs in _Ready,
+        // but UpdateTrophy used to run only at the end of _Process, so frame 0 (FramePostDraw
+        // after AddChild(MainMenu)) had the item layer still hidden. Sync once here so the item
+        // layer is visible/redrawn before the first draw; _Process keeps driving it afterwards.
+        UpdateTrophy(0.0);
     }
 
     private AlmanacDrawLayer CreateTrophyLayer(string name, int zIndex, Action<CanvasItem> draw)
@@ -284,7 +324,7 @@ public partial class SelectorMenuScreen
         var canHover = hasTrophy && !modal && !_transitioning &&
                        _phase is Phase.Opening or Phase.Sign or Phase.Idle;
         _trophyHovered = canHover && _trophyTooltipFont != null && showItem &&
-                        TrophyHoverRectLocal.HasPoint(TrophyPointerLocal);
+                        TrophyHoverContainsLocal(TrophyPointerLocal);
         UpdateTrophyTooltip();
     }
 
@@ -315,14 +355,16 @@ public partial class SelectorMenuScreen
 
     private void AdvanceTrophySparkles(float dt)
     {
-        if (dt <= 0f || _menu == null || !GodotObject.IsInstanceValid(_menu))
+        if (dt <= 0f)
             return;
-        // 1051 AddTodParticle(85,380) / SparkleBottom offsetY 130: relative to the original
-        // trophy top-left (track+10,390) that is +(75,-10) and +(75,120). Anchoring to the
-        // effective (visibility-guarded) item keeps the sparkles on the trophy in every mode.
-        var item = TrophyItemRectLocal.Position;
-        var top = item + new Vector2(TrophySparkleX - TrophyOffsetX, TrophySparkleTopY - TrophyOffsetY);
-        var bottom = item + new Vector2(TrophySparkleX - TrophyOffsetX, TrophySparkleBottomY - TrophyOffsetY);
+        // 1051 GameSelector::AddTrophySparkle 407-411: AddTodParticle(85, 380) and the XML's
+        // SparkleBottom EmitterOffsetY 130 -> Sparkle at FIXED screen (85,380)/(85,510).
+        // TodParticle systems are independent of the menu reanim, so the emitters do NOT ride
+        // BG_Left/trophy during anim_open. v1.0.27 T9: the old item-relative anchor inherited
+        // BG_Left's -79.8 idle offset and floated the particles ~80px too high. The draw layer is
+        // in the content root (centered at Position in 16:9), so convert screen -> local here.
+        var top = new Vector2(TrophySparkleX, TrophySparkleTopY) - Position;
+        var bottom = new Vector2(TrophySparkleX, TrophySparkleBottomY) - Position;
         _trophySparkleTopAccum += 0.5f * dt;
         while (_trophySparkleTopAccum >= 1f)
         {
@@ -339,6 +381,7 @@ public partial class SelectorMenuScreen
         {
             var particle = _trophySparkles[i];
             particle.Age += dt;
+            particle.Spin += Mathf.DegToRad(TrophySparkleSpinDegreesPerSecond) * dt;
             if (particle.Age >= particle.Life)
                 _trophySparkles.RemoveAt(i);
         }
@@ -354,6 +397,7 @@ public partial class SelectorMenuScreen
             Y = emitter.Y + Mathf.Sin(angle) * radius,
             Age = 0f,
             Life = _trophySparkleRng.RandfRange(minLife, maxLife),
+            Spin = 0f,
             Frame = _trophySparkleRng.RandiRange(0, TrophySparkleFrameCount - 1),
         });
         TrophySparklesSpawned++;
@@ -361,7 +405,7 @@ public partial class SelectorMenuScreen
 
     private void DrawTrophyItem(CanvasItem canvas)
     {
-        if (_trophyAtlas == null || !TrophyHasTrophy || _menu == null || !GodotObject.IsInstanceValid(_menu))
+        if (_trophyAtlas == null || !TrophyHasTrophy)
             return;
         var destination = TrophyItemRectLocal;
         var cel = TrophyCelIndex;
@@ -381,9 +425,13 @@ public partial class SelectorMenuScreen
             if (alpha <= 0.001f)
                 continue;
             var source = new Rect2(particle.Frame * TrophySparkleFrameSize, 0f, TrophySparkleFrameSize, TrophySparkleFrameSize);
-            var dest = new Rect2(particle.X - TrophySparkleFrameSize * 0.5f,
-                particle.Y - TrophySparkleFrameSize * 0.5f, TrophySparkleFrameSize, TrophySparkleFrameSize);
-            canvas.DrawTextureRectRegion(_trophySparkleSheet, dest, source, new Color(1f, 1f, 1f, alpha));
+            // T11: TodParticle rotates each particle by its accumulated mSpinPosition around the
+            // particle centre. DrawSetTransform is local to this CanvasItem; reset after each quad.
+            canvas.DrawSetTransform(new Vector2(particle.X, particle.Y), particle.Spin, Vector2.One);
+            canvas.DrawTextureRectRegion(_trophySparkleSheet,
+                new Rect2(-TrophySparkleFrameSize * 0.5f, -TrophySparkleFrameSize * 0.5f, TrophySparkleFrameSize, TrophySparkleFrameSize),
+                source, new Color(1f, 1f, 1f, alpha));
+            canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         }
     }
 
@@ -421,9 +469,9 @@ public partial class SelectorMenuScreen
         var lines = WrapTrophyTooltip(text, font, 100f);
         var maxWidth = 0f;
         foreach (var line in lines)
-            maxWidth = Mathf.Max(maxWidth, font.Measure(line, 1f));
+            maxWidth = Mathf.Max(maxWidth, MeasureTrophyTooltip(font, line));
         var width = maxWidth + 10f;
-        var ascent = font.Base;
+        var ascent = TrophyTooltipIsCnV2 ? CnV2TooltipAscent : font.Base;
         var height = 6f + lines.Count * ascent + lines.Count * 2f - 2f;
         // GameSelector::UpdateTooltip 664-672 then ToolTipWidget::Draw 129-146: original board
         // (screen) coordinates, clamped to the 800x600 board with mMaxBottom=600.
@@ -449,10 +497,27 @@ public partial class SelectorMenuScreen
         return string.IsNullOrEmpty(value) ? fallback : value;
     }
 
+    /// <summary>CN_V2 layout measure: the gdi42 TextOut hook advances CN glyphs by
+    /// cell_w = BMFont xadvance - 1 (CnV2FontText.cs). EN keeps the 1051 Pico129 BMFont
+    /// xadvance. With cn12 (CJK 13 / comma 7) the CN cell widths become 12 / 6, giving the
+    /// original 174px silver line, 120px gold line, and the 184 / 130px tooltip boxes.</summary>
+    private float MeasureTrophyTooltip(MenuFont font, string text)
+    {
+        if (!TrophyTooltipIsCnV2)
+            return font.Measure(text, 1f);
+        var width = 0f;
+        foreach (var character in text)
+        {
+            if (font.TryGetGlyph(character, out var glyph))
+                width += Math.Max(1, glyph.XAdvance - 1);
+        }
+        return width;
+    }
+
     /// <summary>ToolTipWidget::GetLines 25-62 verbatim: split on spaces/newlines and break a
     /// line only at a delimiter once its width has reached mGetsLinesWidth (100 for the empty
     /// title/warning case). CJK chunks are not split per character, exactly like the original.</summary>
-    private static List<string> WrapTrophyTooltip(string text, MenuFont font, float getsLinesWidth)
+    private List<string> WrapTrophyTooltip(string text, MenuFont font, float getsLinesWidth)
     {
         var lines = new List<string>();
         var label = text.Replace("\r", string.Empty);
@@ -463,12 +528,12 @@ public partial class SelectorMenuScreen
         {
             while (index < label.Length && label[index] != ' ' && label[index] != '\n')
             {
-                lineWidth += font.Measure(label[index].ToString(), 1f);
+                lineWidth += MeasureTrophyTooltip(font, label[index].ToString());
                 index++;
             }
             if (index < label.Length && lineWidth < getsLinesWidth && label[index] != '\n')
             {
-                lineWidth += font.Measure(label[index].ToString(), 1f);
+                lineWidth += MeasureTrophyTooltip(font, label[index].ToString());
                 index++;
             }
             else
@@ -494,9 +559,16 @@ public partial class SelectorMenuScreen
         // the original 800x600 board (screen) space, so remove the root's 16:9 center offset.
         var origin = box.Position - Position;
         var size = box.Size;
-        canvas.DrawRect(new Rect2(origin, size), new Color(1f, 1f, 200f / 255f, 1f));
-        canvas.DrawRect(new Rect2(origin, size - new Vector2(1f, 1f)), Colors.Black, false, 1f);
-        var ascent = _trophyTooltipFont.Base;
+        // ToolTipWidget::Draw 148-152: FillRect(255,255,200 over the whole box) then
+        // DrawRect(Black, width-1, height-1) as a 1px ring ON the box bounds. Godot's unfilled
+        // DrawRect centers the stroke on the boundary, which put the ring at x-1/y-1 (cream
+        // started at the box origin and the outer pixels sat 1px up-left of the 1051 box).
+        // A black fill plus an inset cream fill reproduces the original pixel ring exactly:
+        // outer border x20..203/y495..540, cream interior x21..202/y496..539 (CN 184x46).
+        canvas.DrawRect(new Rect2(origin, size), Colors.Black);
+        canvas.DrawRect(new Rect2(origin + new Vector2(1f, 1f), size - new Vector2(2f, 2f)),
+            new Color(1f, 1f, 200f / 255f, 1f));
+        var ascent = TrophyTooltipIsCnV2 ? CnV2TooltipAscent : _trophyTooltipFont.Base;
         var baseline = origin.Y + 1f + ascent;
         foreach (var line in _trophyTooltipLines)
         {
@@ -505,12 +577,34 @@ public partial class SelectorMenuScreen
         }
     }
 
-    private static void DrawTrophyTooltipLine(CanvasItem canvas, MenuFont font, string text, float centerX,
+    private void DrawTrophyTooltipLine(CanvasItem canvas, MenuFont font, string text, float centerX,
         float baselineY, Color color)
     {
         if (string.IsNullOrEmpty(text))
             return;
-        var width = (int)font.Measure(text, 1f);
+        var width = (int)MeasureTrophyTooltip(font, text);
+        if (TrophyTooltipIsCnV2)
+        {
+            // ToolTipWidget::Draw 187: DrawString(aPosX + (mWidth - StringWidth)/2, aPosY +
+            // GetAscent()). In CN_V2 the gdi42 hook draws each cn12 glyph at the pen origin
+            // (xoffset 0) and advances by cell_w; the ink top is baseline - 10 (cn12 base),
+            // so ascent 12 puts the 3 lines' ink at 498..509 / 512..523 / 526..537, matching
+            // the 800x600 CN_V2 reference capture exactly.
+            var pen = Mathf.Floor(centerX - width * 0.5f);
+            foreach (var character in text)
+            {
+                if (!font.TryGetGlyph(character, out var glyph))
+                    continue;
+                if (glyph.Width > 0 && glyph.Height > 0)
+                {
+                    canvas.DrawTextureRectRegion(font.Page,
+                        new Rect2(pen + glyph.XOffset, baselineY + glyph.YOffset, glyph.Width, glyph.Height),
+                        new Rect2(glyph.X, glyph.Y, glyph.Width, glyph.Height), color);
+                }
+                pen += Math.Max(1, glyph.XAdvance - 1);
+            }
+            return;
+        }
         var bounds = font.InkBounds(text, 1f);
         var x = centerX - width / 2f;
         font.Draw(canvas, text, new Vector2(x + bounds.Left, baselineY + bounds.Top), 1f, color);
@@ -568,7 +662,7 @@ public partial class SelectorMenuScreen
             return;
         }
         var local = TrophyEventLocal(mouse);
-        var over = TrophyHoverRectLocal.HasPoint(local);
+        var over = TrophyHoverContainsLocal(local);
         if (mouse.Pressed)
         {
             if (!over)
@@ -583,7 +677,7 @@ public partial class SelectorMenuScreen
         _trophyPressed = false;
         GetViewport().SetInputAsHandled();
         if (over)
-            OpenTrophyCredits("mouse");
+            OpenTrophyCreditsConfirm();
     }
 
     /// <summary>PORT EXTENSION (not in 1051): click the visible sunflower trophy to replay the

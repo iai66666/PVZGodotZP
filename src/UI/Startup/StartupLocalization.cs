@@ -59,6 +59,16 @@ public sealed class StartupLocalization
         ["SILVER_SUNFLOWER_TOOLTIP"] = "Collect all the trophies in mini-games, puzzle, & survival to get the Gold Sunflower Trophy!",
         ["GOLD_SUNFLOWER_TOOLTIP"] = "You've finished \nadventure 1 time!",
         ["GOLD_SUNFLOWER_TOOLTIP_PLURAL"] = "You've finished \nadventure {COUNT} times!",
+        // v1.0.27 LawnDialog confirmations: trophy credits rewatch (port extension) + 1051 ConfirmQuit.
+        ["CREDITS_REWATCH_HEADER"] = "Credits",
+        ["CREDITS_REWATCH_BODY"] = "Watch the credits again?",
+        ["DIALOG_BUTTON_YES"] = "YES",
+        ["DIALOG_BUTTON_NO"] = "NO",
+        ["DIALOG_BUTTON_OK"] = "OK",
+        ["DIALOG_BUTTON_CANCEL"] = "CANCEL",
+        ["QUIT_HEADER"] = "Quit",
+        ["QUIT_MESSAGE"] = "Are you sure you wish to \nquit the game?",
+        ["QUIT_BUTTON"] = "Quit",
     };
 
     // Code-only keys whose text is not present in LawnStrings (options/help/locked/title).
@@ -85,6 +95,16 @@ public sealed class StartupLocalization
         ["MAIN_MENU_BUTTON"] = "主菜单",
         ["INTRO_PRESENTS"] = "PopCap Games 出品",
         ["PLAYERS_HOUSE"] = "{PLAYER}的房子",
+        // v1.0.27 LawnDialog confirmations (QUIT_* also come from the CN LawnStrings whitelist).
+        ["CREDITS_REWATCH_HEADER"] = "制作人员名单",
+        ["CREDITS_REWATCH_BODY"] = "再看一次制作人员名单？",
+        ["DIALOG_BUTTON_YES"] = "是",
+        ["DIALOG_BUTTON_NO"] = "否",
+        ["DIALOG_BUTTON_OK"] = "确定",
+        ["DIALOG_BUTTON_CANCEL"] = "取消",
+        ["QUIT_HEADER"] = "退出",
+        ["QUIT_MESSAGE"] = "确定要退出游戏吗？",
+        ["QUIT_BUTTON"] = "退出游戏",
     };
 
     private readonly Dictionary<string, string> _strings = new(StringComparer.OrdinalIgnoreCase);
@@ -170,6 +190,12 @@ public sealed class StartupLocalization
             localization.FallbackToEnglish = false;
             foreach (var pair in loaded)
                 localization._strings[pair.Key] = pair.Value;
+            // v1.0.27: code-only CN defaults (no LawnStrings entry) must override the English
+            // seed copies in _strings, otherwise Get() returns the English seed first. These two
+            // are the port's rewatch-credits confirmation header/body shown by LawnConfirmDialog.
+            foreach (var key in new[] { "CREDITS_REWATCH_HEADER", "CREDITS_REWATCH_BODY" })
+                if (ChineseDefaults.TryGetValue(key, out var cnDefault))
+                    localization._strings[key] = cnDefault;
             if (localization.Language != requestedLanguage)
                 localization._warnings.Add($"locale {requestedLanguage} missing; using {localization.Language}");
             foreach (var key in RequiredKeys)
@@ -472,6 +498,14 @@ public sealed class StartupLocalization
                     case "SILVER_SUNFLOWER_TOOLTIP":
                     case "GOLD_SUNFLOWER_TOOLTIP":
                     case "GOLD_SUNFLOWER_TOOLTIP_PLURAL":
+                    // v1.0.27 LawnDialog confirmations (1051 ConfirmQuit + shared button captions).
+                    case "QUIT_HEADER":
+                    case "QUIT_MESSAGE":
+                    case "QUIT_BUTTON":
+                    case "DIALOG_BUTTON_OK":
+                    case "DIALOG_BUTTON_CANCEL":
+                    case "DIALOG_BUTTON_YES":
+                    case "DIALOG_BUTTON_NO":
                         result[key] = value;
                         break;
                 }

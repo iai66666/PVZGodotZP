@@ -418,6 +418,19 @@ public static class ChallengeMenuSelfTest
                   zhLoc.Get("GOLD_SUNFLOWER_TOOLTIP") == "你已经完成1次冒险咯!" &&
                   zhLoc.Get("GOLD_SUNFLOWER_TOOLTIP_PLURAL") == "你已经完成{COUNT} 次冒险！",
                 "trophy.localization.zhLawnStrings");
+            // v1.0.27 LawnDialog confirmations (port rewatch prompt + 1051 ConfirmQuit / shared buttons).
+            Check(enLoc != null && enLoc.Get("CREDITS_REWATCH_HEADER") == "Credits" &&
+                  enLoc.Get("CREDITS_REWATCH_BODY") == "Watch the credits again?" &&
+                  enLoc.Get("DIALOG_BUTTON_YES") == "YES" && enLoc.Get("DIALOG_BUTTON_NO") == "NO" &&
+                  enLoc.Get("DIALOG_BUTTON_OK") == "OK" && enLoc.Get("DIALOG_BUTTON_CANCEL") == "CANCEL" &&
+                  enLoc.Get("QUIT_HEADER") == "Quit" && enLoc.Get("QUIT_MESSAGE") == "Are you sure you wish to \nquit the game?" &&
+                  enLoc.Get("QUIT_BUTTON") == "Quit", "v127.localization.enConfirmKeys");
+            Check(zhLoc != null && zhLoc.Get("CREDITS_REWATCH_HEADER") == "制作人员名单" &&
+                  zhLoc.Get("CREDITS_REWATCH_BODY") == "再看一次制作人员名单？" &&
+                  zhLoc.Get("DIALOG_BUTTON_YES") == "是" && zhLoc.Get("DIALOG_BUTTON_NO") == "否" &&
+                  zhLoc.Get("DIALOG_BUTTON_CANCEL") == "取消" &&
+                  zhLoc.Get("QUIT_HEADER") == "退出" && zhLoc.Get("QUIT_MESSAGE") == "确定要退出游戏吗？" &&
+                  zhLoc.Get("QUIT_BUTTON") == "退出游戏", "v127.localization.zhConfirmKeys");
         }
         catch (Exception exception)
         {

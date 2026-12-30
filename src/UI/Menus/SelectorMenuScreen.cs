@@ -262,7 +262,7 @@ public partial class SelectorMenuScreen : Control
         // does the menu use the variant; otherwise it keeps the original definition unchanged.
         // Lazy: at 4:3/off no wide image is even read. The variant is built on the first real
         // 16:9+ON frame (or right here when launched at 1280x720 / 1920x1080 with the flag on).
-        _wideSelector = WidescreenArt.IsActive(this) ? WidescreenArt.TryBuildWideSelector(_originalSelector) : null;
+        _wideSelector = SelectorWideArtWanted() ? WidescreenArt.TryBuildWideSelector(_originalSelector) : null;
         _selectorArtWide = _wideSelector != null;
         _selector = _selectorArtWide ? _wideSelector! : _originalSelector;
         RegisterChangeUserPressTexture();
@@ -499,6 +499,11 @@ public partial class SelectorMenuScreen : Control
                 _background.HiddenTracks.Add(track.Name);
         }
         AddChild(_background);
+        // v1.0.27: advance the REAL BG_Left/BG_Center player before _menu (-10) and before
+        // this parent's _Process (0), so every reader of BG_Left (trophy, sparkles, hover) sees
+        // the same frame cursor that is drawn. With the default priority 0 the background lagged
+        // one frame behind the foreground after the anim_open -> anim_sign switch.
+        _background.ProcessPriority = -20;
         _background.Configure(_selector, "anim_open", loop: false, speed: MenuAnimFps / ReanimFps);
 
         CreateMenuForeground();
@@ -902,11 +907,8 @@ public partial class SelectorMenuScreen : Control
 
         var quit = MakeLabelButton("QuitBag", "menu_label_quit.png", "menu_label_quit_hl.png",
             bgRight + QuitBagOffset, new Vector2(57f, 37f), new Vector2(5f, 5f));
-        quit.Pressed += () =>
-        {
-            GD.Print("STARTUP selector quit");
-            GetTree().Quit();
-        };
+        // 1051 GameSelector_Quit -> LawnApp::ConfirmQuit (DIALOG_QUIT, green stone buttons).
+        quit.Pressed += OpenQuitConfirm;
         _labelButtons.Add(quit);
         _labelOffsets.Add(QuitBagOffset);
         _labelSizes.Add(new Vector2(57f, 37f));
@@ -1571,7 +1573,8 @@ public partial class SelectorMenuScreen : Control
         IsMoreSettingsOpen() ||
         IsAlmanacOverlayOpen() ||
         IsStoreOverlayOpen() ||
-        IsTrophyCreditsOpen();
+        IsTrophyCreditsOpen() ||
+        IsLawnConfirmOpen();
 
     /// <summary>R165: the ChallengeScreen-style select page currently covering the selector.</summary>
     public bool IsChallengeMenuOpen() =>

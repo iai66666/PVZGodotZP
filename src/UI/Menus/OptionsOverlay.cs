@@ -296,7 +296,7 @@ public partial class OptionsOverlay : Control
 
     private void DrawMoreSettingsButton()
     {
-        var hover = MoreSettingsButtonRect.HasPoint(GetLocalMousePosition() - _dialogDrag.Offset);
+        var hover = MoreSettingsButtonRect.HasPoint(PointerLocal - _dialogDrag.Offset);
         var down = _moreSettingsDown && hover;
         var chinese = Localization?.IsChinese == true;
         var label = L("MORE_SETTINGS", chinese ? "更多设置" : "More Settings");
@@ -327,7 +327,7 @@ public partial class OptionsOverlay : Control
 
     private void DrawOkButton()
     {
-        var hover = OkButtonRect.HasPoint(GetLocalMousePosition() - _dialogDrag.Offset);
+        var hover = OkButtonRect.HasPoint(PointerLocal - _dialogDrag.Offset);
         var down = _okDown && hover;
         var texture = down && _okDownTexture != null ? _okDownTexture : _okNormal;
         if (texture != null)
@@ -375,10 +375,16 @@ public partial class OptionsOverlay : Control
     /// At 4:3 the span is exactly the original (0,0,800,600) control rectangle.</summary>
     public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
 
+    private Vector2 PointerLocal => _pointerFromEvent ? _pointerLocal : GetLocalMousePosition();
+    private Vector2 _pointerLocal;
+    private bool _pointerFromEvent;
+
     public override void _GuiInput(InputEvent @event)
     {
         if (@event is InputEventMouseMotion motion)
         {
+            _pointerLocal = motion.Position;
+            _pointerFromEvent = true;
             if (_dialogDrag.IsDragging)
             {
                 // r107: clamp to the real visible span (16:9 1066x600 / 4:3 original 800x600).
@@ -400,6 +406,8 @@ public partial class OptionsOverlay : Control
         }
         if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left)
             return;
+        _pointerLocal = mouse.Position;
+        _pointerFromEvent = true;
         if (_dialogDrag.IsDragging)
         {
             // r87-dialogs: pointer-up ends the dialog drag and never clicks a widget it lands on.

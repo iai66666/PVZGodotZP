@@ -313,37 +313,26 @@ public partial class AlmanacOverlay
     {
         var rect = ZombiesButtonRect;
         var hovered = HoverButton == "zombie";
-        // GameButton::DrawStoneButton: button_left/middle/right repeated to width, height 46;
-        // label DwarvenTodcraft18GreenInset (BrightGreenInset when hovered), white.
-        var left = _texStoneLeft; var middle = _texStoneMiddle; var right = _texStoneRight;
-        if (left != null && middle != null && right != null)
-        {
-            var leftW = left.GetWidth();
-            var middleW = middle.GetWidth();
-            var rightW = right.GetWidth();
-            var x = rect.Position.X;
-            c.DrawTextureRect(left, new Rect2(x, rect.Position.Y, leftW, 46f), false, Colors.White);
-            x += leftW;
-            var repeat = (int)((rect.Size.X - leftW - rightW) / middleW);
-            while (repeat-- > 0)
+        var chinese = Localization?.IsChinese == true;
+        // v1.0.27: GameButton.cpp DrawStoneButton 14-47 via the shared painter. EN keeps
+        // DwarvenTodcraft18GreenInset / BrightGreenInset drawn White; CN previously drew a white
+        // cn15 label and now uses the original cn19 RGB(0,214,0) / RGB(0,255,0) fill with the
+        // native (-2,-1) black Inset shadow (AlmanacDialog.cpp 74-77 mDrawStoneButton=true).
+        StoneButtonArt.Draw(c, rect, _strings.Get("VIEW_ZOMBIES", "View Zombies"), false, hovered, chinese,
+            name => name switch
             {
-                c.DrawTextureRect(middle, new Rect2(x, rect.Position.Y, middleW, 46f), false, Colors.White);
-                x += middleW;
-            }
-            c.DrawTextureRect(right, new Rect2(x, rect.Position.Y, rightW, 46f), false, Colors.White);
-        }
-        else
-        {
-            c.DrawRect(rect, new Color(0.55f, 0.56f, 0.62f));
-        }
-        var font = hovered ? _fontZombieButtonHot ?? _fontZombieButton : _fontZombieButton;
-        if (font == null) return;
-        var label = _strings.Get("VIEW_ZOMBIES", "View Zombies");
-        var width = font.Measure(label, 1f);
-        var ascent = font.Base;
-        var xLabel = rect.Position.X + Mathf.Floor((rect.Size.X - width) / 2f) + 1f;
-        var yBaseline = rect.Position.Y + Mathf.Floor((rect.Size.Y - ascent / 6f - 1f + ascent) / 2f) - 4f;
-        DrawBaseline(c, font, label, xLabel, yBaseline, Colors.White);
+                "button_left.png" => _texStoneLeft,
+                "button_middle.png" => _texStoneMiddle,
+                "button_right.png" => _texStoneRight,
+                "button_down_left.png" => _texStoneDownLeft,
+                "button_down_middle.png" => _texStoneDownMiddle,
+                "button_down_right.png" => _texStoneDownRight,
+                _ => null,
+            },
+            name => name == "cn19"
+                ? (Localization?.Font ?? Localization?.OptionsFont)
+                : (name == "DwarvenTodcraft18BrightGreenInset" ? _fontZombieButtonHot ?? _fontZombieButton : _fontZombieButton),
+            new Color(0f, 214f / 255f, 0f, 1f), new Color(0f, 1f, 0f, 1f));
     }
 
     /// <summary>GameButton::Draw label formula: centered X, baseline from ascent.</summary>

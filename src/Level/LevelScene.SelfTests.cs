@@ -2887,6 +2887,7 @@ public partial class LevelScene
             MainMenuTrophyRules.Pluralize(2, "You've finished \nadventure 1 time!", "You've finished \nadventure {COUNT} times!") == "You've finished \nadventure 2 times!" &&
             MainMenuTrophyRules.Pluralize(3, "你已经完成1次冒险咯!", "你已经完成{COUNT} 次冒险！") == "你已经完成3 次冒险！");
 
+        RunAshShakeSelfTests();
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

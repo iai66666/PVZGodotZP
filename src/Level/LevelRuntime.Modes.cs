@@ -478,6 +478,10 @@ public sealed partial class LevelRuntime
                             ExplosionFx.SpawnPowie(fxLayer, cx, cy, _host.Assets.ReanimLibrary,
                                 actorHost, unchecked((uint)(nut.Id * 2654435761u) ^ (uint)_host.Tick));
                         }
+                        // v1.0.27 A02 / 1051 Plant.cpp 2429-2434: Powie particle ->
+                        // ShakeBoard(3,-4) -> Die. The port previously removed the nut
+                        // without ever starting the screen shake.
+                        _host.RequestScreenShake(3, -4, ScreenShakeRules.DefaultDurationTicks);
                         _host.Report(new ActorSceneEvent("bowling_explode", nut.Id, 90, string.Empty));
                         GD.Print($"LEVEL bowling explode x={cx:F1} y={cy:F1} row={nut.Row}");
                         Nuts.RemoveAt(i);
@@ -486,6 +490,10 @@ public sealed partial class LevelRuntime
 
                     // FOLEY_BOWLINGIMPACT (0x14, pitchRange -3, Rand(1)) -> shared board RNG, muted on replay.
                     _host.Audio.PlayCue("bowlingimpact");
+                    // v1.0.27 A03 / 1051 Plant.cpp 2439-2440: FOLEY_BOWLINGIMPACT ->
+                    // ShakeBoard(1,-2) -> armor/body damage. One request per hit; last
+                    // ShakeBoard call wins (same Board fields as the source).
+                    _host.RequestScreenShake(1, -2, ScreenShakeRules.DefaultDurationTicks);
                     var snapshot = target;
                     // Original Plant::UpdateBowling 2424-2452 branch order, from the PRE-HIT
                     // active armor classes: giant; DOOR shield once the nut is no longer

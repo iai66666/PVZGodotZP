@@ -2171,10 +2171,17 @@ public partial class LevelScene : Control
         _cutsceneDarkLayer.Visible = false;
         _zombiesWonLayer.Visible = false;
         _gameOverLayer.Visible = false;
-        var source = _assets.Reanim("ZombiesWon");
+        // v1.0.27 C09: 1051 CutScene::UpdateZombiesWon 1459-1468 creates REANIM_ZOMBIESWON;
+        // the retail asset ships one ZombiesWon reanim per language and the ONLY difference
+        // between the two JSONs is the image: ZombiesWon.json -> ZombiesWon_cn_rgba.png (CN
+        // green art) / ZombiesWon_en.json -> ZombiesWon_en_rgba.png ("THE ZOMBIES ATE YOUR
+        // BRAINS!"). Same 564x468 size and identical keyframes, so picking the definition by
+        // locale is the whole fix; the EN player used to show the CN art.
+        var reanimName = _loc.IsChinese ? "ZombiesWon" : "ZombiesWon_en";
+        var source = _assets.Reanim(reanimName) ?? _assets.Reanim("ZombiesWon");
         if (source == null)
         {
-            _assets.Warnings.Add("ZombiesWon reanim missing; house-entry brain screen disabled");
+            _assets.Warnings.Add($"ZombiesWon reanim missing ({reanimName}); house-entry brain screen disabled");
             return;
         }
         var cutsceneDefinition = WithExtraAnimations(source, new ReanimAnimation("ZombiesWonFull", 0, 23));
@@ -2192,8 +2199,8 @@ public partial class LevelScene : Control
             player.Pause();
             player.SeekNormalized(0f);
             _zombiesWonReanim = player;
-            GD.Print($"LEVEL ZombiesWon cutscene reanim ready tracks={cutsceneDefinition.Tracks.Count} " +
-                     $"fps={cutsceneDefinition.Fps} images={cutsceneDefinition.ImageFiles.Count} pos=(-220,0)");
+            GD.Print($"LEVEL ZombiesWon cutscene reanim ready reanim={reanimName} tracks={cutsceneDefinition.Tracks.Count} " +
+                     $"fps={cutsceneDefinition.Fps} images={string.Join(",", cutsceneDefinition.ImageFiles.Values)} pos=(-220,0)");
         }
         catch (Exception exception)
         {
@@ -2277,7 +2284,6 @@ public partial class LevelScene : Control
             }
         }
 
-        // Reanimation::mShakeOverride: 7000–8000 ms; deterministic shake (same at 30/60 fps).
         // r107: the green ZOMBIES ATE YOUR BRAINS! reanim is an 800-wide screen-space art
         // (its art centre is at local x~404.9, designed to sit on the 4:3 screen centre).
         // In 4:3 the board-shift layer is +220 and the old fixed -220 cancelled it exactly.
@@ -2285,13 +2291,20 @@ public partial class LevelScene : Control
         // the fixed -220 pushed the art to content-local -133 = screen x 0: the text was
         // off-centre to the left by the whole side band. Anchor it so layer+reanim = 0 in
         // every layout (4:3 -220 stays exactly the original value; 16:9 uses -87).
+        // v1.0.27 C01: node position is the un-shaken base only. The 1051 shake is NOT a
+        // translation of the whole reanim: CutScene::UpdateZombiesWon sets
+        // SetShakeOverride("ZombiesWon",1.0) at t=7000 / 0.0 at t=8000; the track instance
+        // is sampled once per 100 Hz Reanimation::Update and DrawTrack adds mShakeX/Y as
+        // the final matrix translation of that ONE track. The runtime already rolled those
+        // 100 (x,y) pairs from an isolated clone of its RNG; draw them here while the
+        // fullscreen/dark layer stays put. After 8000 the final offset is held until the
+        // anim_screen layer hides the track at LostTimeEnd.
         var position = new Vector2(-_zombiesWonLayer.Position.X, 0f);
-        // r114 accessibility: the existing HouseEntry/SetShakeOverride reanim shake is one of the
-        // 'any other shake' sources and is suppressed by video/screen_shake = OFF (the runtime
-        // timeline value HouseEntryShakeActive and its logs/tests stay byte-identical).
-        if (_runtime.HouseEntryShakeActive && MenuSettings.ScreenShakeEnabled)
-            position += new Vector2(Mathf.Sin(_runtime.Tick * 1.9f), Mathf.Sin(_runtime.Tick * 2.7f)) * 1.5f;
         _zombiesWonReanim.Position = position;
+        var shake = new Vector2(_runtime.HouseEntryShakeX, _runtime.HouseEntryShakeY);
+        if (!MenuSettings.ScreenShakeEnabled)
+            shake = Vector2.Zero; // r114 accessibility: timeline/draw values stay rolled.
+        _zombiesWonReanim.SetTrackShakeOffset("ZombiesWon", shake.X, shake.Y);
         _zombiesWonReanim.QueueRedraw();
         _cutsceneDarkLayer.QueueRedraw();
     }
@@ -2342,8 +2355,13 @@ public partial class LevelScene : Control
         // fixed source rects. Use the space above those buttons for the original R173 message.
         var dialogRect = special ? new Rect2(240f, 108f, 320f, 319f) : GameOverDialogRect;
         DrawNativeDialogFrame(canvas, dialogRect);
+        // v1.0.27 C10: 1051 LawnDialog ctor 52 sets the header font FONT_DWARVENTODCRAFT24
+        // (24 px) for every dialog including GameOverDialog (LawnDialog.cpp 441-470). The CN
+        // pak localizes that face to its 24 px CN header font (cn24b, same choice as the
+        // r165 LawnConfirmDialog HEADER / CreditScreen LawnDialog headers). The old cn36 was
+        // 1.5x too large: audit measured the CN title ink 142x31 px vs 1051 93x20 px.
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
         var title = survival
             ? (_loc.Text(_runtime.SurvivalDefinition?.NameKey ?? string.Empty, _runtime.Definition.DisplayName) ?? string.Empty).Trim()
@@ -2354,18 +2372,23 @@ public partial class LevelScene : Control
         var centerX = dialogRect.Position.X + dialogRect.Size.X * 0.5f;
         // contentInsets.top 35+15 (empty message) + 45 + ascent 27 = local baseline 122.
         var baseline = special ? dialogRect.Position.Y + 76f : GameOverDialogRect.Position.Y + 122f;
-        var titleScale = 1f;
+        // v1.0.27 C10: the port has no exact 1051 CN 24px GDI face; cn24b (26x24 bold cell) is
+        // the documented CN LawnDialog header face (r165 LawnConfirmDialog / CreditScreen
+        // dialogs). At 0.90 its ink is ~92x22 px vs the 1051 reference 93x20 (audit f12943),
+        // and shrinks toward the same ink bottom, so the center lands at y~287.7 (orig 287.5).
+        var titleScale = _loc.IsChinese ? 0.9f : 1f;
         if (special && titleFont != null)
         {
             var measured = titleFont.Measure(title, 1f);
-            if (measured > dialogRect.Size.X - 40f) titleScale = MathF.Max(0.55f, (dialogRect.Size.X - 40f) / measured);
+            if (measured * titleScale > dialogRect.Size.X - 40f)
+                titleScale = MathF.Max(0.55f, (dialogRect.Size.X - 40f) / measured);
         }
         GameOverLastTitle = title;
         GameOverLastBody = string.Empty;
-        if (_loc.IsChinese)
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, baseline, titleScale, ink, Colors.Black, 1);
-        else
-            DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, titleScale, ink);
+        // v1.0.27 C10: 1051 CN headers are plain gold glyphs (no black outline): the original
+        // reference f12943_gameover.png shows regular ~24px CN ink, 93x20 px. Draw both locales
+        // with the native font fill only (the old CN-only 1px black outline thickened cn36).
+        DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, titleScale, ink);
         if (special)
         {
             // CutScene::UpdateZombiesWon LostTimeEnd: GameOverDialog(SURVIVAL_DEATH_MESSAGE, true)
@@ -4670,6 +4693,11 @@ public partial class LevelScene : Control
 
     private void HandleBattleClick(Vector2 position)
     {
+        // v1.0.27 C05: CutScene::StartZombiesWon switches the board to SCENE_ZOMBIES_WON;
+        // Board::MouseDown/Board::KeyDown are not dispatched there. Ignore every board click
+        // (menu hit rect, suns, award coin, packets, shovel, hammer) for the 11 s cutscene.
+        if (_runtime.HouseEntryActive)
+            return;
         // v1.0.21 LAST_STAND onslaught button (original mStoreButton) is a board button.
         if (TryHandleLastStandButtonClick(position)) return;
         // R148 P48 Board::MouseDownCobcannonFire 3592-3611: a pending target-cursor click
@@ -4935,6 +4963,15 @@ public partial class LevelScene : Control
                 GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
                 AcceptEvent();
             }
+            return;
+        }
+        // v1.0.27 C07: during the house-entry cutscene the original is in SCENE_ZOMBIES_WON:
+        // Board::KeyDown Esc is gated by != SCENE_ZOMBIES_WON and CanPauseNow() rejects the
+        // non-playing scene, so Space/Enter/Esc/seed hotkeys must not pause or select cards.
+        if (_runtime.Phase == LevelPhase.Battle && _runtime.HouseEntryActive)
+        {
+            if (key.Keycode is Key.Escape or Key.Space or Key.Enter or Key.KpEnter)
+                AcceptEvent();
             return;
         }
         if (_runtime.Phase == LevelPhase.Lost)
@@ -7589,7 +7626,12 @@ public partial class LevelScene : Control
         // v1.0.21 Beghouled: CutScene::StartLevelIntro 667 hides mMenuButton for the entire
         // cutscene and CutScene::Update 1425 restores it only at StartPlaying. The generic port
         // HUD already omits it during Intro; suppress it for the 1830-tick READY SET PLANT band too.
-        if (!(BeghouledActive && _runtime.Phase == LevelPhase.ReadySetPlant))
+        // v1.0.27 C03/C08: CutScene::StartLevelIntro 667 and StartZombiesWon 1439 set
+        // mMenuButton->mBtnNoDraw = true; it is restored only when the cutscene is over
+        // (1425 / GameOverDialog ctor 469). The in-game MENU stone therefore exists only in
+        // the live Battle phase: not in LawnLay/ReadySetPlant/Intro, not in house-entry, not
+        // in Lost (the GameOver dialog adds its own MAIN_MENU button at 635,-10 at t=11000).
+        if (!cutscene && _runtime.Phase == LevelPhase.Battle)
             DrawMenuButton(canvas);
 
         if (cutscene || _runtime.Phase != LevelPhase.Battle)
@@ -7829,7 +7871,10 @@ public partial class LevelScene : Control
     /// </summary>
     private void DrawTooltip(CanvasItem canvas)
     {
-        if (_paused)
+        // v1.0.27 C06: Board::UpdateToolTip 3225 hides the tooltip in SCENE_ZOMBIES_WON;
+        // the bank is already hidden in the cutscene, so a hovered packet must not leave
+        // its cream tooltip floating over the cutscene / GameOver dialog.
+        if (_paused || _runtime.HouseEntryActive || _runtime.Phase != LevelPhase.Battle)
             return;
         if (_runtime.SlotMachineActive)
         {

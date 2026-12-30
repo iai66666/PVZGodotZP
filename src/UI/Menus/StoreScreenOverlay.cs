@@ -1476,41 +1476,24 @@ public partial class StoreScreenOverlay : Control
 
     /// <summary>DrawStoneButton (GameButton.cpp): tiled stone button images, button_down_* +1px while
     /// pressed, DwarvenTodcraft18GreenInset / BrightGreenInset (hover) ORIGINAL GREEN label; baseline formula</summary>
+    private static readonly Color CnGreen = new(0f, 214f / 255f, 0f, 1f);
+    private static readonly Color CnGreenHover = new(0f, 1f, 0f, 1f);
+
     private void DrawDialogButton(Rect2 rect, string label, bool hovered, bool pressed)
     {
-        var prefix = pressed ? "button_down_" : "button_";
-        var left = BaseTexture("images/" + prefix + "left.png");
-        var middle = BaseTexture("images/" + prefix + "middle.png");
-        var right = BaseTexture("images/" + prefix + "right.png");
-        var shift = pressed ? 1f : 0f;
-        var bx = rect.Position.X + shift; var by = rect.Position.Y + shift;
-        if (left != null && middle != null && right != null)
-        {
-            var lw = (int)left.GetWidth(); var rw = (int)right.GetWidth(); var mw = (int)middle.GetWidth();
-            var repeat = ((int)rect.Size.X - lw - rw) / Math.Max(1, mw);
-            DrawTexture(left, new Vector2(bx, by), Colors.White);
-            var ax = bx + lw;
-            for (var i = 0; i < repeat; i++) { DrawTexture(middle, new Vector2(ax, by), Colors.White); ax += mw; }
-            DrawTexture(right, new Vector2(ax, by), Colors.White);
-        }
-        else
-        {
-            DrawRect(rect, new Color(0.35f, 0.38f, 0.5f));
-        }
-        var measureFont = _fontDialogButton;
-        var font = hovered || pressed ? (_fontDialogButtonHover ?? _fontDialogButton) : _fontDialogButton;
-        if (font == null || measureFont == null)
-            return;
-        var ascent = measureFont.Base; // DwarvenTodcraft18* GetAscent = 21; CN face keeps its own metrics
-        var textW = (int)MathF.Round(measureFont.Measure(label, 1f));
-        var textX = bx + ((int)rect.Size.X - textW) / 2 + 1;
-        var textBaseline = by + ((int)rect.Size.Y - ascent / 6 - 1 + ascent) / 2 - 4;
-        // R155: original confirmation/OK/YES/NO text is bright green on both normal and hover
-        // faces (CN uses the same green). Previously modulated White, which lost the green.
-        DrawStoreFontBaselineLeft(this, font, label, textX, textBaseline, 1f, StoreDialogButtonTextColor);
+        // v1.0.27 GameButton.cpp DrawStoneButton 14-47 via the shared painter: EN
+        // DwarvenTodcraft18GreenInset / BrightGreenInset drawn White (green is baked in the
+        // font art); CN cn19 filled RGB(0,214,0) normal / RGB(0,255,0) hover or down with the
+        // native (-2,-1) black Inset shadow. The previous code modulated both faces pure green
+        // (losing the bright hover face) and had no CN shadow. Lawn stone button presses shift
+        // the label/cells +1 in x only; StoneButtonArt implements that exact layout.
+        StoneButtonArt.Draw(this, rect, label, pressed, hovered, _chinese,
+            name => BaseTexture("images/" + name),
+            name => name == "cn19"
+                ? _fontDialogButton
+                : (name == "DwarvenTodcraft18BrightGreenInset" ? _fontDialogButtonHover ?? _fontDialogButton : _fontDialogButton),
+            CnGreen, CnGreenHover);
     }
-
-    private static readonly Color StoreDialogButtonTextColor = new(0f, 1f, 0f, 1f);
 
     private static void DrawStoreFontBaselineLeft(CanvasItem canvas, MenuFont? font, string text, float x,
         float baselineY, float scale, Color color)

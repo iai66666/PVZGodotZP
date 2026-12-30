@@ -907,7 +907,7 @@
             "detonationParticle": "potato_mine",
             "detonationParticleOffsetX": 20,
             "detonationParticleOffsetY": 0,
-            "detonationParticleZIndex": 400000,
+            "detonationParticleRowBand": true,
             "damageFlagsRaw": 18,
             "shakeTicks": 12,
             "shakeX": 3,
@@ -2779,6 +2779,13 @@
         "scaleY": 1,
         "zIndex": 0,
         "evidence": "r116 3-5: Plant::DrawShadow 3810-3936 generic template for SEED_JALAPENO (not in the no-shadow early-return list, no JALAPENO special case): raw (-3,51), scale 1, night plantshadow2.png. Declared with the award-card metadata; consumed only when 3-6 activates the plant."
+      },
+      "plantAnimateShake": {
+        "minX": -1,
+        "maxX": 1,
+        "minY": -1,
+        "maxY": 1,
+        "evidence": "v1.0.27 A01: GOTY Plant.cpp 3453-3460 (Animate): SEED_CHERRYBOMB or SEED_JALAPENO and not ZEN_GARDEN -> mShakeOffsetX/Y = RandRangeFloat(-1,1), two shared-board RNG draws at the top of every plant update. P_03 CHERRY_BOMB already carried this block; P_21 JALAPENO was missing it, so TickAnimate returned without rolling or applying any fuse/body shake. Same roll and update-order contract as CHERRY_BOMB (including the DoSpecial->Die tick; Plant::Animate runs before Die in 1051)."
       },
       "attachment": null,
       "appearance": null,

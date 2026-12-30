@@ -1309,46 +1309,24 @@ public partial class ProfileDialogOverlay : Control
 
     private void DrawStoneButton(Rect2 rect, string label, bool hovered, bool down)
     {
-        var x = rect.Position.X + (down ? 1f : 0f);
-        var y = rect.Position.Y;
-        var left = down ? _buttonDownLeft ?? _buttonLeft : _buttonLeft;
-        var mid = down ? _buttonDownMid ?? _buttonMid : _buttonMid;
-        var right = down ? _buttonDownRight ?? _buttonRight : _buttonRight;
-        if (left != null && mid != null && right != null)
-        {
-            var repeat = (int)((rect.Size.X - left.GetWidth() - right.GetWidth()) / mid.GetWidth());
-            DrawTexture(left, new Vector2(x, y));
-            x += left.GetWidth();
-            for (var i = 0; i < repeat; i++)
+        // v1.0.27 GameButton.cpp DrawStoneButton via the shared painter. The old CN path used a
+        // generic 8-neighbour 1px outline around cn19 instead of the original (-2,-1) single
+        // Inset shadow and native cn glyph advances; EN keeps GreenInset/BrightGreenInset + White.
+        StoneButtonArt.Draw(this, rect, label, down, hovered, _chinese,
+            name => name switch
             {
-                DrawTexture(mid, new Vector2(x, y));
-                x += mid.GetWidth();
-            }
-            DrawTexture(right, new Vector2(x, y));
-        }
-        else
-        {
-            DrawRect(rect, new Color(0.34f, 0.35f, 0.45f, 1f));
-            DrawRect(rect, Colors.Black, false, 2f);
-        }
-        if (_chinese)
-        {
-            var font = _cnButtonFont ?? _linesFont;
-            if (font == null)
-                return;
-            var fill = hovered || down ? CnGreenHover : CnGreen;
-            var center = new Vector2(rect.Position.X + rect.Size.X * 0.5f + (down ? 1f : 0f),
-                rect.Position.Y + rect.Size.Y * 0.5f - 1f + (down ? 1f : 0f));
-            font.DrawCenteredWithOutline(this, label, center, 1f, fill, Colors.Black, 1);
-            return;
-        }
-        var buttonFont = hovered || down ? _buttonFontHover : _buttonFont;
-        if (buttonFont == null)
-            return;
-        var baseline = rect.Position.Y + (down ? 1f : 0f) +
-                       (rect.Size.Y - buttonFont.Base / 6f - 1f + buttonFont.Base) / 2f - 4f;
-        var penX = rect.Position.X + (down ? 1f : 0f) + (rect.Size.X - buttonFont.Measure(label, 1f)) * 0.5f + 1f;
-        DrawBaseline(buttonFont, label, penX, baseline, Colors.White);
+                "button_left.png" => _buttonLeft,
+                "button_middle.png" => _buttonMid,
+                "button_right.png" => _buttonRight,
+                "button_down_left.png" => _buttonDownLeft ?? _buttonLeft,
+                "button_down_middle.png" => _buttonDownMid ?? _buttonMid,
+                "button_down_right.png" => _buttonDownRight ?? _buttonRight,
+                _ => null,
+            },
+            name => name == "cn19"
+                ? (_cnButtonFont ?? _linesFont)
+                : (name == "DwarvenTodcraft18BrightGreenInset" ? _buttonFontHover ?? _buttonFont : _buttonFont),
+            CnGreen, CnGreenHover);
     }
 
     private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color)

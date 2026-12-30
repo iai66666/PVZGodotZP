@@ -299,8 +299,10 @@ public static partial class ActorSimulation
         if (actor.IsPlant && actor.Squished)
         {
             PlantAnimateRng.TickAnimate(actor, host.Rng);
-            // Squished plants still run Animate + UpdateReanim in the source: a squished DoomShroom
-            // whose anim_explode already carries the shake override keeps consuming the track draws.
+            // Squished plants still run Plant::Animate (so Cherry/Jalapeno keep the two body-shake
+            // draws), but Plant::Squish already ran RemoveEffects: UpdateReanim has no body reanim.
+            // ReanimShakeRules.ActiveEntry therefore returns null for Squished and consumes no
+            // DoomShroom track draws (v1.0.27 A06).
             ReanimShakeRules.Tick(actor, host.Rng);
             // Plant::Animate still decrements countdowns before its mSquished early return.
             actor.TickEatenCountdowns(host.Tick);
@@ -600,6 +602,18 @@ public static partial class ActorSimulation
         // this also continues any already-falling death for ordinary zombies. No StepClimb/
         // ordinary StepFalling alive path is used after death.
         if (actor.Falling) StepFalling(actor);
+        // v1.0.27 A04: Zombie::UpdateDeath 9061-9071 for GARGANTUAR / REDEYE GARGANTUAR.
+        // ShouldTriggerTimedEvent(.89) -> ShakeBoard(0,3), else (.98) -> ShakeBoard(0,1).
+        // UpdateDeath runs after UpdateZombieFalling and before UpdateReanim in the source, so
+        // test the death cursor BEFORE AdvanceDeathTimeline advances it on this tick, using the
+        // same [mLastFrameTime, mAnimTime) half-open interval as the falling cue.
+        if (actor.Definition.HasComponent("gargantuar") && actor.HasOriginalDeathTimeline &&
+            actor.DeathStarted && !actor.RemoveRequested && actor.DeathAnimLastTime > 0f &&
+            actor.DeathRateFps > 0f)
+        {
+            if (GargantuarDeathShakeRules.Triggered(actor.DeathAnimLastTime, actor.DeathAnimTime) is { } deathShake)
+                host.ScreenShakeRequest(deathShake.X, deathShake.Y, ScreenShakeRules.DefaultDurationTicks);
+        }
         // Zombie::Animate -> UpdateDeath runs before UpdateReanim every dying tick.
         // Once the death clip passes the original normalized fall time, the body
         // hits the ground and plays FOLEY_ZOMBIE_FALLING (id 0x1c, two variants).

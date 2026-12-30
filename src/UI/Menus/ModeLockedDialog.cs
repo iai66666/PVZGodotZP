@@ -225,10 +225,14 @@ public partial class ModeLockedDialog : Control
 
     public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
 
+    private Vector2 _pointerLocal;
+    private bool _pointerFromEvent;
+    private Vector2 PointerLocal => _pointerFromEvent ? _pointerLocal : GetLocalMousePosition();
+
     public override void _Process(double delta)
     {
         if (_closed) return;
-        var hover = _okRect.HasPoint(GetLocalMousePosition());
+        var hover = _okRect.HasPoint(PointerLocal);
         if (hover == _hoverOk) return;
         _hoverOk = hover;
         QueueRedraw();
@@ -237,6 +241,12 @@ public partial class ModeLockedDialog : Control
     public override void _GuiInput(InputEvent @event)
     {
         if (_closed) return;
+        if (@event is InputEventMouseMotion motion)
+        {
+            _pointerLocal = motion.Position;
+            _pointerFromEvent = true;
+            return;
+        }
         if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left)
         {
             if (mouse.Pressed)
@@ -354,35 +364,24 @@ public partial class ModeLockedDialog : Control
 
     private void DrawStoneButton()
     {
-        var x = _okRect.Position.X + (_pressedOk ? 1f : 0f);
-        var y = _okRect.Position.Y;
-        var left = _pressedOk ? _buttonDownLeft ?? _buttonLeft : _buttonLeft;
-        var mid = _pressedOk ? _buttonDownMid ?? _buttonMid : _buttonMid;
-        var right = _pressedOk ? _buttonDownRight ?? _buttonRight : _buttonRight;
-        if (left != null && mid != null && right != null)
-        {
-            var repeat = (int)((_okRect.Size.X - left.GetWidth() - right.GetWidth()) / mid.GetWidth());
-            DrawTexture(left, new Vector2(x, y)); x += left.GetWidth();
-            for (var i = 0; i < repeat; i++) { DrawTexture(mid, new Vector2(x, y)); x += mid.GetWidth(); }
-            DrawTexture(right, new Vector2(x, y));
-        }
-        else DrawRect(_okRect, new Color(0.34f, 0.35f, 0.45f, 1f));
-        if (_chinese)
-        {
-            var font = _cnButtonFont ?? _linesFont;
-            if (font == null) return;
-            var fill = _hoverOk || _pressedOk ? CnGreenHover : CnGreen;
-            var center = new Vector2(_okRect.Position.X + _okRect.Size.X * 0.5f + (_pressedOk ? 1f : 0f),
-                _okRect.Position.Y + _okRect.Size.Y * 0.5f - 1f + (_pressedOk ? 1f : 0f));
-            font.DrawCenteredWithOutline(this, _okLabel, center, 1f, fill, Colors.Black, 1);
-            return;
-        }
-        var buttonFont = _hoverOk || _pressedOk ? _buttonFontHover : _buttonFont;
-        if (buttonFont == null) return;
-        var baseline = _okRect.Position.Y + (_pressedOk ? 1f : 0f) +
-                       (_okRect.Size.Y - buttonFont.Base / 6f - 1f + buttonFont.Base) / 2f - 4f;
-        var penX = _okRect.Position.X + (_pressedOk ? 1f : 0f) + (_okRect.Size.X - buttonFont.Measure(_okLabel, 1f)) * 0.5f + 1f;
-        DrawBaseline(buttonFont, _okLabel, penX, baseline, Colors.White);
+        // v1.0.27 GameButton.cpp DrawStoneButton via the shared painter: EN
+        // GreenInset/BrightGreenInset + White; CN cn19 RGB(0,214,0)/(0,255,0) hover/down with
+        // the original (-2,-1) Inset shadow (replaces the old 1px all-around outline).
+        StoneButtonArt.Draw(this, _okRect, _okLabel, _pressedOk, _hoverOk, _chinese,
+            name => name switch
+            {
+                "button_left.png" => _buttonLeft,
+                "button_middle.png" => _buttonMid,
+                "button_right.png" => _buttonRight,
+                "button_down_left.png" => _buttonDownLeft ?? _buttonLeft,
+                "button_down_middle.png" => _buttonDownMid ?? _buttonMid,
+                "button_down_right.png" => _buttonDownRight ?? _buttonRight,
+                _ => null,
+            },
+            name => _chinese
+                ? (name == "cn19" ? (_cnButtonFont ?? _linesFont) : null)
+                : (name == "DwarvenTodcraft18BrightGreenInset" ? _buttonFontHover ?? _buttonFont : _buttonFont),
+            CnGreen, CnGreenHover);
     }
 
     private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color)

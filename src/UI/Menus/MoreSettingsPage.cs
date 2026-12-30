@@ -542,7 +542,7 @@ public partial class MoreSettingsPage : Control
     // ---------------------------------------------------------------------
     private void DrawFpsDisplayEntryButton()
     {
-        var mouse = GetLocalMousePosition();
+        var mouse = HotkeyHoverPoint;
         var hover = FpsDisplayButtonRect.HasPoint(mouse);
         var chinese = Localization?.IsChinese == true;
         var label = chinese ? "帧率与显示" : "FPS & Display";
@@ -557,7 +557,7 @@ public partial class MoreSettingsPage : Control
         var chinese = Localization?.IsChinese == true;
         var title = chinese ? "帧率与显示" : "FPS & Display";
         DrawSubpageTitle(title);
-        var mouse = GetLocalMousePosition();
+        var mouse = HotkeyHoverPoint;
         // One button, not a grid: every click advances the persisted four-tier cycle and the
         // caption immediately re-renders the new current value in the original stone style.
         var hover = FpsLimitCycleButtonRect.HasPoint(mouse);
@@ -707,7 +707,7 @@ public partial class MoreSettingsPage : Control
 
     private void DrawHotkeysEntryButton()
     {
-        var mouse = GetLocalMousePosition();
+        var mouse = HotkeyHoverPoint;
         var hover = HotkeysButtonRect.HasPoint(mouse);
         var chinese = Localization?.IsChinese == true;
         var label = chinese ? "快捷键" : "Hotkeys";
@@ -735,7 +735,7 @@ public partial class MoreSettingsPage : Control
             DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
         }
         DrawHotkeyHint(chinese);
-        var mouse = GetLocalMousePosition();
+        var mouse = HotkeyHoverPoint;
         var hoverRow = HotkeyRowIndexAt(HotkeyHoverPoint);
         for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
         {
@@ -851,7 +851,7 @@ public partial class MoreSettingsPage : Control
 
     private void DrawBackButton()
     {
-        var hover = BackButtonRect.HasPoint(GetLocalMousePosition());
+        var hover = BackButtonRect.HasPoint(HotkeyHoverPoint);
         var down = _backDown && hover;
         var texture = down && _backDownTexture != null ? _backDownTexture : _backNormal;
         if (texture != null)

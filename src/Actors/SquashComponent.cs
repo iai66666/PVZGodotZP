@@ -289,8 +289,12 @@ public sealed class SquashComponent : IActorComponent
             // reanim; the two source sound requests keep their Foley/sample split.
             // r118 residual-b B-01: the real REANIM_SPLASH (Plant.cpp 1556) replaces the
             // pool_splash particle stand-in; offset/scale 1/1/renderOrder+1 are source values.
+            // v1.0.27 A08 / 1051 Plant.cpp 1522 + 1555: rising Squash stores
+            // mRenderOrder=MakeRenderOrder(PARTICLE,row,0), then the water landing
+            // AddReanimation uses mRenderOrder + 1. Keep the source one-slot suborder
+            // above same-row PARTICLE effects instead of tying at Particle(row).
             context.Splash(actor.X + _waterLandParticleOffsetX, actor.Y + _waterLandParticleOffsetY,
-                RowBandZ.Particle(actor.Row), 1f, 1f);
+                RowBandZ.Particle(actor.Row) + 1, 1f, 1f);
             if (_waterLandCue.Length > 0)
                 context.Cue(_waterLandCue);
             if (_waterSplashCue.Length > 0)

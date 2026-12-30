@@ -308,10 +308,9 @@ public sealed partial class CreditScreenOverlay : Control
     private void JumpToNextPhaseForSync()
     {
         var next = Math.Min(_phase + 1, PhaseEnd);
-        _creditParticleStates.Clear();
-        _creditParticleAdditiveStates.Clear();
-        _creditStrobeTicks.Clear();
-        _creditFogState = null;
+        // 1051 JumpToFrame (CreditScreen.cpp 1458) calls EffectSystemFreeAll; only this sync
+        // fallback clears effect systems (ordinary phase switches keep them, UpdateMovie).
+        ClearCreditEffectStates();
         _tickAccumulator = 0d;
         if (next >= PhaseEnd)
         {
@@ -343,6 +342,10 @@ public sealed partial class CreditScreenOverlay : Control
         {
             _phaseCounter++;
             _phaseTicks++;
+            // v1.0.27: 1051 Update calls UpdateMovie() in CREDITS_END every Update, so the
+            // global effect system keeps stepping in END (and Draw draws live particles above
+            // the final credits). Our END particle layer sources _creditParticleStates.
+            AdvanceCreditEffects();
             if (_phaseCounter == EndButtonRevealTick)
                 GD.Print($"CREDITS END buttons visible tick={_tickCount} counter={_phaseCounter}");
             return;
@@ -384,6 +387,11 @@ public sealed partial class CreditScreenOverlay : Control
         UpdateCreditDoorClip();
         QueueAllLayersRedraw();
 
+        // v1.0.27: 1051 UpdateMovie 1125-1143 updates the effect system BEFORE checking the
+        // phase switch; the phase switch only dies the old credits reanim. Existing particle
+        // systems therefore step once per tick here and keep their state across phases.
+        AdvanceCreditEffects();
+
         var finished = StageFinished;
         if (_phase == PhaseMain1 && finished)
         {
@@ -405,7 +413,6 @@ public sealed partial class CreditScreenOverlay : Control
 
         var cur = CurrentAnimTime();
         _lastAnimTime = cur;
-        AdvanceCreditEffects(); // 1051 EffectSystem::Update runs before the timed events add new systems
         UpdateTimedEvents(before, cur);
         UpdateBrainAndSunflowerTiming();
         ApplySunflowerImageOverride();
@@ -496,7 +503,12 @@ public sealed partial class CreditScreenOverlay : Control
     private static int AnimateCurve(int timeStart, int timeEnd, int timeAge, int posStart, int posEnd, int curve)
     {
         var t = (timeAge - timeStart) / (float)(timeEnd - timeStart);
-        return Mathf.RoundToInt(CurveEvaluateClamped(t, posStart, posEnd, curve));
+        // v1.0.27 (B19): 1051 TodAnimateCurve uses FloatRoundToInt (TodCommon.h 135:
+        // value>0 ? +0.5 : -0.5), i.e. round half away from zero. Mathf.RoundToInt is banker's
+        // rounding: the END fade alpha was 178 instead of 179 at counter 65 and 76 instead of
+        // 77 at counter 85 (each exactly x.5). Visible as a 1-LSB black-overlay difference.
+        var v = CurveEvaluateClamped(t, posStart, posEnd, curve);
+        return (int)(v > 0f ? v + 0.5f : v - 0.5f);
     }
 
     // 1051 CreditScreen::UpdateMovie lines 1330-1420: flying brain + singing sunflower.
@@ -700,10 +712,7 @@ public sealed partial class CreditScreenOverlay : Control
         BeginPhase(PhaseMain1);
         StartCreditsMusic();
         _syncStartMsec = (long)Time.GetTicksMsec();
-        _creditParticleStates.Clear();
-        _creditParticleAdditiveStates.Clear();
-        _creditStrobeTicks.Clear();
-        _creditFogState = null;
+        ClearCreditEffectStates();
         _tickAccumulator = 0d;
         QueueRedraw();
     }

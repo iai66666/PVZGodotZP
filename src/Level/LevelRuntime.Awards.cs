@@ -13,9 +13,32 @@ public sealed partial class LevelRuntime
     public bool LevelAwardFromBoss => _levelAwardFromBoss;
     public float LevelAwardGroundY => _levelAwardGroundY;
 
+    // v1.0.27 C01: CutScene::UpdateZombiesWon SetShakeOverride('ZombiesWon',1.0) at
+    // t==7000, 0.0 at t==8000. Reanimation::Update samples two RandRangeFloat(-1,1)
+    // draws for every track whose mShakeOverride != 0, once per 100 Hz update. The
+    // draws come from a CLONE of the runtime RNG taken when the loss cutscene starts:
+    // visually identical global-stream semantics at this point, but presentation never
+    // advances/mutates the gameplay RNG. After t==8000 the last sampled offset is HELD
+    // (mShakeX/mShakeY are not cleared by SetShakeOverride 0); anim_screen hides the
+    // ZombiesWon track at t==11000.
+    private Mt19937? _houseEntryShakeRng;
+    private float _houseEntryShakeX;
+    private float _houseEntryShakeY;
+    private int _houseEntryShakeDrawTicks;
+    public float HouseEntryShakeX => _houseEntryShakeX;
+    public float HouseEntryShakeY => _houseEntryShakeY;
+    public int HouseEntryShakeDrawTicks => _houseEntryShakeDrawTicks;
+
     private void BeginHouseEntry(ActorSnapshot zombie)
     {
         ResetScreenEffects(); // r114: a board shake / flash never freezes into the loss cutscene
+        // v1.0.27 C02: Board::ZombiesWon 5131 ClearAdvice(ADVICE_NONE). The 1-1 tutorial
+        // "点击拾取种子" hint stayed pinned over the whole cutscene and the GameOver dialog.
+        ClearBoardAdvice();
+        _houseEntryShakeRng = _rng.Clone();
+        _houseEntryShakeX = 0f;
+        _houseEntryShakeY = 0f;
+        _houseEntryShakeDrawTicks = 0;
         _houseEntryActive = true;
         _houseEntryTicks = 0;
         _houseEntryRow = 2;             // WalkIntoHouse: day lawn forces row 2 / mPosY=290
@@ -84,6 +107,16 @@ public sealed partial class LevelRuntime
             GD.Print($"LEVEL house entry SetShakeOverride(ZombiesWon,1.0) t={t}ms");
         if (t == HouseEntryShakeEndMs)
             GD.Print($"LEVEL house entry SetShakeOverride(ZombiesWon,0.0) t={t}ms");
+        // EffectSystem::Update after CutScene::Update: Reanimation::Update runs on the
+        // same 7000 ms tick after the override is set. 100 Hz-only draws => 30/60 fps
+        // windows see the same 100 sampled (x,y) pairs. No draw at 8000; hold 7990 value.
+        if (t is >= HouseEntryShakeStartMs and < HouseEntryShakeEndMs)
+        {
+            _houseEntryShakeRng ??= _rng.Clone();
+            _houseEntryShakeX = (float)(_houseEntryShakeRng.NextFloatRange(2.0) - 1.0);
+            _houseEntryShakeY = (float)(_houseEntryShakeRng.NextFloatRange(2.0) - 1.0);
+            _houseEntryShakeDrawTicks++;
+        }
 
         if (t >= HouseEntryScreenMs)
         {
@@ -428,6 +461,11 @@ public sealed partial class LevelRuntime
             return false;
         _houseEntryActive = true;
         _houseEntryTicks = 0;
+        ClearBoardAdvice(); // v1.0.27 C02: same Board::ZombiesWon ClearAdvice as BeginHouseEntry
+        _houseEntryShakeRng = _rng.Clone();
+        _houseEntryShakeX = 0f;
+        _houseEntryShakeY = 0f;
+        _houseEntryShakeDrawTicks = 0;
         _houseEntryRow = 2;             // WalkIntoHouse forces row 2 / y 290
         _houseEntryHandle = 0;
         _houseEntryStartX = startX;

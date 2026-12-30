@@ -109,7 +109,7 @@ public partial class SelectorMenuScreen
         _originalSelector = _localization?.SelectorScreen
                             ?? _assets.Reanim("SelectorScreen")
                             ?? throw new InvalidOperationException("SelectorScreen reanim missing after HD refresh");
-        _wideSelector = WidescreenArt.IsActive(this) ? WidescreenArt.TryBuildWideSelector(_originalSelector) : null;
+        _wideSelector = SelectorWideArtWanted() ? WidescreenArt.TryBuildWideSelector(_originalSelector) : null;
         _selectorArtWide = _wideSelector != null;
         _selector = _selectorArtWide ? _wideSelector! : _originalSelector;
         _pressSymbolRegistered = false;
@@ -141,9 +141,22 @@ public partial class SelectorMenuScreen
                  $"ms={Time.GetTicksMsec() - started} {HdTexturePack.Describe()}");
     }
 
+    /// <summary>v1.0.27 layout root fix: only select the 1066-wide S1 selector art when the
+    /// whole native-wide picture is visible (logical visible width >= 1066, e.g. 1280x720 and
+    /// 1920x1080 at 16:9). A 4:3-window/16:9-setting combination (800 logical width) and 16:10
+    /// (960 logical width) previously used the wide variant with its 133px side bands cropped,
+    /// which removed the 1051 BG_Left-relative trophy at content x=-123. Those now keep the
+    /// original 800x600 selector art (black bars when the logical viewport is wider than 800),
+    /// so the trophy sits at the 4:3 position (screen 10,310.2) and moves with BG_Left at every
+    /// resolution/setting, with no per-trophy clamping.
+    /// This is selector-local on purpose: other screens keep WidescreenArt.IsActive's contract.</summary>
+    private bool SelectorWideArtWanted() =>
+        WidescreenArt.IsActive(this) &&
+        WidescreenLayout.VisibleSize(this).X >= WidescreenArt.WideWidth - 0.5f;
+
     /// <summary>
-    /// Called each frame before menu animation updates. A real 16:9 viewport + complete local
-    /// wide art selects the S1 variant; OFF / 4:3 / non-16:9 / missing art uses the original.
+    /// Called each frame before menu animation updates. Only a full 1066-wide viewport + complete
+    /// local wide art selects the S1 variant; OFF / 4:3 / 16:10 / missing art uses the original.
     /// Only Sign/Idle can toggle (the More Settings entry is reachable only then), so rebuilding
     /// the presentation at the finished anim_sign pose never interrupts anim_open.
     /// </summary>
@@ -153,7 +166,7 @@ public partial class SelectorMenuScreen
             return;
         if (_phase is not (Phase.Sign or Phase.Idle) || _transitioning)
             return;
-        var wantWide = WidescreenArt.IsActive(this);
+        var wantWide = SelectorWideArtWanted();
         if (!wantWide)
         {
             if (_selectorArtWide)

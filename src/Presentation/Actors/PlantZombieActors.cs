@@ -1239,11 +1239,17 @@ public sealed partial class PlantActor : Actor
                 {
                     // r39 ProximityMineComponent DoSpecial: NOT a Powie — original PARTICLE_POTATO_MINE
                     // (id30: Mashed/LowParts/HighParts/"SPUDOW" Word/Flash), emitted at the explosion
-                    // centre + (20,0) = (mX+40, mY+40), RENDER_LAYER_TOP (z 45).
+                    // centre + (20,0) = (mX+40, mY+40). v1.0.27 A07 / 1051 Plant.cpp 4424-4425:
+                    // its render order is Board::MakeRenderOrder(PARTICLE, mRow, 0), i.e. the
+                    // row-relative particle band — NOT RenderLayer::TOP. The old data/comment used
+                    // TOP (400000 → LevelLayerZ.TopParticle), drawing the whole explosion over higher rows.
+                    var mineParticleZ = mine.GetBool("detonationParticleRowBand", false)
+                        ? RowBandZ.Particle(State.Row)
+                        : mine.GetInt("detonationParticleZIndex", 45);
                     SpawnParticleEffect(mineParticle,
                         evt.X + mine.GetFloat("detonationParticleOffsetX", 0f),
                         evt.Y + mine.GetFloat("detonationParticleOffsetY", 0f),
-                        mine.GetInt("detonationParticleZIndex", 45));
+                        mineParticleZ);
                 }
                 break;
             case ActorEventType.ChewParticle:

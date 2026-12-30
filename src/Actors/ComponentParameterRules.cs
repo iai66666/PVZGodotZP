@@ -90,6 +90,9 @@ public static class ComponentParameterRules
                 N("riseParticleOffsetX"), N("riseParticleOffsetY"), I("riseParticleZIndex"),
                 N("riseRateFps"), S("detonationParticle"), N("detonationParticleOffsetX"),
                 N("detonationParticleOffsetY"), I("detonationParticleZIndex"),
+                // v1.0.27 A07: PotatoMine DoSpecial uses MakeRenderOrder(PARTICLE,row,0),
+                // a row-relative particle layer (not RenderLayer::TOP like the other ashes).
+                B("detonationParticleRowBand"),
                 LegacyI("shakeTicks"), LegacyI("shakeX"), LegacyI("shakeY")),
             ["meleeConsume"] = Specs(
                 I("biteTicks"), I("digestTicks"), I("swallowTicks"), I("biteAnimationTicks"),

@@ -22,6 +22,7 @@ public sealed partial class CreditScreenOverlay
     private CreditScreenDrawLayer? _wideBackdropLayer;
     private CreditScreenDrawLayer? _wideBackgroundLayer;
     private Control? _boardClipRoot;
+    private ParticleStateLayer? _endParticleLayer;
     private CreditScreenDrawLayer? _widePanelMaskLayer;
     private CreditScreenDrawLayer? _bgFxLayer;
     private CreditScreenDrawLayer? _midFxLayer;
@@ -108,7 +109,19 @@ public sealed partial class CreditScreenOverlay
             p.Advance(delta);
             p.QueueRedraw();
         }
+        // v1.0.27 (B21): 1051 Reanimation::Update updates a newly created attacher reanim inside
+        // the same Update via AttachmentUpdateAndSetMatrix -> Attachment::Update. Our level-1
+        // children are advanced above, but grandchildren created in UpdateAttachmentsFor were
+        // only advanced on the NEXT tick. Advance the newly added clocks right away.
+        var attachmentCount = _attachmentPlayers.Count;
         UpdateAttachmentsFor(_attachmentHostClocks);
+        for (var i = attachmentCount; i < _attachmentPlayers.Count; i++)
+        {
+            var p = _attachmentPlayers[i];
+            if (!GodotObject.IsInstanceValid(p) || p.IsQueuedForDeletion()) continue;
+            p.Advance(delta);
+            p.QueueRedraw();
+        }
         AdvanceCreditBlinks(delta);
     }
 
@@ -207,15 +220,6 @@ public sealed partial class CreditScreenOverlay
         RegisterPhaseRedraw(_midFxLayer);
         BuildHostSequence(_rootHost, 2, doorClipInner, _stagePlayers, skipAttachments: false, groupMap: groups);
 
-        // v1.0.26 true 16:9: 1051 Main3 frames 240..299 draw the 801x801 Credits_CircleFade
-        // black-out around the closing circular window. That square only covers the 800-wide
-        // 4:3 board; without masking, the wide background shows in the side bands and the
-        // "fade to black" becomes a black square in the middle. Black the two side bands while
-        // any CircleFade image track is visible (strobe/fog/group3 still draw above this).
-        _widePanelMaskLayer = MakeFx("CreditWidePanelSideMask", DrawWidePanelSideMask);
-        _stageRoot.AddChild(_widePanelMaskLayer);
-        RegisterPhaseRedraw(_widePanelMaskLayer);
-
         _maskFxLayer = MakeFx("CreditMaskEffects", DrawMaskEffects);
         _boardClipRoot.AddChild(_maskFxLayer);
         RegisterPhaseRedraw(_maskFxLayer);
@@ -279,6 +283,14 @@ public sealed partial class CreditScreenOverlay
     private static bool IsAttacherTrackName(string name) =>
         name.StartsWith("attacher__", StringComparison.OrdinalIgnoreCase);
 
+    private static bool TrackHasCircleFade(ReanimDefinition def, ReanimTrack track)
+    {
+        foreach (var f in track.Frames)
+            if (f.F >= 0f && string.Equals(f.Image, "IMAGE_REANIM_CREDITS_CIRCLEFADE", StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
     private static bool TrackHasImage(ReanimDefinition def, ReanimTrack track)
     {
         foreach (var f in track.Frames)
@@ -310,7 +322,12 @@ public sealed partial class CreditScreenOverlay
             };
             parent.AddChild(p);
             p.SetProcess(false);
-            p.ConfigureFrameRange(def, host.Label, host.StartFrame, host.EndFrame, host.Loop, host.Rate / Math.Max(0.001f, def.Fps));
+            // v1.0.27 (B20): non-loop clips sample mAnimTime*(count-1); give the image player the
+            // compensated speed so its own cursor equals the 1051 frame position (clock stays raw).
+            var fcount = Math.Max(1, host.EndFrame - host.StartFrame + 1);
+            var baseSpeed = host.Rate / Math.Max(0.001f, def.Fps);
+            var imageSpeed = !host.Loop && fcount > 1 ? baseSpeed * (fcount - 1f) / fcount : baseSpeed;
+            p.ConfigureFrameRange(def, host.Label, host.StartFrame, host.EndFrame, host.Loop, imageSpeed);
             foreach (var t in def.Tracks)
                 if (!names.Contains(t.Name)) p.HiddenTracks.Add(t.Name);
             p.Tint = host.ColorOverride;
@@ -333,6 +350,7 @@ public sealed partial class CreditScreenOverlay
             textRun.Clear();
         }
 
+        var circleMaskInserted = false;
         void AddAttachContainer(ReanimTrack track)
         {
             if (skipAttachments) return;
@@ -351,6 +369,22 @@ public sealed partial class CreditScreenOverlay
             }
 
             var hasImage = TrackHasImage(def, track);
+            // v1.0.27 (B22): the Main3 iris wipe (Credits_CircleFade cels on root tracks 52..57,
+            // render group 2) must draw ABOVE the 16:9 side-band mask, while the group2 attachers
+            // (dancing zombies, tracks 13..51) must stay below it (they would otherwise leak
+            // 3-4% bright pixels into the side bands during the closed hold 256..299). Insert
+            // the mask as a marker layer in the track order right before the first CircleFade
+            // image track; it is a no-op outside those 240..299 frames.
+            if (hasImage && !circleMaskInserted && TrackHasCircleFade(def, track))
+            {
+                FlushImages();
+                FlushText();
+                var maskLayer = MakeFx(host.Clock.Name + "_circleSideMask", DrawWidePanelSideMask);
+                parent.AddChild(maskLayer);
+                RegisterPhaseRedraw(maskLayer);
+                _widePanelMaskLayer = maskLayer;
+                circleMaskInserted = true;
+            }
             var isText = !hasImage && textSet.Contains(track);
             var isAttacher = IsAttacherTrackName(track.Name);
 
@@ -404,11 +438,12 @@ public sealed partial class CreditScreenOverlay
         _lastAnimTime = 0f;
         _brainDraw = false;
         _brainPosValid = false;
-        // v1.0.26: 1051 PlayReanim/JumpToFrame -> EffectSystemFreeAll() drops every particle
-        // system of the previous phase. Without this the old strobe/rayswipe/zombie-head-wipe/
-        // fog systems stay alive in _creditParticleStates and are drawn by the NEW phase's
-        // particle layer (and strobe) for whatever lifetime they had left.
-        ClearCreditEffectStates();
+        // v1.0.27 (Undo B04): 1051 CreditScreen::UpdateMovie 1125-1140 runs
+        // mEffectSystem->Update() every tick and PlayReanim only ReanimationDie()s the old
+        // credits reanim. Effect systems are NOT freed on a phase switch: strobe/rayswipe/
+        // zombieheadwipe/melon/fog keep playing until their own lifetime (or the explicit
+        // frame 248/336 die). Only the old stage reanim/hosts/attachers are removed (BeginPhase
+        // -> ClearStage). EffectSystemFreeAll is only for JumpToFrame (sync jump) and Replay.
         BeginPhase(phase);
     }
 
@@ -434,10 +469,17 @@ public sealed partial class CreditScreenOverlay
         _phaseTicks = 0;
         _brainDraw = false;
         _brainPosValid = false;
-        _creditParticleStates.Clear();
-        _creditParticleAdditiveStates.Clear();
-        _creditStrobeTicks.Clear();
-        _creditFogState = null;
+        // v1.0.27: 1051 keeps mEffectSystem alive in the END phase too (UpdateMovie runs every
+        // Update in END; Draw draws non-attachment particle systems above the final credits).
+        // Effects are NOT cleared here; the old Main3 reanim is dropped by ClearStage (1051
+        // keeps it alive but its last frames are empty). A particle layer renders any
+        // still-living effect over the final credits (under the fade overlay).
+        _endParticleLayer = new ParticleStateLayer
+        {
+            Name = "CreditEndParticleLayer", TextureResolver = Assets.Texture, Source = () => _creditParticleStates,
+        };
+        _stageRoot.AddChild(_endParticleLayer);
+        RegisterPhaseRedraw(_endParticleLayer);
         _lastAnimTime = 1f;
         _tickAccumulator = 0d;
         GD.Print($"CREDITS END enter tick={_tickCount} counter=0 fadeStart={EndFadeStartTick} fadeEnd={EndFadeEndTick} reveal={EndButtonRevealTick}");
@@ -469,6 +511,7 @@ public sealed partial class CreditScreenOverlay
         _wideBackdropLayer = null;
         _wideBackgroundLayer = null;
         _boardClipRoot = null;
+        _endParticleLayer = null;
         _widePanelMaskLayer = null;
         _bgFxLayer = null;
         _midFxLayer = null;
@@ -559,11 +602,7 @@ public sealed partial class CreditScreenOverlay
             if (!GodotObject.IsInstanceValid(host) || host.Definition == null || host.CurrentAnimation == null) continue;
             if (!_hostByClock.TryGetValue(host, out var hostObj)) continue;
             var def = host.Definition;
-            var anim = host.CurrentAnimation;
-            var cursor = host.Cursor;
-            var count = Math.Max(1, anim.FrameCount);
-            var local = Math.Clamp((int)Math.Floor(Math.Clamp(cursor, 0f, count - 1f)), 0, count - 1);
-            var beforeIdx = Math.Min(anim.StartFrame + local, def.TimelineFrames - 1);
+            var beforeIdx = Math.Min(HostFramePair(hostObj).Before, def.TimelineFrames - 1);
             foreach (var track in def.Tracks)
             {
                 if (!IsAttacherTrackName(track.Name)) continue;
@@ -639,19 +678,18 @@ public sealed partial class CreditScreenOverlay
     }
 
     private static Color MultiplyColor(Color a, Color b) => new(
-        Mathf.Clamp(a.R * b.R, 0f, 1f), Mathf.Clamp(a.G * b.G, 0f, 1f),
-        Mathf.Clamp(a.B * b.B, 0f, 1f), Mathf.Clamp(a.A * b.A, 0f, 1f));
+        // v1.0.27 (B26): 1051 TodCommon.cpp 1042-1055 ColorsMultiply = integer
+        // ColorComponentMultiply: ClampInt(c1*c2/255,0,255) (truncating 8-bit multiply), not a
+        // floating-point multiply rounded by the GPU. Truncate each component to 1/255.
+        Mathf.Floor(Mathf.Clamp(a.R * b.R, 0f, 1f) * 255f) / 255f, Mathf.Floor(Mathf.Clamp(a.G * b.G, 0f, 1f) * 255f) / 255f,
+        Mathf.Floor(Mathf.Clamp(a.B * b.B, 0f, 1f) * 255f) / 255f, Mathf.Floor(Mathf.Clamp(a.A * b.A, 0f, 1f) * 255f) / 255f);
 
     private static float TrackAlphaAt(CreditHost host, ReanimTrack track, out int beforeIdx, out int afterIdx, out float frac)
     {
-        var anim = host.Clock.CurrentAnimation;
-        var count = Math.Max(1, anim?.FrameCount ?? 1);
-        var cursor = Mathf.Clamp(host.Clock.Cursor, 0f, Math.Max(0f, count - 0.0001f));
-        var localBefore = Math.Clamp((int)MathF.Floor(cursor), 0, count - 1);
-        var start = anim?.StartFrame ?? 0;
-        beforeIdx = Math.Clamp(start + localBefore, 0, track.Frames.Length - 1);
-        afterIdx = Math.Clamp(start + Math.Min(localBefore + 1, count - 1), 0, track.Frames.Length - 1);
-        frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
+        var pair = HostFramePair(host);
+        beforeIdx = Math.Clamp(pair.Before, 0, track.Frames.Length - 1);
+        afterIdx = Math.Clamp(pair.After, 0, track.Frames.Length - 1);
+        frac = pair.Frac;
         return Mathf.Lerp(track.Frames[beforeIdx].A, track.Frames[afterIdx].A, frac);
     }
 
@@ -731,9 +769,13 @@ public sealed partial class CreditScreenOverlay
             att.ChildHost = childHost;
             // 1051 TurnOffTongues recurses with the hosting track index: a Zombie_credits_dance
             // child hides anim_tongue unless aParentTrack % 4 == 1.
+            BuildHostSequence(childHost, null, container, _attachmentPlayers, skipAttachments: false);
+            // 1051 CreditScreen::TurnOffTongues (1424-1441) hides anim_tongue of every
+            // Zombie_credits_dance reanim unless its hosting track index % 4 == 1. This has to
+            // be applied AFTER BuildHostSequence: the image clone players are created there,
+            // and hiding the track only on the clock (no tracks drawn) left the tongue visible.
             if (def.Name.Equals("Zombie_credits_dance", StringComparison.OrdinalIgnoreCase) && hostTrack.Index % 4 != 1)
                 foreach (var p in childHost.Players) p.HiddenTracks.Add("anim_tongue");
-            BuildHostSequence(childHost, null, container, _attachmentPlayers, skipAttachments: false);
         }
         var child = att.ChildHost!;
         if (!createdNew && (att.StartFrame != start || att.EndFrame != end))
@@ -752,14 +794,21 @@ public sealed partial class CreditScreenOverlay
         child.Rate = rate;
         foreach (var p in child.Players)
         {
-            p.Speed = speed;
             p.SetLoop(loop);
+            // v1.0.27 (B20): image players of non-loop children run at the source GetFrameTime
+            // span (count-1)/count; the child clock keeps the raw rate so HostFramePair and the
+            // mAnimTime==1 hold tick stay identical to 1051.
+            var pcount = Math.Max(1, p.CurrentAnimation?.FrameCount ?? 1);
+            p.Speed = !ReferenceEquals(p, child.Clock) && !loop && pcount > 1 ? speed * (pcount - 1f) / pcount : speed;
         }
         // 1051 UpdateAttacherTrack + AttachmentPropogateColor: child color override = parent
         // color override * host track color, alpha *= host track transform alpha.
         TrackAlphaAt(hostObj, hostTrack, out _, out _, out _);
         var parentAlpha = SampleTrackAlphaCurrent(hostObj, hostTrack);
-        var effective = MultiplyColor(hostObj.ColorOverride, new Color(1f, 1f, 1f, parentAlpha));
+        // 1051 Reanimator.cpp 1432-1433: ColorsMultiply then
+        // aColor.mAlpha = ClampInt(FloatRoundToInt(aTransform.mAlpha * aColor.mAlpha), 0, 255).
+        var effective = MultiplyColor(hostObj.ColorOverride, new Color(1f, 1f, 1f,
+            Mathf.Floor(Mathf.Clamp(parentAlpha, 0f, 1f) * 255f + 0.5f) / 255f));
         child.ColorOverride = effective;
         // v1.0.26: 1051 Reanimator.cpp 1404-1413 UpdateAttacherTrack: a newly created child
         // sets the HOST's mFrameBasePose = NO_BASE_POSE; GetAttachmentOverlayMatrix then uses an
@@ -787,15 +836,10 @@ public sealed partial class CreditScreenOverlay
 
     private static float SampleTrackAlphaCurrent(CreditHost host, ReanimTrack track)
     {
-        var anim = host.Clock.CurrentAnimation;
-        var count = Math.Max(1, anim?.FrameCount ?? 1);
-        var cursor = Mathf.Clamp(host.Clock.Cursor, 0f, Math.Max(0f, count - 0.0001f));
-        var local = Math.Clamp((int)MathF.Floor(cursor), 0, count - 1);
-        var start = anim?.StartFrame ?? 0;
-        var bIdx = Math.Clamp(start + local, 0, track.Frames.Length - 1);
-        var aIdx = Math.Clamp(start + Math.Min(local + 1, count - 1), 0, track.Frames.Length - 1);
-        var frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
-        return Mathf.Lerp(track.Frames[bIdx].A, track.Frames[aIdx].A, frac);
+        var pair = HostFramePair(host);
+        var bIdx = Math.Clamp(pair.Before, 0, track.Frames.Length - 1);
+        var aIdx = Math.Clamp(pair.After, 0, track.Frames.Length - 1);
+        return Mathf.Lerp(track.Frames[bIdx].A, track.Frames[aIdx].A, pair.Frac);
     }
 
     private void DestroyAttachmentHost(CreditHost childHost)
@@ -841,6 +885,27 @@ public sealed partial class CreditScreenOverlay
         if (att.ChildHost != null) DestroyAttachmentHost(att.ChildHost);
     }
 
+    /// <summary>v1.0.27 (B20): 1051 Reanimation::GetFrameTime (Reanimator.cpp 835-856) walks
+    /// mFrameStart + mAnimTime * (mFrameCount - 1) for non-FULL_LAST clips, i.e. the source frame
+    /// position is cursor * (count-1)/count when the host clock cursor advances at animTime*count
+    /// (our non-loop ReanimPlayer.Advance adds fps*0.01 per 100Hz tick and finishes at cursor>=count,
+    /// which keeps the phase-switch / timed-event animTime exactly on the 1051 tick). Image clone
+    /// players are given the compensated speed in FlushImages and sample natively; every sampling
+    /// of a host clock (text, attacher tracks, overlay transforms, clip windows, CircleFade)
+    /// must go through this pair, otherwise every cel/text/attacher is up to one frame early.</summary>
+    private static (int Before, int After, float Frac) HostFramePair(CreditHost host)
+    {
+        var anim = host.Clock.CurrentAnimation;
+        if (anim == null) return (0, 0, 0f);
+        var count = Math.Max(1, anim.FrameCount);
+        var cursor = Mathf.Clamp(host.Clock.Cursor, 0f, Math.Max(0f, count - 0.0001f));
+        var local = cursor;
+        if (!host.Loop && count > 1) local = cursor * (count - 1f) / count;
+        var li = Math.Clamp((int)MathF.Floor(local), 0, count - 1);
+        var start = anim.StartFrame;
+        return (start + li, start + Math.Min(li + 1, count - 1), Mathf.Clamp(local - MathF.Floor(local), 0f, 1f));
+    }
+
     // ---------------------------------------------------------------- text tracks
     /// <summary>1051 Reanimator::DrawTrack text rules: transform sampled from before/after
     /// (position/skew/scale/alpha interpolated); StringWidth from the unscaled font; matrix
@@ -853,12 +918,7 @@ public sealed partial class CreditScreenOverlay
         var def = host.Def;
         var anim = host.Clock.CurrentAnimation;
         if (anim == null) return;
-        var count = Math.Max(1, anim.FrameCount);
-        var cursor = host.Clock.Cursor;
-        var localBefore = Math.Clamp((int)MathF.Floor(Mathf.Clamp(cursor, 0f, Math.Max(0f, count - 0.0001f))), 0, count - 1);
-        var beforeIdx = anim.StartFrame + localBefore;
-        var afterIdx = anim.StartFrame + Math.Min(localBefore + 1, count - 1);
-        var frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
+        var (beforeIdx, afterIdx, frac) = HostFramePair(host);
         foreach (var tr in tracks)
         {
             var fb = tr.Frames[Math.Clamp(beforeIdx, 0, tr.Frames.Length - 1)];
@@ -871,8 +931,11 @@ public sealed partial class CreditScreenOverlay
             var font = ResolveCreditTextFont(def, tr, beforeIdx, fb.Font);
             if (font == null) continue;
             var trackColor = ResolveCreditTextColor(def, tr, beforeIdx);
-            var color = MultiplyColor(MultiplyColor(trackColor, host.ColorOverride),
-                new Color(1f, 1f, 1f, alpha));
+            // 1051 Reanimator.cpp 637-651: trackColor * mColorOverride (integer multiply) then
+            // aImageAlpha = FloatRoundToInt(transformAlpha * colorAlpha).
+            var baseColor = MultiplyColor(trackColor, host.ColorOverride);
+            var imageAlpha = Mathf.Floor(Mathf.Clamp(baseColor.A * alpha, 0f, 1f) * 255f + 0.5f) / 255f;
+            var color = new Color(baseColor.R, baseColor.G, baseColor.B, imageAlpha);
             if (color.A <= 0.0001f) continue;
             var text = fb.Text;
             var width = font.Measure(text, 1f);
@@ -923,7 +986,13 @@ public sealed partial class CreditScreenOverlay
                 ? Colors.Black : Colors.White;
         }
         if (_phase == PhaseMain2 || _phase == PhaseMain3)
-            return frameIndex < 124 ? Colors.Black : Colors.White; // 1051 UpdateMovie 1180-1193
+        {
+            // v1.0.27 (B18): 1051 UpdateMovie 1184-1192 compares the CONTINUOUS mAnimTime with
+            // frameFactor*124. frameFactor=1/(TimelineFrames-1). The discrete before-frame test
+            // switched to white ~4.6 ticks (100Hz) early for Main2/Main3 (384/330 frames).
+            var f = 1f / Math.Max(1, (_phaseDef?.TimelineFrames ?? 1) - 1);
+            return CurrentAnimTime() < f * 124f ? Colors.Black : Colors.White;
+        }
         return Colors.White;
     }
 
@@ -955,7 +1024,12 @@ public sealed partial class CreditScreenOverlay
             GD.PushWarning($"CREDITS particle system '{key}' missing from particles.json");
             return;
         }
-        if (kind == "strobe") _creditStrobeTicks.Add(6); // PARTICLE_FULLSCREEN (flag 512) FillRect ticks
+        // v1.0.27: 1051 AddTodParticle happens after mEffectSystem->Update, so the first
+        // emitter update (and first visible frame) is the NEXT 100Hz tick: particleDuration 6
+        // gives visible ticks T+1..T+6. Store 7 here, decay at the start of each later
+        // AdvanceCreditEffects, and skip the fresh value (7) in DrawCreditEffects so the first
+        // white fill is T+1 (previously it was drawn one tick early, T..T+5).
+        if (kind == "strobe") _creditStrobeTicks.Add(7);
         _creditParticleSeed = unchecked(_creditParticleSeed * 1664525u + 1013904223u);
         var state = new ParticleEffectState(def, x, y, _creditParticleSeed);
         // One ParticleStateLayer draws every normal item in _Draw and its built-in
@@ -991,13 +1065,12 @@ public sealed partial class CreditScreenOverlay
             var left = _creditStrobeTicks[i] - 1;
             if (left <= 0) _creditStrobeTicks.RemoveAt(i); else _creditStrobeTicks[i] = left;
         }
-        // fog follows Background2 mTransX + 856, y=230 via ParticleEffectState.Translate (=SystemMove)
-        if (_creditFogState != null && _mainClock != null)
-        {
-            var bg2 = SampleTrackForClip(_mainClock, "Background2");
-            var targetX = bg2.X + 856f;
-            _creditFogState.Translate(targetX - _creditFogState.CenterX, 230f - _creditFogState.CenterY);
-        }
+        // v1.0.29 (B29): 1051 UpdateMovie 1125-1127 steps the effect system BEFORE the timed
+        // events; the fog SystemMove(bg2.x+856,230) is only done in the timed-event block at
+        // 1286-1303 AFTER the step (and after the frame-188 spawn), so newly spawned fog
+        // particles use the previous tick's emitter centre. Background2 pans -6.67px/frame
+        // during frames 188..248 (~0.95px/tick); moving before the step shifted every spawn by
+        // one tick. The Translate now lives only in UpdateTimedEvents.
         StepStateList(_creditParticleStates);
         StepStateList(_creditParticleAdditiveStates);
     }
@@ -1256,7 +1329,9 @@ public sealed partial class CreditScreenOverlay
         var animSeconds = _phaseDef.TimelineFrames * animTime / (_phaseDef.Fps * 0.01f);
         var aTime = animSeconds * MathF.PI * 2f;
         var offX = bg2.X + 220f;
-        var fade = percent * 255f;
+        // v1.0.27 (B27): 1051 DrawFogEffect (CreditScreen.cpp 666) computes
+        // "int aFadeAmount = theTime * 255.0f;" (truncation), then uses that integer as alpha.
+        var fade = Mathf.Floor(Mathf.Clamp(percent, 0f, 1f) * 255f);
         for (var x = 0; x < 14; x++)
         {
             for (var y = 0; y < 7; y++)
@@ -1382,11 +1457,13 @@ public sealed partial class CreditScreenOverlay
         var track = def?.FindTrack(trackName);
         if (def == null || anim == null || track == null) return new CreditTrackSample(false, null, 0, 0, 0, 0);
         var count = Math.Max(1, anim.FrameCount);
-        var cursor = player.Cursor;
-        var local = Math.Clamp((int)Math.Floor(Math.Clamp(cursor, 0f, count - 1f)), 0, count - 1);
+        var cursor = Mathf.Clamp(player.Cursor, 0f, Math.Max(0f, count - 0.0001f));
+        // v1.0.27 (B20): source GetFrameTime span (count-1) for the non-loop root clock passed here.
+        var localPos = count > 1 ? cursor * (count - 1f) / count : cursor;
+        var local = Math.Clamp((int)MathF.Floor(localPos), 0, count - 1);
         var beforeIdx = Math.Min(anim.StartFrame + local, def.TimelineFrames - 1);
-        var afterIdx = Math.Min(beforeIdx + 1, def.TimelineFrames - 1);
-        var fi = cursor - Mathf.Floor(cursor);
+        var afterIdx = Math.Min(anim.StartFrame + Math.Min(local + 1, count - 1), def.TimelineFrames - 1);
+        var fi = Mathf.Clamp(localPos - MathF.Floor(localPos), 0f, 1f);
         var fb = track.Frames[Math.Clamp(beforeIdx, 0, track.Frames.Length - 1)];
         var fa = track.Frames[Math.Clamp(afterIdx, 0, track.Frames.Length - 1)];
         var info = string.IsNullOrEmpty(fb.Image) ? null : def.GetTexture(fb.Image);
@@ -1485,9 +1562,7 @@ public sealed partial class CreditScreenOverlay
     private bool CreditCircleFadeVisible()
     {
         if (_phaseDef == null || _mainClock?.CurrentAnimation is not { } anim) return false;
-        var count = Math.Max(1, anim.FrameCount);
-        var local = Math.Clamp((int)MathF.Floor(Mathf.Clamp(_mainClock.Cursor, 0f, count - 0.0001f)), 0, count - 1);
-        var idx = Math.Clamp(anim.StartFrame + local, 0, _phaseDef.TimelineFrames - 1);
+        var idx = Math.Clamp(HostFramePair(_rootHost!).Before, 0, _phaseDef.TimelineFrames - 1);
         foreach (var track in _phaseDef.Tracks)
         {
             var frame = track.Frames[Math.Clamp(idx, 0, track.Frames.Length - 1)];
@@ -1502,10 +1577,45 @@ public sealed partial class CreditScreenOverlay
         var viewport = GetViewport();
         var visible = viewport != null ? viewport.GetVisibleRect().Size : new Vector2(BoardWidth, BoardHeight);
         var offset = WidescreenLayout.ContentOffset(visible);
-        if (offset.X <= 0.01f) return;
-        if (!CreditCircleFadeVisible()) return;
-        canvas.DrawRect(new Rect2(-offset.X, -offset.Y, offset.X, visible.Y), Colors.Black);
-        canvas.DrawRect(new Rect2(BoardWidth, -offset.Y, offset.X, visible.Y), Colors.Black);
+        if (offset.X <= 0.01f || _phaseDef == null || _rootHost?.Clock?.CurrentAnimation == null) return;
+        // v1.0.27 (B22): 1051 Main3 240..299 is an iris wipe: tracks 56/57 (and later 53/54/55)
+        // draw the 801x801 Credits_CircleFade cel (opaque black outside a transparent circular
+        // hole), scaled 10.207 down to 1.0 over frames 240..255 and held to 299; tracks 52/56/57
+        // shrink the square to a point on 298..299. On the 800x600 board the huge early cels
+        // already cover the board, so the side bands must NOT snap to black on the first
+        // CircleFade frame. The mask lives BELOW group2 (the cels draw on top and the shrinking
+        // hole continuously uncovers the wide background) and only ramps in as the closing cel
+        // approaches full-screen coverage (scale 1.9 -> 1.6; by then the shrinking iris hole no longer
+        // reaches the side bands); while the cels shrink away (scale<1, frames 298..299) the iris
+        // is closed to a point and the bands stay black until the cel
+        // ends at frame 300 (background track also turns blank on 300, so the screen is black).
+        var pair = HostFramePair(_rootHost!);
+        var sClose = float.MaxValue;
+        var hasClosingAway = false;
+        var anyCel = false;
+        foreach (var track in _phaseDef.Tracks)
+        {
+            if (pair.Before < 0 || pair.Before >= track.Frames.Length) continue;
+            var b = track.Frames[pair.Before];
+            if (b.F < 0f || !string.Equals(b.Image, "IMAGE_REANIM_CREDITS_CIRCLEFADE", StringComparison.OrdinalIgnoreCase)) continue;
+            var a = track.Frames[Math.Clamp(pair.After, 0, track.Frames.Length - 1)];
+            var sx = Mathf.Lerp(b.Sx, a.Sx, pair.Frac);
+            var sy = Mathf.Lerp(b.Sy, a.Sy, pair.Frac);
+            var s = Mathf.Min(Mathf.Abs(sx), Mathf.Abs(sy));
+            if (s <= 0.0001f) continue;
+            anyCel = true;
+            if (s < 1.0f) hasClosingAway = true;
+            else sClose = Mathf.Min(sClose, s);
+        }
+        if (!anyCel) return;
+        float alpha;
+        if (hasClosingAway) alpha = 1f;
+        else if (sClose == float.MaxValue) return;
+        else alpha = Mathf.Clamp((1.9f - sClose) / 0.3f, 0f, 1f);
+        if (alpha <= 0.001f) return;
+        var col = new Color(0f, 0f, 0f, alpha);
+        canvas.DrawRect(new Rect2(-offset.X, -offset.Y, offset.X, visible.Y), col);
+        canvas.DrawRect(new Rect2(BoardWidth, -offset.Y, offset.X, visible.Y), col);
     }
 
     /// <summary>v1.0.26-R01: group-1 replacement (root tracks whose name starts with
@@ -1518,12 +1628,9 @@ public sealed partial class CreditScreenOverlay
     private void DrawGroup1Backgrounds(CanvasItem canvas)
     {
         if (_phaseDef == null || _mainClock?.CurrentAnimation is not { } anim) return;
-        var count = Math.Max(1, anim.FrameCount);
-        var cursor = Mathf.Clamp(_mainClock.Cursor, 0f, count - 0.0001f);
-        var local = Mathf.Clamp((int)MathF.Floor(cursor), 0, count - 1);
-        var frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
-        var bIdx = Mathf.Clamp(anim.StartFrame + local, 0, _phaseDef.TimelineFrames - 1);
-        var aIdx = Mathf.Clamp(bIdx + 1, 0, _phaseDef.TimelineFrames - 1);
+        var (pairBefore, pairAfter, frac) = HostFramePair(_rootHost!);
+        var bIdx = Mathf.Clamp(pairBefore, 0, _phaseDef.TimelineFrames - 1);
+        var aIdx = Mathf.Clamp(pairAfter, 0, _phaseDef.TimelineFrames - 1);
         var board = new Rect2(0f, 0f, BoardWidth, BoardHeight);
         foreach (var track in _phaseDef.Tracks)
         {
