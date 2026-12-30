@@ -311,6 +311,33 @@ public static class PlantStackRules
     private static bool IsDiggerTunneling(ActorInstance zombie) =>
         zombie.Definition.Digger is not null && zombie.State == DiggerComponent.StateTunneling;
 
+    /// <summary>Plant::IsSpiky (1051 Plant.cpp 649-652): SEED_SPIKEWEED or SEED_SPIKEROCK.
+    /// Data identity: both carry the actors.json "spikeweed" component; no other plant does.</summary>
+    public static bool IsSpiky(ActorDefinition definition) => definition.HasComponent("spikeweed");
+    public static bool IsSpiky(ActorInstance plant) => IsSpiky(plant.Definition);
+
+    /// <summary>Spikerock is the spikeweed-family plant whose data declares the vehicle
+    /// counter-damage (1051 Plant.cpp 627-647 SpikeRockTakeDamage, vehicleSelfDamage=50).
+    /// Used only to pick the source SPIKEROCK branches, never as a seed-index switch.</summary>
+    public static bool IsSpikerock(ActorDefinition definition)
+    {
+        var component = definition.FindComponent("spikeweed");
+        return component is not null && component.GetInt("vehicleSelfDamage", 0) > 0;
+    }
+    public static bool IsSpikerock(ActorInstance plant) => IsSpikerock(plant.Definition);
+
+    /// <summary>1051 Zombie.cpp 6391-6410 SquishAllInSquare: ATTACKTYPE_DRIVE_OVER skips
+    /// IsSpiky (6491-6494) and SEED_SPIKEROCK is never Squish()'d (6496). The port's Boss
+    /// stomp/RV direct Plant::Squish callers bypass this helper (they squish everything).</summary>
+    public static bool SquishAllInSquareSkips(ActorDefinition plant, bool driveOver) =>
+        IsSpikerock(plant) || (driveOver && IsSpiky(plant));
+
+    /// <summary>1051 Zombie.cpp 2086-2101 Gargantuar/REDEYE SMASH: when FindPlantTarget(CHEW)
+    /// found a Spikerock, SquishAllInSquare(CHEW) runs only after SpikeRockTakeDamage made the
+    /// rock die; for any other target the cell is squished immediately.</summary>
+    public static bool GargantuarSmashSquishesRestOfCell(bool targetIsSpikerock, bool rockDied) =>
+        !targetIsSpikerock || rockDied;
+
     /// <summary>Zombie::CanTargetPlant (Zombie.cpp 6350-6427), in source order.
     /// Ladder carrying/placing (6389-6406) and DRIVE_OVER branches only apply to zombies that
     /// are not implemented in this port; the corresponding enum values stay inert.
@@ -318,16 +345,6 @@ public static class PlantStackRules
     public static bool CanTargetPlant(ActorInstance zombie, ActorInstance plant,
         ZombiePlantAttackType attackType, IReadOnlyList<ActorInstance> plants, IActorHost host)
     {
-        // W5 M3 Zombie.cpp 6389-6406: ladder carriers/placers treat ONLY WALL_NUT/TALL_NUT/
-        // PUMPKINSHELL as ladder targets (when the cell has no live ladder yet); CHEW skips
-        // those targets and LADDER accepts only them.
-        if (zombie.LadderCarrying || zombie.LadderPlacing)
-        {
-            var placeLadder = plant.Definition.LadderTarget && !host.HasLadderAt(CellColumn(plant), plant.Row);
-            if ((attackType == ZombiePlantAttackType.Chew && placeLadder) ||
-                (attackType == ZombiePlantAttackType.Ladder && !placeLadder))
-                return false;
-        }
         // 6355: NotOnGround() || SEED_TANGLEKELP always false.
         if (IsNotOnGround(plant) || plant.Definition.HasComponent("tangleKelp")) return false;
         // 6358-6359: mInPool false and the plant's square is a pool square.
@@ -352,17 +369,31 @@ public static class PlantStackRules
             if (plant.Definition.HasComponent("doomBlast") || plant.Definition.HasComponent("iceBlast"))
                 return plant.Sleeping;
         }
-        // 6366-6374: IsSpiky only for Gargantuar/Redeye (not implemented), Zamboni, pool square
-        // or a FlowerPot in the cell. Ordinary land Spikeweed is never a chew target.
-        if (plant.Definition.HasComponent("spikeweed"))
+
+        // W5 M3 Zombie.cpp 6308-6348: ladder carriers/placers treat ONLY WALL_NUT/TALL_NUT/
+        // PUMPKINSHELL as ladder targets (when the cell has no live ladder yet); CHEW skips
+        // those targets and LADDER accepts only them. Kept after the source-ordered IsSpiky /
+        // DRIVE_OVER early returns (1051 6272-6307), unlike the old port order.
+        if (zombie.LadderCarrying || zombie.LadderPlacing)
         {
-            // R147: source IsSpiky target exemption also includes Gargantuar/Redeye. Its SMASH
-            // can target Spikerock (bridge applies the source 20 counterdamage + rock 50 HP);
-            // plain Spikeweed is squished by the CHEW square. Keep data-driven (gargantuar).
-            var allowed = zombie.Definition.HasComponent("zamboni") ||
-                          zombie.Definition.HasComponent("gargantuar") ||
-                          host.IsWaterRow(plant.Row) || HasFlowerPotInCell(plants, plant);
-            if (!allowed) return false;
+            var placeLadder = plant.Definition.LadderTarget && !host.HasLadderAt(CellColumn(plant), plant.Row);
+            if ((attackType == ZombiePlantAttackType.Chew && placeLadder) ||
+                (attackType == ZombiePlantAttackType.Ladder && !placeLadder))
+                return false;
+        }
+        // 1051 Zombie.cpp 6272-6280: IsSpiky (Spikeweed + Spikerock, Plant.cpp 649-652) returns
+        // early: only Gargantuar / Redeye Gargantuar (both carry the data "gargantuar"
+        // component), Zamboni, a pool square (source IsPoolSquare) or a FlowerPot in the cell
+        // may target it. Ordinary land Spikeweed/Spikerock is never a chew target. The old
+        // "Gargantuar/Redeye not implemented" note was stale: both Z_24 and Z_33 carry the
+        // gargantuar component and reach this branch; the port's ZombieAttackType numeric
+        // order differs from 1051, so the source return is represented by this allow result
+        // plus the earlier CHEW/VAULT top-plant filters below.
+        if (IsSpiky(plant))
+        {
+            return zombie.Definition.HasComponent("zamboni") ||
+                   zombie.Definition.HasComponent("gargantuar") ||
+                   host.IsWaterRow(plant.Row) || HasFlowerPotInCell(plants, plant);
         }
         // 6408-6415: ATTACKTYPE_CHEW keeps only the eating-order top plant of the cell.
         if (attackType == ZombiePlantAttackType.Chew)

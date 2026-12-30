@@ -288,7 +288,10 @@ public sealed partial class LevelRuntime
     private void TutorialTick()
     {
         var t = TutorialDef;
-        if (t == null || Phase != LevelPhase.Battle) return;
+        // v1.1.0 G07: 1051 Board::Update 5880 calls UpdateTutorial in every scene; the timer/
+        // advice states only start at the first Battle tick (Board::UpdateGame 5822-5834), so
+        // continue the same post-start state machine during SCENE_AWARD (Phase.Won) as well.
+        if (t == null || Phase is not (LevelPhase.Battle or LevelPhase.Won)) return;
         if (!_tutorialStarted)
         {
             if (BattleTick != 1) return;

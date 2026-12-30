@@ -85,6 +85,18 @@ public sealed class LevelAudioBridge
     /// <summary>r45: this runtime's isolated Foley voice bank (null before BindBoardRandom).</summary>
     public AudioDirector.FoleyBank? FoleyBank => _foleyBank;
 
+    /// <summary>
+    /// v1.1.0 S19: PvzpFoley::GamePause (TodFoley.cpp 315-356) wrapper. Board::InitSurvivalStage
+    /// 1280 pauses mute-on-pause foley for the repick cutscene and Board::StartLevel 1694
+    /// resumes it at the stage battle start. Silent resume replay never touches live audio.
+    /// </summary>
+    public void GamePause(bool enteringPause)
+    {
+        if (_silentOutput) return;
+        if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio))
+            audio.GamePauseFoley(enteringPause);
+    }
+
     /// <summary>r48: midlevel snapshot capture of the 0x514f70 release directives recorded
     /// by this runtime's normal audible Foley play (empty for old snapshots/no pauses).</summary>
     public List<FoleyReleaseEvent> ExportFoleyReleases() =>

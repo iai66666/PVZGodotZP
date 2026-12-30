@@ -35,7 +35,9 @@ public sealed class LevelLastStandDefinition
         "LADDER_ZOMBIE",
     };
     /// <summary>SeedChooserScreen::SeedNotAllowedToPick 319-323 (the 5 sun-producer seeds).
-    /// They cannot be picked in Last Stand at all.</summary>
+    /// They stay in the chooser as grayed-115, unclickable packets (with
+    /// NOT_ALLOWED_ON_THIS_LEVEL) and are not valid Imitater targets; they are NOT removed
+    /// from the grid (v1.1.0 M33).</summary>
     public List<string> BannedSeeds { get; set; } = new()
     {
         "SUNFLOWER", "SUN_SHROOM", "TWIN_SUNFLOWER", "SEA_SHROOM", "PUFF_SHROOM",

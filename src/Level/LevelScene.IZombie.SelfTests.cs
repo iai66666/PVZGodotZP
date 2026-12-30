@@ -45,6 +45,108 @@ public sealed partial class LevelScene
         Check("izombie: initial advice EAT_ALL_BRAINS shown (IZombieStart)",
             _runtime.BoardAdviceKey == "ADVICE_I_ZOMBIE_EAT_ALL_BRAINS");
 
+        // --- v1.1.0: card identities / cached zombie art / progress meter / plant freeze -------
+        var izCatalog = _packetRenderer.CardCatalog;
+        var zombieCardsOk = true;
+        var zombieArtOk = true;
+        foreach (var seedId in expectedSeeds)
+        {
+            if (!izCatalog.TryGet(seedId, out var zi) || zi.IsPlant || zi.ArtKind != CardArtKind.Actor ||
+                string.IsNullOrWhiteSpace(zi.ActorId) || zi.PacketBackgroundCel != 2 || !zi.ZombieCacheLayout ||
+                zi.ActorArtCacheWidth != 200 || zi.ActorArtCacheHeight != 210 ||
+                Math.Abs(zi.ActorArtCacheOriginX - 40f) > 0.01f)
+                zombieCardsOk = false;
+            if (!_packetRenderer.TryGetCardArt(seedId, out var zart) || !zart.HasPlant)
+                zombieArtOk = false;
+        }
+        Check("izombie: IZ bank cards are registered Actor cards (cel2, 200x210 cached-zombie layout, origin 40)",
+            zombieCardsOk);
+        Check("izombie: every IZ bank zombie card builds a cached illustration (no plant residue path)",
+            zombieArtOk);
+        Check("izombie: SeedPacket.cpp zombie scale/offset data (normal .35 -3,-7; Garg .23 4,3 origin y60)",
+            izCatalog.TryGet("ZOMBIE", out var zn) && Math.Abs(zn.ArtScaleX - 0.35f) < 1e-4f &&
+            Math.Abs(zn.ArtOffsetX + 3f) < 1e-4f && Math.Abs(zn.ArtOffsetY + 7f) < 1e-4f &&
+            izCatalog.TryGet("GARGANTUAR", out var zg) && Math.Abs(zg.ArtScaleX - 0.23f) < 1e-4f &&
+            Math.Abs(zg.ArtOffsetX - 4f) < 1e-4f && Math.Abs(zg.ArtOffsetY - 3f) < 1e-4f &&
+            Math.Abs(zg.ActorArtCacheOriginY - 60f) < 1e-4f);
+        Check("izombie: LEFTPEATER hidden-plant card identity registered (REPEATER art mirrored, cost 200, cel2)",
+            izCatalog.TryGet("LEFTPEATER", out var lfCard) && lfCard.MirrorX && lfCard.ArtKind == CardArtKind.Actor &&
+            lfCard.ActorId == "P_08" && lfCard.Cost == 200 && lfCard.PacketBackgroundCel == 2 &&
+            _packetRenderer.TryGetCardArt("LEFTPEATER", out var lfArt) && lfArt.HasPlant);
+        Check("izombie: Board::DrawProgressMeter IZ branch active (meter visible, no flags, score 0)",
+            _runtime.ProgressMeterVisible && !_runtime.ProgressMeterHasFlags && _runtime.IZombieScore == 0);
+        var frozenPlantCount = 0;
+        var plantCount = 0;
+        var anyBlinkState = false;
+        var blinkZero = true;
+        if (_bridge is ActorSceneBridge izScene)
+        {
+            foreach (var snap in izScene.SnapshotActors())
+            {
+                if (!snap.IsPlant || !snap.IsAlive) continue;
+                plantCount++;
+                if (izScene.TryGetActorState(snap.Handle) is not { } st) continue;
+                if (st.IZombieFrozenAnimation) frozenPlantCount++;
+                if (st.PlantBlink is { } blink)
+                {
+                    anyBlinkState = true;
+                    if (blink.Countdown != 0) blinkZero = false;
+                }
+            }
+        }
+        Check("izombie: every IZ plant is frozen (mAnimRate=0) and mBlinkCountdown forced to 0",
+            plantCount > 0 && frozenPlantCount == plantCount && anyBlinkState && blinkZero);
+        // v1.1.0 V110-42: IZ sunflower sun drops now run inside the exact source call sites
+        // (EatPlant before the health decrement, Squish, BungeeLiftTarget) via IActorHost hooks.
+        // Exercise the real Eaten pipeline on a real sunflower: 300 -> 296 no drop; normal
+        // damage to 160; 160 -> 156 crosses 160/40=4 -> 3 => one sun; 156 -> 152 none;
+        // IZombiePlantDropRemainingSun at 152 HP = 152/40+1 = 4 suns; 152 -> 2 normal;
+        // 2 - 4 <= 0 (lethal) => one sun; never for a non-sunflower plant.
+        ActorInstance? sunflowerState = null;
+        ActorInstance? otherPlantState = null;
+        if (_bridge is ActorSceneBridge sunScene)
+        {
+            foreach (var snap in sunScene.SnapshotActors())
+            {
+                if (!snap.IsPlant || !snap.IsAlive) continue;
+                if (sunScene.TryGetActorState(snap.Handle) is not { } st) continue;
+                if (string.Equals(st.Definition.LegacyId, "SUNFLOWER", StringComparison.OrdinalIgnoreCase))
+                    sunflowerState ??= st;
+                else
+                    otherPlantState ??= st;
+            }
+        }
+        if (sunflowerState != null && _bridge is IActorCombatBridge sunCombat)
+        {
+            var suns0 = _runtime.Suns.Count;
+            sunCombat.ApplyDamageToActor((int)sunflowerState.Handle, 4, DamageKind.Eaten); // 300 -> 296
+            var sunNoDrop = _runtime.Suns.Count == suns0 && sunflowerState.Health == 296;
+            sunCombat.ApplyDamageToActor((int)sunflowerState.Handle, 136, DamageKind.Normal); // 296 -> 160
+            var suns1 = _runtime.Suns.Count;
+            sunCombat.ApplyDamageToActor((int)sunflowerState.Handle, 4, DamageKind.Eaten); // 160 -> 156 -> 1 sun
+            var sunOneDrop = _runtime.Suns.Count == suns1 + 1 && sunflowerState.Health == 156;
+            var suns2 = _runtime.Suns.Count;
+            sunCombat.ApplyDamageToActor((int)sunflowerState.Handle, 4, DamageKind.Eaten); // 156 -> 152 none
+            var sunNoSecond = _runtime.Suns.Count == suns2 && sunflowerState.Health == 152;
+            var suns3 = _runtime.Suns.Count;
+            _runtime.IZombiePlantDropRemainingSun(sunflowerState); // 152/40+1 = 4 suns
+            var sunRemaining = _runtime.Suns.Count == suns3 + 4 && sunflowerState.Health == 152;
+            sunCombat.ApplyDamageToActor((int)sunflowerState.Handle, 150, DamageKind.Normal); // -> 2
+            var suns4 = _runtime.Suns.Count;
+            sunCombat.ApplyDamageToActor((int)sunflowerState.Handle, 4, DamageKind.Eaten); // lethal -> 1 sun
+            var sunLethalDrop = _runtime.Suns.Count == suns4 + 1;
+            var otherOk = true;
+            if (otherPlantState != null)
+            {
+                var otherSuns = _runtime.Suns.Count;
+                _runtime.IZombiePlantDropRemainingSun(otherPlantState);
+                otherOk = _runtime.Suns.Count == otherSuns;
+            }
+            GD.Print($"IZSUN noDrop={sunNoDrop} one={sunOneDrop} noSecond={sunNoSecond} lethal={sunLethalDrop} " +
+                     $"remaining={sunRemaining} other={otherOk} health={sunflowerState.Health} suns={_runtime.Suns.Count}");
+            Check("izombie: sunflower sun drops at the exact EatPlant/Squish/BungeeLift call sites (V110-42)",
+                sunNoDrop && sunOneDrop && sunNoSecond && sunLethalDrop && sunRemaining && otherOk);
+        }
         // --- packet pick / line rejection / valid placement / 1-tick inactive -----------------
         _runtime.IZombieCardClicked(0);
         Check("izombie: clicking an affordable packet selects it", _runtime.IZombieSelectedSlot == 0);
@@ -81,6 +183,13 @@ public sealed partial class LevelScene
             _runtime.Phase == LevelPhase.Battle);
         var eaten = 0;
         var lastRow = -1;
+        // v1.1.0: record the first brain's warm chew cadence (Zombie::CheckIfPreyCaught
+        // mZombieAge % TICKS_BETWEEN_EATS(4) == 0 -> IZombieEatBrain counter--).
+        var brain0 = _runtime.IZombieBrains.FirstOrDefault(b => b.Row == 0);
+        var row0Gaps = new List<int>();
+        var row0LastCounter = brain0?.Counter ?? 0;
+        var row0LastTick = -1;
+        var row0SawTransparent = false;
         for (var row = 0; row < 5; row++)
         {
             if (endless && _runtime.IZombieScore >= 5) { }
@@ -91,9 +200,25 @@ public sealed partial class LevelScene
             _runtime.IZombieBoardClick(point);
             var guard = 0;
             while (_runtime.IZombieScore == eaten && _runtime.Phase == LevelPhase.Battle && guard++ < 5000)
+            {
                 _runtime.Step();
+                if (row == 0 && brain0 != null && brain0.Alive)
+                {
+                    if (brain0.TransparentCounter > 0) row0SawTransparent = true;
+                    if (brain0.Counter != row0LastCounter)
+                    {
+                        if (row0LastTick >= 0) row0Gaps.Add(_runtime.BattleTick - row0LastTick);
+                        row0LastTick = _runtime.BattleTick;
+                        row0LastCounter = brain0.Counter;
+                    }
+                }
+            }
             Check($"izombie: row {row} normal zombie reaches and eats the brain (score {_runtime.IZombieScore})",
                 _runtime.IZombieScore == eaten + 1);
+            if (row == 0)
+                Check("izombie: brain chew is one bite per 4 ticks (not per tick), counter-- and transparent flash armed",
+                    row0Gaps.Count >= 8 && row0Gaps.All(gap => gap == 4) && row0SawTransparent &&
+                    brain0 is { Squished: false });
             eaten = _runtime.IZombieScore;
             lastRow = row;
             // Remove the eater and any remaining zombie so the next row is isolated.
@@ -124,6 +249,14 @@ public sealed partial class LevelScene
             Check("izombie: completion records IZ record, leaves adventure untouched",
                 persisted && _awardCompletionPersisted && UserProfileStore.GetChallengeRecord(profile, id) > 0 &&
                 profile.Level == 1 && !profile.AdventureFinished);
+            // V110-43 / V128-40: the non-adventure GOT_TROPHY AwardScreen's primary button is
+            // MAIN_MENU (AwardScreen.cpp 97-145) and its top-right menu is hidden; the primary
+            // click routes to the Puzzle page (ActivateAwardScreenNext IZombieActive branch).
+            var izAwardLabel = AwardPrimaryLabelForDisplay(_runtime.AwardScreenReward);
+            var izMainMenuLabel = _loc.Text("MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "MAIN MENU");
+            Check("izombie: first-clear AwardScreen primary is MAIN_MENU_BUTTON (never NEXT LEVEL), menu button hidden",
+                izAwardLabel == izMainMenuLabel && !AwardMainMenuVisible &&
+                string.Equals(_runtime.AwardScreenReward?.EffectiveKind, "trophy", StringComparison.OrdinalIgnoreCase));
         }
         else
         {

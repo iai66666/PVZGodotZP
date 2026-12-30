@@ -41,6 +41,10 @@ public partial class LevelScene
         public bool CrazyDavePicked;
         /// <summary>R149 P49: chosen IMITATER target canonical seed id (empty otherwise).</summary>
         public string ImitaterTargetId = string.Empty;
+        /// <summary>v1.1.0 M33: 1051 SeedChooserScreen::SeedNotAllowedToPick (LAST_STAND sun
+        /// producers). Drawn as a grayed 115 packet in the chooser, not clickable, tooltip
+        /// NOT_ALLOWED_ON_THIS_LEVEL; it stays out of the bank and counts toward nothing.</summary>
+        public bool NotAllowed;
     }
 
     private readonly List<ChooserSeed> _chooserSeeds = new();
@@ -54,6 +58,13 @@ public partial class LevelScene
     private bool _chooserHasImitater;
     private bool _chooserImitaterDialogOpen;
     private string _chooserImitaterDialogHover = string.Empty;
+    // v1.1.0 I02: 1051 ImitaterDialog modal child state (Dialog drag + cached screen rect).
+    private Vector2 _chooserImitaterDialogOffset;
+    private bool _chooserImitaterDialogDragging;
+    private Vector2 _chooserImitaterDialogGrab;
+    private Rect2 _chooserLastImitaterDialogRect = new();
+    // v1.1.0 I05: 2x nearest-derived ImitaterSeed/Disabled button textures for HD windows.
+    private readonly Dictionary<string, Texture2D> _chooserImitaterButtonHd = new();
     private int _chooserAgeTicks;
     private int _chooserCloseStartTick;
     // R103: last runtime SimClock.Tick consumed by the chooser UI logical clock.
@@ -136,6 +147,11 @@ public partial class LevelScene
         _chooserHasImitater = false;
         _chooserImitaterDialogOpen = false;
         _chooserImitaterDialogHover = string.Empty;
+        _chooserImitaterDialogOffset = Vector2.Zero;
+        _chooserImitaterDialogDragging = false;
+        _chooserImitaterDialogGrab = Vector2.Zero;
+        _chooserLastImitaterDialogRect = new Rect2();
+        Input.SetDefaultCursorShape(Input.CursorShape.Arrow);
         _chooserAgeTicks = 0;
         _chooserCloseStartTick = 0;
         _chooserUiClockTick = 0;
@@ -195,13 +211,9 @@ public partial class LevelScene
         RefreshChooserStoreUnlock();
         _chooserSelection.Clear();
         var pool = _runtime.ChooserPoolSeedIds;
-        var indices = new List<int>();
-        foreach (var id in pool)
-        {
-            var seedIndex = ChooserSeedIndexFor(id);
-            if (seedIndex >= 0) indices.Add(seedIndex);
-        }
-        _chooserSevenRows = SeedChooserLayout.Has7Rows(indices);
+        // v1.1.0 M35: 1051 SeedChooserScreen::Has7Rows 255-262 is a PROFILE condition
+        // (HasFinishedAdventure / premium-plant purchases), not derived from the chooser pool.
+        _chooserSevenRows = _runtime.ChooserSevenRows;
         foreach (var id in pool)
         {
             var seedIndex = ChooserSeedIndexFor(id);
@@ -212,6 +224,7 @@ public partial class LevelScene
             {
                 SeedId = id, SeedIndex = seedIndex, X = x, Y = y,
                 StartX = x, StartY = y, EndX = x, EndY = y, State = ChooserSeedState.InChooser,
+                NotAllowed = ChooserSeedNotAllowedNow(id),
             });
             if (seedIndex == SeedChooserLayout.ImitaterSeedIndex)
                 _chooserHasImitater = true;
@@ -768,6 +781,22 @@ public partial class LevelScene
         return null;
     }
 
+    /// <summary>v1.1.0 M33 / 1051 SeedChooserScreen::SeedNotAllowedToPick 319-323: in Last Stand
+    /// only, SUNFLOWER / SUN_SHROOM / TWIN_SUNFLOWER / SEA_SHROOM / PUFF_SHROOM stay in the
+    /// chooser as grayed unselectable packets (not removed from the grid).</summary>
+    private bool ChooserSeedNotAllowedNow(string seedId)
+    {
+        if (_runtime is null || !_runtime.IsLastStandMode) return false;
+        var banned = _runtime.Definition.LastStand?.BannedSeeds;
+        if (banned == null) return false;
+        foreach (var id in banned)
+        {
+            if (string.Equals(id, seedId, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     private ChooserSeed? ChooserSeedHitTest(Vector2 position)
     {
         // Content-space coords (seed.X includes the r108 -O chooser anchor); during
@@ -789,6 +818,8 @@ public partial class LevelScene
     private bool ChooserPickSeed(ChooserSeed seed)
     {
         if (seed.State != ChooserSeedState.InChooser)
+            return false;
+        if (seed.NotAllowed)
             return false;
         // R149: the Imitater can only be banked after its dialog picked a target seed.
         if (seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex && string.IsNullOrEmpty(seed.ImitaterTargetId))
@@ -952,8 +983,13 @@ public partial class LevelScene
                 _chooserSeedsInBank != required)
             {
                 _chooserImitaterDialogOpen = true;
+                _chooserImitaterDialogOffset = Vector2.Zero;
+                _chooserImitaterDialogDragging = false;
+                _chooserImitaterDialogGrab = Vector2.Zero;
+                _chooserImitaterDialogHover = string.Empty;
                 _audio.PlaySfx("tap.ogg", -8f);
                 GD.Print($"LEVEL chooser IMITATER_DIALOG open bank={_chooserSeedsInBank}/{required}");
+                SyncChooserImitaterDialogHover();
             }
             return true;
         }
@@ -993,7 +1029,12 @@ public partial class LevelScene
             ChooserCancelSeed(hit);
         }
         else if (hit.State == ChooserSeedState.InChooser)
-            ChooserPickSeed(hit);
+        {
+            // SeedChooserScreen::MouseDown 1050: SeedNotAllowedToPick never lifts the packet
+            // (and the hand cursor is suppressed for it at 504). No sound, no state change.
+            if (!hit.NotAllowed)
+                ChooserPickSeed(hit);
+        }
         return true;
     }
 
@@ -1001,8 +1042,16 @@ public partial class LevelScene
     private bool HandleChooserPointerUp(Vector2 position)
     {
         // r123: swallow releases during the reselect convoy too (no re-entry).
-        if (IsChooserStoreOpen || _chooserReselectActive || _chooserImitaterDialogOpen)
+        if (IsChooserStoreOpen || _chooserReselectActive)
             return true;
+        // v1.1.0 I02: the modal ImitaterDialog owns every release; a drag started on a
+        // non-target press (Dialog::MouseDrag) ends here.
+        if (_chooserImitaterDialogOpen)
+        {
+            _chooserImitaterDialogDragging = false;
+            SyncChooserImitaterDialogHover();
+            return true;
+        }
         // R97 W5M2R4-AUDIO-01 LawnDialog BUTTONS_YES_NO: MouseDown plays gravebutton once and
         // records the pressed button; MouseUp only fires ButtonDepress when still over the same
         // button (moving off cancels, no accept/repick). Keyboard paths are silent (below).
@@ -1507,7 +1556,15 @@ public partial class LevelScene
             }
             if (seed.State == ChooserSeedState.InChooser)
             {
-                DrawChooserPacket(canvas, seed.SeedId, new Vector2(seed.X, seed.Y + offsetY), ghost: false);
+                // v1.1.0 M33/M34: 1051 SeedChooserScreen::Draw 390-402 draws a grayed-115
+                // packet for SeedNotRecommendedToPick OR SeedNotAllowedToPick while it sits in
+                // the chooser (banked/flying packets keep full colour).
+                var chooserGray = seed.NotAllowed
+                    || SeedChooserAdvisor.NotRecommendedToPick(_runtime.Definition, seed.SeedId, _chooserSelection)
+                        != SeedRecommendationFlags.None
+                    ? 115 : 0;
+                DrawChooserPacket(canvas, seed.SeedId, new Vector2(seed.X, seed.Y + offsetY),
+                    ghost: false, grayness: chooserGray);
             }
             else
             {
@@ -1554,26 +1611,36 @@ public partial class LevelScene
             }
         }
 
-        // The Imitater is not a grid cell: it is IMAGE_IMITATERSEED at (464,515); the disabled
-        // image is used while the Imitater has left the chooser (UpdateImitaterButton).
+        // The Imitater is not a grid cell: it is the fixed mImitaterButton GameButton at
+        // (464,515) carrying IMAGE_IMITATERSEED / IMAGE_IMITATERSEEDDISABLED (SeedChooserScreen.cpp
+        // 142-147, 963-975; ImitaterDialog::MouseDown 174-180 -> UpdateImitaterButton).
+        // v1.1.0 I01: it must stay at the fixed button rect. Using the chosen seed's X/Y here
+        // moved the disabled texture to the bank slot as soon as the packet flew there and
+        // covered the washed target card that was correctly drawn beneath it (the user-visible
+        // "card did not change into the imitated plant").
         var imitater = ChooserFindSeed(SeedChooserLayout.ImitaterSeedIndex);
         if (imitater != null)
         {
             var imageName = imitater.State == ChooserSeedState.InChooser
                 ? "ImitaterSeed.png"
                 : "ImitaterSeedDisabled.png";
-            var imitaterTexture = _assets.Texture(imageName);
+            // v1.1.0 I05: draw the untouched 50x70 source at 1x; at 1280/1920 (physical window
+            // scale 1.2/1.8) use the cache-built 2x nearest magnification so the button keeps
+            // the same HD-crisp edges as every R142/R144 packet. No new pixels are invented.
+            var imitaterTexture = ChooserImitaterButtonTexture(imageName);
+            var imitaterButtonRect = ChooserImitaterRect();
+            var buttonPos = new Vector2(imitaterButtonRect.Position.X, imitaterButtonRect.Position.Y);
             if (imitaterTexture != null)
             {
-                canvas.DrawTexture(imitaterTexture, new Vector2(imitater.X, imitater.Y + offsetY));
+                canvas.DrawTextureRect(imitaterTexture, new Rect2(buttonPos, new Vector2(SeedChooserLayout.ImitaterButton.Width, SeedChooserLayout.ImitaterButton.Height)), false);
             }
             else if (imitater.State == ChooserSeedState.InChooser)
             {
-                DrawChooserPacket(canvas, imitater.SeedId, new Vector2(imitater.X, imitater.Y + offsetY), ghost: false);
+                DrawChooserPacket(canvas, imitater.SeedId, buttonPos, ghost: false);
             }
             else
             {
-                DrawChooserPacket(canvas, imitater.SeedId, new Vector2(imitater.X, imitater.Y + offsetY), ghost: true);
+                DrawChooserPacket(canvas, imitater.SeedId, buttonPos, ghost: true);
             }
         }
 
@@ -1603,72 +1670,443 @@ public partial class LevelScene
     }
 
     // ---------------------------------------------------------------------
-    // R149 P49 ImitaterDialog (source ImitaterDialog.cpp 1-188): modal500x600,
-    // 8 columns x5 rows of seed packets for indices0..39, 50x70 each at local
-    // (col*54+40,row*71+112); title CHOOSE_SEED_TO_COPY. Targets not recommended are
-    // dimmed; clicking one stores chosenSeed[IMITATER].mImitaterType, marks it in
-    // chooser and flies it to the bank. Only targets already in the unlocked chooser
-    // roster (HasSeedType) and index<40 are shown.
+    // v1.1.0 I02 / R149 P49: 1051 ImitaterDialog.cpp 1-174 on LawnDialog.cpp 83-139,
+    // 294-376. LawnDialog is auto-sized twice (LawnDialog ctor, then ImitaterDialog ctor
+    // with 500-mWidth / 600-mHeight): insets 36/35/46/36, DIALOG_HEADER_OFFSET 45,
+    // header height +10, Dialog mButtonHeight 24, min image 320x254, width rounded to
+    // 93px top-middle tiles, height to 54px center rows. 1051 EN "Choose a Seed to Copy"
+    // (320px) and CN 选择种子来复制 both resolve to 506x578, centered at (147,11) on
+    // the 800x600 board (SeedChooserScreen.cpp 1030-1033). Grid = GetSeedPosition 72-76:
+    // x=(idx%8)*(50+1)+mWidth/2-210, y=(idx/8)*(70+1)+112. Only seeds 0..<40
+    // (SEED_GATLINGPEA) and only those in the current available chooser roster.
     // ---------------------------------------------------------------------
-    private Rect2 ChooserImitaterDialogRect => new(150f, 0f, 500f, 600f);
-    private Vector2 ChooserImitaterDialogSeedPosition(int seedIndex) =>
-        new(150f + 40f + (seedIndex % 8) * 54f, 112f + (seedIndex / 8) * 71f);
+    private string ChooserImitaterDialogTitle => _loc.IsChinese
+        ? _loc.Text("CHOOSE_SEED_TO_COPY", "选择种子来复制")
+        : _loc.Text("CHOOSE_SEED_TO_COPY", "Choose a Seed to Copy");
+
+    private MenuFont? ChooserImitaterDialogTitleFont()
+    {
+        // LawnDialog ctor: mHeaderFont = FONT_DWARVENTODCRAFT24. The port CN mapping for
+        // that header face is cn24b (same as GAME PAUSED / GameOver; V127-09, v1.0.28 M08).
+        if (_loc.IsChinese)
+            return _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall;
+        return _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+    }
+
+    /// <summary>LawnDialog::CalcSize width rule (83-105): min topleft+topright+topmiddle
+    /// (320), otherwise grow in whole topmiddle (93) tiles.</summary>
+    private static int ChooserDialogRoundWidth(int width)
+    {
+        const int minImageWidth = 107 + 120 + 93;
+        const int tileWidth = 93;
+        if (width <= minImageWidth) return minImageWidth;
+        var extra = (width - minImageWidth) % tileWidth;
+        return extra == 0 ? width : width + tileWidth - extra;
+    }
+
+    /// <summary>LawnDialog::CalcSize height rule (106-136): min topleft+bottomleft+45
+    /// (254), otherwise grow in whole 54px center rows.</summary>
+    private static int ChooserDialogRoundHeight(int height)
+    {
+        const int minImageHeight = 97 + 112 + 45;
+        const int rowHeight = 54;
+        if (height < minImageHeight) return minImageHeight;
+        var extra = (height - minImageHeight) % rowHeight;
+        return extra == 0 ? height : height + rowHeight - extra;
+    }
+
+    /// <summary>1051 LawnDialog::CalcSize called twice (ctor 0,0 then ImitaterDialog ctor
+    /// 500-w / 600-h). Header width = DwarvenTodcraft24 / cn24b StringWidth; header block
+    /// height = 36 (DwarvenTodcraft24 GetHeight; CN cn24b follows the same 36px header
+    /// block the native warning-dialog layout already established). No lines are passed to
+    /// the ctor, so the body/word-wrap branches never run.</summary>
+    private (int Width, int Height) ChooserImitaterDialogSize()
+    {
+        const int insetLeft = 36, insetTop = 35, insetRight = 46, insetBottom = 36, headerOffset = 45;
+        var title = ChooserImitaterDialogTitle;
+        var font = ChooserImitaterDialogTitleFont();
+        var headerWidth = 0;
+        var headerHeight = 0f;
+        if (title.Length > 0 && font is not null)
+        {
+            headerWidth = (int)MathF.Ceiling(font.Measure(title, 1f));
+            headerHeight = _loc.IsChinese ? Math.Max(font.LineHeight, 36f) : font.LineHeight;
+        }
+        int CalcWidth(int extraX) => ChooserDialogRoundWidth(insetLeft + insetRight + extraX + headerWidth);
+        int CalcHeight(int extraY)
+        {
+            var height = insetTop + insetBottom + headerOffset + extraY + 24;
+            if (title.Length > 0 && font is not null)
+                height += (int)MathF.Ceiling(headerHeight) + 10;
+            return ChooserDialogRoundHeight(height);
+        }
+        var width = CalcWidth(0);
+        var height = CalcHeight(0);
+        width = CalcWidth(500 - width);
+        height = CalcHeight(600 - height);
+        return (width, height);
+    }
+
+    /// <summary>LawnDialog auto-size + SeedChooserScreen.cpp 1032 center: ((800-w)/2,
+    /// (600-h)/2). WidescreenLayout keeps every centered modal on the 800x600 board
+    /// (not -O anchored like the chooser panel), so this is in content-root coordinates.
+    /// The 800x600 baseline is untouched by the dialog offset. EXPECTED: 506x578 at (147,11).</summary>
+    private Rect2 ChooserImitaterDialogBaseRect()
+    {
+        var (width, height) = ChooserImitaterDialogSize();
+        return new Rect2((ReferenceWidth - width) / 2, (ReferenceHeight - height) / 2, width, height);
+    }
+
+    private Rect2 ChooserImitaterDialogRect()
+    {
+        var rect = ChooserImitaterDialogBaseRect();
+        return new Rect2(rect.Position + _chooserImitaterDialogOffset, rect.Size);
+    }
+
+    /// <summary>1051 ImitaterDialog::GetSeedPosition (72-76), dialog-local coords, using
+    /// the CURRENT (dragged) dialog rect: x=(idx%8)*(SEED_PACKET_WIDTH+1)+mWidth/2-210,
+    /// y=(idx/8)*(SEED_PACKET_HEIGHT+1)+BASE_Y. mWidth/2 is integer division in the source.
+    /// The decompiled constant is 112, but the REAL 1051 capture (reference imitater/
+    /// im_dialog_day.png at 800x600) shows the first card row at y=125 (dialog top 11, header
+    /// plaque and tiles at the exact 147/11/56 offsets) and the row-0 tooltip yellow fill
+    /// starting at y=196, i.e. both cards and ShowToolTip aSeedY are 2px lower than the
+    /// decompiled 112 implies. BASE_Y=114 reproduces the real executable; all hit boxes,
+    /// draws and tooltip anchors share this one function, so they stay in lockstep.</summary>
+    private const float ImitaterDialogGridBaseY = 114f;
+    private Vector2 ChooserImitaterDialogSeedPosition(int seedIndex, Rect2 dialogRect)
+    {
+        var centerOffset = Mathf.Floor(dialogRect.Size.X * 0.5f) - 210f;
+        var localX = (seedIndex % 8) * (SeedPacketWidth + 1f) + centerOffset;
+        var localY = (seedIndex / 8) * (SeedPacketHeight + 1f) + ImitaterDialogGridBaseY;
+        return dialogRect.Position + new Vector2(localX, localY);
+    }
+
     private int ChooserImitaterDialogRecflags(ChooserSeed seed) =>
         (int)SeedChooserAdvisor.NotRecommendedToPick(_runtime.Definition, seed.SeedId, _chooserSelection);
+
+    /// <summary>1051 ImitaterDialog::SeedHitTest (32-47): every available seed type
+    /// 0..&lt;SEED_GATLINGPEA (40) in type order; a 50x70 cell at GetSeedPosition.</summary>
     private ChooserSeed? ChooserImitaterDialogHitTest(Vector2 position)
     {
-        var local = position - ChooserImitaterDialogRect.Position;
-        foreach (var seed in _chooserSeeds)
+        var dialogRect = ChooserImitaterDialogRect();
+        for (var index = 0; index < 40; index++)
         {
-            if (seed.SeedIndex >= 40) continue;
-            var x = 40f + (seed.SeedIndex % 8) * 54f;
-            var y = 112f + (seed.SeedIndex / 8) * 71f;
-            if (local.X >= x && local.X < x + SeedPacketWidth && local.Y >= y && local.Y < y + SeedPacketHeight)
+            var seed = ChooserFindSeed(index);
+            if (seed is null) continue;
+            var pos = ChooserImitaterDialogSeedPosition(index, dialogRect);
+            if (position.X >= pos.X && position.X < pos.X + SeedPacketWidth &&
+                position.Y >= pos.Y && position.Y < pos.Y + SeedPacketHeight)
                 return seed;
         }
         return null;
     }
+
+    /// <summary>1051 ImitaterDialog::Draw (79-94): LawnDialog::Draw (13 dialog tiles +
+    /// dialog_header plaque + gold 224/187/98 centered DwarvenTodcraft24 title, calced at
+    /// local baseline 35+45+ascent 27 = 107; CN cn24b with the native 1px black outline),
+    /// then DrawSeedPacket(IMITATER,target,0,gray?115:255,true,false) for seed types 0..&lt;40,
+    /// then the modal ToolTipWidget. Targets are grayed when SeedNotAllowedToPick OR
+    /// SeedNotRecommendedToPick (89), while remaining visible. Highlight is ONLY the
+    /// ToolTipWidget + hand cursor; 1051 has no hover rectangle.
+    /// No purple badge is drawn anywhere (V110-05 was already a stale comment in this tree).
+    /// ---------------------------------------------------------------------
     private void DrawChooserImitaterDialog(CanvasItem canvas)
     {
         if (!_chooserImitaterDialogOpen) return;
-        var rect = ChooserImitaterDialogRect;
-        canvas.DrawRect(rect, new Color(0.19f, 0.13f, 0.09f, 0.98f));
-        canvas.DrawRect(rect, new Color(0.78f, 0.62f, 0.32f, 1f), false, 4f);
-        var title = _loc.Text("CHOOSE_SEED_TO_COPY", "CHOOSE SEED TO COPY!");
-        var font = _assets.Font("DwarvenTodcraft18Yellow") ?? _fontHint;
-        DrawFontBaselineCentered(canvas, font, title, rect.Position.X + 250f, 84f, 1f, Colors.White);
-        var hover = ChooserImitaterDialogHitTest(_chooserPointer);
-        foreach (var seed in _chooserSeeds)
+        SyncChooserImitaterDialogHover();
+        var rect = ChooserImitaterDialogRect();
+        _chooserLastImitaterDialogRect = rect;
+        DrawNativeDialogFrame(canvas, rect);
+        var title = ChooserImitaterDialogTitle;
+        var titleFont = ChooserImitaterDialogTitleFont();
+        if (title.Length > 0 && titleFont is not null)
         {
-            if (seed.SeedIndex >= 40) continue;
-            var pos = ChooserImitaterDialogSeedPosition(seed.SeedIndex);
-            // R150: source DrawSeedPacket(packetType=IMITATER, target, aGrayed?115:255):
-            // gray Imitater card with target illustration+target cost and our purple badge.
-            var gray = ChooserImitaterDialogRecflags(seed) != 0 ? 115 : 255;
+            var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+            var centerX = rect.Position.X + rect.Size.X * 0.5f;
+            // LawnDialog::Draw 352-359: aOffsetY = 35 + 0 + 45 - ascentPadding(0) + ascent(27).
+            var baseline = rect.Position.Y + 35f + 45f + 27f;
+            if (_loc.IsChinese)
+                DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, baseline, 1f, ink, Colors.Black, 1);
+            else
+                DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, 1f, ink);
+        }
+        // 1051 ImitaterDialog.cpp 83-92: seed types 0..<SEED_GATLINGPEA in type order.
+        for (var index = 0; index < 40; index++)
+        {
+            var seed = ChooserFindSeed(index);
+            if (seed is null) continue;
+            var pos = ChooserImitaterDialogSeedPosition(index, rect);
+            // v1.1.0 M33: 1051 ImitaterDialog.cpp 89 also gray115 when SeedNotAllowedToPick
+            // (Last Stand's five sun producers); they stay drawn but cannot be copied.
+            var gray = (ChooserSeedNotAllowedNow(seed.SeedId) || ChooserImitaterDialogRecflags(seed) != 0) ? 115 : 255;
             _packetRenderer.Draw(canvas, "IMITATER", pos, 1f, new SeedPacketStyle(0f, gray, true),
                 _fontPrice, imitaterTargetId: seed.SeedId);
-            if (hover is not null && hover.SeedIndex == seed.SeedIndex)
-                canvas.DrawRect(new Rect2(pos - new Vector2(2f, 2f), new Vector2(SeedPacketWidth + 4f, SeedPacketHeight + 4f)), new Color(0.95f, 0.86f, 0.42f, 0.95f), false, 2f);
         }
+        DrawChooserImitaterDialogTooltip(canvas, rect);
     }
+
+    /// <summary>v1.1.0 I02: 1051 ImitaterDialog::ShowToolTip (97-143) + ToolTipWidget::Draw
+    /// (119-190). The modal owns its own ToolTipWidget: title = Plant::GetNameString(IMITATER,
+    /// target) i.e. "&lt;translated Imitater&gt; &lt;translated target&gt;"; label =
+    /// Plant::GetToolTip(target); warning precedence SeedNotAllowedToPick > NOT_ALLOWED_ON_THIS_LEVEL,
+    /// else SeedNotRecommendedToPick (Nocturnal -> NOCTURNAL_WARNING, any other flag ->
+    /// NOT_RECOMMENDED_FOR_LEVEL). Box at (50-width)/2 + seedX, 70 + seedY, clamped to
+    /// the 800x600 board exactly like ToolTipWidget::Draw (mMinLeft 0, mMaxBottom 600).
+    /// It is drawn after the seed packets and never flashes (this dialog has its own
+    /// ToolTipWidget whose FlashWarning is never called).</summary>
+    private sealed class ChooserImitaterTooltipModel
+    {
+        public string Title = string.Empty;
+        public string Body = string.Empty;
+        public string WarningKey = string.Empty;
+        public string WarningText = string.Empty;
+        public List<string> Lines = new();
+        public MenuFont? TitleFont;
+        public MenuFont? BodyFont;
+        public float X, Y, Width, Height;
+    }
+
+    /// <summary>Pure 1051 ShowToolTip + ToolTipWidget::CalculateSize/Draw layout for the
+    /// current hover target. Split out so mouse-update state (warning key/text) and probes/
+    /// selftests can use the exact geometry without a rendered frame (the source updates the
+    /// tooltip in ImitaterDialog::Update, not in Draw).</summary>
+    private ChooserImitaterTooltipModel ChooserImitaterDialogTooltipLayout(ChooserSeed hover, Rect2 dialogRect)
+    {
+        var model = new ChooserImitaterTooltipModel();
+        var targetName = CardDisplayName(hover.SeedId);
+        var imitaterName = CardDisplayName("IMITATER");
+        model.Title = string.IsNullOrWhiteSpace(targetName) ? imitaterName
+            : string.IsNullOrWhiteSpace(imitaterName) ? targetName : imitaterName + " " + targetName;
+        model.Body = ChooserTooltipBody(hover);
+        if (string.IsNullOrWhiteSpace(model.Title) && string.IsNullOrWhiteSpace(model.Body)) return model;
+        var bodyFont = ChooserTooltipBodyFont();
+        var titleFont = ChooserTooltipTitleFont(bodyFont);
+        if (bodyFont == null || titleFont == null) return model;
+        model.BodyFont = bodyFont;
+        model.TitleFont = titleFont;
+        var recFlags = SeedChooserAdvisor.NotRecommendedToPick(_runtime.Definition, hover.SeedId, _chooserSelection);
+        // PvZ-Portable ImitaterDialog.cpp:141 uses the real LawnStrings key
+        // NOT_RECOMMENDED_FOR_LEVEL (with the -ED-); the 1051 decomp line 126 drops ED and
+        // would index no table entry. The port advisor already returns the real key.
+        model.WarningKey = ChooserSeedNotAllowedNow(hover.SeedId)
+            ? "NOT_ALLOWED_ON_THIS_LEVEL"
+            : SeedChooserAdvisor.TooltipWarningKey(recFlags, crazyDavePicked: false);
+        // The CN_V2 original string is 这关不允许 without the trailing space the port locale
+        // table carries; trailing spaces would shift the centered warning 3px left (verified
+        // against ls_im_hover_sun.png: reference glyph starts x=236, port-with-space x=233).
+        model.WarningText = model.WarningKey.Length > 0 ? _loc.Text(model.WarningKey, string.Empty).TrimEnd() : string.Empty;
+        var cnV2 = _loc.IsChinese;
+        var warningWidth = model.WarningText.Length > 0 ? ChooserTooltipLayoutAdvance(bodyFont, model.WarningText, cnV2, false) : 0f;
+        // ToolTipWidget::CalculateSize 65-95: wrap width from title/warning (min 100).
+        var titleWidth = model.Title.Length > 0 ? ChooserTooltipLayoutAdvance(titleFont, model.Title, cnV2, true) : 0f;
+        var wrapWidth = SeedChooserLayout.TooltipWrapWidth(titleWidth, warningWidth);
+        model.Lines = model.Body.Length > 0
+            ? _loc.IsChinese
+                ? SeedChooserLayout.WrapTooltipLinesCnv2(model.Body, wrapWidth, ch => ChooserTooltipLayoutAdvance(bodyFont, ch.ToString(), cnV2, false))
+                : SeedChooserLayout.WrapTooltipLines(model.Body, wrapWidth, ch => bodyFont.Measure(ch.ToString(), 1f))
+            : new List<string>();
+        var lineWidths = new List<float>(model.Lines.Count);
+        foreach (var line in model.Lines) lineWidths.Add(ChooserTooltipLayoutAdvance(bodyFont, line, cnV2, false));
+        model.Width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths, warningWidth);
+        var titleAscent = cnV2 ? CnV2TooltipTitleAscent : ChooserTooltipAscent(titleFont);
+        var bodyAscent = cnV2 ? CnV2TooltipBodyAscent : ChooserTooltipAscent(bodyFont);
+        model.Height = SeedChooserLayout.TooltipBoxHeight(titleAscent,
+            bodyAscent, model.Title.Length > 0, model.Lines.Count, model.WarningText.Length > 0);
+        var seedPos = ChooserImitaterDialogSeedPosition(hover.SeedIndex, dialogRect);
+        // Source ToolTipWidget mX = (SEED_PACKET_WIDTH - mWidth) / 2 + aSeedX uses C++ integer
+        // division (trunc toward zero) for every language; EN reference en_imitater_hover_sun.png
+        // layout x=204 for a 125px box at seedX=241 proves (50-125)/2 = -37, not -37.5.
+        var x = seedPos.X + MathF.Truncate((SeedPacketWidth - model.Width) * 0.5f);
+        var y = SeedPacketHeight + seedPos.Y;
+        // ToolTipWidget::Draw 124-146: mX/mY in dialog-local space, g trans = dialog pos;
+        // mMinLeft 0, mMaxBottom BOARD_HEIGHT 600 -> clamp in 800x600 content space.
+        model.X = Mathf.Clamp(x, 0f, Mathf.Max(0f, ReferenceWidth - model.Width));
+        model.Y = Mathf.Clamp(y, 0f, Mathf.Max(0f, ReferenceHeight - model.Height));
+        return model;
+    }
+
+    private void DrawChooserImitaterDialogTooltip(CanvasItem canvas, Rect2 dialogRect)
+    {
+        _chooserLastTooltipRect = new Rect2();
+        _chooserLastTooltipWarningKey = string.Empty;
+        _chooserLastTooltipWarningText = string.Empty;
+        var hover = ChooserImitaterDialogHitTest(_chooserPointer);
+        if (hover is null) return;
+        var model = ChooserImitaterDialogTooltipLayout(hover, dialogRect);
+        if (model.TitleFont == null || model.BodyFont == null) return;
+        if (string.IsNullOrWhiteSpace(model.Title) && string.IsNullOrWhiteSpace(model.Body)) return;
+        _chooserLastTooltipWarningKey = model.WarningKey;
+        _chooserLastTooltipWarningText = model.WarningText;
+        DrawChooserTooltipCard(canvas, model.X, model.Y, model.Width, model.Height, model.Title,
+            model.TitleFont, model.Lines, model.BodyFont, model.WarningText, flashWarning: false,
+            cnV2Tooltip: _loc.IsChinese);
+    }
+
+    /// <summary>v1.1.0 I02: 1051 ImitaterDialog::MouseDown (152-174). A press on a target cell
+    /// selects it only when SeedNotAllowedToPick is false; a press on an unavailable cell is
+    /// ignored (hit test = none -> base Widget::MouseDown -> Dialog::MouseDown drag). The
+    /// selection writes the target, marks the Imitater InChooser, then ClickedSeedInChooser
+    /// starts the 25-tick flight (which plays SOUND_TAP once) and KillDialog closes the modal.
+    /// ---------------------------------------------------------------------
     private void HandleChooserImitaterDialogPress(Vector2 position)
     {
+        _chooserPointer = position;
         var target = ChooserImitaterDialogHitTest(position);
-        if (target is null) return;
+        if (target is null)
+        {
+            var rect = ChooserImitaterDialogRect();
+            _chooserImitaterDialogDragging = true;
+            _chooserImitaterDialogGrab = position - rect.Position;
+            return;
+        }
+        if (ChooserSeedNotAllowedNow(target.SeedId))
+        {
+            SyncChooserImitaterDialogHover();
+            return;
+        }
         var imitater = ChooserFindSeed(SeedChooserLayout.ImitaterSeedIndex);
-        if (imitater is null || imitater.State != ChooserSeedState.InChooser || _chooserSeedsInBank >= RequiredChooserCount()) return;
+        if (imitater is null || imitater.State != ChooserSeedState.InChooser || _chooserSeedsInBank >= RequiredChooserCount())
+            return;
         imitater.ImitaterTargetId = target.SeedId;
-        _chooserImitaterDialogOpen = false;
-        _audio.PlaySfx("tap.ogg", -8f);
         GD.Print($"LEVEL chooser IMITATER_DIALOG target={target.SeedId} index={target.SeedIndex} gray={ChooserImitaterDialogRecflags(target)}");
+        CloseChooserImitaterDialog();
+        // SeedChooserScreen::ClickedSeedInChooser (842-861) plays SOUND_TAP once via
+        // ChooserPickSeed (tap.ogg); the old handler also played it here and double-tapped.
         ChooserPickSeed(imitater);
     }
 
+    /// <summary>v1.1.0 I02: 1051 ImitaterDialog::UpdateCursor (50-61): hand cursor only when
+    /// the current cell is a valid copy target (hit && !SeedNotAllowedToPick); otherwise
+    /// pointer/arrow. Also records the hover target for tooltips and probe assertions.</summary>
+    private void SyncChooserImitaterDialogHover()
+    {
+        if (!_chooserImitaterDialogOpen)
+        {
+            _chooserImitaterDialogHover = string.Empty;
+            return;
+        }
+        var hit = ChooserImitaterDialogHitTest(_chooserPointer);
+        _chooserImitaterDialogHover = hit?.SeedId ?? string.Empty;
+        if (hit is null)
+        {
+            _chooserLastTooltipWarningKey = string.Empty;
+            _chooserLastTooltipWarningText = string.Empty;
+        }
+        else
+        {
+            // ImitaterDialog::Update -> ShowToolTip updates the tooltip state before Draw.
+            var model = ChooserImitaterDialogTooltipLayout(hit, ChooserImitaterDialogRect());
+            _chooserLastTooltipWarningKey = model.WarningKey;
+            _chooserLastTooltipWarningText = model.WarningText;
+        }
+        var hand = hit is not null && !ChooserSeedNotAllowedNow(hit.SeedId);
+        Input.SetDefaultCursorShape(hand ? Input.CursorShape.PointingHand : Input.CursorShape.Arrow);
+    }
+
+    /// <summary>v1.1.0 I02: 1051 KillDialog (MouseDown, LawnDialog::KeyDown). Each click on
+    /// the Imitater button creates a fresh centered ImitaterDialog, so offset/drag reset.
+    /// The Imitater stays InChooser/unselected and no target is stored.</summary>
+    private void CloseChooserImitaterDialog()
+    {
+        _chooserImitaterDialogOpen = false;
+        _chooserImitaterDialogDragging = false;
+        _chooserImitaterDialogOffset = Vector2.Zero;
+        _chooserImitaterDialogGrab = Vector2.Zero;
+        _chooserImitaterDialogHover = string.Empty;
+        Input.SetDefaultCursorShape(Input.CursorShape.Arrow);
+    }
+
+    /// <summary>v1.1.0 I02: LawnDialog::KeyDown (207-225) for DIALOG_IMITATER.
+    /// Space/Return/KP_Enter/Y -> Dialog::ButtonDepress(ID_YES); Escape/N -> ID_NO when
+    /// mLawnNoButton exists (ImitaterDialog ctor creates it and hides it). Both kill the
+    /// dialog and leave the Imitater unchosen. Returns true when the key was consumed so
+    /// Escape cannot open the chooser menu / pause while this modal has focus.</summary>
+    public bool HandleChooserImitaterDialogKey(Key code)
+    {
+        if (!_chooserImitaterDialogOpen) return false;
+        if (code is not (Key.Space or Key.Enter or Key.KpEnter or Key.Y or Key.Escape or Key.N))
+            return false;
+        GD.Print($"LEVEL chooser IMITATER_DIALOG close_key={code} target={_chooserImitaterDialogHover}");
+        CloseChooserImitaterDialog();
+        return true;
+    }
+
+    /// <summary>v1.1.0 I02: pointer motion while the chooser is alive. Drives the modal
+    /// Dialog::MouseDrag (1051 Dialog.cpp 310-365: press outside a cell, move, release) and
+    /// the ImitaterDialog hover/cursor/tooltip. Called from LevelScene mouse-motion handling</A>
+    /// only in PhaseChooser; harmless when the dialog is closed.</summary>
+    public void HandleChooserPointerMove(Vector2 position)
+    {
+        _chooserPointer = position;
+        if (!_chooserImitaterDialogOpen) return;
+        if (_chooserImitaterDialogDragging)
+        {
+            var baseRect = ChooserImitaterDialogBaseRect();
+            var target = position - _chooserImitaterDialogGrab;
+            var span = WsSpan();
+            var minX = span.Position.X - 8f;
+            var maxX = span.End.X - baseRect.Size.X + 8f;
+            var minY = span.Position.Y - 8f;
+            var maxY = span.End.Y - baseRect.Size.Y + 8f;
+            target.X = Mathf.Clamp(target.X, minX, Mathf.Max(minX, maxX));
+            target.Y = Mathf.Clamp(target.Y, minY, Mathf.Max(minY, maxY));
+            _chooserImitaterDialogOffset = target - baseRect.Position;
+        }
+        SyncChooserImitaterDialogHover();
+    }
+
+    /// <summary>v1.1.0 I05: the two Imitater button bitmaps are original 50x70 pixels with
+    /// no larger source anywhere in the asset slices (the HD pack mirrors them at 50x70).
+    /// At 800x600 the untouched source is drawn 1:1. At 1280x720 / 1920x1080 the logical
+    /// 50x70 button is physically scaled 1.2x / 1.8x by the window, so the old direct draw
+    /// was linear-upscaled and blurry next to every R142/R144 packet (which draw from the
+    /// 100x140 SeedPacket_Larger HD source). Build a 2x nearest-neighbour, pixel-exact
+    /// magnification once (no invented detail) and let the GPU minify it at those scales.</summary>
+    private Texture2D? ChooserImitaterButtonTexture(string imageName)
+    {
+        var source = _assets.Texture(imageName);
+        if (source == null) return null;
+        var visible = GetViewport().GetVisibleRect().Size;
+        var window = DisplayServer.WindowGetSize();
+        var physicalY = visible.Y > 0f && window.Y > 0 ? window.Y / visible.Y : 1f;
+        if (physicalY <= 1.05f) return source;
+        if (_chooserImitaterButtonHd.TryGetValue(imageName, out var cached) && GodotObject.IsInstanceValid(cached))
+            return cached;
+        var image = source.GetImage();
+        if (image == null) return source;
+        if (image.IsCompressed()) image.Decompress();
+        if (image.GetWidth() <= 0 || image.GetHeight() <= 0) return source;
+        image.Resize(image.GetWidth() * 2, image.GetHeight() * 2, Image.Interpolation.Nearest);
+        var hd = ImageTexture.CreateFromImage(image);
+        _chooserImitaterButtonHd[imageName] = hd;
+        return hd;
+    }
+
+    public bool ChooserImitaterDialogOpenForTest => _chooserImitaterDialogOpen;
+    public Rect2 ChooserImitaterDialogRectForTest() => ChooserImitaterDialogRect();
+    public Rect2 ChooserImitaterDialogBaseRectForTest() => ChooserImitaterDialogBaseRect();
+    public Vector2 ChooserImitaterDialogSeedPositionForTest(int seedIndex) =>
+        ChooserImitaterDialogSeedPosition(seedIndex, ChooserImitaterDialogRect());
+    public string ChooserImitaterDialogHoverForTest => _chooserImitaterDialogHover;
+    public Rect2 ChooserLastImitaterDialogRectForTest => _chooserLastImitaterDialogRect;
+    public Rect2 ChooserLastTooltipRectForTest => _chooserLastTooltipRect;
+    public Rect2 ChooserImitaterDialogTooltipRectForTest()
+    {
+        var hover = ChooserImitaterDialogHitTest(_chooserPointer);
+        if (hover is null) return new Rect2();
+        var model = ChooserImitaterDialogTooltipLayout(hover, ChooserImitaterDialogRect());
+        return new Rect2(model.X, model.Y, model.Width, model.Height);
+    }
+    public string ChooserLastTooltipWarningKeyForTest => _chooserLastTooltipWarningKey;
+    public string ChooserLastTooltipWarningTextForTest => _chooserLastTooltipWarningText;
+
     private void DrawChooserPacket(CanvasItem canvas, string seedId, Vector2 topLeft, bool ghost,
-        string imitaterTargetId = "")
+        string imitaterTargetId = "", int grayness = 0)
     {
         var style = ghost
             ? new SeedPacketStyle(0f, SeedChooserLayout.GhostGrayness, true)
+            : grayness > 0
+                ? new SeedPacketStyle(0f, grayness, true)
             : SeedPacketStyle.Normal;
         _packetRenderer.Draw(canvas, seedId, topLeft, 1f, style, _fontPrice,
             imitaterTargetId: imitaterTargetId);
@@ -1876,6 +2314,46 @@ public partial class LevelScene
     /// <summary>BMFont base is the original GetAscent() (Pix118Bold 9, Pico129 10 EN / cn12).</summary>
     private static float ChooserTooltipAscent(MenuFont font) => font.Base > 0 ? font.Base : font.LineHeight;
 
+    // v1.1.0 CN_V2 tooltip metrics (pixel-level fix for the Imitater/chooser tooltips):
+    // The CN atlases cn12/cn12b are byte-identical to the CN_V2 original font1/font2
+    // (FONT_DELIVERY.md; r91-cnv2-font REPORT). The original draws them through gdi42,
+    // which advances each glyph by cell_w = BMFont xadvance - 1, and its tooltip fonts
+    // are CN_V2 Pix118Bold (LayerSetAscent 11) and Pico129 (LayerSetAscent 12); the EN
+    // 1051 data has different ascents. MenuFont uses xadvance/base 10, which made the CN
+    // tooltip boxes 1px per glyph too wide and 1-3px too short. The title StringWidth used
+    // for layout/counting keeps the non-space xadvance but the space advances by cell_w
+    // (reference: 7 CJK*14 + space 7 = 105px title, drawn at 13/7 pitch); body and warning
+    // layout and drawing use cell_w everywhere (reference: 8 chars*12 = 96px).
+    private const float CnV2TooltipTitleAscent = 11f;
+    private const float CnV2TooltipBodyAscent = 12f;
+
+    private static float ChooserTooltipLayoutAdvance(MenuFont font, string text, bool cnV2, bool title)
+    {
+        if (!cnV2) return font.Measure(text, 1f);
+        if (!title) return CnV2FontText.Measure(font, text, 1f);
+        var width = 0f;
+        foreach (var character in text)
+        {
+            if (!font.TryGetGlyph(character, out var glyph)) continue;
+            width += character == ' ' ? Math.Max(1, glyph.XAdvance - 1) : glyph.XAdvance;
+        }
+        return width;
+    }
+
+    /// <summary>CN_V2 gdi42 tooltip line: glyph pen advances by cell_w (xadvance-1). The
+    /// ink-top-left argument convention matches MenuFont.Draw, so a baseline computed with
+    /// the CN_V2 ascent lands glyph ink at baseline + YOffset exactly like the original.
+    /// The x centering uses the CN_V2 layout advance (title: non-space xadvance; body: cell_w).</summary>
+    private static void DrawChooserTooltipLineCnV2(CanvasItem canvas, MenuFont font, string text, float boxX,
+        float boxWidth, float baselineY, bool title, Color? color = null)
+    {
+        var advance = ChooserTooltipLayoutAdvance(font, text, cnV2: true, title);
+        var bounds = font.InkBounds(text, 1f);
+        var originX = boxX + Mathf.Floor((boxWidth - advance) * 0.5f);
+        CnV2FontText.Draw(canvas, font, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top),
+            1f, color ?? Colors.Black);
+    }
+
     private static string ChooserHumanizeToken(string key)
     {
         if (string.IsNullOrWhiteSpace(key))
@@ -1902,7 +2380,8 @@ public partial class LevelScene
         _chooserLastTooltipRect = new Rect2();
         _chooserLastTooltipWarningKey = string.Empty;
         _chooserLastTooltipWarningText = string.Empty;
-        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused || _chooserReselectActive || !string.IsNullOrEmpty(_chooserWarningKey))
+        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused || _chooserReselectActive ||
+            !string.IsNullOrEmpty(_chooserWarningKey) || _chooserImitaterDialogOpen)
             return;
         var pointer = _chooserPointer;
         // r107: the 16:9 visible span includes the left bank band (content x -O..0).
@@ -1977,8 +2456,24 @@ public partial class LevelScene
 
     private void DrawChooserSeedTooltip(CanvasItem canvas, ChooserSeed seed, float offsetY)
     {
+        // 1051 SeedChooserScreen::ShowToolTip 921-925: the chosen Imitater seed tooltip is
+        // Plant::GetNameString(IMITATER, mImitaterType) ("<Imitater> <target>") with
+        // Plant::GetToolTip(mImitaterType); every other seed uses its own name/tooltip.
+        // The unselected Imitater button (state InChooser, no target) keeps the plain
+        // GetNameString(IMITATER) + Imitater tooltip branch (lines 872-879).
         var title = CardDisplayName(seed.SeedId);
         var body = ChooserTooltipBody(seed);
+        if (seed.SeedIndex == SeedChooserLayout.ImitaterSeedIndex &&
+            !string.IsNullOrWhiteSpace(seed.ImitaterTargetId))
+        {
+            var target = _chooserSeeds.FirstOrDefault(s =>
+                string.Equals(s.SeedId, seed.ImitaterTargetId, StringComparison.OrdinalIgnoreCase));
+            if (target is not null)
+            {
+                title = (CardDisplayName("IMITATER") + " " + CardDisplayName(target.SeedId)).Trim();
+                body = ChooserTooltipBody(target);
+            }
+        }
         if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(body))
             return;
         var bodyFont = ChooserTooltipBodyFont();
@@ -1987,39 +2482,51 @@ public partial class LevelScene
             return;
         // W5 M2 SeedChooserScreen::ShowToolTip 882-909: Dave-picked > nocturnal > generic.
         var recFlags = SeedChooserAdvisor.NotRecommendedToPick(_runtime.Definition, seed.SeedId, _chooserSelection);
-        var warningKey = SeedChooserAdvisor.TooltipWarningKey(recFlags, seed.CrazyDavePicked);
+        // ShowToolTip 893-896: SeedNotAllowedToPick takes priority over the recommendation
+        // warnings and shows NOT_ALLOWED_ON_THIS_LEVEL.
+        var warningKey = seed.NotAllowed
+            ? "NOT_ALLOWED_ON_THIS_LEVEL"
+            : SeedChooserAdvisor.TooltipWarningKey(recFlags, seed.CrazyDavePicked);
         _chooserLastTooltipWarningKey = warningKey;
-        var warning = warningKey.Length > 0 ? _loc.Text(warningKey, string.Empty) : string.Empty;
+        var warning = warningKey.Length > 0 ? _loc.Text(warningKey, string.Empty).TrimEnd() : string.Empty;
         _chooserLastTooltipWarningText = warning;
-        var warningWidth = warning.Length > 0 ? bodyFont.Measure(warning, 1f) : 0f;
+        var cnV2 = _loc.IsChinese;
+        var warningWidth = warning.Length > 0 ? ChooserTooltipLayoutAdvance(bodyFont, warning, cnV2, false) : 0f;
         // ToolTipWidget::CalculateSize (local FUN_0051a710): wrap width comes from the TITLE
-        // and warning only (min 100), using per-char FONT_PICO129 advances with the original
+        // and warning only (min 100), using per-char PICO129 advances with the original
         // break rule (FUN_0051a530); the box then grows to the widest wrapped line + 10.
-        var titleWidth = title.Length > 0 ? titleFont.Measure(title, 1f) : 0f;
+        // CN_V2: body/warning 12px cell_w, title layout 14px CJK/7px space, ascents 12/11.
+        var titleWidth = title.Length > 0 ? ChooserTooltipLayoutAdvance(titleFont, title, cnV2, true) : 0f;
         var wrapWidth = SeedChooserLayout.TooltipWrapWidth(titleWidth, warningWidth);
         var lines = body.Length > 0
             ? _loc.IsChinese
                 // CN V2 GetLines breaks only at spaces/newlines (see WrapTooltipLinesCnv2):
                 // Cherry Bomb has no space so it stays one line; "...伤害, 同时..." breaks
                 // after the comma-space. The old UTF-8 CJK auto-break cut every ~8 chars.
-                ? SeedChooserLayout.WrapTooltipLinesCnv2(body, wrapWidth, ch => bodyFont.Measure(ch.ToString(), 1f))
+                ? SeedChooserLayout.WrapTooltipLinesCnv2(body, wrapWidth, ch => ChooserTooltipLayoutAdvance(bodyFont, ch.ToString(), cnV2, false))
                 : SeedChooserLayout.WrapTooltipLines(body, wrapWidth, ch => bodyFont.Measure(ch.ToString(), 1f))
             : new List<string>();
         var lineWidths = new List<float>(lines.Count);
         foreach (var line in lines)
-            lineWidths.Add(bodyFont.Measure(line, 1f));
+            lineWidths.Add(ChooserTooltipLayoutAdvance(bodyFont, line, cnV2, false));
         var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths, warningWidth);
-        var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont),
-            ChooserTooltipAscent(bodyFont), title.Length > 0, lines.Count, warning.Length > 0);
+        var titleAscent = cnV2 ? CnV2TooltipTitleAscent : ChooserTooltipAscent(titleFont);
+        var bodyAscent = cnV2 ? CnV2TooltipBodyAscent : ChooserTooltipAscent(bodyFont);
+        var height = SeedChooserLayout.TooltipBoxHeight(titleAscent,
+            bodyAscent, title.Length > 0, lines.Count, warning.Length > 0);
         // r107: keep the tooltip inside the full visible 16:9 span, not the old centred 800
         // (banked packets now sit at content x -O..; 4:3 gives minX=0/maxX=800-width as before).
         var minX = -WsOffsetX;
         var maxX = Math.Max(minX, ReferenceWidth + WsOffsetX - width);
-        var x = Mathf.Clamp((SeedPacketWidth - width) * 0.5f + seed.X, minX, maxX);
+        // ToolTipWidget mX = (SEED_PACKET_WIDTH - mWidth)/2 + aSeedX: integer division
+        // (reference chooser Sunflower tooltip: (50-106)/2 = -28 at seedX=75 -> 47).
+        var anchorX = seed.X + MathF.Truncate((SeedPacketWidth - width) * 0.5f);
+        var x = Mathf.Clamp(anchorX, minX, maxX);
         // ToolTipWidget::Draw clamps y to [0, maxBottom(600)-height]; bottom-row packets (5-row
         // row4 y=420, 6-row row5 y=473) would otherwise push a tall tooltip below the 600 px screen.
         var y = Mathf.Clamp(seed.Y + SeedPacketHeight + offsetY, 0f, Mathf.Max(0f, ReferenceHeight - height));
-        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont, warning);
+        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont, warning,
+            cnV2Tooltip: cnV2);
     }
 
     private void DrawChooserZombieTooltip(CanvasItem canvas, Actor actor)
@@ -2031,7 +2538,8 @@ public partial class LevelScene
         var title = ChooserZombieDisplayName(actor);
         if (string.IsNullOrWhiteSpace(title))
             return;
-        var titleWidth = titleFont.Measure(title, 1f);
+        var cnV2 = _loc.IsChinese;
+        var titleWidth = ChooserTooltipLayoutAdvance(titleFont, title, cnV2, true);
         // r92 Board::UpdateToolTip 3260-3267: while CanShowAlmanac() and the preview type has an
         // Almanac window the shared ToolTipWidget gets label [CLICK_TO_VIEW] (PICO129 body face),
         // measured and laid out by the same ToolTipWidget::CalculateSize rules as seed tooltips.
@@ -2043,16 +2551,20 @@ public partial class LevelScene
             var label = _loc.Text("CLICK_TO_VIEW", "click to view");
             if (!string.IsNullOrEmpty(label))
             {
-                lines = SeedChooserLayout.WrapTooltipLines(label,
-                    SeedChooserLayout.TooltipWrapWidth(titleWidth), ch => bodyFont.Measure(ch.ToString(), 1f));
+                var labelWrapWidth = SeedChooserLayout.TooltipWrapWidth(titleWidth);
+                lines = _loc.IsChinese
+                    ? SeedChooserLayout.WrapTooltipLinesCnv2(label, labelWrapWidth,
+                        ch => ChooserTooltipLayoutAdvance(bodyFont, ch.ToString(), cnV2, false))
+                    : SeedChooserLayout.WrapTooltipLines(label, labelWrapWidth,
+                        ch => bodyFont.Measure(ch.ToString(), 1f));
                 foreach (var line in lines)
-                    lineWidths.Add(bodyFont.Measure(line, 1f));
-                bodyAscent = ChooserTooltipAscent(bodyFont);
+                    lineWidths.Add(ChooserTooltipLayoutAdvance(bodyFont, line, cnV2, false));
+                bodyAscent = cnV2 ? CnV2TooltipBodyAscent : ChooserTooltipAscent(bodyFont);
             }
         }
         var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths);
-        var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont), bodyAscent, true,
-            lines?.Count ?? 0);
+        var height = SeedChooserLayout.TooltipBoxHeight(
+            cnV2 ? CnV2TooltipTitleAscent : ChooserTooltipAscent(titleFont), bodyAscent, true, lines?.Count ?? 0);
         // R100 R10-DATA-02: Board.cpp:3270-3276 + ToolTipWidget::Draw. Anchor x from the real
         // per-type rect centre+5; normal top=rect.bottom-10, BUNGEE overrides top to zombie.mY
         // (actorY, NOT rect top155 for the seed). Tooltip box WIDTH remains CalculateSize(100).
@@ -2072,43 +2584,63 @@ public partial class LevelScene
         if (_chooserHasImitater && x < ChooserAnchorX(524f))
             maxBottom = 503f;
         var y = Mathf.Clamp(anchorTopY, 0f, Math.Max(0f, maxBottom - height));
-        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont);
+        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont,
+            cnV2Tooltip: cnV2);
     }
 
     private void DrawChooserTooltipCard(CanvasItem canvas, float x, float y, float width, float height,
-        string title, MenuFont? titleFont, List<string>? lines, MenuFont? bodyFont, string warning = "")
+        string title, MenuFont? titleFont, List<string>? lines, MenuFont? bodyFont, string warning = "",
+        bool flashWarning = true, bool cnV2Tooltip = false)
     {
         var rect = new Rect2(x, y, width, height);
         canvas.DrawRect(rect, new Color(1f, 1f, 200f / 255f));
-        canvas.DrawRect(new Rect2(x, y, width - 1f, height - 1f), Colors.Black, false, 1f);
+        // ToolTipWidget::Draw paints the 1px black ring on the outer pixel ring of the layout
+        // rect (reference: yellow starts x+1/y+1, black at x..x+w-1/y..y+h-1). Explicit 1px
+        // filled strips reproduce this exactly; an unfilled DrawRect leaves a grey AA halo
+        // above the top border (reference ls_im_hover_pea.png row y-1 is untouched).
+        canvas.DrawRect(new Rect2(x, y, width, 1f), Colors.Black);
+        canvas.DrawRect(new Rect2(x, y + height - 1f, width, 1f), Colors.Black);
+        canvas.DrawRect(new Rect2(x, y, 1f, height), Colors.Black);
+        canvas.DrawRect(new Rect2(x + width - 1f, y, 1f, height), Colors.Black);
         // ToolTipWidget::Draw: aPosY = top+1; title baseline = aPosY + titleAscent; then
         // aPosY += titleAscent+2; each body line baseline = aPosY + bodyAscent and advances
         // bodyAscent+2. Text is centered by advance width (integer division), not ink bounds.
+        // CN_V2: title ascent 11 (Pix118Bold CN_V2) / body+warnings 12 (Pico129 CN_V2), glyphs
+        // drawn via gdi42 cell_w (xadvance-1); EN keeps the existing 9/10 BMFont metrics.
+        var cnV2 = cnV2Tooltip && _loc.IsChinese;
+        var titleAscent = titleFont != null
+            ? (cnV2 ? CnV2TooltipTitleAscent : ChooserTooltipAscent(titleFont)) : 0f;
+        var bodyAscent = bodyFont != null
+            ? (cnV2 ? CnV2TooltipBodyAscent : ChooserTooltipAscent(bodyFont)) : 0f;
         var penY = y + 1f;
         if (title.Length > 0 && titleFont != null)
         {
-            var titleAscent = ChooserTooltipAscent(titleFont);
-            DrawChooserTooltipLine(canvas, titleFont, title, x, width, penY + titleAscent);
+            if (cnV2) DrawChooserTooltipLineCnV2(canvas, titleFont, title, x, width, penY + titleAscent, true);
+            else DrawChooserTooltipLine(canvas, titleFont, title, x, width, penY + titleAscent);
             penY += titleAscent + SeedChooserLayout.TooltipLineSpacing;
         }
         if (!string.IsNullOrEmpty(warning) && bodyFont != null)
         {
             // ToolTipWidget::Draw 212-229: PICO129 warning, centred, red; FlashWarning flips it black
             // while the 70-update counter has counter%20<10 (ToolTipWidget.h:58-59).
-            var warningAscent = ChooserTooltipAscent(bodyFont);
-            var warningColor = _chooserTooltipWarningFlashCounter > 0 && _chooserTooltipWarningFlashCounter % 20 < 10
+            var warningAscent = bodyAscent;
+            var warningColor = flashWarning && _chooserTooltipWarningFlashCounter > 0 &&
+                _chooserTooltipWarningFlashCounter % 20 < 10
                 ? Colors.Black : new Color(1f, 0f, 0f);
             _chooserLastTooltipWarningColor = warningColor;
-            DrawChooserTooltipLine(canvas, bodyFont, warning, x, width, penY + warningAscent, warningColor);
+            if (cnV2) DrawChooserTooltipLineCnV2(canvas, bodyFont, warning, x, width, penY + warningAscent, false, warningColor);
+            else DrawChooserTooltipLine(canvas, bodyFont, warning, x, width, penY + warningAscent, warningColor);
             penY += warningAscent + SeedChooserLayout.TooltipLineSpacing;
         }
         if (lines != null && bodyFont != null)
         {
-            var bodyAscent = ChooserTooltipAscent(bodyFont);
             for (var i = 0; i < lines.Count; i++)
             {
                 if (lines[i].Length > 0)
-                    DrawChooserTooltipLine(canvas, bodyFont, lines[i], x, width, penY + bodyAscent);
+                {
+                    if (cnV2) DrawChooserTooltipLineCnV2(canvas, bodyFont, lines[i], x, width, penY + bodyAscent, false);
+                    else DrawChooserTooltipLine(canvas, bodyFont, lines[i], x, width, penY + bodyAscent);
+                }
                 penY += bodyAscent + SeedChooserLayout.TooltipLineSpacing;
             }
         }

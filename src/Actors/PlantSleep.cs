@@ -60,6 +60,34 @@ public static class PlantSleepRules
     public static bool WakeUp(ActorInstance actor, IActorHost host) =>
         SetSleeping(actor, false, host);
 
+    /// <summary>
+    /// v1.1.0 S19: Board::FreezeEffectsForCutscene (1051 Board.cpp 1252-1274) REANIM_SLEEPING
+    /// branch. freeze: mAnimRate = 0 (the Zzz overlay stays visible at its current frame,
+    /// SleepReanimFrozen); unfreeze: mAnimRate = RandRangeFloat(6,8) — one shared-RNG draw
+    /// equivalent to 6 + NextFloatRange(2) — for every live sleeping reanimation. Returns true
+    /// when the actor owns such a reanimation (matching the source only when Sleeping, rate > 0
+    /// and a data SleepReanim exist; otherwise no RNG is consumed).
+    /// </summary>
+    public static bool SetSleepReanimFrozen(ActorInstance actor, bool frozen, Mt19937? rng = null)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (!actor.IsPlant || actor.IsPreview || !actor.IsAlive || !actor.Sleeping)
+            return false;
+        if (actor.SleepAnimationRateFps <= 0f ||
+            string.IsNullOrWhiteSpace(actor.Definition.PlantSleep?.SleepReanim))
+            return false;
+        if (frozen)
+        {
+            actor.SleepReanimFrozen = true;
+            return true;
+        }
+        if (rng is null)
+            return false;
+        actor.SleepAnimationRateFps = 6f + (float)rng.NextFloatRange(2.0);
+        actor.SleepReanimFrozen = false;
+        return true;
+    }
+
     /// <summary>Plant::SetSleeping(bool) using the host's shared board RNG.</summary>
     public static bool SetSleeping(ActorInstance actor, bool asleep, IActorHost host)
     {

@@ -244,6 +244,32 @@ public static partial class ActorSimulation
     {
         if (actor is null || host is null)
             return;
+        // v1.1.0 G01: 1051 Board::UpdateGameObjects calls every Plant::Update / Zombie::Update
+        // in every scene, but each Update has its own scene gate:
+        //   Plant::Update 2880-2902: on-board plants tick only in SCENE_PLAYING (plus the
+        //     Wall-nut Bowling LEVEL_INTRO branch, the disabled Zen Garden and the upsell
+        //     board). Off-board plants tick in every scene.
+        //   Zombie::Update 4198-4215: on-board zombies tick only in SCENE_PLAYING; the boss is
+        //     the one on-board exception during the LEVEL_INTRO cutscene, the winner zombie
+        //     and every off-board (preview/UI) zombie keep updating.
+        // The port's Bridge.Tick runs in Intro/LawnLay/ReadySetPlant (all source
+        // SCENE_LEVEL_INTRO), so without this gate pre-placed plants (I,Zombie, roof pots)
+        // and the previous survival stage's lawn (Cattail) shoot, produce sun and recharge
+        // in the seed-chooser / preview. Previews are handled by the IsPreview preview-clock
+        // branch below and are not affected. On-board = a real grid plant (PlantCellColumn
+        // >= 0); every non-preview zombie is an on-board zombie in this model.
+        if (!host.BattlePhaseActive && !actor.IsPreview)
+        {
+            if (actor.IsPlant)
+            {
+                if (actor.PlantCellColumn >= 0 && !host.IsWallnutBowlingLevel)
+                    return;
+            }
+            else if (actor.IsZombie && !actor.IsBossZombie)
+            {
+                return;
+            }
+        }
         // Plant::Animate 3453-3469 decrements the eaten countdowns AFTER UpdateAbilities
         // (component ticks, incl. UpdateProductionPlant's glow refresh) and BEFORE AnimateNuts.
         // That call now lives in the plant tail below, exactly where Plant::Update 2880-2901
@@ -727,6 +753,10 @@ public static partial class ActorSimulation
         if (actor.IsZombie && actor.IsAlive && actor.Definition.HasComponent("zamboni") && amount > 0 &&
             !flags.HasFlag(DamageFlags.DoesntCauseFlash))
             host.PlayCue("shield_hit");
+        // v1.1.0 V110-42: I,Zombie sunflower sun drop (Zombie::EatPlant 7020-7028) happens
+        // BEFORE the bite's health decrement, so its AddCoin RNG draws sit at this eat beat.
+        if (kind == DamageKind.Eaten && actor.IsPlant)
+            host.IZombiePlantEatSunDrop(actor, amount);
         var died = actor.ApplyDamage(amount, kind, flags);
         if (ladderShieldWasAttached && actor.ShieldHealth <= 0 && actor.ShieldType == 0 && !wasEatingBeforeShieldDrop)
         {
@@ -981,6 +1011,8 @@ public static partial class ActorSimulation
         plant.RecentlyEatenCountdown = 0;
         plant.EatenFlashCountdown = 0;
         context.Cue("squish");
+        // Plant::Squish 2373-2376: I,Zombie drops the sunflower's remaining sun right here.
+        context.Host.IZombiePlantDropRemainingSun(plant);
         return true;
     }
 

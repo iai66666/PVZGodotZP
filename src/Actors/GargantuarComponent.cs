@@ -100,9 +100,11 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
                     ActorInstance? foodActor = null;
                     foreach (var p in context.Host.PlantInstances) if (p.Handle == food.Handle) { foodActor = p; break; }
                     var col = foodActor is not null ? PlantStackRules.CellColumn(foodActor) : BoardGeometry.PixelToGridX((int)food.X);
-                    // Host's SquishAllInSquare(CHEW): squishes the whole target cell. Its
-                    // Gargantuar Spikerock branch applies the source 20 self damage + 50 rock
-                    // charge (Zombie.cpp 2105-2120) and then the CHEW squish if the rock died.
+                    // Host's SquishAllInSquare(CHEW) (1051 Zombie.cpp 2089-2097): when the
+                    // selected target is a Spikerock, the host applies the 20 Gargantuar self
+                    // damage + SpikeRockTakeDamage(50) and squishes the rest of the cell ONLY if
+                    // that rock died; for any other target it squishes the cell (Spikerock
+                    // itself is never Squished by SquishAllInSquare 6496).
                     context.Host.SquishPlantsInCellRequest(actor, col, actor.Row, (int)food.Handle);
                 }
                 context.Host.PlayCue("thump");

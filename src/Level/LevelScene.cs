@@ -1442,6 +1442,14 @@ public partial class LevelScene : Control
             Coins = chooserProfile.Coins,
             DidntPurchasePacketUpgrade = chooserProfile.DidntPurchasePacketUpgrade,
         };
+        // v1.1.0 I,Zombie: 1051 IZombieInitLevel draws the fixed+random plant layout from the
+        // shared board RNG; every entry differed in the original (reference izombie-preview /
+        // izombie-opening). The port default seed 20261213 made every IZ entry identical, so an
+        // unpinned IZ entry now takes a fresh time/process seed. --seed=<n>, deterministic
+        // selftests and midlevel resumes keep their pinned seed.
+        if (_seed == 20261213 && _pendingResume == null && !_selfTest &&
+            string.Equals(_plan.MinigameMode, "izombie", StringComparison.OrdinalIgnoreCase))
+            _seed = unchecked((uint)DateTime.UtcNow.Ticks ^ (uint)System.Environment.ProcessId * 2654435761u);
         _runtime = new LevelRuntime(_data, _definition, _plan, _assets, _audio, _bridge, _entityLayer,
             _seed, _playerName, deferStartupAudio: _pendingResume != null,
             chooserProfile: chooserSnapshot, chooserPolicy: chooserPolicy,
@@ -2577,7 +2585,7 @@ public partial class LevelScene : Control
                 $"card-reanim:{identity.Reanim}:{identity.Animation}:{identity.AnimTime}")
             : string.Create(CultureInfo.InvariantCulture,
                 $"actor:{actorId}:{identity.ActorArtAnimation}:{identity.ActorArtAnimTime}:{identity.ActorArtCacheScaleX}:" +
-                $"{identity.ActorArtCacheScaleY}:{identity.ActorArtCacheOriginX}:{identity.ActorArtCacheOriginY}");
+                $"{identity.ActorArtCacheScaleY}:{identity.ActorArtCacheOriginX}:{identity.ActorArtCacheOriginY}:mirror={identity.MirrorX}");
         if (string.Equals(_plantPoseActorId, poseKey, StringComparison.Ordinal) &&
             _plantCursorGhost.IsConfigured && _plantGridPreview.IsConfigured)
             return;
@@ -2615,6 +2623,11 @@ public partial class LevelScene : Control
                     identity.ActorArtAnimation, identity.ActorArtAnimTime,
                     identity.ActorArtCacheScaleX, identity.ActorArtCacheScaleY,
                     identity.ActorArtCacheOriginX, identity.ActorArtCacheOriginY);
+            }
+            if (identity.MirrorX)
+            {
+                _plantCursorGhost.ApplyMirrorXInPlace();
+                _plantGridPreview.ApplyMirrorXInPlace();
             }
             // ReanimatorCache colors: Actor cards keep the plain art; CardIdentity.ArtTint
             // (Explode-o-nut 255,64,64) multiplies every part of both ghost copies.
@@ -2784,7 +2797,6 @@ public partial class LevelScene : Control
         }
 
         var seedId = usableInHand ? _runtime.UsableSeedInHandId : _runtime.BattleCards[selected].CardId;
-        if (usableInHand && string.Equals(seedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase)) seedId = "REPEATER";
         var actorId = usableInHand ? _runtime.UsableSeedInHandActorId : _runtime.BattleCards[selected].ActorId;
         // R150 P49: holding an Imitater shows the chosen target's held-plant ghost and its
         // target placement-cell preview; grid validity already uses target rules.
@@ -2806,7 +2818,11 @@ public partial class LevelScene : Control
         // both show the held idle plant and the translucent planting-cell ghost.
         var isReanimCard = !identity.IsPlant && identity.ArtKind == CardArtKind.Reanim &&
                            !string.IsNullOrWhiteSpace(identity.Reanim);
-        if (!identity.IsPlant && !isReanimCard)
+        // v1.1.0 SEED_LEFTPEATER: non-plant Actor-backed identity (hidden plant, cards.json)
+        // whose cursor ghost and placement preview use the cached REPEATER pose mirrored.
+        var isActorCard = !identity.IsPlant && identity.ArtKind == CardArtKind.Actor &&
+                          !string.IsNullOrWhiteSpace(identity.ActorId);
+        if (!identity.IsPlant && !isReanimCard && !isActorCard)
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
@@ -3465,6 +3481,7 @@ public partial class LevelScene : Control
             _gameOverLayer.QueueRedraw();
         UpdatePauseDialogZombie(delta);
         UpdatePlantCursorPreview();
+        UpdateIZombieCursorPreview();
         UpdateShovelCursorPreview();
         UpdateCobCannonCursorPreview();
         UpdateHammerCursor();
@@ -4159,6 +4176,9 @@ public partial class LevelScene : Control
             if (_runtime.Phase == LevelPhase.Lost)
                 _gameOverLayer.QueueRedraw();
             _chooserPointer = motion.Position;
+            // v1.1.0 I02: ImitaterDialog hover cursor/tooltip + Dialog::MouseDrag.
+            if (_runtime.Phase == LevelPhase.Chooser)
+                HandleChooserPointerMove(motion.Position);
             if (BeghouledActive)
                 _runtime.BeghouledPointerMove(motion.Position);
             _hudLayer.QueueRedraw();
@@ -5026,6 +5046,14 @@ public partial class LevelScene : Control
         if (!string.IsNullOrEmpty(_chooserWarningKey))
         {
             HandleChooserWarningKey(key.Keycode);
+            AcceptEvent();
+            return;
+        }
+        // v1.1.0 I02: the modal ImitaterDialog (LawnDialog::KeyDown) owns Space/Return/Y
+        // (ID_YES) and Escape/N (ID_NO) while it is open; both close it. Must run before
+        // the chooser's Esc=menu and any pause shortcut.
+        if (HandleChooserImitaterDialogKey(key.Keycode))
+        {
             AcceptEvent();
             return;
         }
@@ -8048,6 +8076,17 @@ public partial class LevelScene : Control
             ? _loc.Text(BeghouledTooltipKey(card.SeedId), BeghouledTooltipFallback(card.SeedId))
             : CardDisplayName(card.CardId);
         if (string.IsNullOrEmpty(name)) name = CardDisplayName(card.CardId);
+        // v1.1.0 I07 (real 1051 capture im_level_tooltip_bank.png): the battle-bank Imitater
+        // card uses Plant::GetNameString(IMITATER, target) = "<Imitater> <target>" as the
+        // single PICO129/cn12 label (the reference box is 88x18 for Wall-nut: 6 CJK*cell_w 12
+        // + space cell_w 6 = 78, +10; ink top = box y+3). It is not a bold title and carries
+        // no description; the target description lives in the chooser tooltip.
+        if (!_runtime.BeghouledActive && card.SeedId.Equals("IMITATER", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(card.ImitaterTargetId))
+        {
+            name = (CardDisplayName("IMITATER") + " " + CardDisplayName(card.ImitaterTargetId)).Trim();
+            if (string.IsNullOrEmpty(name)) name = CardDisplayName(card.CardId);
+        }
         string warning;
         if (_runtime.BeghouledActive && !_runtime.BeghouledCardActive(slot))
             warning = card.SeedId == "BEGHOULED_CRATER"
@@ -8060,37 +8099,68 @@ public partial class LevelScene : Control
         else
             warning = string.Empty;
 
-        var maxWidth = Math.Max(font.Measure(name, 1f), font.Measure(warning, 1f));
+        // CN_V2 (Pico129 LayerSetAscent 12, gdi42 cell_w advances) must also drive normal
+        // battle-card labels: real im_level_tooltip_bank.png shows the Imitater label at
+        // 88x18 with glyph pitch 12/6 and ink top box.y+3. EN keeps its existing BMFont path.
+        warning = warning.TrimEnd();
+        var cnV2 = _loc.IsChinese;
+        var bodyAscent = cnV2 ? CnV2TooltipBodyAscent : (float)ascent;
+        float TextWidth(string value) => ChooserTooltipLayoutAdvance(font, value, cnV2, title: false);
+        var maxWidth = Math.Max(TextWidth(name), TextWidth(warning));
         var wrapWidth = Math.Max(maxWidth - 30f, 100f);
-        var lines = WrapTooltipLines(font, name, wrapWidth);
+        var lines = cnV2
+            ? WrapTooltipLinesCnv2ForBattle(name, font, wrapWidth)
+            : WrapTooltipLines(font, name, wrapWidth);
         foreach (var line in lines)
-            maxWidth = Math.Max(maxWidth, font.Measure(line, 1f));
+            maxWidth = Math.Max(maxWidth, TextWidth(line));
 
         var width = maxWidth + 10f;
         var height = 6f;
         if (warning.Length > 0)
-            height += ascent + 2f;
-        height += lines.Count * ascent + lines.Count * 2f - 2f;
+            height += (cnV2 ? CnV2TooltipTitleAscent : ascent) + 2f;
+        height += lines.Count * bodyAscent + lines.Count * 2f - 2f;
 
         var art = CardArtRect(slot);
-        var x = Mathf.Clamp(art.Position.X + (SeedPacketWidth - width) * 0.5f, 0f,
-            ReferenceWidth - width);
-        var y = Mathf.Clamp(art.End.Y, 0f, ReferenceHeight - height);
+        // Board tooltip anchor uses C++ integer division; EN 800 reference also follows it.
+        var x = Mathf.Clamp(art.Position.X + MathF.Truncate((SeedPacketWidth - width) * 0.5f), 0f,
+            Mathf.Max(0f, ReferenceWidth - width));
+        var y = Mathf.Clamp(art.End.Y, 0f, Mathf.Max(0f, ReferenceHeight - height));
         var rect = new Rect2(x, y, width, height);
         canvas.DrawRect(rect, new Color(1f, 1f, 200 / 255f));
-        canvas.DrawRect(new Rect2(x, y, width - 1f, height - 1f), Colors.Black, false, 1f);
+        // ToolTipWidget::Draw outer 1px black ring on the layout rect boundary (CN_V2
+        // reference: yellow starts x+1/y+1); explicit strips avoid Godot AA halo.
+        canvas.DrawRect(new Rect2(x, y, width, 1f), Colors.Black);
+        canvas.DrawRect(new Rect2(x, y + height - 1f, width, 1f), Colors.Black);
+        canvas.DrawRect(new Rect2(x, y, 1f, height), Colors.Black);
+        canvas.DrawRect(new Rect2(x + width - 1f, y, 1f, height), Colors.Black);
 
         var penY = y + 1f;
         if (warning.Length > 0)
         {
-            DrawTooltipLine(canvas, font, warning, x, width, penY, ascent + 2f, new Color(1f, 0f, 0f));
-            penY += ascent + 2f;
+            if (cnV2)
+                DrawChooserTooltipLineCnV2(canvas, font, warning, x, width, penY + bodyAscent, false,
+                    new Color(1f, 0f, 0f));
+            else
+                DrawTooltipLine(canvas, font, warning, x, width, penY, ascent + 2f, new Color(1f, 0f, 0f));
+            penY += bodyAscent + 2f;
         }
         foreach (var line in lines)
         {
-            DrawTooltipLine(canvas, font, line, x, width, penY, ascent + 2f, Colors.Black);
-            penY += ascent + 2f;
+            if (cnV2)
+                DrawChooserTooltipLineCnV2(canvas, font, line, x, width, penY + bodyAscent, false);
+            else
+                DrawTooltipLine(canvas, font, line, x, width, penY, ascent + 2f, Colors.Black);
+            penY += bodyAscent + 2f;
         }
+    }
+
+    /// <summary>CN_V2 ToolTipWidget::GetLines for a battle seed-packet label: only spaces/
+    /// newlines break, using cell_w advances (the same rule already verified for the CN
+    /// seed-chooser tooltips in SeedChooserLayout.WrapTooltipLinesCnv2).</summary>
+    private static List<string> WrapTooltipLinesCnv2ForBattle(string text, MenuFont font, float wrapWidth)
+    {
+        return SeedChooserLayout.WrapTooltipLinesCnv2(text, wrapWidth,
+            ch => ChooserTooltipLayoutAdvance(font, ch.ToString(), cnV2: true, title: false));
     }
 
     private static void DrawTooltipLine(CanvasItem canvas, MenuFont font, string text, float boxX,
@@ -8134,7 +8204,12 @@ public partial class LevelScene : Control
         var x = Mathf.Clamp(centerX - width * 0.5f, 0f, ReferenceWidth - width);
         var y = Mathf.Clamp(rect.Position.Y + 72f, 0f, ReferenceHeight - height);
         canvas.DrawRect(new Rect2(x, y, width, height), new Color(1f, 1f, 200 / 255f));
-        canvas.DrawRect(new Rect2(x, y, width - 1f, height - 1f), Colors.Black, false, 1f);
+        // ToolTipWidget::Draw outer 1px black ring on the layout rect boundary (CN_V2
+        // reference: yellow starts x+1/y+1); explicit strips avoid Godot AA halo.
+        canvas.DrawRect(new Rect2(x, y, width, 1f), Colors.Black);
+        canvas.DrawRect(new Rect2(x, y + height - 1f, width, 1f), Colors.Black);
+        canvas.DrawRect(new Rect2(x, y, 1f, height), Colors.Black);
+        canvas.DrawRect(new Rect2(x + width - 1f, y, 1f, height), Colors.Black);
         DrawTooltipLine(canvas, font, text, x, width, y + 1f, ascent + 2f, Colors.Black);
     }
 
@@ -8275,6 +8350,19 @@ public partial class LevelScene : Control
         {
             // Board::DrawProgressMeter 6621-6625: "score/75 MATCHES", then return (no flags/head).
             DrawBeghouledMatchLabel(canvas);
+            return;
+        }
+        if (_runtime.IZombieActive)
+        {
+            // v1.1.0 Board::DrawProgressMeter 6720-6724: StrFormat("%d / %d %s",
+            // mChallengeScore, 5, [PROGRESS_METER_BRAINS]) DwarvenTodcraft12 gold at the
+            // centered x=600+celWidth/2=679 baseline 589; 6758-6764 returns before flags/head.
+            var izFont = _loc.IsChinese
+                ? _assets.Font("cn12") ?? _fontSmall ?? _fontHint ?? _fontSun
+                : _assets.Font("DwarvenTodcraft12") ?? _fontSmall ?? _fontHint ?? _fontSun;
+            var izWord = _loc.Text("PROGRESS_METER_BRAINS", _loc.IsChinese ? "脑子" : "brains");
+            DrawFontBaselineCentered(canvas, izFont, $"{_runtime.IZombieScore} / 5 {izWord}", 679f, 589f, 1f,
+                new Color(224f / 255f, 187f / 255f, 98f / 255f));
             return;
         }
         if (_runtime.SlotMachineActive)

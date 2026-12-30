@@ -76,8 +76,10 @@ public static partial class MiniGameCatalog
             d.Presentation.ShowShovel = true;
             d.Presentation.ShovelAccess = "always";
         }
-        // Seed chooser: original SeedNotAllowedToPick 319-323 bans the 5 sun producers. The
-        // pool is the player's unlocked seeds minus those; SeedChooserPolicy evaluates it live.
+        // Seed chooser: original SeedNotAllowedToPick 319-323 bans the 5 sun producers from
+        // being PICKED; they remain in the grid (grayed 115, unclickable, tooltip
+        // NOT_ALLOWED_ON_THIS_LEVEL). SeedChooserPolicy keeps them in the live pool and the
+        // scene marks them NotAllowed (v1.1.0 M33).
         if (d.SeedBank is not null)
         {
             d.SeedBank.Mode = "chooser";

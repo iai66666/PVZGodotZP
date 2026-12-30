@@ -636,6 +636,10 @@ public sealed partial class CreditScreenOverlay : Control
         LayoutPauseDialog();
         _hoverResume = _hoverPauseMain = false;
         _pressedResume = _pressedPauseMain = false;
+        // v1.1.0: a mouse button may be held on REPLAY / MAIN MENU when the dialog opens.
+        // Clear those pressed flags too; otherwise a later mouse release after keyboard
+        // resume (ESC -> ESC) would fire the stale underlying button.
+        _pressedReplay = _pressedMainMenu = false;
         _tickAccumulator = 0d;
         // 1051 PauseCredits 1656-1660: StopFoley(FOLEY_SCREAM) before pausing the music.
         StopCreditsSfx("scream");
@@ -809,24 +813,57 @@ public sealed partial class CreditScreenOverlay : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
-        if (_pauseOpen)
+        if (@event is not InputEventKey key) return;
+        switch (ResolvePauseKey(_pauseOpen, key.Pressed, key.Echo, key.Keycode))
         {
-            if (key.Keycode is Key.Space or Key.Enter or Key.KpEnter or Key.Y)
-            {
-                ResumeCredits(); AcceptEvent();
-            }
-            else if (key.Keycode is Key.Escape or Key.N)
-            {
-                RequestMainMenu("pause-dialog-key:" + key.Keycode); AcceptEvent();
-            }
-            return;
+            case PauseKeyAction.OpenPause:
+                PauseCredits();
+                AcceptEvent();
+                break;
+            case PauseKeyAction.ResumeCredits:
+                ResumeCredits();
+                AcceptEvent();
+                break;
+            case PauseKeyAction.RequestMainMenu:
+                RequestMainMenu("pause-dialog-key:" + key.Keycode);
+                AcceptEvent();
+                break;
+            case PauseKeyAction.Consume:
+                AcceptEvent();
+                break;
         }
-        if (key.Keycode is Key.Space or Key.Enter or Key.KpEnter or Key.Escape)
+    }
+
+    public enum PauseKeyAction
+    {
+        None,
+        OpenPause,
+        ResumeCredits,
+        RequestMainMenu,
+        Consume,
+    }
+
+    /// <summary>v1.1.0: pure modal key rule shared by _UnhandledKeyInput and the selftest.
+    /// 1051 LawnDialog::KeyDown maps ESC and N to NO (main menu), but the user explicitly
+    /// required ESC in this port's pause dialog to cancel the dialog and resume playback;
+    /// N keeps the original NO/main-menu path. While the dialog is open every key event
+    /// (including key repeat/echo and releases) is consumed so nothing leaks to the screen
+    /// underneath. Only a fresh non-echo press acts.</summary>
+    public static PauseKeyAction ResolvePauseKey(bool pauseOpen, bool pressed, bool echo, Key keycode)
+    {
+        if (pauseOpen)
         {
-            PauseCredits();
-            AcceptEvent();
+            if (!pressed || echo) return PauseKeyAction.Consume;
+            if (keycode is Key.Escape or Key.Space or Key.Enter or Key.KpEnter or Key.Y)
+                return PauseKeyAction.ResumeCredits;
+            if (keycode is Key.N)
+                return PauseKeyAction.RequestMainMenu;
+            return PauseKeyAction.Consume;
         }
+        if (!pressed || echo) return PauseKeyAction.None;
+        if (keycode is Key.Space or Key.Enter or Key.KpEnter or Key.Escape)
+            return PauseKeyAction.OpenPause;
+        return PauseKeyAction.None;
     }
 
     // ---------------------------------------------------------------- probe helpers

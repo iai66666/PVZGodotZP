@@ -1014,6 +1014,18 @@ public abstract partial class Actor : Node2D
         // sprite/tint/health-overlay presentation is coalesced into the render frame.
         // (Headless Tick() below still runs the full visual sync for deterministic probes.)
         var shoot = State.ActiveShoot ?? State.Definition.Shoot;
+        // v1.1.0 G01: 1051 Plant::Update 2880-2902 does not run UpdateAbilities during the
+        // seed-chooser / preview cutscene, so UpdateShooting never reaches Shoot()/the timed
+        // release. Simulation steps are already frozen for on-board plants outside
+        // SCENE_PLAYING; this guard also stops a shot that was already mid-release when the
+        // previous battle ended (survival repick) from emitting a projectile during the intro.
+        // Preview/off-board actors never own a release; Battle keeps the exact old path.
+        if (!Host.BattlePhaseActive)
+        {
+            _wasShotActive = State.ShotActive && shoot is not null;
+            OnSimulationTick();
+            return;
+        }
         var headRowAllowed = MultiHeadRowAllowed(shoot);
         if (Sprite is not null && shoot is not null && State.ShotReleasePending &&
             Sprite.SeekShootFrame(shoot, State.PendingShotFrame, State.PendingShotGeneration, headRowAllowed))

@@ -639,7 +639,7 @@ public partial class LevelScene
         var all49Decision = SeedChooserPolicy.Evaluate(_data, _definition,
             new SeedChooserProfile { Unlocks = all49, Level = 1 });
         var all49Indices = all49Decision.Pool.Select(id => _data.Plants.First(p => p.Id == id).SeedIndex).ToList();
-        var all49SevenRows = SeedChooserLayout.Has7Rows(all49Indices);
+        var all49SevenRows = SeedChooserLayout.Has7Rows(false, all49);
         var all49Rects = all49Indices.Select(index => SeedChooserLayout.ChooserRectFor(index, all49SevenRows)).ToList();
         Check("r40 all49 unlocked: 49 pool seeds map to unique native chooser slots (48 grid + Imitater 464,515)",
             all49Decision.ShowChooser && all49Decision.AvailableCount == 49 && all49Decision.Required == 6 &&
@@ -2374,11 +2374,13 @@ public partial class LevelScene
                 r8bEnLoc.Text(entry.Key, ChooserHumanizeToken(entry.Key)) == entry.En));
         Check("Award copy is generic: any SeedId resolves via LawnStrings; trophy title from Reward.Kind",
             AwardPlantNameFor(r8bEnLoc, "WALL_NUT") == "Wall-nut" &&
-            AwardPlantNameFor(r8bZhLoc, "WALL_NUT") == "坚果" &&
+            // v1.1.0 V110-71/72: cn_shared LawnStrings now carries the CN_V2 raw value 坚果墙.
+            AwardPlantNameFor(r8bZhLoc, "WALL_NUT") == "坚果墙" &&
             AwardDescriptionFor(r8bEnLoc, "WALL_NUT") == "Blocks off zombies and protects your other plants" &&
             AwardDescriptionFor(r8bZhLoc, "WALL_NUT") == "阻碍僵尸前进, 并保护你其他的植物" &&
             AwardTitleFor(r8bEnLoc, new LevelRewardDefinition { Kind = "trophy" }) == "You got a Trophy!" &&
-            AwardTitleFor(r8bZhLoc, new LevelRewardDefinition { Kind = "trophy" }) == "你得到了一座奖杯！" &&
+            // CN_V2 raw [GOT_TROPHY] = " 你得到了一座奖杯！" (leading padding space is part of the value).
+            AwardTitleFor(r8bZhLoc, new LevelRewardDefinition { Kind = "trophy" }) == " 你得到了一座奖杯！" &&
             new LevelRewardDefinition { Kind = "trophy" }.EffectiveAwardTitleKey == "GOT_TROPHY" &&
             new LevelRewardDefinition { Kind = "trophy" }.EffectiveAwardMusic == "zen_garden" &&
             new LevelRewardDefinition { Kind = "trophy" }.EffectiveFade == "white" &&
@@ -3007,11 +3009,17 @@ public partial class LevelScene
             MainMenuTrophyRules.Pluralize(3, "你已经完成1次冒险咯!", "你已经完成{COUNT} 次冒险！") == "你已经完成3 次冒险！");
 
         RunMiniGameV128SelfTests();
+        RunMiniGameV110SelfTests();
         RunSurvivalSelfTests();
         RunAshShakeSelfTests();
         RunAudioPauseSelfTests();
+        RunCreditsEscSelfTests();
         RunExtraBalanceSelfTests();
         RunPacketSelfTests();
+        RunPurpleSelfTests();
+        RunInterpreterSelfTests();
+        RunCombatV110SelfTests();
+        RunImitaterV110SelfTests(); // v1.1.0 I01/I02/I04/I05
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

@@ -409,6 +409,20 @@ public sealed class RuntimeSeedPacketRenderer
         var baseScaleY = identity.ArtScaleY * identity.ActorArtScaleY;
         var baseOffsetX = identity.ArtOffsetX + identity.ActorArtOffsetX;
         var baseOffsetY = identity.ArtOffsetY + identity.ActorArtOffsetY;
+        if (identity.ZombieCacheLayout)
+        {
+            // v1.1.0 ReanimatorCache::MakeCachedZombieFrame: a 200x210 native frame drawn by
+            // PvzpDrawImageScaledF at (posX, posY) with the graphics scale (SeedPacket aScale).
+            // SeedPacket::DrawSeedPacket adds +1 to aOffsetY (line 517) and there is no
+            // 120x120 plant anchor/padding. The rasterised cache size is the identity's
+            // ActorArtCacheWidth/Height (200/210); the source scale values (e.g. normal .35,
+            // Gargantuar .23) are the absolute graphics scale stored in ArtScaleX/Y.
+            var zLeft = identity.ArtOffsetX;
+            var zTop = identity.ArtOffsetY + 1f;
+            var zW = Math.Max(1, art.NativeWidth) * baseScaleX;
+            var zH = Math.Max(1, art.NativeHeight) * baseScaleY;
+            return new SeedPacketArtLayout(zLeft, zTop, zW, zH, false, 1f, UseNativeFrame: true);
+        }
         var frameLeft = SeedPacketLayout.PlantOffsetX + baseOffsetX -
                         SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleX;
         var frameTop = SeedPacketLayout.PlantOffsetY + baseOffsetY -
@@ -559,19 +573,28 @@ public sealed class RuntimeSeedPacketRenderer
                 artTexture = art.HighResolutionFrame ?? art.NativeFrame!;
                 if (imitationTarget is not null)
                 {
-                    // R151 V3: original DrawSeedPacket(IMITATER,target) applies FilterEffect
-                    // WASHED_OUT to the target cache: HSL s*.2, l*1.8 (not tint/grayscale).
+                    // 1051 SeedPacket.cpp:221-225 and ReanimationLawn.cpp:60-65: Imitater targets
+                    // normally use FILTER_EFFECT_WASHED_OUT (HSL sat*.2, lum*1.8), except
+                    // HYPNOSHROOM/SQUASH/POTATOMINE/GARLIC/LILYPAD which use LESS_WASHED_OUT
+                    // (sat*.3, lum*1.2). Bake onto the HD target frame and key the cache by the
+                    // filter too so retargeting a different group can never reuse a stale bake.
+                    var lessWashed = IsLessWashedImitaterTarget(artIdentity.Id);
+                    var washedKey = art.SourceKey + (lessWashed ? "|im-imitater-less" : "|im-imitater-washed");
                     if (!_washedTargetArt.TryGetValue(artIdentity.Id, out var washed) ||
-                        !string.Equals(washed.SourceKey, art.SourceKey, StringComparison.Ordinal))
+                        !string.Equals(washed.SourceKey, washedKey, StringComparison.Ordinal))
                     {
-                        washed = (art.SourceKey, BakeWashedOutArt(artTexture));
+                        washed = (washedKey, BakeWashedOutArt(artTexture, lessWashed));
                         _washedTargetArt[artIdentity.Id] = washed;
                     }
                     artTexture = washed.Texture;
                 }
                 artRect = new Rect2(x + layout.Left * scale, y + layout.Top * scale, layout.Width * scale, layout.Height * scale);
                 LastIllustrationSource = "reanim";
-                DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
+                if (artIdentity.MirrorX)
+                    DrawTextureRegionFlippedClipped(canvas, artTexture, artRect,
+                        new Rect2(0f, 0f, artTexture.GetWidth(), artTexture.GetHeight()), tint, clipRect);
+                else
+                    DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
             }
             else if (allowOriginalSheet &&
                      TryResolveSheetArt(artIdentity, out var sheetFallback, out var sheetFallbackRect))
@@ -634,8 +657,12 @@ public sealed class RuntimeSeedPacketRenderer
                     var sy = artTexture.GetHeight() / artRect.Size.Y;
                     var srcRect = new Rect2((ix0 - artRect.Position.X) * sx, (iy0 - artRect.Position.Y) * sy,
                         (ix1 - ix0) * sx, (iy1 - iy0) * sy);
-                    DrawTextureRegionClipped(canvas, artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
-                        srcRect, darkTint, clipRect);
+                    if (artIdentity.MirrorX)
+                        DrawTextureRegionFlippedClipped(canvas, artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
+                            srcRect, darkTint, clipRect);
+                    else
+                        DrawTextureRegionClipped(canvas, artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
+                            srcRect, darkTint, clipRect);
                 }
             }
         }
@@ -855,6 +882,31 @@ public sealed class RuntimeSeedPacketRenderer
         if (!TryClipRegion(dest, src, clip, out var visibleDest, out var visibleSrc))
             return;
         canvas.DrawTextureRectRegion(texture, visibleDest, visibleSrc, tint);
+    }
+
+    /// <summary>v1.1.0 hidden-plant mirror (SEED_LEFTPEATER): draw texture region horizontally
+    /// flipped inside dest, honouring the same optional clip rectangle as the normal path.</summary>
+    private static void DrawTextureRegionFlippedClipped(CanvasItem canvas, Texture2D texture, Rect2 dest,
+        Rect2 src, Color tint, Rect2? clipRect)
+    {
+        if (clipRect is { } clip)
+        {
+            if (!TryClipRegion(dest, src, clip, out var visibleDest, out var visibleSrc)) return;
+            var dx = visibleDest.Position.X - dest.Position.X;
+            var dy = visibleDest.Position.Y - dest.Position.Y;
+            var flippedDest = new Rect2(dest.Position.X + dest.Size.X - dx - visibleDest.Size.X,
+                visibleDest.Position.Y, visibleDest.Size.X, visibleDest.Size.Y);
+            var sx = src.Size.X / dest.Size.X;
+            var sy = src.Size.Y / dest.Size.Y;
+            var srcDx = visibleSrc.Position.X - src.Position.X;
+            var flippedSrc = new Rect2(src.Position.X + src.Size.X - srcDx - visibleSrc.Size.X,
+                visibleSrc.Position.Y, visibleSrc.Size.X, visibleSrc.Size.Y);
+            _ = dy; _ = sx; _ = sy;
+            canvas.DrawTextureRectRegion(texture, flippedDest, flippedSrc, tint);
+            return;
+        }
+        canvas.DrawTextureRectRegion(texture,
+            new Rect2(dest.Position.X + dest.Size.X, dest.Position.Y, -dest.Size.X, dest.Size.Y), src, tint);
     }
 
     private static void DrawSolidRectClipped(CanvasItem canvas, Rect2 rect, Color color, Rect2? clipRect)
@@ -1564,15 +1616,25 @@ public sealed class RuntimeSeedPacketRenderer
         return result;
     }
 
-    /// <summary>R151 V3: bake FilterEffectDoWashedOut (lum1.8,sat.2) onto the target's cached
-    /// high-resolution RGBA art. Alpha untouched; channels quantized exactly like source.</summary>
-    private static Texture2D BakeWashedOutArt(Texture2D source)
+    /// <summary>1051 SeedPacket.cpp:222-224 / ReanimatorCache::UpdateReanimationForVariation:
+    /// these five targets use FILTER_EFFECT_LESS_WASHED_OUT instead of WASHED_OUT.</summary>
+    public static bool IsLessWashedImitaterTarget(string? targetId)
+    {
+        var id = (targetId ?? string.Empty).ToUpperInvariant();
+        return id is "HYPNOSHROOM" or "HYPNO_SHROOM" or "SQUASH" or "POTATOMINE" or "POTATO_MINE" or "GARLIC" or "LILYPAD" or "LILY_PAD";
+    }
+
+    /// <summary>Bake original FilterEffectDoLumSat onto the target's cached high-resolution RGBA
+    /// art (washed: lum1.8 sat.2; less-washed: lum1.2 sat.3). Alpha untouched; channels quantized
+    /// exactly like FilterEffectLumSat does for the 1051 washed-out image filter.</summary>
+    private static Texture2D BakeWashedOutArt(Texture2D source, bool lessWashed = false)
     {
         var image = source.GetImage();
         if (image.IsCompressed()) image.Decompress();
         if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
         var bytes = image.GetData();
-        FilterEffectLumSat.ApplyWashedOut(bytes);
+        if (lessWashed) FilterEffectLumSat.ApplyLessWashedOut(bytes);
+        else FilterEffectLumSat.ApplyWashedOut(bytes);
         return ImageTexture.CreateFromImage(Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, bytes));
     }
 

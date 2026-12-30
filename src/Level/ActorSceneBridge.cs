@@ -821,6 +821,10 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     int IActorHost.Tick => _host?.Tick ?? 0;
     int IActorHost.MainCounter => _host is LevelRuntime runtime ? runtime.BattleTick : 0;
     public bool BattlePhaseActive => _host is not LevelRuntime runtime || runtime.Phase == LevelPhase.Battle;
+    /// <summary>v1.1.0 G01: 1051 Plant::Update 2880-2884 keeps on-board plants ticking during
+    /// SCENE_LEVEL_INTRO only for Wall-nut Bowling. The host flag is the same runtime mode used
+    /// by source IsWallnutBowlingLevel().</summary>
+    public bool IsWallnutBowlingLevel => _host is LevelRuntime runtime && runtime.WallnutBowlingActive;
     public void PlaySampleSfx(string id, float volumeDb = 0f)
     {
         if (_host is LevelRuntime runtime) runtime.Audio.PlaySfx(id, volumeDb);
@@ -933,8 +937,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return list;
     }
 
-    /// <summary>r102: plant member list in _actors insertion order (same order TryGetPlantTarget
-    /// saw when it scanned every actor). Rebuilt only when membership changes.</summary>
+    /// <summary>r102: plant member list in 1051 Board::mPlants append order (monotonic actor
+    /// Handle); the dictionary iteration order is not safe after upgrade removals/free-slot
+    /// reuse. Rebuilt only when membership changes.</summary>
     private List<ActorInstance> EnsurePlantInstances()
     {
         var cached = _plantInstancesCache;
@@ -944,6 +949,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         foreach (var actor in _actors.Values)
             if (GodotObject.IsInstanceValid(actor) && actor.State.IsPlant)
                 list.Add(actor.State);
+        // 1051 Board::mPlants is APPEND order (Plant::Die removes, AddPlant appends). _actors is
+        // a Dictionary: an upgrade removes the old plant, and the next plant inserted (e.g. a
+        // Pumpkin in the same cell) reuses that freed entry, so dictionary enumeration can put
+        // the later plant first. Actor handles are Interlocked.Increment monotonic, therefore
+        // ascending Handle is the true board append order. Gargantuar/REDEYE SMASH's
+        // FindPlantTarget(CHEW) needs it: Spikerock planted before a later Pumpkin is the first
+        // qualifying target (1051 Zombie.cpp 2086-2101 / Plant.cpp 649-652 IsSpiky early return).
+        list.Sort((a, b) => a.Handle.CompareTo(b.Handle));
         _plantInstancesCache = list;
         return list;
     }
@@ -1469,6 +1482,16 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             best.Definition, best.CanBeEaten, best.Sleeping);
         return true;
     }
+
+    // v1.1.0 I,Zombie brain meal bridge: WalkerComponent -> IActorHost -> LevelRuntime.
+    public bool IZombieBrainInReach(ActorInstance actor) =>
+        (_host as LevelRuntime)?.IZombieBrainInReach(actor) == true;
+    public void IZombieBrainBite(ActorInstance actor) =>
+        (_host as LevelRuntime)?.IZombieBrainBite(actor);
+    public void IZombiePlantEatSunDrop(ActorInstance plant, int amount) =>
+        (_host as LevelRuntime)?.IZombiePlantEatSunDrop(plant, amount);
+    public void IZombiePlantDropRemainingSun(ActorInstance plant) =>
+        (_host as LevelRuntime)?.IZombiePlantDropRemainingSun(plant);
 
     public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) =>
         TryGetPlantTarget(actor, ZombiePlantAttackType.Chew, out target);
@@ -2288,6 +2311,92 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return found;
     }
 
+    /// <summary>
+    /// v1.1.0 S22: Zombie::GetZombieRect (Zombie.cpp 8258-8275) centre of the last living
+    /// zombie, exactly as Zombie::TrySpawnLevelAward 7104-7106 computes aCenterX/aCenterY:
+    ///   rect.mX = (int)mX + mirrored mZombieRect.mX; rect.mWidth = mZombieRect.mWidth
+    ///   rect.mY = (int)(mY + mBodyY) with mBodyY = -mAltitude + mZombieRect.mY; height = BodyHeight
+    ///   aCenterX = rect.mX + rect.mWidth / 2 (integer division)
+    ///   aCenterY = rect.mY + rect.mHeight / 2 (integer division)
+    /// The mirrored span comes from ZombieBodySpan.From(state) (IsWalkingBackwards aware);
+    /// BodyTopOffset is mZombieRect.mY (0 ordinary, 17 PogoBreak), Altitude is mAltitude and
+    /// the body height is the definition Melee.BodyHeight (115 default). ClipHeight has no
+    /// live board value (mClipHeight is a draw-time value; GetDrawPos reports 0 for these).
+    /// Only enemy zombies qualify: TrySpawnLevelAward 7091 only fires when
+    /// AreEnemyZombiesOnScreen() is false (mind-controlled zombies do not count), so the
+    /// trigger zombie is the last living non-mind-controlled one.
+    /// </summary>
+    public bool TryGetLastAliveZombieAwardCenter(out float x, out float y)
+    {
+        x = 0f;
+        y = 0f;
+        var found = false;
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!state.IsZombie || !state.IsAlive || state.MindControlled)
+                continue;
+            var center = ZombieAwardGeometry.RectCenter(state);
+            x = center.X;
+            y = center.Y;
+            found = true;
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// v1.1.0 S24: Board::RemoveAllZombies (Board.cpp 2701-2711) as called by
+    /// Zombie::TrySpawnLevelAward 7108-7111 on the non-repick survival final: every zombie
+    /// that is not already dead/dying gets DieNoLoot() (death animation continues, no loot).
+    /// Returns the number of live zombies killed.
+    /// </summary>
+    public int RemoveAllZombiesNoLoot()
+    {
+        var killed = 0;
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!state.IsZombie || state.IsPreview || !state.IsAlive)
+                continue;
+            ActorSimulation.DieNoLoot(state, this);
+            actor.SyncVisualFrame();
+            killed++;
+        }
+        if (killed > 0)
+            _tickSnapshotCache = null;
+        return killed;
+    }
+
+    /// <summary>
+    /// v1.1.0 S19: Board::FreezeEffectsForCutscene (Board.cpp 1252-1274, only reachable
+    /// effect branch is REANIM_SLEEPING). The survival repick calls FreezeEffectsForCutscene(true)
+    /// from InitSurvivalStage 1281 and (false) from StartLevel 1693. Freeze: every live sleeping
+    /// plant's Zzz reanimation gets mAnimRate = 0 (SleepReanimFrozen, Zzz stays on screen at its
+    /// current frame). Unfreeze: in board order each REANIM_SLEEPING re-rolls
+    /// RandRangeFloat(6,8) on the shared board RNG (same draw as PlantSleep's
+    /// rateMin + NextFloatRange(rateMax - rateMin)) and resumes at that rate. Returns the
+    /// number of sleeping reanimations touched (one RNG draw each when unfreezing).
+    /// </summary>
+    public int FreezeSleepingReanims(bool freeze)
+    {
+        var count = 0;
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!PlantSleepRules.SetSleepReanimFrozen(state, freeze, freeze ? null : Rng))
+                continue;
+            actor.SyncVisualFrame();
+            count++;
+        }
+        return count;
+    }
+
     /// <summary>W5 M3: Projectile::DoImpact butter branch calls Zombie::ApplyButter after TakeDamage.</summary>
     public bool ApplyButterToActor(int handle)
     {
@@ -2451,7 +2560,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // smashed by a driving Zomboni; its own attack tick destroys the Zomboni instead.
             if (!_actors.TryGetValue(snapshot.Handle, out var plantActor) ||
                 !GodotObject.IsInstanceValid(plantActor)) continue;
-            if (plantActor.State.Definition.HasComponent("spikeweed")) continue;
+            if (PlantStackRules.IsSpiky(plantActor.State)) continue; // 1051 Zombie.cpp 6482 !IsSpiky()
             // r153: Plant::GetPlantRect is per-definition (TALLNUT / PUMPKIN special spans).
             if (!PlantStackRules.OverlapsPlantForTarget(source, plantActor.State)) continue;
             // R164 Zombie::CheckSquish 6573: && CanTargetPlant(aPlant, theAttackType) for
@@ -2476,6 +2585,35 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
 
     public int SquishPlantsInCellRequest(ActorInstance source, int column, int row, int selectedTargetHandle = 0, bool driveOver = false)
     {
+        // v1.1.0 V110-22 (1051 Zombie.cpp 2086-2101, Gargantuar/REDEYE SMASH): the hammer
+        // target from FindPlantTarget(CHEW) is resolved first. If it is a Spikerock, the source
+        // applies 20 spike damage to the Gargantuar and one SpikeRockTakeDamage(50), and calls
+        // SquishAllInSquare(CHEW) ONLY when that rock then died (mPlantHealth <= 0). If the rock
+        // survived, the rest of the cell is not touched at all (previously this port squished
+        // the Pumpkin/other cell plants unconditionally and never required the rock to die).
+        var gargantuarSource = source.Definition.HasComponent("gargantuar");
+        if (gargantuarSource && selectedTargetHandle != 0)
+        {
+            foreach (var snapshot in SnapshotActors())
+            {
+                if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row ||
+                    snapshot.Handle != selectedTargetHandle) continue;
+                if (!_actors.TryGetValue(snapshot.Handle, out var targetActor) ||
+                    !GodotObject.IsInstanceValid(targetActor)) continue;
+                if (PlantStackRules.CellColumn(targetActor.State) != column) continue;
+                if (!PlantStackRules.IsSpikerock(targetActor.State)) continue;
+                var rock = targetActor.State;
+                var sp = rock.Definition.FindComponent("spikeweed");
+                if (sp is not null && rock.GetComponent<SpikeweedComponent>() is { } rockComponent)
+                {
+                    var dmg = sp.GetInt("gargantuarCounterDamage", 20);
+                    if (dmg > 0) ApplyDamageToActor((int)source.Handle, dmg, DamageKind.Normal, DamageFlags.Spike);
+                    rockComponent.SpikeRockTakeDamage(rock, sp.GetInt("vehicleSelfDamage", 50), this);
+                }
+                if (!PlantStackRules.GargantuarSmashSquishesRestOfCell(true, !(rock.IsAlive && rock.Health > 0))) return 0;
+                break;
+            }
+        }
         var handles = new List<int>();
         foreach (var snapshot in SnapshotActors())
         {
@@ -2488,39 +2626,22 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // is not the source rule and would break for any jittered/wide-X plant; use the
             // fixed PlantCellColumn exactly like the source (same helper as SquishRequest).
             if (PlantStackRules.CellColumn(cellActor.State) != column) continue;
-            // SquishAllInSquare 6491-6494: DRIVE_OVER skips IsSpiky plants in the cell.
-            // R146 P47 Gargantuar SMASH special (Zombie.cpp 2105-2120): before the squish, a
-            // Spikerock (not plain Spikeweed) costs Garg 20 spike damage + one 50 HP rock charge.
-            if (cellActor.State.Definition.HasComponent("spikeweed"))
+            // 1051 Zombie.cpp 6391-6410 SquishAllInSquare: ATTACKTYPE_DRIVE_OVER skips
+            // IsSpiky (6491-6494), and SEED_SPIKEROCK is never passed to Plant::Squish (6496).
+            // The Gargantuar/REDEYE Spikerock counter for the selected hammer target already ran
+            // in the pre-pass above (Zombie.cpp 2089-2097); rocks in the cell are never squished.
+            if (PlantStackRules.IsSpiky(cellActor.State))
             {
-                var rock = cellActor.State;
-                var sp = rock.Definition.FindComponent("spikeweed");
-                var gargantuar = source.Definition.HasComponent("gargantuar");
-                var spikerock = sp is not null && sp.GetInt("vehicleSelfDamage", 0) > 0;
+                var gargantuar = gargantuarSource;
+                if ((gargantuar || driveOver) &&
+                    PlantStackRules.SquishAllInSquareSkips(cellActor.State.Definition, driveOver))
+                    continue;
                 if (!gargantuar)
                 {
-                    // SquishAllInSquare 6491-6494 skips IsSpiky only for ATTACKTYPE_DRIVE_OVER
-                    // (Zamboni CheckSquish and the boss fire/iceball drive-over). Direct boss
-                    // stomp/RV calls Plant::Squish without that type check, so a living
-                    // Spikeweed AND Spikerock in those cells are squished like every other
-                    // non-special plant. Do not run the Gargantuar Spikerock counter here.
-                    if (driveOver) continue;
-                }
-                else if (spikerock)
-                {
-                    // R163 extra: SquishAllInSquare skips SEED_SPIKEROCK unconditionally (6496).
-                    // The 20/50 counter branch in UpdateZombieGargantuar 2105-2116 runs only
-                    // when FindPlantTarget returned the Spikerock itself. If the Pumpkin is the
-                    // hit target (Spikerock inside it), source leaves the rock untouched and the
-                    // Gargantuar takes no spike damage. selectedTargetHandle makes that exact.
-                    if (selectedTargetHandle != snapshot.Handle) continue;
-                    if (sp is not null && rock.GetComponent<SpikeweedComponent>() is { } rockComponent)
-                    {
-                        var dmg = sp.GetInt("gargantuarCounterDamage", 20);
-                        if (dmg > 0) ApplyDamageToActor((int)source.Handle, dmg, DamageKind.Normal, DamageFlags.Spike);
-                        rockComponent.SpikeRockTakeDamage(rock, sp.GetInt("vehicleSelfDamage", 50), this);
-                    }
-                    continue; // Spikerock is never passed to Plant::Squish here (even if it died)
+                    // Direct Plant::Squish callers (boss stomp/RV, Zombie.cpp 9753-9762 and
+                    // 9900-9909) squish every plant of the cell, including Spikeweed/Spikerock;
+                    // those callers go through this host method with driveOver=false, so keep
+                    // that path unchanged. Gargantuar SMASH uses SquishAllInSquare semantics.
                 }
                 // Gargantuar CHEW + plain Spikeweed: source only excludes SEED_SPIKEROCK, so an
                 // ordinary Spikeweed inside a Pumpkin is squished together with the shell.

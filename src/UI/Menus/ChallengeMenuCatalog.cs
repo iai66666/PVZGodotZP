@@ -595,4 +595,48 @@ public static class ChallengeMenuCatalog
         }
         return string.Empty;
     }
+
+    /// <summary>
+    /// v1.1.0 V128-48: 1051 ChallengeScreen.cpp 437-467 name split, as a pure rule. The original
+    /// builds count std::string bytes, not glyphs: the EN 1.0.0.1051 build is ASCII (1 byte = 1
+    /// char) while CN_V2 is the GBK/MBCS build where each CJK glyph is 2 bytes. This is why the
+    /// CN_V2 reference wraps "你看， 他们像柱子一样" (21 bytes) into two lines and puts the
+    /// 14-byte no-space "宝石迷阵转转看" on the long-name baseline y+88 (docs/evidence/v1.0.28/
+    /// reference/shots/mg_list.png, sv_list.png; measured in v1.1.0/menu). The old port
+    /// `Measure() > 100px` wrapping and mid-glyph breaking were invented and are removed.
+    /// </summary>
+    public static int NameUnitLength(string name)
+    {
+        var units = 0;
+        foreach (var c in name) units += c < 128 ? 1 : 2; // ASCII 1 byte, GBK double-byte otherwise
+        return units;
+    }
+
+    /// <summary>1051 ChallengeScreen.cpp 437-467: only the 13-unit threshold and ASCII spaces
+    /// matter. `halfPos` is 7 for an enabled Survival entry, otherwise units/2 - 1, measured in
+    /// the same byte units; the first space at or after halfPos wins, else the first space
+    /// anywhere, else the whole name stays on one line (Line2 empty, at the long baseline
+    /// y+88). Callers draw Line1 at y+88 and Line2 at y+102; names under 13 units are one line
+    /// at y+96. No measured-width or CJK character breaking exists in the original.</summary>
+    public static (string Line1, string Line2) NameLines(string name, bool survivalEnabledEntry)
+    {
+        if (string.IsNullOrEmpty(name)) return (string.Empty, string.Empty);
+        var units = NameUnitLength(name);
+        var halfPos = survivalEnabledEntry ? 7 : units / 2 - 1;
+        var split = -1;
+        var fallback = -1;
+        var pos = 0;
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (name[i] == ' ')
+            {
+                if (pos >= halfPos) { split = i; break; }
+                if (fallback < 0) fallback = i;
+            }
+            pos += name[i] < 128 ? 1 : 2;
+        }
+        if (split < 0) split = fallback;
+        if (split < 0) return (name, string.Empty);
+        return (name.Substring(0, split), name.Substring(split + 1));
+    }
 }

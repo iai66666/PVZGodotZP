@@ -336,11 +336,29 @@ public partial class StoreScreenOverlay : Control
             // T(key, EN fallback) still uses English defaults for missing keys (EN table, etc.).
             if (_chinese)
             {
-                // v1.0.24 i18n audit: the shipped zh row says "携带", but 携 (U+643A) is not
-                // in any cn*.fnt glyph set (1543 glyphs). The more-slots result dialog is drawn
-                // with cn15/cn19 and has no system-font fallback, so the character rendered blank.
-                // Use equivalent wording fully covered by the CN bitmap font (project supplement).
-                _strings["NOW_YOU_CAN_CHOOSE_X_SEEDS"] = "现在每关你可以选择带上 %d 颗种子了！";
+                // v1.1.0 CN_V2 text audit: 1051 StoreScreen.cpp hardcodes the purchase-confirm
+                // copy in Chinese (923-924: _S("买下这个物品？") / _S("你真的要买下这个物品吗？")),
+                // the more-slots line (941: "你现在可以在每个关卡中选用%d个种子了！") and the
+                // page label (490-503, CN_V2 reference README 123 + shop_open_04.png:
+                // "第1页，共4页" with no spaces). The generated/untracked store_strings.json zh
+                // row is a different localization (购买/确定/共 4 页, 携带) and the v1.0.24
+                // workaround ("带上 %d 颗种子") was also not CN_V2. 选/用 are present in all
+                // four cn*.fnt glyph sets (1543 glyphs; verified), so no glyph is lost.
+                _strings["BUY_ITEM_HEADER"] = "买下这个物品？";
+                _strings["BUY_ITEM"] = "你真的要买下这个物品吗？";
+                _strings["NOW_YOU_CAN_CHOOSE_X_SEEDS"] = "你现在可以在每个关卡中选用%d个种子了！";
+                // v1.1.0 CN_V2 LawStrings audit: NOT_ENOUGH_MONEY / CANNOT_AFFORD_ITEM /
+                // MORE_SLOTS are absent from the original CN_V2 LawnStrings.txt; the CN_V2
+                // exe carries these hardcoded literals instead (dumped at exe+0x26D718..):
+                // title '    资金不足    ', body '你现在还买不起这个物品。\n去杀僵尸赚取更多钱币。'
+                // (padding spaces trimmed; the port dialog centres its title itself).
+                _strings["NOT_ENOUGH_MONEY"] = "资金不足";
+                _strings["CANNOT_AFFORD_ITEM"] = "你现在还买不起这个物品。\n去杀僵尸赚取更多钱币。";
+                _strings["MORE_SLOTS"] = "更多卡槽！";
+                // CN_V2 LawnStrings.txt [STORE_PAGE] = '第{PAGE}页，共 {NUM_PAGES} 页' (with the
+                // spaces exactly as in the original table; the earlier no-space form came
+                // from a different community translation's screenshot, not CN_V2).
+                _strings["STORE_PAGE"] = "第{PAGE}页，共 {NUM_PAGES} 页";
             }
         }
         catch (Exception exception)
@@ -1230,8 +1248,11 @@ public partial class StoreScreenOverlay : Control
             // Seed packets use the original SeedPacketFlash overlay (DrawItem: item type 0..8).
             // Every other icon's hover is the original additive pass (StoreScreenOverlay.Highlight.cs)
             // and must NOT be drawn again here as a second normal-alpha copy.
+            // v1.1.0: 1051 StoreScreen.cpp 418-423 DrawImage(IMAGE_SEEDPACKETFLASH, aPosX, aPosY)
+            // runs after DrawItemIcon reset DRAWMODE_NORMAL/ColorizeImages=false, so the flash
+            // is drawn fully opaque white. The old 0.85 alpha made the hover 15% dimmer.
             if (UsesSeedPacketFlash(item) && _texFlash != null)
-                DrawTexture(_texFlash, pos, new Color(1f, 1f, 1f, 0.85f));
+                DrawTexture(_texFlash, pos, Colors.White);
         }
     }
 

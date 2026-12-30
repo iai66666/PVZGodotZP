@@ -276,6 +276,11 @@ public sealed partial class LevelRuntime
     {
         var intro = Definition.Intro;
         _survivalRepickCutscene = true;
+        // Board::InitSurvivalStage 1280-1281 (1051): GamePause(true) stops every live
+        // FOLEYFLAGS_MUTE_ON_PAUSE foley instance, FreezeEffectsForCutscene(true) pins every
+        // REANIM_SLEEPING (sleeping plant Zzz) animRate to 0 for the repick cutscene.
+        if (!ResumeAudioSilent) Audio.GamePause(true);
+        var frozenSleeps = Bridge is ActorSceneBridge sleepBridge ? sleepBridge.FreezeSleepingReanims(true) : 0;
         var lastTick = _cameraTrack?.LastTick ?? 0;
         _introEndTick = lastTick + _daveShiftTicks;
         _sodStartTick = _introEndTick;
@@ -305,7 +310,8 @@ public sealed partial class LevelRuntime
         StartPreviewMusic();
         GD.Print($"LEVEL survival repick cutscene stage={_survivalStage} introEnd={_introEndTick} lawnEnd={_lawnEndTick} " +
                  $"readyStart={_readyStartTick} battleStart={_battleStartTick} fogShift={_fogShiftTicks} " +
-                 $"cameraStart=0 chooserX={_cameraTrack?.ChooserPreviewX ?? 0f} previews={_previewHandles.Count}");
+                 $"cameraStart=0 chooserX={_cameraTrack?.ChooserPreviewX ?? 0f} previews={_previewHandles.Count} " +
+                 $"gamePause=true frozenSleepingReanims={frozenSleeps}");
     }
 
     /// <summary>CutScene::PlaceStreetZombies runs again for each repick intro (mPlacedZombies=false in
@@ -386,6 +392,15 @@ public sealed partial class LevelRuntime
 
     private void StartSurvivalStageBattleMusic()
     {
+        // Board::StartLevel 1686-1695 (1051) for the survival stage>0 repick transition:
+        // mCoinBankFadeCount = 0, FreezeEffectsForCutscene(false) (each REANIM_SLEEPING
+        // re-rolls RandRangeFloat(6,8) on the shared board RNG), then GamePause(false).
+        // Runs before the music branch so ResumeAudioSilent still gets the state/RNG resets.
+        _coinBankFadeTicks = 0;
+        var thawedSleeps = Bridge is ActorSceneBridge sceneBridge ? sceneBridge.FreezeSleepingReanims(false) : 0;
+        if (!ResumeAudioSilent) Audio.GamePause(false);
+        GD.Print($"LEVEL survival repick StartLevel resets coinBankFade={_coinBankFadeTicks} " +
+                 $"sleepingReanims={thawedSleeps} gamePause=false stage={_survivalStage}");
         if (ResumeAudioSilent) return;
         var music = Definition.Music;
         Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
@@ -416,7 +431,14 @@ public sealed partial class LevelRuntime
                  $"trophiesBefore={_survivalTrophiesBeforeAtStart} adventureFinished={_survivalAdventureFinishedAtStart} " +
                  $"awardScreen={SurvivalAwardScreenExpected}");
         NotifySurvivalRecordProgress();
-        BeginLevelAward(reward, _lastZombieX + 40f, _lastZombieY + 20f);
+        // Zombie::TrySpawnLevelAward 7104-7111 (1051): aCenterX/aCenterY = GetZombieRect()
+        // centre (integer halves), then on the non-repick survival final mBoard->RemoveAllZombies()
+        // BEFORE the award coin is added (7200-7204). The centre was captured by
+        // TrackLastAliveZombie while the last zombie was still alive.
+        var removed = Bridge is ActorSceneBridge sceneBridge ? sceneBridge.RemoveAllZombiesNoLoot() : 0;
+        GD.Print($"LEVEL survival final award center=({_lastZombieAwardCenterX},{_lastZombieAwardCenterY}) " +
+                 $"lastAlive=({_lastZombieX},{_lastZombieY}) removedLiveZombies={removed}");
+        BeginLevelAward(reward, _lastZombieAwardCenterX, _lastZombieAwardCenterY);
     }
 
     private void NotifySurvivalRecordProgress()

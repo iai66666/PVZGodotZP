@@ -35,8 +35,7 @@ public sealed partial class LevelRuntime
     private readonly List<IZombieBrainRuntime> _izombieBrains = new();
     private readonly List<ActorSceneHandle> _izombiePlants = new();
     private readonly HashSet<(int Column, int Row)> _izombieOccupied = new();
-    private readonly Dictionary<int, int> _izombiePinned = new(); // zombie handle -> pinned X
-    private readonly Dictionary<int, int> _izombieSunflowerHealth = new();
+    private readonly HashSet<long> _izGargSmashFired = new(); // gargantuar handles whose smash .64 event fired
     private bool _izombiePreviouslyBeatenAtStart;
     private bool _izombieCanSpawnYetis;
     private int _izombieScore;
@@ -95,8 +94,6 @@ public sealed partial class LevelRuntime
         _izombieReplayAwardPending = false;
         _izombieReplayAwardCoinId = -1;
         _izombieAwardSpawned = false;
-        _izombiePinned.Clear();
-        _izombieSunflowerHealth.Clear();
         _izombiePlants.Clear();
         _izombieOccupied.Clear();
         _izombieBrains.Clear();
@@ -119,6 +116,7 @@ public sealed partial class LevelRuntime
 
     private void IZombieSetupStage()
     {
+        _izGargSmashFired.Clear();
         _izombieBrains.Clear();
         for (var row = 0; row < IZombieRules.BrainCount; row++)
         {
@@ -187,8 +185,6 @@ public sealed partial class LevelRuntime
         _izombiePlants.Add(handle);
         _izombieOccupied.Add((col, row));
         _izombiePlantsSpawned++;
-        if (string.Equals(plantId, "SUNFLOWER", StringComparison.OrdinalIgnoreCase))
-            _izombieSunflowerHealth[handle.Id] = -1;
         IZombieSetupPlant(handle.Id, plantId);
         GD.Print($"LEVEL izombie plant id={plantId} grid=({col},{row}) handle={handle.Id} " +
                  $"tick={BattleTick} plants={_izombiePlants.Count}");
@@ -208,6 +204,12 @@ public sealed partial class LevelRuntime
             state.CanBeEaten = false;
         }
         state.IZombieFrozenAnimation = true;
+        // Challenge::IZombieSetupPlant 4457: thePlant->mBlinkCountdown = 0.
+        if (state.PlantBlink is { } blink)
+        {
+            blink.Countdown = 0;
+            if (blink.Active) blink.EndBlink();
+        }
         scene.ResyncSpawnedActorAfterStateOverride(handleId);
     }
 
@@ -393,8 +395,17 @@ public sealed partial class LevelRuntime
         if (_izombieOutOfMoneyCounter > 0) _izombieOutOfMoneyCounter--;
         if (Phase == LevelPhase.Battle && _izombieSeedBankY < 0f)
             _izombieSeedBankY = Math.Min(0f, _izombieSeedBankY + 87f / 250f);
-        foreach (var brain in _izombieBrains)
+        // GridItem::UpdateBrain 559-574: SQUISHED counter 500 counts down and GridItemDie();
+        // mTransparentCounter decays by 1 every 100 Hz tick (AnimateChewEffect re-arms it to 25).
+        for (var i = _izombieBrains.Count - 1; i >= 0; i--)
         {
+            var brain = _izombieBrains[i];
+            if (!brain.Alive)
+            {
+                if (!brain.Squished) { _izombieBrains.RemoveAt(i); continue; }
+                brain.Counter--;
+                if (brain.Counter <= 0) { _izombieBrains.RemoveAt(i); continue; }
+            }
             if (brain.TransparentCounter > 0) brain.TransparentCounter--;
         }
         if (_izombieNextStageCounter > 0)
@@ -405,69 +416,241 @@ public sealed partial class LevelRuntime
             return;
         }
         if (Phase != LevelPhase.Battle) return;
+        // Source tick order: Bridge.Tick (actors: eating/StartEating; the IZ sunflower AddCoin
+        // now runs at the exact EatPlant/Squish/BungeeLift call sites via IActorHost hooks; the
+        // Garg/Balloon/edge specials also belong to the actor phase) → Challenge::Update
+        // (IZombieUpdate 4773-4776 PickRandomSpeed AFTER the actors' step).
         TickIZombieBrains();
-        TickIZombieSunflowers();
+        TickIZombieRerollSpeeds();
         IZombieCheckDefeat();
     }
 
-    /// <summary>Zombie::EatPlantOrBrain / AnimateChewEffect: a zombie whose attack rect reaches
-    /// the brain (rect.x &lt;= 20) stops and eats it: counter-- per 100 Hz tick until 0 (counter
-    /// starts 70), the brain is scored, and the zombie resumes walking (later dying at the
-    /// board edge with no loot). Gargantuar/Imp/Bungee squish the brain instead. Bungee never eats.</summary>
+    /// <summary>Challenge::IZombieUpdate 4773-4776 + Zombie::PickRandomSpeed 1096-1157. The
+    /// walker's PickRandomSpeed owns each type's speed range; I,Zombie-specific overrides:
+    /// Imp is fixed 0.9 in IZ; Digger walking is fixed 0.23 in IZ (0.12 elsewhere). Footabll/
+    /// Ladder carrying/Newspaper mad/etc. ranges live in the actor data/components already.</summary>
+    private void TickIZombieRerollSpeeds()
+    {
+        if (Bridge is not ActorSceneBridge scene || Bridge is not IActorHost host) return;
+        foreach (var snapshot in scene.SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive) continue;
+            if (scene.TryGetActorState(snapshot.Handle) is not { IsZombie: true, IsAlive: true } state) continue;
+            if (state.Phase == ActorPhase.Vaulting || state.IsEating || state.JustGotShotCounter >= -500) continue;
+            var legacy = state.Definition.LegacyId;
+            if (string.Equals(legacy, "IMP", StringComparison.OrdinalIgnoreCase))
+            {
+                state.Speed = 0.9f; // Zombie.cpp 1107-1110 IZ branch
+                continue;
+            }
+            if (string.Equals(legacy, "DIGGER_ZOMBIE", StringComparison.OrdinalIgnoreCase) &&
+                state.State == DiggerComponent.StateWalking)
+            {
+                state.Speed = 0.23f; // Zombie.cpp 1101-1106 IZ branch
+                continue;
+            }
+            if (string.Equals(legacy, "DIGGER_ZOMBIE", StringComparison.OrdinalIgnoreCase) &&
+                state.State is DiggerComponent.StateRising or DiggerComponent.StatePauseWithoutAxe or
+                    DiggerComponent.StateRiseWithoutAxe or DiggerComponent.StateStunned or
+                    DiggerComponent.StateCutscene)
+                continue;
+            state.GetComponent<WalkerComponent>()?.RerollSpeed(state, host);
+        }
+    }
+    /// <summary>v1.1.0 Challenge::IZombieGetBrainTarget 4887-4907 exact geometry:
+    /// Bungee / IsWalkingBackwards -> null; Polevaulter PRE_VAULT uses Rect(50+mX,0,20,115);
+    /// otherwise Zombie::GetZombieAttackRect (ZombieAttackRules.GetAttackRect, data + live overrides);
+    /// Balloon adds 25 to rect.x; rect.x &gt; 20 -> null; else the row brain when not SQUISHED.</summary>
+    public bool IZombieGetBrainTarget(ActorInstance zombie, out IZombieBrainRuntime? brain)
+    {
+        brain = null;
+        if (zombie is null) return false;
+        var legacy = zombie.Definition.LegacyId;
+        if (string.Equals(legacy, "BUNGEE_ZOMBIE", StringComparison.OrdinalIgnoreCase) ||
+            ZombieAttackRules.IsWalkingBackwards(zombie))
+            return false;
+        float rectX;
+        if (zombie.InPreVaultPhase && !zombie.Vaulted)
+            rectX = zombie.X + 50f; // PHASE_POLEVAULTER_PRE_VAULT special rect
+        else
+        {
+            var (left, _, _) = ZombieAttackRules.GetAttackRect(zombie);
+            rectX = zombie.X + left;
+        }
+        if (string.Equals(legacy, "BALLOON_ZOMBIE", StringComparison.OrdinalIgnoreCase))
+            rectX += 25f;
+        if (rectX > 20f) return false;
+        for (var i = 0; i < _izombieBrains.Count; i++)
+        {
+            var candidate = _izombieBrains[i];
+            if (candidate.Row == zombie.Row && candidate.Alive && !candidate.Squished)
+            {
+                brain = candidate;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>v1.1.0 Zombie::CheckIfPreyCaught 6742-6782 early-return list, mapped to the
+    /// port's phase fields: BUNGEE/GARGANTUAR/REDEYE/ZAMBONI/CATAPULT/BOSS never use the eater;
+    /// Bouncing Pogo, Bobsled, POLEVAULTER IN_VAULT/PRE_VAULT, Digger RISING/PAUSE_WITHOUT_AXE/
+    /// RISE_WITHOUT_AXE/STUNNED, Imp GETTING_THROWN/LANDING, Dancer RISING, Dolphin phases,
+    /// Ladder placing, !mHasHead, IsFlying/Falling, Up-ladder/in-out-of-pool/Bungee-drop heights,
+    /// TangleKelp and immobilized zombies are excluded. BACKUP_DANCER walks backwards.
+    /// </summary>
+    private bool IZombieCanEatBrain(ActorInstance zombie)
+    {
+        if (!zombie.IsAlive) return false;
+        var legacy = zombie.Definition.LegacyId;
+        if (legacy is "BUNGEE_ZOMBIE" or "GARGANTUAR" or "REDEYE_GARGANTUAR" or "ZOMBONI"
+            or "CATAPULT_ZOMBIE" or "BOSS")
+            return false;
+        if (ZombieAttackRules.IsWalkingBackwards(zombie)) return false;
+        if (zombie.HeadDropped || zombie.Immobilized || zombie.Falling || zombie.Flying ||
+            zombie.GraveRising || zombie.InPool || zombie.BungeeDropImmune || zombie.LadderClimbActive ||
+            zombie.IsTangleKelpTarget || zombie.ChewBlocked)
+            return false;
+        // POLEVAULTER_PRE_VAULT / IN_VAULT early returns. PRE_VAULT is converted to POST_VAULT
+        // by IZombieBrainInReach (Zombie.cpp 1684-1688) when a brain target exists.
+        if (zombie.InPreVaultPhase && !zombie.Vaulted) return false;
+        if (zombie.Phase == ActorPhase.Vaulting) return false;
+        if (string.Equals(legacy, "IMP", StringComparison.OrdinalIgnoreCase) &&
+            zombie.State is ImpComponent.StateThrown or ImpComponent.StateLanding) return false;
+        if (string.Equals(legacy, "DIGGER_ZOMBIE", StringComparison.OrdinalIgnoreCase) &&
+            zombie.State is DiggerComponent.StateRising or DiggerComponent.StatePauseWithoutAxe or
+                DiggerComponent.StateRiseWithoutAxe or DiggerComponent.StateStunned) return false;
+        if (string.Equals(legacy, "POGO_ZOMBIE", StringComparison.OrdinalIgnoreCase) &&
+            PogoComponent.IsBouncingState(zombie.State)) return false;
+        // DANCER_SNAPPING_FINGERS / _WITH_LIGHT / _HOLD (Zombie.cpp 6763-6765): the summoning
+        // snap phases never eat; the DANCING_IN phase is NOT in the source exclusion list.
+        if (string.Equals(legacy, "DANCING_ZOMBIE", StringComparison.OrdinalIgnoreCase) &&
+            zombie.State is DancerComponent.StateSnapping or DancerComponent.StateHold or
+                DancerComponent.StateSnappingRetry) return false;
+        if (zombie.LadderPlacing) return false;
+        // Dancer/Backup RISING is GraveRising (already returned above). Phases not modelled
+        // by this port (DOLPHIN/SNORKEL/NEWSPAPER/JACK) are outside the I,Zombie seed bank.
+        return true;
+    }
+
+    /// <summary>v1.1.0 host hook for WalkerComponent: CheckIfPreyCaught's IZombieGetBrainTarget
+    /// gate. Also applies the two I,Zombie-specific pre-checks that run before eating in source:
+    /// Balloon LandFlyer(0) when FLYING and in reach (Zombie.cpp 1625-1628) and Polevaulter
+    /// POST_VAULT + StartWalkAnim(0) skipping the vault (1684-1688). Arms mTransparentCounter
+    /// while the zombie is truly eating (AnimateChewEffect 4789-4793).</summary>
+    public bool IZombieBrainInReach(ActorInstance zombie)
+    {
+        if (!IZombieActive || Phase != LevelPhase.Battle) return false;
+        var legacy = zombie.Definition.LegacyId;
+        if (string.Equals(legacy, "POLE_VAULTING_ZOMBIE", StringComparison.OrdinalIgnoreCase) &&
+            zombie.InPreVaultPhase && !zombie.Vaulted && !zombie.HeadDropped &&
+            IZombieGetBrainTarget(zombie, out _))
+        {
+            // Zombie.cpp 1684-1688: mZombiePhase = PHASE_POLEVAULTER_POST_VAULT; StartWalkAnim(0)
+            // (PickRandomSpeed + Rand(2) on the shared RNG).
+            zombie.InPreVaultPhase = false;
+            zombie.Vaulted = true;
+            zombie.Phase = ActorPhase.Walking;
+            if (Bridge is IActorHost actorHost)
+                zombie.GetComponent<WalkerComponent>()?.StartWalkAnim(zombie, actorHost, 0);
+        }
+        if (!IZombieCanEatBrain(zombie)) return false;
+        if (!IZombieGetBrainTarget(zombie, out var brain)) return false;
+        if (zombie.EatingActive && brain is not null)
+            brain.TransparentCounter = Math.Max(brain.TransparentCounter, 25);
+        return true;
+    }
+
+    /// <summary>v1.1.0 host hook: Challenge::IZombieEatBrain 4934-4949 on the global eat beat.
+    /// mIsEating/StartEating is owned by WalkerComponent; this decrements the 70-HP brain by
+    /// exactly 1 and scores when it reaches 0 (SOUND_GULP, GridItemDie).</summary>
+    public void IZombieBrainBite(ActorInstance zombie)
+    {
+        if (!IZombieActive || Phase != LevelPhase.Battle) return;
+        if (!IZombieGetBrainTarget(zombie, out var brain) || brain is null) return;
+        brain.TransparentCounter = Math.Max(brain.TransparentCounter, 25);
+        brain.Counter--;
+        if (brain.Counter <= 0) IZombieEatBrain(brain);
+    }
+
+    /// <summary>Per-100Hz-tick I,Zombie zombie interactions owned outside the walker meal:
+    /// CheckForBoardEdge (IZ DieNoLoot with per-type edges), Balloon LandFlyer, Gargantuar
+    /// SMASHING entry + .64s IZombieSquishBrain (Zombie.cpp 2218-2248 / 2034-2083), and
+    /// Zamboni CheckSquish(DRIVE_OVER) 4138/6472-6497. Brain eating itself is in WalkerComponent
+    /// via the IZombieBrainInReach/Bite host hooks.</summary>
     private void TickIZombieBrains()
     {
-        if (Bridge is not IActorCombatBridge combat) return;
+        if (Bridge is not IActorCombatBridge combat || Bridge is not IActorHost host) return;
         var snapshots = combat.SnapshotActors();
         var scene = Bridge as ActorSceneBridge;
         foreach (var snapshot in snapshots)
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive) continue;
-            var brain = _izombieBrains.FirstOrDefault(b => b.Row == snapshot.Row && b.Alive && !b.Squished);
-            if (brain is null)
+            if (scene?.TryGetActorState(snapshot.Handle) is not { IsZombie: true, IsAlive: true } state) continue;
+            var legacy = state.Definition.LegacyId;
+            // --- Zombie::CheckForBoardEdge 4434-4480: IZ reaching the board edge is DieNoLoot.
+            var edgeX = -100f;
+            if (legacy is "GARGANTUAR" or "REDEYE_GARGANTUAR" or "POLE_VAULTING_ZOMBIE") edgeX = -150f;
+            else if (legacy is "CATAPULT_ZOMBIE" or "FOOTBALL_ZOMBIE" or "ZOMBONI") edgeX = -175f;
+            else if (legacy is "BACKUP_DANCER" or "DANCING_ZOMBIE" or "SNORKEL_ZOMBIE") edgeX = -130f;
+            if (ZombieAttackRules.IsWalkingBackwards(state) && state.X > 850f)
             {
-                _izombiePinned.Remove(snapshot.Handle);
-                // Zombie::CheckForBoardEdge: in I,Zombie reaching the house is DieNoLoot, not loss.
-                if (snapshot.X <= BoardGeometry.GridToPixelX(0) - 100f)
-                    combat.ApplyDamageToActor(snapshot.Handle, 1_000_000, DamageKind.Normal);
+                ActorSimulation.DieNoLoot(state, host);
                 continue;
             }
-            // ActorSnapshot.ActorId is the spawn catalog id (Z_xx); rules key off the legacy
-            // zombie type (ZOMBIE/BUNGEE_ZOMBIE/GARGANTUAR/POLE_VAULTING_ZOMBIE/BALLOON_ZOMBIE).
-            var legacyId = scene?.TryGetActorState(snapshot.Handle)?.Definition.LegacyId ?? snapshot.ActorId;
-            if (string.Equals(legacyId, "BUNGEE_ZOMBIE", StringComparison.OrdinalIgnoreCase)) continue;
-            if (string.Equals(legacyId, "GARGANTUAR", StringComparison.OrdinalIgnoreCase))
+            if (state.X <= edgeX)
             {
-                // Zombie.cpp 2234-2246: Gargantuar smashes when IZombieGetBrainTarget != null.
-                if (snapshot.X <= 50f) IZombieSquishBrain(brain);
+                if (!state.HeadDropped) { ActorSimulation.DieNoLoot(state, host); continue; }
+                if (state.X <= edgeX + 70f)
+                    combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
                 continue;
             }
-            if (!_izombiePinned.TryGetValue(snapshot.Handle, out var pinnedX))
+            // --- Balloon 1625-1628: FLYING balloon that reaches the brain lands immediately.
+            if (string.Equals(legacy, "BALLOON_ZOMBIE", StringComparison.OrdinalIgnoreCase) &&
+                state.State == BalloonComponent.StateFlying && IZombieGetBrainTarget(state, out _))
             {
-                if (!IZombieRules.BrainInReach(legacyId, snapshot.X)) continue;
-                pinnedX = (int)MathF.Floor(snapshot.X);
-                _izombiePinned[snapshot.Handle] = pinnedX;
+                ActorSimulation.LandBalloonFlyer(state, 0, host);
+                continue;
             }
-            if (scene is not null && scene.TryGetActorState(snapshot.Handle) is { } state)
+            // --- Gargantuar 2218-2248 doSmash (plant or IZ brain) -> anim_smash; 2034 .64 ->
+            // IZombieSquishBrain target. The component still plays/finishes the smash and plant
+            // squish; this runtime adds the brain branch at the same timed event.
+            if (legacy is "GARGANTUAR" or "REDEYE_GARGANTUAR")
             {
-                // Hold the eater at the brain: the port walker has no brain target, so pin its X.
-                state.X = pinnedX;
-                state.Speed = 0f;
-                state.EatingActive = true;
+                if (state.State == GargantuarComponent.StateNormal && !state.Immobilized &&
+                    IZombieGetBrainTarget(state, out _))
+                {
+                    state.State = GargantuarComponent.StateSmashing;
+                    state.GargantuarAnimationTime = 0f;
+                    state.ComponentOwnsWalk = true;
+                    _izGargSmashFired.Remove(state.Handle);
+                    Audio.PlayCue("zombie_low_groan"); // Zombie.cpp 2246 FOLEY_LOW_GROAN
+                }
+                if (state.State == GargantuarComponent.StateSmashing &&
+                    state.GargantuarAnimationTime >= 0.64f && _izGargSmashFired.Add(state.Handle) &&
+                    IZombieGetBrainTarget(state, out var smashed) && smashed is not null)
+                {
+                    IZombieSquishBrain(smashed);
+                }
+                if (state.State != GargantuarComponent.StateSmashing) _izGargSmashFired.Remove(state.Handle);
+                continue;
             }
-            brain.TransparentCounter = Math.Max(brain.TransparentCounter, 25);
-            brain.Counter--;
-            if (brain.Counter <= 0)
-                IZombieEatBrain(brain);
+            // --- Zamboni UpdateZombieZamboni 4138 CheckSquish(DRIVE_OVER); CheckSquish
+            // 6472-6497 squishes plants, then IZombieGetBrainTarget -> IZombieSquishBrain.
+            if (string.Equals(legacy, "ZOMBONI", StringComparison.OrdinalIgnoreCase))
+            {
+                if (IZombieGetBrainTarget(state, out var zBrain) && zBrain is not null)
+                    IZombieSquishBrain(zBrain);
+                continue;
+            }
         }
     }
-
     private void IZombieEatBrain(IZombieBrainRuntime brain)
     {
         if (!brain.Alive) return;
         brain.Alive = false;
         brain.Counter = 0;
         Audio.PlayCue("gulp");
-        _izombiePinned.Clear();
         _izombieBrainsEaten++;
         _izombieScore++;
         GD.Print($"LEVEL izombie brain eaten row={brain.Row} score={_izombieScore} tick={BattleTick}");
@@ -481,7 +664,6 @@ public sealed partial class LevelRuntime
         brain.Squished = true;
         brain.Counter = 500;
         Audio.PlayCue("squish");
-        _izombiePinned.Clear();
         _izombieBrainsEaten++;
         _izombieScore++;
         GD.Print($"LEVEL izombie brain squished row={brain.Row} score={_izombieScore} tick={BattleTick}");
@@ -496,6 +678,11 @@ public sealed partial class LevelRuntime
     private void IZombieScoreBrain(IZombieBrainRuntime brain, float x, float y)
     {
         _progressMeterWidth = (int)(_izombieScore / 5f * 150f);
+        // 4927-4930: DropLootPiece(brain.posX+40, brain.posY-50, 12) unless the 5th brain is also
+        // a PuzzleIsAwardStage() (IZ non-Endless: always; ENDLESS: every 3rd zero-based stage).
+        var awardStage = !IsIZombieEndless || IZombieRules.IsEndlessAwardStage(_izombieStage);
+        if (_izombieScore != IZombieRules.BrainCount || !awardStage)
+            RequestLootPiece(brain.X + 40f, brain.Y - 50f, 12, ZombieLootReason.NormalDeath);
         if (_izombieScore < IZombieRules.BrainCount) return;
         if (IsIZombieEndless)
         {
@@ -588,10 +775,9 @@ public sealed partial class LevelRuntime
         _izombieNextStageCounter = 0;
         _izombieAwardSpawned = false;
         _izombieSelectedSlot = -1;
-        _izombiePinned.Clear();
+        _izGargSmashFired.Clear();
         _izombiePlants.Clear();
         _izombieOccupied.Clear();
-        _izombieSunflowerHealth.Clear();
         _izombieBrains.Clear();
         ClearBoardAdvice();
         _izombieSeedBankY = 0f;
@@ -601,45 +787,32 @@ public sealed partial class LevelRuntime
                  $"plants={_izombiePlants.Count} brains={IZombieBrainsLeft} tick={BattleTick}");
     }
 
-    /// <summary>Sunflower eaten/destroyed sun drops: Zombie::EatPlant 7018-7028 →
-    /// IZombiePlantDropRemainingSun 4952-4962. Every 40-HP stage crossed (or the lethal bite)
-    /// AddCoin(COIN_SUN, COIN_MOTION_FROM_PLANT) at the plant position; the port polls the
-    /// snapshot health each tick because the plant actors own the chew/damage.</summary>
-    private void TickIZombieSunflowers()
+    /// <summary>v1.1.0 V110-42: Zombie::EatPlant 7020-7028. Called from ActorSimulation.ApplyDamage
+    /// on the zombie's eat beat BEFORE the plant's health decrement: an I,Zombie sunflower drops
+    /// ONE sun when the bite would cross a 40-HP stage or kill it ((health-amount)/40 <
+    /// health/40 || health-amount <= 0). Same call point and RNG order as the source EatPlant.</summary>
+    public void IZombiePlantEatSunDrop(ActorInstance plant, int amount)
     {
-        if (Bridge is not IActorCombatBridge combat) return;
-        if (_izombieSunflowerHealth.Count == 0) return;
-        var snapshots = combat.SnapshotActors();
-        foreach (var handle in _izombieSunflowerHealth.Keys.ToArray())
-        {
-            var snapshot = snapshots.FirstOrDefault(s => s.Handle == handle);
-            var last = _izombieSunflowerHealth[handle];
-            if (snapshot.Handle == handle && snapshot.IsAlive)
-            {
-                var health = snapshot.Health;
-                if (last < 0)
-                {
-                    _izombieSunflowerHealth[handle] = health;
-                    continue;
-                }
-                if (health < last)
-                {
-                    var coins = last / 40 != health / 40 || health <= 0;
-                    if (coins) IZombieDropSunflowerSun(snapshot.X, snapshot.Y);
-                    _izombieSunflowerHealth[handle] = health;
-                }
-                continue;
-            }
-            // Gone this tick: squish/lift/chomp/lethal bite all drop the remaining sun
-            // (count = health/40 + 1 for Squish/BungeeLift; the lethal chew was usually 4 HP).
-            if (last > 0)
-            {
-                var count = Math.Max(1, last / 40 + 1);
-                for (var i = 0; i < count; i++)
-                    IZombieDropSunflowerSun(snapshot.X + (snapshot.Handle == handle ? 0f : 0f), snapshot.Y);
-            }
-            _izombieSunflowerHealth.Remove(handle);
-        }
+        if (!IZombieActive || Phase != LevelPhase.Battle) return;
+        if (plant is null || !plant.IsPlant || !plant.IsAlive) return;
+        if (!string.Equals(plant.Definition.LegacyId, "SUNFLOWER", StringComparison.OrdinalIgnoreCase)) return;
+        var before = plant.Health;
+        var after = before - Math.Max(0, amount);
+        if (after / 40 < before / 40 || after <= 0)
+            IZombieDropSunflowerSun(plant.X, plant.Y);
+    }
+
+    /// <summary>v1.1.0 V110-42: Challenge::IZombiePlantDropRemainingSun 4952-4962. Called at the
+    /// exact Plant::Squish 2373-2376 and Zombie::BungeeLiftTarget 1215-1218 call sites:
+    /// health/40+1 sun coins at plant.X+5*i, plant.Y (current health at that moment).</summary>
+    public void IZombiePlantDropRemainingSun(ActorInstance plant)
+    {
+        if (!IZombieActive || Phase != LevelPhase.Battle) return;
+        if (plant is null || !plant.IsPlant) return;
+        if (!string.Equals(plant.Definition.LegacyId, "SUNFLOWER", StringComparison.OrdinalIgnoreCase)) return;
+        var count = plant.Health / 40 + 1;
+        for (var i = 0; i < count; i++)
+            IZombieDropSunflowerSun(plant.X + 5f * i, plant.Y);
     }
 
     private void IZombieDropSunflowerSun(float x, float y)

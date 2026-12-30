@@ -272,10 +272,14 @@ public struct ParticleRenderItem
 /// The constructor mirrors PvzpParticleInitializeFromDef: every emitter is initialised and
 /// performs its first Update immediately (systemAge -1 -&gt; 0, first particles spawn).
 /// Each <see cref="Step"/> is one further 100 Hz Update of every emitter.
-/// Supports the feature subset used by Powie / WallnutEatLarge / WallnutEatSmall: EMITTER_CIRCLE
-/// and EMITTER_BOX, particle fields FRICTION/ACCELERATION/VELOCITY (+ basic others), random or
-/// aligned launch spin, fixed/animated cels, all color/alpha/scale/spin tracks. Cross-fade
-/// emitters and onDuration transitions are not implemented (unused by these systems).
+/// Implements the full 1051 emitter set (PvzpParticle.cpp 329-471, 1051 ConstEnums.h 372-379):
+/// EMITTER_CIRCLE(0), EMITTER_BOX(1), EMITTER_BOX_PATH(2), EMITTER_CIRCLE_PATH(3) and
+/// EMITTER_CIRCLE_EVEN_SPACING(4); particle fields FRICTION/ACCELERATION/VELOCITY (+ basic
+/// others), random or aligned launch spin, fixed/animated cels, all color/alpha/scale/spin
+/// tracks. Cross-fades are the reference model: PvzpParticleSystem::CrossFade creates one
+/// target emitter per source emitter; particle-level onDuration transitions create the named
+/// target emitter and blend the target render params from the cross-fade source; the full
+/// render-param set (colour/alpha/scale/stretch/spin/position) is lerped, not alpha only.
 /// </summary>
 public sealed class ParticleEffectState
 {
@@ -299,11 +303,15 @@ public sealed class ParticleEffectState
         public int ImageFrame;
         // r60: deterministic stand-in for the original pointer-derived shake seed.
         public uint ShakeId;
-        // r60 minimal FadeOut cross-fade: the source particle is held at its current age and
-        // blended toward the named target emitter's alpha over CrossFadeTotal ticks.
-        public int CrossFadeAge;
-        public int CrossFadeTotal;
-        public float CrossFadeAlphaInterp;
+        // v1.1.0 (PvzpParticle mCrossFadeDuration / mCrossFadeParticleID): a source particle
+        // being cross-faded out has CrossFadeDuration>0 (it is held on its last frame and is
+        // NOT drawn); a target particle points at the source it fades from. Owner is only used
+        // to remove a source immediately from its emitter when the target dies (source
+        // DeleteParticle cascade, PvzpParticle.cpp 775-787).
+        public EmitterState? Owner;
+        public int CrossFadeDuration;
+        public ParticleRuntime? CrossFadeSource;
+        public bool Deleted;
         public readonly float[] Interp = new float[ParticleTrackCount];
         public readonly float[] FieldInterpX = new float[8];
         public readonly float[] FieldInterpY = new float[8];
@@ -325,20 +333,15 @@ public sealed class ParticleEffectState
         public float SpawnAccum;
         public int ParticlesSpawned;
         public bool Dead;
-        /// <summary>r60: set by TriggerCrossFade - no new particles, remaining ones fade/die.</summary>
-        public bool StopSpawning;
+        /// <summary>PvzpParticleEmitter::mCrossFadeEmitterID / mEmitterCrossFadeCountDown:
+        /// emitter-level cross-fade target and its remaining ticks (ParticleSystem::CrossFade).</summary>
+        public EmitterState? CrossFadeTarget;
+        public int CrossFadeCountDown;
     }
 
     private readonly ParticleSystemDefinition _definition;
     private readonly List<EmitterState> _emitters = new();
     private readonly Mt19937 _rng;
-    private ParticleEmitterDefinition? _fadeEmitter;
-    // R38: source CrossFade() allocates a FadeOut target emitter per source emitter even when the
-    // source emitter currently has no live particles; its systemDuration is the crossfade
-    // duration (50 for PuffShroomTrail), so the particle system/attachment stays active for
-    // those ticks before dying. Port single-fade-emitter state keeps the same lifetime even
-    // when there are zero particles to blend.
-    private int _crossFadeHoldTicks;
     private int _nextParticleUid;
 
     public ParticleEffectState(ParticleSystemDefinition definition, float x, float y, uint seed)
@@ -349,10 +352,11 @@ public sealed class ParticleEffectState
         CenterY = y;
         foreach (var emitterDef in definition.Emitters)
         {
-            // Emitters whose only authored track is crossFadeDuration are cross-fade targets
-            // (PuffShroomTrail "FadeOut"); the original does not create/update them until a
-            // particle cross-fades into them. TriggerCrossFade consumes their alpha curve.
-            if (emitterDef.CrossFadeDuration.IsSet && !emitterDef.SystemDuration.IsSet)
+            // PvzpParticleInitializeFromDef 263-277: every emitter whose definition declares a
+            // crossFadeDuration is a cross-fade TARGET and is not created at system spawn; it
+            // is allocated on demand by CrossFade / CrossFadeParticleToName. (The old port also
+            // required SystemDuration to be unset; 1051 checks crossFadeDuration alone.)
+            if (emitterDef.CrossFadeDuration.IsSet)
                 continue;
             _emitters.Add(CreateEmitter(emitterDef, x, y));
         }
@@ -422,8 +426,9 @@ public sealed class ParticleEffectState
         {
             emitter.Particles.Clear();
             emitter.Dead = true;
+            emitter.CrossFadeTarget = null;
+            emitter.CrossFadeCountDown = 0;
         }
-        _crossFadeHoldTicks = 0;
         Finished = true;
     }
     /// <summary>r115: true once the presentation layer has actually painted at least one live
@@ -438,7 +443,7 @@ public sealed class ParticleEffectState
         {
             var total = 0;
             foreach (var emitter in _emitters)
-                total += emitter.Particles.Count;
+                total += CountAlive(emitter.Particles);
             return total;
         }
     }
@@ -500,18 +505,37 @@ public sealed class ParticleEffectState
     {
         if (Finished)
             return;
+        // PvzpParticleSystem::Update 727-742: walk the emitter list; an emitter appended by an
+        // onDuration target creation during the walk is reached in the same pass (the source
+        // linked list is extended at its tail). The guard only protects against a malformed
+        // self-referential OnDuration definition.
+        for (int i = 0, guard = 0; i < _emitters.Count && guard < 4096; i++, guard++)
+        {
+            var emitter = _emitters[i];
+            if (!emitter.Dead)
+                UpdateEmitter(emitter);
+        }
+        Updates++;
         var anyAlive = false;
         foreach (var emitter in _emitters)
         {
-            if (!emitter.Dead)
-                UpdateEmitter(emitter);
-            if (!emitter.Dead)
+            if (emitter.Def.CrossFadeDuration.IsSet && CountAlive(emitter.Particles) > 0)
+            {
                 anyAlive = true;
+                break;
+            }
+            // A source emitter whose cross-fade target already died is finished for lifetime
+            // purposes even though its own Update (which clears the cascaded sources and marks
+            // Dead) only runs on the next tick. This keeps the trail system's Finished at
+            // hit+50 (the previous port's validated FadeOut lifetime; source emitter mDead
+            // would be hit+51 upstream).
+            if (!emitter.Dead && !(emitter.CrossFadeTarget is { Dead: true } && CountAlive(emitter.Particles) == 0))
+            {
+                anyAlive = true;
+                break;
+            }
         }
-        Updates++;
-        if (_crossFadeHoldTicks > 0)
-            _crossFadeHoldTicks--;
-        if (!anyAlive && _crossFadeHoldTicks <= 0)
+        if (!anyAlive)
             Finished = true;
     }
 
@@ -576,73 +600,71 @@ public sealed class ParticleEffectState
                 die = true;
             }
         }
+        // PvzpParticleEmitter::Update 807-818: emitter-level cross-fade countdown and a dead
+        // cross-fade target both force the emitter to die this tick.
+        if (e.CrossFadeCountDown > 0)
+        {
+            e.CrossFadeCountDown--;
+            if (e.CrossFadeCountDown == 0)
+                die = true;
+        }
+        if (e.CrossFadeTarget is not null && e.CrossFadeTarget.Dead)
+            die = true;
         e.TimeValue = e.Duration > 1 ? e.Age / (float)(e.Duration - 1) : 0f;
-        // PvzpParticleEmitter::Update (PvzpParticle.cpp:819-821): system fields are applied
+        // PvzpParticleEmitter::Update (PvzpParticle.cpp:820-831): system fields are applied
         // BEFORE particle updates/spawning so a particle spawned this tick already uses the
         // moved emitter centre (mSystemCenter).
         UpdateSystemFields(e);
         for (var i = e.Particles.Count - 1; i >= 0; i--)
         {
-            if (!UpdateParticle(e, e.Particles[i]))
-            {
-                // DeleteParticle swaps with the tail in the original DataArray; order is not
-                // observable for rendering and swapping keeps the list dense and cheap.
-                e.Particles[i] = e.Particles[^1];
-                e.Particles.RemoveAt(e.Particles.Count - 1);
-            }
+            var p = e.Particles[i];
+            if (p.Deleted) continue;
+            if (!UpdateParticle(e, p))
+                DeleteParticle(p);
         }
-        if (!e.StopSpawning)
-            UpdateSpawning(e);
+        Compact(e);
+        // PvzpParticleEmitter::UpdateSpawning 676-703: when this emitter cross-fades to a
+        // target emitter, all spawn data is taken from that primary emitter.
+        UpdateSpawning(e);
+        Compact(e);
         if (die)
         {
-            // Keep only cross-fading particles (original DeleteNonCrossFading). Systems with
-            // no active cross-fade lose every particle here, exactly as before.
-            for (var i = e.Particles.Count - 1; i >= 0; i--)
+            // DeleteNonCrossFading 705-715: only particles that are not cross-fading sources
+            // survive the emitter's death; deleting a target cascades to its source.
+            foreach (var p in e.Particles)
             {
-                if (e.Particles[i].CrossFadeTotal <= 0)
-                    e.Particles.RemoveAt(i);
+                if (!p.Deleted && p.CrossFadeDuration <= 0)
+                    DeleteParticle(p);
             }
-            if (e.Particles.Count == 0)
+            Compact(e);
+            if (CountAlive(e.Particles) == 0)
             {
                 e.Dead = true;
                 return;
             }
-        }
-        else if (e.StopSpawning && e.Particles.Count == 0)
-        {
-            e.Dead = true;
-            return;
         }
         e.LastTimeValue = e.TimeValue;
     }
 
     private bool UpdateParticle(EmitterState e, ParticleRuntime p)
     {
-        if (p.CrossFadeTotal > 0)
-        {
-            // R92 target age/phase: CrossFadeAge starts1 at arm; Step hit+1..49 →2..50.
-            // R93 REVIEW29-MECH-01: source particles are NOT frozen during FadeOut. Source
-            // PvzpParticle.cpp 637-670 only holds age at duration-1 when age>=duration;
-            // before that they keep TimeValue=age/(duration-1), fields/predicate,
-            // position+=velocity, spin/animation and age++. GetRenderParams still blends
-            // this evolving source alpha/scale/position into the target. Fall through to the
-            // shared UpdateParticle body below (only CrossFadeAge gates target removal).
-            if (p.CrossFadeAge >= p.CrossFadeTotal)
-                return false;
-            p.CrossFadeAge++;
-        }
         if (p.Age >= p.Duration)
         {
-            // r123 PvzpParticleEmitter::UpdateParticle 637-645: PARTICLE_PARTICLE_LOOPS (bit 4)
-            // restarts the particle at age 0 instead of deleting it. Zombie_seaweed (flags 25 =
-            // RANDOM_LAUNCH_SPIN | SYSTEM_LOOPS | PARTICLE_LOOPS) has one such forever particle.
+            // PvzpParticleEmitter::UpdateParticle 636-646: PARTICLE_PARTICLE_LOOPS (bit 4,
+            // Zombie_seaweed flags 25) wins; otherwise a cross-fade source holds the last
+            // frame; otherwise onDuration transitions into the named target emitter, and only
+            // a missing/failed name deletes the particle. Cross-fade sources keep the shared
+            // update below: they are NOT frozen before their own lifetime ends (R93).
             if (Bit(e.Def.ParticleFlags, 4))
                 p.Age = 0;
-            else if (p.CrossFadeTotal > 0)
-                p.Age = p.Duration - 1; // source lines 641-642: hold only on last frame
-            else
-                return false; // no crossfade / onDuration in these systems
+            else if (p.CrossFadeDuration > 0)
+                p.Age = p.Duration - 1;
+            else if (string.IsNullOrEmpty(e.Def.OnDuration) ||
+                     !CrossFadeParticleToName(e, p, e.Def.OnDuration))
+                return false;
         }
+        if (p.CrossFadeSource is not null && p.CrossFadeSource.Deleted)
+            return false; // cross-fade source is gone; delete the target too
         p.TimeValue = p.Duration > 1 ? p.Age / (float)(p.Duration - 1) : 0f;
         var def = e.Def;
         for (var i = 0; i < def.ParticleFields.Count && i < 8; i++)
@@ -773,27 +795,37 @@ public sealed class ParticleEffectState
 
     private void UpdateSpawning(EmitterState e)
     {
-        var def = e.Def;
-        e.SpawnAccum += SystemTrack(e, 0) * 0.01f;
+        // PvzpParticleEmitter::UpdateSpawning 676-703: during an emitter-level cross-fade the
+        // primary spawning emitter is the target, so spawn rate/min/max/launched and their
+        // track evaluation come from the target definition (FadeOut has rate 0 -> no new
+        // trail particles after AttachmentCrossFade). Accumulator/count stay on this emitter.
+        var primary = e.CrossFadeTarget ?? e;
+        var def = primary.Def;
+        e.SpawnAccum += SystemTrack(primary, 0) * 0.01f;
         var spawnCount = (int)e.SpawnAccum;
         e.SpawnAccum -= spawnCount;
-        var spawnMinActive = (int)SystemTrack(e, 1);
-        if (spawnMinActive >= 0 && spawnCount < spawnMinActive - e.Particles.Count)
-            spawnCount = spawnMinActive - e.Particles.Count;
-        var spawnMaxActive = (int)SystemTrack(e, 2);
-        if (spawnMaxActive >= 0 && spawnCount > spawnMaxActive - e.Particles.Count)
-            spawnCount = spawnMaxActive - e.Particles.Count;
+        var active = CountAlive(e.Particles);
+        var spawnMinActive = (int)SystemTrack(primary, 1);
+        if (spawnMinActive >= 0 && spawnCount < spawnMinActive - active)
+            spawnCount = spawnMinActive - active;
+        var spawnMaxActive = (int)SystemTrack(primary, 2);
+        if (spawnMaxActive >= 0 && spawnCount > spawnMaxActive - active)
+            spawnCount = spawnMaxActive - active;
         if (def.SpawnMaxLaunched.IsSet)
         {
-            var maxLaunched = (int)SystemTrack(e, 3);
+            var maxLaunched = (int)SystemTrack(primary, 3);
             if (spawnCount > maxLaunched - e.ParticlesSpawned)
                 spawnCount = maxLaunched - e.ParticlesSpawned;
         }
         for (var i = 0; i < spawnCount; i++)
-            SpawnParticle(e, i, spawnCount);
+        {
+            var particle = SpawnParticle(e, i, spawnCount);
+            if (e.CrossFadeTarget is { } target)
+                CrossFadeParticle(e, particle, target);
+        }
     }
 
-    private void SpawnParticle(EmitterState e, int index, int spawnCount)
+    private ParticleRuntime SpawnParticle(EmitterState e, int index, int spawnCount)
     {
         var def = e.Def;
         var p = new ParticleRuntime();
@@ -821,7 +853,10 @@ public sealed class ParticleEffectState
         var launchSpeed = def.LaunchSpeed.Evaluate(e.TimeValue, launchSpeedInterp) * 0.01f;
         var launchAngleInterp = Unit();
         float launchAngle;
-        if (def.EmitterTypeId == 2) // EMITTER_CIRCLE_PATH
+        // 1051 ConstEnums.h 372-379: 2 = EMITTER_BOX_PATH, 3 = EMITTER_CIRCLE_PATH,
+        // 4 = EMITTER_CIRCLE_EVEN_SPACING (the old port tested 2 for circle path, which both
+        // mis-handled real type-3 emitters and left BOX_PATH without a position branch).
+        if (def.EmitterTypeId == 3) // EMITTER_CIRCLE_PATH
             launchAngle = def.EmitterPath.Evaluate(e.TimeValue, e.TrackInterp[4]) * 2f * MathF.PI
                           + DegToRad(def.LaunchAngle.Evaluate(e.TimeValue, launchAngleInterp));
         else if (def.EmitterTypeId == 4) // EMITTER_CIRCLE_EVEN_SPACING
@@ -833,16 +868,47 @@ public sealed class ParticleEffectState
             launchAngle = DegToRad(def.LaunchAngle.Evaluate(e.TimeValue, launchAngleInterp));
 
         float posX = 0f, posY = 0f;
-        if (def.EmitterTypeId == 0 || def.EmitterTypeId == 2 || def.EmitterTypeId == 4)
-        {
+        if (def.EmitterTypeId == 0 || def.EmitterTypeId == 3 || def.EmitterTypeId == 4)
+        { // EMITTER_CIRCLE / CIRCLE_PATH / CIRCLE_EVEN_SPACING (PvzpParticle.cpp 382-392)
             var radius = def.EmitterRadius.Evaluate(e.TimeValue, Unit());
             posX = MathF.Sin(launchAngle) * radius;
             posY = MathF.Cos(launchAngle) * radius;
         }
-        else if (def.EmitterTypeId == 1) // EMITTER_BOX
+        else if (def.EmitterTypeId == 1) // EMITTER_BOX (PvzpParticle.cpp 393-400)
         {
             posX = def.EmitterBoxX.Evaluate(e.TimeValue, Unit());
             posY = def.EmitterBoxY.Evaluate(e.TimeValue, Unit());
+        }
+        else if (def.EmitterTypeId == 2) // EMITTER_BOX_PATH (PvzpParticle.cpp 401-434)
+        {
+            var pathPosition = def.EmitterPath.Evaluate(e.TimeValue, e.TrackInterp[4]);
+            var minX = def.EmitterBoxX.Evaluate(e.TimeValue, 0f);
+            var maxX = def.EmitterBoxX.Evaluate(e.TimeValue, 1f);
+            var minY = def.EmitterBoxY.Evaluate(e.TimeValue, 0f);
+            var maxY = def.EmitterBoxY.Evaluate(e.TimeValue, 1f);
+            var distanceX = maxX - minX;
+            var distanceY = maxY - minY;
+            var pathPos = pathPosition * (distanceY + distanceX + distanceY + distanceX);
+            if (pathPos < distanceY)
+            {
+                posX = minX;
+                posY = minY + pathPos;
+            }
+            else if (pathPos < distanceY + distanceX)
+            {
+                posX = minX + (pathPos - distanceY);
+                posY = maxY;
+            }
+            else if (pathPos < distanceY + distanceX + distanceY)
+            {
+                posX = maxX;
+                posY = maxY - (pathPos - distanceY - distanceX);
+            }
+            else
+            {
+                posX = maxX - (pathPos - distanceY - distanceX - distanceY);
+                posY = minY;
+            }
         }
         var skewX = def.EmitterSkewX.Evaluate(e.TimeValue, Unit());
         var skewY = def.EmitterSkewY.Evaluate(e.TimeValue, Unit());
@@ -864,14 +930,19 @@ public sealed class ParticleEffectState
         else
             p.Spin = 0f;
         p.SpinVelocity = 0f;
+        p.Owner = e;
         e.Particles.Add(p);
         e.ParticlesSpawned++;
         UpdateParticle(e, p); // PvzpParticleEmitter::SpawnParticle ends with UpdateParticle
+        return p;
     }
 
     /// <summary>
-    /// Collect the draw list: PvzpParticleEmitter::GetRenderParams + RenderParticle frame/color.
-    /// Alpha = particleAlpha * systemAlpha * brightness; RGB = particleRGB * systemRGB * brightness.
+    /// Collect the draw list: PvzpParticleEmitter::GetRenderParams + DrawParticle + RenderParticle
+    /// (PvzpParticle.cpp 854-1027). Cross-fade sources (CrossFadeDuration &gt; 0) are not drawn;
+    /// their targets draw with every render parameter blended from the source to the target
+    /// (colour/alpha/scale/stretch/spin/position). A target emitter without its own image draws
+    /// the source particle's image/frame/clips with the blended parameters.
     /// </summary>
     public void FillRenderItems(List<ParticleRenderItem> items) => FillRenderItems(items, includeFullscreen: false);
 
@@ -887,81 +958,245 @@ public sealed class ParticleEffectState
         {
             if (e.Dead)
                 continue;
-            var def = e.Def;
-            // r114: PARTICLE_FULLSCREEN (bit 9 = 512) emitters are FillRect(0,0,800,600) overlays
-            // in the original kernel, never world-space quads. Shipped data has exactly two
-            // (doom.DoomFlash, ice_trap.IceFlash). They are painted by LevelScene's gated
-            // full-screen flash layer (ExplosionFlashRules); skip them here so the old
-            // 1600px white quad is gone and ExplosionFlashEnabled=OFF leaves zero flash pixels.
-            // Slot's own particle layer passes true to draw SpawnLevelAward's screen_flash.
-            if (!includeFullscreen && (def.ParticleFlags & 512) != 0)
-                continue;
-            var sysRed = SystemTrack(e, 5);
-            var sysGreen = SystemTrack(e, 6);
-            var sysBlue = SystemTrack(e, 7);
-            var sysAlpha = SystemTrack(e, 8);
-            var sysBrightness = SystemTrack(e, 9);
             foreach (var p in e.Particles)
             {
-                var brightness = ReadParticleTrack(e, p, ParticleSlot.Brightness) * sysBrightness;
-                var alpha = ReadParticleTrack(e, p, ParticleSlot.Alpha) * sysAlpha * brightness;
-                if (p.CrossFadeTotal > 0 && _fadeEmitter is { } fadeEmitter)
+                if (p.Deleted || p.CrossFadeDuration > 0)
+                    continue; // cross-fade source particles are not drawn (DrawParticle 1031)
+                // DrawParticle 1048-1054: a target emitter with no image of its own renders the
+                // cross-fade source particle's image/frame/clips with the blended params.
+                var drawEmitter = e;
+                var drawParticle = p;
+                if (string.IsNullOrEmpty(e.Def.Image) &&
+                    p.CrossFadeSource is { Deleted: false } source && source.Owner is { } sourceEmitter)
                 {
-                    // R92 REVIEW28-MECH-01 source FadeOut timetable (hit+n): targetAge=n+1
-                    // (CrossFadeAge), fraction=targetAge/(total-1); own target timeValue=
-                    // n/(total-1). Do NOT reuse the fraction as target alpha timeValue.
-                    var denom = (float)Math.Max(1, p.CrossFadeTotal - 1);
-                    var fraction = Math.Clamp(p.CrossFadeAge / denom, 0f, 1f);
-                    var targetTimeValue = Math.Clamp((p.CrossFadeAge - 1) / denom, 0f, 1f);
-                    var targetAlpha = fadeEmitter.ParticleAlpha.Evaluate(targetTimeValue, p.CrossFadeAlphaInterp);
-                    alpha += (targetAlpha - alpha) * fraction;
+                    drawEmitter = sourceEmitter;
+                    drawParticle = source;
                 }
-                if (alpha <= 0.001f)
+                var def = drawEmitter.Def;
+                // r114: PARTICLE_FULLSCREEN (bit 9 = 512) emitters are FillRect(0,0,800,600) overlays
+                // in the original kernel, never world-space quads. Shipped data has exactly two
+                // (doom.DoomFlash, ice_trap.IceFlash). They are painted by LevelScene's gated
+                // full-screen flash layer (ExplosionFlashRules); skip them here so the old
+                // 1600px white quad is gone and ExplosionFlashEnabled=OFF leaves zero flash pixels.
+                // Slot's own particle layer passes true to draw SpawnLevelAward's screen_flash.
+                if (!includeFullscreen && (def.ParticleFlags & 512) != 0)
+                    continue;
+                var rp = ComputeRenderParams(e, p);
+                if (rp.Alpha <= 0.001f)
                     continue;
                 int frame;
                 if (def.AnimationRate.IsSet)
-                    frame = Math.Clamp((int)(p.AnimationTime * def.ImageFrames), 0, Math.Max(0, def.ImageFrames - 1));
+                    frame = Math.Clamp((int)(drawParticle.AnimationTime * def.ImageFrames), 0, Math.Max(0, def.ImageFrames - 1));
                 else if (def.Animated != 0)
-                    frame = Math.Clamp((int)(p.TimeValue * def.ImageFrames), 0, Math.Max(0, def.ImageFrames - 1));
+                    frame = Math.Clamp((int)(drawParticle.TimeValue * def.ImageFrames), 0, Math.Max(0, def.ImageFrames - 1));
                 else
-                    frame = p.ImageFrame;
-                var scale = ReadParticleTrack(e, p, ParticleSlot.Scale) * ScaleOverride;
+                    frame = drawParticle.ImageFrame;
                 items.Add(new ParticleRenderItem
                 {
                     ImageSymbol = def.Image,
-                    X = p.X,
-                    Y = p.Y,
-                    SpinRadians = p.Spin,
-                    ScaleX = scale,
-                    ScaleY = scale * ReadParticleTrack(e, p, ParticleSlot.Stretch),
-                    Red = ReadParticleTrack(e, p, ParticleSlot.Red) * sysRed * brightness,
-                    Green = ReadParticleTrack(e, p, ParticleSlot.Green) * sysGreen * brightness,
-                    Blue = ReadParticleTrack(e, p, ParticleSlot.Blue) * sysBlue * brightness,
-                    Alpha = alpha,
+                    X = rp.PosX,
+                    Y = rp.PosY,
+                    SpinRadians = rp.Spin,
+                    ScaleX = rp.Scale,
+                    ScaleY = rp.Scale * rp.Stretch,
+                    Red = rp.Red,
+                    Green = rp.Green,
+                    Blue = rp.Blue,
+                    Alpha = rp.Alpha,
                     Frame = frame,
                     ImageCol = def.ImageCol,
                     ImageRow = def.ImageRow,
                     Additive = (def.ParticleFlags & 256) != 0,
-                    ClipTop = ReadParticleTrack(e, p, ParticleSlot.ClipTop),
-                    ClipBottom = ReadParticleTrack(e, p, ParticleSlot.ClipBottom),
-                    ClipLeft = ReadParticleTrack(e, p, ParticleSlot.ClipLeft),
-                    ClipRight = ReadParticleTrack(e, p, ParticleSlot.ClipRight),
+                    ClipTop = ReadParticleTrack(drawEmitter, drawParticle, ParticleSlot.ClipTop),
+                    ClipBottom = ReadParticleTrack(drawEmitter, drawParticle, ParticleSlot.ClipBottom),
+                    ClipLeft = ReadParticleTrack(drawEmitter, drawParticle, ParticleSlot.ClipLeft),
+                    ClipRight = ReadParticleTrack(drawEmitter, drawParticle, ParticleSlot.ClipRight),
                 });
             }
         }
     }
 
+    private struct RenderParams
+    {
+        public float Red, Green, Blue, Alpha, Scale, Stretch, Spin, PosX, PosY;
+        public bool RedSet, GreenSet, BlueSet, AlphaSet, ScaleSet, StretchSet, SpinSet, PosSet;
+    }
+
+    /// <summary>PvzpParticleEmitter::GetRenderParams 854-948. A channel counts as "set" when
+    /// the system track or the particle track exists (so cross-fade blending can prefer a
+    /// defined source value over an undefined target default). Cross-fade targets recurse into
+    /// their source and lerp the whole parameter set (not just alpha).</summary>
+    private RenderParams ComputeRenderParams(EmitterState e, ParticleRuntime p)
+    {
+        var def = e.Def;
+        var r = new RenderParams
+        {
+            RedSet = def.SystemRed.IsSet || def.ParticleRed.IsSet,
+            GreenSet = def.SystemGreen.IsSet || def.ParticleGreen.IsSet,
+            BlueSet = def.SystemBlue.IsSet || def.ParticleBlue.IsSet,
+            AlphaSet = def.SystemAlpha.IsSet || def.ParticleAlpha.IsSet,
+            ScaleSet = def.ParticleScale.IsSet || ScaleOverride != 1f,
+            StretchSet = def.ParticleStretch.IsSet,
+            SpinSet = def.ParticleSpinSpeed.IsSet || def.ParticleSpinAngle.IsSet ||
+                      Bit(def.ParticleFlags, 0) || Bit(def.ParticleFlags, 1),
+            PosSet = def.ParticleFields.Count > 0 || def.EmitterRadius.IsSet || def.EmitterOffsetX.IsSet ||
+                     def.EmitterOffsetY.IsSet || def.EmitterBoxX.IsSet || def.EmitterBoxY.IsSet,
+        };
+        var sysRed = SystemTrack(e, 5);
+        var sysGreen = SystemTrack(e, 6);
+        var sysBlue = SystemTrack(e, 7);
+        var sysAlpha = SystemTrack(e, 8);
+        var sysBrightness = SystemTrack(e, 9);
+        var brightness = ReadParticleTrack(e, p, ParticleSlot.Brightness) * sysBrightness;
+        r.Red = ReadParticleTrack(e, p, ParticleSlot.Red) * sysRed * brightness;
+        r.Green = ReadParticleTrack(e, p, ParticleSlot.Green) * sysGreen * brightness;
+        r.Blue = ReadParticleTrack(e, p, ParticleSlot.Blue) * sysBlue * brightness;
+        r.Alpha = ReadParticleTrack(e, p, ParticleSlot.Alpha) * sysAlpha * brightness;
+        r.PosX = p.X;
+        r.PosY = p.Y;
+        r.Scale = ReadParticleTrack(e, p, ParticleSlot.Scale) * ScaleOverride;
+        r.Stretch = ReadParticleTrack(e, p, ParticleSlot.Stretch);
+        r.Spin = p.Spin;
+        if (p.CrossFadeSource is { Deleted: false } source && source.Owner is { } sourceEmitter)
+        {
+            var src = ComputeRenderParams(sourceEmitter, source);
+            var denom = source.CrossFadeDuration - 1;
+            var fraction = denom <= 0 ? 1f : p.Age / (float)denom;
+            r.Red = CrossFadeLerp(src.Red, r.Red, src.RedSet, r.RedSet, fraction);
+            r.Green = CrossFadeLerp(src.Green, r.Green, src.GreenSet, r.GreenSet, fraction);
+            r.Blue = CrossFadeLerp(src.Blue, r.Blue, src.BlueSet, r.BlueSet, fraction);
+            r.Alpha = CrossFadeLerp(src.Alpha, r.Alpha, src.AlphaSet, r.AlphaSet, fraction);
+            r.Scale = CrossFadeLerp(src.Scale, r.Scale, src.ScaleSet, r.ScaleSet, fraction);
+            r.Stretch = CrossFadeLerp(src.Stretch, r.Stretch, src.StretchSet, r.StretchSet, fraction);
+            r.Spin = CrossFadeLerp(src.Spin, r.Spin, src.SpinSet, r.SpinSet, fraction);
+            r.PosX = CrossFadeLerp(src.PosX, r.PosX, src.PosSet, r.PosSet, fraction);
+            r.PosY = CrossFadeLerp(src.PosY, r.PosY, src.PosSet, r.PosSet, fraction);
+            r.RedSet |= src.RedSet;
+            r.GreenSet |= src.GreenSet;
+            r.BlueSet |= src.BlueSet;
+            r.AlphaSet |= src.AlphaSet;
+            r.ScaleSet |= src.ScaleSet;
+            r.StretchSet |= src.StretchSet;
+            r.SpinSet |= src.SpinSet;
+            r.PosSet |= src.PosSet;
+        }
+        return r;
+    }
+
+    /// <summary>CrossFadeLerp 845-852.</summary>
+    private static float CrossFadeLerp(float from, float to, bool fromSet, bool toSet, float fraction)
+    {
+        if (!fromSet)
+            return to;
+        if (!toSet)
+            return from;
+        return from + (to - from) * fraction;
+    }
+
+    /// <summary>PvzpParticleEmitter::CrossFadeParticleToName 615-634: onDuration. Find the named
+    /// emitter definition, allocate+initialize a target emitter at this emitter's centre (its
+    /// constructor draws the same random values as PvzpEmitterInitialize), append it to the
+    /// live emitter list, then cross-fade this particle into it.</summary>
+    private bool CrossFadeParticleToName(EmitterState fromEmitter, ParticleRuntime particle, string emitterName)
+    {
+        ParticleEmitterDefinition? targetDef = null;
+        foreach (var candidate in _definition.Emitters)
+        {
+            if (string.Equals(candidate.Name, emitterName, StringComparison.OrdinalIgnoreCase))
+            {
+                targetDef = candidate;
+                break;
+            }
+        }
+        if (targetDef is null)
+            return false;
+        var targetEmitter = CreateEmitter(targetDef, fromEmitter.CenterX, fromEmitter.CenterY);
+        _emitters.Add(targetEmitter);
+        return CrossFadeParticle(fromEmitter, particle, targetEmitter);
+    }
+
+    /// <summary>PvzpParticleEmitter::CrossFadeParticle 744-773: spawn the target particle first
+    /// (same tick SpawnParticle ends with UpdateParticle -> target age1 / timeValue0); the
+    /// cross-fade duration is the source emitter's remaining countdown when present, otherwise
+    /// a fresh Rand(1) evaluation of the TARGET's crossFadeDuration track at the SOURCE emitter
+    /// time. When the target definition's particleDuration track is unset the target's duration
+    /// inherits that cross-fade duration. The target links back to its source for rendering and
+    /// source cascade deletion.</summary>
+    private bool CrossFadeParticle(EmitterState fromEmitter, ParticleRuntime particle, EmitterState toEmitter)
+    {
+        if (particle.CrossFadeDuration > 0)
+            return false;
+        if (!toEmitter.Def.CrossFadeDuration.IsSet)
+            return false;
+        var toParticle = SpawnParticle(toEmitter, 0, 1);
+        int duration;
+        if (fromEmitter.CrossFadeCountDown > 0)
+            duration = fromEmitter.CrossFadeCountDown;
+        else
+        {
+            duration = (int)toEmitter.Def.CrossFadeDuration.Evaluate(fromEmitter.TimeValue, Unit());
+            if (duration < 1)
+                duration = 1;
+        }
+        particle.CrossFadeDuration = duration;
+        if (!toEmitter.Def.ParticleDuration.IsSet)
+            toParticle.Duration = duration;
+        toParticle.CrossFadeSource = particle;
+        return true;
+    }
+
+    /// <summary>PvzpParticleEmitter::DeleteParticle 775-787: deleting a cross-fade target also
+    /// deletes its source particle immediately. Deleted particles are skipped by updates and
+    /// rendering and compacted out at the end of each emitter update.</summary>
+    private void DeleteParticle(ParticleRuntime particle)
+    {
+        if (particle.Deleted)
+            return;
+        if (particle.CrossFadeSource is { } source)
+        {
+            particle.CrossFadeSource = null;
+            DeleteParticle(source);
+        }
+        particle.Deleted = true;
+    }
+
+    private static void Compact(EmitterState e)
+    {
+        if (e.Particles.Count == 0)
+            return;
+        var write = 0;
+        for (var i = 0; i < e.Particles.Count; i++)
+        {
+            var p = e.Particles[i];
+            if (p.Deleted) continue;
+            e.Particles[write++] = p;
+        }
+        if (write < e.Particles.Count)
+            e.Particles.RemoveRange(write, e.Particles.Count - write);
+    }
+
+    private static int CountAlive(List<ParticleRuntime> particles)
+    {
+        var alive = 0;
+        for (var i = 0; i < particles.Count; i++)
+            if (!particles[i].Deleted) alive++;
+        return alive;
+    }
+
     /// <summary>
-    /// r60 original AttachmentCrossFade(mAttachmentID, emitterName) support for the
-    /// PuffShroom/SnowPea trail FadeOut emitter. R92 REVIEW28-MECH-01: source
-    /// PvzpParticleSystem::CrossFade → PvzpEmitterInitialize(Update) then CrossFadeParticle →
-    /// SpawnParticle → UpdateParticle on the SAME hit tick, so each newly created FadeOut
-    /// target particle is already mParticleAge=1 at arm time while its own timeValue is0.
-    /// CrossFadeAge therefore starts at1 (target age): fraction=CrossFadeAge/(total-1),
-    /// targetAlphaTimeValue=(CrossFadeAge-1)/(total-1). Do not Step the source emitter on
-    /// the hit tick (R90 runtime skip); next ticks hit+1..hit+49 advance target age2..50,
-    /// and hit+50 Update deletes the target/emitter (system mDead would be hit+51 upstream;
-    /// this port's Finished is emitter/target death at hit+50).
+    /// Original AttachmentCrossFade(mAttachmentID, emitterName) → PvzpParticleSystem::CrossFade
+    /// (PvzpParticle.cpp 1201-1233). For every live emitter whose definition is not the named
+    /// target definition: allocate+initialize a target emitter at the source emitter's centre
+    /// (PvzpEmitterInitialize consumes its own 10 track-interp draws and runs its first Update),
+    /// append it to the live list, then CrossFadeEmitter: roll Rand(1) for the countdown from
+    /// the TARGET's crossFadeDuration track evaluated at the SOURCE emitter's time, set the
+    /// target's systemDuration to the countdown when it has no systemDuration track (FadeOut),
+    /// and cross-fade every current source particle into the target. Target particles are
+    /// created by CrossFadeParticle (SpawnParticle → UpdateParticle) on this same hit tick, so
+    /// each target particle is age1/timeValue0 at arm time while its alpha time starts at 0.
+    /// The hit tick itself is not Stepped by the trail caller (R90); hit+1..hit+49 advance
+    /// target age2..50 and hit+50 deletes the target/emitter (and cascades the sources), which
+    /// matches the reference's 50-tick FadeOut lifetime without a separate hold counter.
     /// </summary>
     public bool TriggerCrossFade(string emitterName)
     {
@@ -970,39 +1205,42 @@ public sealed class ParticleEffectState
         ParticleEmitterDefinition? fadeDef = null;
         foreach (var def in _definition.Emitters)
         {
-            if (string.Equals(def.Name, emitterName, StringComparison.OrdinalIgnoreCase) &&
-                def.CrossFadeDuration.IsSet)
+            if (string.Equals(def.Name, emitterName, StringComparison.OrdinalIgnoreCase))
             {
                 fadeDef = def;
                 break;
             }
         }
-        if (fadeDef is null)
+        if (fadeDef is null || !fadeDef.CrossFadeDuration.IsSet)
             return false;
-        var any = false;
-        var holdTicks = 0;
-        foreach (var emitter in _emitters)
+        // Snapshot the current emitter count: newly appended target emitters use fadeDef and
+        // would be skipped by the source definition check anyway.
+        var existing = _emitters.Count;
+        for (var i = 0; i < existing; i++)
         {
-            if (emitter.Dead)
+            var emitter = _emitters[i];
+            if (ReferenceEquals(emitter.Def, fadeDef))
                 continue;
-            emitter.StopSpawning = true;
-            var duration = Math.Max(1, (int)fadeDef.CrossFadeDuration.Evaluate(emitter.TimeValue, Unit()));
-            holdTicks = Math.Max(holdTicks, duration);
-            foreach (var particle in emitter.Particles)
+            if (emitter.CrossFadeCountDown > 0)
+                continue;
+            var target = CreateEmitter(fadeDef, emitter.CenterX, emitter.CenterY);
+            _emitters.Add(target);
+            // CrossFadeEmitter 1176-1199.
+            var duration = (int)fadeDef.CrossFadeDuration.Evaluate(emitter.TimeValue, Unit());
+            if (duration < 1)
+                duration = 1;
+            emitter.CrossFadeCountDown = duration;
+            emitter.CrossFadeTarget = target;
+            if (!fadeDef.SystemDuration.IsSet)
+                target.Duration = emitter.CrossFadeCountDown;
+            for (var j = 0; j < emitter.Particles.Count; j++)
             {
-                if (particle.CrossFadeTotal > 0)
+                var particle = emitter.Particles[j];
+                if (particle.Deleted || particle.CrossFadeDuration > 0)
                     continue;
-                particle.CrossFadeTotal = duration;
-                particle.CrossFadeAge = 1; // target initialized+updated at arm (SpawnParticle ends UpdateParticle→age1)
-                particle.CrossFadeAlphaInterp = Unit();
-                any = true;
+                CrossFadeParticle(emitter, particle, target);
             }
-            if (emitter.Particles.Count == 0)
-                emitter.Dead = true;
         }
-        if (any)
-            _fadeEmitter = fadeDef;
-        _crossFadeHoldTicks = Math.Max(_crossFadeHoldTicks, holdTicks);
         return true;
     }
 }

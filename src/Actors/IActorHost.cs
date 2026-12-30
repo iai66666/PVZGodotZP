@@ -40,6 +40,12 @@ public interface IActorHost
     /// true, preserving their pre-battle direct-step tests.</summary>
     bool BattlePhaseActive => true;
     bool IsNight { get; }
+    /// <summary>v1.1.0 G01: 1051 Plant::Update (2880-2904) keeps an on-board plant updating during
+    /// SCENE_LEVEL_INTRO only on a Wall-nut Bowling level (the other intro exceptions are the
+    /// disabled Zen Garden and the upsell board). Every other intro/chooser/lawn-lay/ready
+    /// phase freezes on-board plants; bare test hosts default false and keep their old
+    /// BattlePhaseActive=true behaviour.</summary>
+    bool IsWallnutBowlingLevel => false;
     Mt19937 Rng { get; }
 
     /// <summary>
@@ -402,6 +408,27 @@ public interface IActorHost
         return true;
     }
 
+    /// <summary>v1.1.0 I,Zombie: Challenge::IZombieGetBrainTarget(this) != null. The host applies
+    /// the exact source exclusion list and 1051 GetZombieAttackRect (PRE_VAULT 50+mX, Balloon +25,
+    /// WalkingBackwards/Bungee null) and is the only place the brain's chew flash is armed.
+    /// Default false keeps every non-IZ host unchanged.</summary>
+    bool IZombieBrainInReach(ActorInstance actor) => false;
+
+    /// <summary>v1.1.0 I,Zombie: Challenge::IZombieEatBrain(this) on the global eat beat
+    /// (mZombieAge % TICKS_BETWEEN_EATS == 0, chilled x2): brain counter-- and score at 0.
+    /// Called by WalkerComponent only when IZombieBrainInReach is true.</summary>
+    void IZombieBrainBite(ActorInstance actor) { }
+
+    /// <summary>v1.1.0 V110-42: Zombie::EatPlant 7020-7028 I,Zombie sunflower stage drop. Called
+    /// from the damage pipeline BEFORE the bite health decrement so the AddCoin RNG draws happen
+    /// at the same eat-call point as 1051. amount is the bite damage about to be applied.</summary>
+    void IZombiePlantEatSunDrop(ActorInstance plant, int amount) { }
+
+    /// <summary>v1.1.0 V110-42: Challenge::IZombiePlantDropRemainingSun 4952-4962
+    /// (Plant::Squish 2375 / Zombie::BungeeLiftTarget 1217): drop health/40+1 sun coins at
+    /// plant.X + 5*i, plant.Y. Called at the exact Squish / Bungee lift call sites.</summary>
+    void IZombiePlantDropRemainingSun(ActorInstance plant) { }
+
     /// <summary>All on-board zombie instances in original board-list (spawn) order. Ice-shroom
     /// IceZombies iterates every zombie; bare hosts have none.</summary>
     IReadOnlyList<ActorInstance> ZombieInstances => Array.Empty<ActorInstance>();
@@ -670,10 +697,13 @@ public interface IActorHost
     /// <param name="selectedTargetHandle">R163 extra: the plant found by FindPlantTarget at the
     /// hammer event (Spikerock special only when this is the Spikerock itself; a Spikerock inside
     /// a Pumpkin is skipped by SquishAllInSquare without damage or counter).</param>
-    /// <param name="driveOver">R163 Zombie.cpp 6483-6503 SquishAllInSquare(theAttackType):
-    /// ATTACKTYPE_DRIVE_OVER skips IsSpiky plants (Zomboni CheckSquish and Boss fire/iceball).
-    /// Direct Plant::Squish calls (boss stomp/RV, Gargantuar smash) do not skip a living
-    /// Spikeweed/Spikerock; the Spikerock gargantuar counter branch remains separate.</param>
+    /// <param name="driveOver">R163 Zombie.cpp 6391-6410 SquishAllInSquare(theAttackType):
+    /// ATTACKTYPE_DRIVE_OVER skips IsSpiky plants (Zomboni CheckSquish and Boss fire/iceball)
+    /// and SEED_SPIKEROCK is never passed to Squish for any attack type. Gargantuar/REDEYE
+    /// SMASH passes its FindPlantTarget(CHEW) handle in selectedTargetHandle: that Spikerock
+    /// takes 20 Gargantuar damage + SpikeRockTakeDamage(50), and the rest of the cell is
+    /// squished only when the rock dies (1051 Zombie.cpp 2089-2097). Boss stomp/RV callers
+    /// use this host method for direct Plant::Squish(all plants) behaviour with driveOver=false.</param>
     int SquishPlantsInCellRequest(ActorInstance source, int column, int row, int selectedTargetHandle = 0, bool driveOver = false) => 0;
 
     /// <summary>R163 Board::PickRowForNewZombie(theZombieType) (Board.cpp 2572-2621) for a

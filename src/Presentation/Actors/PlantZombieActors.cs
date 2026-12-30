@@ -65,6 +65,8 @@ public sealed partial class PlantActor : Actor
     // Plant::mHighlighted (EN 1.0.0.1051 Plant::UpdateReanimColor 0x4635C0): shovel-hovered
     // plants get a white additive pass at alpha 0xC4=196 until mHighlighted is cleared.
     private static readonly Color HighlightAdditiveColor = new(1f, 1f, 1f, 196f / 255f);
+    // 1051 Plant.cpp 2711-2714: highlighted Imitater copy (mImitaterType==SEED_IMITATER) is 92, not 196.
+    private static readonly Color ImitaterHighlightAdditiveColor = new(1f, 1f, 1f, 92f / 255f);
     private bool _highlighted;
     // r54 generic graveConsume sink: Plant::Animate 2780-2783 adds curve(400..0 -> 0..30, linear)
     // to the body offsetY while EATING; applied through ActorSprite.SetDrawOffset (R50).
@@ -230,10 +232,10 @@ public sealed partial class PlantActor : Actor
         // mBeghouledFlashCountdown, so the hint is exactly this eaten-flash additive path and
         // the extra overlay pass stays disabled (only mBeghouledFlashCountdown>0 enables it).
         var flashGray = State.EatenFlashCountdown > 0
-            ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f
+            ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, State.IsImitaterCopy ? 128f : 255f) / 255f
             : 0f;
         var additiveColor = _highlighted
-            ? HighlightAdditiveColor
+            ? (State.IsImitaterCopy ? ImitaterHighlightAdditiveColor : HighlightAdditiveColor)
             : new Color(flashGray, flashGray, flashGray, 1f);
         Sprite.SetExtraAdditiveColor(additiveColor);
         // Plant::UpdateReanimColor -> PropogateColorToAttachments: the attached blink reanim
@@ -249,13 +251,12 @@ public sealed partial class PlantActor : Actor
         {
             if (State.Definition.FindComponent("proximityMine") is { } izMine)
                 ApplyProximityMineVisual(izMine);
-            // Plant::Draw 4076-4079 -> IZombieDrawPlant: every plant is drawn as a ghost with
-            // the main pass tinted (255,201,160) (plus offset beige silhouette passes and a
-            // white filter). The port applies the main-pass tint; the body pose is frozen.
-            // Tint (255,201,160) + a warm additive pass approximates the original's beige
-            // silhouette copies at (+4,+4)/(+2,+2)/(-2,-2) and the white-filter ghost pass.
-            Sprite?.SetColorOverride(new Color(1f, 201f / 255f, 160f / 255f, 1f),
-                new Color(0.42f, 0.33f, 0.24f, 1f));
+            // Plant::Draw 4076-4079 -> IZombieDrawPlant 4850-4884: FILTER_EFFECT_WHITE +
+            // three silhouette passes (+4,+4 RGB 122,86,58; +2,+2 RGB 171,135,107; -2,-2
+            // RGB 171,135,107), then FILTER_EFFECT_NONE + main tint (255,201,160). The passes
+            // are implemented in ReanimPlayer.DrawTrackOn (white-filtered texture draw).
+            EnableIZombieGhostPasses();
+            Sprite?.SetColorOverride(new Color(1f, 201f / 255f, 160f / 255f, 1f), Colors.Black);
             FreezeIZombieAnimations();
             return;
         }
@@ -986,6 +987,16 @@ public sealed partial class PlantActor : Actor
     ///    hidden to only that track (original ShowOnlyTrack("anim_glow")), rate armed-2, attached
     ///    through the body's anim_light track (GetAttachOverlayTransform, base = anim_armed start).
     /// </summary>
+    private void EnableIZombieGhostPasses()
+    {
+        if (Sprite?.Body is { } body) body.IZombieGhostPassesEnabled = true;
+        if (Sprite?.Head is { } head) head.IZombieGhostPassesEnabled = true;
+        if (Sprite?.Companion is { } companion) companion.IZombieGhostPassesEnabled = true;
+        if (Sprite?.ExtraHeads is { Count: > 0 } extras)
+            for (var i = 0; i < extras.Count; i++)
+                if (extras[i] is { } extra) extra.IZombieGhostPassesEnabled = true;
+    }
+
     private void FreezeIZombieAnimations()
     {
         if (Sprite?.Body is { } body) body.AutoAdvance = false;
@@ -1531,11 +1542,11 @@ public sealed partial class PlantActor : Actor
     }
 
     private float CurrentFlashStrength() =>
-        State.EatenFlashCountdown > 0 ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f : 0f;
+        State.EatenFlashCountdown > 0 ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, State.IsImitaterCopy ? 128f : 255f) / 255f : 0f;
 
     private Color CurrentAdditiveColor() =>
         _highlighted
-            ? HighlightAdditiveColor
+            ? (State.IsImitaterCopy ? ImitaterHighlightAdditiveColor : HighlightAdditiveColor)
             : new Color(CurrentFlashStrength(), CurrentFlashStrength(), CurrentFlashStrength(), 1f);
 
     private void ApplyBlinkFlash(Color color)
@@ -1754,7 +1765,7 @@ public sealed partial class PlantActor : Actor
                 AutoAdvance = false,
             };
             player.Configure(definition, animation, loop: true,
-                speed: State.SleepAnimationRateFps / MathF.Max(0.001f, definition.Fps));
+                speed: State.SleepReanimFrozen ? 0f : State.SleepAnimationRateFps / MathF.Max(0.001f, definition.Fps));
             player.AutoAdvance = false;
             var frames = Math.Max(1, player.CurrentAnimation?.FrameCount ?? 1);
             var start = Mathf.Clamp(State.SleepAnimationStartTime, 0f, 0.999999f);
@@ -1765,7 +1776,9 @@ public sealed partial class PlantActor : Actor
         var def = _sleepPlayer.Definition;
         if (def is not null)
         {
-            var want = State.SleepAnimationRateFps / MathF.Max(0.001f, def.Fps);
+            // v1.1.0 S19: Board::FreezeEffectsForCutscene sets mAnimRate=0 on every
+            // REANIM_SLEEPING during the survival repick cutscene; StartLevel re-rolls 6..8.
+            var want = State.SleepReanimFrozen ? 0f : State.SleepAnimationRateFps / MathF.Max(0.001f, def.Fps);
             if (MathF.Abs(_sleepPlayer.Speed - want) > 0.0001f)
                 _sleepPlayer.Speed = want;
         }

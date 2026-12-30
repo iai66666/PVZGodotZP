@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Godot;
+using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
 
@@ -392,6 +393,9 @@ public sealed class StartupLocalization
             LoadStartupText(startupText, result, warnings);
             var lawn = Path.Combine(sharedRoot, "strings", "LawnStrings.json");
             LoadLawnStrings(lawn, result, warnings);
+            // v1.1.0 V110-71/72: the generated cn_shared table is gitignored; apply the tracked
+            // CN_V2 overrides here in the startup path (locale-specific strings.json below still win).
+            CnV2StringOverrides.Apply(result);
         }
 
         var candidates = new[]

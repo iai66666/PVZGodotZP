@@ -346,6 +346,17 @@ void fragment() {
     /// </summary>
     public bool ExtraOverlayEnabled { get; set; }
     public Color ExtraOverlayColor { get; set; } = Colors.White;
+    /// <summary>v1.1.0 I,Zombie Challenge::IZombieDrawPlant 4850-4884: before the normal pass,
+    /// three white-filtered silhouette passes are drawn at screen-space offsets (+4,+4) RGB
+    /// (122,86,58), (+2,+2) RGB (171,135,107) and (-2,-2) RGB (171,135,107). The normal pass
+    /// then uses the body tint (255,201,160). Opt-in; all other modes unchanged.</summary>
+    public bool IZombieGhostPassesEnabled { get; set; }
+    private static readonly (Vector2 Offset, Color Color)[] IZombieGhostPasses =
+    {
+        (new Vector2(4f, 4f), new Color(122f / 255f, 86f / 255f, 58f / 255f, 1f)),
+        (new Vector2(2f, 2f), new Color(171f / 255f, 135f / 255f, 107f / 255f, 1f)),
+        (new Vector2(-2f, -2f), new Color(171f / 255f, 135f / 255f, 107f / 255f, 1f)),
+    };
     private readonly Dictionary<Texture2D, Texture2D?> _whiteOverlayTextures = new();
 
     private Texture2D? GetWhiteOverlayTexture(Texture2D source)
@@ -2282,6 +2293,21 @@ void fragment() {
         }
         else
         {
+            if (!additive && IZombieGhostPassesEnabled)
+            {
+                var ghostWhite = GetWhiteOverlayTexture(drawTexture);
+                if (ghostWhite != null)
+                {
+                    var baseMatrix = (parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad;
+                    foreach (var pass in IZombieGhostPasses)
+                    {
+                        canvas.DrawSetTransformMatrix(new Transform2D(0f, pass.Offset) * baseMatrix);
+                        canvas.DrawTextureRectRegion(ghostWhite, destination, source,
+                            new Color(pass.Color.R, pass.Color.G, pass.Color.B, alpha));
+                    }
+                    canvas.DrawSetTransformMatrix(baseMatrix);
+                }
+            }
             var color = additive
                 ? new Color(extraAdditive.R, extraAdditive.G, extraAdditive.B,
                     alpha * extraAdditive.A)

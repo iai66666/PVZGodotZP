@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Godot;
+using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Level;
@@ -45,6 +46,10 @@ public sealed class ZenStrings
                 loaded = result.LoadFile(cnFallback);
             }
         }
+        // v1.1.0 V110-71/72: tracked CN_V2 overrides on the CN table (Zen menu was removed, kept
+        // consistent for any future consumer of ZenStrings).
+        if (chinese && loaded)
+            CnV2StringOverrides.Apply(result.Strings);
         if (!loaded)
             GD.PushWarning("ZEN string table missing in startup_slice text/locale; using built-in fallbacks");
         return result;
@@ -53,6 +58,7 @@ public sealed class ZenStrings
     private ZenStrings(string language) { Language = language; Chinese = language == "zh"; }
 
     public int Count => _strings.Count;
+    internal Dictionary<string, string> Strings => _strings;
 
     private bool LoadFile(string path)
     {

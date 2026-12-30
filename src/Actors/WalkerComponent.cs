@@ -380,6 +380,26 @@ public sealed class WalkerComponent : IActorComponent
             // A mind-controlled zombie never eats plants (UpdateEating: if (!mMindControlled) FindPlantTarget).
             if (actor.MindControlled || !context.Host.TryGetPlantTarget(actor, out var food))
             {
+                // v1.1.0 I,Zombie: CheckIfPreyCaught 6797-6814 runs IZombieEatBrain after the
+                // plant query; as long as IZombieGetBrainTarget returns a live brain the
+                // walker stays in the eat pose and StartEating's clip advances. Every global
+                // eat beat calls IZombieEatBrain (counter--, 1 damage). Without a target the
+                // regular StopEating path below rerolls speed + Rand(2) exactly like source.
+                if (!actor.MindControlled && context.Host.IZombieBrainInReach(actor))
+                {
+                    var brainPeriod = EatIntervalTicks(actor);
+                    if (actor.AgeTicks > 0 && actor.AgeTicks % brainPeriod == 0)
+                    {
+                        actor.EatingActive = true;
+                        actor.EatRestartPending = false;
+                        actor.ClearWalkBlendPending = false;
+                        actor.WalkDeltaX = 0f;
+                        actor.AttackCooldown = brainPeriod;
+                        context.Host.IZombieBrainBite(actor);
+                    }
+                    AdvanceEatReanim(actor, context);
+                    return;
+                }
                 // Zombie::StopEating -> StartWalkAnim(20): PickRandomSpeed() again and
                 // Rand(2)==0 → anim_walk2 / else anim_walk. The walk clip and speed are
                 // re-rolled every time a zombie resumes walking after a meal, so one
@@ -673,6 +693,34 @@ public sealed class WalkerComponent : IActorComponent
         var hasPlantTarget = canAcquirePlant && context.Host.TryGetPlantTarget(actor, out plant);
         if (!hasRivalTarget && !hasPlantTarget)
         {
+            // v1.1.0 CheckIfPreyCaught 6797-6814: after the zombie/plant queries, I,Zombie
+            // calls IZombieEatBrain(this); a live brain target keeps the walker in its meal
+            // and StartEating runs on the global eat beat (mZombieAge % period == 0,
+            // period 4 warm / 8 chilled). Before the first beat the walker keeps Walking.
+            if (!actor.MindControlled && context.Host.IZombieBrainInReach(actor))
+            {
+                var brainPeriod = EatIntervalTicks(actor);
+                if (actor.AgeTicks > 0 && actor.AgeTicks % brainPeriod == 0)
+                {
+                    actor.Phase = ActorPhase.Attacking;
+                    actor.EatingActive = true;
+                    actor.ClearWalkBlendPending = false;
+                    actor.EatRestartPending = false;
+                    actor.EatAnimTime = 0f;
+                    actor.EatAnimLastTime = -1f;
+                    actor.WalkFrame = 0;
+                    actor.WalkFrameCursor = 0f;
+                    actor.WalkDeltaX = 0f;
+                    actor.AttackCooldown = brainPeriod;
+                    context.Host.IZombieBrainBite(actor);
+                    AdvanceEatReanim(actor, context);
+                }
+                else
+                {
+                    actor.Phase = ActorPhase.Walking;
+                }
+                return;
+            }
             actor.Phase = ActorPhase.Walking;
             return;
         }

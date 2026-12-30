@@ -136,7 +136,7 @@ public static class ChallengeMenuSelfTest
               ChallengeMenuStrings.Get("GRAVE_DANGER", true) == "坟墓模式", "cnStrings.cnv2.fourNames");
         Check(ChallengeMenuStrings.Get("ONE_MORE_SCARY_POTTER_TOOLTIP", true) == "再打一次砸花瓶模式, 以战利品来解锁" &&
               ChallengeMenuStrings.Get("ONE_MORE_SURVIVAL_TOOLTIP", true) == "再打一次生存模式, 以战利品来解锁" &&
-              ChallengeMenuStrings.Get("ONE_MORE_CHALLENGE_TOOLTIP", true) == "完成更多的迷你游戏来解锁", "cnStrings.cnv2.oneMoreTooltips");
+              ChallengeMenuStrings.Get("ONE_MORE_CHALLENGE_TOOLTIP", true) == "再完成1个迷你他游戏来解锁", "cnStrings.cnv2.oneMoreTooltips(CN_V2 LawnStrings verbatim: 迷你他)");
         Check(ChallengeMenuStrings.Get("I_ZOMBIE_1", false) == "I, Zombie" && ChallengeMenuStrings.Get("I_ZOMBIE_9", false) == "All your brainz r belong to us" &&
               ChallengeMenuStrings.Get("I_ZOMBIE_ENDLESS", false) == "I, Zombie Endless" && ChallengeMenuStrings.Get("ONE_MORE_IZOMBIE_TOOLTIP", false) == "Earn 1 more I, Zombie trophy to unlock", "izStrings.en");
         Check(ChallengeMenuStrings.Get("I_ZOMBIE_1", true) == "我是僵尸！" && ChallengeMenuStrings.Get("I_ZOMBIE_9", true) == "你所有大脑 都是属于我的" &&
@@ -457,8 +457,9 @@ public static class ChallengeMenuSelfTest
             zhAssets.LoadLocalization("zh-Hans");
             var zhLoc = zhAssets.Localization;
             Check(zhLoc != null && zhLoc.IsChinese &&
-                  zhLoc.Get("SILVER_SUNFLOWER_TOOLTIP") == "收集齐所有迷你游戏, 解谜模式和生存模式里的战利品, 将获得金色向日葵!" &&
-                  zhLoc.Get("GOLD_SUNFLOWER_TOOLTIP") == "你已经完成1次冒险咯!" &&
+                  // v1.1.0 V110-72: CN_V2 LawnStrings raw values carry the original padding space.
+                  zhLoc.Get("SILVER_SUNFLOWER_TOOLTIP") == "收集齐所有迷你游戏, 解谜模式和生存模式里的战利品, 将获得金色向日葵! " &&
+                  zhLoc.Get("GOLD_SUNFLOWER_TOOLTIP") == "你已经完成1次冒险咯! " &&
                   zhLoc.Get("GOLD_SUNFLOWER_TOOLTIP_PLURAL") == "你已经完成{COUNT} 次冒险！",
                 "trophy.localization.zhLawnStrings");
             // v1.0.27 LawnDialog confirmations (port rewatch prompt + 1051 ConfirmQuit / shared buttons).
@@ -472,14 +473,111 @@ public static class ChallengeMenuSelfTest
                   zhLoc.Get("CREDITS_REWATCH_BODY") == "再看一次制作人员名单？" &&
                   zhLoc.Get("DIALOG_BUTTON_YES") == "是" && zhLoc.Get("DIALOG_BUTTON_NO") == "否" &&
                   zhLoc.Get("DIALOG_BUTTON_CANCEL") == "取消" &&
-                  zhLoc.Get("QUIT_HEADER") == "退出" && zhLoc.Get("QUIT_MESSAGE") == "确定要退出游戏吗？" &&
+                  zhLoc.Get("QUIT_HEADER") == "退出 " && zhLoc.Get("QUIT_MESSAGE") == "确定要退出游戏吗？" &&
                   zhLoc.Get("QUIT_BUTTON") == "退出游戏", "v127.localization.zhConfirmKeys");
+            // v1.1.0 V110-71/72: tracked CnV2StringOverrides (the gitignored cn_shared table cannot be the only fix).
+            var overrideDescriptions = 0;
+            foreach (var key in CnV2StringOverrides.Values.Keys)
+                if (key.EndsWith("_DESCRIPTION", StringComparison.OrdinalIgnoreCase)) overrideDescriptions++;
+            Check(CnV2StringOverrides.TotalKeyCount == 203 && CnV2StringOverrides.ContentKeyCount == 119 &&
+                  CnV2StringOverrides.PaddingKeyCount == 82 && CnV2StringOverrides.AddedKeyCount == 2 &&
+                  overrideDescriptions == 75 && CnV2StringOverrides.Values.Count == 203,
+                $"cnv2.override.table203(content119,padding82,added2,desc75) actual={CnV2StringOverrides.Values.Count}/{overrideDescriptions}");
+            var oldTable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["WALL_NUT"] = "坚果",
+                ["ADVICE_CLICK_SEED_PACKET"] = "点击拾取种子！",
+                ["CRAZY_DAVE_2412"] = "{SHOW_WALLNUT}\n嘿，拿好这个坚果！",
+                ["POTATO_MINE"] = "土豆雷",
+                ["SUBURBAN_ALMANAC_PLANTS"] = "图鉴——植物",
+                ["QUIT_HEADER"] = "退出",
+            };
+            CnV2StringOverrides.Apply(oldTable);
+            Check(oldTable["WALL_NUT"] == "坚果墙" &&
+                  oldTable["ADVICE_CLICK_SEED_PACKET"] == "点击拾取种子包！" &&
+                  oldTable["CRAZY_DAVE_2412"] == "{SHOW_WALLNUT}\n嘿，拿好这个坚果墙！" &&
+                  oldTable["POTATO_MINE"] == "土豆雷 " &&
+                  oldTable["SUBURBAN_ALMANAC_PLANTS"] == " 图鉴——植物" &&
+                  oldTable["QUIT_HEADER"] == "退出 " &&
+                  oldTable.ContainsKey("CREDITS_NAMES2") && oldTable.ContainsKey("TREE_OF_WISDOM_101"),
+                "cnv2.override.applyOnOldGeneratedTable");
+            // StartupLocalization is the actual startup loader: after its whitelist load + tracked
+            // override these non-whitelisted CN_V2 keys must resolve (with raw padding).
+            Check(zhLoc != null &&
+                  zhLoc.Get("ADVICE_CLICK_SEED_PACKET") == "点击拾取种子包！" &&
+                  zhLoc.Get("ADVICE_FILL_IN_WALLNUTS") == "用坚果墙填满所有的外线区域！" &&
+                  zhLoc.Get("CRAZY_DAVE_2412") == "{SHOW_WALLNUT}\n嘿，拿好这个坚果墙！" &&
+                  zhLoc.Get("CRAZY_DAVE_1520") == "真TMD扫兴啊，伙计！" &&
+                  zhLoc.Get("SLOT_MACHINE_SUN_TOOLTIP") == "太阳" &&
+                  zhLoc.Get("POTATO_MINE") == "土豆雷 " &&
+                  zhLoc.Get("SUBURBAN_ALMANAC_PLANTS") == " 图鉴——植物" &&
+                  zhLoc.Get("CREDITS_ROLES1")?.EndsWith("WRITING  背景设计/界面设计/脚本", StringComparison.Ordinal) == true &&
+                  zhLoc.Get("TREE_OF_WISDOM_101") is { Length: > 0 },
+                "cnv2.override.startupLoader.applied(rawPadding,nonWhitelisted,addedKeys)");
         }
         catch (Exception exception)
         {
             Check(false, "trophy.localization.exception " + exception.Message);
         }
 
+        // ---------------- v1.1.0 V128-48: 1051 ChallengeScreen.cpp 437-467 name split ----------------
+        // The source counts std::string bytes, not glyphs: 1 per ASCII char, 2 per GBK CJK glyph
+        // in CN_V2 (std::string MBCS build; the English build is ASCII so bytes == chars there).
+        // Only the 13-unit threshold + space split exist. No measured width, no CJK character
+        // breaking. Measured against CN_V2 reference shots (docs/evidence/v1.0.28/reference/shots):
+        //   mg_list.png r0c1 坚果保龄球模式 (14 units, no space) top y=170 vs neighbours y=178
+        //   => long-name baseline y+88 (port used to draw y+96 because 7 glyphs < 13);
+        //   mg_list.png r2c1 你看， 他们像柱子一样 (21 units) is drawn on two lines;
+        //   mg_list.png r3c4 僵王博士的复仇 (14 units, no space) top y=527 vs neighbours y=535;
+        //   sv_list.png normal 生存模式：白天 (14 units) top y=202 (neighbours ENDLESS baseline
+        //   y+96 would be 210); sv hard/endless names wrapped at their single space (347..372).
+        Check(ChallengeMenuCatalog.NameUnitLength("植物僵尸") == 8 &&
+              ChallengeMenuCatalog.NameUnitLength("坚果保龄球模式") == 14 &&
+              ChallengeMenuCatalog.NameUnitLength("宝石迷阵转转看") == 14 &&
+              ChallengeMenuCatalog.NameUnitLength("僵王博士的复仇") == 14 &&
+              ChallengeMenuCatalog.NameUnitLength("Survival: Day (Hard)") == 20,
+            "nameUnits.gbk2bytesPerCjk(8/14/14/14/20)");
+        Check(ChallengeMenuCatalog.NameUnitLength("植物僵尸") < 13 &&
+              ChallengeMenuCatalog.NameUnitLength("坚果保龄球模式") >= 13 &&
+              ChallengeMenuCatalog.NameUnitLength("植物僵尸植物x") == 13,
+            "nameUnits.threshold13(includes6Cjk+ascii=13)");
+        Check(ChallengeMenuCatalog.NameLines("Short", false) == ("Short", string.Empty), "nameLines.short<13.unchanged");
+        var cnNoSpace7 = "宝石迷阵转转看";
+        Check(ChallengeMenuCatalog.NameLines(cnNoSpace7, false) == (cnNoSpace7, string.Empty),
+            "nameLines.cn.7glyphsNoSpace(14units).staysOneLineAtY88(noWidthBreak)");
+        Check(ChallengeMenuCatalog.NameLines("你看， 他们像柱子一样", false) == ("你看，", "他们像柱子一样"),
+            "nameLines.cn.mgList.r2c1.spaceFallback(21units,halfPos9>space6)");
+        Check(ChallengeMenuCatalog.NameLines("你能把 它 挖出来吗？", false) == ("你能把 它", "挖出来吗？"),
+            "nameLines.cn.secondSpaceAtHalfPos9Wins");
+        var cnDayHard = ChallengeMenuStrings.Get("SURVIVAL_DAY_HARD", true);
+        Check(cnDayHard == "生存模式：白天 (困难)" && ChallengeMenuCatalog.NameUnitLength(cnDayHard) == 21 &&
+              ChallengeMenuCatalog.NameLines(cnDayHard, true) == ("生存模式：白天", "(困难)") ,
+            "nameLines.cn.survival.hard.splitsAtSpace(14)afterHalfPos7");
+        var cnDayEndless = ChallengeMenuStrings.Get("SURVIVAL_DAY_ENDLESS", true);
+        Check(cnDayEndless == "生存模式：白天 (无尽的)" && ChallengeMenuCatalog.NameUnitLength(cnDayEndless) == 23 &&
+              ChallengeMenuCatalog.NameLines(cnDayEndless, true) == ("生存模式：白天", "(无尽的)") ,
+            "nameLines.cn.survival.endless.splitsAtSpace(14)");
+        var cnNoSpace = "生存模式困难无空格测试名称";
+        Check(ChallengeMenuCatalog.NameUnitLength(cnNoSpace) >= 13 && !cnNoSpace.Contains(' ') &&
+              ChallengeMenuCatalog.NameLines(cnNoSpace, true) == (cnNoSpace, string.Empty),
+            "nameLines.cn.longNoSpace.staysOneLine(noWidthBreak)");
+        var enHard = ChallengeMenuStrings.Get("SURVIVAL_DAY_HARD", false);
+        Check(enHard == "Survival: Day (Hard)" && ChallengeMenuCatalog.NameLines(enHard, true) == ("Survival:", "Day (Hard)") ,
+            "nameLines.en.survival.hard.splitsAtSpaceAfter7(9)");
+        var enNoSpace = "Supercalifragilistic";
+        Check(ChallengeMenuCatalog.NameLines(enNoSpace, false) == (enNoSpace, string.Empty),
+            "nameLines.en.longNoSpace.staysOneLine");
+        // 13 units exactly: halfPos=5; first space at>=5 wins, earlier spaces are fallback only.
+        Check(ChallengeMenuCatalog.NameLines("ab cd efghijk", false) == ("ab cd", "efghijk"),
+            "nameLines.len13.spaceAtHalfPos5");
+        Check(ChallengeMenuCatalog.NameLines("abcdef ghijkl", false) == ("abcdef", "ghijkl"),
+            "nameLines.len13.spaceAt6");
+        // Survival-enabled halfPos=7: space at 4 ignored when a later space exists; with no space
+        // at/after 7 the first space (index 4) is used as fallback.
+        Check(ChallengeMenuCatalog.NameLines("abcd efgh ijkl", true) == ("abcd efgh", "ijkl") &&
+              ChallengeMenuCatalog.NameLines("abcd efghijklmn", true) == ("abcd", "efghijklmn"),
+            "nameLines.survival.halfPos7.laterOrFallbackFirst");
+        Check(ChallengeMenuCatalog.NameLines("", true) == (string.Empty, string.Empty), "nameLines.empty");
         GD.Print($"R165_MENU_SELFTEST pass={s_pass} fail={s_fail}");
         return s_fail == 0 ? 0 : 1;
     }

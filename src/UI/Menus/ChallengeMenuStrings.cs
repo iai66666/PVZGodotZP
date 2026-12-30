@@ -187,7 +187,7 @@ public static class ChallengeMenuStrings
         ["FINISH_ADVENTURE_TOOLTIP"] = "完成冒险模式来解锁",
         ["ONE_MORE_SCARY_POTTER_TOOLTIP"] = "再打一次砸花瓶模式, 以战利品来解锁",
         ["ONE_MORE_SURVIVAL_TOOLTIP"] = "再打一次生存模式, 以战利品来解锁",
-        ["ONE_MORE_CHALLENGE_TOOLTIP"] = "完成更多的迷你游戏来解锁",
+        ["ONE_MORE_CHALLENGE_TOOLTIP"] = "再完成1个迷你他游戏来解锁", // CN_V2 LawnStrings verbatim (sic: 迷你他)
         ["10_SURVIVAL_TOOLTIP"] = "获得10个生存模式战利品来解锁",
         ["LONGEST_STREAK"] = "最长连胜： {STREAK}",
         ["COUNT_FLAGS"] = "{COUNT}轮",

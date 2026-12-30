@@ -69,7 +69,10 @@ public static class SquashTargetRules
     /// Zombie::IsWalkingBackwards (Zombie.cpp:5081-5109) for the modelled zombies: all
     /// mind-controlled actors plus DIGGER RISING/STUNNED/WALKING (Z_18 implemented since r150).
     /// Shared with ZombieBodySpan.From so the facing OR clause and mirror agree. The
-    /// Zombiquarium height and Z_20 YETI are not implemented. NOTE: IsWalkingBackwards does
+    /// HEIGHT_ZOMBIQUARIUM branch (Zombie.cpp 4985-4991) lives on the dedicated Zombiquarium
+    /// zombie (ZombiquariumZombie.IsWalkingBackwards, velZ &lt; pi/2 or &gt; 3pi/2); shared
+    /// board actors never carry that height. Z_20 YETI is implemented in
+    /// ZombieAttackRules.IsWalkingBackwards (Definition.Yeti &amp;&amp; !HasObject; World4Yeti). NOTE: IsWalkingBackwards does
     /// NOT by itself make a zombie a Squash target: FindSquashTarget first calls
     /// EffectedByDamage(13) and flags 13 has no DAMAGES_ONLY_MINDCONTROLLED bit.
     /// </summary>

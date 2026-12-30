@@ -117,6 +117,26 @@ public partial class AlmanacOverlay : Control
     private Vector2 _wideBackBase;
     private AlmanacDrawLayer _layerBack = null!;
     private AlmanacDrawLayer _layerFront = null!;
+    // v1.1.0 V110-20: 1051 AlmanacDialog.cpp 371-379 / 418-426 hover highlight = a second draw
+    // of the cell frame image in DRAWMODE_ADDITIVE with colorize white alpha 48. These two
+    // full-canvas layers carry ONLY that additive pass (CanvasItemMaterial.BlendMode.Add):
+    // the back one is the first child of _layerBack, so it draws after the base window/title/
+    // ground and BEFORE the cached zombie thumbnails that RebuildThumbnails appends later;
+    // the front one is the last child of _layerFront, so it draws after Window2/card/text.
+    // The old normal-alpha 48/255 redraw was a brightness approximation, not additive.
+    private AlmanacDrawLayer _layerZombieHoverBack = null!;
+    private AlmanacDrawLayer _layerZombieHoverFront = null!;
+    // v1.1.0: the almanac previews take their initial random phase from the shared Mt19937
+    // source (1051 RandRangeInt -> Zombie.cpp 234/250-251 Bungee, 527-530 Pogo) instead of the
+    // old fixed 150/80. The 1051 RNG is the process-wide Mersenne Twister; the port seeds one
+    // Mt19937 per Almanac open. RngSeedOverride != 0 fixes the seed for deterministic tests.
+    private Mt19937 _rng = new(1);
+    public static uint RngSeedOverride { get; set; }
+    public uint AlmanacRngSeed { get; private set; }
+    public int LiveBungeeInitialPhase { get; private set; } = -1;
+    public int LivePogoInitialPhase { get; private set; } = -1;
+    /// <summary>1051 hover highlight color: additive white with alpha 48 (AlmanacDialog 374/421).</summary>
+    public const float ZombieHoverAdditiveAlpha = 48f / 255f;
     private Control _liveClip = null!;
     private Texture2D? _texPlantShadow, _texLanternShine;
     private readonly List<AlmanacLiveBob> _liveBobs = new();
@@ -187,6 +207,10 @@ public partial class AlmanacOverlay : Control
         ZIndex = 3200;
         MouseDefaultCursorShape = CursorShape.Arrow;
 
+        AlmanacRngSeed = RngSeedOverride != 0
+            ? RngSeedOverride
+            : (uint)(Time.GetTicksUsec() & 0xFFFFFFFFUL) ^ (uint)(Time.GetTicksMsec() & 0xFFFFFFFFUL);
+        _rng = new Mt19937(AlmanacRngSeed);
         _catalog = AlmanacCatalog.Embedded;
         _strings = AlmanacStrings.Load(Assets.RootPath, IsChinese);
         _warnings.AddRange(_strings.Warnings);
@@ -208,7 +232,7 @@ public partial class AlmanacOverlay : Control
         foreach (var warning in _warnings)
             GD.PushWarning("ALMANAC warning: " + warning);
         GD.Print($"ALMANAC open page=index zh={IsChinese} plants={_catalog.Plants.Count} zombies={_catalog.Zombies.Count} " +
-                 $"visibleSeeds={_visibleSeeds.Count} visibleZombies={_visibleZombies.Count} strings={_strings.Count}");
+                 $"visibleSeeds={_visibleSeeds.Count} visibleZombies={_visibleZombies.Count} strings={_strings.Count} rngSeed={AlmanacRngSeed}");
     }
 
     // ------------------------------------------------------------------ assets
@@ -323,6 +347,13 @@ public partial class AlmanacOverlay : Control
             MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawBack,
         };
         AddChild(_layerBack);
+        _layerZombieHoverBack = new AlmanacDrawLayer
+        {
+            Name = "AlmanacZombieHoverAdditiveBack", Position = Vector2.Zero, Size = new Vector2(800f, 600f),
+            MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawZombieHoverAdditiveBack,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        _layerBack.AddChild(_layerZombieHoverBack);
         _liveClip = new Control
         {
             Name = "AlmanacLive", Position = Vector2.Zero, Size = new Vector2(800f, 600f),
@@ -335,6 +366,13 @@ public partial class AlmanacOverlay : Control
             MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawFront,
         };
         AddChild(_layerFront);
+        _layerZombieHoverFront = new AlmanacDrawLayer
+        {
+            Name = "AlmanacZombieHoverAdditiveFront", Position = Vector2.Zero, Size = new Vector2(800f, 600f),
+            MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawZombieHoverAdditiveFront,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        _layerFront.AddChild(_layerZombieHoverFront);
     }
 
     /// <summary>
@@ -415,7 +453,9 @@ public partial class AlmanacOverlay : Control
     private void RefreshVisibility()
     {
         _visibleSeeds.Clear();
-        _visibleSeeds.AddRange(AlmanacRules.VisibleSeedIndexes(_catalog, Profile.Unlocks, Profile.SeenPlants));
+        // v1.1.0: 1051 SeedTypeAvailable - the nine store plants come from Profile.StorePurchases
+        // (PLANT_* store item ids), all adventure seeds from Unlocks/SeenPlants.
+        _visibleSeeds.AddRange(AlmanacRules.VisibleSeedIndexes(_catalog, Profile.Unlocks, Profile.SeenPlants, Profile.StorePurchases));
         _visibleZombies.Clear();
         _visibleZombies.AddRange(AlmanacRules.VisibleZombieTypes(_catalog, Profile.Level, Profile.AdventureFinished,
             Profile.SeenZombies));
@@ -589,6 +629,8 @@ public partial class AlmanacOverlay : Control
         _layerWideBack?.QueueRedraw();
         _layerBack?.QueueRedraw();
         _layerFront?.QueueRedraw();
+        _layerZombieHoverBack?.QueueRedraw();
+        _layerZombieHoverFront?.QueueRedraw();
     }
 
     /// <summary>r107: show/hide the widened original-art backdrop only for SETTING ON + real
@@ -1002,9 +1044,11 @@ public partial class AlmanacOverlay : Control
     {
         _liveBungeeCutsceneBody = body;
         _liveBungeeCutsceneBase = body.Position;
-        // Source initial phase is RandRangeInt(0,200); fixed 150 (lowest altitude point) keeps
-        // screenshots/tests deterministic while the full 200-tick sine cycle is source-exact.
-        _liveBungeeCutsceneCounter = 150;
+        // v1.1.0: source initial phase is RandRangeInt(0,200) (Zombie.cpp 250-251). Draw it
+        // from the shared Mt19937 (0..200 inclusive); RngSeedOverride pins it for tests.
+        _liveBungeeCutsceneCounter = AlmanacRules.RollBungeeInitialPhase(_rng);
+        LiveBungeeInitialPhase = _liveBungeeCutsceneCounter;
+        GD.Print($"ALMANAC phase bungee={_liveBungeeCutsceneCounter} rngSeed={AlmanacRngSeed}");
         _liveBungeeCutsceneAccum = 0.0;
         CreateLiveBungeeCord(body);
         ApplyLiveBungeeCutsceneAltitude();
@@ -1081,7 +1125,10 @@ public partial class AlmanacOverlay : Control
     {
         _livePogoBody = body;
         _livePogoBase = body.Position;
-        _livePogoCounter = AlmanacPogoClock.BounceTicks;
+        // v1.1.0: 1051 Zombie.cpp 527-530 mPhaseCounter = Rand(POGO_BOUNCE_TIME) + 1 (1..80).
+        _livePogoCounter = AlmanacRules.RollPogoInitialPhase(_rng);
+        LivePogoInitialPhase = _livePogoCounter;
+        GD.Print($"ALMANAC phase pogo={_livePogoCounter} rngSeed={AlmanacRngSeed}");
         _livePogoAccum = 0.0;
         _livePogoSpeed = speed;
         _livePogoAnimation = animation;

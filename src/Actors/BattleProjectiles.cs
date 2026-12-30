@@ -125,6 +125,16 @@ public abstract class BattleProjectile
     public DamageRangeFlags RangeFlags { get; }
     public int AgeTicks { get; protected set; }
     public bool Dead { get; protected set; }
+    /// <summary>v1.1.0 G06: 1051 Projectile::Update 930-936 increments mProjectileAge in every
+    /// scene and only then returns for non-SCENE_PLAYING (Award included). Port's normal
+    /// AdvanceMotion/Tick also moves X and resolves collisions; this age-only step preserves
+    /// the source's pre-gate increment while projectiles are frozen in Intro/Chooser/LawnLay/
+    /// Ready/Award/SCENE_ZOMBIES_WON. No motion, render-order or collision work is added.</summary>
+    public void AdvanceAgeOnly()
+    {
+        if (!Dead)
+            AgeTicks++;
+    }
     /// <summary>Original Projectile::mHitTorchwoodGridX (initialized -1): the torchwood plant column
     /// that already converted this projectile; ConvertToFireball/ConvertToPea refuse a second
     /// conversion at the same column (Projectile.cpp 1201-1202, 1225-1226).</summary>

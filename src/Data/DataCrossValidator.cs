@@ -65,9 +65,10 @@ public static class DataCrossValidator
 {
     public const int BaselinePlantCount = 49;
     public const int BaselineZombieCount = 33;
-    /// <summary>49 plant cards + the two original non-Actor challenge cards EXPLODE_O_NUT and</summary>
-    /// <summary>GIANT_WALLNUT (1051 Plant.cpp:99-100); 1.0.0.1051 has 51 card identities.</summary>
-    public const int BaselineCardCount = 51;
+    /// <summary>49 plant cards + EXPLODE_O_NUT + GIANT_WALLNUT (1051 Plant.cpp:99-100) + the 15
+    /// SEED_ZOMBIE_* packet identities + SEED_LEFTPEATER (v1.1.0 I,Zombie/Vasebreaker;
+    /// ConstEnums.h enum SeedType, Board.cpp 1453-1539, Challenge.cpp 3971-4080) = 67 cards.</summary>
+    public const int BaselineCardCount = 67;
     public const int BaselineAlmanacPlantCount = 49;
     public const int BaselineAlmanacZombieCount = 26;
     public const int BaselineActorCount = BaselinePlantCount + BaselineZombieCount;
@@ -171,7 +172,7 @@ public static class DataCrossValidator
                     $"zombies.json has {zombies.Count} zombies; the pinned baseline is {BaselineZombieCount}.");
             if (cards is not null && cards.Count != BaselineCardCount)
                 Add(issues, CountsSource, "$.cards", "count.baseline.cards",
-        $"CardCatalog has {cards.Count} card identities; the pinned baseline is {BaselineCardCount} (49 plant cards + EXPLODE_O_NUT + GIANT_WALLNUT).");
+        $"CardCatalog has {cards.Count} card identities; the pinned baseline is {BaselineCardCount} (49 plant cards + EXPLODE_O_NUT + GIANT_WALLNUT + 15 SEED_ZOMBIE_* + SEED_LEFTPEATER).");
         }
 
         if (plants.Count != actors.Plants.Count)

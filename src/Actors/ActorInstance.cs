@@ -671,6 +671,11 @@ public sealed partial class ActorInstance
     public float SleepAnimationStartTime { get; set; }
     public float SleepReanimX { get; set; }
     public float SleepReanimY { get; set; }
+    // v1.1.0 S19: Board::FreezeEffectsForCutscene (Board.cpp 1266-1273) drives the surviving
+    // REANIM_SLEEPING (Zzz) effects: mAnimRate = 0 while frozen (survival repick cutscene,
+    // InitSurvivalStage 1281) and RandRangeFloat(6,8) again at StartLevel 1693. Presentation
+    // reads this flag (0 speed) while SleepAnimationRateFps keeps the pre-freeze rate.
+    public bool SleepReanimFrozen { get; set; }
 
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead) && !IsBobsledBurned && !IsBurnedPhase;
@@ -904,6 +909,7 @@ public sealed partial class ActorInstance
         SleepAnimationStartTime = 0f;
         SleepReanimX = 0f;
         SleepReanimY = 0f;
+        SleepReanimFrozen = false;
         DroppedLoot = false;
         ArmDropped = false;
         HeadDropped = false;

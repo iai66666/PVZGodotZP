@@ -311,23 +311,72 @@ public static class AlmanacRules
         return false;
     }
 
+    /// <summary>v1.1.0: the nine store-bought plants are keyed by PlayerInfo::mPurchases in 1051,
+    /// not by the level/seen seed list. LawnApp.cpp 2329-2373 (HasSeedType) checks
+    /// mPurchases[STORE_ITEM_PLANT_TWINSUNFLOWER/GLOOMSHROOM/CATTAIL/WINTERMELON/GOLD_MAGNET/
+    /// SPIKEROCK/COBCANNON/IMITATER] &gt; 0; 2375-2379 (SeedTypeAvailable) special-cases
+    /// GATLINGPEA with mPurchases[STORE_ITEM_PLANT_GATLINGPEA] &gt; 0. The Almanac (282/534) and
+    /// ImitaterDialog use SeedTypeAvailable, so all nine are purchases-only. The other 40 seeds
+    /// stay on the port's GetSeedsAvailable equivalent (Unlocks/SeenPlants; lead-confirmed).
+    /// Store item ids are the store.json ids written into UserProfile.StorePurchases.</summary>
+    private static readonly Dictionary<string, string> StorePlantPurchaseIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["GATLING_PEA"] = "PLANT_GATLINGPEA", ["TWIN_SUNFLOWER"] = "PLANT_TWINSUNFLOWER",
+        ["GLOOM_SHROOM"] = "PLANT_GLOOMSHROOM", ["CATTAIL"] = "PLANT_CATTAIL",
+        ["WINTER_MELON"] = "PLANT_WINTERMELON", ["GOLD_MAGNET"] = "PLANT_GOLD_MAGNET",
+        ["SPIKEROCK"] = "PLANT_SPIKEROCK", ["COB_CANNON"] = "PLANT_COBCANNON",
+        ["IMITATER"] = "PLANT_IMITATER",
+    };
+
+    /// <summary>store.json id for one of the nine store plants, or null for an adventure seed.</summary>
+    public static string? StoreItemIdForPlant(string? plantId) =>
+        plantId != null && StorePlantPurchaseIds.TryGetValue(plantId, out var itemId) ? itemId : null;
+
+    /// <summary>1051 HasSeedType (adventure seeds only; store plants are handled by
+    /// SeedTypeAvailable below, which mirrors LawnApp::SeedTypeAvailable exactly).</summary>
     public static bool HasSeedType(AlmanacCatalog catalog, int seedIndex, IEnumerable<string>? unlocks,
         IEnumerable<string>? seenPlants = null)
     {
         var plant = catalog.GetPlant(seedIndex);
         if (plant == null)
             return false;
+        if (StorePlantPurchaseIds.ContainsKey(plant.Id))
+            return false; // store-bought plants are never unlocked by level/seen; see SeedTypeAvailable
         if (string.Equals(plant.Id, catalog.StarterSeedId, StringComparison.OrdinalIgnoreCase))
             return true;
         return ContainsToken(unlocks, plant.Id) || ContainsToken(seenPlants, plant.Id);
     }
 
+    /// <summary>1051 LawnApp::SeedTypeAvailable: GATLINGPEA and the other eight store plants
+    /// require mPurchases[STORE_ITEM_PLANT_*] &gt; 0; everything else is HasSeedType.</summary>
+    public static bool SeedTypeAvailable(AlmanacCatalog catalog, int seedIndex, IEnumerable<string>? unlocks,
+        IEnumerable<string>? seenPlants = null, IReadOnlyDictionary<string, int>? storePurchases = null)
+    {
+        var plant = catalog.GetPlant(seedIndex);
+        if (plant == null)
+            return false;
+        if (StorePlantPurchaseIds.TryGetValue(plant.Id, out var storeItemId))
+            return storePurchases != null && storePurchases.TryGetValue(storeItemId, out var owned) && owned > 0;
+        return HasSeedType(catalog, seedIndex, unlocks, seenPlants);
+    }
+
+    /// <summary>v1.1.0: 1051 Zombie.cpp 234/250-251. Bungee in ZOMBIE_WAVE_UI/off-board keeps
+    /// PHASE_BUNGEE_CUTSCENE and draws mPhaseCounter = RandRangeInt(0, 200), i.e. 0..200
+    /// inclusive (RandRangeInt(a,b) = Rand(b-a+1)+a; PvZ Rand(n) = NextBelow(n)). One draw.
+    /// Replaces the old fixed 150 initial phase so the starting bob phase is original-random.</summary>
+    public static int RollBungeeInitialPhase(Mt19937 rng) => rng.NextBelow(201);
+
+    /// <summary>v1.1.0: 1051 Zombie.cpp 527-530. Pogo off-board initialises
+    /// mPhaseCounter = Rand(POGO_BOUNCE_TIME) + 1 = 1..80 (POGO_BOUNCE_TIME = 80). One draw.
+    /// Replaces the old fixed 80 initial phase.</summary>
+    public static int RollPogoInitialPhase(Mt19937 rng) => rng.NextBelow(80) + 1;
+
     public static List<int> VisibleSeedIndexes(AlmanacCatalog catalog, IEnumerable<string>? unlocks,
-        IEnumerable<string>? seenPlants = null)
+        IEnumerable<string>? seenPlants = null, IReadOnlyDictionary<string, int>? storePurchases = null)
     {
         var visible = new List<int>();
         foreach (var plant in catalog.Plants.OrderBy(p => p.SeedIndex))
-            if (HasSeedType(catalog, plant.SeedIndex, unlocks, seenPlants))
+            if (SeedTypeAvailable(catalog, plant.SeedIndex, unlocks, seenPlants, storePurchases))
                 visible.Add(plant.SeedIndex);
         return visible;
     }

@@ -13,7 +13,8 @@ namespace PVZGodotZP.UI.Menus;
 ///   Challenge_Background.jpg 800x600 (widened for 16:9 with the exact Same WidescreenArt
 ///   call MoreSettingsPage uses); title baseline y=58 centered x=400 HouseofTerror28
 ///   (220,220,220); trophy at (718,26) scaled 0.5 and its count centered (739,73)
-///   DwarvenTodcraft15 (255,240,0); 104x115 cells (38+155*col, 93+119*row for Mini-Games
+///   DwarvenTodcraft12 (255,240,0; 1051 ChallengeScreen.cpp:533; changed from 15 in v1.0.28);
+///   104x115 cells (38+155*col, 93+119*row for Mini-Games
 ///   and Puzzle, 125+145*row for Survival); icon cel at +(13,4) from Challenge_Thumbnails
 ///   (cols=22) / Survival_Thumbnails (cols=11); frame at +(-6,-2) = Challenge_Window when
 ///   hovered (source line 438!) else Challenge_Window_Highlight; name centered x+52 at
@@ -840,50 +841,26 @@ public partial class ChallengeMenuScreen : Control
     private void DrawWrappedName(string name, Vector2 pos, bool survivalEnabledEntry, Color color)
     {
         if (string.IsNullOrEmpty(name)) return;
-        // EN uses the source's character-count threshold only. The CN V2 names are wider glyphs
-        // (cn12) so the same 13-char rule lets "生存模式：白天 (困难)" overflow the 104px tile;
-        // the CN V2 game keeps these inside the stone panel, so wrap them when measured too wide.
-        var measuredWidth = _fontName?.Measure(name, 1f) ?? 0f;
-        var tooWideChinese = _chinese && measuredWidth > 100f;
-        if (name.Length < (int)AutoWrapChars && !tooWideChinese)
+        // v1.1.0 V128-48: the source (ChallengeScreen.cpp 437-467) counts std::string units
+        // (1 byte per ASCII char, 2 per GBK CJK glyph in CN_V2) and splits only at spaces.
+        // There is no width measurement and no character breaking. Reference checks:
+        // docs/evidence/v1.0.28/reference/shots/mg_list.png + sv_list.png measured in the
+        // v1.1.0 menu evidence (7-glyph no-space CN names sit at y+88, "你看， 他们像柱子一样"
+        // wraps at its space).
+        if (ChallengeMenuCatalog.NameUnitLength(name) < (int)AutoWrapChars)
         {
             DrawBaselineCentered(this, _fontName, name, pos.X + 52f, pos.Y + 96f, color);
             return;
         }
-        var halfPos = survivalEnabledEntry ? 7 : name.Length / 2 - 1;
-        var split = -1;
-        var fallback = -1;
-        for (var i = 0; i < name.Length; i++)
-        {
-            if (name[i] != ' ') continue;
-            if (i >= halfPos) { split = i; break; }
-            if (fallback < 0) fallback = i;
-        }
-        if (split < 0) split = fallback;
-        if (split < 0 && tooWideChinese)
-        {
-            // No space in an over-wide CN name: break at the last character that still fits
-            // within half of the measured width (centered two-line label, cn12 only).
-            var limit = measuredWidth * 0.5f;
-            for (var i = 1; i < name.Length - 1; i++)
-            {
-                if ((_fontName?.Measure(name.Substring(0, i + 1), 1f) ?? 0f) <= limit) continue;
-                split = i;
-                break;
-            }
-        }
-        if (split < 0)
+        var (line1, line2) = ChallengeMenuCatalog.NameLines(name, survivalEnabledEntry);
+        if (line2.Length == 0)
         {
             // Original: long name without a space stays on one line at the two-line first baseline.
             DrawBaselineCentered(this, _fontName, name, pos.X + 52f, pos.Y + 88f, color);
             return;
         }
-        var line1 = name.Substring(0, split);
-        var line2Start = split + (name[split] == ' ' ? 1 : 0);
-        var line2 = name.Substring(line2Start);
         DrawBaselineCentered(this, _fontName, line1, pos.X + 52f, pos.Y + 88f, color);
-        if (line2.Length > 0)
-            DrawBaselineCentered(this, _fontName, line2, pos.X + 52f, pos.Y + 102f, color);
+        DrawBaselineCentered(this, _fontName, line2, pos.X + 52f, pos.Y + 102f, color);
     }
 
     private void DrawRecordOverlay(ChallengeMenuEntry entry, Vector2 pos)

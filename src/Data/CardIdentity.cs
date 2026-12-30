@@ -113,8 +113,13 @@ public sealed class CardIdentity
     public bool ShowPrice { get; init; } = true;
 
     /// <summary>Original IMAGE_SEEDS packet background cel: 0 Imitater, 1 upgrade, 2 normal day.
-    /// SeedPacket.cpp:308-316 / Plant::IsUpgrade 5125-5135; supplied per plant by plants.json.</summary>
+    /// SeedPacket.cpp:285-293 / Plant::IsUpgrade 5125-5135; supplied per plant by plants.json.</summary>
     public int PacketBackgroundCel { get; init; } = 2;
+    /// <summary>v1.1.0 SEED_LEFTPEATER: cached illustration is drawn mirrored in place
+    /// (Plant::DrawSeedType LEFTPEATER aOffsetX += scale*80, scaleX *= -1).</summary>
+    public bool MirrorX { get; init; }
+    /// <summary>v1.1.0 ReanimatorCache::MakeCachedZombieFrame 200x210 native layout (no 120 anchor).</summary>
+    public bool ZombieCacheLayout { get; init; }
 
     /// <summary>Recharge time in 100 Hz ticks; 0 means no cooldown (conveyor / free cards).</summary>
     public int RechargeTicks { get; init; }

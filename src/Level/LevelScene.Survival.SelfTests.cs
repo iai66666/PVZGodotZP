@@ -118,14 +118,16 @@ public partial class LevelScene
             graveStoneRise.Emitters[0].SystemDuration.Nodes[0].Lo == 120f);
 
         // S15: SeedPacket::SetPacketType 1099-1137 initial packet refresh charge (all modes).
-        Check("v1.0.28 S15 SetPacketType initial refresh: 5000->3500, 3000->2000, survival upgrade->8000, non-survival upgrade->3500, 750->0",
+        // r130-purple P02: 1051's first branch includes `|| GetRefreshTime==5000`, so the
+        // 8000 branch is unreachable for all eight shipped upgrades; Survival upgrades are 3500.
+        Check("v1.0.28 S15 + v1.1.0 P02 SetPacketType initial refresh: 5000->3500, 3000->2000, survival upgrade 3500 (1051 literal), 750->0",
             LevelRuntime.InitialPacketCooldownTicks(false, "JALAPENO", 5000) == 3500 &&
             LevelRuntime.InitialPacketCooldownTicks(true, "JALAPENO", 5000) == 3500 &&
             LevelRuntime.InitialPacketCooldownTicks(false, "SQUASH", 3000) == 2000 &&
             LevelRuntime.InitialPacketCooldownTicks(true, "SQUASH", 3000) == 2000 &&
             LevelRuntime.InitialPacketCooldownTicks(false, "PEASHOOTER", 750) == 0 &&
             LevelRuntime.InitialPacketCooldownTicks(false, "GATLING_PEA", 5000) == 3500 &&
-            LevelRuntime.InitialPacketCooldownTicks(true, "GATLING_PEA", 5000) == 8000 &&
+            LevelRuntime.InitialPacketCooldownTicks(true, "GATLING_PEA", 5000) == 3500 &&
             LevelRuntime.InitialPacketCooldownTicks(true, "PEASHOOTER", 750) == 0);
 
         // S14: Board::UpdateZombieSpawning 5420-5436 burst starting countdown.
@@ -179,5 +181,72 @@ public partial class LevelScene
             SurvivalEndlessPricing.GetCurrentPlantCost(250, true, true, 0) == 250 &&
             SurvivalEndlessPricing.GetCurrentPlantCost(250, true, false, 2) == 250 &&
             SurvivalEndlessPricing.GetCurrentPlantCost(100, false, true, 5) == 100);
+
+        RunSurvivalV110SelfTests();
+    }
+
+    /// <summary>v1.1.0 survival round-2 assertions: S22 award rect centre, S19 sleep Zzz freeze /
+    /// StartLevel 6..8 re-roll (pure headless actor states, no live runtime mutation).</summary>
+    private void RunSurvivalV110SelfTests()
+    {
+        var catalog = ActorCatalog.LoadEmbedded();
+        var zombieDef = catalog.Get("Z_01");
+        if (zombieDef is not null)
+        {
+            var host = new SurvivalSelfTestHost(20261231u);
+            var zombie = ActorSimulation.Spawn(catalog, zombieDef, 0x5A22, 300f, 150f, 1, 1, aiEnabled: true, host: host);
+            // Source: (int)mX + (int)bodyLeft + (int)bodyWidth/2, (int)mY - (int)mAltitude +
+            // (int)BodyTopOffset + (int)BodyHeight/2  ->  (300+36+21, 150+57) = (357,207).
+            var plain = ZombieAwardGeometry.RectCenter(zombie);
+            var baseX = (int)zombie.X;
+            var baseY = (int)zombie.Y;
+            // Spawn positions Y from the host row (GetRowY 80+100*row), so use the live state Y.
+            var plainOk = plain.X == baseX + 36 + 21 && plain.Y == baseY + 57 &&
+                (plain.X != baseX + 40 || plain.Y != baseY + 20);
+            zombie.Altitude = 25f;
+            zombie.BodyTopOffset = 17f; // PogoBreak mZombieRect.mY
+            var lifted = ZombieAwardGeometry.RectCenter(zombie);
+            var liftedOk = lifted.X == baseX + 57 && lifted.Y == baseY - 25 + 17 + 57;
+            Check("v1.1.0 S22 award centre = GetZombieRect integer centre (mX+57,mY+57); altitude 25/bodyTop 17 -> mY+49",
+                plainOk && liftedOk);
+        }
+        else
+        {
+            Check("v1.1.0 S22 Z_01 exists in the actor catalog", false);
+        }
+
+        var fumeDef = catalog.Get("P_11");
+        if (fumeDef is not null)
+        {
+            var host = new SurvivalSelfTestHost(20261231u); // IsNight=false: day board, nocturnal sleeps
+            var fume = ActorSimulation.Spawn(catalog, fumeDef, 0x5A11, 200f, 180f, 0, 0, aiEnabled: true, host: host);
+            if (!fume.Sleeping) PlantSleepRules.SetSleeping(fume, true, host);
+            var slept = fume.Sleeping && fume.SleepAnimationRateFps >= 6f && fume.SleepAnimationRateFps <= 8f;
+            var rateBefore = fume.SleepAnimationRateFps;
+            var freezeOk = PlantSleepRules.SetSleepReanimFrozen(fume, true) && fume.SleepReanimFrozen &&
+                fume.SleepAnimationRateFps == rateBefore;
+            var rng = new Mt19937(987654321u);
+            var expected = 6f + (float)new Mt19937(987654321u).NextFloatRange(2.0);
+            var unfreezeOk = PlantSleepRules.SetSleepReanimFrozen(fume, false, rng) && !fume.SleepReanimFrozen &&
+                MathF.Abs(fume.SleepAnimationRateFps - expected) < 0.0001f &&
+                fume.SleepAnimationRateFps >= 6f && fume.SleepAnimationRateFps <= 8f;
+            Check("v1.1.0 S19 FreezeEffectsForCutscene REANIM_SLEEPING: freeze keeps rate, Zzz flag set; StartLevel one RandRangeFloat(6,8) draw",
+                slept && freezeOk && unfreezeOk);
+
+            var sunDef = catalog.Get("P_02");
+            if (sunDef is not null)
+            {
+                var sun = ActorSimulation.Spawn(catalog, sunDef, 0x5A02, 80f, 180f, 0, 0, aiEnabled: true, host: host);
+                var rng2 = new Mt19937(4242u);
+                var hashBefore = rng2.StateHash();
+                var sunTouched = PlantSleepRules.SetSleepReanimFrozen(sun, false, rng2);
+                Check("v1.1.0 S19 non-sleeping plant is not a REANIM_SLEEPING target, consumes no RNG, sets no flag",
+                    !sunTouched && rng2.StateHash() == hashBefore && !sun.SleepReanimFrozen);
+            }
+        }
+        else
+        {
+            Check("v1.1.0 S19 P_11 fume-shroom exists in the actor catalog", false);
+        }
     }
 }

@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using Godot;
 using PVZGodotZP.Core;
+using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Audio;
@@ -313,6 +314,8 @@ public partial class StoreScreenOverlay
         if (_chinese)
         {
             LoadStoreLoreFile(Path.Combine(Assets.RootPath, "locale", "cn_shared", "strings", "LawnStrings.json"));
+            // v1.1.0 V110-71/72: tracked CN_V2 overrides (store Dave lines 2000-2034/3400 etc.).
+            CnV2StringOverrides.Apply(_storeLore);
         }
         if (!_chinese || !_storeLore.ContainsKey("CRAZY_DAVE_301"))
         {

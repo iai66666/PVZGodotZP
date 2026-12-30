@@ -2152,6 +2152,49 @@ public partial class AudioDirector : Node
         }
     }
 
+    /// <summary>
+    /// v1.1.0 S19: PvzpFoley::GamePause (TodFoley.cpp 315-356). Board::InitSurvivalStage 1280
+    /// calls GamePause(true) and Board::StartLevel 1694 calls GamePause(false) for the repick
+    /// cutscene. Every live (refCount != 0) instance of a FOLEYFLAGS_MUTE_ON_PAUSE foley type
+    /// is stopped and remembered on entry, then replayed on exit; non-muted foley types are
+    /// not touched (unlike the tree-pause MarkPauseCandidates path, which is left unchanged).
+    /// </summary>
+    public void GamePauseFoley(bool enteringPause)
+    {
+        if (enteringPause)
+        {
+            PauseMuteOnPauseFoley(DefaultBank);
+            for (var b = 0; b < _banks.Count; b++) PauseMuteOnPauseFoley(_banks[b]);
+        }
+        else
+        {
+            ResumeOnPauseFoley(DefaultBank);
+            for (var b = 0; b < _banks.Count; b++) ResumeOnPauseFoley(_banks[b]);
+        }
+    }
+
+    private static void PauseMuteOnPauseFoley(FoleyBank bank)
+    {
+        foreach (var pair in bank.PoolsByType)
+        {
+            if (!FoleyCueTable.IsMuteOnPauseType(pair.Key)) continue;
+            var pool = pair.Value;
+            var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+            if (count > 0) pool.EnsureMetadata(count - 1);
+            for (var i = 0; i < Math.Min(count, pool.PausedForGamePause.Count); i++)
+            {
+                if (!pool.IsSounded(i))
+                {
+                    pool.PausedForGamePause[i] = false;
+                    continue;
+                }
+                pool.PausedForGamePause[i] = true;
+                if (i < pool.Voices.Count && GodotObject.IsInstanceValid(pool.Voices[i]))
+                    pool.Voices[i].Stop();
+            }
+        }
+    }
+
     /// <summary>Only audible slots whose real stream is Playing at pause start are candidates.</summary>
     private static void MarkPauseCandidates(FoleyBank bank)
     {

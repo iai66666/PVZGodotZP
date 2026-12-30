@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using PVZGodotZP.Data;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -40,6 +41,28 @@ public sealed class AlmanacStrings
         ["WAIT_TIME_VERY_LONG"] = "very slow",
     };
 
+    /// <summary>v1.1.0 CN_V2 text audit: the shipped cn_shared LawnStrings.json is an older
+    /// community translation that still differs from the original CN_V2 1.0.0.1051
+    /// properties/LawnStrings.txt (read directly, GBK) on these almanac-visible entries:
+    /// WALL_NUT 坚果→坚果墙, CHOMPER 食人花→大嘴花, PUMPKIN 南瓜壳→南瓜头,
+    /// GIANT_WALLNUT 巨大坚果→巨大坚果墙, CATAPULT_ZOMBIE 投手僵尸→投石车僵尸,
+    /// WAIT_TIME_SHORT 7.5s→短, WAIT_TIME_LONG 30s→长, WAIT_TIME_VERY_LONG 50s→非常长
+    /// (1051 AlmanacDialog.cpp 334/345 draws [WALL_NUT]/[WAIT_TIME_SHORT] etc. verbatim;
+    /// the *_DESCRIPTION keys already come from the CN_V2 extract). CN_V2 also has
+    /// leading/trailing padding spaces on some raw values (e.g. ' 图鉴——植物'); content is
+    /// identical and the padded forms are not applied here. Names/chrome only; EN unchanged.
+    /// </summary>
+    private static readonly Dictionary<string, string> ChineseV2Overrides = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["WALL_NUT"] = "坚果墙",
+        ["CHOMPER"] = "大嘴花",
+        ["PUMPKIN"] = "南瓜头",
+        ["GIANT_WALLNUT"] = "巨大坚果墙",
+        ["CATAPULT_ZOMBIE"] = "投石车僵尸",
+        ["WAIT_TIME_SHORT"] = "短",
+        ["WAIT_TIME_LONG"] = "长",
+        ["WAIT_TIME_VERY_LONG"] = "非常长",
+    };
     private readonly Dictionary<string, string> _values;
 
     private AlmanacStrings(bool chinese, Dictionary<string, string> values)
@@ -74,6 +97,12 @@ public sealed class AlmanacStrings
             // EN (chinese=false) never reads this table and stays on the official EN strings.
             strings.LoadJson(Path.Combine(rootPath, "text", "LawnStrings_almanac_zh_Hans.json"), values,
                 required: true, countDescriptions: true);
+            foreach (var pair in ChineseV2Overrides)
+                values[pair.Key] = pair.Value;
+            // v1.1.0 V110-71/72: tracked CN_V2 overrides for all 203 differing keys (names, chrome,
+            // 75 descriptions, padding) so a clean/regenerated cn_shared table + extract still shows
+            // CN_V2 text. Applied last: CN_V2 wins over the generated tables.
+            CnV2StringOverrides.Apply(values);
         }
         return strings;
     }

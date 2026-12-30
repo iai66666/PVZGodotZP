@@ -413,6 +413,9 @@ public sealed class BungeeComponent : IActorComponent
         plant.OnBungeeState = RisingWithBungee;
         context.Cue("floop");
         plant.BodyAnimationRateFps = 0.1f;
+        // Zombie::BungeeLiftTarget 1215-1218: I,Zombie drops the sunflower's remaining sun
+        // when the target starts rising with the bungee (mPlantHealth/40+1 at X+5*i,Y).
+        context.Host.IZombiePlantDropRemainingSun(plant);
     }
 
     /// <summary>R52 source Zombie::BungeeDropPlant (7384-7402), called by ApplyBurn 8692 before

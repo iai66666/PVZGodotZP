@@ -274,6 +274,19 @@ public partial class LevelPlantPoseView : Node2D
         Visible = false;
     }
 
+    /// <summary>v1.1.0 SEED_LEFTPEATER draw transform (Plant.cpp 2793-2797: aOffsetX += 80*mScaleX;
+    /// mScaleX *= -1) for the cached-frame ghost/preview: mirror the 120x120 cached reanim in
+    /// place about its centre. The cache origin is CachedFramePadding (20) at scale 1, so the
+    /// transform (negate X scale, shift +80*scaleX) maps the cache rect onto itself flipped.
+    /// The caller invokes this only for CardIdentity.MirrorX after (re)configuring the pose.</summary>
+    public void ApplyMirrorXInPlace()
+    {
+        if (!IsConfigured) return;
+        var scaleX = Scale.X;
+        Scale = new Vector2(-scaleX, Scale.Y);
+        _visualOffset += new Vector2(80f * scaleX, 0f);
+    }
+
     /// <summary>Place the pose at its logical board origin (actor OriginX/Y before visual offsets).</summary>
     public void SetPosePosition(Vector2 origin) => Position = origin + _visualOffset;
 

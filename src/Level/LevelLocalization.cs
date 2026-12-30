@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Godot;
+using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -323,6 +324,9 @@ public sealed class LevelLocalization
                 GD.PushWarning($"LEVEL locale: LawnStrings {path} failed: {exception.Message}");
             }
         }
+        // v1.1.0 V110-71/72: tracked CN_V2 overrides on top of the generated cn_shared table
+        // (covers advice / Dave / seed-chooser warnings / HUD names even after asset regeneration).
+        CnV2StringOverrides.Apply(_lawnStrings);
         GD.Print($"LEVEL locale language={_startup?.Language ?? "en"} chinese={IsChinese} " +
                  $"lawnKeys={_lawnStrings.Count}");
     }

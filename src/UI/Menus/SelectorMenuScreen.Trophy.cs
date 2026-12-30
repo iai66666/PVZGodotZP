@@ -15,11 +15,11 @@ namespace PVZGodotZP.UI.Menus;
 ///</summary>
 public static class MainMenuTrophyRules
 {
-    /// <summary>1051 LawnApp::TrophiesNeedForGoldSunflower uses 48 (20 Challenge + 10 Survival +
-    /// 18 Puzzle). The current port catalogs only 39 awardable trophies (Puzzle has 9 Scary
-    /// Potter cells, no I,Zombie/Vasebreaker entries yet), so product gating asks for every
-    /// currently awardable trophy instead of an unreachable strict 48 (lead decision v1.0.26).
-    /// Kept as the original reference value; ChallengeMenuCatalog owns the live threshold.</summary>
+    /// <summary>1051 LawnApp::TrophiesNeedForGoldSunflower uses 48 (20 Mini-Games + 10 Survival +
+    /// 18 Puzzle). v1.0.28 added the 10 I,Zombie cells (Puzzle=18), so the port's live threshold
+    /// ChallengeMenuCatalog.TrophiesAvailable() is now the real 48 and EarnedGoldTrophy requires
+    /// AdventureFinished + 48/48 genuine records. The v1.0.26 39-trophy port exception is
+    /// obsolete; ChallengeMenuCatalog owns the live threshold.</summary>
     public const int OriginalGoldSunflowerTrophyTotal = ChallengeMenuCatalog.OriginalGoldSunflowerTrophyTotal;
 
     /// <summary>1051 mHasTrophy = HasFinishedAdventure() &amp;&amp; !IsTrialStageLocked(). The port has

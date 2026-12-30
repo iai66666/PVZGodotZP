@@ -202,6 +202,12 @@ public sealed partial class LevelRuntime
         GD.Print("LEVEL no-reward fade-out start ticks=600 (Board::FadeOutLevel; reward=null, no award plant fabricated)");
     }
 
+    // v1.1.0 S22: Zombie::GetZombieRect() centre of the last living zombie (survival final
+    // award drop only). Kept separate from _lastZombieX/Y so the shared +40/+20 surrogate
+    // used by LastStand / minigame / generic WinLevel paths is untouched.
+    private float _lastZombieAwardCenterX = 440f;
+    private float _lastZombieAwardCenterY = 260f;
+
     private void TrackLastAliveZombie()
     {
         if (Bridge is not IActorCombatBridge combat)
@@ -210,6 +216,13 @@ public sealed partial class LevelRuntime
         {
             _lastZombieX = x;
             _lastZombieY = y;
+        }
+        // The award centre is the last ENEMY zombie's rect centre; keep the last known
+        // value when only mind-controlled zombies remain alive.
+        if (combat.TryGetLastAliveZombieAwardCenter(out var centerX, out var centerY))
+        {
+            _lastZombieAwardCenterX = centerX;
+            _lastZombieAwardCenterY = centerY;
         }
     }
 

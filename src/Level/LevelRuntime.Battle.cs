@@ -147,7 +147,14 @@ public sealed partial class LevelRuntime
                 recharge = targetPlant.RechargeTicks; // Plant::GetRefreshTime
             }
             // v1.0.28 SeedPacket::SetPacketType 1099-1137: initial packet refresh charge.
-            var initialCooldown = initialRefresh ? InitialPacketCooldownTicks(IsSurvivalMode, effectiveSeedId, recharge) : 0;
+            // r130-purple P01: SetPacketType 1127-1131 returns before assigning any refresh in
+            // Beghouled / Beghouled Twist / Zombiquarium / Last Stand / I,Zombie / Scary Potter /
+            // Whack a Zombie / Survival stage>0. Those modes start with every packet ready.
+            var skipsInitialRefresh = SeedPacketRefreshRules.SkipsInitialRefresh(
+                BeghouledActive, BeghouledTwist, false, IsLastStandMode, IZombieActive,
+                ScaryPotterActive, WhackAZombieActive, IsSurvivalMode, _survivalStage);
+            var initialCooldown = initialRefresh && !skipsInitialRefresh
+                ? InitialPacketCooldownTicks(IsSurvivalMode, effectiveSeedId, recharge) : 0;
             Bridge.TryGetActorIdForSeed(plant.SeedIndex, out var actorId);
             _battleCards.Add(new BattleCardState
             {
@@ -180,13 +187,11 @@ public sealed partial class LevelRuntime
     /// Plant::GetRefreshTime (card.RechargeTicks), which is already the port's TryPlant value.</summary>
     internal static int InitialPacketCooldownTicks(bool isSurvival, string effectiveSeedId, int rechargeTicks)
     {
-        if (isSurvival && SeedChooserAdvisor.IsUpgradeSeed(effectiveSeedId))
-            return 8000;
-        if (rechargeTicks == 5000)
-            return 3500;
-        if (rechargeTicks == 3000)
-            return 2000;
-        return 0;
+        // r130-purple P02: 1051 SeedPacket.cpp 1132-1146 has the 5000-refresh disjunct in the
+        // FIRST branch. All eight shipped upgrades have mRefreshTime==5000, so in Survival they
+        // also get 3500, not the (unreachable) 8000 branch. Keep the source-literal rule.
+        return SeedPacketRefreshRules.InitialRefreshTicks(
+            SeedChooserAdvisor.IsUpgradeSeed(effectiveSeedId), isSurvival, rechargeTicks);
     }
 
     /// <summary>
@@ -224,6 +229,29 @@ public sealed partial class LevelRuntime
         var accelerated = isUpgrade && SurvivalIsEndless;
         return SurvivalEndlessPricing.GetCurrentPlantCost(card.Cost, isUpgrade, SurvivalIsEndless,
             accelerated ? CountLivePlantsBySeed(card.SeedId) : 0);
+    }
+
+    /// <summary>
+    /// v1.1.0 S25: Board::Plant 3703/3884 charges GetCurrentPlantCost(GetSeedTypeInCursor());
+    /// GetSeedTypeInCursor 2047 returns mImitaterType for an Imitater card, so the charge uses
+    /// the COPIED target seed. GetCurrentPlantCost 9791-9799 adds 50 * CountPlantByType(target)
+    /// when PlantUsesAcceleratedPricing(target) (Survival Endless upgrades). Imitater copies keep
+    /// mSeedType = SEED_IMITATER, so CountLivePlantsBySeed(target) correctly excludes them.
+    /// The packet pickup/HUD price (SeedPacket::CanPickUp 686 / MouseDown 720) keeps the packet
+    /// type and stays GetCurrentPlantCost(card).
+    /// </summary>
+    public int GetPlantingCost(BattleCardState card)
+    {
+        if (card is null)
+            return 0;
+        var plantingSeedId = card.SeedId;
+        if (string.Equals(plantingSeedId, "IMITATER", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(card.ImitaterTargetId))
+            plantingSeedId = card.ImitaterTargetId;
+        var isUpgrade = SeedChooserAdvisor.IsUpgradeSeed(plantingSeedId);
+        var accelerated = isUpgrade && SurvivalIsEndless;
+        return SurvivalEndlessPricing.GetCurrentPlantCost(card.Cost, isUpgrade, SurvivalIsEndless,
+            accelerated ? CountLivePlantsBySeed(plantingSeedId) : 0);
     }
 
     /// <summary>Board::CountPlantByType (1051 Board.cpp 2301-2313): living plants whose
@@ -786,8 +814,12 @@ public sealed partial class LevelRuntime
         var card = _battleCards[slot];
         // A conveyor packet is free (aDrawCost=false): its pick-up/plant gate ignores sun and
         // recharge like SeedPacket::CanPickUp's HasConveyorBeltSeedBank() bypass.
-        // r80: same shared gate as SelectBattleCard, including sun already in bank flight.
-        if (GetCardPickupResult(slot) != CardPickupResult.Ok)
+        // v1.1.0 S25: Board::Plant (1051 3884) does NOT re-run SeedPacket::CanPickUp/MouseDown's
+        // sun check; it charges TakeSunMoney(cost) itself (buzzer + abort on failure, handled in
+        // TryPlant below). Dropping the r80 sun re-check here keeps the pickup-time sun gate
+        // (SelectBattleCard / GetCardPickupResult) and makes an expired pending sun while the
+        // card is held behave like the source: placement is valid, TakeSunMoney fails.
+        if (!card.FromConveyor && (!card.Active || card.CooldownTicks > 0))
             return false;
         // R149 P49: Board::CanPlantAt receives GetSeedTypeInCursor -> mImitaterType for Imitater.
         return CanPlantSeedAt(EffectivePlacementActorId(card), gridX, gridY);
@@ -935,6 +967,18 @@ public sealed partial class LevelRuntime
         if (!CanPlant(slot, gridX, gridY))
             return false;
         var card = _battleCards[slot];
+        // v1.1.0 S25: Board::Plant 3884 charges TakeSunMoney(GetCurrentPlantCost(plantingSeed))
+        // BEFORE any upgrade replacement or AddPlant. TakeSunMoney 8690-8707 succeeds iff
+        // cost <= mSunMoney + CountSunBeingCollected() (= SpendableSun) and otherwise plays
+        // SOUND_BUZZER and aborts the planting (no spawn, no deduction, card stays in cursor).
+        var plantingCost = GetPlantingCost(card);
+        if (SpendableSun < plantingCost)
+        {
+            if (!ResumeAudioSilent) Audio.PlaySfx("buzzer.ogg", -8f);
+            GD.Print($"LEVEL planting rejected not-enough-sun card={card.SeedId} target={card.ImitaterTargetId} " +
+                     $"plantingCost={plantingCost} sun={_battleSun} spendable={SpendableSun}");
+            return false;
+        }
 
         var plantX = BoardGeometry.GridToPixelX(gridX);
         // R149 P49: placement/upgrade/target rules are read from the copied target definition;
@@ -1009,7 +1053,7 @@ public sealed partial class LevelRuntime
         }
 
         _plantHandles.Add(handle);
-        _battleSun -= GetCurrentPlantCost(card);
+        _battleSun -= plantingCost; // v1.1.0 S25: planting-seed cost (imitater -> copied target, Endless accelerated)
         card.CooldownTicks = card.RechargeTicks;
         // v1.0.21 SeedPacket::WasPlanted 867-872: in LAST_STAND preparation (challenge state != 
         // ONSLAUGHT) a used packet is immediately active again and does NOT enter recharge.

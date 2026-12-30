@@ -232,13 +232,16 @@ public partial class LevelScene
             _chooserSeeds.Add(new ChooserSeed
             {
                 SeedId = id, SeedIndex = seedIndex, State = ChooserSeedState.InChooser,
+                NotAllowed = ChooserSeedNotAllowedNow(id),
             });
             if (seedIndex == SeedChooserLayout.ImitaterSeedIndex)
                 _chooserHasImitater = true;
         }
         // Pool entries are monotonic on purchase; drop only if a future policy callback narrows it.
         _chooserSeeds.RemoveAll(seed => !poolSet.Contains(seed.SeedId) && seed.State == ChooserSeedState.InChooser);
-        _chooserSevenRows = SeedChooserLayout.Has7Rows(_chooserSeeds.ConvertAll(seed => seed.SeedIndex));
+        // v1.1.0 M35: Has7Rows is the live profile condition (finished adventure / premium
+        // plant purchases), NOT the pool; a store purchase can flip 5 rows -> 6 rows at once.
+        _chooserSevenRows = _runtime.ChooserSevenRows;
         var required = RequiredChooserCount();
         foreach (var seed in _chooserSeeds)
         {

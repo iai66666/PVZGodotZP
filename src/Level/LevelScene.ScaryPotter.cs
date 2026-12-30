@@ -407,8 +407,10 @@ public sealed partial class LevelScene
                     new Rect2(column * 80f, 0f, 80f, 101f), Colors.White);
                 if (pot.IsSeed)
                 {
-                    var seedArtId = string.Equals(pot.SeedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase)
-                        ? "REPEATER" : pot.SeedId;
+                    // v1.1.0: LEFTPEATER is a registered CardIdentity whose cached REPEATER
+                    // illustration is drawn mirrored (Plant::DrawSeedType 4181-4184), so the
+                    // Plantern reveal shows the same mirrored packet art as the original.
+                    var seedArtId = pot.SeedId;
                     _packetRenderer.Draw(canvas, seedArtId, new Vector2(x + 23f, y + 33f), 0.7f,
                         new SeedPacketStyle(0f, 255, false), _fontPrice);
                 }
@@ -479,10 +481,9 @@ public sealed partial class LevelScene
                 : 1f;
             if (alpha <= 0.001f) continue;
             var style = new SeedPacketStyle(0f, grayness, false);
-            // R165 original SEED_LEFTPEATER uses the Repeater seed packet art (Plant.cpp 102,
-            // packetIndex 5); only the planted actor is mirrored. CardCatalog has no extra entry.
-            var packetArtId = string.Equals(packet.SeedId, "LEFTPEATER", StringComparison.OrdinalIgnoreCase)
-                ? "REPEATER" : packet.SeedId;
+            // v1.1.0: SEED_LEFTPEATER packet art is the REPEATER illustration mirrored in place
+            // (CardCatalog identity LEFTPEATER, mirrorX; Plant::DrawSeedType 4181-4184).
+            var packetArtId = packet.SeedId;
             _packetRenderer.Draw(canvas, packetArtId, new Vector2(packet.X, packet.Y),
                 packet.Scale, style, _fontPrice, null, alpha);
         }

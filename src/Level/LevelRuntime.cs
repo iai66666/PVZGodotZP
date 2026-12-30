@@ -493,6 +493,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// mLevel11/mLevel21 specially named warnings only; finished replay/other modes use generic).</summary>
     public bool ChooserIsFirstTimeAdventure => _chooserProfileSnapshot is not { AdventureFinished: true } && !Plan.IsMinigame &&
         string.Equals(Plan.Handler, "adventure", StringComparison.OrdinalIgnoreCase);
+    /// <summary>v1.1.0 M35: SeedChooserScreen::Has7Rows 1051 255-262 reads the PROFILE
+    /// (HasFinishedAdventure / GATLINGPEA purchase / Twin..Gold purchases), never the chooser
+    /// pool. 5 rows = 40 cells, 6 rows = 48 cells; the grid layout must use this live value.
+    /// </summary>
+    public bool ChooserSevenRows => SeedChooserLayout.Has7Rows(
+        _chooserProfileSnapshot?.AdventureFinished == true,
+        _chooserProfileSnapshot?.Unlocks);
     /// <summary>R96/R97: the ONLY place that turns a persisted/loaded chooser profile into the live
     /// runtime snapshot. W5 this milestone is first-time only (WORLD5_SCOPE); a finished profile
     /// opening an Area5 level must fall back to that level's first-run data pool / AdventureFinished=false.
@@ -778,14 +785,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// Slot Machine (40 waves, flags 9/19/29/39) and Whack (12 waves, flag 9) drew red flags that
     /// the original never draws. The final Boss still returns false (no flags on the health bar).</summary>
     public bool ProgressMeterHasFlags => !IsBossLevelActive && !SlotMachineActive && !BeghouledActive &&
-        !WhackAZombieActive && _waveSchedule.Flags.Any(flag => flag);
+        !WhackAZombieActive && !IZombieActive && _waveSchedule.Flags.Any(flag => flag);
     /// <summary>Original Board::HasProgressMeter 6636-6656: Beghouled/Twist, final Boss, Slot
     /// Machine, Squirrel and IZombie always show the meter; for everyone else mProgressMeterWidth==0
     /// hides it and IsContinuousChallenge hides it (M20: Seeing Stars is an art challenge,
     /// IsArtChallenge 2088-2097 -> IsContinuousChallenge 2076-2086, so the wave meter must never
     /// appear even after the first wave; the old port showed it once width &gt; 0).</summary>
     public bool ProgressMeterVisible => Phase == LevelPhase.Battle && (BeghouledActive || IsBossLevelActive ||
-        SlotMachineActive || (!SeeingStarsActive && _progressMeterWidth > 0));
+        SlotMachineActive || IZombieActive || (!SeeingStarsActive && _progressMeterWidth > 0));
     /// <summary>Original Board::GetNumWavesPerFlag: first-time adventure &lt;10 waves -> mNumWaves, else 10.</summary>
     public int ProgressMeterWavesPerFlag => WaveCount < 10 ? Math.Max(1, WaveCount) : 10;
     /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>

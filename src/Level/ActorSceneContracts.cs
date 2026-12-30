@@ -413,6 +413,27 @@ public interface IActorCombatBridge
         }
         return found;
     }
+
+    /// <summary>
+    /// v1.1.0 S22: centre of the last living zombie's Zombie::GetZombieRect()
+    /// (Zombie.cpp 8258-8275), used by Zombie::TrySpawnLevelAward 7104-7106 for the
+    /// trophy/money-bag/gold-sunflower drop:
+    ///   centerX = (int)rect.mX + (int)rect.mWidth / 2
+    ///   centerY = (int)rect.mY + (int)rect.mHeight / 2
+    /// with rect = mirrored body span (IsWalkingBackwards) offset by mX and
+    /// mY - mAltitude + mZombieRect.mY. Default: unsupported (callers keep the legacy
+    /// X+40/Y+20 surrogate); ActorSceneBridge overrides with the exact live geometry.
+    /// </summary>
+    bool TryGetLastAliveZombieAwardCenter(out float x, out float y)
+    {
+        // Non-scene bridges keep the legacy X+40/Y+20 surrogate (same value the survival final
+        // award used before v1.1.0).
+        if (TryGetLastAliveZombie(out var zx, out var zy))
+        {
+            x = zx + 40f; y = zy + 20f; return true;
+        }
+        x = 0f; y = 0f; return false;
+    }
 }
 
 /// <summary>actor-runtime 未接线前的空实现：记录请求、维持句柄，不渲染。</summary>

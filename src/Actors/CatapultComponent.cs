@@ -163,7 +163,7 @@ public sealed class CatapultComponent : IActorComponent, IPreTickActorComponent
             if (p is null || !p.IsPlant || !p.IsAlive || p.RemoveRequested || p.Row != actor.Row) continue;
             if (actor.X < p.X + 100f) continue;
             if (PlantStackRules.IsNotOnGround(p)) continue;
-            if (p.Definition.HasComponent("spikeweed")) continue;
+            if (PlantStackRules.IsSpiky(p)) continue; // 1051 Zombie.cpp 1502 !aPlant->IsSpiky()
             var col = PlantStackRules.CellColumn(p);
             if (col >= bestCol) continue;
             var top = PlantStackRules.GetTopPlantAt(plants, col, actor.Row, PlantPriority.CatapultOrder);

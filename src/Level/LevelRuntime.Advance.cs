@@ -55,12 +55,55 @@ public sealed partial class LevelRuntime
     {
         if (Phase == LevelPhase.Lost)
             return;
+        // v1.1.0 G02: 1051 Board::Update 5879 runs mAdvice->Update() in every scene that the
+        // board updates (SCENE_LEVEL_INTRO before the chooser, the seed chooser itself,
+        // SCENE_PLAYING, SCENE_AWARD), and only mPaused skips it (5858-5864). The chooser
+        // does not pause the board (CutScene::StartSeedChooser only sets mSeedChoosing and
+        // widget focus), so MessageWidget::Update 174-192 keeps decrementing mDuration once
+        // per 100 Hz tick while the player picks seeds. Tick before every phase early-return
+        // so a HINT_FAST/BIG_MIDDLE/SLOT_MACHINE/HINT_TALL etc. label expires at its source time
+        // (500/1500/750 ticks) instead of freezing on the chooser. mPaused never reaches
+        // Step() (LevelScene calls AdvancePaused); the 10000-tick STAY style never decrements
+        // in MessageWidget::Update (mDuration < 10000) and stays gated by BoardAdviceSticky.
+        TickBoardAdvice();
+        // v1.1.0 G06: 1051 Board::Update -> UpdateGame -> UpdateGameObjects runs in every
+        // non-paused scene. Projectile::Update 930-936 increments mProjectileAge before its
+        // non-SCENE_PLAYING early return; LawnMower::Update 161-171 runs MOWER_SQUISHED before
+        // its scene gate. Tick both here for all non-Battle phases (Battle runs them in
+        // UpdateProjectiles / AdvanceMowerCombat; SCENE_ZOMBIES_WON house entry in its block).
+        // No projectile motion/collision and no other mower state work is added.
+        if (Phase != LevelPhase.Battle)
+        {
+            AdvanceSquishedMowers();
+            AdvanceProjectileAgesNonBattle();
+        }
         if (Phase == LevelPhase.Chooser)
         {
             // R102 W5M2-R12-MECH-01/DATA-01: one preview tick per logical SimClock tick,
             // including the handoff frame's steps after Phase switches Intro→Chooser.
             // No Tick++, TimelineTick, wave, Bridge.Tick, AI or other gameplay.
+            // v1.1.0 G03: 1051 still runs the Board::Update outer presentation work while
+            // CutScene::mSeedChoosing holds SCENE_LEVEL_INTRO at 4250:
+            //   - mApp->mEffectSystem->Update() (Board.cpp 5878): live reanim/particle
+            //     timelines continue behind the chooser (rain splashes/circles, pool
+            //     sparkle, leftover planting/impact/splash/grave-rise/zen-pickup systems);
+            //   - Board::Update 5918-5927: mPoolEffect->mPoolCounter++ (pool water phase,
+            //     suppressed for IsSurvivalRepick) and the perpetual PARTICLE_POOL_SPARKLY;
+            //   - mChallenge->Update() (Board.cpp 5933 -> Challenge.cpp 2137-2158):
+            //     UpdateStormyNight() always, UpdateRain() for stormy/raining-seeds, then
+            //     the source returns because the scene is not SCENE_PLAYING.
+            // None of this touches sun/coins/projectiles/cooldowns/waves or actor AI.
+            AdvanceRainEffects();
+            AdvanceNonBattleEffectSystems();
+            if (BoardGeometry.HasPool(Plan.Terrain) && _boardIceTrapCounter == 0 && !_survivalRepickCutscene)
+                PoolEffectCounter++;
+            AdvancePoolSparkly();
             StepChooserPreviewActors();
+            if (IsStormyNight || RainingSeedsActive)
+            {
+                UpdateStormyNightTick(paused: false);
+                UpdateRainTick();
+            }
             return;
         }
         if (Phase == LevelPhase.Won)
@@ -68,6 +111,34 @@ public sealed partial class LevelRuntime
             // AwardScreen::Draw fades in over its mFadeInCounter (180 ticks).
             ResetScreenEffects(); // r114: no board shake/flash over the AwardScreen
             AwardScreenTicks++;
+            // v1.1.0 G05: 1051 SCENE_AWARD keeps updating the Board widget underneath the
+            // AwardScreen: Board::Update still calls mEffectSystem->Update (5878), the pool
+            // water counter/sparkly (5918-5927), and Challenge::Update -> UpdateStormyNight /
+            // UpdateRain (5933 -> Challenge.cpp 2139-2158). UpdateGame returns after
+            // UpdateGameObjects because the scene is not SCENE_PLAYING, so sun/wave/AI stay
+            // frozen. Advance the same presentation-only timelines during the award fade-in.
+            AdvanceRainEffects();
+            AdvanceNonBattleEffectSystems();
+            if (BoardGeometry.HasPool(Plan.Terrain) && _boardIceTrapCounter == 0 && !_survivalRepickCutscene)
+                PoolEffectCounter++;
+            AdvancePoolSparkly();
+            if (IsStormyNight || RainingSeedsActive)
+            {
+                UpdateStormyNightTick(paused: false);
+                UpdateRainTick();
+            }
+            // v1.1.0 G05 (lead ruling): 1051 Coin::Update 718-722 explicitly allows
+            // SCENE_PLAYING and SCENE_AWARD; during the AwardScreen the board's remaining
+            // coins keep falling, reaching their bank target and crediting the wallet
+            // (ScoreCoin persists to the profile). Call the same coin update while Phase.Won.
+            // Suns/waves/AI stay stopped because UpdateGame never reaches its PLAYING-only
+            // block (Board.cpp 5797-5798); Coin::Update itself has no PLAYING-only work.
+            UpdateCoins();
+            // v1.1.0 G07: 1051 Board::Update 5880 calls UpdateTutorial in every scene
+            // (SCENE_AWARD included). The port's tutorial state machine starts on the first
+            // Battle tick (Board::UpdateGame 5822-5834 / _tutorialStarted), so only its
+            // post-start timer/advice branch continues here; nothing is started in Won.
+            TutorialTick();
             return;
         }
         Tick++;
@@ -84,25 +155,18 @@ public sealed partial class LevelRuntime
         // this tick's Challenge::Update spawns new ones; newly spawned effects first advance
         // next tick. Runs for every non-paused simulated phase.
         AdvanceRainEffects();
-        // r118: MessageWidget::Update decrements a plain HINT_FAST label once per Board::Update.
-        if (BoardAdviceTicksRemaining > 0 && !BoardAdviceSticky)
-        {
-            BoardAdviceTicksRemaining--;
-            if (BoardAdviceTicksRemaining == 0)
-            {
-                BoardAdviceKey = string.Empty;
-                BoardAdviceText = string.Empty;
-                BoardAdviceTallUnlock = false;
-                BoardAdviceSlotMachine = false;
-                BoardAdviceBigMiddleFast = false;
-                BoardAdviceBigMiddle = false;
-                _boardAdviceStyle = BoardAdviceStyle.HintFast;
-            }
-        }
+        // v1.1.0 G03: EffectSystem::Update also advances the non-rain effect timelines in
+        // every non-paused SCENE_LEVEL_INTRO phase (Intro/LawnLay/ReadySetPlant). UpdateBattle
+        // already advances them in Battle; the chooser branch above does it for Chooser.
+        if (Phase != LevelPhase.Battle)
+            AdvanceNonBattleEffectSystems();
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
         // r118: Board::Update 5800 only advances it while mIceTrapCounter == 0 (the Ice-shroom
         // pool freeze stops the water mesh/caustic animation for the 300-tick board countdown).
-        if (BoardGeometry.HasPool(Plan.Terrain) && _boardIceTrapCounter == 0)
+        // v1.1.0: 1051 Board::Update 5918 also excludes CutScene::IsSurvivalRepick() (survival
+        // mode, survival stage > 0, still in SCENE_LEVEL_INTRO) — the repick intro/chooser
+        // keeps the pool water frozen until the stage's SCENE_PLAYING begins.
+        if (BoardGeometry.HasPool(Plan.Terrain) && _boardIceTrapCounter == 0 && !_survivalRepickCutscene)
             PoolEffectCounter++;
         // r118: Board::Update creates the perpetual PARTICLE_POOL_SPARKLY whenever its id is NULL
         // (and UpdateGameObjects steps the effect system in every scene before SCENE_PLAYING).
@@ -112,6 +176,10 @@ public sealed partial class LevelRuntime
             // CutScene::UpdateZombiesWon: the board/actor bridge is frozen; only the
             // 11000 ms loss cutscene advances (pan / chomp / scream / reanim / shake).
             ResetScreenEffects(); // r114: board shake/flash never freezes over the loss cutscene
+            // 1051 SCENE_ZOMBIES_WON still runs UpdateGameObjects: Projectile::Update's
+            // pre-gate mProjectileAge++ and LawnMower::Update's MOWER_SQUISHED branch.
+            AdvanceSquishedMowers();
+            AdvanceProjectileAgesNonBattle();
             // Board::Update -> Challenge::Update still runs in SCENE_ZOMBIES_WON: stormy
             // counter==0 selects FLASH_3 (100..200) instead of the playing branch.
             UpdateStormyNightTick(paused: false);
@@ -291,6 +359,56 @@ public sealed partial class LevelRuntime
             // end-of-Board::Update challenge block.
             TickPortalCombatAfterWaves();
         }
+    }
+
+    /// <summary>v1.1.0 G02: one 100 Hz MessageWidget::Update tick for the board advice channel.
+    /// 1051 MessageWidget.cpp 174-192: while mDuration &lt; 10000 and &gt; 0, decrement once per
+    /// Board::Update (any scene; only mPaused skips it), and at 0 set MESSAGE_STYLE_OFF and
+    /// clear. STAY styles hold 10000 and never decrement, hence the BoardAdviceSticky guard.
+    /// The single board advice channel backs tutorial/Dave/plant warnings/unlock/present
+    /// messages; they all expire by this same source duration.</summary>
+    private void TickBoardAdvice()
+    {
+        if (BoardAdviceTicksRemaining <= 0 || BoardAdviceSticky)
+            return;
+        BoardAdviceTicksRemaining--;
+        if (BoardAdviceTicksRemaining != 0)
+            return;
+        BoardAdviceKey = string.Empty;
+        BoardAdviceText = string.Empty;
+        BoardAdviceTallUnlock = false;
+        BoardAdviceSlotMachine = false;
+        BoardAdviceBigMiddleFast = false;
+        BoardAdviceBigMiddle = false;
+        _boardAdviceStyle = BoardAdviceStyle.HintFast;
+    }
+
+    /// <summary>v1.1.0 G03: the EffectSystem::Update portion of 1051 Board::Update 5878 for
+    /// the non-paused scenes that are not SCENE_PLAYING. These lists are presentation-only
+    /// reanim/particle timelines (no RNG, no gameplay); the battle path in UpdateBattle
+    /// already advances the same lists, so this is called only when Phase != Battle and from
+    /// the chooser branch. Newly spawned systems created later in the tick keep their
+    /// constructor first update and advance here on the next tick, as in the source.
+    /// </summary>
+    private void AdvanceNonBattleEffectSystems()
+    {
+        AdvanceFireImpacts();
+        AdvanceSplashEffects();
+        _plantingParticles.Advance();
+        AdvancePoolPlantingParticles();
+        AdvanceProjectileParticles();
+        AdvanceGraveRiseParticles();
+        AdvanceZenPickupParticles();
+        FlushDancerRiseParticles();
+    }
+
+    /// <summary>v1.1.0 G06: the pre-gate `mProjectileAge++` of 1051 Projectile::Update
+    /// 930-936 for the non-Battle scenes (Intro/Chooser/LawnLay/ReadySetPlant/Award and the
+    /// SCENE_ZOMBIES_WON house-entry block). Motion/collision stay in Battle's UpdateProjectiles.</summary>
+    private void AdvanceProjectileAgesNonBattle()
+    {
+        for (var i = 0; i < _projectiles.Count; i++)
+            _projectiles[i].AdvanceAgeOnly();
     }
 
     private void AdvanceAudioTimeline()

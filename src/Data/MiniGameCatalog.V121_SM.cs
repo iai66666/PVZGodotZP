@@ -35,6 +35,27 @@ public static partial class MiniGameCatalog
         new() { Max = 10, Ticks = 1000 },
     };
 
+    /// <summary>v1.1.0 M36: 1051 ChooseSeedsOnCurrentLevel (Board.cpp 1666-1681) returns true for
+    /// every non-adventure banked mode (no first-run mLevel gate). The chooser therefore always
+    /// opens and picks min(6+purchases, GetSeedsAvailable()) seeds from the live unlocked pool.
+    /// Clearing SeedBank.Chooser drops the adventure level's stale static pool exactly like
+    /// War and Peas (MiniGameCatalog.WAR_AND_PEAS.cs); policy=first-time routes through
+    /// SeedChooserPolicy's retail non-adventure branch.</summary>
+    private static void ApplyRetailNonAdventureChooser(LevelDefinition d)
+    {
+        if (d.SeedBank is null) return;
+        d.SeedBank.Mode = "chooser";
+        d.SeedBank.Seeds = new List<string>();
+        d.SeedBank.Chooser = null;
+        d.Chooser = new LevelChooserFlowDefinition
+        {
+            Policy = "first-time",
+            Required = 0,
+            Pool = new List<string>(),
+            Music = string.Empty,
+        };
+    }
+
     private static LevelDefinition BuildWallnutBowling2(MiniGameMenuEntry entry, GameData data, bool canSpawnYetis)
     {
         var d = BaseClone("1-5", entry, data);
@@ -83,6 +104,10 @@ public static partial class MiniGameCatalog
         var d = BaseClone("5-4", entry, data);
         d.IsMinigame = true;
         d.MinigameMode = "challenge"; // B04: challenge (non-adventure), no special board mode
+        // v1.1.0 M36: non-adventure ChooseSeedsOnCurrentLevel is always true for a banked mode
+        // (1051 Board.cpp 1666-1681). BaseClone dropped the chooser flow, so without this the
+        // product's unlock-count default skipped the chooser on low-unlock profiles.
+        ApplyRetailNonAdventureChooser(d);
         // Board::PickBackground 984-989: BACKGROUND_5_ROOF; 5-4 is the roof level with POGO_ZOMBIE.
         // Challenge::InitZombieWaves 2320-2323: POGO only.
         d.AllowedZombies = new List<string> { "POGO_ZOMBIE" };
@@ -115,6 +140,7 @@ public static partial class MiniGameCatalog
         var d = BaseClone("3-6", entry, data);
         d.IsMinigame = true;
         d.MinigameMode = "challenge";
+        ApplyRetailNonAdventureChooser(d); // v1.1.0 M36: chooser always shown (1051 Board.cpp 1666-1681)
         // Board::PickBackground 958-969: BACKGROUND_3_POOL; 3-6 is the pool level with bobsleds.
         // Challenge::InitZombieWaves 2388-2392: ZOMBIE_BOBSLED + ZOMBIE_ZAMBONI only.
         d.AllowedZombies = new List<string> { "ZOMBIE_BOBSLED_TEAM", "ZOMBONI" };
@@ -145,6 +171,7 @@ public static partial class MiniGameCatalog
         var d = BaseClone("3-8", entry, data);
         d.IsMinigame = true;
         d.MinigameMode = "challenge";
+        ApplyRetailNonAdventureChooser(d); // v1.1.0 M36: chooser always shown (1051 Board.cpp 1666-1681)
         // Board::PickBackground 958-969: BACKGROUND_3_POOL; 3-8 is the pool level used for this mode.
         // Challenge::InitZombieWaves 2313-2319: NORMAL, CONE, DOLPHIN_RIDER, POLEVAULTER.
         d.AllowedZombies = new List<string>

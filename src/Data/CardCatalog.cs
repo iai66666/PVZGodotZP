@@ -72,6 +72,26 @@ public sealed class CardIdentityEntry
     public float ScaleY { get; set; } = 1f;
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
+    /// <summary>v1.1.0: non-plant Actor-backed card (e.g. zombie seed Z_xx) resolved from the
+    /// actor catalog; when set, the card art comes from the actor reanim + attachments.</summary>
+    public string ActorId { get; set; } = string.Empty;
+    /// <summary>Card art animation override for Actor-backed entries (source DrawCachedZombie
+    /// animation per zombie type); empty = actor bodyIdle.</summary>
+    public string ActorAnimation { get; set; } = string.Empty;
+    /// <summary>Original IMAGE_SEEDS packet cel for cards.json entries (default 2 normal).</summary>
+    public int? PacketBackgroundCel { get; set; }
+    /// <summary>v1.1.0 hidden-plant mirror (SEED_LEFTPEATER): cached illustration mirrored in place.</summary>
+    public bool MirrorX { get; set; }
+    /// <summary>v1.1.0 ReanimatorCache::MakeCachedZombieFrame layout: 200x210 native cache drawn
+    /// at card-local (offsetX, offsetY+1) scaled by scaleX/scaleY with no plant 120x120 anchor.</summary>
+    public bool ZombieCacheLayout { get; set; }
+    public int? CacheWidth { get; set; }
+    public int? CacheHeight { get; set; }
+    public float? CacheOriginX { get; set; }
+    public float? CacheOriginY { get; set; }
+    public float? CacheScaleX { get; set; }
+    public float? CacheScaleY { get; set; }
+    public List<string> ExtraAnimations { get; set; } = new();
     public string Image { get; set; } = string.Empty;
     public float? ImageX { get; set; }
     public float? ImageY { get; set; }
@@ -321,8 +341,13 @@ public sealed class CardCatalog
             throw new InvalidDataException($"cards.json '{canonicalId}': animTime must be in [0,1)");
         var tint = ParseTint(entry.Tint, canonicalId);
         var hasReanim = !string.IsNullOrWhiteSpace(entry.Reanim);
+        var hasActor = !string.IsNullOrWhiteSpace(entry.ActorId);
         var hasImage = !string.IsNullOrWhiteSpace(entry.Image);
-        var artKind = hasReanim ? CardArtKind.Reanim : hasImage ? CardArtKind.Image : CardArtKind.None;
+        var artKind = hasActor ? CardArtKind.Actor : hasReanim ? CardArtKind.Reanim : hasImage ? CardArtKind.Image : CardArtKind.None;
+        if (hasActor && (hasReanim || hasImage))
+            throw new InvalidDataException($"cards.json '{canonicalId}': declare actorId or reanim/image, not both");
+        if (entry.PacketBackgroundCel is { } packetCel && (packetCel < 0 || packetCel >= SeedPacketLayout.SeedsCelCount))
+            throw new InvalidDataException($"cards.json '{canonicalId}': packetBackgroundCel must be a valid seeds.png cel");
         if (hasReanim && hasImage)
             throw new InvalidDataException($"cards.json '{canonicalId}': declare either reanim or image, not both");
         if (entry.ImageWidth.HasValue != entry.ImageHeight.HasValue)
@@ -343,10 +368,11 @@ public sealed class CardCatalog
             FallbackTooltip = entry.FallbackTooltip ?? string.Empty,
             Cost = entry.Cost,
             ShowPrice = entry.ShowPrice ?? entry.Cost.HasValue,
+            PacketBackgroundCel = entry.PacketBackgroundCel ?? 2,
             RechargeTicks = entry.RechargeTicks,
             IsPlant = entry.IsPlant ?? false,
             SeedIndex = -1,
-            ActorId = string.Empty,
+            ActorId = hasActor ? entry.ActorId.Trim() : string.Empty,
             ArtKind = artKind,
             Reanim = hasReanim ? entry.Reanim.Trim() : string.Empty,
             Animation = string.IsNullOrWhiteSpace(entry.Animation) ? "anim_idle" : entry.Animation.Trim(),
@@ -356,6 +382,16 @@ public sealed class CardCatalog
             ArtScaleY = entry.ScaleY,
             ArtOffsetX = entry.OffsetX,
             ArtOffsetY = entry.OffsetY,
+            MirrorX = entry.MirrorX,
+            ZombieCacheLayout = entry.ZombieCacheLayout,
+            ActorArtAnimation = string.IsNullOrWhiteSpace(entry.ActorAnimation) ? string.Empty : entry.ActorAnimation.Trim(),
+            ActorArtCacheWidth = entry.CacheWidth ?? 120,
+            ActorArtCacheHeight = entry.CacheHeight ?? 120,
+            ActorArtCacheOriginX = entry.CacheOriginX ?? 20f,
+            ActorArtCacheOriginY = entry.CacheOriginY ?? 20f,
+            ActorArtCacheScaleX = entry.CacheScaleX ?? 1f,
+            ActorArtCacheScaleY = entry.CacheScaleY ?? 1f,
+            ExtraAnimations = entry.ExtraAnimations?.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).ToArray() ?? Array.Empty<string>(),
             ImageFile = hasImage ? entry.Image.Trim() : string.Empty,
             ImageX = entry.ImageX,
             ImageY = entry.ImageY,

@@ -270,18 +270,15 @@ public static class SeedChooserPolicy
             };
         }
 
-        // v1.0.21 LAST_STAND: SeedChooserScreen::SeedNotAllowedToPick 319-323 removes the five
-        // sun-producing seeds from the chooser; normal challenge chooser (always shown; the
-        // player picks up to the bank size from the unlocked seeds once those five are gone).
-        if (definition.LastStand is { Enabled: true } lastStandRules)
+        // v1.1.0 M33: SeedChooserScreen::SeedNotAllowedToPick 319-323 does NOT remove the five
+        // sun producers from the chooser. They stay visible as grayed (115) packets, cannot be
+        // clicked, and show NOT_ALLOWED_ON_THIS_LEVEL (SeedChooserScreen.cpp 391, 893-895, 1050);
+        // ImitaterDialog draws them grayed too (ImitaterDialog.cpp 85-91). The chooser target is
+        // mNumPackets = min(6+purchases, GetSeedsAvailable()) exactly as every other banked mode.
+        if (definition.LastStand is { Enabled: true })
         {
-            IReadOnlyList<string> lastStandPool = candidates;
-            if (lastStandRules.BannedSeeds is { Count: > 0 } bannedList)
-            {
-                var banned = new HashSet<string>(bannedList, StringComparer.OrdinalIgnoreCase);
-                lastStandPool = candidates.Where(id => !banned.Contains(id)).ToList();
-            }
-            var lastStandTarget = Math.Min(effectiveCapacity, lastStandPool.Count);
+            var lastStandPool = candidates.ToList();
+            var lastStandTarget = Math.Min(effectiveCapacity, Math.Max(0, retailAvailable));
             return new SeedChooserDecision
             {
                 Policy = policy,
@@ -294,7 +291,7 @@ public static class SeedChooserPolicy
                 BaseCapacity = baseCapacity,
                 Purchases = purchases,
                 RetailSeedsAvailable = retailAvailable,
-                Reason = $"last_stand: chooser always, banned sun producers withheld, target min(cap {effectiveCapacity}, available {lastStandPool.Count}) = {lastStandTarget}",
+                Reason = $"last_stand: chooser always, banned sun producers kept as grayed unclickable packets, target min(cap {effectiveCapacity}, retail {retailAvailable}) = {lastStandTarget}",
             };
         }
 

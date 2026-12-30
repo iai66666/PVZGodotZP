@@ -231,6 +231,10 @@ public static class PlantBlinkRules
     {
         if (actor.PlantBlink is not { } state)
             return;
+        // v1.1.0 I,Zombie: Challenge::IZombieSetupPlant 4457 sets mBlinkCountdown=0, so
+        // Plant::UpdateBlink 3110-3116 never decrements / DoBlink never fires (no blink RNG).
+        if (actor.IZombieFrozenAnimation)
+            return;
         var blocked = actor.ShotActive ||
             (actor.GetComponent<ProximityMineComponent>() is not null && actor.State != ProximityMineComponent.StateArmed) ||
             // r116 3-2 Plant::DoBlink: NotOnGround() returns true for Squash RISING/FALLING/

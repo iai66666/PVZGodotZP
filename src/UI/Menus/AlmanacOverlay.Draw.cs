@@ -106,9 +106,12 @@ public partial class AlmanacOverlay
             var pos = SeedPosition(plant);
             if (plant.UseImitaterCell)
             {
+                // v1.1.0 V110-20 companion: 1051 AlmanacDialog.cpp 284-288 draws IMITATER at
+                // full strength (255) and, when hovered, draws the same image once more in
+                // DrawPlants (the front layer below). The old 0.78 alpha pass made the
+                // non-hovered Imitater card dimmer than the original.
                 if (_texImitater != null)
-                    c.DrawTextureRect(_texImitater, new Rect2(pos.X, pos.Y, 34f, 43f), false,
-                        new Color(1f, 1f, 1f, 0.78f));
+                    c.DrawTextureRect(_texImitater, new Rect2(pos.X, pos.Y, 34f, 43f), false, Colors.White);
                 continue;
             }
             if (_plantIdentities.TryGetValue(seedIndex, out var identity))
@@ -217,23 +220,46 @@ public partial class AlmanacOverlay
         }
     }
 
+    // v1.1.0 V110-20: the hover highlight is NOT drawn here any more. 1051 AlmanacDialog.cpp
+    // 371-379 draws the window image again in DRAWMODE_ADDITIVE + colorize white alpha 48
+    // right after the base window (and before the cached zombie), and 418-426 repeats that
+    // with Window2 after the thumbnail. The old code redrew both with normal alpha 48/255,
+    // which lerps toward the source instead of adding to it. DrawZombieHoverAdditiveBack /
+    // DrawZombieHoverAdditiveFront below run on dedicated additive CanvasItem layers built in
+    // BuildLayers; _layerFront only draws the normal Window2/card/text/buttons now.
+    private void DrawZombieHoverAdditiveBack(CanvasItem c)
+    {
+        if (!_ready || Page != AlmanacPage.Zombies || _texZombieWindow == null) return;
+        if (HoverZombieType < 0 || !IsZombieShown(HoverZombieType)) return;
+        var zombie = _catalog.GetZombie(HoverZombieType);
+        if (zombie == null) return;
+        var pos = ZombiePosition(zombie);
+        // Same image, same rect, additive white alpha 48 (AlmanacDialog.cpp 373-376).
+        c.DrawTextureRect(_texZombieWindow, new Rect2(pos.X, pos.Y, 76f, 76f), false,
+            new Color(1f, 1f, 1f, ZombieHoverAdditiveAlpha));
+    }
+
+    private void DrawZombieHoverAdditiveFront(CanvasItem c)
+    {
+        if (!_ready || Page != AlmanacPage.Zombies || _texZombieWindow2 == null) return;
+        if (HoverZombieType < 0 || !IsZombieShown(HoverZombieType)) return;
+        var zombie = _catalog.GetZombie(HoverZombieType);
+        if (zombie == null) return;
+        var pos = ZombiePosition(zombie);
+        // Second additive pass over Window2 (AlmanacDialog.cpp 420-423).
+        c.DrawTextureRect(_texZombieWindow2, new Rect2(pos.X, pos.Y, 76f, 76f), false,
+            new Color(1f, 1f, 1f, ZombieHoverAdditiveAlpha));
+    }
+
     private void DrawZombiesFront(CanvasItem c)
     {
-        // Window 2 frame over the clipped thumbnail; hover draws both window layers again with
-        // additive white alpha 48 in the original (approximated with a low-alpha redraw here).
-        var hoverAlpha = 48f / 255f;
         foreach (var zombie in _catalog.Zombies)
         {
             if (!IsZombieShown(zombie.TypeIndex)) continue;
             var pos = ZombiePosition(zombie);
             var rect = new Rect2(pos.X, pos.Y, 76f, 76f);
-            var hovered = zombie.TypeIndex == HoverZombieType;
-            if (hovered && _texZombieWindow != null)
-                c.DrawTextureRect(_texZombieWindow, rect, false, new Color(1f, 1f, 1f, hoverAlpha));
             if (_texZombieWindow2 != null)
                 c.DrawTextureRect(_texZombieWindow2, rect, false, Colors.White);
-            if (hovered && _texZombieWindow2 != null)
-                c.DrawTextureRect(_texZombieWindow2, rect, false, new Color(1f, 1f, 1f, hoverAlpha));
         }
 
         var layout = _catalog.Layout;

@@ -222,9 +222,18 @@ public sealed class AlmanacZombieDef
     public float LiveImageOffsetX { get; set; }
     public float LiveImageOffsetY { get; set; }
     /// <summary>r108: aDrawPos.mBodyY = -mAltitude for the almanac (off-board) initial state.
-    /// Only Bobsled Team has a non-zero value (-mAltitude = +10); Bungee's 3000px drop altitude
-    /// is NOT reproduced here (the PvZ-Portable almanac would clip it away; the product shows
-    /// the Bungee detail visibly at the original TranslateF slot, as before r108).</summary>
+    /// Only Bobsled Team has a non-zero value (-mAltitude = +10). Bungee: 1051 ZombieInitialize
+    /// (Zombie.cpp 230-254) sets mAltitude = BUNGEE_ZOMBIE_HEIGHT(3000) + Rand(0..149), but the
+    /// almanac zombie has mBoard=null so IsOnBoard() is false -> PHASE_BUNGEE_CUTSCENE and
+    /// mPhaseCounter = RandRangeInt(0,200). The first 100Hz Zombie::Update already replaces that
+    /// altitude with the off-board cutscene curve mAltitude = TodAnimateCurve(200,0,counter,40,0,
+    /// CURVE_SIN_WAVE) (Zombie.cpp 1320-1327), so the drawn mBodyY is -0..-40, never -3000.
+    /// v1.1.0 verified: AlmanacOverlay.StartLiveBungeeCutscene / AdvanceLiveBungeeCutscene drive
+    /// that same curve inside the same 1051 window clip (AlmanacDialog.cpp 437: clip -42,-51,197,
+    /// 187 after BeginDraw(559,175) => screen 517,124,197,187); the fixed start counter 150 is
+    /// the 0px (lowest) point of the curve instead of the source random phase - a cosmetic
+    /// starting-phase determinism choice, not an unclipped/3000px preview. LiveBodyY = 0 here
+    /// is therefore the value actually drawn.</summary>
     public float LiveBodyY { get; set; }
     /// <summary>ZombieInitialize non-board live clip (anim_head_idle for Boss, anim_pogo for Pogo,
     /// anim_armraise for the two dancers); empty keeps the anim_idle → cacheAnim fallback.</summary>

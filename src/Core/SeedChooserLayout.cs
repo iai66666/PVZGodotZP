@@ -116,17 +116,29 @@ public static class SeedChooserLayout
     // ViewLawn / Random are source widgets kept for parity documentation only (not drawn).
     public static readonly ChooserRect ViewLawnButton = new(22, 561, 111, 26);
 
-    /// <summary>Has7Rows(): finished adventure / bought a slot / any of Twin Sunflower..Gold Magnet.</summary>
-    public static bool Has7Rows(IEnumerable<int>? availableSeedIndices)
+    // 1051 SeedChooserScreen::Has7Rows 255-262: finished adventure OR the GATLINGPEA purchase OR
+    // any purchased TWINSUNFLOWER(41), GLOOMSHROOM(42), CATTAIL(43), WINTERMELON(44),
+    // GOLDMAGNET(45).  SPIKEROCK(46), COBCANNON(47) and IMITATER(48) never trigger 6 rows by
+    // themselves.  The port keeps premium-plant ownership in profile.Unlocks (Store purchase
+    // adds the SeedType id), so the predicate is profile-based, not derived from the chooser pool.
+    private static readonly string[] SevenRowPremiumSeeds =
     {
-        if (availableSeedIndices == null) return false;
-        foreach (var index in availableSeedIndices)
+        "GATLING_PEA", "TWIN_SUNFLOWER", "GLOOM_SHROOM", "CATTAIL", "WINTER_MELON", "GOLD_MAGNET",
+    };
+
+    /// <summary>Has7Rows() 1051 255-262 from the live profile: AdventureFinished / Unlocks.</summary>
+    public static bool Has7Rows(bool adventureFinished, IEnumerable<string>? unlockedSeedIds)
+    {
+        if (adventureFinished) return true;
+        if (unlockedSeedIds == null) return false;
+        foreach (var id in unlockedSeedIds)
         {
-            // The retail code asks HasSeedType() for seed types 41..45 (TWINSUNFLOWER..
-            // GOLDMAGNET) and returns true for a finished adventure (all 49 seeds). The
-            // union of those two conditions over our pool is: any grid seed type 40..47.
-            if (index >= 40 && index <= 47)
-                return true;
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            foreach (var premium in SevenRowPremiumSeeds)
+            {
+                if (string.Equals(id.Trim(), premium, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
         }
         return false;
     }

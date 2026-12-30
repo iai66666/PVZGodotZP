@@ -205,6 +205,31 @@ public sealed partial class LevelRuntime
     /// counter==100 切状态 1（待机，reanim 不推进）。入场在 LawnLay/Ready 阶段就开始，
     /// 所以不能等 InitializeBattle。
     /// </summary>
+    /// <summary>v1.1.0 G06: 1051 LawnMower::Update 161-171 — MOWER_SQUISHED decrements
+    /// mSquishedCounter and Die()s at 0 BEFORE the SCENE_PLAYING gate, so it ticks in every
+    /// non-paused scene (Intro, Chooser, LawnLay, ReadySetPlant, AWARD, SCENE_ZOMBIES_WON).
+    /// It never writes mWaveRowGotLawnMowered (no mower-loss protection).</summary>
+    private void AdvanceSquishedMower(MowerRuntime mower)
+    {
+        if (mower.Phase != MowerPhase.Squished)
+            return;
+        mower.SquishedTicks--;
+        if (mower.SquishedTicks > 0)
+            return;
+        mower.Phase = MowerPhase.Finished;
+        GD.Print($"LEVEL squished mower gone row={mower.Row} tick={BattleTick} " +
+                 $"mowerWave={_rowPicker.MowerWave(mower.Row)} (Die: still no protection write)");
+    }
+
+    /// <summary>v1.1.0 G06: the MOWER_SQUISHED branch for all non-Battle phases and the
+    /// SCENE_ZOMBIES_WON house-entry block; AdvanceMowerCombat uses the single-mower form for
+    /// the Battle path (including Portal Combat's second Update of a teleported mower).</summary>
+    private void AdvanceSquishedMowers()
+    {
+        foreach (var mower in _mowers.Values)
+            AdvanceSquishedMower(mower);
+    }
+
     private void AdvanceMowers()
     {
         if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
@@ -254,17 +279,11 @@ public sealed partial class LevelRuntime
             // R163 LawnMower::Update 182-190: MOWER_SQUISHED is handled before any collision
             // scan / movement: decrement mSquishedCounter, Die() at 0, then return. The squished
             // mower never triggers StartMower, so it never writes mWaveRowGotLawnMowered.
-            if (mower.Phase == MowerPhase.Squished)
-            {
-                mower.SquishedTicks--;
-                if (mower.SquishedTicks <= 0)
-                {
-                    mower.Phase = MowerPhase.Finished;
-                    GD.Print($"LEVEL squished mower gone row={mower.Row} tick={BattleTick} " +
-                             $"mowerWave={_rowPicker.MowerWave(mower.Row)} (Die: still no protection write)");
-                }
-                continue;
-            }
+        if (mower.Phase == MowerPhase.Squished)
+        {
+            AdvanceSquishedMower(mower);
+            continue;
+        }
             // Only READY (Idle) or already running mowers participate; Hidden/Intro/Finished
             // (e.g. a spent row mower from the selftest house-entry hook) must not fall into
             // the non-Idle branch below as if they were Running.
