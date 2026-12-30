@@ -109,6 +109,7 @@ public sealed partial class CreditScreenOverlay : Control
     private bool _blinkEnabled = true;
     private int _blinkCountdown = 700;
     private long _syncStartMsec;
+    private long _pauseStartMsec;
     private float _originalMusicVolume = 0.55f;
     private bool _volumeAdjusted;
     private readonly List<int> _loadedDefinitionCounts = new();
@@ -118,13 +119,11 @@ public sealed partial class CreditScreenOverlay : Control
 
     // child layers
     private Node2D _stageRoot = null!;
-    private CreditScreenDrawLayer _textLayer = null!;
-    private CreditScreenDrawLayer _creditEffectsLayer = null!;
-    private ParticleStateLayer _particleNormalLayer = null!;
-    private ParticleStateLayer _particleAdditiveLayer = null!;
     private CreditScreenDrawLayer _postLayer = null!;
-    private readonly List<CanvasItem> _playerDrawNodes = new();
-    private readonly List<int> _playerDrawOrder = new();
+    private ParticleStateLayer? _phaseParticleLayer;
+    private CreditScreenDrawLayer? _effectsLayer;
+    private CreditScreenDrawLayer? _fogLayer;
+    private CreditScreenDrawLayer? _brainLayer;
 
     // fonts/textures loaded in _Ready
     private readonly Dictionary<string, MenuFont?> _creditFonts = new(StringComparer.OrdinalIgnoreCase);
@@ -209,18 +208,6 @@ public sealed partial class CreditScreenOverlay : Control
     {
         _stageRoot = new Node2D { Name = "CreditStage" };
         AddChild(_stageRoot);
-        _textLayer = new CreditScreenDrawLayer { Name = "CreditTextLayer", Size = new Vector2(BoardWidth, BoardHeight), MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawStageText };
-        AddChild(_textLayer);
-        _creditEffectsLayer = new CreditScreenDrawLayer { Name = "CreditEffectsLayer", Size = new Vector2(BoardWidth, BoardHeight), MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawCreditEffects };
-        AddChild(_creditEffectsLayer);
-        _particleNormalLayer = new ParticleStateLayer { Name = "CreditParticleNormal", TextureResolver = Assets.Texture, Source = () => _creditParticleStates };
-        AddChild(_particleNormalLayer);
-        _particleAdditiveLayer = new ParticleStateLayer
-        {
-            Name = "CreditParticleAdditive", TextureResolver = Assets.Texture, Source = () => _creditParticleAdditiveStates,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
-        };
-        AddChild(_particleAdditiveLayer);
         _postLayer = new CreditScreenDrawLayer { Name = "CreditPostLayer", Size = new Vector2(BoardWidth, BoardHeight), MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawPostLayer };
         AddChild(_postLayer);
     }
@@ -250,9 +237,7 @@ public sealed partial class CreditScreenOverlay : Control
                 _tickAccumulator -= SecondsPerUpdate;
                 Tick();
             }
-            _postLayer.QueueRedraw();
-            _textLayer.QueueRedraw();
-            _creditEffectsLayer.QueueRedraw();
+            QueueAllLayersRedraw();
             return;
         }
         // 1051 CreditScreen::Update 1076-1110 wall-clock sync:
@@ -276,9 +261,7 @@ public sealed partial class CreditScreenOverlay : Control
             UpdateMovie();
             if (_phase == PhaseEnd) break;
         }
-        _postLayer.QueueRedraw();
-        _textLayer.QueueRedraw();
-        _creditEffectsLayer.QueueRedraw();
+        QueueAllLayersRedraw();
     }
 
     private static long PhaseTimeOffsetMs(int phase) => phase == PhaseMain2 ? 57142L : phase == PhaseMain3 ? 112000L : 0L;
@@ -399,11 +382,7 @@ public sealed partial class CreditScreenOverlay : Control
         _creditsPoolCounter++; // 1051 UpdateMovie: mApp->mPoolEffect->PoolEffectUpdate()
         AdvanceStage((float)SecondsPerUpdate);
         UpdateCreditDoorClip();
-        _phasePreLayer?.QueueRedraw();
-        _bgFxLayer?.QueueRedraw();
-        _midFxLayer?.QueueRedraw();
-        _maskFxLayer?.QueueRedraw();
-        _creditEffectsLayer.QueueRedraw();
+        QueueAllLayersRedraw();
 
         var finished = StageFinished;
         if (_phase == PhaseMain1 && finished)
@@ -430,23 +409,21 @@ public sealed partial class CreditScreenOverlay : Control
         UpdateBrainAndSunflowerTiming();
         ApplySunflowerImageOverride();
         UpdateUndeadShakyText();
-        _textLayer.QueueRedraw();
-        _postLayer.QueueRedraw();
+        QueueAllLayersRedraw();
     }
 
     private float CurrentAnimTime()
     {
-        if (_phaseDef == null || _stagePlayers.Count == 0) return 0f;
-        var probe = _stagePlayers[0];
-        if (probe.CurrentAnimation == null || _phaseDef.TimelineFrames <= 0) return 0f;
-        return Mathf.Clamp(probe.Cursor / _phaseDef.TimelineFrames, 0f, 1f);
+        if (_phaseDef == null || _mainClock == null) return 0f;
+        if (_mainClock.CurrentAnimation == null || _phaseDef.TimelineFrames <= 0) return 0f;
+        return Mathf.Clamp(_mainClock.Cursor / _phaseDef.TimelineFrames, 0f, 1f);
     }
 
     /// <summary>1051 CreditScreen::GetTiming (0x434C70).</summary>
-    private void GetTiming(out CreditTiming before, out CreditTiming after, out float fraction)
+    private void GetTiming(out CreditTiming? before, out CreditTiming? after, out float fraction)
     {
-        before = default;
-        after = default;
+        before = null;
+        after = null;
         fraction = 0f;
         if (_phaseDef == null || _phase >= PhaseEnd) return;
         var frameCount = _phaseDef.TimelineFrames * CurrentAnimTime() - 1f;
@@ -454,6 +431,8 @@ public sealed partial class CreditScreenOverlay : Control
         var timing = CreditTimings;
         if (frameCount < timing[0].Frame)
         {
+            // 1051 GetTiming 522-527: before is null here. UpdateMovie 1337 requires BOTH
+            // before and after; the head of every phase has no brain and no singing head.
             after = timing[0];
             fraction = frameCount / timing[0].Frame;
             return;
@@ -470,7 +449,7 @@ public sealed partial class CreditScreenOverlay : Control
             }
         }
         before = timing[timing.Length - 1];
-        after = default;
+        after = null;
         fraction = 0f;
     }
 
@@ -526,48 +505,51 @@ public sealed partial class CreditScreenOverlay : Control
         var sunflowerFrame = 0;
         _brainDraw = false;
         if (_brainPosValid && _brainDraw) { /* keep flicker-free across calls */ }
-        if (before.Frame != 0f || after.Frame != 0f)
+        // 1051 UpdateMovie 1337: if (aBeforeTiming && aAfterTiming). The first table entry
+        // (before == null) and the tail after the last entry (after == null) must draw neither
+        // the brain nor any singing frame; the default 0 keeps the sunflower idle.
+        if (before is { } tb && after is { } ta)
         {
-            if (after.Brain == CreditBrainType.FlyOn)
+            if (ta.Brain == CreditBrainType.FlyOn)
             {
-                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, -50f, after.WordX - 15f, 4);
+                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, -50f, ta.WordX - 15f, 4);
                 _brainY = AnimateCurveFloatTime(0f, 1f, fraction, 505f, 485f, 9);
                 _brainDraw = true;
             }
-            else if (after.Brain == CreditBrainType.FastOn)
+            else if (ta.Brain == CreditBrainType.FastOn)
             {
-                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, after.WordX - 50f, after.WordX - 15f, 4);
+                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, ta.WordX - 50f, ta.WordX - 15f, 4);
                 _brainY = AnimateCurveFloatTime(0f, 1f, fraction, 485f, 505f, 4);
                 _brainDraw = true;
             }
-            else if (after.Brain == CreditBrainType.FlyOff)
+            else if (ta.Brain == CreditBrainType.FlyOff)
             {
-                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, before.WordX - 15f, 850f, 4);
+                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, tb.WordX - 15f, 850f, 4);
                 _brainY = AnimateCurveFloatTime(0f, 1f, fraction, 505f, 485f, 9);
                 _brainDraw = true;
             }
-            else if (after.Brain == CreditBrainType.FastOff)
+            else if (ta.Brain == CreditBrainType.FastOff)
             {
-                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, before.WordX - 15f, before.WordX + 25f, 4);
+                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, tb.WordX - 15f, tb.WordX + 25f, 4);
                 _brainY = AnimateCurveFloatTime(0f, 1f, fraction, 505f, 485f, 4);
                 _brainDraw = true;
             }
-            else if (before.Brain is CreditBrainType.FlyOn or CreditBrainType.FastOn or CreditBrainType.NextWord)
+            else if (tb.Brain is CreditBrainType.FlyOn or CreditBrainType.FastOn or CreditBrainType.NextWord)
             {
-                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, before.WordX - 15f, after.WordX - 15f, 4);
+                _brainX = AnimateCurveFloatTime(0f, 1f, fraction, tb.WordX - 15f, ta.WordX - 15f, 4);
                 _brainY = AnimateCurveFloatTime(0f, 1f, fraction, 505f, 485f, 9);
                 _brainDraw = true;
             }
             _brainPosValid = _brainDraw;
 
-            var framesForWord = after.Frame - before.Frame;
+            var framesForWord = ta.Frame - tb.Frame;
             var framesTillEnd = (1f - fraction) * framesForWord;
-            if (before.Word != CreditWordType.OFF && framesForWord * fraction < 0.2f) sunflowerFrame = 1;
-            else if (before.Word != CreditWordType.OFF && framesTillEnd < 0.4f) sunflowerFrame = 1;
-            else if (before.Word == CreditWordType.AA) sunflowerFrame = 2;
-            else if (before.Word == CreditWordType.EE) sunflowerFrame = 3;
-            else if (before.Word == CreditWordType.AW) sunflowerFrame = 4;
-            else if (before.Word == CreditWordType.OH) sunflowerFrame = 5;
+            if (tb.Word != CreditWordType.OFF && framesForWord * fraction < 0.2f) sunflowerFrame = 1;
+            else if (tb.Word != CreditWordType.OFF && framesTillEnd < 0.4f) sunflowerFrame = 1;
+            else if (tb.Word == CreditWordType.AA) sunflowerFrame = 2;
+            else if (tb.Word == CreditWordType.EE) sunflowerFrame = 3;
+            else if (tb.Word == CreditWordType.AW) sunflowerFrame = 4;
+            else if (tb.Word == CreditWordType.OH) sunflowerFrame = 5;
         }
         _sunflowerFrame = sunflowerFrame;
         if (_phase == PhaseEnd) _brainDraw = false;
@@ -585,7 +567,7 @@ public sealed partial class CreditScreenOverlay : Control
             foreach (var f in new[] { 128f, 130f, 132f, 134f, 136f, 138f, 140f, 142f })
                 if (Triggered(f * frameFactor)) SpawnCreditParticle("strobe", 400f, 300f);
             if (Triggered(136.5f * frameFactor)) SpawnCreditParticle("rayswipe", 400f, 300f);
-            if (Triggered(330f * frameFactor)) PlayCreditsSfx("scream.ogg");
+            if (Triggered(330f * frameFactor)) PlayCreditsSfx("scream");
             if (Triggered(336f * frameFactor)) StopCreditsSfx("scream");
         }
         if (_phase is PhaseMain2 or PhaseMain3)
@@ -602,47 +584,55 @@ public sealed partial class CreditScreenOverlay : Control
             if (Triggered(332.75f * frameFactor)) SpawnCreditParticle("melonsplash", 678f, 352f);
             if (Triggered(336f * frameFactor)) ClearCreditParticle("melonsplash");
             if (Triggered(342f * frameFactor)) SpawnCreditParticle("strobe", 400f, 300f);
-            if (Triggered(188f * frameFactor)) SpawnCreditParticle("fog", 856f, 230f);
-            if (Triggered(248f * frameFactor)) ClearCreditParticle("fog");
+            // 1051 UpdateMovie 1282-1303: aFogPosX = Background2.mTransX + 856; the spawn occurs
+            // at that X and the SAME tick's SystemMove(bgX+856,230) also runs for the new system.
+            var fogX = SampleTrackForClip(_mainClock!, "Background2").X + 856f;
+            if (Triggered(188f * frameFactor)) SpawnCreditParticle("fog", fogX, 230f);
+            if (_creditFogState != null)
+            {
+                if (Triggered(248f * frameFactor)) ClearCreditParticle("fog");
+                else _creditFogState.Translate(fogX - _creditFogState.CenterX, 230f - _creditFogState.CenterY);
+            }
         }
         if (_phase == PhaseMain3)
         {
-            if (Triggered(65f * frameFactor)) PlayCreditsSfx("dolphin_appears.ogg");
+            if (Triggered(65f * frameFactor)) PlayCreditsSfx("dolphin");
             foreach (var f in new[] { 111f, 115f, 119f, 121f, 123f, 219f, 223f, 227f, 231f, 235f, 239f, 243f, 247f })
                 if (Triggered(f * frameFactor)) SpawnCreditParticle("strobe", 400f, 300f);
         }
     }
 
-    private void PlayCreditsSfx(string file)
+    private void PlayCreditsSfx(string kind)
     {
-        // 1051 UpdateMovie 1173/1310: PlayFoley(FOLEY_SCREAM) / PlayFoley(FOLEY_DOLPHIN_APPEARS).
-        // scream must be stoppable at frame 336 -> persistent keyed voice (AudioDirector).
+        // 1051 UpdateMovie 1173/1310: PlayFoley(FOLEY_SCREAM) / PlayFoley(FOLEY_DOLPHIN_APPEARS
+        // = foley type 0x33). Go through the original Foley table (candidate roll, 10-update
+        // suppression, Sfx bus, slot bookkeeping), not a direct PlaySfx stream.
         var director = AudioDirector.Instance;
         if (director == null) return;
-        if (file == "scream.ogg")
-        {
-            director.PlaySfxPersistent("scream.ogg", 0f);
-            return;
-        }
-        director.PlaySfx(file, 0f);
+        director.PlayCue(kind == "scream" ? "scream" : "zombie_appear_dolphin");
     }
 
-    private void StopCreditsSfx(string key) => AudioDirector.Instance?.StopSfx(key == "scream" ? "scream.ogg" : key);
+    private void StopCreditsSfx(string cue) => AudioDirector.Instance?.StopSfx(cue);
 
     // ---------------------------------------------------------------- public input routes
     public void PauseCredits()
     {
         if (_pauseOpen) return;
         _pauseOpen = true;
+        _pauseStartMsec = (long)Time.GetTicksMsec();
         LayoutPauseDialog();
         _hoverResume = _hoverPauseMain = false;
         _pressedResume = _pressedPauseMain = false;
         _tickAccumulator = 0d;
+        // 1051 PauseCredits 1656-1660: StopFoley(FOLEY_SCREAM) before pausing the music.
+        StopCreditsSfx("scream");
         _musicPausedByDialog = true;
         AudioDirector.Instance?.PauseMusic(true);
         AudioDirector.Instance?.PlaySfx("pause.ogg", -4f);
         GD.Print($"CREDITS pause tick={_tickCount} phase={_phase} header={_pauseHeader}");
-        QueueRedraw();
+        // The dialog is drawn on _postLayer. Without queuing it, keyboard pause (no mouse
+        // motion) leaves the old frame on screen and the dialog seems not to open.
+        QueueAllLayersRedraw();
     }
 
     private void ResumeCredits()
@@ -656,9 +646,15 @@ public sealed partial class CreditScreenOverlay : Control
             _musicPausedByDialog = false;
             AudioDirector.Instance?.PauseMusic(false);
         }
+        // 1051 PauseCredits 1676: SetStartTime(aDurationOnPause). The movie clock must continue
+        // from the pause point; without rewinding _syncStartMsec the whole pause duration is
+        // treated as "unsynced" and fast-forwarded (or >10s skips a whole phase).
+        if (_started && _phase != PhaseEnd && _pauseStartMsec > 0)
+            _syncStartMsec += (long)Time.GetTicksMsec() - _pauseStartMsec;
+        _pauseStartMsec = 0;
         _tickAccumulator = 0d;
         GD.Print($"CREDITS resume tick={_tickCount}");
-        QueueRedraw();
+        QueueAllLayersRedraw();
     }
 
     private void RequestMainMenu(string source)
@@ -679,6 +675,18 @@ public sealed partial class CreditScreenOverlay : Control
     {
         ReplayCount++;
         GD.Print($"CREDITS replay tick={_tickCount} count={ReplayCount}");
+        // 1051 ButtonDepress(REPLAY) = KillCreditScreen + ShowCreditScreen: a brand-new screen.
+        // Reset every field that the constructor initialises on the new instance.
+        _hoverReplay = _hoverMainMenu = false;
+        _pressedReplay = _pressedMainMenu = false;
+        _blinkCountdown = 700;
+        _sunflowerFrame = 0;
+        _brainX = 0f;
+        _brainY = 0f;
+        _pauseOpen = false;
+        _musicPausedByDialog = false;
+        _musicStarted = false;
+        _lastAnimTime = 0f;
         ClearStage();
         _phase = PhaseMain1;
         _phaseTicks = 0;
@@ -741,7 +749,7 @@ public sealed partial class CreditScreenOverlay : Control
     {
         if (_pauseOpen)
         {
-            if (_dialogResumeRect.HasPoint(p)) { _pressedResume = true; PlayUiClick("tap.ogg"); }
+            if (_dialogResumeRect.HasPoint(p)) { _pressedResume = true; PlayUiClick("gravebutton.ogg"); }
             else if (_dialogMainMenuRect.HasPoint(p)) { _pressedPauseMain = true; PlayUiClick("gravebutton.ogg"); }
             _postLayer.QueueRedraw();
             return;
@@ -777,7 +785,9 @@ public sealed partial class CreditScreenOverlay : Control
 
     private void PlayUiClick(string sfx)
     {
-        AudioDirector.Instance?.PlaySfx(sfx, -4f);
+        // Same sample gains used across the port (AwardScreen tap -8 dB, stone/grave -6 dB).
+        var db = sfx == "tap.ogg" ? -8f : sfx == "gravebutton.ogg" ? -6f : -4f;
+        AudioDirector.Instance?.PlaySfx(sfx, db);
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -807,9 +817,7 @@ public sealed partial class CreditScreenOverlay : Control
     public void AdvanceTicksForTest(int ticks)
     {
         for (var i = 0; i < ticks; i++) Tick();
-        _postLayer?.QueueRedraw(); _textLayer?.QueueRedraw(); _creditEffectsLayer?.QueueRedraw(); QueueRedraw(); _phasePreLayer?.QueueRedraw();
-        _bgFxLayer?.QueueRedraw(); _midFxLayer?.QueueRedraw(); _maskFxLayer?.QueueRedraw();
-        if (_stagePlayers.Count > 0) foreach (var p in _stagePlayers) p.QueueRedraw();
+        QueueAllLayersRedraw();
     }
 
     public void MousePressForTest(Vector2 p)

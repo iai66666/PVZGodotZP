@@ -386,6 +386,7 @@ public partial class LevelScene
             LevelSceneRoute.IsImplemented("1-3", _data) && !LevelSceneRoute.IsPendingMigration("1-3", _data) &&
             ResolveLevel("1-3").Id == "1-3" && _runtime.Phase == LevelPhase.Won);
         _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
+        _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = AwardPrimaryRect.GetCenter() });
         var afterClick = UserProfileStore.LoadOrCreate();
         Check("12 click on NEXT LEVEL records next=1-3 without duplicating unlocks/level",
             _awardNextLevelRequested && _awardNextLevelId == "1-3" && afterClick.Level == 3 &&
@@ -1489,6 +1490,105 @@ public partial class LevelScene
             r123AlmanacTex != null && r123Almanac.EffectiveDropScale == 1f && r123AlmanacRect == new Rect2(100f, 200f, 80f, 80f) &&
             r123Almanac.EffectiveDropPickupOffsetX == 40f && r123Almanac.EffectiveDropPickupOffsetY == -20f &&
             r123Almanac.EffectiveDropCollectCenterX == 40f && r123Almanac.EffectiveDropCollectCenterY == 40f);
+        // r125: credits closing-note page (5-10 first-clear redirect + replay). 1051 AwardScreen.cpp
+        // 210-220 draws the opaque white-on-black credits matte over the paper; 333-335 fades paper pages to black.
+        var r125CreditsReward = r123Catalog.Find("5-10")!.Boss?.ReplayReward;
+        Check("r125 5-10 replayReward is the credits note (kind=note, noteId=credits)",
+            r125CreditsReward != null && IsAwardCreditsReward(r125CreditsReward));
+        var r125EnRaw = _assets.Texture("Credits_ZombieNote.png");
+        var r125EnImg = r125EnRaw?.GetImage();
+        if (r125EnImg != null) r125EnImg.Convert(Image.Format.Rgba8);
+        var r125EnSrc = r125EnImg?.GetData() ?? Array.Empty<byte>();
+        var r125EnInk = CreditsMatteToBlackInk(r125EnRaw, out var r125EnConverted);
+        var r125EnInkImg = r125EnInk?.GetImage();
+        if (r125EnInkImg != null) r125EnInkImg.Convert(Image.Format.Rgba8);
+        var r125EnInkData = r125EnInkImg?.GetData() ?? Array.Empty<byte>();
+        var r125EnMapOk = r125EnSrc.Length >= 4 && r125EnSrc.Length == r125EnInkData.Length;
+        var r125EnMid = 0; var r125EnWhite = 0; var r125EnOpaqueBlack = 0;
+        for (var i = 0; i + 3 < r125EnSrc.Length && r125EnMapOk; i += 4)
+        {
+            var coverage = Math.Max(r125EnSrc[i], Math.Max(r125EnSrc[i + 1], r125EnSrc[i + 2]));
+            if (r125EnInkData[i] != 0 || r125EnInkData[i + 1] != 0 || r125EnInkData[i + 2] != 0 || r125EnInkData[i + 3] != coverage)
+                r125EnMapOk = false;
+            if (coverage > 0 && coverage < 255) r125EnMid++;
+            if (coverage == 255) r125EnWhite++;
+            if (coverage == 0 && r125EnInkData[i + 3] == 255) r125EnOpaqueBlack++;
+        }
+        Check("r125 EN opaque Credits_ZombieNote (537x359) matte -> black ink alpha=coverage, antialias kept, no opaque black field",
+            r125EnRaw != null && r125EnImg != null && r125EnImg.GetWidth() == 537 && r125EnImg.GetHeight() == 359 &&
+            r125EnConverted && r125EnMapOk && r125EnMid > 1000 && r125EnWhite > 10000 && r125EnOpaqueBlack == 0);
+        var r125CnRawImage = new Image();
+        var r125CnLoaded = r125CnRawImage.Load(Path.Combine(_assets.AssetRoot, "locale", "cn_shared", "images", "Credits_ZombieNote.png")) == Error.Ok &&
+            !r125CnRawImage.IsEmpty();
+        if (r125CnLoaded) r125CnRawImage.Convert(Image.Format.Rgba8);
+        Texture2D? r125CnRaw = r125CnLoaded ? ImageTexture.CreateFromImage(r125CnRawImage) : null;
+        var r125CnInk = CreditsMatteToBlackInk(r125CnRaw, out var r125CnConverted);
+        var r125CnInkImg = r125CnInk?.GetImage();
+        if (r125CnInkImg != null) r125CnInkImg.Convert(Image.Format.Rgba8);
+        var r125CnSrc = r125CnLoaded ? r125CnRawImage.GetData() : Array.Empty<byte>();
+        var r125CnInkData = r125CnInkImg?.GetData() ?? Array.Empty<byte>();
+        var r125CnMapOk = r125CnSrc.Length >= 4 && r125CnSrc.Length == r125CnInkData.Length;
+        var r125CnMid = 0; var r125CnZero = 0; var r125CnWhite = 0; var r125CnOpaqueBlack = 0;
+        for (var i = 0; i + 3 < r125CnSrc.Length && r125CnMapOk; i += 4)
+        {
+            var coverage = Math.Max(r125CnSrc[i], Math.Max(r125CnSrc[i + 1], r125CnSrc[i + 2]));
+            if (r125CnInkData[i] != 0 || r125CnInkData[i + 1] != 0 || r125CnInkData[i + 2] != 0 || r125CnInkData[i + 3] != coverage)
+                r125CnMapOk = false;
+            if (coverage == 0) r125CnZero++;
+            if (coverage > 0 && coverage < 255) r125CnMid++;
+            if (coverage == 255) r125CnWhite++;
+            if (coverage == 0 && r125CnInkData[i + 3] == 255) r125CnOpaqueBlack++;
+        }
+        Check("r125 CN opaque RGB Credits_ZombieNote matte -> black ink alpha=coverage, antialias kept, no opaque black field",
+            r125CnRaw != null && r125CnConverted && r125CnMapOk && r125CnZero > 150000 && r125CnMid > 5000 && r125CnWhite > 1000 && r125CnOpaqueBlack == 0);
+        var r125NotesUntouched = true;
+        for (var n = 1; n <= 4; n++)
+        {
+            var raw = _assets.Texture("ZombieNote" + n + ".png");
+            if (raw == null) { r125NotesUntouched = false; break; }
+            var convertedInk = CreditsMatteToBlackInk(raw, out var wasMatte);
+            var alphaImage = raw.GetImage();
+            if (alphaImage == null) { r125NotesUntouched = false; break; }
+            alphaImage.Convert(Image.Format.Rgba8);
+            var alphaData = alphaImage.GetData();
+            var hasTransparency = false;
+            for (var i = 3; i < alphaData.Length; i += 4) if (alphaData[i] < 255) { hasTransparency = true; break; }
+            if (wasMatte || !ReferenceEquals(convertedInk, raw) || !hasTransparency) { r125NotesUntouched = false; break; }
+        }
+        Check("r125 ordinary ZombieNote1..4 alpha-ink textures stay untouched (no matte conversion)", r125NotesUntouched);
+        Check("r125 IsAwardCreditsReward is true only for noteId=credits",
+            IsAwardCreditsReward(new LevelRewardDefinition { Kind = "note", NoteId = "credits" }) &&
+            !IsAwardCreditsReward(new LevelRewardDefinition { Kind = "note", NoteId = "note1" }) &&
+            !IsAwardCreditsReward(new LevelRewardDefinition { Kind = "note" }));
+        var r125Button = AwardPrimaryRectFor(r125CreditsReward);
+        var r125Art = AwardCreditsButtonArtRect(r125Button);
+        var r125Shade43 = AwardCreditsShadeSpan(0f);
+        var r125Shade169 = AwardCreditsShadeSpan(133.33333f);
+        Check("r125 credits GameButton: Resize 325,505 then IsPaperNote mY+=20 => hit (325,525,190x73), art (323,533,59x61), EN label baseline 572, down shift (1,1)",
+            r125Button == new Rect2(325f, 525f, 190f, 73f) && r125Art == new Rect2(323f, 533f, 59f, 61f) &&
+            AwardCreditsButtonLabelBaselineY(r125Button) == 572f && AwardCreditsButtonDownShift(true) == new Vector2(1f, 1f) &&
+            AwardCreditsButtonDownShift(false) == Vector2.Zero &&
+            r125Button.HasPoint(r125Art.GetCenter()) && r125Button.HasPoint(r125Button.GetCenter()));
+        Check("r125 credits shade band: 4:3 (0,525,800x75) unchanged; 16:9 offset 133.333 -> (-133.333,525,1066.667x75) full span",
+            r125Shade43 == new Rect2(0f, 525f, 800f, 75f) &&
+            MathF.Abs(r125Shade169.Position.X + 133.33333f) < 0.001f && r125Shade169.Position.Y == 525f &&
+            MathF.Abs(r125Shade169.Size.X - 1066.66666f) < 0.001f && r125Shade169.Size.Y == 75f &&
+            r125Shade169.Position.X <= -133.33333f && r125Shade169.End.X >= 933.33333f);
+        Check("r125 credits paper/ink/button keep original 800x600 coords (content centred 1:1 in 16:9)",
+            AwardCreditsInkRect == new Rect2(149f, 103f, 475f, 325f) &&
+            r125Button == new Rect2(325f, 525f, 190f, 73f));
+        Check("r125 MAIN MENU visibility: credits note keeps it at finished Level=1 (1051 else-if); non-credits aLevel==1, note1, and unfinished<=3 hide it",
+            !AwardMainMenuHiddenFor(1, true, r125CreditsReward) && AwardMainMenuHiddenFor(1, true, r123Catalog.Find("1-9")!.Reward!) &&
+            AwardMainMenuHiddenFor(1, true, new LevelRewardDefinition { Kind = "trophy" }) &&
+            AwardMainMenuHiddenFor(1, true, null) && AwardMainMenuHiddenFor(2, false, r125CreditsReward) &&
+            AwardMainMenuHiddenFor(3, false, null) && !AwardMainMenuHiddenFor(4, false, r125CreditsReward) &&
+            !AwardMainMenuHiddenFor(42, false, null));
+        Check("r125 AwardScreen paper-note fade is black (credits + ZombieNote1..4), non-paper stays white",
+            AwardScreenFadeFill(r125CreditsReward, 0.5f) == new Color(0f, 0f, 0f, 0.5f) &&
+            AwardScreenFadeFill(r123Catalog.Find("1-9")!.Reward!, 1f) == new Color(0f, 0f, 0f, 1f) &&
+            AwardScreenFadeFill(new LevelRewardDefinition { Kind = "trophy" }, 0.5f) == new Color(1f, 1f, 1f, 0.5f) &&
+            AwardScreenFadeFill(null, 1f) == new Color(1f, 1f, 1f, 1f));
+
         var r24ShovelWidth = 116f * r24ShovelReward.EffectiveDropScale;
         var r24ShovelHeight = 125f * r24ShovelReward.EffectiveDropScale;
         var r24ShovelLeft = r24ShovelReward.EffectiveDropOffsetX - r24ShovelWidth * 0.5f;
@@ -2206,13 +2306,15 @@ public partial class LevelScene
 
         var r8bClickCuesBefore = _audio.CueLog.Count;
         var r18LeaveStopBefore = _audio.StopMusicCount;
-        // Exercise the real _GuiInput Won branch (left click at the native primary rect).
+        // Exercise the real _GuiInput Won branch: MouseDown = tap only, MouseUp inside = activate.
         _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
+        var r8bPressActivated = _awardNextLevelRequested;
+        _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = AwardPrimaryRect.GetCenter() });
         var r8bPersistedProfile = UserProfileStore.LoadOrCreate();
         var r8bRawProfile = File.Exists(selftestProfilePath) ? File.ReadAllText(selftestProfilePath) : string.Empty;
         var r8bClickCues = _audio.CueLog.Skip(r8bClickCuesBefore).ToList();
         Check("A NEXT LEVEL click routes the Won-persisted Level 2 + SUNFLOWER completion to nextLevel=1-2",
-            _awardNextLevelRequested && _awardCompletionPersisted && !_awardSaveFailed &&
+            !r8bPressActivated && _awardNextLevelRequested && _awardCompletionPersisted && !_awardSaveFailed &&
             _awardSavedLevel == 2 && _awardNextLevelId == "1-2" &&
             r8bPersistedProfile.Level == 2 && r8bPersistedProfile.Unlocks.Contains("SUNFLOWER") &&
             r8bRawProfile.Contains("SUNFLOWER") && r8bRawProfile.Contains("\"Level\"") &&

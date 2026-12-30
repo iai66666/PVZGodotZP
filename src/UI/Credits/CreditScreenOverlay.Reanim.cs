@@ -5,6 +5,7 @@ using System.Linq;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
 
@@ -15,11 +16,8 @@ public sealed partial class CreditScreenOverlay
     private ReanimDefinition? _phaseDef;
     private readonly List<ReanimPlayer> _stagePlayers = new();
     private readonly List<ReanimPlayer> _attachmentPlayers = new();
-    private readonly Dictionary<ReanimPlayer, int> _playerGroup = new();
-    private readonly Dictionary<ReanimPlayer, int> _playerParentTrack = new();
-    private sealed class CreditBlinkState { public ReanimPlayer Player = null!; public ReanimPlayer Host = null!; }
+    private sealed class CreditBlinkState { public ReanimPlayer Player = null!; public CreditHost Host = null!; }
     private readonly List<CreditBlinkState> _creditBlinks = new();
-    private readonly Dictionary<int, Node2D> _attachmentRoots = new();
     private CreditScreenDrawLayer? _phasePreLayer;
     private CreditScreenDrawLayer? _bgFxLayer;
     private CreditScreenDrawLayer? _midFxLayer;
@@ -27,46 +25,76 @@ public sealed partial class CreditScreenOverlay
     private Control? _doorClipControl;
     private PoolWaterEffect? _poolEffect;
     private int _creditsPoolCounter;
-    private readonly Dictionary<ReanimPlayer, Dictionary<string, CreditAttachment>> _attachments = new();
+    private readonly Dictionary<ReanimPlayer, Dictionary<int, CreditAttachment>> _attachments = new();
     private readonly Dictionary<ReanimDefinition, List<ReanimTrack>> _textTrackCache = new();
     private readonly HashSet<string> _attachmentWarned = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(ReanimPlayer Host, int TrackIndex), Node2D> _attachContainers = new();
+    private readonly List<CreditScreenDrawLayer> _textLayers = new();
+    private readonly List<CanvasItem> _phaseRedrawItems = new();
+    private readonly List<ReanimPlayer> _attachmentHostClocks = new();
+    private readonly List<ReanimPlayer> _rootHostClocks = new();
+    private CreditHost? _rootHost;
+    private ReanimPlayer? _mainClock;
+
+    /// <summary>One reanimation host (the root credits reanim or an attached sub-reanim).
+    /// Clock keeps the 100 Hz clip state; Players = clock + every per-track image player
+    /// split out so attachers and text draw at their exact 1051 track position.</summary>
+    private sealed class CreditHost
+    {
+        public ReanimDefinition Def = null!;
+        public ReanimPlayer Clock = null!;
+        public readonly List<ReanimPlayer> Players = new();
+        public string Label = "all";
+        public int StartFrame;
+        public int EndFrame;
+        public bool Loop;
+        public float Rate = 12f;
+        public Color ColorOverride = Colors.White;
+        public bool HasEverAttached;
+        public readonly List<CreditScreenDrawLayer> TextLayers = new();
+    }
 
     private sealed class CreditAttachment
     {
         public ReanimPlayer Host = null!;
         public string HostTrack = "";
-        public ReanimPlayer? Child;
+        public int HostTrackIndex;
+        public CreditHost? ChildHost;
+        public ReanimPlayer? Child => ChildHost?.Clock;
         public string Signature = "";
         public string ReanimName = "";
         public string AnimTrack = "";
         public float Rate = 12f;
         public bool Loop = true;
         public bool Hold;
+        public int StartFrame;
+        public int EndFrame;
     }
 
-    private bool StageFinished => _stagePlayers.Count > 0 && _stagePlayers[0].IsFinished;
+    private bool StageFinished => _mainClock is { IsFinished: true };
 
     private void AdvanceStage(float delta)
     {
-        if (_stagePlayers.Count == 0) return;
-        foreach (var p in _stagePlayers)
+        if (_rootHost == null || _mainClock == null) return;
+        for (var i = 0; i < _stagePlayers.Count; i++)
         {
+            var p = _stagePlayers[i];
+            if (!GodotObject.IsInstanceValid(p) || p.IsQueuedForDeletion()) continue;
             p.Advance(delta);
             p.QueueRedraw();
         }
-        UpdateAttachmentsFor(_stagePlayers);
-        if (_attachmentPlayers.Count > 0)
+        // 1051 Reanimation::Update updates the root, creates its attachment children, then
+        // EffectSystem::Update advances those children (which may create grandchildren).
+        UpdateAttachmentsFor(_rootHostClocks);
+        for (var i = 0; i < _attachmentPlayers.Count; i++)
         {
-            for (var i = 0; i < _attachmentPlayers.Count; i++)
-            {
-                var p = _attachmentPlayers[i];
-                if (!GodotObject.IsInstanceValid(p) || p.IsQueuedForDeletion()) continue;
-                p.Advance(delta);
-                p.QueueRedraw();
-            }
-            UpdateAttachmentsFor(_attachmentPlayers);
-            AdvanceCreditBlinks(delta);
+            var p = _attachmentPlayers[i];
+            if (!GodotObject.IsInstanceValid(p) || p.IsQueuedForDeletion()) continue;
+            p.Advance(delta);
+            p.QueueRedraw();
         }
+        UpdateAttachmentsFor(_attachmentHostClocks);
+        AdvanceCreditBlinks(delta);
     }
 
     private void BeginPhase(int phase)
@@ -82,65 +110,34 @@ public sealed partial class CreditScreenOverlay
             return;
         }
         ClearStage();
-        _phaseDef = Assets.Reanim(defName); // ClearStage must not clear the definition
+        _phaseDef = Assets.Reanim(defName);
         _textTrackCache.Remove(_phaseDef, out _);
         var groups = ComputeRenderGroups(_phaseDef, phase);
         var counts = new int[4];
-        // 1051 Draw draws clipped background rectangles (Main2/Main3 first 125 frames) BEFORE
-        // reanim group 1. It is a real CanvasItem child that precedes the group players.
-        _phasePreLayer = new CreditScreenDrawLayer { Name = "CreditClippedBackgrounds", Size = new Vector2(BoardWidth, BoardHeight), MouseFilter = MouseFilterEnum.Ignore, DrawAction = DrawClippedBackgrounds };
+        foreach (var t in _phaseDef.Tracks) counts[groups[t.Name]]++;
+
+        // 1051 CreditScreen::Draw layer order:
+        //   clipped boxes -> group1 -> pool/door overlay -> group0 ->
+        //   clip x>=48 [disco / fog machine -> group2] -> door+chimney masks ->
+        //   group3 -> particles -> fog -> group3 -> brain.
+        // A render group's tracks are split into per-track image players, text layers and
+        // attacher containers at their exact definition order (DrawRenderGroup iterates tracks
+        // and draws attachments inline after the hosting track).
+        _phasePreLayer = MakeFx("CreditClippedBackgrounds", DrawClippedBackgrounds);
         _stageRoot.AddChild(_phasePreLayer);
+        RegisterPhaseRedraw(_phasePreLayer);
 
-        ReanimPlayer AddStagePlayer(int group, Node2D parent)
-        {
-            var visible = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var t in _phaseDef.Tracks)
-                if (groups.TryGetValue(t.Name, out var g) ? g == group : group == 0)
-                    visible.Add(t.Name);
-            var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var t in _phaseDef.Tracks)
-                if (!visible.Contains(t.Name)) hidden.Add(t.Name);
-            var player = new ReanimPlayer
-            {
-                Name = $"CreditStage_{defName}_Group{group}",
-                AutoAdvance = false,
-                Visible = true,
-            };
-            parent.AddChild(player);
-            _playerGroup[player] = group;
-            player.ConfigureFrameRange(_phaseDef, $"credit_{defName}_g{group}", 0, _phaseDef.TimelineFrames - 1, false, 1f);
-            player.SetProcess(false);
-            foreach (var h in hidden) player.HiddenTracks.Add(h);
-            _stagePlayers.Add(player);
-            _playerDrawOrder.Add(group);
-            counts[group] = visible.Count;
-            return player;
-        }
-        Node2D AddAttachmentRoot(int group, Node2D parent)
-        {
-            // Attachment children are standalone ReanimPlayers drawn AFTER the host group player
-            // with a hand-composed absolute OverlayTransform (avoiding AttachInline's O(tracks)
-            // CanvasItem layer rebuild per new dancer).
-            var root = new Node2D { Name = $"CreditAttachLayer{group}" };
-            parent.AddChild(root);
-            _attachmentRoots[group] = root;
-            return root;
-        }
-        CreditScreenDrawLayer MakeFx(string name, Action<CanvasItem> draw) => new()
-        {
-            Name = name, Size = new Vector2(BoardWidth, BoardHeight), MouseFilter = MouseFilterEnum.Ignore, DrawAction = draw,
-        };
+        _rootHost = CreateHost(_phaseDef, "credit_root_", 0, _phaseDef.TimelineFrames - 1,
+            false, 1f, _stageRoot, _stagePlayers);
+        _mainClock = _rootHost.Clock;
+        _rootHostClocks.Add(_mainClock);
 
-        // Exact 1051 Draw layer order:
-        //   clipped-bg -> group1 -> [pool effect / door bottom overlay] -> group0 ->
-        //   clip x>=48 [disco quads / fog machine -> group2] -> door+chimney masks -> group3
-        AddStagePlayer(1, _stageRoot);
-        AddAttachmentRoot(1, _stageRoot);
+        BuildHostSequence(_rootHost, 1, _stageRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
         _bgFxLayer = MakeFx("CreditBackgroundEffects", DrawBackgroundEffects);
         _stageRoot.AddChild(_bgFxLayer);
+        RegisterPhaseRedraw(_bgFxLayer);
 
-        AddStagePlayer(0, _stageRoot);
-        AddAttachmentRoot(0, _stageRoot);
+        BuildHostSequence(_rootHost, 0, _stageRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
 
         _doorClipControl = new Control
         {
@@ -152,18 +149,186 @@ public sealed partial class CreditScreenOverlay
         _stageRoot.AddChild(_doorClipControl);
         _midFxLayer = MakeFx("CreditMidEffects", DrawMidEffects);
         doorClipInner.AddChild(_midFxLayer);
-        AddStagePlayer(2, doorClipInner);
-        AddAttachmentRoot(2, doorClipInner);
+        RegisterPhaseRedraw(_midFxLayer);
+        BuildHostSequence(_rootHost, 2, doorClipInner, _stagePlayers, skipAttachments: false, groupMap: groups);
 
         _maskFxLayer = MakeFx("CreditMaskEffects", DrawMaskEffects);
         _stageRoot.AddChild(_maskFxLayer);
+        RegisterPhaseRedraw(_maskFxLayer);
 
-        AddStagePlayer(3, _stageRoot);
-        AddAttachmentRoot(3, _stageRoot);
+        BuildHostSequence(_rootHost, 3, _stageRoot, _stagePlayers, skipAttachments: false, groupMap: groups);
+
+        _effectsLayer = MakeFx("CreditEffectsLayer", DrawCreditEffects);
+        _stageRoot.AddChild(_effectsLayer);
+        RegisterPhaseRedraw(_effectsLayer);
+
+        _phaseParticleLayer = new ParticleStateLayer
+        {
+            Name = "CreditParticleLayer", TextureResolver = Assets.Texture, Source = () => _creditParticleStates,
+        };
+        _stageRoot.AddChild(_phaseParticleLayer);
+        RegisterPhaseRedraw(_phaseParticleLayer);
+
+        _fogLayer = MakeFx("CreditFogEffectLayer", DrawFogGrid);
+        _stageRoot.AddChild(_fogLayer);
+        RegisterPhaseRedraw(_fogLayer);
+
+        // 1051 CreditScreen.cpp 973 + 989: DrawRenderGroup(3) is called twice, once before the
+        // particle pass and once after the fog effect. The second pass has no stored group-3
+        // attacher in the shipped credits (cattail attacher is unused); images + text are cloned.
+        BuildHostSequence(_rootHost, 3, _stageRoot, _stagePlayers, skipAttachments: true);
+
+        _brainLayer = MakeFx("CreditBrainLayer", DrawBrainLayer);
+        _stageRoot.AddChild(_brainLayer);
+        RegisterPhaseRedraw(_brainLayer);
 
         _loadedDefinitionCounts.Add(_phaseDef.Tracks.Count);
         GD.Print($"CREDITS phase={phase} def={defName} fps={_phaseDef.Fps} frames={_phaseDef.TimelineFrames} tracks={_phaseDef.Tracks.Count} " +
-                 $"groups1/0/2/3={counts[1]}/{counts[0]}/{counts[2]}/{counts[3]} texts={GetTextTracks(_phaseDef).Count}");
+                 $"groups1/0/2/3={counts[1]}/{counts[0]}/{counts[2]}/{counts[3]} texts={GetTextTracks(_phaseDef).Count} " +
+                 $"hosts={1 + _attachmentHostClocks.Count}");
+    }
+
+    private CreditHost CreateHost(ReanimDefinition def, string namePrefix, int startFrame, int endFrame,
+        bool loop, float speed, Node2D parent, List<ReanimPlayer> advanceList)
+    {
+        var clock = new ReanimPlayer
+        {
+            Name = namePrefix + "Clock", AutoAdvance = false, Visible = true,
+        };
+        parent.AddChild(clock);
+        clock.SetProcess(false);
+        clock.ConfigureFrameRange(def, namePrefix + "clip", startFrame, endFrame, loop, speed);
+        foreach (var t in def.Tracks) clock.HiddenTracks.Add(t.Name);
+        var host = new CreditHost
+        {
+            Def = def, Clock = clock, Label = namePrefix + "clip", StartFrame = startFrame, EndFrame = endFrame,
+            Loop = loop, Rate = def.Fps * speed,
+        };
+        host.Players.Add(clock);
+        advanceList.Add(clock);
+        _hostByClock[clock] = host;
+        RegisterPhaseRedraw(clock);
+        return host;
+    }
+
+    private static bool IsAttacherTrackName(string name) =>
+        name.StartsWith("attacher__", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TrackHasImage(ReanimDefinition def, ReanimTrack track)
+    {
+        foreach (var f in track.Frames)
+            if (f.F >= 0f && !string.IsNullOrEmpty(f.Image) && def.GetTexture(f.Image) != null)
+                return true;
+        return false;
+    }
+
+    /// <summary>Split one host's render group into the source track order: consecutive image
+    /// tracks form one ReanimPlayer, text tracks a text layer, attacher tracks an attachment
+    /// container drawn immediately after the track's own image (1051 DrawRenderGroup 865-877).</summary>
+    private void BuildHostSequence(CreditHost host, int? rootGroup, Node2D parent,
+        List<ReanimPlayer> advanceList, bool skipAttachments, Dictionary<string, int>? groupMap = null)
+    {
+        var def = host.Def;
+        var textSet = new HashSet<ReanimTrack>(GetTextTracks(def));
+        var run = new List<ReanimTrack>();
+        var textRun = new List<ReanimTrack>();
+        var runSerial = 0;
+        var textSerial = 0;
+
+        void FlushImages()
+        {
+            if (run.Count == 0) return;
+            var names = new HashSet<string>(run.Select(t => t.Name), StringComparer.OrdinalIgnoreCase);
+            var p = new ReanimPlayer
+            {
+                Name = host.Clock.Name + "_img" + (++runSerial), AutoAdvance = false, Visible = true,
+            };
+            parent.AddChild(p);
+            p.SetProcess(false);
+            p.ConfigureFrameRange(def, host.Label, host.StartFrame, host.EndFrame, host.Loop, host.Rate / Math.Max(0.001f, def.Fps));
+            foreach (var t in def.Tracks)
+                if (!names.Contains(t.Name)) p.HiddenTracks.Add(t.Name);
+            p.Tint = host.ColorOverride;
+            p.OverlayTransform = host.Clock.OverlayTransform;
+            advanceList.Add(p);
+            host.Players.Add(p);
+            RegisterPhaseRedraw(p);
+            run.Clear();
+        }
+
+        void FlushText()
+        {
+            if (textRun.Count == 0) return;
+            var tracks = textRun.ToArray();
+            var layer = MakeFx(host.Clock.Name + "_text" + (++textSerial), canvas => DrawTextTracksForHost(canvas, host, tracks));
+            parent.AddChild(layer);
+            _textLayers.Add(layer);
+            host.TextLayers.Add(layer);
+            RegisterPhaseRedraw(layer);
+            textRun.Clear();
+        }
+
+        void AddAttachContainer(ReanimTrack track)
+        {
+            if (skipAttachments) return;
+            if (_attachContainers.ContainsKey((host.Clock, track.Index))) return;
+            var container = new Node2D { Name = $"{host.Clock.Name}_attach_{track.Index}" };
+            parent.AddChild(container);
+            _attachContainers[(host.Clock, track.Index)] = container;
+        }
+
+        foreach (var track in def.Tracks)
+        {
+            if (rootGroup is { } want)
+            {
+                var assigned = groupMap != null && groupMap.TryGetValue(track.Name, out var g) ? g : 0;
+                if (assigned != want) continue;
+            }
+
+            var hasImage = TrackHasImage(def, track);
+            var isText = !hasImage && textSet.Contains(track);
+            var isAttacher = IsAttacherTrackName(track.Name);
+
+            if (isText)
+            {
+                FlushImages();
+                textRun.Add(track);
+                if (isAttacher) { FlushText(); AddAttachContainer(track); }
+                continue;
+            }
+            if (isAttacher)
+            {
+                if (hasImage) run.Add(track);
+                FlushText();
+                FlushImages();
+                AddAttachContainer(track);
+                continue;
+            }
+            if (hasImage)
+            {
+                FlushText();
+                run.Add(track);
+                continue;
+            }
+        }
+        FlushImages();
+        FlushText();
+    }
+
+    private void RegisterPhaseRedraw(CanvasItem item)
+    {
+        if (!_phaseRedrawItems.Contains(item)) _phaseRedrawItems.Add(item);
+    }
+
+    private void QueueAllLayersRedraw()
+    {
+        for (var i = 0; i < _phaseRedrawItems.Count; i++)
+        {
+            var item = _phaseRedrawItems[i];
+            if (GodotObject.IsInstanceValid(item)) item.QueueRedraw();
+        }
+        if (GodotObject.IsInstanceValid(_postLayer)) _postLayer.QueueRedraw();
+        QueueRedraw();
     }
 
     private void EnterPhase(int phase)
@@ -207,17 +372,30 @@ public sealed partial class CreditScreenOverlay
         _stagePlayers.Clear();
         _attachmentPlayers.Clear();
         _attachments.Clear();
-        _playerGroup.Clear();
-        _playerParentTrack.Clear();
         _creditBlinks.Clear();
-        _attachmentRoots.Clear();
-        _playerDrawOrder.Clear();
+        _attachContainers.Clear();
+        _textLayers.Clear();
+        _phaseRedrawItems.Clear();
+        _attachmentHostClocks.Clear();
+        _rootHostClocks.Clear();
+        _hostByClock.Clear();
+        _rootHost = null;
+        _mainClock = null;
         _phasePreLayer = null;
         _bgFxLayer = null;
         _midFxLayer = null;
         _maskFxLayer = null;
         _doorClipControl = null;
+        _effectsLayer = null;
+        _phaseParticleLayer = null;
+        _fogLayer = null;
+        _brainLayer = null;
     }
+
+    private CreditScreenDrawLayer MakeFx(string name, Action<CanvasItem> draw) => new()
+    {
+        Name = name, Size = new Vector2(BoardWidth, BoardHeight), MouseFilter = MouseFilterEnum.Ignore, DrawAction = draw,
+    };
 
     /// <summary>1051 CreditScreen::PlayReanim AssignRenderGroupToPrefix calls per phase.</summary>
     private static Dictionary<string, int> ComputeRenderGroups(ReanimDefinition def, int phase)
@@ -256,7 +434,9 @@ public sealed partial class CreditScreenOverlay
         {
             foreach (var f in t.Frames)
             {
-                if (!string.IsNullOrEmpty(f.Text))
+                // 1051 DrawTrack draws text only when mFont != null && *mText != 0.
+                // Attacher placeholder tracks carry text with no font and are never visible text.
+                if (!string.IsNullOrEmpty(f.Text) && !string.IsNullOrEmpty(f.Font))
                 {
                     list.Add(t);
                     break;
@@ -281,12 +461,15 @@ public sealed partial class CreditScreenOverlay
     }
 
     // ---------------------------------------------------------------- attachments
+    private readonly Dictionary<ReanimPlayer, CreditHost> _hostByClock = new();
+
     private void UpdateAttachmentsFor(List<ReanimPlayer> hosts)
     {
         for (var hi = 0; hi < hosts.Count; hi++)
         {
             var host = hosts[hi];
             if (!GodotObject.IsInstanceValid(host) || host.Definition == null || host.CurrentAnimation == null) continue;
+            if (!_hostByClock.TryGetValue(host, out var hostObj)) continue;
             var def = host.Definition;
             var anim = host.CurrentAnimation;
             var cursor = host.Cursor;
@@ -295,16 +478,15 @@ public sealed partial class CreditScreenOverlay
             var beforeIdx = Math.Min(anim.StartFrame + local, def.TimelineFrames - 1);
             foreach (var track in def.Tracks)
             {
-                if (!track.Name.StartsWith("attacher__", StringComparison.OrdinalIgnoreCase)) continue;
-                if (host.HiddenTracks.Contains(track.Name)) continue;
+                if (!IsAttacherTrackName(track.Name)) continue;
                 var fr = track.Frames[Math.Clamp(beforeIdx, 0, track.Frames.Length - 1)];
                 if (fr.F < 0f || string.IsNullOrEmpty(fr.Text) ||
                     !TryParseAttacher(fr.Text, out var name, out var animTrack, out var rate, out var loopType))
                 {
-                    RemoveAttachment(host, track.Name);
+                    RemoveAttachment(host, track.Index);
                     continue;
                 }
-                EnsureAttachment(host, track, name, animTrack, rate, loopType, beforeIdx);
+                EnsureAttachment(hostObj, host, track, name, animTrack, rate, loopType);
             }
         }
     }
@@ -351,12 +533,62 @@ public sealed partial class CreditScreenOverlay
         return reanimName.Trim().Length > 0;
     }
 
-    private void EnsureAttachment(ReanimPlayer host, ReanimTrack hostTrack, string reanimName, string animTrack,
-        float rate, CreditAttachLoop loopType, int frameIndex)
+    /// <summary>1051 Reanimation::GetFramesForLayer: first and last transform index where the
+    /// named track has mFrame >= 0. Unlike the animation table this is inclusive of gaps.</summary>
+    private static (int Start, int End) TrackLayerRange(ReanimDefinition def, string trackName)
+    {
+        var track = def.FindTrack(trackName);
+        if (track != null)
+        {
+            var first = -1; var last = -1;
+            for (var i = 0; i < track.Frames.Length; i++)
+                if (track.Frames[i].F >= 0f) { if (first < 0) first = i; last = i; }
+            if (first >= 0) return (first, last);
+        }
+        var anim = def.FindAnimation(trackName);
+        if (anim != null) return (anim.StartFrame, anim.EndFrame);
+        return (0, Math.Max(0, def.TimelineFrames - 1));
+    }
+
+    private static Color MultiplyColor(Color a, Color b) => new(
+        Mathf.Clamp(a.R * b.R, 0f, 1f), Mathf.Clamp(a.G * b.G, 0f, 1f),
+        Mathf.Clamp(a.B * b.B, 0f, 1f), Mathf.Clamp(a.A * b.A, 0f, 1f));
+
+    private static float TrackAlphaAt(CreditHost host, ReanimTrack track, out int beforeIdx, out int afterIdx, out float frac)
+    {
+        var anim = host.Clock.CurrentAnimation;
+        var count = Math.Max(1, anim?.FrameCount ?? 1);
+        var cursor = Mathf.Clamp(host.Clock.Cursor, 0f, Math.Max(0f, count - 0.0001f));
+        var localBefore = Math.Clamp((int)MathF.Floor(cursor), 0, count - 1);
+        var start = anim?.StartFrame ?? 0;
+        beforeIdx = Math.Clamp(start + localBefore, 0, track.Frames.Length - 1);
+        afterIdx = Math.Clamp(start + Math.Min(localBefore + 1, count - 1), 0, track.Frames.Length - 1);
+        frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
+        return Mathf.Lerp(track.Frames[beforeIdx].A, track.Frames[afterIdx].A, frac);
+    }
+
+    private static Transform2D TrackTransformAt(CreditHost host, ReanimTrack track, int frameIndex)
+    {
+        var f = track.Frames[Math.Clamp(frameIndex, 0, track.Frames.Length - 1)];
+        return ReanimPlayer.BuildMatrix(f.X, f.Y, f.Kx, f.Ky, f.Sx, f.Sy);
+    }
+
+    private static Transform2D TrackTransformCurrent(CreditHost host, ReanimTrack track, out int beforeIdx, out int afterIdx, out float frac)
+    {
+        TrackAlphaAt(host, track, out beforeIdx, out afterIdx, out frac);
+        var b = track.Frames[Math.Clamp(beforeIdx, 0, track.Frames.Length - 1)];
+        var a = track.Frames[Math.Clamp(afterIdx, 0, track.Frames.Length - 1)];
+        return ReanimPlayer.BuildMatrix(
+            Mathf.Lerp(b.X, a.X, frac), Mathf.Lerp(b.Y, a.Y, frac), Mathf.Lerp(b.Kx, a.Kx, frac),
+            Mathf.Lerp(b.Ky, a.Ky, frac), Mathf.Lerp(b.Sx, a.Sx, frac), Mathf.Lerp(b.Sy, a.Sy, frac));
+    }
+
+    private void EnsureAttachment(CreditHost hostObj, ReanimPlayer host, ReanimTrack hostTrack, string reanimName,
+        string animTrack, float rate, CreditAttachLoop loopType)
     {
         if (!_attachments.TryGetValue(host, out var map))
         {
-            map = new Dictionary<string, CreditAttachment>(StringComparer.OrdinalIgnoreCase);
+            map = new Dictionary<int, CreditAttachment>();
             _attachments[host] = map;
         }
         var def = Assets.Reanim(reanimName);
@@ -364,210 +596,232 @@ public sealed partial class CreditScreenOverlay
         {
             if (_attachmentWarned.Add("def:" + reanimName))
                 GD.PushWarning($"CREDITS attachment definition missing: {reanimName} (host {host.Definition?.Name}:{hostTrack.Name})");
-            RemoveAttachment(host, hostTrack.Name);
+            RemoveAttachment(host, hostTrack.Index);
             return;
         }
-        if (!map.TryGetValue(hostTrack.Name, out var att))
+        // 1051 TrackInstance key is the track index, not the name. Credits_Main* ship duplicate
+        // track names (attacher__Stage2 text + image; two attacher__ZombieArmy2), so a name map
+        // deleted one attachment per tick / shared one dancer between two tracks.
+        if (!map.TryGetValue(hostTrack.Index, out var att))
         {
-            att = new CreditAttachment { Host = host, HostTrack = hostTrack.Name };
-            map[hostTrack.Name] = att;
+            att = new CreditAttachment { Host = host, HostTrack = hostTrack.Name, HostTrackIndex = hostTrack.Index };
+            map[hostTrack.Index] = att;
         }
 
         var loop = loopType == CreditAttachLoop.Loop;
-        var before = animTrack.Length > 0 ? def.FindAnimation(animTrack) : null;
-        if (animTrack.Length > 0 && before == null)
-        {
-            if (_attachmentWarned.Add("anim:" + reanimName + "/" + animTrack))
-                GD.PushWarning($"CREDITS attachment animation missing: {reanimName}/{animTrack}");
-        }
-        var start = before?.StartFrame ?? 0;
-        var end = before?.EndFrame ?? Math.Max(0, def.TimelineFrames - 1);
-        var label = animTrack.Length > 0 && before != null ? animTrack : "all";
-        var signature = def.Name + "|" + label + "|" + start + "|" + end + "|" + loop + "|" + rate.ToString(CultureInfo.InvariantCulture);
-        var needPlay = false;
+        var (start, end) = animTrack.Length > 0 ? TrackLayerRange(def, animTrack) : (0, Math.Max(0, def.TimelineFrames - 1));
+        if (animTrack.Length > 0 && def.FindTrack(animTrack) == null && def.FindAnimation(animTrack) == null &&
+            _attachmentWarned.Add("anim:" + reanimName + "/" + animTrack))
+            GD.PushWarning($"CREDITS attachment animation missing: {reanimName}/{animTrack}");
+        var label = animTrack.Length > 0 ? animTrack : "all";
+        var speed = rate / Math.Max(0.001f, def.Fps);
+        var signature = def.Name + "|" + start + "|" + end + "|" + rate.ToString(CultureInfo.InvariantCulture);
 
-        if (att.Child == null || !GodotObject.IsInstanceValid(att.Child) || !ReferenceEquals(att.Child.Definition, def))
+        var createdNew = att.ChildHost == null || !GodotObject.IsInstanceValid(att.ChildHost.Clock) ||
+            !ReferenceEquals(att.ChildHost.Def, def);
+        if (createdNew)
         {
-            DestroyAttachmentChild(host, hostTrack.Name, att);
-            var child = new ReanimPlayer
-            {
-                Name = $"CreditAttach_{reanimName}_{host.Name}_{hostTrack.Name}",
-                AutoAdvance = false,
-                Visible = true,
-            };
-            var group = _playerGroup.TryGetValue(host, out var hg) ? hg : 0;
-            var container = _attachmentRoots.TryGetValue(group, out var cr) ? cr : _stageRoot;
-            container.AddChild(child);
-            child.SetProcess(false);
-            child.ConfigureFrameRange(def, "credit_attach_all", 0, Math.Max(0, def.TimelineFrames - 1), loop, rate / Math.Max(0.001f, def.Fps));
-            att.Child = child;
-            _attachmentPlayers.Add(child);
-            _playerGroup[child] = group;
-            // 1051 TurnOffTongues: recursion passes the host track index; Zombie_credits_dance
-            // hides anim_tongue unless aParentTrack % 4 == 1.
-            _playerParentTrack[child] = hostTrack.Index;
+            if (att.ChildHost != null) DestroyAttachmentHost(att.ChildHost);
+            var container = _attachContainers.TryGetValue((host, hostTrack.Index), out var parentNode)
+                ? parentNode : _stageRoot;
+            var childHost = CreateHost(def, $"CreditAttach_{reanimName}_{host.Name}_{hostTrack.Index}_",
+                start, end, loop, speed, container, _attachmentPlayers);
+            childHost.Label = label;
+            childHost.Rate = rate;
+            _attachmentHostClocks.Add(childHost.Clock);
+            att.ChildHost = childHost;
+            // 1051 TurnOffTongues recurses with the hosting track index: a Zombie_credits_dance
+            // child hides anim_tongue unless aParentTrack % 4 == 1.
             if (def.Name.Equals("Zombie_credits_dance", StringComparison.OrdinalIgnoreCase) && hostTrack.Index % 4 != 1)
-                child.HiddenTracks.Add("anim_tongue");
-            needPlay = true;
+                foreach (var p in childHost.Players) p.HiddenTracks.Add("anim_tongue");
+            BuildHostSequence(childHost, null, container, _attachmentPlayers, skipAttachments: false);
         }
-        var c = att.Child!;
-        if (!string.Equals(att.Signature, signature, StringComparison.Ordinal) || needPlay)
+        var child = att.ChildHost!;
+        if (!createdNew && (att.StartFrame != start || att.EndFrame != end))
         {
-            c.PlayFrameRange(label, start, end, loop, rate / Math.Max(0.001f, def.Fps));
-            att.Signature = signature;
+            // 1051 UpdateAttacherTrack: StartBlend(20) then SetFramesForLayer on a range change.
+            foreach (var p in child.Players) p.StartBlend(20);
+            foreach (var p in child.Players) p.PlayFrameRange(label, start, end, loop, speed);
         }
-        c.Speed = rate / Math.Max(0.001f, def.Fps);
-        c.OverlayTransform = host.OverlayTransform * host.GetTrackTransform(hostTrack.Name);
-        c.Visible = true;
+        att.StartFrame = start;
+        att.EndFrame = end;
+        child.StartFrame = start;
+        child.EndFrame = end;
+        child.Rate = rate;
+        child.Label = label;
+        child.Loop = loop;
+        child.Rate = rate;
+        foreach (var p in child.Players)
+        {
+            p.Speed = speed;
+            p.SetLoop(loop);
+        }
+        // 1051 UpdateAttacherTrack + AttachmentPropogateColor: child color override = parent
+        // color override * host track color, alpha *= host track transform alpha.
+        TrackAlphaAt(hostObj, hostTrack, out _, out _, out _);
+        var parentAlpha = SampleTrackAlphaCurrent(hostObj, hostTrack);
+        var effective = MultiplyColor(hostObj.ColorOverride, new Color(1f, 1f, 1f, parentAlpha));
+        child.ColorOverride = effective;
+        var overlay = TrackTransformCurrent(hostObj, hostTrack, out _, out _, out _);
+        if (!hostObj.HasEverAttached)
+        {
+            var basePose = TrackTransformAt(hostObj, hostTrack, hostObj.StartFrame);
+            overlay = overlay * basePose.AffineInverse();
+        }
+        hostObj.HasEverAttached = true;
+        foreach (var p in child.Players)
+        {
+            p.OverlayTransform = hostObj.Clock.OverlayTransform * overlay;
+            p.Tint = effective;
+            p.QueueRedraw();
+        }
         att.ReanimName = reanimName;
         att.AnimTrack = animTrack;
         att.Rate = rate;
         att.Loop = loop;
         att.Hold = loopType == CreditAttachLoop.Hold;
+        att.Signature = signature;
     }
 
-    private void DestroyAttachmentChild(ReanimPlayer host, string hostTrackName, CreditAttachment att)
+    private static float SampleTrackAlphaCurrent(CreditHost host, ReanimTrack track)
     {
-        if (att.Child == null) return;
-        var child = att.Child;
-        att.Child = null;
-        DestroyAttachmentSubtree(child);
+        var anim = host.Clock.CurrentAnimation;
+        var count = Math.Max(1, anim?.FrameCount ?? 1);
+        var cursor = Mathf.Clamp(host.Clock.Cursor, 0f, Math.Max(0f, count - 0.0001f));
+        var local = Math.Clamp((int)MathF.Floor(cursor), 0, count - 1);
+        var start = anim?.StartFrame ?? 0;
+        var bIdx = Math.Clamp(start + local, 0, track.Frames.Length - 1);
+        var aIdx = Math.Clamp(start + Math.Min(local + 1, count - 1), 0, track.Frames.Length - 1);
+        var frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
+        return Mathf.Lerp(track.Frames[bIdx].A, track.Frames[aIdx].A, frac);
     }
 
-    /// <summary>Remove an attachment and every attachment hosted by its own sub-tracks.</summary>
-    private void DestroyAttachmentSubtree(ReanimPlayer child)
+    private void DestroyAttachmentHost(CreditHost childHost)
     {
-        if (child == null) return;
-        if (_attachments.TryGetValue(child, out var nested))
+        var clock = childHost.Clock;
+        if (_attachments.TryGetValue(clock, out var nested))
         {
             foreach (var nestedAtt in nested.Values.ToArray())
-                if (nestedAtt.Child != null) DestroyAttachmentSubtree(nestedAtt.Child);
-            _attachments.Remove(child);
+                if (nestedAtt.ChildHost != null) DestroyAttachmentHost(nestedAtt.ChildHost);
+            _attachments.Remove(clock);
         }
-        _attachmentPlayers.Remove(child);
-        _playerGroup.Remove(child);
-        _playerParentTrack.Remove(child);
-        if (!GodotObject.IsInstanceValid(child)) return;
-        child.GetParent()?.RemoveChild(child);
-        child.QueueFree();
+        // Containers belong to this host's sequence (the parent's track container is NOT freed).
+        foreach (var key in _attachContainers.Keys.Where(k => k.Host == clock).ToArray())
+        {
+            if (_attachContainers.Remove(key, out var container) && GodotObject.IsInstanceValid(container))
+            {
+                container.GetParent()?.RemoveChild(container);
+                container.QueueFree();
+            }
+        }
+        foreach (var layer in childHost.TextLayers)
+        {
+            if (!GodotObject.IsInstanceValid(layer)) continue;
+            layer.GetParent()?.RemoveChild(layer);
+            layer.QueueFree();
+        }
+        foreach (var p in childHost.Players)
+        {
+            _attachmentPlayers.Remove(p);
+            _hostByClock.Remove(p);
+            if (!GodotObject.IsInstanceValid(p)) continue;
+            p.GetParent()?.RemoveChild(p);
+            p.QueueFree();
+        }
+        _hostByClock.Remove(clock);
+        _attachmentHostClocks.Remove(clock);
     }
 
-    private void RemoveAttachment(ReanimPlayer host, string hostTrackName)
+    private void RemoveAttachment(ReanimPlayer host, int hostTrackIndex)
     {
         if (!_attachments.TryGetValue(host, out var map)) return;
-        if (!map.Remove(hostTrackName, out var att)) return;
-        DestroyAttachmentChild(host, hostTrackName, att);
+        if (!map.Remove(hostTrackIndex, out var att)) return;
+        if (att.ChildHost != null) DestroyAttachmentHost(att.ChildHost);
     }
 
-    // ---------------------------------------------------------------- text over the reanim groups
-    private void DrawStageText(CanvasItem canvas)
+    // ---------------------------------------------------------------- text tracks
+    /// <summary>1051 Reanimator::DrawTrack text rules: transform sampled from before/after
+    /// (position/skew/scale/alpha interpolated); StringWidth from the unscaled font; matrix
+    /// T(-w/2, ascent) * Transform * overlay * T(-0.5,-0.5); DrawTrack returns false when the
+    /// before frame is blank (mFrame &lt; 0) and when alpha &lt;= 0. Text/font come from the before
+    /// transform (GetTransformAtTime 564-566), never from the after frame.</summary>
+    private void DrawTextTracksForHost(CanvasItem canvas, CreditHost host, ReanimTrack[] tracks)
     {
         if (_phase == PhaseEnd) return;
-        foreach (var p in _stagePlayers)
-            DrawTextTracks(canvas, p, true);
-        foreach (var p in _attachmentPlayers)
-        {
-            if (!GodotObject.IsInstanceValid(p) || !p.Visible) continue;
-            DrawTextTracks(canvas, p, false);
-        }
-    }
-
-    private void DrawTextTracks(CanvasItem canvas, ReanimPlayer player, bool stage)
-    {
-        var def = player.Definition;
-        var anim = player.CurrentAnimation;
-        if (def == null || anim == null) return;
-        var texts = GetTextTracks(def);
-        if (texts.Count == 0) return;
-        var count = anim.FrameCount;
-        if (count <= 0) return;
-        var cursor = player.Cursor;
-        var localBefore = Math.Clamp((int)Math.Floor(cursor), 0, count - 1);
-        var localAfter = Math.Min(localBefore + 1, count - 1);
+        var def = host.Def;
+        var anim = host.Clock.CurrentAnimation;
+        if (anim == null) return;
+        var count = Math.Max(1, anim.FrameCount);
+        var cursor = host.Clock.Cursor;
+        var localBefore = Math.Clamp((int)MathF.Floor(Mathf.Clamp(cursor, 0f, Math.Max(0f, count - 0.0001f))), 0, count - 1);
         var beforeIdx = anim.StartFrame + localBefore;
-        var afterIdx = anim.StartFrame + localAfter;
-        var frac = Mathf.Clamp(cursor - Mathf.Floor(cursor), 0f, 1f);
-        foreach (var tr in texts)
+        var afterIdx = anim.StartFrame + Math.Min(localBefore + 1, count - 1);
+        var frac = Mathf.Clamp(cursor - MathF.Floor(cursor), 0f, 1f);
+        foreach (var tr in tracks)
         {
-            if (player.HiddenTracks.Contains(tr.Name)) continue;
             var fb = tr.Frames[Math.Clamp(beforeIdx, 0, tr.Frames.Length - 1)];
             var fa = tr.Frames[Math.Clamp(afterIdx, 0, tr.Frames.Length - 1)];
-            // 1051 DrawTrack: text is drawn only when mFont != nullptr. attacher__ tracks carry
-            // a placeholder <text> with no font; those are attachment specs, never visible text.
-            if (string.IsNullOrEmpty(fb.Font) && string.IsNullOrEmpty(fa.Font)) continue;
-            var text = !string.IsNullOrEmpty(fb.Text) ? fb.Text : fa.Text;
-            if (string.IsNullOrEmpty(text)) continue;
+            if (fb.F < 0f) continue;                       // GetTransformAtTime: blank before frame
+            if (string.IsNullOrEmpty(fb.Text)) continue;   // mText from the before transform only
+            if (string.IsNullOrEmpty(fb.Font)) continue;   // mFont from the before transform only
             var alpha = Mathf.Lerp(fb.A, fa.A, frac);
-            if (alpha <= 0.001f) continue;
+            if (alpha <= 0.0001f) continue;
+            var font = ResolveCreditTextFont(def, tr, beforeIdx, fb.Font);
+            if (font == null) continue;
+            var trackColor = ResolveCreditTextColor(def, tr, beforeIdx);
+            var color = MultiplyColor(MultiplyColor(trackColor, host.ColorOverride),
+                new Color(1f, 1f, 1f, alpha));
+            if (color.A <= 0.0001f) continue;
+            var text = fb.Text;
+            var width = font.Measure(text, 1f);
             var x = Mathf.Lerp(fb.X, fa.X, frac);
             var y = Mathf.Lerp(fb.Y, fa.Y, frac);
             var sx = Mathf.Lerp(fb.Sx, fa.Sx, frac);
             var sy = Mathf.Lerp(fb.Sy, fa.Sy, frac);
             var kx = Mathf.Lerp(fb.Kx, fa.Kx, frac);
             var ky = Mathf.Lerp(fb.Ky, fa.Ky, frac);
-            var font = ResolveCreditTextFont(def, tr, beforeIdx, stage, fb.Font ?? fa.Font);
-            if (font == null) continue;
-            var color = ResolveCreditTextColor(def, tr, beforeIdx, stage);
-            color.A = alpha;
-            if (Mathf.Abs(kx) > 0.01f || Mathf.Abs(ky) > 0.01f || Mathf.Abs(sx - sy) > 0.05f)
-            {
-                // 1051 Transform + center alignment. Rare for the credits words; keep the
-                // common no-rotation path exact and approximate rotated text with canvas space.
-                DrawRotatedCreditText(canvas, font, text, x, y, sx, sy, kx, ky, color);
-                continue;
-            }
-            var width = font.Measure(text, Mathf.Max(0.05f, sy));
-            var bounds = font.InkBounds(text, Mathf.Max(0.05f, sy));
-            var penX = x - width * 0.5f;
-            var baseline = y + font.Base * sy;
-            font.Draw(canvas, text, new Vector2(penX + bounds.Left, baseline + bounds.Top), sy, color);
+            // 1051 Reanimator.cpp 692-715: base T(-w/2, ascent), then Transform, overlay,
+            // and finally the 0.5 px track drawing nudge.
+            var local = new Transform2D(new Vector2(1f, 0f), new Vector2(0f, 1f), new Vector2(-width * 0.5f, 0f));
+            var matrix = host.Clock.OverlayTransform * ReanimPlayer.BuildMatrix(x, y, kx, ky, sx, sy) * local;
+            matrix = new Transform2D(new Vector2(1f, 0f), new Vector2(0f, 1f), new Vector2(-0.5f, -0.5f)) * matrix;
+            canvas.DrawSetTransformMatrix(matrix);
+            DrawBaselineText(canvas, font, text, 0f, font.Base, 1f, color);
+            canvas.DrawSetTransformMatrix(Transform2D.Identity);
         }
     }
 
-    /// <summary>1051 DrawTrack text matrix: translate(-width/2, ascent) then
-    /// MatrixFromTransform(x,y,kx,ky,sx,sy); TodDrawStringMatrix rasterises in that local space.
-    /// We apply the same 2D affine via CanvasItem.DrawSetTransformMatrix so sx != sy and the
-    /// rotation (kx,ky) are preserved for every text track.</summary>
-    private void DrawRotatedCreditText(CanvasItem canvas, MenuFont font, string text, float x, float y,
-        float sx, float sy, float kx, float ky, Color color)
-    {
-        if (string.IsNullOrEmpty(text)) return;
-        var width = font.Measure(text, 1f);
-        var scaleX = Mathf.Max(0.0001f, sx);
-        var scaleY = Mathf.Max(0.0001f, sy);
-        // Original: T(-w/2, mAscent) * MatrixFromTransform; its glyph top is 0 in that space.
-        // Our ink renderer places glyph top at baseline-font.Base, so T(-w/2, 0) + baseline Base.
-        var local = new Transform2D(new Vector2(1f, 0f), new Vector2(0f, 1f), new Vector2(-width * 0.5f, 0f));
-        var transform = ReanimPlayer.BuildMatrix(x, y, kx, ky, scaleX, scaleY) * local;
-        canvas.DrawSetTransformMatrix(transform);
-        DrawBaselineText(canvas, font, text, 0f, font.Base, 1f, color);
-        canvas.DrawSetTransformMatrix(Transform2D.Identity);
-    }
-
-    private MenuFont? ResolveCreditTextFont(ReanimDefinition def, ReanimTrack track, int frameIndex, bool stage, string? symbol)
+    private MenuFont? ResolveCreditTextFont(ReanimDefinition def, ReanimTrack track, int frameIndex, string symbol)
     {
         var key = "BrianneTod32";
-        if (def.Name.Equals("Credits_WeAreTheUndead", StringComparison.OrdinalIgnoreCase)) key = "BrianneTod32Black";
-        else if (stage && (_phase == PhaseMain2 || _phase == PhaseMain3) &&
-                 (track.Name.Equals("Words", StringComparison.OrdinalIgnoreCase) || track.Name.Equals("Words2", StringComparison.OrdinalIgnoreCase)) &&
-                 frameIndex < 124) key = "BrianneTod32Black";
-        else if (!string.IsNullOrEmpty(symbol))
-        {
-            if (symbol.Equals("FONT_BRIANNETOD32BLACK", StringComparison.OrdinalIgnoreCase)) key = "BrianneTod32Black";
-            else if (symbol.Equals("FONT_BRIANNETOD32", StringComparison.OrdinalIgnoreCase)) key = "BrianneTod32";
-            else if (symbol.Equals("FONT_BRIANNETOD16", StringComparison.OrdinalIgnoreCase)) key = "BrianneTod16";
-        }
+        if (def.Name.Equals("Credits_WeAreTheUndead", StringComparison.OrdinalIgnoreCase))
+            key = "BrianneTod32Black";
+        else if ((_phase == PhaseMain2 || _phase == PhaseMain3) &&
+                 (track.Name.Equals("Words", StringComparison.OrdinalIgnoreCase) ||
+                  track.Name.Equals("Words2", StringComparison.OrdinalIgnoreCase)) && frameIndex < 124)
+            key = "BrianneTod32Black";
+        else if (symbol.Equals("FONT_BRIANNETOD32BLACK", StringComparison.OrdinalIgnoreCase)) key = "BrianneTod32Black";
+        else if (symbol.Equals("FONT_BRIANNETOD32", StringComparison.OrdinalIgnoreCase)) key = "BrianneTod32";
+        else if (symbol.Equals("FONT_BRIANNETOD16", StringComparison.OrdinalIgnoreCase)) key = "BrianneTod16";
         if (_creditFonts.TryGetValue(key, out var cached)) return cached;
         var f = Assets.Font(key);
         _creditFonts[key] = f;
         return f;
     }
 
-    private Color ResolveCreditTextColor(ReanimDefinition def, ReanimTrack track, int frameIndex, bool stage)
+    private Color ResolveCreditTextColor(ReanimDefinition def, ReanimTrack track, int frameIndex)
     {
-        if (def.Name.Equals("Credits_WeAreTheUndead", StringComparison.OrdinalIgnoreCase)) return Colors.Black;
-        if (stage && (_phase == PhaseMain2 || _phase == PhaseMain3))
-            return frameIndex < 124 ? Colors.Black : Colors.White;
+        if (def.Name.Equals("Credits_WeAreTheUndead", StringComparison.OrdinalIgnoreCase))
+        {
+            // 1051 UpdateMovie 1198-1203 sets ONLY bubbletext1..3 black; ShakyText is an
+            // image track. Any other text track keeps the default white track color.
+            return track.Name.Equals("bubbletext1", StringComparison.OrdinalIgnoreCase) ||
+                   track.Name.Equals("bubbletext2", StringComparison.OrdinalIgnoreCase) ||
+                   track.Name.Equals("bubbletext3", StringComparison.OrdinalIgnoreCase)
+                ? Colors.Black : Colors.White;
+        }
+        if (_phase == PhaseMain2 || _phase == PhaseMain3)
+            return frameIndex < 124 ? Colors.Black : Colors.White; // 1051 UpdateMovie 1180-1193
         return Colors.White;
     }
 
@@ -602,10 +856,12 @@ public sealed partial class CreditScreenOverlay
         if (kind == "strobe") _creditStrobeTicks.Add(6); // PARTICLE_FULLSCREEN (flag 512) FillRect ticks
         _creditParticleSeed = unchecked(_creditParticleSeed * 1664525u + 1013904223u);
         var state = new ParticleEffectState(def, x, y, _creditParticleSeed);
-        var additive = false;
-        for (var i = 0; i < def.Emitters.Count; i++)
-            if ((def.Emitters[i].ParticleFlags & 256) != 0) additive = true;
-        if (additive) _creditParticleAdditiveStates.Add(state); else _creditParticleStates.Add(state);
+        // One ParticleStateLayer draws every normal item in _Draw and its built-in
+        // AdditivePass child draws ONLY the particles whose OWN emitter has flag 256.
+        // Routing a whole system with any additive emitter into an Add-material layer made
+        // Credits_RaysWipe's non-additive AwardGlow additive (1051 RenderParticle uses the
+        // per-emitter draw mode). Keeping every state here also preserves spawn order.
+        _creditParticleStates.Add(state);
         if (kind == "fog") _creditFogState = state;
     }
 
@@ -634,9 +890,9 @@ public sealed partial class CreditScreenOverlay
             if (left <= 0) _creditStrobeTicks.RemoveAt(i); else _creditStrobeTicks[i] = left;
         }
         // fog follows Background2 mTransX + 856, y=230 via ParticleEffectState.Translate (=SystemMove)
-        if (_creditFogState != null && _stagePlayers.Count > 0)
+        if (_creditFogState != null && _mainClock != null)
         {
-            var bg2 = SampleTrackForClip(_stagePlayers[0], "Background2");
+            var bg2 = SampleTrackForClip(_mainClock, "Background2");
             var targetX = bg2.X + 856f;
             _creditFogState.Translate(targetX - _creditFogState.CenterX, 230f - _creditFogState.CenterY);
         }
@@ -664,19 +920,23 @@ public sealed partial class CreditScreenOverlay
 
     /// <summary>1051 UpdateMovie 1398-1420: FindSubReanim(REANIM_SUNFLOWER) + SetImageOverride
     /// on track "anim_idle" for the five singing head cels and the Main3 wink.</summary>
+    private CreditHost? FindAttachmentHost(string defName)
+    {
+        for (var i = 0; i < _attachmentHostClocks.Count; i++)
+        {
+            var clock = _attachmentHostClocks[i];
+            if (!GodotObject.IsInstanceValid(clock) || !_hostByClock.TryGetValue(clock, out var host)) continue;
+            if (host.Def.Name.Equals(defName, StringComparison.OrdinalIgnoreCase)) return host;
+        }
+        return null;
+    }
+
     private void ApplySunflowerImageOverride()
     {
         if (_phase >= PhaseEnd || _phaseDef == null) return;
-        ReanimPlayer? sun = null;
-        for (var i = 0; i < _attachmentPlayers.Count; i++)
-        {
-            var p = _attachmentPlayers[i];
-            if (GodotObject.IsInstanceValid(p) && p.Definition != null &&
-                p.Definition.Name.Equals("Sunflower", StringComparison.OrdinalIgnoreCase))
-            { sun = p; break; }
-        }
-        if (sun == null) return;
-        var def = sun.Definition!;
+        var sunHost = FindAttachmentHost("Sunflower");
+        if (sunHost == null) return;
+        var def = sunHost.Def;
         if (_sunflowerAliasesRegistered.Add(def))
         {
             for (var i = 1; i <= 5; i++)
@@ -694,24 +954,22 @@ public sealed partial class CreditScreenOverlay
             5 => "IMAGE_REANIM_SUNFLOWER_HEAD_SING5",
             _ => null,
         };
-        if (symbol == null) sun.ClearTrackImageOverride("anim_idle");
-        else sun.SetTrackImageOverride("anim_idle", symbol);
+        foreach (var p in sunHost.Players)
+        {
+            if (symbol == null) p.ClearTrackImageOverride("anim_idle");
+            else p.SetTrackImageOverride("anim_idle", symbol);
+        }
         if (wink)
         {
-            // 1051 UpdateMovie 1401-1407: after the wink starts both the sunflower and the
-            // stage reanim advance backwards by one 100 Hz step per update (freeze pose).
-            sun.Advance(-0.01f);
-            ReanimPlayer? stage = null;
-            for (var i = 0; i < _attachmentPlayers.Count; i++)
-            {
-                var p = _attachmentPlayers[i];
-                if (GodotObject.IsInstanceValid(p) && p.Definition != null &&
-                    p.Definition.Name.Equals("Credits_stage", StringComparison.OrdinalIgnoreCase))
-                { stage = p; break; }
-            }
-            if (stage != null) stage.Advance(-0.01f);
-            sun.QueueRedraw();
-            stage?.QueueRedraw();
+            // 1051 UpdateMovie 1401-1407: once the wink starts both the sunflower and the
+            // stage reanim cancel the current 100 Hz advance (their mAnimTime is decremented
+            // by exactly one Update step). Every per-track player of those hosts must freeze.
+            foreach (var p in sunHost.Players) p.Advance(-0.01f);
+            var stageHost = FindAttachmentHost("Credits_stage");
+            if (stageHost != null)
+                foreach (var p in stageHost.Players) p.Advance(-0.01f);
+            foreach (var p in sunHost.Players) p.QueueRedraw();
+            if (stageHost != null) foreach (var p in stageHost.Players) p.QueueRedraw();
         }
     }
 
@@ -723,23 +981,13 @@ public sealed partial class CreditScreenOverlay
     private void UpdateUndeadShakyText()
     {
         if (_phaseDef == null || _phase < PhaseMain2 || _phase >= PhaseEnd) return;
-        ReanimPlayer? undead = null;
-        for (var i = 0; i < _attachmentPlayers.Count; i++)
-        {
-            var p = _attachmentPlayers[i];
-            if (GodotObject.IsInstanceValid(p) && p.Definition != null &&
-                p.Definition.Name.Equals("Credits_WeAreTheUndead", StringComparison.OrdinalIgnoreCase))
-            { undead = p; break; }
-        }
+        var undead = FindAttachmentHost("Credits_WeAreTheUndead");
         if (undead == null) return;
         var f = 1f / Math.Max(1, _phaseDef.TimelineFrames - 1);
-        if (CurrentAnimTime() > f * 112f)
-        {
-            var sx = (float)(_creditShakeRng.NextDouble() * 4.0 - 2.0);
-            var sy = (float)(_creditShakeRng.NextDouble() * 4.0 - 2.0);
-            undead.SetTrackShakeOffset("ShakyText", sx, sy);
-        }
-        else undead.SetTrackShakeOffset("ShakyText", 0f, 0f);
+        var shaking = CurrentAnimTime() > f * 112f;
+        var sx = shaking ? (float)(_creditShakeRng.NextDouble() * 4.0 - 2.0) : 0f;
+        var sy = shaking ? (float)(_creditShakeRng.NextDouble() * 4.0 - 2.0) : 0f;
+        foreach (var p in undead.Players) p.SetTrackShakeOffset("ShakyText", sx, sy);
     }
 
     private (bool Pool, bool NightPool, bool DoorBottom, bool Chimney, bool Disco, bool Fog) ComputeCreditDrawFlags()
@@ -919,30 +1167,29 @@ public sealed partial class CreditScreenOverlay
         if (_blinkCountdown > 0) return;
         _blinkCountdown = 700;
         if (_phaseDef == null || _phase >= PhaseEnd) return;
-        ReanimPlayer? sunflower = null;
-        for (var i = 0; i < _attachmentPlayers.Count; i++)
-        {
-            var p = _attachmentPlayers[i];
-            if (GodotObject.IsInstanceValid(p) && p.Definition != null &&
-                p.Definition.Name.Equals("Sunflower", StringComparison.OrdinalIgnoreCase))
-            { sunflower = p; break; }
-        }
+        var sunflower = FindAttachmentHost("Sunflower");
         if (sunflower == null) return;
         if (_phase == PhaseMain3)
         {
             var f = 1f / Math.Max(1, _phaseDef.TimelineFrames - 1);
             if (CurrentAnimTime() > f * 200f) return;
         }
-        var def = sunflower.Definition;
-        var blink = def?.FindAnimation("anim_blink");
-        if (def == null || blink == null) return;
+        var def = sunflower.Def;
+        if (def.FindTrack("anim_blink") == null && def.FindAnimation("anim_blink") == null) return;
+        var (start, end) = TrackLayerRange(def, "anim_blink");
+        var idle = def.FindTrack("anim_idle");
+        if (idle == null) return;
         var player = new ReanimPlayer { Name = "CreditSunflowerBlink", AutoAdvance = false, Visible = true };
-        var group = _playerGroup.TryGetValue(sunflower, out var g) ? g : 0;
-        var container = _attachmentRoots.TryGetValue(group, out var cr) ? cr : _stageRoot;
+        // 1051 UpdateBlink attaches this reanim to the sunflower anim_idle track with rate 15
+        // and PLAY_ONCE_FULL_LAST_FRAME; its draw follows the sunflower's sequence.
+        var container = sunflower.Clock.GetParent() as Node2D ?? _stageRoot;
         container.AddChild(player);
         player.SetProcess(false);
-        player.ConfigureFrameRange(def, "anim_blink", blink.StartFrame, blink.EndFrame, false, 15f / Mathf.Max(0.001f, def.Fps));
-        player.OverlayTransform = sunflower.OverlayTransform * sunflower.GetTrackTransform("anim_idle");
+        player.ConfigureFrameRange(def, "anim_blink", start, end, false, 15f / Mathf.Max(0.001f, def.Fps));
+        player.OverlayTransform = sunflower.Clock.OverlayTransform * TrackTransformCurrent(
+            sunflower, idle, out _, out _, out _);
+        player.Tint = sunflower.ColorOverride;
+        RegisterPhaseRedraw(player);
         _creditBlinks.Add(new CreditBlinkState { Player = player, Host = sunflower });
     }
 
@@ -952,14 +1199,20 @@ public sealed partial class CreditScreenOverlay
         for (var i = _creditBlinks.Count - 1; i >= 0; i--)
         {
             var b = _creditBlinks[i];
-            if (!GodotObject.IsInstanceValid(b.Player) || !GodotObject.IsInstanceValid(b.Host) || b.Player.IsFinished)
+            var hostValid = GodotObject.IsInstanceValid(b.Host.Clock) &&
+                            GodotObject.IsInstanceValid(b.Host.Clock.GetParent());
+            if (!GodotObject.IsInstanceValid(b.Player) || !hostValid || b.Player.IsFinished)
             {
                 if (GodotObject.IsInstanceValid(b.Player)) b.Player.QueueFree();
                 _creditBlinks.RemoveAt(i);
                 continue;
             }
             b.Player.Advance(delta);
-            b.Player.OverlayTransform = b.Host.OverlayTransform * b.Host.GetTrackTransform("anim_idle");
+            var idle = b.Host.Def.FindTrack("anim_idle");
+            if (idle != null)
+                b.Player.OverlayTransform = b.Host.Clock.OverlayTransform *
+                    TrackTransformCurrent(b.Host, idle, out _, out _, out _);
+            b.Player.Tint = b.Host.ColorOverride;
             b.Player.QueueRedraw();
             if (b.Player.IsFinished)
             {
@@ -967,6 +1220,13 @@ public sealed partial class CreditScreenOverlay
                 _creditBlinks.RemoveAt(i);
             }
         }
+    }
+
+    private void DrawBrainLayer(CanvasItem canvas)
+    {
+        if (_phase == PhaseEnd) return;
+        if (_brainDraw && _brainTexture != null)
+            canvas.DrawTexture(_brainTexture, new Vector2(_brainX, _brainY));
     }
 
     private readonly struct CreditTrackSample

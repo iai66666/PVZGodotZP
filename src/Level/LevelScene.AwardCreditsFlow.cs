@@ -23,6 +23,7 @@ public sealed partial class LevelScene
             GD.PushWarning($"LEVEL award credits route called without credits reward source={source}");
             return;
         }
+        _awardCreditsButtonHeld = false;
         var overlay = new CreditScreenOverlay
         {
             Name = "CreditScreenOverlay",
@@ -55,6 +56,7 @@ public sealed partial class LevelScene
         // AwardScreen ctor(AWARD_CREDITS_ZOMBIENOTE): mFadeInCounter=180 (reset in runtime) and
         // IsPaperNote() -> mMusic->StopAllMusic(); PlayFoley(FOLEY_PAPER). No profile change here:
         // PersistLevelCompletion already did the final-level settlement (SetLevel(1), FinishedAdventure).
+        _awardCreditsButtonHeld = false;
         _runtime.ShowCreditsAwardNoteForFirstClear(creditsNote);
         _audio.StopMusic(0f);
         _audio.PlayCue("paper");

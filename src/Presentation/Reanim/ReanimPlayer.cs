@@ -578,6 +578,10 @@ void fragment() {
         return true;
     }
 
+    /// <summary>v1.0.25 credits: original Reanimation::mIsLooping is assigned directly by
+    /// CreditScreen's attacher tag changes without restarting the clip.</summary>
+    public void SetLoop(bool loop) => _loop = loop;
+
     public void Resume()
     {
         if (_animation == null || IsFinished)

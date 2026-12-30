@@ -4127,6 +4127,28 @@ public partial class LevelScene : Control
                 AcceptEvent();
             return;
         }
+        if (_runtime.Phase == LevelPhase.Won && button.ButtonIndex == MouseButton.Left)
+        {
+            // v1.0.25 1051 AwardScreen::MouseDown/MouseUp 459-473: MouseDown only plays SOUND_TAP
+            // (and arms the credits GameButton held art); MouseUp inside the button activates.
+            // This must run BEFORE the generic "!button.Pressed return" below, otherwise the
+            // release never reaches the Won branch and ROLL_CREDITS cannot activate.
+            if (IsAwardCreditsReward(_runtime.AwardScreenReward))
+            {
+                if (button.Pressed) HandleAwardCreditsPress(button.Position);
+                else HandleAwardCreditsRelease(button.Position);
+            }
+            else if (button.Pressed)
+            {
+                HandleAwardScreenPress(button.Position);
+            }
+            else
+            {
+                HandleAwardScreenClick(button.Position);
+            }
+            AcceptEvent();
+            return;
+        }
         if (!button.Pressed)
         {
             // v1.0.21 Beghouled: Board::MouseUp 4616 -> Challenge::MouseUp 1104 cancels the drag
@@ -4159,15 +4181,6 @@ public partial class LevelScene : Control
             if (button.ButtonIndex == MouseButton.Left)
             {
                 HandleBattleClick(button.Position);
-                AcceptEvent();
-            }
-            return;
-        }
-        if (_runtime.Phase == LevelPhase.Won)
-        {
-            if (button.ButtonIndex == MouseButton.Left)
-            {
-                HandleAwardScreenClick(button.Position);
                 AcceptEvent();
             }
             return;
@@ -4206,6 +4219,20 @@ public partial class LevelScene : Control
     /// <summary>AwardScreen::MouseUp: primary GameButton starts the next level. Only the
     /// visible NEXT LEVEL! stone button is active for 1-1 (the MAIN MENU button is hidden
     /// for an unfinished adventure with level<=3, so there is no extra click target).</summary>
+    /// <summary>AwardScreen::MouseDown 459-464: one SOUND_TAP when the press lands on the
+    /// visible primary or main-menu button. The action itself happens on MouseUp.</summary>
+    private void HandleAwardScreenPress(Vector2 position)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen || IsAwardCreditsOpen)
+            return;
+        var screenReward = _runtime.AwardScreenReward;
+        if (IsAwardCreditsReward(screenReward))
+            return; // credits GameButton press is handled by HandleAwardCreditsPress.
+        var overMenu = AwardMainMenuVisible && AwardMenuRect.HasPoint(position);
+        if (overMenu || AwardPrimaryRectFor(screenReward).HasPoint(position))
+            _audio.PlaySfx("tap.ogg", -8f);
+    }
+
     private void HandleAwardScreenClick(Vector2 position)
     {
         if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
@@ -4215,7 +4242,6 @@ public partial class LevelScene : Control
         if (AwardMainMenuVisible && AwardMenuRect.HasPoint(position))
         {
             GD.Print($"LEVEL award MAIN_MENU click=({position.X:F0},{position.Y:F0})");
-            _audio.PlaySfx("tap.ogg", -8f);
             ActivateAwardScreenMainMenu("click");
             return;
         }
@@ -4227,7 +4253,6 @@ public partial class LevelScene : Control
         if (IsAwardCreditsReward(screenReward))
         {
             GD.Print($"LEVEL award ROLL_CREDITS click=({position.X:F0},{position.Y:F0})");
-            _audio.PlaySfx("tap.ogg", -8f);
             OpenAwardCreditsScreen("click");
             return;
         }
@@ -4239,8 +4264,6 @@ public partial class LevelScene : Control
             : opensStore
                 ? $"LEVEL award CONTINUE click=({position.X:F0},{position.Y:F0}) -> STORE"
                 : $"LEVEL award NEXT LEVEL click=({position.X:F0},{position.Y:F0})");
-        // AwardScreen::MouseDown plays SOUND_TAP for the primary/menu buttons.
-        _audio.PlaySfx("tap.ogg", -8f);
         if (opensAlmanac)
         {
             TriggerAwardAlmanac("click");
@@ -4323,11 +4346,7 @@ public partial class LevelScene : Control
                     return false;
                 }
             }
-            if (!finished && level <= 3)
-                return false;
-            if (finished && level == 1)
-                return false;
-            return true;
+            return !AwardMainMenuHiddenFor(level, finished, _runtime.AwardScreenReward);
         }
     }
 
@@ -8459,7 +8478,7 @@ public partial class LevelScene : Control
         // AwardScreen.cpp 216-217: credits-only Color(0,0,0,64) FillRect(0,525,800,600),
         // after the tinted background and before the note paper/ink.
         if (isCredits)
-            canvas.DrawRect(AwardCreditsShadeRect, AwardCreditsShadeColor);
+            canvas.DrawRect(AwardCreditsShadeSpan(WsOffsetX), AwardCreditsShadeColor);
 
         var paper = _assets.TextureLocalized(reward.EffectiveNotePaperTexture);
         if (paper != null)
@@ -8469,11 +8488,26 @@ public partial class LevelScene : Control
 
         var ink = _assets.TextureLocalized(reward.EffectiveNoteTextTexture);
         if (ink != null)
-            canvas.DrawTextureRect(ink,
+        {
+            // v1.0.25: the credits sheets are opaque white-on-black mattes. Ordinary
+            // ZombieNote1..4/FinalNote alpha-ink textures bypass this conversion untouched.
+            var drawInk = ink;
+            if (isCredits)
+            {
+                drawInk = AwardCreditsInkFor(ink, out var inkConverted);
+                if (!_awardCreditsInkLogged)
+                {
+                    _awardCreditsInkLogged = true;
+                    GD.Print($"LEVEL award credits ink mode={(inkConverted ? "matte->alpha" : "alpha")} " +
+                             $"size={ink.GetWidth()}x{ink.GetHeight()} chinese={_loc.IsChinese} src={reward.EffectiveNoteTextTexture}");
+                }
+            }
+            canvas.DrawTextureRect(drawInk,
                 isCredits
                     ? AwardCreditsInkRect // AwardScreen.cpp 219: DrawImage(...,149,103,475,325).
                     : new Rect2(reward.EffectiveNoteTextX, reward.EffectiveNoteTextY, ink.GetWidth(), ink.GetHeight()),
                 false, Colors.White);
+        }
         else
             DrawAwardNoteBodyText(canvas, reward, paper);
 
@@ -8609,7 +8643,7 @@ public partial class LevelScene : Control
             return;
         var fade = 1f - Mathf.Clamp(_runtime.AwardScreenTicks / (float)AwardScreenFadeTicks, 0f, 1f);
         if (fade > 0.001f)
-            canvas.DrawRect(WsFullView(), LevelAwardFadeColor(fade));
+            canvas.DrawRect(WsFullView(), AwardScreenFadeFill(_runtime.AwardScreenReward, fade));
     }
 
     // REANIM_READYSETPLANT (compiled/reanim/StartReadySetPlant.reanim.compiled, 369 B,

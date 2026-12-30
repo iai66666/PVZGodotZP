@@ -23,6 +23,12 @@ public sealed partial class CreditScreenOverlay
     private Texture2D? _dlgTopLeft, _dlgTopMid, _dlgTopRight, _dlgCenterLeft, _dlgCenterMid, _dlgCenterRight,
         _dlgBottomLeft, _dlgBottomMid, _dlgBottomRight;
     private List<string> _pauseBodyLines = new();
+    private float _pauseHeaderBaselineRel;
+    private float _pauseBodyBaselineRel;
+    private float _pauseBodyLineSpacing = 24f;
+    private float _pauseBodyXRel = 38f;
+    private float _pauseBodyWidth = 327f;
+    private float _pauseHeaderHeight = 36f;
     private const int DialogHeaderOffset = 45;
     private const int CenterRowHeight = 54;
     private const int TopMidWidth = 93;
@@ -54,17 +60,54 @@ public sealed partial class CreditScreenOverlay
 
     private void LayoutPauseDialog()
     {
-        // LawnDialog::CalcSize/Resize (1051 LawnDialog.cpp 83-285): 413 wide, tile rows of 54;
-        // BUTTONS_YES_NO has two footer stones sharing the footer area in halves.
-        var bodyFont = Loc.IsChinese ? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
-        _pauseBodyLines = WrapDialogLines(_pauseBody, bodyFont, 413 - 86);
-        var h = TopHeight + BottomHeight + DialogHeaderOffset; // 254
-        h += 24 + (int)MathF.Ceiling(Math.Max(1, _pauseBodyLines.Count) * 27f) + 30;
-        var rem = (h - 254) % CenterRowHeight;
-        if (rem != 0) h += CenterRowHeight - rem;
-        _dialogW = 413;
+        // 1051 LawnDialog::CalcSize(0,0), LawnDialog.cpp 83-139 + ctor 16-57:
+        //   width  = round_up(82 + headerWidth, 93) then +93 when dialog lines exist
+        //            (the +93 is added after the rounding; with the DwarvenTodcraft24 header
+        //            "CREDITS PAUSED" the real width is 506, not 413)
+        //   height = 35+36+45 + (headerHeight+10) + wrappedBodyHeight+30 + 24 buttonHeight,
+        //            min 97+112+45, then rounded up to a 54px center tile.
+        var headerFont = Loc.IsChinese ? Assets.Font("cn24b") ?? Loc.HintFont ?? _fontDialogHeader : _fontDialogHeader;
+        var bodyFont = Loc.IsChinese ? Assets.Font("cn15") ?? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
+        var headerWidth = headerFont != null ? headerFont.Measure(_pauseHeader, 1f) : 0f;
+        var w = 82 + (int)MathF.Ceiling(headerWidth);
+        const int imageWidth = TopLeftWidth + TopRightWidth + TopMidWidth; // 320
+        if (w <= imageWidth) w = imageWidth;
+        else
+        {
+            var extraW = (w - imageWidth) % TopMidWidth;
+            if (extraW != 0) w += TopMidWidth - extraW;
+        }
+        w += TopMidWidth; // lines present -> aWidth += aTopMidWidth
+        var basicWidth = w - 36 - 46 - 4;
+        _pauseBodyLines = WrapDialogLines(_pauseBody, bodyFont, basicWidth);
+        var headerH = headerFont?.LineHeight ?? HeaderFontHeight;
+        var bodyLineH = bodyFont?.LineHeight ?? 24;
+        var bodyAscent = bodyFont?.Base ?? 18;
+        var bodyDescent = Math.Max(0, bodyLineH - bodyAscent);
+        var lineCount = Math.Max(1, _pauseBodyLines.Count);
+        var wrappedHeight = bodyDescent + bodyAscent + (lineCount - 1) * bodyLineH;
+        // Content insets are 35 top + 36 bottom (LawnDialog ctor line 32), NOT the 97/112
+        // tile image heights (those only form the 254px minimum below).
+        var h = 35 + 36 + DialogHeaderOffset + headerH + 10 + wrappedHeight + 30 + 24;
+        const int minHeight = 97 + 112 + DialogHeaderOffset; // 254
+        if (h < minHeight) h = minHeight;
+        else
+        {
+            var extraH = (h - minHeight) % CenterRowHeight;
+            if (extraH != 0) h += CenterRowHeight - extraH;
+        }
+        _dialogW = w;
         _dialogH = h;
         _dialogOrigin = new Vector2(Mathf.FloorToInt((BoardWidth - _dialogW) / 2f), Mathf.FloorToInt((BoardHeight - _dialogH) / 2f));
+        _pauseHeaderHeight = headerH;
+        _pauseHeaderBaselineRel = 35 + DialogHeaderOffset + (headerFont?.Base ?? headerH);
+        var bodyTopRel = _pauseHeaderBaselineRel - (headerFont?.Base ?? headerH) + headerH + 10;
+        var linesAreaHeight = h - 36 - 24 - bodyTopRel - 55;
+        var rectY = bodyTopRel + (linesAreaHeight - wrappedHeight) / 2;
+        _pauseBodyBaselineRel = rectY + bodyAscent;
+        _pauseBodyLineSpacing = bodyLineH;
+        _pauseBodyXRel = 38f;
+        _pauseBodyWidth = w - 86f;
         var areaX = 31;
         var areaY = _dialogH - 36 - DialogButtonHeight + 2;
         var areaWidth = _dialogW - 46 - 36 + 8;
@@ -76,21 +119,96 @@ public sealed partial class CreditScreenOverlay
         _dialogMainMenuRect = new Rect2(_dialogOrigin.X + areaX + areaWidth - buttonW, _dialogOrigin.Y + areaY, buttonW, DialogButtonHeight);
     }
 
+    private const int HeaderFontHeight = 36;
+
+    /// <summary>LawnDialog body: explicit newlines split paragraphs and each paragraph is
+    /// character-wrapped at the 1051 basic width (width - 36 - 46 - 4). The previous port split
+    /// only on newlines even though it accepted a maxWidth argument, so long CJK lines overflowed
+    /// the dialog.</summary>
     private static List<string> WrapDialogLines(string text, MenuFont? font, float maxWidth)
     {
         var result = new List<string>();
-        foreach (var paragraph in (text ?? "").Replace("\r", "").Split('\n'))
+        foreach (var rawParagraph in (text ?? "").Replace("\r", "").Split('\n'))
         {
-            var line = paragraph.TrimEnd();
-            result.Add(line);
+            var paragraph = rawParagraph.TrimEnd();
+            if (paragraph.Length == 0) { result.Add(""); continue; }
+            if (font == null || maxWidth <= 0f) { result.Add(paragraph); continue; }
+            var pos = 0;
+            while (pos < paragraph.Length)
+            {
+                while (pos < paragraph.Length && paragraph[pos] == ' ') pos++;
+                if (pos >= paragraph.Length) break;
+                var end = pos;
+                var width = 0f;
+                var previous = -1;
+                var lastSpace = -1;
+                while (end < paragraph.Length)
+                {
+                    var ch = paragraph[end];
+                    int advance;
+                    if (font.TryGetGlyph(ch, out var glyph))
+                    {
+                        advance = glyph.XAdvance + (previous >= 0 ? font.GetKerning(previous, ch) : 0);
+                    }
+                    else
+                    {
+                        advance = 0;
+                    }
+                    if (width + advance > maxWidth && end > pos)
+                    {
+                        if (lastSpace > pos) end = lastSpace;
+                        break;
+                    }
+                    width += advance;
+                    if (ch == ' ') lastSpace = end;
+                    previous = ch;
+                    end++;
+                }
+                var line = paragraph[pos..end].TrimEnd();
+                result.Add(line);
+                pos = end;
+                if (pos < paragraph.Length && paragraph[pos] == ' ') pos++;
+            }
+            if (result.Count == 0 || result[^1].Length == 0) result.Add("");
         }
         return result;
     }
 
     // ---------------------------------------------------------------- root canvas
+    /// <summary>v1.0.25 16:9: the original 800x600 CreditScreen stays centered inside the
+    /// project content root (LevelScene positions that root at the widescreen offset). Full
+    /// screen layers - black base, strobe, END fade, pillarbox mask - cover the complete local
+    /// visible span (-offsetX..800+offsetX) so no LevelScene/Award art leaks through the sides.</summary>
+    private Rect2 VisibleLocalRect()
+    {
+        var viewport = GetViewport();
+        var visible = viewport != null ? viewport.GetVisibleRect().Size : new Vector2(BoardWidth, BoardHeight);
+        var offset = WidescreenLayout.ContentOffset(visible);
+        return new Rect2(-offset.X, -offset.Y, visible.X, visible.Y);
+    }
+
+    private void DrawPillarboxMask(CanvasItem canvas)
+    {
+        var viewport = GetViewport();
+        var visible = viewport != null ? viewport.GetVisibleRect().Size : new Vector2(BoardWidth, BoardHeight);
+        var offset = WidescreenLayout.ContentOffset(visible);
+        if (offset.X > 0.01f)
+        {
+            canvas.DrawRect(new Rect2(-offset.X, -offset.Y, offset.X, visible.Y), Colors.Black);
+            canvas.DrawRect(new Rect2(BoardWidth, -offset.Y, offset.X, visible.Y), Colors.Black);
+        }
+        if (offset.Y > 0.01f)
+        {
+            canvas.DrawRect(new Rect2(-offset.X, -offset.Y, visible.X, offset.Y), Colors.Black);
+            canvas.DrawRect(new Rect2(-offset.X, BoardHeight, visible.X, offset.Y), Colors.Black);
+        }
+    }
+
     public override void _Draw()
     {
-        DrawRect(new Rect2(0, 0, BoardWidth, BoardHeight), Colors.Black);
+        // 4:3: exactly the original 800x600 black fill. 16:9: extend it to the full visible span
+        // (the real reanim art remains 800x600, centered, unscaled).
+        DrawRect(VisibleLocalRect(), Colors.Black);
         if (_phase == PhaseEnd)
             DrawFinalCredits(this);
     }
@@ -108,17 +226,19 @@ public sealed partial class CreditScreenOverlay
     private void DrawFinalCredits(CanvasItem canvas)
     {
         var zh = Loc != null && Loc.IsChinese;
-        var rawTitle = T("CREDITS_GAMENAME", "PLANTS VS. ZOMBIES");
+        // 1051 CreditScreen::DrawFinalCredits 722-736 uses the same five keys for every locale.
+        // The Chinese cn_shared table is NOT corrupt in the source text: its line " [CREDITS_NAMES2]"
+        // has a leading space, which the 1051 TodStringFile parser (strchr('[') name lookup)
+        // accepts. Only the port's JSON exporter keyed on line-start brackets and swallowed that
+        // key into CREDITS_ROLES1. Parse the shipped CN text with the original delimiter rules
+        // here, so CN END shows the real Chinese roles/names instead of the English fallback.
+        var rawTitle = zh ? ChineseCreditString("CREDITS_GAMENAME", T("CREDITS_GAMENAME", "植物大战僵尸")) : T("CREDITS_GAMENAME", "PLANTS VS. ZOMBIES");
         var title = CleanCreditTokens(rawTitle);
-        // The CN cn_shared LawnStrings CREDITS_ROLES1/NAMES2 are structurally corrupt (ROLES1
-        // contains the whole NAMES2 block and NAMES2 is empty). To keep the original two-column
-        // 1051 layout truthful and readable in ZH, reuse the validated 1051 EN names/roles
-        // blocks while the title/thanks/buttons stay localized.
-        var names1Raw = zh ? EnglishCreditString("CREDITS_NAMES1", "") : T("CREDITS_NAMES1", "");
-        var roles1Raw = zh ? EnglishCreditString("CREDITS_ROLES1", "") : T("CREDITS_ROLES1", "");
-        var names2Raw = zh ? EnglishCreditString("CREDITS_NAMES2", "") : T("CREDITS_NAMES2", "");
-        var roles2Raw = zh ? EnglishCreditString("CREDITS_ROLES2", "") : T("CREDITS_ROLES2", "");
-        var thanksRaw = T("CREDITS_THANKS", "THANK YOU FOR PLAYING!");
+        var names1Raw = zh ? ChineseCreditString("CREDITS_NAMES1", "") : T("CREDITS_NAMES1", "");
+        var roles1Raw = zh ? ChineseCreditString("CREDITS_ROLES1", "") : T("CREDITS_ROLES1", "");
+        var names2Raw = zh ? ChineseCreditString("CREDITS_NAMES2", "") : T("CREDITS_NAMES2", "");
+        var roles2Raw = zh ? ChineseCreditString("CREDITS_ROLES2", "") : T("CREDITS_ROLES2", "");
+        var thanksRaw = zh ? ChineseCreditString("CREDITS_THANKS", T("CREDITS_THANKS", "谢谢参与游戏")) : T("CREDITS_THANKS", "THANK YOU FOR PLAYING!");
 
         var names1 = ExtractCreditFormatOffset(names1Raw, out var offset1);
         var roles1 = ExtractCreditFormatOffset(roles1Raw, out _);
@@ -132,19 +252,85 @@ public sealed partial class CreditScreenOverlay
             var w = titleFont.Measure(title, 1f);
             DrawBaselineText(canvas, titleFont, title, BoardWidth * 0.5f - w * 0.5f, 60f, 1f, Colors.White);
         }
-        var bodyFont = _fontBody;
-        var spacing1 = CreditBodyHeight + CreditBodyLineSpacingOffset + offset1;
-        var spacing2 = CreditBodyHeight + CreditBodyLineSpacingOffset + offset2;
-        DrawWrappedCreditBlock(canvas, roles1, bodyFont, new Rect2(190, 90, 200, 200), true, spacing1);
-        DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, spacing1);
-        DrawWrappedCreditBlock(canvas, roles2, bodyFont, new Rect2(30, 280, 300, 250), true, spacing2);
-        DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, spacing2);
+        var bodyFont = zh ? Assets.Font("cn15") ?? Assets.Font("cn19") ?? Loc.SmallFont ?? _fontBody : _fontBody;
+        var bodyBaseSpacing = zh ? (bodyFont?.LineHeight ?? 22) : 32 - 11; // FONT_HOUSEOFTERROR16 32+(-11)
+        var firstBaselineOffset = zh ? (bodyFont?.Base ?? 18) : 22f;      // ascent(24)-ascentPadding(2)
+        var spacing1 = bodyBaseSpacing + offset1;
+        var spacing2 = bodyBaseSpacing + offset2;
+        // The 1051 CN table itself holds 6 role lines vs 7 names lines (CREDITS1) and
+        // 8 vs 9 (CREDITS2) - the Chinese entries merged some rows. Keep that original data
+        // structure. 1051 column rects: roles1 (190,90,200,200) right=390, names1 x=405
+        // (15px gap); roles2 (30,280,300,250) right=330, names2 x=340 (10px gap - F-01).
+        // The 15px CN substitute face needs roles1 widened only to the LEFT (right edge stays
+        // 390, so the first-column 15px gap is unchanged). roles2 keeps its exact 1051 rect:
+        // its last Chinese line is 336px at cn15, so fit-overlong-lines scales that one line
+        // to 300px instead of char-wrapping it into a ninth role row (keeps 8/9 rows and no
+        // overlap / no pixels past x=330).
+        var roles1Rect = zh ? new Rect2(130, 90, 260, 200) : new Rect2(190, 90, 200, 200);
+        var roles2Rect = new Rect2(30, 280, 300, 250);
+        if (zh)
+        {
+            DrawWrappedCreditBlock(canvas, roles1, bodyFont, roles1Rect, true, spacing1, firstBaselineOffset,
+                breakLongTokens: false, fitOverlongLines: true);
+            DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, spacing1, firstBaselineOffset,
+                breakLongTokens: false, fitOverlongLines: true);
+            DrawWrappedCreditBlock(canvas, roles2, bodyFont, roles2Rect, true, spacing2, firstBaselineOffset,
+                breakLongTokens: false, fitOverlongLines: true);
+            DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, spacing2, firstBaselineOffset,
+                breakLongTokens: false, fitOverlongLines: true);
+        }
+        else
+        {
+            DrawWrappedCreditBlock(canvas, roles1, bodyFont, roles1Rect, true, spacing1, firstBaselineOffset);
+            DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, spacing1, firstBaselineOffset);
+            DrawWrappedCreditBlock(canvas, roles2, bodyFont, roles2Rect, true, spacing2, firstBaselineOffset);
+            DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, spacing2, firstBaselineOffset);
+        }
         var thanksFont = zh ? Assets.Font("cn24b") ?? Loc.HintFont ?? Assets.Font("cn19") ?? _fontBody : _fontBody;
         if (thanksFont != null)
         {
             var w = thanksFont.Measure(thanks, 1f);
             DrawBaselineText(canvas, thanksFont, thanks, BoardWidth * 0.5f - w * 0.5f, 530f, 1f, Colors.White);
         }
+    }
+
+    private Dictionary<string, string>? _chineseCreditRawStrings;
+
+    /// <summary>Read CREDITS_* values with 1051 TodStringFile rules: a name starts at the next
+    /// '[' anywhere, a value runs to the next '[' (trimmed, CR removed), so a line-leading space
+    /// before a name does not hide the key and the value never swallows the next block.</summary>
+    private string ChineseCreditString(string key, string fallback)
+    {
+        if (_chineseCreditRawStrings == null)
+        {
+            _chineseCreditRawStrings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var path = Path.Combine(Assets.AssetRoot, "locale", "cn_shared", "strings", "LawnStrings.utf8.txt");
+                if (File.Exists(path))
+                {
+                    var text = File.ReadAllText(path).Replace("\r", "").TrimStart('\uFEFF');
+                    var ptr = 0;
+                    while (ptr < text.Length)
+                    {
+                        var open = text.IndexOf('[', ptr);
+                        if (open < 0) break;
+                        var close = text.IndexOf(']', open + 1);
+                        if (close < 0) break;
+                        var name = text.Substring(open + 1, close - open - 1).Trim().ToUpperInvariant();
+                        var valueStart = close + 1;
+                        var next = text.IndexOf('[', valueStart);
+                        var end = next < 0 ? text.Length : next;
+                        var value = text.Substring(valueStart, end - valueStart).Trim();
+                        if (name.Length > 0 && !_chineseCreditRawStrings.ContainsKey(name))
+                            _chineseCreditRawStrings[name] = value;
+                        ptr = end;
+                    }
+                }
+            }
+            catch (Exception e) { GD.PushWarning("CREDITS CN raw table failed: " + e.Message); }
+        }
+        return _chineseCreditRawStrings.TryGetValue(key, out var v) && !string.IsNullOrEmpty(v) ? v : fallback;
     }
 
     private Dictionary<string, string>? _englishCreditStrings;
@@ -212,24 +398,30 @@ public sealed partial class CreditScreenOverlay
     /// <summary>1051 TodDrawStringWrapped: x is the rect left, width the wrap width; right-aligned
     /// blocks right-align each line to the rect right edge. First baseline is rect.y + 22 and
     /// line spacing is the original HouseofTerror16 GetLineSpacing()+format offset.</summary>
-    private void DrawWrappedCreditBlock(CanvasItem canvas, string text, MenuFont? font, Rect2 rect, bool rightAlign, float lineSpacing)
+    private void DrawWrappedCreditBlock(CanvasItem canvas, string text, MenuFont? font, Rect2 rect, bool rightAlign,
+        float lineSpacing, float firstBaselineOffset = 22f, bool breakLongTokens = true, bool fitOverlongLines = false)
     {
         if (font == null || text.Length == 0) return;
-        var lines = WrapCreditBlock(text, font, rect.Size.X);
-        var y = rect.Position.Y + (CreditBodyAscent - CreditBodyAscentPadding);
+        var lines = WrapCreditBlock(text, font, rect.Size.X, breakLongTokens);
+        var y = rect.Position.Y + firstBaselineOffset;
         foreach (var line in lines)
         {
             if (line.Length > 0)
             {
                 var w = font.Measure(line, 1f);
-                var x = rightAlign ? rect.Position.X + rect.Size.X - w : rect.Position.X;
-                DrawBaselineText(canvas, font, line, x, y, 1f, Colors.White);
+                // F-01 CN: the 15px substitute face measures the last Chinese roles2 line at
+                // 336px inside the original 300px column. Fit that single line to the column
+                // instead of wrapping (would change 8 roles rows to 9) or overlapping names2.
+                var scale = fitOverlongLines && w > rect.Size.X && w > 0f ? rect.Size.X / w : 1f;
+                var drawnW = w * scale;
+                var x = rightAlign ? rect.Position.X + rect.Size.X - drawnW : rect.Position.X;
+                DrawBaselineText(canvas, font, line, x, y, scale, Colors.White);
             }
             y += lineSpacing;
         }
     }
 
-    private static List<string> WrapCreditBlock(string text, MenuFont font, float maxWidth)
+    private static List<string> WrapCreditBlock(string text, MenuFont font, float maxWidth, bool breakLongTokens = true)
     {
         var result = new List<string>();
         foreach (var rawLine in text.Replace("\r", "").Split('\n'))
@@ -245,6 +437,24 @@ public sealed partial class CreditScreenOverlay
                 }
                 result.Add(line);
                 line = word;
+            }
+            // 1051 TodDrawStringWrapped breaks a single word that exceeds the rect at the
+            // current character (the old word-split only overflowed the column). Apply it to
+            // the accumulated line as well so a long CJK role never runs off-screen.
+            if (breakLongTokens && font.Measure(line, 1f) > maxWidth)
+            {
+                var chunk = "";
+                foreach (var ch in line)
+                {
+                    var candidate = chunk + ch;
+                    if (chunk.Length > 0 && font.Measure(candidate, 1f) > maxWidth)
+                    {
+                        result.Add(chunk.TrimEnd());
+                        chunk = ch.ToString();
+                    }
+                    else chunk = candidate;
+                }
+                line = chunk;
             }
             result.Add(line);
         }
@@ -270,16 +480,13 @@ public sealed partial class CreditScreenOverlay
                 ? AnimateCurve(EndFadeStartTick, EndFadeEndTick, _phaseCounter, 255, 0, 1)
                 : 0;
             if (alpha > 0)
-                canvas.DrawRect(new Rect2(0, 0, BoardWidth, BoardHeight), new Color(0, 0, 0, alpha / 255f));
+                canvas.DrawRect(VisibleLocalRect(), new Color(0, 0, 0, alpha / 255f));
         }
-        else
-        {
-            DrawFogGrid(canvas);
-            if (_brainDraw && _brainTexture != null)
-                canvas.DrawTexture(_brainTexture, new Vector2(_brainX, _brainY));
-        }
+        // Fog and brain are no longer painted here: the 1051 order is particles -> fog ->
+        // second group3 -> brain and they live inside the stage layer sequence.
         if (_pauseOpen)
             DrawPauseDialog(canvas);
+        DrawPillarboxMask(canvas);
     }
 
     private void DrawEndButtons(CanvasItem canvas)
@@ -289,7 +496,9 @@ public sealed partial class CreditScreenOverlay
         var replayRect = ReplayButtonRect;
         if (_replayArt != null)
         {
-            var dst = new Rect2(replayRect.Position + new Vector2(_pressedReplay ? 1f : 0f, 0f),
+            // 1051 NewLawnButton::Draw: mTranslateX/Y=1 (MakeNewButton) and the pressed branch
+            // moves the image by (mTranslateX, mTranslateY) = (+1,+1).
+            var dst = new Rect2(replayRect.Position + new Vector2(_pressedReplay ? 1f : 0f, _pressedReplay ? 1f : 0f),
                 new Vector2(_replayArt.GetWidth(), _replayArt.GetHeight()));
             canvas.DrawTextureRect(_replayArt, dst, false, Colors.White);
         }
@@ -299,8 +508,8 @@ public sealed partial class CreditScreenOverlay
         {
             var color = _hoverReplay || _pressedReplay ? CreditGold : Colors.White;
             var w = replayFont.Measure(replayLabel, 1f);
-            var x = replayRect.Position.X + 33f + (replayRect.Size.X - w) * 0.5f + (_pressedReplay ? 1f : 0f);
-            var y = replayRect.Position.Y + -5f + (replayRect.Size.Y - replayFont.Base / 6f + replayFont.Base - 1f) * 0.5f +
+            var x = replayRect.Position.X + 33f + (replayRect.Size.X - w) * 0.5f + 1f + (_pressedReplay ? 1f : 0f);
+            var y = replayRect.Position.Y + -5f + 1f + (replayRect.Size.Y - replayFont.Base / 6f + replayFont.Base - 1f) * 0.5f +
                     (_pressedReplay ? 1f : 0f);
             DrawBaselineText(canvas, replayFont, replayLabel, x, y, 1f, color);
         }
@@ -332,7 +541,10 @@ public sealed partial class CreditScreenOverlay
         if (font == null) return;
         var baseline = rect.Position.Y + (pressed ? 1f : 0f) +
                        (rect.Size.Y - font.Base / 6f - 1f + font.Base) / 2f - 4f;
-        var penX = rect.Position.X + (pressed ? 1f : 0f) + (rect.Size.X - font.Measure(label, 1f)) * 0.5f + 1f;
+        // 1051 DrawStoneButton 43-47 ALWAYS centres with the normal green-inset font width,
+        // even while the highlight face (bright green inset) is used to draw.
+        var measureFont = normalFont ?? font;
+        var penX = rect.Position.X + (pressed ? 1f : 0f) + (rect.Size.X - measureFont.Measure(label, 1f)) * 0.5f + 1f;
         DrawBaselineText(canvas, font, label, penX, baseline, 1f, Colors.White);
     }
 
@@ -373,23 +585,22 @@ public sealed partial class CreditScreenOverlay
         if (headerFont != null)
         {
             var hw = headerFont.Measure(_pauseHeader, 1f);
-            var baseline = origin.Y + 35f + DialogHeaderOffset + headerFont.Base;
+            var baseline = origin.Y + _pauseHeaderBaselineRel;
             DrawBaselineText(canvas, headerFont, _pauseHeader, origin.X + (w - hw) * 0.5f, baseline, 1f, DialogTextColor);
         }
-        var bodyFont = Loc.IsChinese ? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
+        var bodyFont = Loc.IsChinese ? Assets.Font("cn15") ?? Loc.SmallFont ?? _fontDialogBody : _fontDialogBody;
         if (bodyFont != null && _pauseBodyLines.Count > 0)
         {
-            var top = origin.Y + 35f + DialogHeaderOffset + (headerFont?.LineHeight ?? 24) + 10f;
-            var blockH = _pauseBodyLines.Count * 27f;
-            var areaH = h - 36 - 24 - (top - origin.Y) - 55;
-            top += (areaH - blockH) / 2f - 4f;
             for (var i = 0; i < _pauseBodyLines.Count; i++)
             {
                 var line = _pauseBodyLines[i];
                 if (line.Length == 0) continue;
                 var lw = bodyFont.Measure(line, 1f);
-                var penX = origin.X + 38f + (w - 86f - lw) * 0.5f;
-                DrawBaselineText(canvas, bodyFont, line, penX, top + i * 27f + bodyFont.Base, 1f, DialogTextColor);
+                // LawnDialog::Draw 364-376: centered in the (38, width-86) rect, baseline at
+                // rect.y + (ascent - ascentPadding), +lineSpacing per wrapped line.
+                var penX = origin.X + _pauseBodyXRel + (_pauseBodyWidth - lw) * 0.5f;
+                DrawBaselineText(canvas, bodyFont, line, penX,
+                    origin.Y + _pauseBodyBaselineRel + i * _pauseBodyLineSpacing, 1f, DialogTextColor);
             }
         }
 
@@ -460,8 +671,13 @@ public sealed partial class CreditScreenOverlay
     private void DrawCreditEffects(CanvasItem canvas)
     {
         if (_creditStrobeTicks.Count == 0) return;
+        // 1051 PARTICLE_CREDIT_STROBE FullScreen emitter: FillRect(0,0,800,600) white alpha .5.
+        // v1.0.25 widescreen norm (lead correction): the full-screen white flash is drawn in the
+        // visible span, but the final pillarbox side bars (DrawPillarboxMask on _postLayer) stay
+        // pure black. Only the centred 4:3 MV content area visibly flashes; sides never flash and
+        // never reveal the underlying scene. This final visible behaviour is correct, not a bug.
         var color = new Color(1f, 1f, 1f, 0.5f);
         foreach (var _ in _creditStrobeTicks)
-            canvas.DrawRect(new Rect2(0, 0, BoardWidth, BoardHeight), color);
+            canvas.DrawRect(VisibleLocalRect(), color);
     }
 }
