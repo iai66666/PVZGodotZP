@@ -271,20 +271,26 @@ public sealed partial class CreditScreenOverlay
             // 行距：1051 HouseofTerror16 GetLineSpacing = 32-11 = 21 + {CREDITS1}=3 / {CREDITS2}=2
             // -> 24 / 23；首 baseline 使 ink top 与实拍一致：block1 y95（base offset 17）、
             // block2 y289（offset 21）。thanks 与正文同字体（1051 735），ink top 510 -> baseline 522。
-            var bodyFont = Assets.Font("cn15") ?? Assets.Font("cn19") ?? Loc.SmallFont ?? _fontBody;
-            // CN: the authored CN_V2 lines are drawn whole (wrapAtWidth:false) — no CN wrapping.
-            DrawWrappedCreditBlock(canvas, roles1, bodyFont, new Rect2(190, 90, 200, 200), true, 24f, 17f,
-                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
-            DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, 24f, 17f,
-                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
-            DrawWrappedCreditBlock(canvas, roles2, bodyFont, new Rect2(30, 280, 300, 250), true, 23f, 21f,
-                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
-            DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, 23f, 21f,
-                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false);
+            // v1.0.27 (B30 rework, v103 终验 96fc89f): cn15 was too small/thin — reference
+            // f09740 END body ink rows are 16..19px tall and bold, thanks ink 106x16 thick,
+            // whole-screen white-pixel count 17474 (cn15 gave 10577). cn19 is the CN 19px
+            // antialiased face (bold strokes); drawn at 0.88 it gives CN ink ~16px, Latin
+            // caps ~12px, thanks 110x16 — matching the captured sizes/weight. Same 1051 rects,
+            // no wrap, no fit; only the face + uniform 0.88 scale + baselines change.
+            var bodyFont = Assets.Font("cn19") ?? Assets.Font("cn15") ?? Loc.SmallFont ?? _fontBody; /* B30b: cn19 x0.86 */
+            const float bodyScale = 0.86f;
+            DrawWrappedCreditBlock(canvas, roles1, bodyFont, new Rect2(190, 90, 200, 200), true, 24f, 18.5f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false, glyphScale: bodyScale);
+            DrawWrappedCreditBlock(canvas, names1, bodyFont, new Rect2(405, 90, 200, 200), false, 24f, 18.5f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false, glyphScale: bodyScale);
+            DrawWrappedCreditBlock(canvas, roles2, bodyFont, new Rect2(30, 280, 300, 250), true, 23f, 21.5f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false, glyphScale: bodyScale);
+            DrawWrappedCreditBlock(canvas, names2, bodyFont, new Rect2(340, 280, 450, 250), false, 23f, 21.5f,
+                breakLongTokens: false, fitOverlongLines: false, wrapAtWidth: false, glyphScale: bodyScale);
             if (bodyFont != null)
             {
-                var tw = bodyFont.Measure(thanks, 1f);
-                DrawBaselineText(canvas, bodyFont, thanks, BoardWidth * 0.5f - tw * 0.5f, 522f, 1f, Colors.White);
+                var tw = bodyFont.Measure(thanks, bodyScale);
+                DrawBaselineText(canvas, bodyFont, thanks, BoardWidth * 0.5f - tw * 0.5f - 2f, 529f, bodyScale, Colors.White);
             }
             return;
         }
@@ -413,7 +419,7 @@ public sealed partial class CreditScreenOverlay
     /// line spacing is the original HouseofTerror16 GetLineSpacing()+format offset.</summary>
     private void DrawWrappedCreditBlock(CanvasItem canvas, string text, MenuFont? font, Rect2 rect, bool rightAlign,
         float lineSpacing, float firstBaselineOffset = 22f, bool breakLongTokens = true, bool fitOverlongLines = false,
-        bool wrapAtWidth = true)
+        bool wrapAtWidth = true, float glyphScale = 1f)
     {
         if (font == null || text.Length == 0) return;
         // v1.0.27 (B30): 1051 CN END draws each \n line as-is; no CN line wraps (reference:
@@ -427,12 +433,13 @@ public sealed partial class CreditScreenOverlay
         {
             if (line.Length > 0)
             {
-                var w = font.Measure(line, 1f);
+                var w = font.Measure(line, glyphScale);
                 // F-01 CN: the 15px substitute face measures the last Chinese roles2 line at
                 // 336px inside the original 300px column. Fit that single line to the column
                 // instead of wrapping (would change 8 roles rows to 9) or overlapping names2.
-                var scale = fitOverlongLines && w > rect.Size.X && w > 0f ? rect.Size.X / w : 1f;
-                var drawnW = w * scale;
+                // v1.0.27 (B30b): CN END no longer uses this fit (fitOverlongLines=false).
+                var scale = fitOverlongLines && w > rect.Size.X && w > 0f ? rect.Size.X / w : glyphScale;
+                var drawnW = w * (fitOverlongLines && w > rect.Size.X && w > 0f ? scale / glyphScale : 1f);
                 var x = rightAlign ? rect.Position.X + rect.Size.X - drawnW : rect.Position.X;
                 DrawBaselineText(canvas, font, line, x, y, scale, Colors.White);
             }
