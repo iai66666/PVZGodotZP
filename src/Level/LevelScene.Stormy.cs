@@ -45,6 +45,11 @@ public partial class LevelScene
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Size = new Vector2(ReferenceWidth, ReferenceHeight),
             ZIndex = LevelLayerZ.Fog,
+            // 1051 Board::Draw 7654 SetLinearBlend(true) + 3D linear texture stage; Godot's
+            // canvas default is Linear too, set it explicitly so the nearby 1.5x sampling is
+            // deterministic. Repeat disabled = D3D CLAMP address mode.
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            TextureRepeat = CanvasItem.TextureRepeatEnum.Disabled,
             DrawAction = DrawStormyWeather,
             Visible = false,
         };
@@ -58,9 +63,12 @@ public partial class LevelScene
             return;
         // Challenge::Update 1905-1908 + DrawWeather 2777-2784: Raining Seeds renders rain too.
         var weather = _runtime is { IsStormyNight: true } or { RainingSeedsActive: true };
-        var visible = weather && _runtime!.Phase is not (LevelPhase.Won or LevelPhase.Lost);
-        _stormLayer.Visible = visible;
-        if (visible)
+        // v1.1.5 V115-02: 1051 Board::Draw always adds RENDER_ITEM_STORM (FOG z=3) and
+        // DrawWeather draws rain for Raining Seeds/Stormy Night in every scene, including
+        // SCENE_AWARD (Won) and SCENE_ZOMBIES_WON/GameOver (Lost). The award/dialog/HUD
+        // layers are later tree siblings above it, so keep the weather layer visible.
+        _stormLayer.Visible = weather;
+        if (weather)
         {
             _stormLayer.QueueRedraw();
         }
@@ -95,7 +103,10 @@ public partial class LevelScene
     /// </summary>
     private void DrawRain(CanvasItem canvas)
     {
-        if (!MenuSettings.Acceleration3D)
+        if (_runtime is null)
+            return;
+        // 1051 Challenge.cpp 3061: 3D acceleration on and no rain while IsBeforePreloading.
+        if (!StormyNightRules.RainDrawEnabled(MenuSettings.Acceleration3D, _runtime.IsRainBeforePreloading()))
             return;
         var relative = "images/rain.png";
         var texture = _assets.Texture(relative);
@@ -111,18 +122,35 @@ public partial class LevelScene
 
         var width = texture.GetWidth();
         var height = texture.GetHeight();
-        var boardMx = StormyNightRules.BoardMx(StageCameraX, _runtime.BoardShiftX);
+        // 1051 g->mTransX = mBoard->mX. The port's storm layer is positioned at
+        // ApplyBoardShift's entityOffset (-StageCameraX + StageShiftFor(BoardShiftX) + shake);
+        // use that exact translation as the mBoard->mX equivalent (widescreen remap included).
+        var boardMx = _stormLayer?.Position.X ?? 0f;
         var boardOffsetX = StormyNightRules.BoardOffsetX(boardMx);
         StormyLastRainBoardMx = boardMx;
         StormyLastRainBoardOffsetX = boardOffsetX;
         var tiles = StormyNightRules.EnumerateRainTiles(_runtime.EffectCounter, boardOffsetX);
-        StormyLastRainTileCount = tiles.Length;
+        var extra = WsOffsetX > 0.01f
+            ? StormyNightRules.EnumerateRainWideExtraTiles(_runtime.EffectCounter, boardOffsetX)
+            : Array.Empty<RainTile>();
+        StormyLastRainTileCount = tiles.Length + extra.Length;
+        // v1.1.5 V115-02: wide-screen extras are additional lattice columns outside the
+        // original 4:3 126-tile list; draw them first so the source 126 keep order/pixels.
+        for (var i = 0; i < extra.Length; i++)
+            DrawRainTile(canvas, texture, extra[i], width, height);
         for (var i = 0; i < tiles.Length; i++)
-        {
-            var tile = tiles[i];
-            canvas.DrawTextureRect(texture,
-                new Rect2(tile.X, tile.Y, width * tile.Scale, height * tile.Scale), false, Colors.White);
-        }
+            DrawRainTile(canvas, texture, tiles[i], width, height);
+    }
+
+    /// <summary>One DrawRain tile: distant 1:1 at its integer source position; nearby 1.5x
+    /// linear at its source lattice position too (V115-03 correction: the source D3D7 -0.5 is
+    /// pixel-centre compensation, and the original reference frames put the near pattern
+    /// origin at 1.5*nearX on screen).</summary>
+    private static void DrawRainTile(CanvasItem canvas, Texture2D texture, RainTile tile, int width, int height)
+    {
+        var pos = StormyNightRules.RainTileDrawPosition(tile);
+        canvas.DrawTextureRect(texture,
+            new Rect2(pos.X, pos.Y, width * tile.Scale, height * tile.Scale), false, Colors.White);
     }
 
     /// <summary>
@@ -151,9 +179,11 @@ public partial class LevelScene
 
     /// <summary>
     /// r141 review F-01: render live Challenge::UpdateRain REANIM_RAIN_SPLASH / RAIN_CIRCLE
-    /// entries (Rain_splash 8 frames, Rain_circle 19 frames @12 fps from the EN 1.0.0.1051
-    /// reanim JSON). They use RENDER_LAYER_GROUND: children of _entityRoot with z=-3
-    /// (effective z2), below actors and above the stage, following entityOffset automatically.
+    /// entries (Rain_splash 8 frames, Rain_circle 19 frames @12 fps from the 1.0.0.1051
+    /// reanim JSON). The source AddReanimation(..., RENDER_LAYER_GROUND=200000, ...) passes the
+    /// raw render order 200000 = row 0 / offset 0; RowBandZ.Ground(0, 0) maps it to local
+    /// -12 under _entityRoot (effective -7), i.e. below every GROUND row item/plant/shadow and
+    /// above the stage (the old local -3/effective 2 was too high).
     /// The runtime list owns lifetime/frames; nodes are created/removed here like Splash.
     /// </summary>
     private void SyncRainEffectNodes()
@@ -162,7 +192,6 @@ public partial class LevelScene
         var states = _runtime.RainEffects;
         if (states.Count == 0 && _rainNodes.Count == 0) return;
         var live = new HashSet<int>();
-        var visible = _runtime.Phase is not (LevelPhase.Won or LevelPhase.Lost);
         foreach (var state in states)
         {
             live.Add(state.Serial);
@@ -175,7 +204,7 @@ public partial class LevelScene
                 {
                     Name = $"RainEffect_{state.Serial}",
                     AutoAdvance = false,
-                    ZIndex = -3,
+                    ZIndex = StormyNightRules.RainReanimLocalZ,
                 };
                 var last = Math.Max(0, definition.TimelineFrames - 1);
                 if (!player.ConfigureFrameRange(definition, "rain", 0, last, loop: false, speed: 1f))
@@ -190,12 +219,14 @@ public partial class LevelScene
                          $"serial={state.Serial} x={state.X:F2} y={state.Y:F2} alpha={state.ColorAlpha} " +
                          $"scale={state.ScaleX:F3} frames={definition.TimelineFrames}");
             }
-            player.Visible = visible;
+            // EffectSystem::Update/Draw run under the Award and GameOver/House-entry scenes too.
+            player.Visible = true;
             player.Position = new Vector2(state.X, state.Y);
             player.Scale = new Vector2(state.ScaleX, state.ScaleY);
             if (state.ColorAlpha < 255)
                 player.SetColorOverride(new Color(1f, 1f, 1f, state.ColorAlpha / 255f), Colors.Black);
-            var frames = Math.Max(1, player.Definition?.TimelineFrames ?? (state.IsCircle ? 19 : 8));
+            var frames = Math.Max(1, player.Definition?.TimelineFrames ??
+                (state.IsCircle ? StormyNightRules.RainCircleFrames : StormyNightRules.RainSplashFrames));
             player.SeekFramePosition(Math.Clamp(state.AnimTime, 0f, 0.999999f) * (frames - 1));
         }
         if (_rainNodes.Count != live.Count)

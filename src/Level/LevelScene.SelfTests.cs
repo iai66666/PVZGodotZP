@@ -3037,6 +3037,7 @@ public partial class LevelScene
         RunCattailPreviewV114SelfTests(); // v1.1.4 V114 Cattail preview: 0 target queries/shots outside Battle, resumes in Battle
         RunSaveModesV114SelfTests(); // v1.1.4 V114-save per-mode resume slots + legacy migration
         RunResumeActionsV114SelfTests(); // v1.1.4 V114-save Beghouled/Slot codec + Zombiquarium snapshot/replay
+        RunRainV115SelfTests(); // v1.1.5 V115 shared DrawRain/UpdateRain: boardOffset, tiles, near -0.5, wide extras, reanim Z, gate/counter
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

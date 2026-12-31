@@ -72,6 +72,24 @@ public static class StormyNightRules
     public const int RainFarPeriodY = 20;
     public const int RainNearPeriodX = 161;
     public const int RainNearPeriodY = 33;
+    // main.pak compiled/reanim/Rain_splash|Rain_circle: 8 / 19 timeline frames at 12 fps.
+    public const int RainSplashFrames = 8;
+    public const int RainCircleFrames = 19;
+    public const float RainFps = 12f;
+    // Challenge::UpdateRain AddReanimation(..., RENDER_LAYER_GROUND, ...) stores render order
+    // 200000 (row 0, offset 0) -> RowBandZ.Ground(0, 0).
+    public const int RainReanimRenderOrder = 200000;
+    public static int RainReanimLocalZ => RowBandZ.Ground(0, 0);
+    // v1.1.5 V115-03 empirical correction: 1051 TodBltMatrix's 3D aOffsetX/Y -= 0.5 is the
+    // D3D7 pixel-centre compensation inside TodDrawImageScaledF. It is NOT an extra visible
+    // half-pixel on the original screen: fitting the 61 CN_V2 Raining Seeds reference
+    // keyframes (docs/evidence/v1.1.5/reference/rain) against the rain.png alpha lattice puts
+    // the near-layer origin at 1.5*nearX (shift 1.5k, no -0.5) in 59/61 frames (mean z 17.79
+    // vs 12.94 for pos-0.5), advancing by 20 ticks of the 161/33 curves per 200 ms frame, and
+    // the 13 integer-second frames put the far layer at diagonal shift s=8. Godot's canvas
+    // texel centres (+0.5) with linear sampling match the original when the 150x150 near quad
+    // starts at posX/posY. Do not reintroduce the D3D7-only -0.5 offset here.
+    public const float RainNearD3DOffset = 0f;
 
     public static int StateNumber(StormyNightState state) => (int)state;
     public static StormyNightState StateFromNumber(int value) =>
@@ -234,8 +252,23 @@ public static class StormyNightRules
     public static StormFlashColors FlashColors(int time, int maxAmount, int mainCounter) =>
         new(FlashDarkAlpha(time, maxAmount, FlashNoise(mainCounter)), FlashWhiteAlpha(time, maxAmount));
 
-    /// <summary>mBoard->mX / 100 * -100 (C++ int division; mX is the original board widget X).</summary>
-    public static int BoardOffsetX(float boardMx) => ((int)boardMx / 100) * -100;
+    /// <summary>1051 Challenge.cpp 3064-3072. The decompiled source reads an uninitialized local
+    /// in `if (aBoardOffsetX > 0)`; the 1.0.0.1051 DrawRain binary (CN_V2 PlantsVsZombies.exe
+    /// 0x426B90) compares mBoard->mX at 0x426BD1 and branches 0x426BDD..0x426BFC: mX > 0 ->
+    /// (mX + 100) / 100 * -100, else mX / 100 * -100 (C++ truncation). The argument is the
+    /// complete board translation: cutscene -cameraX, widescreen remapped stage shift,
+    /// ZombiesWon shift and screen shake (the port's ApplyBoardShift entityOffset / storm layer
+    /// Position.X).</summary>
+    public static int BoardOffsetX(float boardMx)
+    {
+        var mxi = (int)boardMx; // C++ truncation of the port's float (remapped) translation.
+        return mxi > 0 ? ((mxi + 100) / 100) * -100 : (mxi / 100) * -100;
+    }
+
+    /// <summary>1051 DrawRain 3061: draw only when 3D acceleration is on and the intro preload
+    /// has finished (CutScene::IsBeforePreloading: SCENE_LEVEL_INTRO &amp;&amp; !mPreloaded).</summary>
+    public static bool RainDrawEnabled(bool accelerated, bool beforePreloading) =>
+        accelerated && !beforePreloading;
 
     /// <summary>
     /// The original mBoard-&gt;mX during the adventure cutscene: CutScene mBoard-&gt;Move sets
@@ -286,6 +319,35 @@ public static class StormyNightRules
                     (ver * 100 + nearY) * RainNearScale,
                     RainNearScale);
         return tiles;
+    }
+
+    /// <summary>Final 1x draw position. Distant 1:1 tiles and nearby 1.5x tiles both draw at
+    /// their source lattice position. The source TodBltMatrix 3D -0.5 is D3D7 pixel-centre
+    /// compensation: the original CN_V2 reference frames empirically show the near pattern
+    /// origin at 1.5*nearX (not 1.5*nearX-0.5) on screen, matching Godot linear sampling at
+    /// pos (v1.1.5 V115-03 correction; see RainNearD3DOffset).</summary>
+    public static (float X, float Y) RainTileDrawPosition(RainTile tile) => (tile.X, tile.Y);
+
+    /// <summary>Wide-screen-only extension (original 4:3 has O=0 and keeps exactly the 126
+    /// source tiles in source order). The same lattice/phase continues into the extra visible
+    /// columns: far hor 0,-1,+10 and near hor -1,+9 (lead-approved v1.1.5). Extras are drawn
+    /// behind the original 126 so the 4:3 draw order/geometry is untouched.</summary>
+    public static RainTile[] EnumerateRainWideExtraTiles(int effectCounter, int boardOffsetX)
+    {
+        var extras = new List<RainTile>(7 * 5);
+        var farX = RainFarOffsetX(effectCounter);
+        foreach (var hor in new[] { 0, -1, 10 })
+            for (var ver = 7; ver > 0; ver--)
+                extras.Add(new RainTile(farX + 100 * hor + boardOffsetX, farX + 100 * ver, 1f));
+        var nearX = RainNearOffsetX(effectCounter);
+        var nearY = RainNearOffsetY(effectCounter);
+        foreach (var hor in new[] { -1, 9 })
+            for (var ver = 0; ver < 7; ver++)
+                extras.Add(new RainTile(
+                    (hor * 100 + nearX) * RainNearScale + boardOffsetX,
+                    (ver * 100 + nearY) * RainNearScale,
+                    RainNearScale));
+        return extras.ToArray();
     }
 
     /// <summary>Sexy::Rand(float range) = (float)(NextNoAssert()/0x7FFFFFFF * range).</summary>

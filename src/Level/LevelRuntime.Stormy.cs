@@ -39,6 +39,7 @@ public sealed partial class LevelRuntime
     // Challenge::mRainCounter: ctor 0; UpdateRain decrements every non-paused Stormy tick
     // (including SCENE_LEVEL_INTRO and SCENE_ZOMBIES_WON) and spawns when it goes below 0.
     private int _rainCounter;
+    private int _effectCounter;
     private readonly List<RainEffect> _rainEffects = new();
     private int _nextRainSerial;
 
@@ -55,8 +56,13 @@ public sealed partial class LevelRuntime
     public int StormyLastCutsceneResetCounter { get; private set; }
     /// <summary>True once Challenge::InitLevel's PlayFoley(FOLEY_RAIN) has been requested.</summary>
     public bool StormyRainCueRequested { get; private set; }
-    /// <summary>Original mEffectCounter driving DrawRain: one increment per simulated 100 Hz Board::Update tick.</summary>
-    public int EffectCounter => Tick;
+    /// <summary>1051 Board::Update 5917 mEffectCounter: incremented by every non-paused simulated
+    /// 100 Hz tick regardless of game scene (Intro, Chooser, Playing, Award, ZombiesWon).
+    /// Step() increments it at the top; paused ticks never reach Step(). (1051 mTimeStopCounter
+    /// is initialised 0 at Board.cpp:102 and never assigned anywhere in the 1051 sources, so
+    /// no time-stop freeze exists in the original; Ice-shroom zombie freeze is mIceTrapCounter
+    /// and does not gate Board::Update.) This is NOT Tick: Tick stops in Chooser/Won.</summary>
+    public int EffectCounter => _effectCounter;
     /// <summary>Live mRainCounter (Challenge.cpp:87 / UpdateRain 4826-4854).</summary>
     public int RainCounter => _rainCounter;
     public IReadOnlyList<RainEffect> RainEffects => _rainEffects;
@@ -95,7 +101,7 @@ public sealed partial class LevelRuntime
     /// so on the first two Board::Update ticks (our Tick 1..2 at Intro) the rain spawn is suppressed
     /// while mRainCounter still decrements; UpdateRain then starts spawning on update #2.
     /// </summary>
-    private bool IsRainBeforePreloading() => Phase == LevelPhase.Intro && Tick <= 1;
+    public bool IsRainBeforePreloading() => Phase == LevelPhase.Intro && Tick <= 1;
 
     /// <summary>
     /// Challenge::UpdateRain 4826-4854: mRainCounter-- every non-paused Challenge::Update
@@ -157,8 +163,8 @@ public sealed partial class LevelRuntime
         {
             var effect = _rainEffects[i];
             effect.AgeTicks++;
-            var frames = effect.IsCircle ? 19f : 8f;
-            effect.AnimTime += 0.01f * 12f / frames;
+            var frames = effect.IsCircle ? StormyNightRules.RainCircleFrames : StormyNightRules.RainSplashFrames;
+            effect.AnimTime += 0.01f * StormyNightRules.RainFps / frames;
             if (!(effect.AnimTime >= 1f))
                 continue;
             effect.AnimTime = 1f;
@@ -203,7 +209,10 @@ public sealed partial class LevelRuntime
     {
         if (!IsStormyNight)
             return;
-        var scene = _houseEntryActive
+        // SCENE_ZOMBIES_WON includes both the house-entry cutscene (_houseEntryActive) and the
+        // GameOver dialog that follows (Phase Lost); both still call Challenge::UpdateRain and
+        // UpdateStormyNight in 1051 (Challenge.cpp 2152-2155, 1978-1982).
+        var scene = _houseEntryActive || Phase == LevelPhase.Lost
             ? StormyNightScene.ZombiesWon
             : Phase == LevelPhase.Battle ? StormyNightScene.Playing : StormyNightScene.NonPlaying;
         var hasYeti = CountYetiOnBoard() > 0;

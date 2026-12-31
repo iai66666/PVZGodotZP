@@ -17,8 +17,6 @@ public sealed partial class LevelRuntime
         // R102: in Chooser the ONE SimClock continues to drive preview-only CutScene ticks
         // (Step→StepChooserPreviewActors). It must NOT freeze here while a second chooser
         // UI accumulator also drives the same previews on the handoff frame.
-        if (Phase == LevelPhase.Lost)
-            return;
         var ticks = _clock.Advance(deltaSeconds, _stepCallback ??= _ => Step());
         // r111: report the real fixed-step ticks produced by production advancement. The
         // persistent stats overlay uses this instead of estimating TPS from wall-clock time.
@@ -53,8 +51,26 @@ public sealed partial class LevelRuntime
     /// <summary>固定 tick 推进（自测/截帧时用，不依赖真实时间）。</summary>
     public void Step()
     {
+        // v1.1.5 V115-02/04: 1051 Board.cpp 5917 mEffectCounter++ on every non-paused tick
+        // regardless of scene. Step() is the non-paused 100 Hz entry (the pause menu uses
+        // AdvancePaused), so incrementing here covers Intro/Chooser/LawnLay/Ready/Battle,
+        // Award (Won) and ZombiesWon/GameOver (Lost) while paused ticks stay frozen.
+        // 1051 mTimeStopCounter is never assigned (only initialised 0 at Board.cpp:102), so no
+        // time-stop freeze exists in the original to mirror.
+        _effectCounter++;
         if (Phase == LevelPhase.Lost)
+        {
+            // SCENE_ZOMBIES_WON / GameOver still runs EffectSystem::Update and
+            // Challenge::Update -> UpdateStormyNight/UpdateRain while gameplay is frozen
+            // (Board.cpp 5878/5917/5933; Challenge.cpp 2140-2155 before the scene check).
+            AdvanceRainEffects();
+            if (IsStormyNight || RainingSeedsActive)
+            {
+                UpdateStormyNightTick(paused: false);
+                UpdateRainTick();
+            }
             return;
+        }
         // v1.1.0 G02: 1051 Board::Update 5879 runs mAdvice->Update() in every scene that the
         // board updates (SCENE_LEVEL_INTRO before the chooser, the seed chooser itself,
         // SCENE_PLAYING, SCENE_AWARD), and only mPaused skips it (5858-5864). The chooser
