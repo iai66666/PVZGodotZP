@@ -107,8 +107,22 @@ public sealed partial class LevelScene
             ReturnToVasebreakerSelectPage(source);
             return;
         }
+        if (_runtime != null && _runtime.IsIZombiePuzzleMode)
+        {
+            _audio.StopMusic(0.3f);
+            ReturnToIZombieSelectPage(source);
+            return;
+        }
         if (_runtime != null && _runtime.IsMiniGameMode)
         {
+            _audio.StopMusic(0.3f);
+            ReturnToMiniGameSelectPage(source);
+            return;
+        }
+        if (_runtime != null && !_runtime.IsAdventureMode)
+        {
+            // 1051 ContinueDialog::ButtonDepress default branch (non-adventure, non-survival,
+            // non-puzzle): ShowChallengeScreen(CHALLENGE_PAGE_CHALLENGE).
             _audio.StopMusic(0.3f);
             ReturnToMiniGameSelectPage(source);
             return;

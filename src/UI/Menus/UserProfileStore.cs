@@ -193,6 +193,13 @@ public sealed partial class UserProfile
     /// keeps the on-disk slot untouched so a stale copy can never resurrect a cleared resume.
     /// </summary>
     public MidlevelResume? MidlevelResume { get; set; }
+    /// <summary>v1.1.4 V114-save: per-mode (per specific non-adventure level) mid-level
+    /// resume slots, keyed by the stable level/mode id (1051 GetSavedGameName per GameMode:
+    /// every mini-game / puzzle / survival / I,Zombie / Vasebreaker / Endless level owns its
+    /// own save and never overwrites another mode). Null for legacy profiles / no non-adventure
+    /// save; adventure continues to use the single legacy MidlevelResume slot above.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, MidlevelResume>? ModeResumes { get; set; }
 
     /// <summary>
     /// r123 “重选上次卡牌”: the exact ordered seed ids of the last bank confirmed with
@@ -239,9 +246,23 @@ public sealed partial class UserProfile
         Id = Id,
         UseSeq = UseSeq,
         MidlevelResume = MidlevelResume?.Clone(),
+        ModeResumes = CloneModeResumeMap(ModeResumes),
         LastSeedChoice = LastSeedChoice == null ? null : new List<string>(LastSeedChoice),
         LastImitaterTargetId = LastImitaterTargetId,
     };
+
+    private static Dictionary<string, MidlevelResume>? CloneModeResumeMap(Dictionary<string, MidlevelResume>? source)
+    {
+        if (source == null || source.Count == 0)
+            return null;
+        var copy = new Dictionary<string, MidlevelResume>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in source)
+        {
+            if (pair.Value is not null)
+                copy[pair.Key] = pair.Value.Clone();
+        }
+        return copy.Count == 0 ? null : copy;
+    }
 }
 
 /// <summary>Result of validating / applying a player name in the profile roster.</summary>
@@ -509,6 +530,7 @@ public static class UserProfileStore
         var incoming = profile.Clone();
         var index = FindRecordIndex(database, profile);
         MidlevelResume? preservedResume;
+        Dictionary<string, MidlevelResume>? preservedModeResumes;
         List<string>? preservedLastSeedChoice;
         string? preservedImitaterTarget;
         if (index >= 0)
@@ -516,11 +538,13 @@ public static class UserProfileStore
             var existing = database.Profiles[index];
             var oldName = existing.Name;
             preservedResume = existing.MidlevelResume;
+            preservedModeResumes = CloneModeResumeMap(existing.ModeResumes);
             preservedLastSeedChoice = existing.LastSeedChoice == null ? null : new List<string>(existing.LastSeedChoice);
             preservedImitaterTarget = existing.LastImitaterTargetId;
             incoming.Id = existing.Id;
             incoming.UseSeq = existing.UseSeq;
             incoming.MidlevelResume = preservedResume;
+            incoming.ModeResumes = preservedModeResumes;
             incoming.LastSeedChoice = preservedLastSeedChoice;
             incoming.LastImitaterTargetId = preservedImitaterTarget;
             // Save() is not the rename API: never let a duplicate name replace another profile.
@@ -537,11 +561,13 @@ public static class UserProfileStore
         else
         {
             preservedResume = null;
+            preservedModeResumes = null;
             preservedLastSeedChoice = null;
             preservedImitaterTarget = null;
             incoming.Id = database.NextProfileId++;
             incoming.UseSeq = database.NextUseSeq++;
             incoming.MidlevelResume = null;
+            incoming.ModeResumes = null;
             incoming.LastSeedChoice = null;
             incoming.LastImitaterTargetId = null;
             database.Profiles.Add(incoming);
@@ -584,6 +610,7 @@ public static class UserProfileStore
         profile.Id = record.Id;
         profile.UseSeq = record.UseSeq;
         profile.MidlevelResume = record.MidlevelResume?.Clone();
+        profile.ModeResumes = CloneModeResumeMap(record.ModeResumes);
         profile.LastSeedChoice = record.LastSeedChoice == null ? null : new List<string>(record.LastSeedChoice);
         profile.LastImitaterTargetId = record.LastImitaterTargetId;
         GD.Print($"PROFILE saved name={profile.Name} language={profile.Language} level={profile.Level} " +
@@ -855,6 +882,124 @@ public static class UserProfileStore
         record.MidlevelResume = null;
         WriteDatabase(path, database);
         GD.Print($"PROFILE resume cleared name={record.Name} path={path}");
+    }
+
+    // ------------------------------------------------------------------ v1.1.4 V114-save per-mode resume API
+
+    private static Dictionary<string, MidlevelResume>? CloneModeResumeMap(Dictionary<string, MidlevelResume>? source)
+    {
+        if (source == null || source.Count == 0)
+            return null;
+        var copy = new Dictionary<string, MidlevelResume>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in source)
+        {
+            if (pair.Value is not null)
+                copy[pair.Key] = pair.Value.Clone();
+        }
+        return copy.Count == 0 ? null : copy;
+    }
+
+    /// <summary>v1.1.4 V114-save: the mid-level resume slot of one specific mode/level
+    /// (1051 GetSavedGameName per GameMode). A legacy single MidlevelResume saved for the
+    /// same level before this version is returned as this mode's slot and is migrated on
+    /// the next SaveModeResume/ClearModeResume.</summary>
+    public static MidlevelResume? LoadModeResume(UserProfile profile, string modeKey)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        var key = (modeKey ?? string.Empty).Trim();
+        if (key.Length == 0)
+            return null;
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        if (dirty && database.Profiles.Count > 0)
+            WriteDatabase(path, database);
+        var record = FindRecord(database, profile);
+        MidlevelResume? resume = null;
+        if (record?.ModeResumes != null && record.ModeResumes.TryGetValue(key, out var slot))
+            resume = slot;
+        if (resume == null && record?.MidlevelResume != null &&
+            string.Equals(record.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase))
+            resume = record.MidlevelResume;
+        if (resume == null || !resume.IsValid)
+            return null;
+        return resume.Clone();
+    }
+
+    /// <summary>v1.1.4 V114-save: writes/replaces the resume slot of one mode key (the
+    /// stable level id) without touching any other mode's slot or the adventure legacy slot.
+    /// A legacy single slot for the same level is migrated (removed) in the same write.</summary>
+    public static MidlevelResume SaveModeResume(UserProfile profile, string modeKey, string payload)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        var key = (modeKey ?? string.Empty).Trim();
+        if (key.Length == 0)
+            throw new ArgumentException("resume modeKey must not be empty", nameof(modeKey));
+        if (string.IsNullOrEmpty(payload))
+            throw new ArgumentException("resume payload must not be empty", nameof(payload));
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var record = FindRecord(database, profile);
+        if (record == null)
+            throw new InvalidOperationException($"PROFILE mode resume save: profile '{profile.Name}' is not in the roster");
+        record.ModeResumes ??= new Dictionary<string, MidlevelResume>(StringComparer.OrdinalIgnoreCase);
+        var resume = new MidlevelResume
+        {
+            LevelId = key,
+            Payload = payload,
+            SavedAtUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+        };
+        var migratedLegacy = record.MidlevelResume != null &&
+            string.Equals(record.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase);
+        if (migratedLegacy)
+            record.MidlevelResume = null;
+        record.ModeResumes[key] = resume;
+        WriteDatabase(path, database);
+        var stored = resume.Clone();
+        profile.ModeResumes ??= new Dictionary<string, MidlevelResume>(StringComparer.OrdinalIgnoreCase);
+        profile.ModeResumes[key] = stored;
+        if (migratedLegacy)
+            profile.MidlevelResume = null;
+        GD.Print($"PROFILE mode resume saved name={record.Name} key={key} bytes={payload.Length} path={path}");
+        return stored;
+    }
+
+    /// <summary>v1.1.4 V114-save: clears only the given mode key's resume slot (and any
+    /// legacy single slot that belongs to the same level); other modes are untouched.</summary>
+    public static void ClearModeResume(UserProfile profile, string modeKey)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        var key = (modeKey ?? string.Empty).Trim();
+        if (key.Length == 0)
+            return;
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var record = FindRecord(database, profile);
+        profile.ModeResumes?.Remove(key);
+        var legacySame = record?.MidlevelResume != null &&
+            string.Equals(record.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase);
+        if (legacySame)
+            profile.MidlevelResume = null;
+        if (record == null)
+            return;
+        var removed = false;
+        if (record.ModeResumes != null && record.ModeResumes.Remove(key))
+        {
+            removed = true;
+            if (record.ModeResumes.Count == 0)
+                record.ModeResumes = null;
+        }
+        if (legacySame)
+        {
+            record.MidlevelResume = null;
+            removed = true;
+        }
+        if (!removed)
+            return;
+        WriteDatabase(path, database);
+        GD.Print($"PROFILE mode resume cleared name={record.Name} key={key} path={path}");
     }
 
     // ------------------------------------------------------------------ r123 last seed choice API
@@ -1341,6 +1486,36 @@ public static class UserProfileStore
                 profile.MidlevelResume.LevelId = trimmed;
                 changed = true;
             }
+        }
+        if (profile.ModeResumes != null)
+        {
+            var cleanedModes = new Dictionary<string, MidlevelResume>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in profile.ModeResumes)
+            {
+                var key = (pair.Key ?? string.Empty).Trim();
+                var slot = pair.Value;
+                if (key.Length == 0 || slot == null || !slot.IsValid)
+                {
+                    changed = true;
+                    continue;
+                }
+                var trimmedLevel = slot.LevelId.Trim();
+                if (!string.Equals(trimmedLevel, slot.LevelId, StringComparison.Ordinal))
+                {
+                    slot.LevelId = trimmedLevel;
+                    changed = true;
+                }
+                if (!string.Equals(trimmedLevel, key, StringComparison.OrdinalIgnoreCase) ||
+                    cleanedModes.ContainsKey(key))
+                {
+                    changed = true;
+                    continue;
+                }
+                cleanedModes[key] = slot;
+            }
+            if (cleanedModes.Count != profile.ModeResumes.Count)
+                changed = true;
+            profile.ModeResumes = cleanedModes.Count == 0 ? null : cleanedModes;
         }
         // r141 magic taco flag: a cleared flag carries no target; a raised flag from an old or
         // hand-written save without a target targets the profile's current next level (the

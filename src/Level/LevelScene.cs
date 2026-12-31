@@ -1493,6 +1493,9 @@ public partial class LevelScene : Control
             // v1.1.3 V113-firstaid: StoreRules.ApplyPurchase writes StorePurchases["FIRSTAID"]=1
             // (store.json kind "permanent", default branch); Board.cpp 2882 reads that purchase.
             firstAidPurchased: FirstAidRules.IsPurchased(chooserProfile.StorePurchases));
+        // v1.1.4 V114-save: synchronous 1051 Board::TryToSaveGame at
+        // mNextSurvivalStageCounter==1 (while still in the Battle phase at that exact tick).
+        _runtime.SurvivalCheckpointRequested += OnSurvivalCheckpointRequested;
         // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
         _sawYetiFromRestart = false;
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
@@ -6233,28 +6236,42 @@ public partial class LevelScene : Control
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var titleBaseline = dialog.Position.Y + 107f;
+        // v1.1.4 V114-save: 1051 ContinueDialog.cpp 40-53 — adventure shows the continue/restart
+        // line; survival (or its stage-end counter) shows CONTINUE_GAME_OR_RESTART; every other
+        // non-adventure mode shows CONTINUE_GAME and a NEW_GAME_BUTTON instead of Restart.
+        var adventureMode = IsAdventureResumeSlot;
+        var survivalText = _runtime?.IsSurvivalMode == true || (_runtime?.SurvivalNextStageCounter ?? 0) > 0;
+        var bodyOrRestart = adventureMode || survivalText;
+        var title = _loc.IsChinese ? "继续游戏？" : _loc.Text("CONTINUE_GAME_HEADER", "CONTINUE GAME?");
         if (_loc.IsChinese)
         {
             // The 1.0.0.1051 CN executable hard-codes these dialog strings in code;
             // they are not LawnStrings keys. They are emitted by r14_str_dump.
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, "继续游戏？", centerX, titleBaseline,
+            var cnBody = bodyOrRestart
+                ? "你想继续当前游戏还是重玩此关卡？"
+                : "你想继续当前游戏还是开始新游戏？";
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline,
                 1f, ink, Colors.Black, 1);
-            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, "你想继续当前游戏还是重玩此关卡？", centerX,
+            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, cnBody, centerX,
                 dialog.Position.Y + 162f, 1f, ink, Colors.Black, 1);
         }
         else
         {
-            DrawFontBaselineCentered(canvas, titleFont, "CONTINUE GAME?", centerX, titleBaseline, 1f, ink);
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
             // Reference 800x600 (en_22): two lines, local baselines 150 and 174.
-            var bodyLines = WrapDialogLines(bodyFont,
-                "Do you want to continue your current game or restart the level?", dialog.Size.X - 86f);
+            var body = bodyOrRestart
+                ? _loc.Text("CONTINUE_GAME_OR_RESTART", "Do you want to continue your current game or restart the level?")
+                : _loc.Text("CONTINUE_GAME", "Do you want to continue your current game or start a new game?");
+            var bodyLines = WrapDialogLines(bodyFont, body, dialog.Size.X - 86f);
             DrawDialogLinesCentered(canvas, bodyFont, bodyLines, centerX, dialog.Position.Y + 162f, ink, false);
         }
 
         var mouse = GetLocalMousePosition();
-        var continueLabel = _loc.IsChinese ? "继续" : "Continue";
-        var restartLabel = _loc.IsChinese ? "重玩关卡" : "Restart Level";
-        var cancelLabel = _loc.IsChinese ? "取消" : "CANCEL";
+        var continueLabel = _loc.Text("CONTINUE_BUTTON", "Continue");
+        var restartLabel = adventureMode
+            ? (_loc.IsChinese ? "重玩关卡" : "Restart Level")
+            : _loc.Text("NEW_GAME_BUTTON", "New Game");
+        var cancelLabel = _loc.Text("DIALOG_BUTTON_CANCEL", _loc.IsChinese ? "取消" : "CANCEL");
         var continueHover = ResumePromptContinueRect.HasPoint(mouse);
         var restartHover = ResumePromptRestartRect.HasPoint(mouse);
         var cancelHover = ResumePromptCancelRect.HasPoint(mouse);
@@ -6275,24 +6292,34 @@ public partial class LevelScene : Control
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var titleBaseline = dialog.Position.Y + 107f;
-        var title = _loc.IsChinese ? "重新开始关卡？" : "Restart Level?";
+        // v1.1.4 V114-save: 1051 ContinueDialog.cpp 162-189 — adventure keeps the original
+        // Restart confirmation; non-adventure asks NEW_GAME_HEADER / NEW_GAME with the
+        // NEW_GAME_BUTTON yes label (New Game click, then this confirmation).
+        var adventureMode = IsAdventureResumeSlot;
+        var title = adventureMode
+            ? (_loc.IsChinese ? "重新开始关卡？" : "Restart Level?")
+            : (_loc.IsChinese ? "开始新游戏？" : _loc.Text("NEW_GAME_HEADER", "New Game?"));
+        var body = adventureMode
+            ? (_loc.IsChinese ? "你真的要重玩此关？" : "Are you sure that you want to restart the level?")
+            : (_loc.IsChinese ? "你确定要开始新游戏吗？" : _loc.Text("NEW_GAME", "Are you sure that you want to start a new game?"));
         if (_loc.IsChinese)
         {
             DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline,
                 1f, ink, Colors.Black, 1);
-            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, "你真的要重玩此关？", centerX,
+            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, body, centerX,
                 dialog.Position.Y + 147f, 1f, ink, Colors.Black, 1);
         }
         else
         {
             DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
-            var bodyLines = WrapDialogLines(bodyFont,
-                "Are you sure that you want to restart the level?", dialog.Size.X - 86f);
+            var bodyLines = WrapDialogLines(bodyFont, body, dialog.Size.X - 86f);
             DrawDialogLinesCentered(canvas, bodyFont, bodyLines, centerX, dialog.Position.Y + 147f, ink, false);
         }
 
         var mouse = GetLocalMousePosition();
-        var yesLabel = _loc.Text("RESTART_BUTTON", _loc.IsChinese ? "重新开始" : "RESTART").Trim();
+        var yesLabel = (adventureMode
+            ? _loc.Text("RESTART_BUTTON", "RESTART")
+            : _loc.Text("NEW_GAME_BUTTON", "New Game")).Trim();
         var noLabel = _loc.Text("DIALOG_BUTTON_CANCEL", _loc.IsChinese ? "取消" : "CANCEL").Trim();
         var yesHover = ResumeRestartConfirmYesRect.HasPoint(mouse);
         var noHover = ResumeRestartConfirmNoRect.HasPoint(mouse);
@@ -6825,9 +6852,20 @@ public partial class LevelScene : Control
         try
         {
             var profile = UserProfileStore.LoadOrCreate();
-            var resume = UserProfileStore.LoadMidlevelResume(profile);
+            // v1.1.4 V114-save: adventure keeps the legacy single slot; every other mode
+            // reads its own slot keyed by the stable level/mode id (1051 per-GameMode save).
+            // The slot kind comes from the immutable definition (not runtime state that is
+            // only fully initialised after this startup check: Plan.ChallengeModeId, wave mode
+            // etc. can still be empty for a non-adventure clone during construction).
+            var adventureMode = IsAdventureResumeSlot;
+            var resume = adventureMode
+                ? UserProfileStore.LoadMidlevelResume(profile)
+                : UserProfileStore.LoadModeResume(profile, _definition.Id);
             if (resume == null)
+            {
+                GD.Print($"LEVEL resume none slot={(adventureMode ? "adventure" : "mode:" + _definition.Id)} level={_definition.Id}");
                 return;
+            }
             if (!string.Equals(resume.LevelId, _definition.Id, StringComparison.Ordinal))
             {
                 GD.Print($"LEVEL resume slot belongs to level={resume.LevelId}; starting {_definition.Id} fresh");
@@ -6837,14 +6875,14 @@ public partial class LevelScene : Control
                 !string.Equals(snapshot.LevelId, _definition.Id, StringComparison.Ordinal))
             {
                 GD.PushWarning($"LEVEL resume invalid level={resume.LevelId}: {error}; clearing and starting fresh");
-                UserProfileStore.ClearMidlevelResume(profile);
+                ClearCurrentLevelResume("invalid-resume-load");
                 return;
             }
             _seed = snapshot.Seed;
             _pendingResume = snapshot;
-            GD.Print($"LEVEL resume found level={snapshot.LevelId} tick={snapshot.TargetTick} " +
-                     $"battle={snapshot.BattleTick} sun={snapshot.Sun} actions={snapshot.Actions.Count} " +
-                     $"savedAt={resume.SavedAtUtc}");
+            GD.Print($"LEVEL resume found slot={(adventureMode ? "adventure" : "mode:" + _definition.Id)} level={snapshot.LevelId} tick={snapshot.TargetTick} " +
+                $"battle={snapshot.BattleTick} sun={snapshot.Sun} actions={snapshot.Actions.Count} " +
+                $"savedAt={resume.SavedAtUtc}");
         }
         catch (Exception exception)
         {
@@ -6892,9 +6930,47 @@ public partial class LevelScene : Control
     /// Saves in Battle and in the seed-chooser freeze (Chooser is still a mid-level state: the
     /// Intro cutscene is paused there before the first battle tick, and the Leave Game? dialog
     /// promises the progress will be saved).</summary>
+    /// <summary>v1.1.4 V114-save: the legacy single resume slot belongs to Adventure Mode
+    /// only. Derived from the immutable LevelDefinition so it is identical at construction
+    /// (startup resume lookup) and mid-battle: survival (Survival.Enabled), I,Zombie
+    /// (type=izombie), Vasebreaker/Scary Potter (type=scary_potter) and every mini-game
+    /// (IsMinigame / ChallengeModeId, including the clones that inherit type=adventure such as
+    /// War and Peas / Last Stand) use their own per-mode slot keyed by the level id.</summary>
+    private bool IsAdventureResumeSlot =>
+        _definition.Type == "adventure" && !_definition.IsMinigame &&
+        _definition.Survival?.Enabled != true && string.IsNullOrEmpty(_definition.ChallengeModeId);
+
+    /// <summary>v1.1.4 V114-save: raised synchronously by LevelRuntime at the exact 100 Hz
+    /// tick where mNextSurvivalStageCounter==1 (1051 Board::UpdateLevelEndSequence 1745
+    /// TryToSaveGame). The board is still in Battle at that tick, so the captured snapshot has
+    /// Phase=Battle and SurvivalNextStageCounter=1.</summary>
+    private void OnSurvivalCheckpointRequested()
+    {
+        if (_selfTest)
+            return;
+        var saved = SaveCurrentLevelResume("survival-stage-end");
+        GD.Print($"LEVEL survival stage-end TryToSaveGame (mNextSurvivalStageCounter==1) saved={saved} level={_definition.Id} tick={_runtime.Tick} battle={_runtime.BattleTick} counter={_runtime.SurvivalNextStageCounter}");
+    }
+
     private bool SaveCurrentLevelResume(string reason)
     {
-        if (_runtime.Phase is not (LevelPhase.Battle or LevelPhase.Chooser))
+        // v1.1.4 V114-save: 1051 Board::NeedSaveGame 322-331 — excluded modes never save.
+        // Port: Zen Garden / Tree of Wisdom are separate scenes (not LevelScene); the 1-0
+        // intro diorama is the INTRO mode; the ICE mini-game and UPSELL board do not exist
+        // in this port. The 1-1 first-run tutorial still runs in an ordinary Battle scene and
+        // stays saveable (1051 NeedSaveGame does not exclude it).
+        if (_runtime.IsIntro10Diorama)
+        {
+            GD.Print($"LEVEL resume NOT saved reason={reason}: INTRO diorama (1051 NeedSaveGame exclusion)");
+            return false;
+        }
+        // Automatic source calls (survival mNextSurvivalStageCounter==1, app focus loss) run
+        // only in SCENE_PLAYING (Battle). The port's established Leave Game / app-close
+        // contract also saves the seed-chooser freeze (Chooser is the mid-level pre-battle
+        // state; r85/r89), so those two reasons keep their pre-existing phase set.
+        var automatic = reason is "survival-stage-end" or "focus-out";
+        if (_runtime.Phase is not (LevelPhase.Battle or LevelPhase.Chooser) ||
+            (automatic && _runtime.Phase != LevelPhase.Battle))
         {
             GD.Print($"LEVEL resume NOT saved reason={reason}: phase={_runtime.Phase}");
             return false;
@@ -6906,13 +6982,17 @@ public partial class LevelScene : Control
                 GD.PushWarning($"LEVEL resume capture failed reason={reason}: {error}");
                 return false;
             }
-            var payload = LevelRuntime.SerializeMidlevelSnapshot(snapshot);
-            var profile = UserProfileStore.LoadOrCreate();
+        var payload = LevelRuntime.SerializeMidlevelSnapshot(snapshot);
+        var profile = UserProfileStore.LoadOrCreate();
+        var adventureMode = IsAdventureResumeSlot;
+        if (adventureMode)
             UserProfileStore.SaveMidlevelResume(profile, _definition.Id, payload);
-            GD.Print($"LEVEL resume SAVED reason={reason} level={_definition.Id} tick={snapshot.TargetTick} " +
-                     $"battle={snapshot.BattleTick} sun={snapshot.Sun} plants={snapshot.PlantsPlaced} " +
-                     $"actions={snapshot.Actions.Count} chooser=[{string.Join(",", snapshot.ChooserSelection)}] " +
-                     $"bytes={payload.Length}");
+        else
+            UserProfileStore.SaveModeResume(profile, _definition.Id, payload);
+        GD.Print($"LEVEL resume SAVED reason={reason} slot={(adventureMode ? "adventure" : "mode:" + _definition.Id)} level={_definition.Id} tick={snapshot.TargetTick} " +
+                $"battle={snapshot.BattleTick} sun={snapshot.Sun} plants={snapshot.PlantsPlaced} " +
+                $"actions={snapshot.Actions.Count} chooser=[{string.Join(",", snapshot.ChooserSelection)}] " +
+                $"bytes={payload.Length}");
             return true;
         }
         catch (Exception exception)
@@ -6927,6 +7007,14 @@ public partial class LevelScene : Control
         try
         {
             var profile = UserProfileStore.LoadOrCreate();
+            if (!IsAdventureResumeSlot)
+            {
+                // v1.1.4 V114-save: only this mode's own slot is cleared; other modes and
+                // the adventure legacy slot stay untouched.
+                UserProfileStore.ClearModeResume(profile, _definition.Id);
+                GD.Print($"LEVEL mode resume CLEARED reason={reason} level={_definition.Id}");
+                return;
+            }
             var resume = UserProfileStore.LoadMidlevelResume(profile);
             if (resume == null)
                 return;
@@ -7083,7 +7171,14 @@ public partial class LevelScene : Control
         _audio.PlaySfx("buttonclick.ogg", -6f);
         // Original ContinueDialog::ButtonDepress(Continue) erases the loaded save file:
         // the session now continues in-memory and a later Leave Game? writes it again.
-        ClearCurrentLevelResume("continue");
+        // 1051: the survival stage-end save (mNextSurvivalStageCounter==1) is kept so the
+        // same stage boundary can still be resumed after Continue; every other save is
+        // deleted here.
+        var keepSurvivalStageEnd = _runtime.IsSurvivalMode && _runtime.SurvivalNextStageCounter == 1;
+        if (keepSurvivalStageEnd)
+            GD.Print("LEVEL resume CONTINUE keeps the survival stage-end save (mNextSurvivalStageCounter==1)");
+        else
+            ClearCurrentLevelResume("continue");
         GD.Print($"LEVEL resume CONTINUE source={source} tick={_runtime.Tick} battle={_runtime.BattleTick} " +
                  $"sun={_runtime.Sun} treePaused={GetTree().Paused}");
         _pauseLayer.QueueRedraw();
@@ -7118,6 +7213,14 @@ public partial class LevelScene : Control
             // r89: chooser-phase snapshots are saveable (r85); WM_CLOSE must use the
             // same phase set as pause -> Leave Game, otherwise closing at chooser loses it.
             SaveCurrentLevelResume("app-close");
+        }
+        if (what == (int)NotificationApplicationFocusOut && !_selfTest && !_notMigrated &&
+            _runtime != null && _runtime.Phase == LevelPhase.Battle && !_resumePrompt)
+        {
+            // v1.1.4 V114-save: 1051 LawnApp focus-loss TryToSaveGame (NeedSaveGame requires
+            // SCENE_PLAYING); writes only the current mode's slot.
+            var focusSaved = SaveCurrentLevelResume("focus-out");
+            GD.Print($"LEVEL focus-out TryToSaveGame saved={focusSaved} level={_definition.Id}");
         }
     }
 

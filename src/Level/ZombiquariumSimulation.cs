@@ -106,7 +106,19 @@ public sealed class ZombiquariumSimulation
     private readonly List<SunToken> _suns = new();
     private readonly List<CoinToken> _coins = new();
     private readonly List<string> _sounds = new();
+    private readonly List<LevelResumeAction> _resumeActions = new();
     private readonly bool[] _helpDisplayed = new bool[6];
+    /// <summary>v1.1.4 V114-save: replay journal of the real click actions. Silent replay sets
+    /// this false so the same input methods do not append duplicate actions.</summary>
+    public bool ResumeRecording { get; set; } = true;
+    public IReadOnlyList<LevelResumeAction> ResumeActions => _resumeActions;
+    /// <summary>v1.1.4 V114-save: after silent replay, adopt the captured click history so later
+    /// clicks append to it and a subsequent Leave Game writes a complete journal.</summary>
+    public void RestoreResumeActions(IReadOnlyList<LevelResumeAction> actions)
+    {
+        _resumeActions.Clear();
+        foreach (var action in actions) _resumeActions.Add(action.Clone());
+    }
     private int _nextZombieId = 1;
     private int _nextBrainId = 1;
     private int _nextSunId = 1;
@@ -682,6 +694,7 @@ public sealed class ZombiquariumSimulation
         {
             _suns[bestSun] = _suns[bestSun] with { Collected = true, FadeTicks = 0 };
             _sounds.Add("sun_collect");
+            LogResumeAction("zqcollectsun", x: x, y: y);
             return true;
         }
         if (bestCoin >= 0)
@@ -689,6 +702,7 @@ public sealed class ZombiquariumSimulation
             var coin = _coins[bestCoin];
             _sounds.Add(coin.Kind == CoinKind.Diamond ? "diamond" : "coin_collect");
             _coins[bestCoin] = coin with { Collected = true, FadeTicks = 0 };
+            LogResumeAction("zqcollectcoin", x: x, y: y);
             return true;
         }
         return false;
@@ -706,6 +720,7 @@ public sealed class ZombiquariumSimulation
         ClearAdvice(AdviceTypeCompatFeed);
         AddBrain(x - 15f, y - 15f);
         _sounds.Add("tap"); // SOUND_TAP at the brain drop
+        LogResumeAction("zqfeed", x: x, y: y);
         return true;
     }
 
@@ -739,7 +754,10 @@ public sealed class ZombiquariumSimulation
                 TutorialState = ZombiquariumTutorialState.BoughtSnorkel;
             }
             var z = SpawnSnorkel();
-            _sounds.Add("splash"); // FOLEY_ZOMBIESPLASH (plant_water / zombie_entering_water)
+            // FOLEY_ZOMBIESPLASH picks plant_water vs zombie_entering_water with a shared board
+            // RNG draw. v1.1.4 V114-save: consume it here, at the click itself, so silent resume
+            // replay reproduces the same RNG stream position (scene HandleSound no longer draws).
+            _sounds.Add(Rng.NextBelow(2) == 0 ? "splash_plant_water" : "splash_enter_water");
             PlantingParticleX = z.PosX + 60f;
             PlantingParticleY = z.PosY + 20f;
             PlantingParticleSerial++;
@@ -751,7 +769,86 @@ public sealed class ZombiquariumSimulation
         }
         // TakeSunMoney after the action exactly as Challenge::ZombiquariumPacketClicked 3687.
         TakeSunMoney(cost);
+        LogResumeAction("zqpacket", a: index);
         return true;
+    }
+
+    private void LogResumeAction(string kind, int a = 0, float x = 0f, float y = 0f)
+    {
+        if (!ResumeRecording) return;
+        _resumeActions.Add(new LevelResumeAction
+        {
+            AtTick = Tick,
+            Kind = kind,
+            A = a,
+            X = x,
+            Y = y,
+            Items = new List<string>(),
+        });
+    }
+
+    /// <summary>v1.1.4 V114-save: deterministic FNV-1a 64-bit digest of the complete simulation
+    /// state (all entity lists + counters). Stored in the resume snapshot and recomputed after
+    /// silent replay; any RNG/action drift rejects the save instead of resuming a diverged board.</summary>
+    public string ComputeStateDigest()
+    {
+        ulong h = 14695981039346656037UL;
+        void Mix(ulong v) { unchecked { h ^= v; h *= 1099511628211UL; } }
+        void I(int v) => Mix((uint)v);
+        void L(long v) => Mix((ulong)v);
+        void B(bool v) => Mix(v ? 1UL : 0UL);
+        void F(float v) => Mix((uint)BitConverter.SingleToInt32Bits(v));
+        void S(string? v)
+        {
+            if (v == null) { I(-1); return; }
+            I(v.Length);
+            foreach (var c in v) I(c);
+        }
+        I(Tick); I(SunMoney); I(OutOfMoneyCounter); I(ProgressMeterWidth);
+        I((int)TutorialState); I(TutorialArrowPacket); S(AdviceKey); I(AdviceTicksRemaining);
+        I((int)CurrentAdviceType); B(LevelAwardSpawned); I(FadeCounter); B(Won); B(Lost);
+        B(AutoCollectSuns); I(BiteAnimTicks); I(DeathAnimTicks); B(ChallengePreviouslyBeaten);
+        I(TotalTrophiesBefore); I(SunValue); I(ZombiesSpawned); I(BrainsDropped);
+        I(SunsSpawned); I(SunsAutoCollected); I(SunsCollected); I(CoinsScored);
+        I(AwardSerial); I(PlantingParticleSerial); F(PlantingParticleX); F(PlantingParticleY);
+        I((int)AwardKind); I(_nextZombieId); I(_nextBrainId); I(_nextSunId); I(_nextCoinId);
+        I(_nextDrawOrder); I(_nextAwardId);
+        foreach (var help in _helpDisplayed) B(help);
+        I(_zombies.Count);
+        foreach (var z in _zombies)
+        {
+            I(z.Id); F(z.PosX); F(z.PosY); F(z.VelX); F(z.VelZ); I(z.BodyHealth);
+            I(z.BodyMaxHealth); I((int)z.Phase); I(z.PhaseCounter); I(z.SummonCounter);
+            I(z.Age); I(z.BiteTicks); I(z.DeathTicks); I(z.FadeCounter); F(z.AnimRateFps);
+            I((int)z.Anim); I(z.AnimSerial); B(z.Removed);
+        }
+        I(_brains.Count);
+        foreach (var b in _brains) { I(b.Id); F(b.PosX); F(b.PosY); I(b.Counter); B(b.Removed); }
+        I(_suns.Count);
+        foreach (var s in _suns)
+        {
+            I(s.Id); F(s.X); F(s.Y); F(s.TargetY); F(s.VelocityY); I(s.Value); I(s.Age);
+            B(s.Falling); B(s.Collected); F(s.VelocityX); F(s.Scale); B(s.FromPlant);
+            B(s.Grounded); I(s.FadeTicks); B(s.FromCoinMotion); L(s.DrawOrder);
+            F(s.CollectionDistance); B(s.HasCollectionDistance);
+        }
+        I(_coins.Count);
+        foreach (var c in _coins)
+        {
+            I(c.Id); I((int)c.Kind); I(c.Value); F(c.X); F(c.Y); F(c.VelocityX); F(c.VelocityY);
+            F(c.GroundY); I(c.Age); I(c.DisappearCounter); B(c.HitGround); B(c.Collected);
+            B(c.FromPresent); F(c.Scale); I(c.FadeTicks); I(c.DisappearTicks); B(c.HasBouncyArrow);
+            F(c.AnimPhase); F(c.AnimRateFps); L(c.DrawOrder); F(c.CollectionDistance);
+            B(c.HasCollectionDistance); B(c.ZenRewardApplied);
+        }
+        if (AwardCoin is { } award)
+        {
+            B(true); I((int)award.Kind); F(award.PosX); F(award.PosY); F(award.StartX);
+            F(award.StartY); F(award.Scale); I(award.Counter); I(award.Width); I(award.Height);
+            I(award.Id); L(award.DrawOrder);
+        }
+        else B(false);
+        return h.ToString("x16");
     }
 
     /// <summary>Challenge::SpawnLevelAward 2252-2284 for the Zombiquarium trophy packet.</summary>

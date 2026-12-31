@@ -29,6 +29,13 @@ public sealed partial class LevelRuntime
     private IReadOnlySet<int> _survivalAllowedTypes = new HashSet<int>();
     private int _survivalStage;
     private int _survivalNextStageCounter;
+    /// <summary>v1.1.4 V114-save: 1051 Board::UpdateLevelEndSequence 1745 calls TryToSaveGame
+    /// synchronously when mNextSurvivalStageCounter==1 (while still in SCENE_PLAYING at that
+    /// exact tick). The runtime has no scene reference, so it raises this event at that tick;
+    /// LevelScene saves the current mode's resume slot inside the handler (synchronously,
+    /// before the next tick can advance the stage). Suppressed while a snapshot is being
+    /// replayed (the save already exists; replay must not overwrite it).</summary>
+    public event Action? SurvivalCheckpointRequested;
     private bool _survivalFadeOutStarted;
     private bool _survivalFinalAwardStarted;
     private bool _survivalRepickPending;
@@ -186,6 +193,11 @@ public sealed partial class LevelRuntime
             return;
         _survivalFadeOutStarted = true;
         _survivalNextStageCounter = SurvivalWaveComposer.StageClearCounterTicks;
+        // v1.1.4 V114-save: the 500-tick stage-clear fade is a deterministic runtime event.
+        // Record it in the resume journal so a snapshot captured at mNextSurvivalStageCounter==1
+        // replays the same countdown (and the counter==1 TryToSaveGame state); replay calls
+        // the same method, which is idempotent when the natural trigger already started it.
+        LogResumeAction("survivalfade");
         // v1.0.28 Board::FadeOutLevel 1955: DisplayAdvice(_S("[ADVICE_MORE_ZOMBIES]"),
         // MESSAGE_STYLE_BIG_MIDDLE, ADVICE_NONE). MessageWidget::SetLabel BIG_MIDDLE = 1500
         // updates at 100 Hz = 15 s, band y300 h110, HouseofTerror28, (253,245,173).
@@ -216,7 +228,11 @@ public sealed partial class LevelRuntime
             return;
         _survivalNextStageCounter--;
         if (_survivalNextStageCounter == 1)
+        {
             NotifySurvivalRecordProgress(); // Board::TryToSaveGame -> SurvivalSaveScore
+            if (!_replayingResume)
+                SurvivalCheckpointRequested?.Invoke(); // Board::TryToSaveGame (resume save) at mNextSurvivalStageCounter==1
+        }
         if (_survivalNextStageCounter == 0)
             AdvanceSurvivalStage();
     }

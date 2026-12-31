@@ -1597,8 +1597,15 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     /// +10000 flying bonus; strict > means ties keep the first actor in board order.
     /// v1.0.29: selection is delegated to CattailTargetingRules.Select, shared with in-flight
     /// HomingSpike retargeting so fresh and retarget candidates always use one rule.</summary>
+    /// <summary>v1.1.4 V114: read-only observability counter incremented on every Cattail target
+    /// query that reaches the bridge (ShooterComponent.Tick -> TryGetCattailTarget). It has no
+    /// gameplay effect; selftests/probes use it to prove the G01 preview gate never invokes
+    /// Cattail target selection outside SCENE_PLAYING.</summary>
+    public int CattailTargetQueries { get; private set; }
+
     public bool TryGetCattailTarget(ActorInstance actor, DamageRangeFlags flags, out ActorTarget target)
     {
+        CattailTargetQueries++;
         target = default;
         var best = CattailTargetingRules.Select(SnapshotActors(),
             actor.X + CattailTargetingRules.PlantCenterOffset,

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.Actors;
 
 namespace PVZGodotZP.Level;
@@ -615,6 +616,87 @@ public sealed partial class LevelRuntime
                     // Replays the same production path; LastStandButtonAvailable must hold at
                     // the recorded tick exactly as it did in the captured run.
                     ok = TryStartLastStandOnslaught();
+                    break;
+                case "beghcard":
+                    // v1.1.4 V114-save Beghouled seed-bank purchase (Shuffle / Crater / upgrade).
+                    // Production accepted paths always spend the card cost; denied/no-op clicks
+                    // were never journaled, so require the banked sun to decrease.
+                    ok = BeghouledActive && Phase == LevelPhase.Battle &&
+                        action.A >= 0 && action.A < _battleCards.Count && SpendableSun >= _battleCards[action.A].Cost;
+                    if (ok)
+                    {
+                        var sunBefore = _battleSun;
+                        BeghouledCardClicked(action.A);
+                        ok = _battleSun < sunBefore;
+                    }
+                    break;
+                case "beghswap":
+                    // A,B = dragged-from cell; C = toX; X = toY. Re-run the same validated swap.
+                    ok = BeghouledActive && Phase == LevelPhase.Battle && !BeghouledTwist &&
+                        action.A >= 0 && action.A < BeghouledCols &&
+                        action.B >= 0 && action.B < BeghouledRows &&
+                        action.C >= 0 && action.C < BeghouledCols &&
+                        float.IsFinite(action.X) && MathF.Truncate(action.X) == action.X &&
+                        action.X >= 0 && action.X < BeghouledRows;
+                    if (ok) ok = BeghouledExecuteSwap(action.A, action.B, action.C, (int)action.X);
+                    break;
+                case "beghrot":
+                    // A,B = top-left of the 2x2 Twist square. Re-run the same validated rotation.
+                    ok = BeghouledActive && BeghouledTwist && Phase == LevelPhase.Battle &&
+                        action.A >= 0 && action.A < BeghouledCols - 1 &&
+                        action.B >= 0 && action.B < BeghouledRows - 1;
+                    if (ok) ok = BeghouledExecuteTwist(action.A, action.B);
+                    break;
+                case "slotpull":
+                    // v1.1.4 V114-save Slot Machine handle pull; same production click path.
+                    ok = SlotMachineActive && Phase == LevelPhase.Battle && !_slotMachineRolling;
+                    if (ok)
+                    {
+                        var rollsBefore = _slotMachineRollCount;
+                        ok = TryPullSlotMachineHandle(SlotMachineHandleRect.GetCenter()) &&
+                            _slotMachineRollCount == rollsBefore + 1 && _slotMachineRolling;
+                    }
+                    break;
+                case "survivalfade":
+                    // v1.1.4 V114-save: survival 500-tick stage-clear fade start (1051
+                    // Board::FadeOutLevel 1951-1962). Idempotent when the natural last-enemy
+                    // trigger already started it at this tick.
+                    SurvivalBeginStageFadeOut();
+                    ok = _survivalFadeOutStarted;
+                    break;
+                case "izpick":
+                    // v1.1.4 V114-save I,Zombie packet pick: same production path as the click.
+                    ok = IZombieActive && Phase == LevelPhase.Battle && _izombieSelectedSlot < 0 &&
+                        action.A >= 0 && action.A < _battleCards.Count &&
+                        _battleCards[action.A].CooldownTicks <= 0 && SpendableSun >= _battleCards[action.A].Cost;
+                    if (ok)
+                    {
+                        IZombieCardClicked(action.A);
+                        ok = _izombieSelectedSlot == action.A;
+                    }
+                    break;
+                case "izcancel":
+                    // Clicking the held packet again / right-click / off-board click drops it.
+                    ok = _izombieSelectedSlot >= 0;
+                    if (ok)
+                    {
+                        IZombieCardClicked(_izombieSelectedSlot);
+                        ok = _izombieSelectedSlot < 0;
+                    }
+                    break;
+                case "izplace":
+                    // v1.1.4 V114-save I,Zombie placement: click the recorded grid cell through
+                    // the production board-click path (same sun spend, RNG spawn roll and events).
+                    ok = IZombieActive && Phase == LevelPhase.Battle && _izombieSelectedSlot >= 0 &&
+                        action.B >= 0 && action.B < BoardGeometry.Columns && action.C >= 0 && action.C < Plan.Rows;
+                    if (ok)
+                    {
+                        var placedBefore = _izombieZombiesPlaced;
+                        var cellX = BoardGeometry.GridToPixelX(action.B) + 40f;
+                        var cellY = BoardGeometry.GridToPixelY(action.B, action.C, Plan.Terrain) + 50f;
+                        ok = IZombieBoardClick(new Vector2(cellX, cellY));
+                        ok = ok && _izombieZombiesPlaced == placedBefore + 1 && _izombieSelectedSlot < 0;
+                    }
                     break;
                 default:
                     ok = false;

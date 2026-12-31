@@ -271,6 +271,9 @@ public sealed partial class LevelRuntime
         if (!IZombieActive || Phase != LevelPhase.Battle) return;
         if (_izombieSelectedSlot >= 0)
         {
+            // v1.1.4 V114-save: record the state-changing card drop so a mid-level replay
+            // reproduces the held packet / RNG / cue order exactly.
+            LogResumeAction("izcancel");
             CancelIZombieSelection();
             return;
         }
@@ -290,6 +293,7 @@ public sealed partial class LevelRuntime
             return;
         }
         _izombieSelectedSlot = slot;
+        LogResumeAction("izpick", a: slot);
         Audio.PlayCue("card");
         GD.Print($"LEVEL izombie card pick slot={slot} seed={card.SeedId} cost={card.Cost} sun={SpendableSun}");
     }
@@ -309,6 +313,7 @@ public sealed partial class LevelRuntime
         if (!IZombieActive || Phase != LevelPhase.Battle || _izombieSelectedSlot < 0) return false;
         if (rightClick)
         {
+            LogResumeAction("izcancel");
             CancelIZombieSelection();
             return false;
         }
@@ -320,6 +325,7 @@ public sealed partial class LevelRuntime
                       position.X >= 0 && position.Y >= 0;
         if (!inBoard)
         {
+            LogResumeAction("izcancel");
             CancelIZombieSelection();
             return true;
         }
@@ -336,6 +342,7 @@ public sealed partial class LevelRuntime
                 // the port's "inactive this tick, active next tick" state (no recharge duration).
                 card.CooldownTicks = 1;
                 Audio.PlayCue("plant_placed");
+                LogResumeAction("izplace", a: _izombieSelectedSlot, b: gridX, c: gridY);
                 _izombieSelectedSlot = -1;
                 GD.Print($"LEVEL izombie place seed={card.SeedId} grid=({gridX},{gridY}) " +
                          $"cost={card.Cost} sunLeft={_battleSun} zombies={_izombieZombiesPlaced} tick={BattleTick}");

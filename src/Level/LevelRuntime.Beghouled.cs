@@ -775,6 +775,7 @@ var reward = BuildMiniGameAwardReward(kind);
             if (_beghouledState is BeghouledStateFalling or BeghouledStateMoving) return true;
             BeghouledShuffle();
             _battleSun -= card.Cost; // Board::TakeSunMoney (banked sun; CanTakeSunMoney already checked pending)
+            LogResumeAction("beghcard", a: slot);
             GD.Print($"LEVEL beghouled SHUFFLE cost={card.Cost} sun={_battleSun} tick={BattleTick}");
             return true;
         }
@@ -784,6 +785,7 @@ var reward = BuildMiniGameAwardReward(kind);
             BeghouledClearCrater(1);
             BeghouledStartFalling(BeghouledStateFalling);
             _battleSun -= card.Cost;
+            LogResumeAction("beghcard", a: slot);
             GD.Print($"LEVEL beghouled CRATER cleared=1 cost={card.Cost} sun={_battleSun} tick={BattleTick}");
             return true;
         }
@@ -795,6 +797,7 @@ var reward = BuildMiniGameAwardReward(kind);
             _beghouledUpgrades[upgrade] = true;
             BeghouledUpgradePlants(upgrade);
             _battleSun -= card.Cost;
+            LogResumeAction("beghcard", a: slot);
             GD.Print($"LEVEL beghouled UPGRADE index={upgrade} cost={card.Cost} sun={_battleSun} tick={BattleTick}");
             return true;
         }
@@ -1114,6 +1117,19 @@ var reward = BuildMiniGameAwardReward(kind);
             }
             return;
         }
+        BeghouledExecuteSwap(fromX, fromY, toX, toY);
+    }
+
+    /// <summary>v1.1.4 V114-save: execute one validated adjacent Beghouled swap. Shared by the
+    /// production drag update and silent resume replay so both mutate the same logical cells and
+    /// record/replay the same journal entry.</summary>
+    private bool BeghouledExecuteSwap(int fromX, int fromY, int toX, int toY)
+    {
+        if (!BeghouledActive || Phase != LevelPhase.Battle || BeghouledTwist ||
+            _beghouledState != BeghouledStateNormal) return false;
+        if (!BeghouledInBoard(fromX, fromY) || !BeghouledInBoard(toX, toY)) return false;
+        if (Math.Abs(fromX - toX) + Math.Abs(fromY - toY) != 1) return false;
+        if (!BeghouledIsValidMove((string[,])_beghouledSeeds.Clone(), fromX, fromY, toX, toY)) return false;
         // Valid swap: move the logical cells immediately, then animate 3 px/tick (MOVING).
         var fromHandle = _beghouledHandles[fromX, fromY];
         var toHandle = _beghouledHandles[toX, toY];
@@ -1126,8 +1142,10 @@ var reward = BuildMiniGameAwardReward(kind);
         BeghouledSetActorRow(toHandle, fromY);
         BeghouledSetActorRow(fromHandle, toY);
         BeghouledStartFalling(BeghouledStateMoving);
+        LogResumeAction("beghswap", a: fromX, b: fromY, c: toX, x: toY);
         GD.Print($"LEVEL beghouled SWAP from=({fromX},{fromY}) to=({toX},{toY}) seed={fromSeed} " +
                  $"target={toSeed} tick={BattleTick}");
+        return true;
     }
 
     /// <summary>Challenge::BeghouledTwistSquareFromMouse 360-371.</summary>
@@ -1161,8 +1179,18 @@ var reward = BuildMiniGameAwardReward(kind);
             GD.Print($"LEVEL beghouled TWIST invalid square=({gridX},{gridY}) tick={BattleTick}");
             return;
         }
-        var x0 = gridX;
-        var y0 = gridY;
+        BeghouledExecuteTwist(gridX, gridY);
+    }
+
+    /// <summary>v1.1.4 V114-save: execute one validated 2x2 Twist rotation. Shared by the
+    /// production click and silent resume replay.</summary>
+    private bool BeghouledExecuteTwist(int x0, int y0)
+    {
+        if (!BeghouledActive || !BeghouledTwist || Phase != LevelPhase.Battle ||
+            BeghouledAwardDropped || _beghouledState != BeghouledStateNormal) return false;
+        if (!BeghouledInBoard(x0, y0) || !BeghouledInBoard(x0 + 1, y0 + 1)) return false;
+        if (!BeghouledTwistValidMove(_beghouledSeeds, x0, y0) ||
+            !BeghouledTwistMoveCausesMatch(_beghouledSeeds, x0, y0)) return false;
         var s1 = _beghouledSeeds[x0, y0];
         var s2 = _beghouledSeeds[x0 + 1, y0];
         var s3 = _beghouledSeeds[x0, y0 + 1];
@@ -1182,7 +1210,9 @@ var reward = BuildMiniGameAwardReward(kind);
         BeghouledSetActorRow(h2, y0 + 1);
         BeghouledSetActorRow(h3, y0);
         BeghouledStartFalling(BeghouledStateMoving);
+        LogResumeAction("beghrot", a: x0, b: y0);
         GD.Print($"LEVEL beghouled TWIST square=({x0},{y0}) tick={BattleTick}");
+        return true;
     }
 
     /// <summary>Challenge::MouseUp 1104-1117 (normal mode only) + BeghouledDragCancel.</summary>

@@ -204,6 +204,52 @@ public static class LevelMidlevelCodec
                         return false;
                     }
                     break;
+                case "beghcard":
+                    // v1.1.4 V114-save: Beghouled card slot (dynamic bank: base 4 plus
+                    // Shuffle/Crater; cap generously but reject negative/out-of-range slots).
+                    if (action.A < 0 || action.A > 31)
+                    {
+                        error = $"resume beghcard action has an invalid slot {action.A}";
+                        return false;
+                    }
+                    break;
+                case "beghswap":
+                    // A,B = from cell; C = toX; X = toY (stored in the float slot, integral).
+                    if (action.A < 0 || action.A >= 8 || action.B < 0 || action.B >= 5 ||
+                        action.C < 0 || action.C >= 8 || !float.IsFinite(action.X) ||
+                        action.X < 0 || action.X >= 5 || MathF.Floor(action.X) != action.X ||
+                        Math.Abs(action.A - action.C) + Math.Abs(action.B - (int)action.X) != 1)
+                    {
+                        error = $"resume beghswap action has an invalid adjacent swap ({action.A},{action.B})->({action.C},{action.X})";
+                        return false;
+                    }
+                    break;
+                case "beghrot":
+                    // A,B = top-left of the 2x2 square on the 8x5 Beghouled board.
+                    if (action.A < 0 || action.A >= 7 || action.B < 0 || action.B >= 4)
+                    {
+                        error = $"resume beghrot action has an invalid 2x2 square ({action.A},{action.B})";
+                        return false;
+                    }
+                    break;
+                case "slotpull":
+                    // v1.1.4 V114-save: a successful paid handle click; no parameters.
+                    break;
+                case "survivalfade":
+                case "izpick":
+                case "izcancel":
+                    // v1.1.4 V114-save: survival stage-clear fade start and I,Zombie packet
+                    // pick/drop journal entries (no coordinates to validate).
+                    break;
+                case "izplace":
+                    // v1.1.4 V114-save: I,Zombie placement at grid (B,C) with packet slot A.
+                    if (action.A < 0 || action.B < 0 || action.B >= BoardGeometry.Columns ||
+                        action.C < 0 || action.C >= BoardGeometry.MaxRows)
+                    {
+                        error = $"resume izplace action has an invalid packet/grid ({action.A},{action.B},{action.C})";
+                        return false;
+                    }
+                    break;
                 case "uplant":
                     // r141: usable seed packet planted at grid (A,B).
                     if (action.A < 0 || action.A >= BoardGeometry.Columns ||

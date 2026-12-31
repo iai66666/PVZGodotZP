@@ -3034,6 +3034,9 @@ public partial class LevelScene
         RunPlantZombieTongueV113SelfTests(); // v1.1.3 plant-zombie tongue: 21 mVariant=false hits = 22 types
         RunFirstAidV113SelfTests(); // v1.1.3 FIRSTAID replacement rules + headless real runtime fixture
         RunSlotMachineV113SelfTests(); // v1.1.3 slot text: CN_V2 cn36 x0.5 (EN baseline 91/CN 90) + cn13, wide -O/+O anchors
+        RunCattailPreviewV114SelfTests(); // v1.1.4 V114 Cattail preview: 0 target queries/shots outside Battle, resumes in Battle
+        RunSaveModesV114SelfTests(); // v1.1.4 V114-save per-mode resume slots + legacy migration
+        RunResumeActionsV114SelfTests(); // v1.1.4 V114-save Beghouled/Slot codec + Zombiquarium snapshot/replay
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

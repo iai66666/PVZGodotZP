@@ -9,7 +9,6 @@ using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI;
-using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Level;
@@ -65,6 +64,8 @@ public partial class ZombiquariumScene
     private Texture2D? _awardBackTex, _seedButtonTex, _seedButtonGlowTex, _seedButton2Tex, _seedButton2GlowTex;
     private Texture2D? _coinGlowTex, _goldDollarTex, _awardGlowTex, _star40Tex, _raysStarTex;
     private Texture2D? _dialogTl, _dialogTm, _dialogTr, _dialogCl, _dialogCm, _dialogCr, _dialogBl, _dialogBm, _dialogBr, _dialogHeader;
+    // v1.1.4 V114-save: tall-bottom slices for the 506x344 ContinueDialog frame.
+    private Texture2D? _dialogBigBl, _dialogBigBm, _dialogBigBr;
     private ReanimDefinition? _zombieDef, _sunDef, _coinGoldDef, _coinDiamondDef;
     private MenuFont? _fontSun, _fontPrice, _fontProgress, _fontLevelLabel, _fontAdvice, _fontTitle, _fontDialogTitle, _fontAwardName, _fontBody, _fontButton, _fontSmallButton, _fontGameOverBody;
 
@@ -178,6 +179,9 @@ public partial class ZombiquariumScene
         _dialogBl = Img("dialog_bottomleft.png");
         _dialogBm = Img("dialog_bottommiddle.png");
         _dialogBr = Img("dialog_bottomright.png");
+        _dialogBigBl = Img("dialog_bigbottomleft.png");
+        _dialogBigBm = Img("dialog_bigbottommiddle.png");
+        _dialogBigBr = Img("dialog_bigbottomright.png");
         _dialogHeader = Img("dialog_header.png");
         _coinGlowTex = LoadReanimTexture("reanim/CoinGlow.png");
         _goldDollarTex = LoadReanimTexture("reanim/coin_gold_dollar.png");
@@ -848,6 +852,7 @@ public partial class ZombiquariumScene
     private void DrawDialogLayer(CanvasItem canvas)
     {
         if (!_started) return;
+        if (_resumePrompt) { DrawResumeDialogFront(canvas); return; }
         if (_showAwardScreen) { DrawAwardScreen(canvas); return; }
         if (_lostDialog) { DrawGameOverDialog(canvas); return; }
         if (_paused) DrawPauseDialog(canvas);
@@ -856,19 +861,33 @@ public partial class ZombiquariumScene
     /// <summary>v1.0.28 M09: dialog background below the Zombie_paper (LevelScene _pauseZombieLayer).</summary>
     private void DrawDialogUnderLayer(CanvasItem canvas)
     {
-        var show = _started && _paused && !_lostDialog && !_showAwardScreen;
+        // v1.1.4 V114-save: the ContinueDialog overlays the paused board; its frame lives on
+        // this under layer, with the front layer drawing text and stone buttons above it.
+        var show = _started && !_lostDialog && !_showAwardScreen && (_paused || _resumePrompt);
         if (_pauseDialogZombie != null)
             _pauseDialogZombie.Visible = show;
-        if (show)
-            DrawNativeDialogFrame(canvas, PauseDialogRect);
+        if (!show) return;
+        if (_resumePrompt)
+        {
+            var dialog = _confirmResumeRestart ? ResumeRestartConfirmRect : ResumePromptDialogRect;
+            DrawNativeDialogFrame(canvas, dialog, tallBottom: !_confirmResumeRestart);
+            return;
+        }
+        DrawNativeDialogFrame(canvas, PauseDialogRect);
     }
 
-    private void DrawNativeDialogFrame(CanvasItem canvas, Rect2 dialog)
+    private void DrawNativeDialogFrame(CanvasItem canvas, Rect2 dialog, bool tallBottom = false)
     {
         // LawnDialog::Draw: thirteen dialog tiles. top row headerOffset=45; center rows 54 high;
         // bottom row 112/114 high; header plaque 187x64 at ((w-187)/2 - 5, 0).
+        var bl = tallBottom && _dialogBigBl != null && _dialogBigBm != null && _dialogBigBr != null
+            ? _dialogBigBl : _dialogBl;
+        var bm = tallBottom && _dialogBigBl != null && _dialogBigBm != null && _dialogBigBr != null
+            ? _dialogBigBm : _dialogBm;
+        var br = tallBottom && _dialogBigBl != null && _dialogBigBm != null && _dialogBigBr != null
+            ? _dialogBigBr : _dialogBr;
         if (_dialogTl == null || _dialogTm == null || _dialogTr == null || _dialogCl == null ||
-            _dialogCm == null || _dialogCr == null || _dialogBl == null || _dialogBm == null || _dialogBr == null)
+            _dialogCm == null || _dialogCr == null || bl == null || bm == null || br == null)
         {
             canvas.DrawRect(dialog, new Color(0.16f, 0.17f, 0.22f, 0.98f));
             return;
@@ -886,7 +905,7 @@ public partial class ZombiquariumScene
         canvas.DrawTexture(_dialogTr, new Vector2(x, topY));
         var rightX = dx + _dialogTl.GetWidth() + repeatX * _dialogTm.GetWidth();
         var centerY = topY + _dialogTl.GetHeight();
-        var repeatY = Math.Max(0, (Mathf.RoundToInt(dialog.Size.Y) - _dialogTl.GetHeight() - _dialogBl.GetHeight() - headerOffset) / _dialogCl.GetHeight());
+        var repeatY = Math.Max(0, (Mathf.RoundToInt(dialog.Size.Y) - _dialogTl.GetHeight() - bl.GetHeight() - headerOffset) / _dialogCl.GetHeight());
         for (var r = 0; r < repeatY; r++)
         {
             canvas.DrawTexture(_dialogCl, new Vector2(dx, centerY));
@@ -894,9 +913,9 @@ public partial class ZombiquariumScene
             canvas.DrawTexture(_dialogCr, new Vector2(rightX, centerY));
             centerY += _dialogCl.GetHeight();
         }
-        canvas.DrawTexture(_dialogBl, new Vector2(dx, centerY));
-        for (var i = 0; i < repeatX; i++) canvas.DrawTexture(_dialogBm, new Vector2(dx + _dialogBl.GetWidth() + i * _dialogBm.GetWidth(), centerY));
-        canvas.DrawTexture(_dialogBr, new Vector2(rightX, centerY));
+        canvas.DrawTexture(bl, new Vector2(dx, centerY));
+        for (var i = 0; i < repeatX; i++) canvas.DrawTexture(bm, new Vector2(dx + bl.GetWidth() + i * bm.GetWidth(), centerY));
+        canvas.DrawTexture(br, new Vector2(rightX, centerY));
         if (_dialogHeader != null) canvas.DrawTexture(_dialogHeader, new Vector2(dx + (width - _dialogHeader.GetWidth()) / 2 - 5, dy));
     }
 
@@ -981,6 +1000,61 @@ public partial class ZombiquariumScene
         canvas.DrawSetTransform(new Vector2(WsOffsetX, 0f), 0f, Vector2.One);
         DrawStoneButton(canvas, GameOverMenuRect, mainLabel, false, menuHover);
         canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
+    /// <summary>v1.1.4 V114-save: 1051 ContinueDialog wording/buttons for a non-adventure,
+    /// non-survival mode (Continue / New Game / Cancel, then New Game? confirm).</summary>
+    private void DrawResumeDialogFront(CanvasItem canvas)
+    {
+        var chinese = _loc?.IsChinese == true;
+        var ink = ProgressTextColor;
+        if (_confirmResumeRestart)
+        {
+            var dialog = ResumeRestartConfirmRect;
+            var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
+            var title = chinese ? "开始新游戏？" : LocText("NEW_GAME_HEADER", "New Game?");
+            var body = chinese ? "你确定要开始新游戏吗？" : LocText("NEW_GAME", "Are you sure that you want to start a new game?");
+            DrawFontBaselineCentered(canvas, _fontDialogTitle, title, centerX, dialog.Position.Y + 107f, 1f, ink);
+            if (chinese)
+            {
+                DrawFontBaselineCentered(canvas, _fontBody, body, centerX, dialog.Position.Y + 147f, 1f, ink);
+            }
+            else
+            {
+                var lines = WrapLines(_fontBody, body, dialog.Size.X - 86f);
+                for (var i = 0; i < lines.Count; i++)
+                    DrawFontBaselineCentered(canvas, _fontBody, lines[i], centerX,
+                        dialog.Position.Y + 135f + i * 24f, 1f, ink);
+            }
+            DrawStoneButton(canvas, ResumeRestartConfirmYesRect, LocText("NEW_GAME_BUTTON", "New Game"),
+                false, ResumeRestartConfirmYesRect.HasPoint(_pointer));
+            DrawStoneButton(canvas, ResumeRestartConfirmNoRect, LocText("DIALOG_BUTTON_CANCEL", "CANCEL"),
+                false, ResumeRestartConfirmNoRect.HasPoint(_pointer));
+            return;
+        }
+        var prompt = ResumePromptDialogRect;
+        var promptCenterX = prompt.Position.X + prompt.Size.X * 0.5f;
+        var header = chinese ? "继续游戏？" : LocText("CONTINUE_GAME_HEADER", "CONTINUE GAME?");
+        var promptBody = chinese ? "你想继续当前游戏还是开始新游戏？"
+            : LocText("CONTINUE_GAME", "Do you want to continue your current game or start a new game?");
+        DrawFontBaselineCentered(canvas, _fontDialogTitle, header, promptCenterX, prompt.Position.Y + 107f, 1f, ink);
+        if (chinese)
+        {
+            DrawFontBaselineCentered(canvas, _fontBody, promptBody, promptCenterX, prompt.Position.Y + 162f, 1f, ink);
+        }
+        else
+        {
+            var lines = WrapLines(_fontBody, promptBody, prompt.Size.X - 86f);
+            for (var i = 0; i < lines.Count; i++)
+                DrawFontBaselineCentered(canvas, _fontBody, lines[i], promptCenterX,
+                    prompt.Position.Y + 150f + i * 24f, 1f, ink);
+        }
+        DrawStoneButton(canvas, ResumePromptContinueRect, LocText("CONTINUE_BUTTON", "Continue"),
+            false, ResumePromptContinueRect.HasPoint(_pointer));
+        DrawStoneButton(canvas, ResumePromptNewGameRect, LocText("NEW_GAME_BUTTON", "New Game"),
+            false, ResumePromptNewGameRect.HasPoint(_pointer));
+        DrawStoneButton(canvas, ResumePromptCancelRect, LocText("DIALOG_BUTTON_CANCEL", "CANCEL"),
+            false, ResumePromptCancelRect.HasPoint(_pointer));
     }
 
     private void DrawPauseDialog(CanvasItem canvas)

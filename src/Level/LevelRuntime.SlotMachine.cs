@@ -229,6 +229,9 @@ public sealed partial class LevelRuntime
             Audio.PlaySfx("slotmachine.ogg", 0f);
         GD.Print($"LEVEL slot pull spendable->{SpendableSun} banked={_battleSun} roll={_slotMachineRollCount} " +
                  $"next=[{_slotReels[0].NextSeed},{_slotReels[1].NextSeed},{_slotReels[2].NextSeed}] tick={BattleTick}");
+        // v1.1.4 V114-save: one successful paid pull starts three deterministic reels; the
+        // journal replays this exact accepted click (sun spend, RNG draws, settle timing).
+        LogResumeAction("slotpull");
         return true;
     }
 

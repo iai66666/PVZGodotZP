@@ -30,6 +30,14 @@ public partial class ZombiquariumScene : Control
     public static readonly Rect2 AwardPrimaryRect = new(324f, 500f, 156f, 42f);
     public static readonly Rect2 PauseDialogRect = new(240f, 173f, 320f, 254f);
     public static readonly Rect2 PauseResumeRect = new(289f, 347f, 209f, 46f);
+    // v1.1.4 V114-save: the same native LawnDialog rects as LevelScene's 1051 ContinueDialog.
+    public static readonly Rect2 ResumePromptDialogRect = new(147f, 128f, 506f, 344f);
+    public static readonly Rect2 ResumePromptContinueRect = new(177f, 351f, 209f, 46f);
+    public static readonly Rect2 ResumePromptNewGameRect = new(401f, 351f, 209f, 46f);
+    public static readonly Rect2 ResumePromptCancelRect = new(197f, 397f, 393f, 46f);
+    public static readonly Rect2 ResumeRestartConfirmRect = new(193f, 146f, 413f, 310f);
+    public static readonly Rect2 ResumeRestartConfirmYesRect = new(224f, 374f, 163f, 46f);
+    public static readonly Rect2 ResumeRestartConfirmNoRect = new(400f, 374f, 163f, 46f);
     public static readonly Rect2 AwardMenuRect = new(677f, 16f, 111f, 26f);
     public const int SnorkelPacketX = 85, TrophyPacketX = 144, PacketY = 8, PacketWidth = 50, PacketHeight = 70;
     public const int FishTankMinX = 80, FishTankMaxX = 720, FishTankMinY = 90, FishTankMaxY = 430;
@@ -66,6 +74,11 @@ public partial class ZombiquariumScene : Control
     private bool _awardSaveFailed;
     private string _lastAwardError = string.Empty;
     private uint _seed;
+    // v1.1.4 V114-save: standalone scene resume state. The dialog gates _Process/input,
+    // exactly like the LevelScene ContinueDialog; it does not use SceneTree.Paused.
+    private bool _resumePrompt;
+    private bool _confirmResumeRestart;
+    private int _sunValue = ZombiquariumSimulation.SunValueDefault;
 
     // Only used by the built-in probe / selftest arguments.
     private string? _argLevelId;
@@ -78,6 +91,8 @@ public partial class ZombiquariumScene : Control
     internal bool IsPaused => _paused;
     internal bool IsLostDialog => _lostDialog;
     internal bool IsAwardScreen => _showAwardScreen;
+    internal bool IsResumePrompt => _resumePrompt;
+    internal bool IsConfirmResumeRestart => _confirmResumeRestart;
     internal bool AwardCompletionPersisted => _awardCompletionPersisted;
     internal bool AwardSaveFailed => _awardSaveFailed;
     internal bool AwardGoldScreen => _earnedGoldAwardScreen;
@@ -152,13 +167,54 @@ public partial class ZombiquariumScene : Control
             deathTicks = Math.Max(1, (int)MathF.Ceiling(deathAnim.FrameCount / 14f * 100f));
 
         _seed = _argSeed ?? unchecked((uint)DateTime.UtcNow.Ticks ^ (uint)System.Environment.ProcessId * 2654435761u);
-        var sunValue = LevelRuntime.EffectiveSunValue(ZombiquariumSimulation.SunValueDefault);
-        _sim = new ZombiquariumSimulation(unchecked(_seed + (uint)(_probe?.SeedSalt ?? 0)), !_firstClearAtStart,
-            _totalTrophiesBefore, sunValue)
+        _sunValue = LevelRuntime.EffectiveSunValue(ZombiquariumSimulation.SunValueDefault);
+        var freshSeed = unchecked(_seed + (uint)(_probe?.SeedSalt ?? 0));
+        var resumed = false;
+        // v1.1.4 V114-save: the scene's per-mode slot is the same store used by LevelScene.
+        // A valid snapshot replays the pure simulation silently before any view layer exists;
+        // an invalid/corrupt slot is rejected and erased, leaving the normal fresh game.
+        try
         {
-            BiteAnimTicks = biteTicks,
-            DeathAnimTicks = deathTicks,
-        };
+            var stored = UserProfileStore.LoadModeResume(_profile, _recordKey);
+            if (stored is not null)
+            {
+                if (ZombiquariumResumeCodec.TryParse(stored.Payload, out var snapshot, out var replayError) &&
+                    ZombiquariumResumeCodec.TryReplay(snapshot, out var replayed, out replayError))
+                {
+                    _sim = replayed;
+                    _seed = snapshot.Seed;
+                    _resumePrompt = true;
+                    _clock.StepTicks(_sim.Tick);
+                    _seenPlantingSerial = _sim.PlantingParticleSerial;
+                    _seenAwardSerial = _sim.AwardSerial;
+                    resumed = true;
+                    GD.Print($"ZOMBIQUARIUM resume LOADED slot=mode:{_recordKey} tick={_sim.Tick} sun={_sim.SunMoney} " +
+                             $"actions={_sim.ResumeActions.Count} seed={_seed} prompt=True");
+                }
+                else
+                {
+                    GD.PushWarning($"ZOMBIQUARIUM resume rejected (clearing slot): {replayError}");
+                    UserProfileStore.ClearModeResume(_profile, _recordKey);
+                    GD.Print($"ZOMBIQUARIUM resume REJECTED reason={replayError} -> clearing mode slot, fresh game");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"ZOMBIQUARIUM resume load failed (clearing slot): {exception.Message}");
+            try { UserProfileStore.ClearModeResume(_profile, _recordKey); } catch { }
+            GD.Print($"ZOMBIQUARIUM resume REJECTED exception={exception.Message} -> fresh game");
+        }
+        if (!resumed)
+        {
+            _sim = new ZombiquariumSimulation(freshSeed, !_firstClearAtStart,
+                _totalTrophiesBefore, _sunValue)
+            {
+                BiteAnimTicks = biteTicks,
+                DeathAnimTicks = deathTicks,
+            };
+            _seed = freshSeed;
+        }
         BuildLayers();
         SyncViews();
         StartNightMusic();
@@ -253,6 +309,14 @@ public partial class ZombiquariumScene : Control
     {
         if (!_started) { _backdropLayer?.QueueRedraw(); return; }
         _pointer = GetLocalMousePosition();
+        if (_resumePrompt)
+        {
+            // v1.1.4 V114-save: 1051 ContinueDialog freezes the board; only the dialog is live.
+            _dialogLayer?.QueueRedraw();
+            _dialogUnderLayer?.QueueRedraw();
+            _probe?.Tick(delta);
+            return;
+        }
         UpdatePacketHover();
         if (_showAwardScreen)
         {
@@ -336,6 +400,23 @@ public partial class ZombiquariumScene : Control
             AcceptEvent();
             return;
         }
+        if (_resumePrompt)
+        {
+            // The save prompt owns all input while open (including Escape/Enter/Y/N).
+            if (@event is InputEventMouseButton resumeButton && resumeButton.Pressed)
+            {
+                var resumePoint = GetLocalMousePosition();
+                _pointer = resumePoint;
+                if (resumeButton.ButtonIndex == MouseButton.Left) HandleResumePromptPress(resumePoint);
+                AcceptEvent();
+            }
+            else if (@event is InputEventKey resumeKey && resumeKey.Pressed && !resumeKey.Echo)
+            {
+                HandleResumePromptKey(resumeKey.Keycode);
+                AcceptEvent();
+            }
+            return;
+        }
         if (@event is InputEventMouseButton button && button.Pressed)
         {
             var p = GetLocalMousePosition();
@@ -355,6 +436,7 @@ public partial class ZombiquariumScene : Control
 
     private void HandleEscape()
     {
+        if (_resumePrompt) { HandleResumePromptKey(Key.Escape); return; }
         if (_showAwardScreen) { AwardPrimaryPressed(); return; }
         if (_lostDialog) return;
         if (_paused) { TogglePause(false); return; }
@@ -364,7 +446,7 @@ public partial class ZombiquariumScene : Control
     /// <summary>Board::UpdateToolTip hover delay on the two seed packets (30 ticks).</summary>
     private void UpdatePacketHover()
     {
-        if (_paused || _lostDialog || _showAwardScreen || _sim.Won)
+        if (_resumePrompt || _paused || _lostDialog || _showAwardScreen || _sim.Won)
         {
             _hoverPacket = -1;
             _packetHoverTicks = 0;
@@ -383,6 +465,15 @@ public partial class ZombiquariumScene : Control
 
     private void UpdateHoverCursor()
     {
+        if (_resumePrompt)
+        {
+            var overResume = _confirmResumeRestart
+                ? ResumeRestartConfirmYesRect.HasPoint(_pointer) || ResumeRestartConfirmNoRect.HasPoint(_pointer)
+                : ResumePromptContinueRect.HasPoint(_pointer) || ResumePromptNewGameRect.HasPoint(_pointer) ||
+                  ResumePromptCancelRect.HasPoint(_pointer);
+            MouseDefaultCursorShape = overResume ? CursorShape.PointingHand : CursorShape.Arrow;
+            return;
+        }
         var over = false;
         if (_showAwardScreen) over = AwardPrimaryRect.HasPoint(_pointer);
         else if (_lostDialog) over = TryAgainRect().HasPoint(_pointer) || GameOverMenuRect.HasPoint(WsRightHud(_pointer));
@@ -393,6 +484,7 @@ public partial class ZombiquariumScene : Control
 
     private void HandleLeftClick(Vector2 p)
     {
+        if (_resumePrompt) { HandleResumePromptPress(p); return; }
         if (_showAwardScreen)
         {
             if (AwardPrimaryRect.HasPoint(p)) AwardPrimaryPressed();
@@ -438,7 +530,7 @@ public partial class ZombiquariumScene : Control
 
     private void HandleRightClick(Vector2 p)
     {
-        if (_showAwardScreen || _lostDialog || _paused || _exitRequested || _sim.Won) return;
+        if (_resumePrompt || _showAwardScreen || _lostDialog || _paused || _exitRequested || _sim.Won) return;
         if (MenuButtonRect.HasPoint(WsRightHud(p))) return;
         // Challenge::MouseDown 1319-1323: right click in Zombiquarium plays glass tap only.
         PlaySfxFile("tapglass.ogg", 0f);
@@ -456,12 +548,208 @@ public partial class ZombiquariumScene : Control
 
     private void TogglePause(bool paused)
     {
-        if (_lostDialog || _showAwardScreen) return;
+        if (_resumePrompt || _lostDialog || _showAwardScreen) return;
         _paused = paused;
         AudioDirector.Instance?.PauseMusic(paused);
         if (paused) AudioDirector.Instance?.StopAllSfx(0f);
         QueueAllRedraws();
         GD.Print($"ZOMBIQUARIUM pause={paused} tick={_sim.Tick} sun={_sim.SunMoney} zombies={_sim.LiveZombieCount}");
+    }
+
+    // ---------------------------------------------------------------- v1.1.4 V114-save prompt
+    // The standalone scene owns a per-mode slot keyed MG-ZOMBIQUARIUM. The journal records
+    // only accepted production clicks; silent replay rebuilds the board before views exist.
+
+    private void HandleResumePromptPress(Vector2 position)
+    {
+        if (!_resumePrompt) return;
+        if (_confirmResumeRestart)
+        {
+            if (ResumeRestartConfirmYesRect.HasPoint(position))
+            {
+                PlayUiClick();
+                GD.Print($"ZOMBIQUARIUM resume RESTART confirm YES click=({position.X:F0},{position.Y:F0}) -> fresh scene");
+                _confirmResumeRestart = false;
+                _resumePrompt = false;
+                ClearZombiquariumResume("new-game-confirm");
+                RestartLevel();
+                return;
+            }
+            if (ResumeRestartConfirmNoRect.HasPoint(position))
+            {
+                PlayUiClick();
+                _confirmResumeRestart = false;
+                QueueAllRedraws();
+                GD.Print("ZOMBIQUARIUM resume RESTART confirm CANCEL -> Continue Game?");
+            }
+            return;
+        }
+        if (ResumePromptContinueRect.HasPoint(position))
+        {
+            PlayUiClick();
+            ContinueZombiquariumResume("click");
+            return;
+        }
+        if (ResumePromptNewGameRect.HasPoint(position))
+        {
+            PlayUiClick();
+            GD.Print($"ZOMBIQUARIUM resume NEW_GAME click=({position.X:F0},{position.Y:F0}) -> confirm");
+            _confirmResumeRestart = true;
+            QueueAllRedraws();
+            return;
+        }
+        if (ResumePromptCancelRect.HasPoint(position))
+        {
+            PlayUiClick();
+            CancelZombiquariumResume("click");
+        }
+    }
+
+    private bool HandleResumePromptKey(Key keycode)
+    {
+        if (_confirmResumeRestart)
+        {
+            if (keycode is Key.Y or Key.Space or Key.Enter or Key.KpEnter)
+            {
+                _confirmResumeRestart = false;
+                _resumePrompt = false;
+                GD.Print("ZOMBIQUARIUM resume RESTART confirm YES key -> fresh scene");
+                ClearZombiquariumResume("new-game-confirm-key");
+                RestartLevel();
+                return true;
+            }
+            if (keycode is Key.Escape or Key.N)
+            {
+                _confirmResumeRestart = false;
+                QueueAllRedraws();
+                GD.Print("ZOMBIQUARIUM resume RESTART confirm CANCEL key -> Continue Game?");
+                return true;
+            }
+            return false;
+        }
+        if (keycode == Key.Escape)
+        {
+            CancelZombiquariumResume("key:Escape");
+            return true;
+        }
+        if (keycode is Key.Space or Key.Enter or Key.KpEnter)
+        {
+            ContinueZombiquariumResume("key:" + keycode);
+            return true;
+        }
+        return false;
+    }
+
+    private void ContinueZombiquariumResume(string source)
+    {
+        _resumePrompt = false;
+        _confirmResumeRestart = false;
+        // Original ContinueDialog::ButtonDepress(Continue) erases the loaded save file; the
+        // in-memory simulation continues and a later Leave writes a fresh snapshot.
+        ClearZombiquariumResume("continue");
+        GD.Print($"ZOMBIQUARIUM resume CONTINUE source={source} tick={_sim.Tick} sun={_sim.SunMoney} " +
+                 $"zombies={_sim.LiveZombieCount} actions={_sim.ResumeActions.Count}");
+        QueueAllRedraws();
+    }
+
+    private void CancelZombiquariumResume(string source)
+    {
+        _resumePrompt = false;
+        _confirmResumeRestart = false;
+        GD.Print($"ZOMBIQUARIUM resume CANCEL source={source} -> minigames page (resume slot kept) tick={_sim.Tick}");
+        ReturnToMiniGames("resume-cancel");
+    }
+
+    private void ClearZombiquariumResume(string reason)
+    {
+        try
+        {
+            UserProfileStore.ClearModeResume(_profile, _recordKey);
+            GD.Print($"ZOMBIQUARIUM mode resume CLEARED reason={reason} key={_recordKey}");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"ZOMBIQUARIUM mode resume clear failed reason={reason}: {exception.Message}");
+        }
+    }
+
+    private bool SaveZombiquariumResume(string reason)
+    {
+        if (!_started || _resumePrompt || _sim == null)
+            return false;
+        if (_sim.Won || _sim.Lost || _sim.LevelAwardSpawned || _sim.FadeCounter >= 0)
+        {
+            GD.Print($"ZOMBIQUARIUM resume NOT saved reason={reason}: tick={_sim.Tick} won={_sim.Won} " +
+                     $"lost={_sim.Lost} fade={_sim.FadeCounter} award={_sim.LevelAwardSpawned}");
+            return false;
+        }
+        try
+        {
+            var actions = new List<LevelResumeAction>();
+            foreach (var action in _sim.ResumeActions) actions.Add(action.Clone());
+            var snapshot = new ZombiquariumResumeSnapshot
+            {
+                Version = ZombiquariumResumeSnapshot.CurrentVersion,
+                LevelId = _recordKey,
+                Seed = _seed,
+                TargetTick = _sim.Tick,
+                ChallengePreviouslyBeaten = _sim.ChallengePreviouslyBeaten,
+                TotalTrophiesBefore = _sim.TotalTrophiesBefore,
+                SunValue = _sim.SunValue,
+                BiteAnimTicks = _sim.BiteAnimTicks,
+                DeathAnimTicks = _sim.DeathAnimTicks,
+                AutoCollectSuns = _sim.AutoCollectSuns,
+                SunMoney = _sim.SunMoney,
+                OutOfMoneyCounter = _sim.OutOfMoneyCounter,
+                ZombiesSpawned = _sim.ZombiesSpawned,
+                BrainsDropped = _sim.BrainsDropped,
+                SunsSpawned = _sim.SunsSpawned,
+                SunsAutoCollected = _sim.SunsAutoCollected,
+                SunsCollected = _sim.SunsCollected,
+                CoinsScored = _sim.CoinsScored,
+                LiveZombieCount = _sim.LiveZombieCount,
+                Won = _sim.Won,
+                Lost = _sim.Lost,
+                FadeCounter = _sim.FadeCounter,
+                LevelAwardSpawned = _sim.LevelAwardSpawned,
+                TutorialState = (int)_sim.TutorialState,
+                AdviceKey = _sim.AdviceKey ?? string.Empty,
+                AdviceTicksRemaining = _sim.AdviceTicksRemaining,
+                AwardSerial = _sim.AwardSerial,
+                PlantingParticleSerial = _sim.PlantingParticleSerial,
+                StateDigest = _sim.ComputeStateDigest(),
+                Actions = actions,
+                SavedAtUtc = DateTime.UtcNow.ToString("O"),
+            };
+            if (!ZombiquariumResumeCodec.Validate(snapshot, out var error))
+            {
+                GD.PushWarning($"ZOMBIQUARIUM resume capture failed reason={reason}: {error}");
+                return false;
+            }
+            var payload = ZombiquariumResumeCodec.Serialize(snapshot);
+            UserProfileStore.SaveModeResume(_profile, _recordKey, payload);
+            GD.Print($"ZOMBIQUARIUM resume SAVED reason={reason} slot=mode:{_recordKey} tick={snapshot.TargetTick} " +
+                     $"sun={snapshot.SunMoney} zombies={snapshot.ZombiesSpawned} live={snapshot.LiveZombieCount} " +
+                     $"suns={snapshot.SunsCollected}/{snapshot.SunsSpawned} brains={snapshot.BrainsDropped} " +
+                     $"actions={actions.Count} bytes={payload.Length}");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"ZOMBIQUARIUM resume save failed reason={reason}: {exception.Message}");
+            return false;
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if ((what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationFocusOut) &&
+            _started && !_resumePrompt && !_exitRequested && !_probeSuppressExit)
+        {
+            var reason = what == (int)NotificationWMCloseRequest ? "app-close" : "focus-out";
+            var saved = SaveZombiquariumResume(reason);
+            GD.Print($"ZOMBIQUARIUM {reason} TryToSaveGame saved={saved} tick={_sim.Tick}");
+        }
     }
 
     internal Rect2 TryAgainRect()
@@ -489,7 +777,7 @@ public partial class ZombiquariumScene : Control
         if (_sim.Sounds.Count > 0)
         {
             var sounds = new List<string>(_sim.Sounds);
-            _sim.DrainSounds(null);
+            _sim.DrainSounds(new List<string>());
             foreach (var sound in sounds) HandleSound(sound);
         }
         if (_sim.CoinScoredValues.Count > 0)
@@ -544,9 +832,13 @@ public partial class ZombiquariumScene : Control
             case "buzzer": PlaySfxFile("buzzer.ogg", 0f); break;
             case "tap": PlaySfxFile("tap.ogg", 0f); break;
             case "tapglass": PlaySfxFile("tapglass.ogg", 0f); break;
-            case "splash":
-                // FOLEY_ZOMBIESPLASH candidates: plant_water.ogg, zombie_entering_water.ogg (+10 dB).
-                PlaySfxFile(_sim.Rng.NextBelow(2) == 0 ? "plant_water.ogg" : "zombie_entering_water.ogg", 10f);
+            case "splash_plant_water":
+                // FOLEY_ZOMBIESPLASH candidate chosen inside the simulation's click (V114-save)
+                // so the shared RNG stream is part of deterministic click replay.
+                PlaySfxFile("plant_water.ogg", 10f);
+                break;
+            case "splash_enter_water":
+                PlaySfxFile("zombie_entering_water.ogg", 10f);
                 break;
             case "slurp": PlaySfxFile("slurp.ogg", 2f); break; // FOLEY_SLURP (+2 dB)
             case "spawn_sun": PlaySfxFile("throw.ogg", 10f); break; // FOLEY_SPAWN_SUN
@@ -610,6 +902,7 @@ public partial class ZombiquariumScene : Control
     {
         if (_lostDialog) return;
         _lostDialog = true;
+        ClearZombiquariumResume("game-over");
         _gameOverRect = ComputeGameOverRect();
         GD.Print($"ZOMBIQUARIUM GAME_OVER tick={_sim.Tick} sun={_sim.SunMoney} head=0 dialog=({_gameOverRect.Position.X:F0},{_gameOverRect.Position.Y:F0},{_gameOverRect.Size.X:F0},{_gameOverRect.Size.Y:F0})");
         QueueAllRedraws();
@@ -630,6 +923,7 @@ public partial class ZombiquariumScene : Control
             var previousFinished = profile.AdventureFinished;
             UserProfileStore.Save(profile);
             UserProfileStore.ClearMidlevelResume(profile);
+            UserProfileStore.ClearModeResume(profile, _recordKey);
             _profile = profile;
             _challengePageTrophiesAfter = CountChallengePageTrophies(profile);
             _totalTrophiesAfter = CountTrophies(profile);
@@ -693,6 +987,8 @@ public partial class ZombiquariumScene : Control
     private void ReturnToMainMenuFromPause(string source)
     {
         if (_exitRequested) return;
+        // v1.1.4 V114-save: 1051 Leave Game / pause-menu main menu TryToSaveGame.
+        SaveZombiquariumResume("pause-main-menu");
         _exitRequested = true;
         GD.Print($"ZOMBIQUARIUM pause LEAVE_GAME source={source} -> MainMenu (no pending challenge page)");
         ReleaseSceneAudio();
@@ -703,6 +999,7 @@ public partial class ZombiquariumScene : Control
 
     private void RestartLevel()
     {
+        ClearZombiquariumResume("restart-level");
         GD.Print($"ZOMBIQUARIUM try_again tick={_sim.Tick} -> restart");
         if (_probeSuppressExit || _probe?.SuppressExit == true) return;
         ReleaseSceneAudio();
