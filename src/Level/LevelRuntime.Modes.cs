@@ -96,6 +96,10 @@ public sealed partial class LevelRuntime
     public int ConveyorBeltFrame => _conveyor?.BeltFrame ?? 0;
     /// <summary>r141 diagnostic: current conveyor spawn countdown (mConveyorBeltCounter).</summary>
     public int ConveyorCounter => _conveyor?.Counter ?? 0;
+    // v1.1.6 V116-save WNB summary: raw belt clock (the slide cadence uses _beltCounter %
+    // SlideTicksPerPixel) and the last spawned card id (half-weight rule for the next pick).
+    public int ConveyorBeltCounter => _conveyor?.BeltCounterRaw ?? 0;
+    public string ConveyorLastCardId => _conveyor?.LastCardIdRaw ?? string.Empty;
     public int ConveyorCapacity => _conveyor?.Capacity ?? 0;
     public LevelWallnutBowlingDefinition WallnutBowlingConfig =>
         Definition.WallnutBowling ?? new LevelWallnutBowlingDefinition();
@@ -761,6 +765,8 @@ public sealed partial class LevelRuntime
         public double SpacingPx => _config.SpacingPx;
         public int Capacity => Math.Clamp(_config.SlotCapacity, 1, SimConstants.SeedBankCapacity);
         public int Counter => _counter;
+        public int BeltCounterRaw => _beltCounter;
+        public string LastCardIdRaw => _lastCardId;
         public int BeltFrame => (_beltCounter / 4) % 6;
 
         public void InitializeBattle()

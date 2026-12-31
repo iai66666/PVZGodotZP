@@ -282,11 +282,20 @@ public static class StormyNightRules
     public static int RainFarOffsetX(int effectCounter) =>
         AnimateCurveInt(0, 100, ((effectCounter % 100) + 100) % 100, 0, -100);
 
-    // EN 1.0.0.1051 Challenge.cpp:3074-3076 uses one aTime = EffectCounter % 100 for BOTH far
-    // offsets; the Y curve's age is that 0..99 value (clamped to its 0 at age >= 20), not a
-    // separate % 20 phase from PvZ-Portable.
+    /// <summary>v1.1.6 V116: CN_V2 1.0.0.1051 PlantsVsZombies.exe DrawRain (0x426B90) computes
+    /// far Y as curve_int(0,20, EC%20, -100, 0) (0x426C26..0x426C42: mov eax,esi; mov ecx,0x14;
+    /// idiv -> edx=EC%20; the result is stored [esp+0x1c], loaded into esi as Y at 0x426C53 and
+    /// pushed to DrawImage with edi=X). Far X is curve_int(0,100, EC%100, 0, -100)
+    /// (0x426C07..0x426C24 -> ebx, edi=boardOffset+farX). The decompiled-source line
+    /// `aImageY = aTimeOffsetXEst` does NOT match the shipped binary: 120 contiguous 60 fps
+    /// CN_V2 frames fit far Y=curve(0,20,EC%20,-100,0) with mean z 23.68 vs 1.43 for
+    /// farY=farX (and 4.72 for the EC%100-clamped source variant); model-free far folded
+    /// shifts are (-2,+10)/(-1,+5) px per 60fps frame = left 100 px/s + down 500 px/s.
+    /// Far Y moves +5 px/tick and wraps every 20 ticks (0.2 s) by -100 px, invisible over the
+    /// 100 px tile lattice; 200 ms keyframe sampling (20 ticks) keeps EC%20 unchanged, so far Y
+    /// looks static there (the v1.1.5 61-frame blind spot).</summary>
     public static int RainFarOffsetY(int effectCounter) =>
-        AnimateCurveInt(0, 20, ((effectCounter % 100) + 100) % 100, -100, 0);
+        AnimateCurveInt(0, 20, ((effectCounter % 20) + 20) % 20, -100, 0);
 
     // r141 review F-06: Challenge.cpp:2821-2822 calls the int-returning PvzpAnimateCurve overload
     // (FloatRoundToInt), not the float one: t=1 gives -1 and -97, not -0.6211/-96.9697.
@@ -297,19 +306,21 @@ public static class StormyNightRules
         AnimateCurveInt(0, 33, ((effectCounter % 33) + 33) % 33, -100, 0);
 
     /// <summary>
-    /// EN 1.0.0.1051 DrawRain (Challenge.cpp:3074-3101) images in source order: distant rain
-    /// 9x7 (hor 9..1, ver 7..1, 100px, scale 1) uses aTimeOffsetXEst for BOTH X and Y
-    /// (Challenge.cpp:3082-3083); then nearby rain 9x7 (hor 0..8, ver 0..6, scaled 1.5).
+    /// CN_V2 DrawRain images in source order: distant rain 9x7 (hor 9..1, ver 7..1, 100px,
+    /// scale 1) at X = farX + 100*hor + boardOffsetX and Y = farY + 100*ver (farX =
+    /// RainFarOffsetX, farY = RainFarOffsetY; binary 0x426C49..0x426C81, Y in esi / X in edi);
+    /// then nearby rain 9x7 (hor 0..8, ver 0..6, X/Y scaled 1.5 with nearX/nearY; binary
+    /// 0x426C83..0x426E7F).
     /// </summary>
     public static RainTile[] EnumerateRainTiles(int effectCounter, int boardOffsetX = 0)
     {
         var tiles = new RainTile[RainColumns * RainRows * 2];
         var index = 0;
         var farX = RainFarOffsetX(effectCounter);
+        var farY = RainFarOffsetY(effectCounter);
         for (var hor = 9; hor > 0; hor--)
             for (var ver = 7; ver > 0; ver--)
-                // EN 1051 Challenge.cpp:3083 uses aTimeOffsetXEst (farX) as the far Y too.
-                tiles[index++] = new RainTile(farX + 100 * hor + boardOffsetX, farX + 100 * ver, 1f);
+                tiles[index++] = new RainTile(farX + 100 * hor + boardOffsetX, farY + 100 * ver, 1f);
         var nearX = RainNearOffsetX(effectCounter);
         var nearY = RainNearOffsetY(effectCounter);
         for (var hor = 0; hor < 9; hor++)
@@ -336,9 +347,10 @@ public static class StormyNightRules
     {
         var extras = new List<RainTile>(7 * 5);
         var farX = RainFarOffsetX(effectCounter);
+        var farY = RainFarOffsetY(effectCounter);
         foreach (var hor in new[] { 0, -1, 10 })
             for (var ver = 7; ver > 0; ver--)
-                extras.Add(new RainTile(farX + 100 * hor + boardOffsetX, farX + 100 * ver, 1f));
+                extras.Add(new RainTile(farX + 100 * hor + boardOffsetX, farY + 100 * ver, 1f));
         var nearX = RainNearOffsetX(effectCounter);
         var nearY = RainNearOffsetY(effectCounter);
         foreach (var hor in new[] { -1, 9 })

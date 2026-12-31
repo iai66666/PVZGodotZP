@@ -263,7 +263,25 @@ public sealed partial class LevelRuntime
         if (!IsStormyNight || deltaSeconds <= 0 || double.IsNaN(deltaSeconds))
             return;
         _stormyPauseClock ??= new SimClock();
+        // v1.1.6 V116-saves: paused storm updates consume the shared board RNG in the source.
+        // That real-time draw count and the state/counter result are not derivable from
+        // seed+Tick, so journal them as a "stormpause" action at the current Tick; replay
+        // restores the state/counter and discards the same number of draws before subsequent
+        // Battle Steps, keeping actor/gameplay evolution identical after a pause.
+        var drawsBefore = _rng.DrawCount;
+        var stateBefore = _stormyState;
+        var counterBefore = _stormyStateCounter;
         _stormyPauseClock.Advance(deltaSeconds, _ => UpdateStormyNightTick(paused: true));
+        var drawn = _rng.DrawCount - drawsBefore;
+        if (drawn > 0 || _stormyState != stateBefore || _stormyStateCounter != counterBefore)
+        {
+            // Journal the storm state/counter and shared-RNG draws consumed while paused, at
+            // the current (frozen) gameplay Tick. Replay restores the same storm state and
+            // discards the same draws before the next Battle Step, so post-pause weather and
+            // actor RNG evolution match the live run exactly.
+            LogResumeAction("stormpause", a: (int)_stormyState, b: _stormyStateCounter,
+                c: (int)Math.Min(100_000, drawn));
+        }
     }
 
     /// <summary>Test hook: one paused 100 Hz UpdateStormyNight tick without a SceneTree clock.</summary>

@@ -82,20 +82,30 @@ public sealed partial class LevelScene
         // v1.0.28 Board::StartLevel (1051 Board.cpp 1690-1695): when a survival stage > 0
         // starts, the previous mid-level save is erased with
         // EraseFile(GetSavedGameName(gameMode, playerInfo->mId)) before the battle begins.
-        // The port writes its resume slot only on Leave Game YES / app close and erases it on
-        // Continue, so a stale slot is normally unreachable (latent); enforce the invariant
-        // anyway. Never erase while the Continue prompt is still waiting for the player, and
-        // let a freshly replayed runtime adopt its current stage without clearing.
+        // v1.1.6 V116-save: Board::StartLevel is called by LawnApp::StartPlaying (LawnApp.cpp
+        // 431-436) when the next stage switches to SCENE_PLAYING — i.e. AFTER the repick
+        // Intro/Chooser/LawnLay/ReadySetPlant cutscene, NOT at InitSurvivalStage. The counter==1
+        // TryToSaveGame slot (TickSurvivalStageCounter -> SurvivalCheckpointRequested) therefore
+        // stays valid through the whole repick cutscene; it is erased only on the first frame
+        // the runtime is actually in Battle for a stage strictly past the one adopted at scene
+        // start. Never erase while the Continue prompt is waiting (_resumePrompt) or while a
+        // snapshot is pending replay (_pendingResume), and let a freshly replayed runtime adopt
+        // its current stage without clearing. Lost/Won/restart/continue clear the slot elsewhere.
         if (!ReferenceEquals(_survivalResumeRuntime, _runtime))
         {
             _survivalResumeRuntime = _runtime;
             _survivalResumeStageSeen = _runtime.SurvivalStage;
         }
-        if (!_resumePrompt && _pendingResume == null && SurvivalStageNeedsResumeClear(_survivalResumeStageSeen, _runtime.SurvivalStage))
+        if (SurvivalResumeSlotShouldClear(_survivalResumeStageSeen, _runtime.SurvivalStage, _runtime.Phase,
+                _resumePrompt, _pendingResume != null))
         {
             _survivalResumeStageSeen = _runtime.SurvivalStage;
-            if (!_selfTest)
-                ClearCurrentLevelResume("survival-stage-advance");
+            if (!_selfTest && !_runtime.IsReplayingResume)
+            {
+                ClearCurrentLevelResume("survival-next-stage-battle-start");
+                GD.Print($"LEVEL survival resume slot cleared at next-stage StartLevel (1051 Board::StartLevel 1690-1695) " +
+                         $"level={_definition.Id} stage={_runtime.SurvivalStage} tick={_runtime.Tick} battle={_runtime.BattleTick}");
+            }
         }
         if (_selfTest)
             return;
@@ -115,10 +125,20 @@ public sealed partial class LevelScene
     }
 
     /// <summary>Called from _Process right after a Won was persisted (LawnApp::CheckForGameEnd 1484-1501).</summary>
-    /// <summary>v1.0.28 Board::StartLevel 1690-1695: a survival stage strictly past the one
-    /// this runtime started on erases the previous mid-level save (latent invariant).</summary>
-    internal static bool SurvivalStageNeedsResumeClear(int seenStage, int currentStage) =>
-        currentStage > seenStage;
+    /// <summary>
+    /// v1.1.6 V116-save: 1051 Board::StartLevel (Board.cpp 1682-1706, called by
+    /// LawnApp::StartPlaying LawnApp.cpp 431-436 when the next stage becomes SCENE_PLAYING)
+    /// erases the survival saved game for stage>0. That is AFTER the repick
+    /// Intro/Chooser/LawnLay/ReadySetPlant cutscene, not at the InitSurvivalStage stage++
+    /// (v1.0.28 S06 previously cleared too early — the counter==1 TryToSaveGame slot must stay
+    /// valid while the player is in the repick cutscene). seenStage = the stage adopted when
+    /// this runtime started (or last cleared); a clear is due only once currentStage > seenStage
+    /// AND the runtime is actually in Battle (port StartBattle/StartSurvivalStageBattleMusic =
+    /// Board::StartLevel). Never while the Continue prompt waits or a resume replay is pending.
+    /// </summary>
+    internal static bool SurvivalResumeSlotShouldClear(int seenStage, int currentStage, LevelPhase phase,
+        bool resumePromptOpen, bool pendingResume) =>
+        !resumePromptOpen && !pendingResume && currentStage > seenStage && phase == LevelPhase.Battle;
 
     private void ContinueSurvivalAfterWin(string source)
     {

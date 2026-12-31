@@ -154,6 +154,34 @@ public sealed class LevelMidlevelSnapshot
     public int CoinDropSunBurstCount { get; set; }
     public bool DroppedFirstCoin { get; set; }
     public int WalletCoinsAtCapture { get; set; }
+    /// <summary>v1.1.6 V116-saves: logical SimClock tick (used by UI timers) and the chooser
+    /// entry SimClock tick. Present on new snapshots; old snapshots fall back to TargetTick.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SimulationClockTick { get; set; }
+    /// <summary>v1.1.6 V116-saves: exact MT19937 state and UI/weather counters advanced by
+    /// chooser/pause real time. Restored after replay, excluded from the strict digest.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public uint[]? RngState { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RngIndex { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EffectCounter { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OutOfMoneyCounter { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StormyState { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StormyStateCounter { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RainCounter { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ChooserEntrySimClockTick { get; set; }
+    /// <summary>v1.1.6 V116-saves: FNV-1a 64-bit digest of the complete LevelRuntime gameplay
+    /// state at capture (RNG + actors + cards/projectiles/coins/mowers + all mode counters).
+    /// Absent/null on pre-v1.1.6 snapshots: those skip this check; every new capture writes it
+    /// and replay must reproduce the exact digest or the slot is rejected.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StateDigest { get; set; }
     public List<LevelResumeAction> Actions { get; set; } = new();
     /// <summary>r48: sparse replayable pre-guard (0x514f70) release directives from paused
     /// audible Foley play. Older snapshots without these fields stay valid and empty.</summary>
@@ -201,4 +229,83 @@ public sealed class LevelMidlevelSnapshot
     /// Omitted from JSON when false so legacy recaptures stay byte-identical (golden hashes).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PlantsFirstTickOrder { get; set; }
+    /// <summary>v1.1.6 V116-save: I,Zombie gameplay summary (stage/next counter/score/placed
+    /// zombies/brains/selected packet/endless flags). Null for other modes and old snapshots;
+    /// null skips the mode-specific compare, new captures require exact equality.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LevelIZombieResume? IZombie { get; set; }
+    /// <summary>v1.1.6 V116-save: deterministic Wall-nut Bowling summary (rolling nuts with their
+    /// real plant actor handles, conveyor belt counters/last card, belt cards). Captured only
+    /// while the WNB board mode is active and omitted (null) for every other mode so legacy
+    /// snapshots/JSON stay byte-identical. Older WNB payloads without the field skip the
+    /// mode-specific post-replay comparison.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LevelWallnutBowlingResume? WallnutBowling { get; set; }
+}
+
+/// <summary>v1.1.6 V116-save: I,Zombie gameplay state re-derived by deterministic replay.</summary>
+public sealed class LevelIZombieResume
+{
+    public int Stage { get; set; }
+    public int NextStageCounter { get; set; }
+    public int Score { get; set; }
+    public int ClearedStages { get; set; }
+    public int SelectedSlot { get; set; } = -1;
+    public int ZombiesPlaced { get; set; }
+    public int BrainsEaten { get; set; }
+    public int BrainsLeft { get; set; }
+    public int PlantsSpawned { get; set; }
+    public bool EndlessAwardPending { get; set; }
+    public bool ReplayAwardPending { get; set; }
+    public bool AwardSpawned { get; set; }
+}
+
+/// <summary>v1.1.6 V116-save: Wall-nut Bowling state re-derived by deterministic replay.
+/// All values are read-only summaries compared after the replay reaches TargetTick.</summary>
+public sealed class LevelWallnutBowlingResume
+{
+    public int NextNutId { get; set; }
+    public int ConveyorCounter { get; set; }
+    public int ConveyorBeltCounter { get; set; }
+    public string LastCardId { get; set; } = string.Empty;
+    public bool StripeVisible { get; set; }
+    public List<LevelWallnutBowlingNut> Nuts { get; set; } = new();
+    public List<LevelWallnutBowlingCard> Cards { get; set; } = new();
+}
+
+/// <summary>One rolling nut: Plant::UpdateBowling animation clock, ground X/Y, row, speed
+/// rate (rolled from the shared board RNG at launch), bounce direction and the real P_04 /
+/// P_50 / P_51 plant actor handle created by WallnutBowlingMode.TryUseCard.</summary>
+public sealed class LevelWallnutBowlingNut
+{
+    public int Id { get; set; }
+    public string CardId { get; set; } = string.Empty;
+    public bool Explosive { get; set; }
+    public bool Giant { get; set; }
+    public float X { get; set; }
+    public float Y { get; set; }
+    public int Row { get; set; }
+    public int Direction { get; set; }
+    public float RateFps { get; set; }
+    public float AnimTime { get; set; }
+    public int RenderOrder { get; set; }
+    public int RenderRow { get; set; }
+    public int ActorHandle { get; set; }
+}
+
+/// <summary>One conveyor belt packet currently in the bank (BattleCardState subset that
+/// affects placement/slide/cooldown state; the belt is rebuilt from InitialCards + RNG).</summary>
+public sealed class LevelWallnutBowlingCard
+{
+    public int Slot { get; set; }
+    public string CardId { get; set; } = string.Empty;
+    public string SeedId { get; set; } = string.Empty;
+    public string ActorId { get; set; } = string.Empty;
+    public int SeedIndex { get; set; }
+    public bool FromConveyor { get; set; }
+    public bool Active { get; set; }
+    public float OffsetX { get; set; }
+    public int CooldownTicks { get; set; }
+    public int Cost { get; set; }
+    public int RechargeTicks { get; set; }
 }

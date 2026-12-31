@@ -102,10 +102,26 @@ public partial class LevelScene
             picker.SecondLastPicked(0) == keepSecond[0] && picker.SecondLastPicked(2) == keepSecond[1] &&
             picker.SecondLastPicked(4) == keepSecond[2]);
 
-        // S06: Board::StartLevel 1690-1695 erases the old mid-level save when a new stage starts.
-        Check("v1.0.28 S06 survival stage advance (seen < current) requires resume-slot clear",
-            SurvivalStageNeedsResumeClear(0, 1) && SurvivalStageNeedsResumeClear(1, 3) &&
-            !SurvivalStageNeedsResumeClear(1, 1) && !SurvivalStageNeedsResumeClear(2, 1));
+        // S06: Board::StartLevel 1690-1695 erases the old mid-level save when the NEXT stage
+        // actually starts playing (LawnApp::StartPlaying -> StartLevel), AFTER the repick
+        // Intro/Chooser/LawnLay/ReadySetPlant cutscene — not at InitSurvivalStage stage++.
+        // v1.1.6 V116-save: the counter==1 TryToSaveGame slot must stay valid through the
+        // repick cutscene and is cleared only on the first Battle frame of the next stage;
+        // never while the Continue prompt waits or a resume replay is pending.
+        Check("v1.1.6 V116-save survival resume slot: kept through repick Intro/Chooser/LawnLay/ReadySetPlant (stage N -> N+1), cleared only at next-stage Battle (1051 Board::StartLevel 1690-1695); prompt/pending suppress",
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.Intro, false, false) &&
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.Chooser, false, false) &&
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.LawnLay, false, false) &&
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.ReadySetPlant, false, false) &&
+            SurvivalResumeSlotShouldClear(0, 1, LevelPhase.Battle, false, false) &&
+            SurvivalResumeSlotShouldClear(1, 3, LevelPhase.Battle, false, false) &&
+            !SurvivalResumeSlotShouldClear(1, 1, LevelPhase.Battle, false, false) &&
+            !SurvivalResumeSlotShouldClear(2, 1, LevelPhase.Battle, false, false) &&
+            !SurvivalResumeSlotShouldClear(0, 0, LevelPhase.Battle, false, false) &&
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.Battle, true, false) &&
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.Battle, false, true) &&
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.Won, false, false) &&
+            !SurvivalResumeSlotShouldClear(0, 1, LevelPhase.Lost, false, false));
 
         // S05/S11: PARTICLE_GRAVE_STONE_RISE converted source data merged into particles.json.
         var hasGraveStoneRise = ParticleCatalog.TryGet(LevelRuntime.GraveStoneRiseParticleName, out var graveStoneRise);

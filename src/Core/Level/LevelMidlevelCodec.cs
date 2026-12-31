@@ -18,6 +18,10 @@ public static class LevelMidlevelCodec
     // Original CutScene::StartLevelIntro mCrazyDaveTime = 4000 - 1500 = 2500. Shared with
     // LevelRuntime.Dave.cs through its private DaveTimeShiftTicks alias (single value).
     public const int DaveTimeShiftTicks = 2500;
+    /// <summary>v1.1.6 V116-saves: final-boss adventure adds 4000 to mCrazyDaveTime
+    /// (R165 B3 CutScene 828-834), so its Dave binding shift is 6500; the runtime still
+    /// checks the per-board expected shift (2500 + IsBossLevelActive?4000:0).</summary>
+    public const int BossDaveExtraShiftTicks = 4000;
 
     private static readonly JsonSerializerOptions ResumeJsonOptions = new()
     {
@@ -48,6 +52,7 @@ public static class LevelMidlevelCodec
                 action.Kind ??= string.Empty;
                 action.Items ??= new List<string>();
             }
+            parsed.StateDigest = string.IsNullOrWhiteSpace(parsed.StateDigest) ? null : parsed.StateDigest.Trim();
             parsed.FoleyReleases ??= new List<FoleyReleaseEvent>();
             parsed.FoleyPending ??= new List<FoleyPendingRelease>();
             parsed.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
@@ -101,6 +106,30 @@ public static class LevelMidlevelCodec
             error = $"resume target tick {snapshot.TargetTick} out of range";
             return false;
         }
+        if (snapshot.SimulationClockTick is < 0 || snapshot.ChooserEntrySimClockTick is < 0 ||
+            snapshot.EffectCounter is < 0 || snapshot.OutOfMoneyCounter is < 0 ||
+            snapshot.StormyStateCounter is < 0 || snapshot.RainCounter is < 0 || snapshot.RngIndex is < 0 or > 624)
+        {
+            error = "resume has a negative simulation/UI/weather counter";
+            return false;
+        }
+        if (snapshot.RngState is { } rng && rng.Length != 624)
+        {
+            error = "resume RNG state must contain 624 words";
+            return false;
+        }
+        if (snapshot.RngState != null && snapshot.RngIndex is null)
+        {
+            error = "resume RNG state is missing its index";
+            return false;
+        }
+        if (snapshot.StateDigest is { Length: > 0 } digest &&
+            (digest.Length != 16 || !ulong.TryParse(digest, System.Globalization.NumberStyles.HexNumber,
+                System.Globalization.CultureInfo.InvariantCulture, out _)))
+        {
+            error = $"resume state digest '{digest}' is not a 16-digit hex FNV hash";
+            return false;
+        }
         if (snapshot.WaveSpawnStaggerTicks < 0 || snapshot.WaveSpawnStaggerTicks > 10_000)
         {
             error = $"resume wave spawn stagger {snapshot.WaveSpawnStaggerTicks} out of range";
@@ -135,6 +164,16 @@ public static class LevelMidlevelCodec
             error = $"resume chooser selection is only valid in Phase=Chooser (payload phase '{snapshot.Phase}')";
             return false;
         }
+        if (snapshot.IZombie is { } iz)
+        {
+            if (iz.Stage < 0 || iz.NextStageCounter < 0 || iz.NextStageCounter > 100_000 ||
+                iz.Score < 0 || iz.ClearedStages < 0 || iz.SelectedSlot < -1 || iz.SelectedSlot > 31 ||
+                iz.ZombiesPlaced < 0 || iz.BrainsEaten < 0 || iz.BrainsLeft < 0 || iz.PlantsSpawned < 0)
+            {
+                error = "resume IZombie summary has an invalid counter";
+                return false;
+            }
+        }
         if (snapshot.Dave is { } dave)
         {
             dave.InitialVariantId ??= string.Empty;
@@ -146,7 +185,8 @@ public static class LevelMidlevelCodec
                 error = "resume Dave binding is missing its initial/captured script";
                 return false;
             }
-            if (dave.InitialShiftTicks != DaveTimeShiftTicks)
+            if (dave.InitialShiftTicks != DaveTimeShiftTicks &&
+                dave.InitialShiftTicks != DaveTimeShiftTicks + BossDaveExtraShiftTicks)
             {
                 error = $"resume Dave binding has invalid shift {dave.InitialShiftTicks}";
                 return false;
@@ -234,6 +274,47 @@ public static class LevelMidlevelCodec
                     break;
                 case "slotpull":
                     // v1.1.4 V114-save: a successful paid handle click; no parameters.
+                    break;
+                case "stormpause":
+                    // v1.1.6 V116-saves: paused storm state/counter A/B and RNG draw count C.
+                    if (action.A < 0 || action.A > 64 || action.B < 0 || action.C < 0 || action.C > 100_000)
+                    {
+                        error = $"resume stormpause action has invalid state/counter/draws ({action.A},{action.B},{action.C})";
+                        return false;
+                    }
+                    break;
+                case "rngskip":
+                    // v1.1.6 V116-saves: paused-storm shared-RNG draw count.
+                    if (action.A <= 0 || action.A > 100_000)
+                    {
+                        error = $"resume rngskip action has an invalid draw count {action.A}";
+                        return false;
+                    }
+                    break;
+                case "slotpacket":
+                    // v1.1.6 V116-saves: fixed slot packet index 0..2 (advice + rollCount clamp).
+                    if (action.A < 0 || action.A > 2)
+                    {
+                        error = $"resume slotpacket action has an invalid packet index {action.A}";
+                        return false;
+                    }
+                    break;
+                case "wtut":
+                case "spdave":
+                case "useeddrop":
+                case "cobcancel":
+                    // v1.1.6 V116-saves: tutorial/dialog/usable-seed-drop/target-cancel entries
+                    // with no numeric payload beyond their runtime preconditions.
+                    break;
+                case "cobpick":
+                case "cobfire":
+                    // v1.1.6 V116-saves: Cob Cannon target pick/fire pointer coordinates.
+                    if (!float.IsFinite(action.X) || !float.IsFinite(action.Y) ||
+                        action.X < -1000f || action.X > 2000f || action.Y < -1000f || action.Y > 2000f)
+                    {
+                        error = $"resume {action.Kind} action has an invalid pointer position ({action.X},{action.Y})";
+                        return false;
+                    }
                     break;
                 case "survivalfade":
                 case "izpick":

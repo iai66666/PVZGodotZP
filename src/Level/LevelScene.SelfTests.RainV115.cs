@@ -29,11 +29,12 @@ public sealed partial class LevelScene
         var t50 = StormyNightRules.EnumerateRainTiles(50, 0);
         var t100 = StormyNightRules.EnumerateRainTiles(100, -100);
         var t161 = StormyNightRules.EnumerateRainTiles(161, 0);
-        Check("v115 DrawRain 4:3 = 126 (63 far hor9..1/ver7..1, 63 near hor0..8/ver0..6); far Y uses farX (aTimeOffsetXEst)",
+        // v1.1.6 correction: far Y uses RainFarOffsetY (curve(0,20,EC%20,-100,0)), not farX.
+        Check("v115 DrawRain 4:3 = 126 (63 far hor9..1/ver7..1, 63 near hor0..8/ver0..6); far Y uses farY (EC%20) [v116 correction]",
             t0.Length == 126 && t0[0].Scale == 1f && t0[62].Scale == 1f && t0[63].Scale == 1.5f &&
-            t0[0].X == 900f && t0[0].Y == 700f && t0[1].Y == 600f && t0[6].Y == 100f &&
-            t0[7].X == 800f && t0[7].Y == 700f && t0[62].X == 100f && t0[62].Y == 100f &&
-            t50[0].X == 850f && t50[0].Y == 650f && StormyNightRules.RainFarOffsetY(50) == 0 &&
+            t0[0].X == 900f && t0[0].Y == 600f && t0[1].Y == 500f && t0[6].Y == 0f &&
+            t0[7].X == 800f && t0[7].Y == 600f && t0[62].X == 100f && t0[62].Y == 0f &&
+            t50[0].X == 850f && t50[0].Y == 650f && StormyNightRules.RainFarOffsetY(50) == -50 &&
             t50[1].Y == 550f && t50[62].X == 50f && t50[62].Y == 50f);
         Check("v115 DrawRain near = (h*100+intX)*1.5+boardOffsetX, (v*100+intY)*1.5; int-rounded source curves (ec 0/1/50/100/161)",
             t0[63].X == 0f && t0[63].Y == -150f && t0[69].Y == 750f && t0[70].X == 150f &&
@@ -41,10 +42,10 @@ public sealed partial class LevelScene
             t50[63].X == -46.5f && t50[63].Y == -72f && t50[69].Y == 828f &&
             t50[125].X == 1153.5f && t50[125].Y == 828f &&
             t1[63].X == -1.5f && t1[63].Y == -145.5f &&
-            t100[0].X == 800f && t100[0].Y == 700f &&
+            t100[0].X == 800f && t100[0].Y == 600f &&
             t100[63].X == -193f && t100[63].Y == -145.5f &&
             t100[125].X == 1007f && t100[125].Y == 754.5f &&
-            t161[0].X == 839f && t161[0].Y == 639f &&
+            t161[0].X == 839f && t161[0].Y == 605f &&
             t161[63].X == 0f && t161[63].Y == -18f && t161[125].X == 1200f && t161[125].Y == 882f);
 
         // V115-03 (corrected by the original CN_V2 reference keyframes): 1051's D3D7 -0.5 is
@@ -54,7 +55,7 @@ public sealed partial class LevelScene
         // layer keeps explicit Linear sampling + CLAMP. Fitted far shift at integer seconds is 8.
         Check("v115 V115-03 near 1.5x draws at its source lattice pos (no D3D7 -0.5); far 1:1 unchanged; Linear + clamp",
             StormyNightRules.RainNearD3DOffset == 0f &&
-            StormyNightRules.RainTileDrawPosition(t0[0]) == (900f, 700f) &&
+            StormyNightRules.RainTileDrawPosition(t0[0]) == (900f, 600f) &&
             StormyNightRules.RainTileDrawPosition(t0[63]) == (0f, -150f) &&
             StormyNightRules.RainTileDrawPosition(t0[125]) == (1200f, 750f) &&
             _stormLayer != null &&
@@ -100,8 +101,9 @@ public sealed partial class LevelScene
         var wide = StormyNightRules.EnumerateRainWideExtraTiles(0, 0);
         Check("v115 wide extras (O>0 only): far hor {0,-1,10} + near hor {-1,9} on the same lattice = 35 extra (161 total at 16:9)",
             wide.Length == 35 && wide[0].Scale == 1f && wide[20].Scale == 1f && wide[21].Scale == 1.5f &&
-            wide[0].X == 0f && wide[0].Y == 700f && wide[6].X == 0f && wide[6].Y == 100f &&
+            wide[0].X == 0f && wide[0].Y == 600f && wide[6].X == 0f && wide[6].Y == 0f &&
             wide[7].X == -100f && wide[13].X == -100f && wide[14].X == 1000f && wide[20].X == 1000f &&
+            wide[7].Y == 600f && wide[14].Y == 600f && wide[20].Y == 0f &&
             wide[21].X == -150f && wide[21].Y == -150f && wide[27].Y == 750f &&
             wide[28].X == 1350f && wide[28].Y == -150f && wide[34].X == 1350f && wide[34].Y == 750f);
 

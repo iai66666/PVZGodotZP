@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
 
@@ -113,6 +114,48 @@ public partial class LevelScene
             !LevelMidlevelCodec.Validate(Make(Act("beghswap", a: 0, b: 0, c: 1, x: 0.5f)), out _) &&
             !LevelMidlevelCodec.Validate(Make(Act("beghrot", a: 7, b: 0)), out _) &&
             !LevelMidlevelCodec.Validate(Make(Act("beghbogus")), out _));
+        var v116Kinds = Make(Act("wtut"), Act("slotpacket", a: 2), Act("spdave"), Act("useeddrop"),
+            Act("cobpick", x: 100f, y: 200f), Act("cobfire", x: 300f, y: 400f), Act("cobcancel"));
+        Check("v1.1.6 V116-saves codec whitelist accepts wtut/slotpacket/spdave/useeddrop/cobpick/cobfire/cobcancel",
+            LevelMidlevelCodec.Validate(v116Kinds, out _));
+        Check("v1.1.6 V116-saves codec rejects invalid slotpacket index 3 and non-finite Cob Cannon coordinates",
+            !LevelMidlevelCodec.Validate(Make(Act("slotpacket", a: 3)), out _) &&
+            !LevelMidlevelCodec.Validate(Make(Act("cobpick", x: float.NaN, y: 0f)), out _) &&
+            !LevelMidlevelCodec.Validate(Make(Act("cobfire", x: 3000f, y: 0f)), out _));
+        LevelMidlevelSnapshot MakeDave(int shift)
+        {
+            var s = Make();
+            s.Dave = new LevelDaveResumeBinding
+            {
+                ProfileAvailable = true, InitialVariantId = "v", CapturedVariantId = "v",
+                InitialShiftTicks = shift,
+            };
+            return s;
+        }
+        Check("v1.1.6 V116-saves codec accepts Dave initial shift 2500 and final-Boss 6500, rejecting 2501",
+            LevelMidlevelCodec.Validate(MakeDave(2500), out _) &&
+            LevelMidlevelCodec.Validate(MakeDave(6500), out _) &&
+            !LevelMidlevelCodec.Validate(MakeDave(2501), out _));
+        Check("v1.1.6 V116-saves codec accepts stormpause/rngskip journals and rejects out-of-range values",
+            LevelMidlevelCodec.Validate(Make(Act("stormpause", a: 1, b: 192, c: 2)), out _) &&
+            LevelMidlevelCodec.Validate(Make(Act("rngskip", a: 5)), out _) &&
+            !LevelMidlevelCodec.Validate(Make(Act("stormpause", a: 65, b: 0, c: 0)), out _) &&
+            !LevelMidlevelCodec.Validate(Make(Act("stormpause", a: 1, b: -1, c: 0)), out _) &&
+            !LevelMidlevelCodec.Validate(Make(Act("stormpause", a: 1, b: 0, c: 100001)), out _) &&
+            !LevelMidlevelCodec.Validate(Make(Act("rngskip", a: 0)), out _));
+        var rngA = new Mt19937(987654321u);
+        var rngB = new Mt19937(987654321u);
+        for (var i = 0; i < 777; i++) _ = rngA.NextUInt32();
+        var rngState = rngA.ExportState();
+        var rngIndex = rngA.StateIndex;
+        var restoreOk = rngB.TryRestoreState(rngState, rngIndex) &&
+                        !rngB.TryRestoreState(new uint[623], 0) &&
+                        !rngB.TryRestoreState(rngState, 625);
+        var drawsEqual = restoreOk;
+        for (var i = 0; i < 80 && drawsEqual; i++)
+            drawsEqual = rngA.NextUInt32() == rngB.NextUInt32();
+        Check("v1.1.6 V116-saves Mt19937 ExportState/TryRestoreState round-trips and rejects malformed states",
+            restoreOk && drawsEqual);
 
         // Real Zombiquarium sim: 300 steps -> one real feed click at tick 300. Its snapshot
         // must serialize/parse, validate, replay silently to the same full-state digest, and

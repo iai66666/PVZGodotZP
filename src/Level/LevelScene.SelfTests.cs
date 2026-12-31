@@ -919,15 +919,28 @@ public partial class LevelScene
             return;
         }
         // v1.1.3 v113-bowlingplants: dedicated WNB suite (nuts are real P_xx plant actors).
+        // v1.1.6 V116-save: the two standalone WNB mini-games instead run the resume
+        // round-trip suite (adventure 1-5 keeps the plant-entity suite).
         if (_runtime != null && _runtime.WallnutBowlingActive)
         {
-            RunWallnutBowlingPlantsV113SelfTest();
+            if (string.Equals(_definition.Id, MiniGameCatalog.WallnutBowlingLevelId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(_definition.Id, MiniGameCatalog.WallnutBowling2LevelId, StringComparison.OrdinalIgnoreCase))
+                RunWallnutBowlingResumeV116SelfTest();
+            else
+                RunWallnutBowlingPlantsV113SelfTest();
             return;
         }
         // v1.0.28 I,Zombie: dedicated suite in LevelScene.IZombie.SelfTests.cs.
         if (IZombieNameKey(_definition.Id).Length > 0)
         {
             RunIZombieSelfTest();
+            return;
+        }
+        // v1.1.6 V116-save: survival end-to-end resume replay suite (counter==1 checkpoint,
+        // repick Chooser + carry/ChooserSelection, stage>0 Battle, final stage, bad-state reject).
+        if (_runtime != null && _runtime.IsSurvivalMode)
+        {
+            RunSurvivalResumeV116SelfTest();
             return;
         }
         if (_selfTestChooser)
@@ -3038,6 +3051,7 @@ public partial class LevelScene
         RunSaveModesV114SelfTests(); // v1.1.4 V114-save per-mode resume slots + legacy migration
         RunResumeActionsV114SelfTests(); // v1.1.4 V114-save Beghouled/Slot codec + Zombiquarium snapshot/replay
         RunRainV115SelfTests(); // v1.1.5 V115 shared DrawRain/UpdateRain: boardOffset, tiles, near -0.5, wide extras, reanim Z, gate/counter
+        RunRainV116SelfTests(); // v1.1.6 V116 rain motion: far Y = curve(0,20,EC%20,-100,0); far/near left+down; 200ms alias
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

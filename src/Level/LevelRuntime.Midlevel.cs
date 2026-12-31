@@ -104,6 +104,20 @@ public sealed partial class LevelRuntime
             WaveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0 : _waveSpawnStaggerTicks,
             BattleUpdateOnTransitionTick = _battleUpdateOnTransitionTick,
             PlantsFirstTickOrder = _plantsFirstTickOrder,
+            // v1.1.6 V116-save: deterministic IZ / WNB summaries (null for other board modes).
+            IZombie = IZombieActive ? ExportIZombieResume() : null,
+            WallnutBowling = WallnutBowlingActive ? ExportWallnutBowlingResume() : null,
+            // v1.1.6 V116-save: full gameplay-state digest; old snapshots without it stay valid.
+            StateDigest = ComputeResumeStateDigest(),
+            SimulationClockTick = SimulationClockTick,
+            ChooserEntrySimClockTick = ChooserEntrySimClockTick,
+            RngState = Rng.ExportState(),
+            RngIndex = Rng.StateIndex,
+            EffectCounter = _effectCounter,
+            OutOfMoneyCounter = _outOfMoneyCounter,
+            StormyState = (int)_stormyState,
+            StormyStateCounter = _stormyStateCounter,
+            RainCounter = _rainCounter,
         };
         // r50: stamp the capture moment immediately before measuring real player progress.
         captured.FoleyCapturedUnixMsec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -186,7 +200,15 @@ public sealed partial class LevelRuntime
                 return false;
             }
         }
-        if (Tick != 0 || _battleMusicStarted || _previewRemoved)
+        // v1.1.6 V116-save: modes whose constructor enters Battle directly (Wall-nut Bowling,
+        // Wall-nut Bowling Extreme, Whack-a-Zombie, ...) call StartBattle() while the runtime is
+        // being constructed, so a pristine replay base already has _battleMusicStarted=true
+        // with Tick==0 (Step has not run; InitializeBattle ran once, exactly like the capture
+        // run). Only that construction-time direct-Battle state is exempt. A progressed run
+        // (Tick != 0), a removed street preview, or battle music on while not in a Tick==0
+        // Battle phase is still rejected.
+        var directBattleAtConstruction = Tick == 0 && BattleTick == 0 && Phase == LevelPhase.Battle;
+        if (Tick != 0 || _previewRemoved || (_battleMusicStarted && !directBattleAtConstruction))
         {
             error = "resume replay requires a freshly constructed runtime";
             return false;
@@ -270,6 +292,30 @@ public sealed partial class LevelRuntime
                     else
                     {
                         var beforeSkipTick = Tick;
+                        // v1.1.6 V116-saves: the live run's frozen-Intro wait ticks are full
+                        // 100 Hz Step() ticks (Stormy Night/UpdateRain shared-RNG draws, weather
+                        // timers, effect systems, Bridge.Tick, mowers, Dave/audio timeline), while
+                        // Tick keeps advancing even though TimelineTick is frozen. Reproduce that
+                        // wait budget BEFORE the replay-only Dave skip by running real Step()
+                        // ticks, instead of fast-forwarding Tick and dropping the side effects
+                        // (the old helper reset the shared RNG stream at the first post-freeze
+                        // draw, so Stormy Night 4-10 wave/conveyor/plant state diverged).
+                        var frozenWaitTicks = 0;
+                        if (snapshot.Phase == nameof(LevelPhase.Battle) && snapshot.BattleTick >= 0)
+                        {
+                            frozenWaitTicks = LevelMidlevelCodec.BattleStartGlobalTick(snapshot) -
+                                (Tick + ReplayStepsToBattleAfterDaveSkip());
+                        }
+                        else if (snapshot.Phase == nameof(LevelPhase.Chooser) && snapshot.BattleTick == 0 && ChooserEnabled)
+                        {
+                            frozenWaitTicks = snapshot.TargetTick - (Tick + ReplayStepsToChooserAfterDaveSkip());
+                        }
+                        if (frozenWaitTicks > 0)
+                        {
+                            for (var w = 0; w < frozenWaitTicks; w++)
+                                Step();
+                            GD.Print($"LEVEL resume replay frozen-Intro wait at tick={beforeSkipTick} fullSteps={frozenWaitTicks} -> tick={Tick}");
+                        }
                         // r69: when recorded tutorial actions exist, stop DevSkip at the active
                         // tutorial and hand it to those actions; without them keep r68's
                         // auto-complete behaviour (probe-generated snapshots have no actions).
@@ -402,6 +448,58 @@ public sealed partial class LevelRuntime
                         $"stateCounter={_lastStandStateCounter}/{snapshot.LastStandStateCounter}";
                 return false;
             }
+            if (IZombieActive && snapshot.IZombie is { } izExpected)
+            {
+                var izMismatch = DescribeIZombieReplayMismatch(izExpected);
+                if (izMismatch.Length > 0)
+                {
+                    error = "resume replay IZombie state mismatch: " + izMismatch;
+                    return false;
+                }
+            }
+            // v1.1.6 V116-save: WNB replay must rebuild the same rolling nuts + plant actor
+            // handles, same belt counters/last card and the same belt packets. A snapshot from
+            // before this field (null) skips the mode-specific comparison for compatibility.
+            if (WallnutBowlingActive && snapshot.WallnutBowling is { } wnbCheck)
+            {
+                var wnbMismatch = DescribeWallnutBowlingReplayMismatch(wnbCheck);
+                if (wnbMismatch.Length > 0)
+                {
+                    error = "resume replay WallnutBowling state mismatch: " + wnbMismatch;
+                    return false;
+                }
+            }
+            // v1.1.6 V116-save: presentation/weather state advanced by chooser/pause real time is
+            // restored exactly (not validated by the strict digest). The RNG stream must be
+            // restored before future draws; malformed stored RNG state rejects the snapshot.
+            if (snapshot.RngState is { Length: 624 } savedRng && snapshot.RngIndex is int savedRngIndex)
+            {
+                if (!_rng.TryRestoreState(savedRng, savedRngIndex))
+                {
+                    error = "resume RNG state is invalid";
+                    return false;
+                }
+            }
+            if (snapshot.EffectCounter is int savedEffectCounter) _effectCounter = savedEffectCounter;
+            if (snapshot.OutOfMoneyCounter is int savedOutOfMoney) _outOfMoneyCounter = savedOutOfMoney;
+            if (snapshot.StormyState is int savedStormyState) _stormyState = (StormyNightState)savedStormyState;
+            if (snapshot.StormyStateCounter is int savedStormyCounter) _stormyStateCounter = savedStormyCounter;
+            if (snapshot.RainCounter is int savedRainCounter) _rainCounter = savedRainCounter;
+            // v1.1.6 V116-save: compare the full gameplay-state digest when present. Older
+            // snapshots omit it and retain their previous summary-only validation.
+            if (!string.IsNullOrEmpty(snapshot.StateDigest))
+            {
+                var actualDigest = ComputeResumeStateDigest();
+                if (!string.Equals(actualDigest, snapshot.StateDigest, StringComparison.Ordinal))
+                {
+                    var actorCount = (Bridge as IActorCombatBridge)?.SnapshotActors().Count ?? -1;
+                    error = $"resume replay state digest mismatch: expected={snapshot.StateDigest} replayed={actualDigest} " +
+                            $"rng={Rng.StateHash():x16} actors={actorCount} cards={_battleCards.Count} " +
+                            $"projectiles={_projectiles.Count} suns={_suns.Count} coins={_coins.Count} mowers={_mowers.Count} " +
+                            $"sections={ResumeDigestSections}";
+                    return false;
+                }
+            }
             if (snapshot.Dave is { } daveCheck)
             {
                 var daveMismatch = DescribeDaveReplayMismatch(daveCheck);
@@ -436,6 +534,12 @@ public sealed partial class LevelRuntime
             _resumeRecording = true;
             if (error.Length == 0)
             {
+                // v1.1.6 V116-saves: replay uses Step() directly, so the separate runtime SimClock
+                // (UI timers / chooser animation ages) must be restored to the captured value.
+                _clock.Reset();
+                _clock.StepTicks(snapshot.SimulationClockTick ?? snapshot.TargetTick);
+                if (snapshot.ChooserEntrySimClockTick is int chooserEntryClock)
+                    ChooserEntrySimClockTick = chooserEntryClock;
                 _resumeActions.Clear();
                 foreach (var action in snapshot.Actions)
                     _resumeActions.Add(action.Clone());
@@ -563,7 +667,16 @@ public sealed partial class LevelRuntime
                     ok = ok && _selectedCard < 0 && !_shovelSelected && !UsableSeedInHand;
                     break;
                 case "plant":
-                    ok = TryPlant(action.A, action.B, action.C);
+                    // v1.1.6 V116-save: WNB cards are placed through the board mode, exactly
+                    // like a real card click (TryPlantSelected -> WallnutBowlingMode.TryUseCard):
+                    // rolls the nut speed from the shared board RNG, removes the conveyor packet,
+                    // spawns the real P_04/P_50/P_51 plant actor, increments PlantsPlaced and
+                    // clears SelectedCard. The old generic TryPlant path rejected
+                    // EXPLODE_O_NUT/GIANT_WALLNUT (their cards have no ActorId) and silently
+                    // planted a static WALL_NUT (no BowlingNutState) for the plain card.
+                    ok = WallnutBowlingActive
+                        ? _selectedCard == action.A && _boardMode.TryUseCard(action.A, action.B, action.C)
+                        : TryPlant(action.A, action.B, action.C);
                     break;
                 case "shovel":
                     ok = _shovelSelected || SelectShovel();
@@ -657,6 +770,82 @@ public sealed partial class LevelRuntime
                             _slotMachineRollCount == rollsBefore + 1 && _slotMachineRolling;
                     }
                     break;
+                case "stormpause":
+                    // v1.1.6 V116-saves: paused Stormy Night updates changed storm state/counter
+                    // and consumed C shared-RNG draws at this gameplay Tick. Restore both so
+                    // subsequent rain/thunder draws and actor evolution match the live run.
+                    ok = IsStormyNight && action.A >= 0 && action.A <= 64 && action.B >= 0 &&
+                        action.C >= 0 && action.C <= 100_000;
+                    if (ok)
+                    {
+                        _stormyState = (StormyNightState)action.A;
+                        _stormyStateCounter = action.B;
+                        _rng.Skip(action.C);
+                    }
+                    break;
+                case "rngskip":
+                    // v1.1.6 V116-saves: discard shared-RNG draws consumed by real-time paused
+                    // Stormy Night updates, journaled at the pause Tick so pre-pause actor state
+                    // and post-pause gameplay RNG stream both match.
+                    ok = action.A > 0 && action.A <= 100_000;
+                    if (ok) _rng.Skip(action.A);
+                    break;
+                case "wtut":
+                    // v1.1.6 V116-saves Whack-a-Zombie tutorial packet click (completes the
+                    // BEFORE_PICK_SEED/PICK_SEED tutorial exactly once when the state changes).
+                    ok = WhackAZombieActive && WhackTutorialState is WhackTutorialRules.BeforePickSeed or WhackTutorialRules.PickSeed;
+                    if (ok)
+                    {
+                        NotifyWhackTutorialPacketClicked();
+                        ok = WhackTutorialState == WhackTutorialRules.Completed;
+                    }
+                    break;
+                case "slotpacket":
+                    // v1.1.6 V116-saves Slot Machine fixed packet click (advice + rollCount clamp).
+                    ok = SlotMachineActive && Phase == LevelPhase.Battle && !_slotMachineRolling &&
+                        !SlotMachineLevelAwardDropped && action.A >= 0 && action.A < 3;
+                    if (ok)
+                    {
+                        TryClickSlotMachinePacket(SlotMachinePacketRect(action.A).GetCenter(), out var packetConsumed);
+                        ok = packetConsumed;
+                    }
+                    break;
+                case "spdave":
+                    // v1.1.6 V116-saves Scary Potter battle Dave line advance (click/Space/Enter).
+                    ok = ScaryPotterActive && ScaryPotterBattleDaveDialogueActive;
+                    if (ok) ok = AdvanceScaryPotterDaveDialogue();
+                    break;
+                case "useeddrop":
+                    // v1.1.6 V116-saves usable seed (Scary Potter / Raining Seeds / Slot) dropped
+                    // by an off-board or non-plantable left click.
+                    ok = UsableSeedInHand;
+                    if (ok) ok = DropUsableSeedFromInput();
+                    break;
+                case "cobpick":
+                    // v1.1.6 V116-saves Cob Cannon READY target pick.
+                    ok = Phase == LevelPhase.Battle && !CobCannonTargeting &&
+                        float.IsFinite(action.X) && float.IsFinite(action.Y) &&
+                        action.X >= -1000f && action.X <= 2000f && action.Y >= -1000f && action.Y <= 2000f;
+                    if (ok)
+                    {
+                        TryPickCobCannonAt(new Vector2(action.X, action.Y));
+                        ok = CobCannonTargeting;
+                    }
+                    break;
+                case "cobfire":
+                    ok = CobCannonTargeting && float.IsFinite(action.X) && float.IsFinite(action.Y) &&
+                        action.X >= -1000f && action.X <= 2000f && action.Y >= -1000f && action.Y <= 2000f;
+                    if (ok)
+                    {
+                        var firesBefore = _cobCannonFireSerial;
+                        TryFireCobCannonTargetAt(new Vector2(action.X, action.Y));
+                        ok = _cobCannonFireSerial == firesBefore + 1 && !CobCannonTargeting;
+                    }
+                    break;
+                case "cobcancel":
+                    ok = CobCannonTargeting;
+                    if (ok) ok = CancelCobCannonTargetingFromInput() && !CobCannonTargeting;
+                    break;
                 case "survivalfade":
                     // v1.1.4 V114-save: survival 500-tick stage-clear fade start (1051
                     // Board::FadeOutLevel 1951-1962). Idempotent when the natural last-enemy
@@ -711,6 +900,167 @@ public sealed partial class LevelRuntime
         }
         buckets.Remove(tick);
         return true;
+    }
+
+    // ---- v1.1.6 V116-save: I,Zombie resume summary ---------------------------------------
+    private LevelIZombieResume ExportIZombieResume() => new()
+    {
+        Stage = _izombieStage,
+        NextStageCounter = _izombieNextStageCounter,
+        Score = _izombieScore,
+        ClearedStages = _izombieClearedStages,
+        SelectedSlot = _izombieSelectedSlot,
+        ZombiesPlaced = _izombieZombiesPlaced,
+        BrainsEaten = _izombieBrainsEaten,
+        BrainsLeft = IZombieBrainsLeft,
+        PlantsSpawned = _izombiePlantsSpawned,
+        EndlessAwardPending = _izombieEndlessAwardPending,
+        ReplayAwardPending = _izombieReplayAwardPending,
+        AwardSpawned = _izombieAwardSpawned,
+    };
+
+    private string DescribeIZombieReplayMismatch(LevelIZombieResume expected)
+    {
+        var a = ExportIZombieResume();
+        var parts = new List<string>();
+        if (a.Stage != expected.Stage) parts.Add($"stage={a.Stage}/{expected.Stage}");
+        if (a.NextStageCounter != expected.NextStageCounter) parts.Add($"nextCounter={a.NextStageCounter}/{expected.NextStageCounter}");
+        if (a.Score != expected.Score) parts.Add($"score={a.Score}/{expected.Score}");
+        if (a.ClearedStages != expected.ClearedStages) parts.Add($"cleared={a.ClearedStages}/{expected.ClearedStages}");
+        if (a.SelectedSlot != expected.SelectedSlot) parts.Add($"selected={a.SelectedSlot}/{expected.SelectedSlot}");
+        if (a.ZombiesPlaced != expected.ZombiesPlaced) parts.Add($"zombiesPlaced={a.ZombiesPlaced}/{expected.ZombiesPlaced}");
+        if (a.BrainsEaten != expected.BrainsEaten) parts.Add($"brainsEaten={a.BrainsEaten}/{expected.BrainsEaten}");
+        if (a.BrainsLeft != expected.BrainsLeft) parts.Add($"brainsLeft={a.BrainsLeft}/{expected.BrainsLeft}");
+        if (a.PlantsSpawned != expected.PlantsSpawned) parts.Add($"plants={a.PlantsSpawned}/{expected.PlantsSpawned}");
+        if (a.EndlessAwardPending != expected.EndlessAwardPending) parts.Add("endlessAwardFlag");
+        if (a.ReplayAwardPending != expected.ReplayAwardPending) parts.Add("replayAwardFlag");
+        if (a.AwardSpawned != expected.AwardSpawned) parts.Add("awardSpawnedFlag");
+        return string.Join("; ", parts);
+    }
+
+    // ---- v1.1.6 V116-save: Wall-nut Bowling resume summary -------------------------------
+
+    /// <summary>Exports the WNB mode summary (rolling nuts + their real plant actor handles,
+    /// raw belt counters/last card, belt packets). Cloned so later ticks cannot mutate it.</summary>
+    private LevelWallnutBowlingResume ExportWallnutBowlingResume()
+    {
+        var state = new LevelWallnutBowlingResume
+        {
+            NextNutId = _nextBowlingNutId,
+            ConveyorCounter = ConveyorCounter,
+            ConveyorBeltCounter = ConveyorBeltCounter,
+            LastCardId = ConveyorLastCardId,
+            StripeVisible = BowlingStripeVisible,
+        };
+        foreach (var nut in BowlingNuts)
+        {
+            state.Nuts.Add(new LevelWallnutBowlingNut
+            {
+                Id = nut.Id, CardId = nut.CardId, Explosive = nut.Explosive, Giant = nut.Giant,
+                X = nut.X, Y = nut.Y, Row = nut.Row, Direction = nut.Direction,
+                RateFps = nut.RateFps, AnimTime = nut.AnimTime,
+                RenderOrder = nut.RenderOrder, RenderRow = nut.RenderRow,
+                ActorHandle = nut.ActorHandle,
+            });
+        }
+        foreach (var card in _battleCards)
+        {
+            state.Cards.Add(new LevelWallnutBowlingCard
+            {
+                Slot = card.Slot, CardId = card.CardId, SeedId = card.SeedId,
+                ActorId = card.ActorId, SeedIndex = card.SeedIndex,
+                FromConveyor = card.FromConveyor, Active = card.Active,
+                OffsetX = card.OffsetX, CooldownTicks = card.CooldownTicks,
+                Cost = card.Cost, RechargeTicks = card.RechargeTicks,
+            });
+        }
+        return state;
+    }
+
+    /// <summary>Compares the replayed WNB state with the captured summary. Empty = identical.</summary>
+    private string DescribeWallnutBowlingReplayMismatch(LevelWallnutBowlingResume expected)
+    {
+        var actual = ExportWallnutBowlingResume();
+        var parts = new List<string>();
+        if (actual.NextNutId != expected.NextNutId)
+            parts.Add($"nextNutId={actual.NextNutId}/{expected.NextNutId}");
+        if (actual.ConveyorCounter != expected.ConveyorCounter)
+            parts.Add($"beltCounter={actual.ConveyorCounter}/{expected.ConveyorCounter}");
+        if (actual.ConveyorBeltCounter != expected.ConveyorBeltCounter)
+            parts.Add($"beltClock={actual.ConveyorBeltCounter}/{expected.ConveyorBeltCounter}");
+        if (!string.Equals(actual.LastCardId, expected.LastCardId, StringComparison.OrdinalIgnoreCase))
+            parts.Add($"lastCard={actual.LastCardId}/{expected.LastCardId}");
+        if (actual.StripeVisible != expected.StripeVisible)
+            parts.Add($"stripe={actual.StripeVisible}/{expected.StripeVisible}");
+        if (actual.Nuts.Count != expected.Nuts.Count)
+        {
+            parts.Add($"nuts={actual.Nuts.Count}/{expected.Nuts.Count}");
+        }
+        else
+        {
+            for (var i = 0; i < expected.Nuts.Count; i++)
+            {
+                var a = actual.Nuts[i];
+                var e = expected.Nuts[i];
+                if (a.Id != e.Id || a.Explosive != e.Explosive || a.Giant != e.Giant ||
+                    !string.Equals(a.CardId, e.CardId, StringComparison.OrdinalIgnoreCase) ||
+                    a.Row != e.Row || a.Direction != e.Direction ||
+                    a.RenderOrder != e.RenderOrder || a.RenderRow != e.RenderRow ||
+                    // ActorHandle is a per-bridge allocation, not persistent identity: a fresh
+                    // process or a rebuilt bridge may hand out different numbers. The handle is
+                    // still checked below for liveness/geometry against the live replay actor.
+                    MathF.Abs(a.X - e.X) > 0.0005f || MathF.Abs(a.Y - e.Y) > 0.0005f ||
+                    MathF.Abs(a.RateFps - e.RateFps) > 0.0001f ||
+                    MathF.Abs(a.AnimTime - e.AnimTime) > 0.0001f)
+                {
+                    parts.Add($"nut[{i}] id={a.Id}/{e.Id} card={a.CardId}/{e.CardId} x={a.X:F3}/{e.X:F3} " +
+                              $"y={a.Y:F3}/{e.Y:F3} row={a.Row}/{e.Row} dir={a.Direction}/{e.Direction} " +
+                              $"rate={a.RateFps:F3}/{e.RateFps:F3} anim={a.AnimTime:F4}/{e.AnimTime:F4} " +
+                              $"handle={a.ActorHandle}/{e.ActorHandle}");
+                    break;
+                }
+                // The replayed runtime's real plant actor must be alive and carry the same
+                // geometry as its rolling nut (P_04/P_50/P_51, hidden presentation).
+                if (a.ActorHandle != 0 && Bridge is ActorSceneBridge scene)
+                {
+                    var actor = scene.TryGetActorState(a.ActorHandle);
+                    if (actor is not { IsAlive: true, IsPlant: true })
+                    {
+                        parts.Add($"nut[{i}] actor handle={a.ActorHandle} missing/dead");
+                        break;
+                    }
+                    var s = actor;
+                    if (MathF.Abs(s.X - a.X) > 0.0005f || MathF.Abs(s.Y - a.Y) > 0.0005f || s.Row != a.Row)
+                    {
+                        parts.Add($"nut[{i}] actor handle={a.ActorHandle} x={s.X:F3}/{a.X:F3} y={s.Y:F3}/{a.Y:F3} row={s.Row}/{a.Row}");
+                        break;
+                    }
+                }
+            }
+        }
+        if (actual.Cards.Count != expected.Cards.Count)
+        {
+            parts.Add($"cards={actual.Cards.Count}/{expected.Cards.Count}");
+        }
+        else
+        {
+            for (var i = 0; i < expected.Cards.Count; i++)
+            {
+                var a = actual.Cards[i];
+                var e = expected.Cards[i];
+                if (a.Slot != e.Slot || !string.Equals(a.CardId, e.CardId, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(a.SeedId, e.SeedId, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(a.ActorId, e.ActorId, StringComparison.OrdinalIgnoreCase) ||
+                    a.SeedIndex != e.SeedIndex || a.FromConveyor != e.FromConveyor || a.Active != e.Active ||
+                    a.CooldownTicks != e.CooldownTicks || a.Cost != e.Cost || a.RechargeTicks != e.RechargeTicks ||
+                    MathF.Abs(a.OffsetX - e.OffsetX) > 0.01f)
+                {
+                    parts.Add($"card[{i}] slot={a.Slot}/{e.Slot} id={a.CardId}/{e.CardId} offset={a.OffsetX:F2}/{e.OffsetX:F2}");
+                    break;
+                }
+            }
+        }
+        return string.Join("; ", parts);
     }
 
     private void LogResumeAction(string kind, int a = 0, int b = 0, int c = 0, float x = 0f, float y = 0f,

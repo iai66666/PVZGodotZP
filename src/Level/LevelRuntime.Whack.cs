@@ -477,6 +477,7 @@ public sealed partial class LevelRuntime
             return;
         _whackTutorialState = next;
         _whackTutorialCounter = 0;
+        LogResumeAction("wtut");
         GD.Print($"LEVEL whack tutorial packet click state->{next} tick={BattleTick}");
     }
 

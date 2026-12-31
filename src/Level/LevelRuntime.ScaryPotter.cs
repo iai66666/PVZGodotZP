@@ -574,6 +574,7 @@ public sealed partial class LevelRuntime
             _vasebreakerIntroDaveActive = false;
             DaveLeave(musicFade: false); // CrazyDaveLeave; no intro/choose-seeds music switch
             GD.Print($"LEVEL scary potter battle dave leave after={_daveMessageIndex} tick={BattleTick}");
+            LogResumeAction("spdave");
             return true;
         }
         SetDaveMessage(next);
@@ -583,6 +584,7 @@ public sealed partial class LevelRuntime
             Audio.PlayCue("plant_placed"); // PlayFoley(FOLEY_PLANT)
             PlaceRake();
         }
+        LogResumeAction("spdave");
         return true;
     }
 
@@ -906,6 +908,20 @@ public sealed partial class LevelRuntime
         packet.TimesDropped++;
         if (playDrop) Audio.PlayCue("drop");
         GD.Print($"LEVEL scary potter usable seed dropped id={packet.Id} seed={packet.SeedId} counter={packet.DisappearCounter}");
+    }
+
+    /// <summary>v1.1.6 V116-saves: a left click outside the board or on non-plantable
+    /// terrain drops the usable seed in hand directly (scene Board::MouseDownWithPlant).
+    /// This changes packet Collected/TimesDropped/DisappearCounter and plays FOLEY_DROP,
+    /// which consumes the shared board RNG; journal it so replay reproduces the drop and
+    /// the subsequent cursor state. Other cancel paths (right click/ESC) already go through
+    /// CancelBattleSelection's logged "cancel".</summary>
+    public bool DropUsableSeedFromInput()
+    {
+        if (!UsableSeedInHand) return false;
+        CancelUsableSeedSelection();
+        LogResumeAction("useeddrop");
+        return true;
     }
 
     public string UsableSeedInHandActorId

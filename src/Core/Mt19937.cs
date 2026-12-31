@@ -19,6 +19,8 @@ public sealed class Mt19937
 
     private readonly uint[] _state = new uint[N];
     private int _index = N;
+    /// <summary>v1.1.6 V116-saves: total 32-bit draws (diagnostic + pause RNG journal).</summary>
+    public long DrawCount { get; private set; }
 
     public Mt19937(uint seed)
     {
@@ -38,6 +40,7 @@ public sealed class Mt19937
 
     public uint NextUInt32()
     {
+        DrawCount++;
         if (_index >= N)
         {
             Twist();
@@ -53,6 +56,13 @@ public sealed class Mt19937
 
     /// <summary>Tempered output masked to 31 bits, matching the original game's Rand helpers.</summary>
     public uint NextUInt31() => NextUInt32() & 0x7FFFFFFFu;
+
+    /// <summary>v1.1.6 V116-saves: discard exactly n draws to replay RNG draws that happened
+    /// during a real-time pause (storm state machine), without changing any other state.</summary>
+    public void Skip(int count)
+    {
+        for (var i = 0; i < count; i++) _ = NextUInt32();
+    }
 
     /// <summary>Uniform double in [0,1) using 53 random bits. Note: the original uses
     /// <see cref="NextFloatRange"/> (one 31-bit draw); this helper is kept for non-gameplay code.</summary>
@@ -111,6 +121,29 @@ public sealed class Mt19937
         Array.Copy(_state, copy._state, N);
         copy._index = _index;
         return copy;
+    }
+
+    /// <summary>v1.1.6 V116-saves: snapshot the generator state (624 state words + current
+    /// index) so resume can restore the exact stream after wall-clock presentation draws
+    /// (storm/rain chooser or pause ticks) that are not part of the action journal.</summary>
+    public uint[] ExportState()
+    {
+        var state = new uint[N];
+        Array.Copy(_state, state, N);
+        return state;
+    }
+
+    public int StateIndex => _index;
+
+    /// <summary>Restore a state exported by <see cref="ExportState"/>. Returns false for a
+    /// malformed state (wrong length or index outside 0..N) without mutating the generator.</summary>
+    public bool TryRestoreState(uint[]? state, int index)
+    {
+        if (state == null || state.Length != N || index < 0 || index > N)
+            return false;
+        Array.Copy(state, _state, N);
+        _index = index;
+        return true;
     }
 
     private void Twist()

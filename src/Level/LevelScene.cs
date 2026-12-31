@@ -4322,10 +4322,10 @@ public partial class LevelScene : Control
         {
             if (button.ButtonIndex == MouseButton.Right)
             {
-                _runtime.CancelCobCannonTargeting();
+                _runtime.CancelCobCannonTargetingFromInput();
                 _runtime.CancelBattleSelection();
                 if (_runtime.IZombieActive)
-                    _runtime.CancelIZombieSelection();
+                    _runtime.CancelIZombieSelectionFromInput();
                 AcceptEvent();
                 return;
             }
@@ -4908,12 +4908,12 @@ public partial class LevelScene : Control
                 position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
                 position.Y < BoardY || position.Y >= usableBottom)
             {
-                _runtime.CancelUsableSeedSelection();
+                _runtime.DropUsableSeedFromInput();
                 return;
             }
             if (!_runtime.IsPlantableTerrain(usableX, usableY))
             {
-                _runtime.CancelUsableSeedSelection();
+                _runtime.DropUsableSeedFromInput();
                 return;
             }
             _runtime.TryPlantUsableSeedAt(usableX, usableY);
@@ -6861,6 +6861,20 @@ public partial class LevelScene : Control
             var resume = adventureMode
                 ? UserProfileStore.LoadMidlevelResume(profile)
                 : UserProfileStore.LoadModeResume(profile, _definition.Id);
+            // v1.1.6 V116-saves migration: v1.1.4/v1.1.5 wrote adventure 1-5/2-5/3-5/4-5 into a
+            // per-mode slot because IsMinigame also flags the board rule. 1051 uses ADVENTURE's
+            // single legacy slot for them; if the legacy slot is empty adopt the old per-mode
+            // slot, migrate it to legacy and remove the per-mode copy below.
+            var migratedModeKey = string.Empty;
+            if (adventureMode && resume == null)
+            {
+                var oldModeResume = UserProfileStore.LoadModeResume(profile, _definition.Id);
+                if (oldModeResume is not null && string.Equals(oldModeResume.LevelId, _definition.Id, StringComparison.Ordinal))
+                {
+                    resume = oldModeResume;
+                    migratedModeKey = _definition.Id;
+                }
+            }
             if (resume == null)
             {
                 GD.Print($"LEVEL resume none slot={(adventureMode ? "adventure" : "mode:" + _definition.Id)} level={_definition.Id}");
@@ -6876,7 +6890,17 @@ public partial class LevelScene : Control
             {
                 GD.PushWarning($"LEVEL resume invalid level={resume.LevelId}: {error}; clearing and starting fresh");
                 ClearCurrentLevelResume("invalid-resume-load");
+                if (migratedModeKey.Length > 0)
+                    UserProfileStore.ClearModeResume(profile, migratedModeKey);
                 return;
+            }
+            if (migratedModeKey.Length > 0)
+            {
+                // ClearModeResume also deletes a legacy slot with the same LevelId, so remove the
+                // old per-mode copy FIRST (legacy is empty here), then write the legacy slot.
+                UserProfileStore.ClearModeResume(profile, migratedModeKey);
+                UserProfileStore.SaveMidlevelResume(profile, resume.LevelId, resume.Payload);
+                GD.Print($"LEVEL resume MIGRATED old per-mode slot mode:{migratedModeKey} -> adventure legacy slot level={resume.LevelId}");
             }
             _seed = snapshot.Seed;
             _pendingResume = snapshot;
@@ -6937,7 +6961,7 @@ public partial class LevelScene : Control
     /// (IsMinigame / ChallengeModeId, including the clones that inherit type=adventure such as
     /// War and Peas / Last Stand) use their own per-mode slot keyed by the level id.</summary>
     private bool IsAdventureResumeSlot =>
-        _definition.Type == "adventure" && !_definition.IsMinigame &&
+        _definition.Type == "adventure" &&
         _definition.Survival?.Enabled != true && string.IsNullOrEmpty(_definition.ChallengeModeId);
 
     /// <summary>v1.1.4 V114-save: raised synchronously by LevelRuntime at the exact 100 Hz
@@ -6986,7 +7010,12 @@ public partial class LevelScene : Control
         var profile = UserProfileStore.LoadOrCreate();
         var adventureMode = IsAdventureResumeSlot;
         if (adventureMode)
+        {
+            // Drop a stale pre-v1.1.6 per-mode copy for special adventure boards (1-5/2-5/3-5/4-5)
+            // BEFORE writing legacy: ClearModeResume also removes a legacy slot with that LevelId.
+            if (_definition.IsMinigame) UserProfileStore.ClearModeResume(profile, _definition.Id);
             UserProfileStore.SaveMidlevelResume(profile, _definition.Id, payload);
+        }
         else
             UserProfileStore.SaveModeResume(profile, _definition.Id, payload);
         GD.Print($"LEVEL resume SAVED reason={reason} slot={(adventureMode ? "adventure" : "mode:" + _definition.Id)} level={_definition.Id} tick={snapshot.TargetTick} " +
@@ -7021,6 +7050,7 @@ public partial class LevelScene : Control
             if (!string.Equals(resume.LevelId, _definition.Id, StringComparison.Ordinal))
                 return;
             UserProfileStore.ClearMidlevelResume(profile);
+            if (_definition.IsMinigame) UserProfileStore.ClearModeResume(profile, _definition.Id);
             GD.Print($"LEVEL resume CLEARED reason={reason} level={_definition.Id}");
         }
         catch (Exception exception)

@@ -68,6 +68,13 @@ public sealed partial class LevelRuntime
     public bool SurvivalRepickPending => _survivalRepickPending;
     public bool SurvivalFadeOutStarted => _survivalFadeOutStarted;
     public bool SurvivalFinalAwardStarted => _survivalFinalAwardStarted;
+    // v1.1.6 V116-save selftest accessors: SeedChooserScreen ctor (IsSurvivalRepick) copies the
+    // current bank recharge state for the same seed type; AdvanceSurvivalStage records the
+    // table and ApplySurvivalRepickCards re-applies it to the rebuilt packets.
+    public IReadOnlyDictionary<string, int> SurvivalCarryCooldowns => _survivalCarryCooldowns;
+    public int SurvivalCarryCooldownCount => _survivalCarryCooldowns.Count;
+    public int SurvivalCarryCooldownFor(string seedId) =>
+        !string.IsNullOrEmpty(seedId) && _survivalCarryCooldowns.TryGetValue(seedId, out var ticks) ? ticks : 0;
     public IReadOnlySet<int> SurvivalAllowedZombieTypes => _survivalAllowedTypes;
     public IReadOnlyList<IReadOnlyList<int>> SurvivalStageWavePlan =>
         _survivalComposition?.Waves ?? Array.Empty<IReadOnlyList<int>>();

@@ -12,8 +12,10 @@ public sealed partial class LevelRuntime
     private long _cobCannonTargetHandle;
     private float _cobCannonMouseX, _cobCannonMouseY;
     private int _cobCannonCursorDelayCounter;
+    private int _cobCannonFireSerial;
 
     public bool CobCannonTargeting => _cobCannonTargetHandle != 0;
+    public int CobCannonFireSerial => _cobCannonFireSerial;
     public int CobCannonCursorDelay => _cobCannonCursorDelayCounter;
     public Vector2 CobCannonTargetCursor => new(_cobCannonMouseX, _cobCannonMouseY);
 
@@ -23,6 +25,16 @@ public sealed partial class LevelRuntime
             GD.Print($"LEVEL cob target cancel handle={_cobCannonTargetHandle}");
         _cobCannonTargetHandle = 0;
         _cobCannonCursorDelayCounter = 0;
+    }
+
+    /// <summary>v1.1.6 V116-saves: right-click cancellation of a picked Cob Cannon target.
+    /// Only the target cursor/handle state changes; journal so replay clears the same state.</summary>
+    public bool CancelCobCannonTargetingFromInput()
+    {
+        if (_cobCannonTargetHandle == 0) return false;
+        CancelCobCannonTargeting();
+        LogResumeAction("cobcancel");
+        return true;
     }
 
     private void AdvanceCobCannonTargeting()
@@ -50,6 +62,7 @@ public sealed partial class LevelRuntime
             _cobCannonCursorDelayCounter = 30;
             _cobCannonMouseX = position.X;
             _cobCannonMouseY = position.Y;
+            LogResumeAction("cobpick", x: position.X, y: position.Y);
             GD.Print($"LEVEL cob target pick handle={state.Handle} x={position.X:F1} y={position.Y:F1} delay={_cobCannonCursorDelayCounter}");
             return true;
         }
@@ -81,6 +94,8 @@ public sealed partial class LevelRuntime
             return true;
         if (state.GetComponent<CobCannonComponent>() is not { } comp || !comp.BeginFire(state, position.X, position.Y))
             return true;
+        _cobCannonFireSerial++;
+        LogResumeAction("cobfire", x: position.X, y: position.Y);
         GD.Print($"LEVEL cob target fire handle={handle} click=({position.X:F1},{position.Y:F1})");
         return true;
     }

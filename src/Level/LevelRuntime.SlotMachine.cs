@@ -255,6 +255,7 @@ public sealed partial class LevelRuntime
                 ShowBoardAdviceTallFast("ADVICE_SLOT_MACHINE_PULL");
             if (_slotMachineRollCount > 2)
                 _slotMachineRollCount = 2;
+            LogResumeAction("slotpacket", a: i);
             return true;
         }
         return false;

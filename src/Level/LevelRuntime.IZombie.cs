@@ -305,6 +305,17 @@ public sealed partial class LevelRuntime
         if (playDropSound) Audio.PlayCue("drop");
     }
 
+    /// <summary>v1.1.6 V116-saves: right click in Battle cancels the held zombie packet
+    /// through the scene directly (not through IZombieCardClicked/IZombieBoardClick). Journal
+    /// the same "izcancel" action so replay drops the held packet and consumes the same drop RNG.</summary>
+    public bool CancelIZombieSelectionFromInput()
+    {
+        if (_izombieSelectedSlot < 0) return false;
+        LogResumeAction("izcancel");
+        CancelIZombieSelection();
+        return true;
+    }
+
     /// <summary>Challenge::IZombieMouseDownWithZombie 4395-4437. Returns true when the press was
     /// consumed by the zombie cursor (success or line-advice failure). Off-grid/cancel clicks
     /// refresh the packet and play FOLEY_DROP.</summary>
