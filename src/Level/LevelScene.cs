@@ -7502,7 +7502,9 @@ public partial class LevelScene : Control
     private readonly record struct CardHudState(string SeedId, int Cost, int Cooldown, int Recharge, int SelectIndex,
         string ImitaterTargetId = "");
 
-    private int ActiveCardCount => _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count > 0
+    // v1.1.2: once BattleCards exists it is the one card source in every phase (Battle, and
+    // LawnLay/ReadySetPlant after a survival repick where ConfirmChooser rebuilds it).
+    private int ActiveCardCount => _runtime.BattleCards.Count > 0
         ? _runtime.BattleCards.Count
         : ActiveCards().Count;
 
@@ -7584,7 +7586,13 @@ public partial class LevelScene : Control
     private List<CardHudState> CurrentCardHudStates()
     {
         var result = new List<CardHudState>();
-        if (_runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count > 0)
+        // v1.1.2: BattleCards is the single confirmed card source as soon as it exists, not
+        // only in Phase.Battle. Survival repick rebuilds it at ConfirmChooser while the phase
+        // is LawnLay; adventure builds it at StartBattle. Before that (the Let's Rock cutscene
+        // LawnLay/ReadySetPlant) the confirmed ChooserSelected + Runtime.ChooserImitaterTargetId
+        // are the same cards AddBattleCard will create: the Imitater card already carries its
+        // chosen target and the target's cost (source SeedPacket::Draw mImitaterType).
+        if (_runtime.BattleCards.Count > 0)
         {
             foreach (var card in _runtime.BattleCards)
             {
@@ -7593,10 +7601,25 @@ public partial class LevelScene : Control
             }
             return result;
         }
+        var chooserTarget = _runtime.ChooserImitaterTargetId;
         foreach (var card in ActiveCards())
         {
             var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, card.SeedId, StringComparison.Ordinal));
-            result.Add(new CardHudState(card.SeedId, plant?.Cost ?? 0, 0, 0, -1));
+            var targetId = string.Empty;
+            var targetPlant = default(PlantDef);
+            if (string.Equals(card.SeedId, "IMITATER", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(chooserTarget))
+            {
+                targetPlant = _data.Plants.FirstOrDefault(p =>
+                    string.Equals(p.Id, chooserTarget, StringComparison.OrdinalIgnoreCase) &&
+                    p.SeedIndex >= 0 && p.SeedIndex < 40);
+                if (targetPlant != null) targetId = targetPlant.Id;
+            }
+            // Imitater displays/affords the copied target's cost; non-Imitater keeps its own.
+            var cost = targetPlant?.Cost ?? plant?.Cost ?? 0;
+            // A real slot index (not the old -1 sentinel) keeps the cutscene packet style from
+            // colliding with TutorialFlashCardSlot == -1 and losing SeedBankCutsceneDarken.
+            result.Add(new CardHudState(card.SeedId, cost, 0, 0, result.Count, targetId));
         }
         return result;
     }
@@ -7715,9 +7738,9 @@ public partial class LevelScene : Control
                 // mSeedBank->mCutSceneDarken (255 -> 128 across the bank right-shift); battle
                 // switches to normal selected/cooldown/affordability styling.
                 var style = _runtime.Phase == LevelPhase.Battle
-                    ? SeedPacketLayout.ResolveStyle(true, _runtime.SpendableSun, liveCost, selected,
+                    ? SeedPacketPresentation.BattleStyle(true, _runtime.SpendableSun, liveCost, selected,
                         card.Cooldown, card.Recharge, drawCost: true)
-                    : new SeedPacketStyle(0f, _runtime.SeedBankCutsceneDarken, true);
+                    : SeedPacketPresentation.CutsceneStyle(_runtime.SeedBankCutsceneDarken, true);
                 // B03 1051 SeedPacket.cpp 674-677: TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED forces
                 // aGrayness = GetFlashingColor(mMainCounter,75).mRed (55..255 triangle, period 75),
                 // taking priority over unaffordable/cooldown grayness.
@@ -8677,16 +8700,11 @@ public partial class LevelScene : Control
             var larger = poseReady ? _assets.Texture("SeedPacket_Larger.png") : null;
             if (larger != null)
             {
-                canvas.DrawTextureRect(larger, AwardPacketRect, false, Colors.White);
-                // SeedPacket.cpp L586-602: Pico129 black, 2x nearest matrix; origin
-                // (350+2*(32-StringWidth(cost)), 129+2*64); DrawSeedPacket cost text.
-                var cost = PlantCost(seedId);
-                if (_fontPrice != null)
-                {
-                    var costX = AwardPacketRect.Position.X + 2f * (32f - _fontPrice.Measure(cost, 1f));
-                    var costBaseline = AwardPacketRect.Position.Y + 2f * 64f;
-                    DrawFontBaseline(canvas, _fontPrice, cost, costX, costBaseline, 2f, Colors.Black);
-                }
+                // v1.1.2: the canonical base + 2x price come from the shared resolver/renderer
+                // (drawArt=false); the live animated plant pose stays the separate child layer.
+                // Geometry/price origin are unchanged (SeedPacketLayout.CostOriginX/BaselineY).
+                _packetRenderer.Draw(canvas, seedId, AwardPacketRect.Position, 2f,
+                    SeedPacketStyle.Normal, _fontPrice, drawArt: false);
             }
             else
             {

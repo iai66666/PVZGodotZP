@@ -192,9 +192,9 @@ public sealed partial class LevelScene
             var selected = _runtime.IZombieSelectedSlot == slot;
             var liveCost = _packetRenderer.FindCost(card.SeedId) ?? card.Cost;
             var style = _runtime.Phase == LevelPhase.Battle
-                ? SeedPacketLayout.ResolveStyle(true, _runtime.SpendableSun, liveCost, selected,
+                ? SeedPacketPresentation.BattleStyle(true, _runtime.SpendableSun, liveCost, selected,
                     card.CooldownTicks, card.RechargeTicks, drawCost: true)
-                : new SeedPacketStyle(0f, _runtime.SeedBankCutsceneDarken, true);
+                : SeedPacketPresentation.CutsceneStyle(_runtime.SeedBankCutsceneDarken, true);
             if (_packetRenderer.CardCatalog.Contains(card.SeedId))
             {
                 _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice);

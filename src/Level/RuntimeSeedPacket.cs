@@ -135,6 +135,10 @@ public sealed class RuntimeSeedPacketRenderer
     public int LastBackgroundVariantCel { get; private set; }
     /// <summary>R150 P49: target identity used by the last Draw for an Imitater card.</summary>
     public string LastImitaterTargetId { get; private set; } = string.Empty;
+    /// <summary>v1.1.2 diagnostic: filter chosen by the shared resolver for the last face.</summary>
+    public SeedPacketFilterKind LastImitaterFilter { get; private set; }
+    /// <summary>v1.1.2 diagnostic: base/cel/art identities and cost resolved for the last face.</summary>
+    public string LastFaceBaseId { get; private set; } = string.Empty;
 
     /// <summary>
     /// Nominal sun price of a card: plants.json plants use the live GameData.PlantDef.Cost
@@ -339,37 +343,23 @@ public sealed class RuntimeSeedPacketRenderer
     /// </summary>
     public void Draw(CanvasItem canvas, string cardId, Vector2 origin, float scale,
         SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null, float alpha = 1f,
-        string imitaterTargetId = "")
+        string imitaterTargetId = "", int? displayCostOverride = null, bool? showPriceOverride = null,
+        bool drawArt = true)
     {
         if (canvas == null || string.IsNullOrWhiteSpace(cardId) || scale <= 0f || alpha <= 0f)
             return;
-        if (_cards.TryGet(cardId, out var identity))
+        // v1.1.2: every packet (catalog or centralized special card) goes through the single
+        // SeedPacketPresentation resolver; this renderer no longer decides identity/target/
+        // filter/cel/cost itself. Unknown ids keep the historical graceful fallback below.
+        var resolved = SeedPacketPresentation.Resolve(_cards, cardId, imitaterTargetId,
+            displayCostOverride, showPriceOverride, FindCost);
+        if (resolved is null)
         {
-            CardIdentity? imitationTarget = null;
-            LastImitaterTargetId = string.Empty;
-            if (string.Equals(identity.Id, "IMITATER", StringComparison.OrdinalIgnoreCase) &&
-                !string.IsNullOrWhiteSpace(imitaterTargetId) &&
-                _cards.TryGet(imitaterTargetId, out var targetIdentity) &&
-                !string.Equals(targetIdentity.Id, "IMITATER", StringComparison.OrdinalIgnoreCase))
-            {
-                imitationTarget = targetIdentity;
-                LastImitaterTargetId = targetIdentity.Id;
-            }
-            DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect, alpha, imitationTarget);
-            // R151 V3: no invented purple badge. The target illustration is washed-out by the
-            // original FilterEffectDoLumSat inside DrawCore; the gray cel0 packet remains.
-            return;
+            var fallback = SeedPacketPresentation.FallbackIdentity(cardId, ResolveCost(null, cardId));
+            resolved = SeedPacketPresentation.ResolveIdentity(fallback, string.Empty, _cards,
+                displayCostOverride, showPriceOverride, FindCost);
         }
-        // Unknown legacy id: keep the pre-r26 graceful fallback (base + live plant price if any).
-        var fallback = new CardIdentity
-        {
-            Id = CardCatalog.CanonicalizeId(cardId),
-            Cost = ResolveCost(null, cardId),
-            ShowPrice = true,
-            ArtKind = CardArtKind.None,
-            Source = "fallback",
-        };
-        DrawCore(canvas, fallback, origin, scale, style, priceFont, clipRect, alpha);
+        DrawFace(canvas, resolved.Value, origin, scale, style, priceFont, clipRect, alpha, drawArt);
     }
 
     /// <summary>
@@ -382,7 +372,25 @@ public sealed class RuntimeSeedPacketRenderer
     {
         if (canvas == null || identity == null || string.IsNullOrWhiteSpace(identity.Id) || scale <= 0f || alpha <= 0f)
             return;
-        DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect, alpha);
+        // The identity overload is now a thin adapter over the same resolver (no target).
+        var face = SeedPacketPresentation.ResolveIdentity(identity, string.Empty, _cards, null, null, FindCost);
+        DrawFace(canvas, face, origin, scale, style, priceFont, clipRect, alpha);
+    }
+
+    /// <summary>v1.1.2: draw one already-resolved face. This is the only composition entry
+    /// used by every card-packet display position (standard Draw overloads resolve first).
+    /// drawArt=false keeps the canonical base + price (+ dark pass) and leaves the plant
+    /// illustration to a live award-pose child; nothing else changes.</summary>
+    public void DrawFace(CanvasItem canvas, SeedPacketFace face, Vector2 origin, float scale,
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null, float alpha = 1f,
+        bool drawArt = true)
+    {
+        if (canvas == null || scale <= 0f || alpha <= 0f)
+            return;
+        LastImitaterTargetId = face.ImitationTarget?.Id ?? string.Empty;
+        LastImitaterFilter = face.Filter;
+        LastFaceBaseId = face.BaseIdentity.Id;
+        DrawCore(canvas, face, origin, scale, style, priceFont, clipRect, alpha, drawArt);
     }
 
     /// <summary>r60 effective cached-illustration rectangle in card-local 1x pixels.
@@ -468,11 +476,13 @@ public sealed class RuntimeSeedPacketRenderer
             UseNativeFrame: fitted || !unitScale);
     }
 
-    private void DrawCore(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
+    private void DrawCore(CanvasItem canvas, SeedPacketFace face, Vector2 origin, float scale,
         SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect, float alpha = 1f,
-        CardIdentity? imitationTarget = null)
+        bool drawArt = true)
     {
-        var artIdentity = imitationTarget ?? identity;
+        var identity = face.BaseIdentity;
+        var artIdentity = face.ArtIdentity;
+        var imitationTarget = face.ImitationTarget;
         var x = origin.X;
         var y = origin.Y;
         var w = SeedPacketLayout.Width * scale;
@@ -499,7 +509,7 @@ public sealed class RuntimeSeedPacketRenderer
         // graceful fallback only when the larger asset is absent. Plant art, tint/grayness,
         // cooldown darkening, price, clipping and card identity are unchanged below.
         var seeds = _assets.Texture(SeedsTextureName);
-        var backgroundCel = Math.Clamp(identity.PacketBackgroundCel, 0, SeedPacketLayout.SeedsCelCount - 1);
+        var backgroundCel = Math.Clamp(face.PacketBackgroundCel, 0, SeedPacketLayout.SeedsCelCount - 1);
         Texture2D? larger = PacketBackgroundForScale(scale, backgroundCel);
         LastBackgroundSource = larger != null ? "larger-mip" : seeds != null ? "seeds" : "solid";
         LastBackgroundTextureWidth = larger?.GetWidth() ?? 0;
@@ -527,7 +537,7 @@ public sealed class RuntimeSeedPacketRenderer
         Rect2 artRect = default;
         var artIsSheet = false;
         var sheetSource = default(Rect2);
-        if (artIdentity.ArtKind == CardArtKind.Image)
+        if (drawArt && artIdentity.ArtKind == CardArtKind.Image)
         {
             var imageTexture = ResolveCardImage(artIdentity.ImageFile);
             if (imageTexture != null)
@@ -543,7 +553,7 @@ public sealed class RuntimeSeedPacketRenderer
                     $"SEEDPACKET r26 image missing card={identity.Id} file={identity.ImageFile}");
             }
         }
-        else if (artIdentity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
+        else if (drawArt && artIdentity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
         {
             // r115 user rule: packet art follows the Almanac/other packets, not r95's pre-baked
             // packet_plants.png cel. All reanimated cards use the cached reanim frame
@@ -571,14 +581,14 @@ public sealed class RuntimeSeedPacketRenderer
                 // so the unchanged layout rectangle is the only destination. NativeFrame is the
                 // safe fallback for synthetic/hand-built SeedPacketPlantArt instances in probes.
                 artTexture = art.HighResolutionFrame ?? art.NativeFrame!;
-                if (imitationTarget is not null)
+                if (face.Filter != SeedPacketFilterKind.None)
                 {
                     // 1051 SeedPacket.cpp:221-225 and ReanimationLawn.cpp:60-65: Imitater targets
                     // normally use FILTER_EFFECT_WASHED_OUT (HSL sat*.2, lum*1.8), except
                     // HYPNOSHROOM/SQUASH/POTATOMINE/GARLIC/LILYPAD which use LESS_WASHED_OUT
-                    // (sat*.3, lum*1.2). Bake onto the HD target frame and key the cache by the
-                    // filter too so retargeting a different group can never reuse a stale bake.
-                    var lessWashed = IsLessWashedImitaterTarget(artIdentity.Id);
+                    // (sat*.3, lum*1.2). The filter choice comes from the shared resolver; this
+                    // renderer only bakes/caches the texture.
+                    var lessWashed = face.Filter == SeedPacketFilterKind.LessWashedOut;
                     var washedKey = art.SourceKey + (lessWashed ? "|im-imitater-less" : "|im-imitater-washed");
                     if (!_washedTargetArt.TryGetValue(artIdentity.Id, out var washed) ||
                         !string.Equals(washed.SourceKey, washedKey, StringComparison.Ordinal))
@@ -671,12 +681,11 @@ public sealed class RuntimeSeedPacketRenderer
         // 32*scale, pure black in every state (native 1.0.0.1051 gray packet screenshot).
         // Price-less cards (CardIdentity.ShowPrice=false or Cost=null) draw no price at all;
         // callers also pass SeedPacketStyle.DrawCost=false for conveyor packets.
-        if (!style.DrawCost || priceFont == null || !artIdentity.ShowPrice)
+        if (!style.DrawCost || priceFont == null || !face.ShowPrice)
             return;
-        // R150: Imitater card displays target's dynamic cost (source Plant::GetCost uses
-        // mImitaterType); non-Imitater cards still use their own identity.
-        var cost = imitationTarget is not null ? FindCost(artIdentity) : FindCost(identity);
-        if (cost is not { } value)
+        // R150/v1.1.2: the displayed price is the resolver's DisplayCost (Imitater = target
+        // cost, callers may pass a position-specific override such as Beghouled).
+        if (face.DisplayCost is not { } value)
             return;
         var text = SeedPacketLayout.CostText(value);
         var advanceWidth = priceFont.Measure(text, 1f);
@@ -1618,11 +1627,8 @@ public sealed class RuntimeSeedPacketRenderer
 
     /// <summary>1051 SeedPacket.cpp:222-224 / ReanimatorCache::UpdateReanimationForVariation:
     /// these five targets use FILTER_EFFECT_LESS_WASHED_OUT instead of WASHED_OUT.</summary>
-    public static bool IsLessWashedImitaterTarget(string? targetId)
-    {
-        var id = (targetId ?? string.Empty).ToUpperInvariant();
-        return id is "HYPNOSHROOM" or "HYPNO_SHROOM" or "SQUASH" or "POTATOMINE" or "POTATO_MINE" or "GARLIC" or "LILYPAD" or "LILY_PAD";
-    }
+    public static bool IsLessWashedImitaterTarget(string? targetId) =>
+        SeedPacketPresentation.IsLessWashedImitaterTarget(targetId);
 
     /// <summary>Bake original FilterEffectDoLumSat onto the target's cached high-resolution RGBA
     /// art (washed: lum1.8 sat.2; less-washed: lum1.2 sat.3). Alpha untouched; channels quantized

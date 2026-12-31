@@ -114,8 +114,9 @@ public partial class AlmanacOverlay
                     c.DrawTextureRect(_texImitater, new Rect2(pos.X, pos.Y, 34f, 43f), false, Colors.White);
                 continue;
             }
-            if (_plantIdentities.TryGetValue(seedIndex, out var identity))
-                _packet.Draw(c, identity, pos, 1f, SeedPacketStyle.Normal, _fontPrice);
+            // v1.1.2: canonical CardCatalog identity -> shared resolver -> the same renderer as
+            // chooser/HUD; the Almanac only supplies its own position/scale/style (Normal/price).
+            _packet.Draw(c, plant.Id, pos, 1f, SeedPacketStyle.Normal, _fontPrice);
         }
 
         // Ground under the selected plant: original pool/night/roof/day rules come from the

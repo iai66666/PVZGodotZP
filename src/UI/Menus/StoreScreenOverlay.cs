@@ -1282,13 +1282,10 @@ public partial class StoreScreenOverlay : Control
             var plantId = icon["seed:".Length..];
             if (_packets != null)
             {
-                var card = StoreSeedCard(plantId);
-                if (card != null)
-                {
-                    _packets.Draw(this, card, pos, 1f, new SeedPacketStyle(0f, 255, false), _fontPrice);
-                    return;
-                }
-                _packets.Draw(this, plantId, pos, 1f, new SeedPacketStyle(0f, 255, false), _fontPrice);
+                // v1.1.2: canonical CardCatalog identity through the shared resolver/renderer;
+                // the Store position only hides the packet price (DrawCost=false) — identity,
+                // art, cel and cost source are the same as chooser/bank/battle.
+                _packets.Draw(this, plantId, pos, 1f, SeedPacketStyle.Normal with { DrawCost = false }, _fontPrice);
                 return;
             }
         }
@@ -1321,66 +1318,6 @@ public partial class StoreScreenOverlay : Control
                 DrawRect(new Rect2(x, y, 50f, 70f), new Color(0.3f, 0.3f, 0.35f, 0.5f));
                 break;
         }
-    }
-
-    // r137: store plant cards come from the SAME cached-frame data the Suburban Almanac uses
-    // (almanac.json: reanim, cacheAnim, ExtraAnims, hidden tracks, cache transform and the
-    // per-seed SeedPacket::DrawSeedPacket placement). The previous hand-written StoreSeedFaces
-    // omitted ExtraAnimations and used stale scale/offset for some plants.
-    //   * GATLING_PEA: ReanimatorCache::MakeCachedPlantFrame draws anim_idle and then a second
-    //     copy with anim_head_idle (ReanimationLawn.cpp L241-247). Without that extra layer the
-    //     body-only anim_idle shows the stem/leaves but no Gatling head or gun barrel.
-    //   * WINTER_MELON / COB_CANNON: cardScale .7/.52 and deltas (13,11)/(1,14), not 1/0.
-    //   * Packet background cel (plants.json packetBackgroundCel): 1 = purple upgrade packet
-    //     for GATLING_PEA..COB_CANNON, 0 = Imitater. SeedPacket.cpp L308-316 / Plant::IsUpgrade.
-    private readonly Dictionary<string, CardIdentity> _storeSeedCards = new(StringComparer.OrdinalIgnoreCase);
-
-    private CardIdentity? StoreSeedCard(string plantId)
-    {
-        if (_storeSeedCards.TryGetValue(plantId, out var existing))
-            return existing;
-        var plant = AlmanacCatalog.Embedded.FindPlant(plantId);
-        if (plant == null || string.IsNullOrWhiteSpace(plant.Reanim))
-            return null;
-        // v1.0.29 K01: cards.json actorCardArt is the canonical SeedPacketDrawSeed geometry
-        // (R152 wide caches: Melon-pult/Winter Melon 160x120 origin(40,20) scale .7 delta(6,10);
-        // Cob Cannon 200x120 origin(20,20) scale .52 delta(1,13)). almanac.json cardScale/
-        // cardOffset are legacy pre-R152 values; taking them here rendered Winter Melon and
-        // Cob Cannon from a 120x120 cache with a stale anchor, clipping half the plant.
-        CardIdentity? liveCard = null;
-        if (_packets != null && _packets.CardCatalog.TryGet(plantId, out var live))
-            liveCard = live;
-        var packetCel = liveCard?.PacketBackgroundCel ?? SeedPacketLayout.NormalDayPacketCel;
-        var card = new CardIdentity
-        {
-            Id = plantId,
-            ArtKind = CardArtKind.Reanim,
-            Reanim = plant.Reanim,
-            Animation = string.IsNullOrWhiteSpace(plant.CacheAnim) ? "anim_idle" : plant.CacheAnim,
-            AnimTime = plant.CacheAnimTime,
-            ExtraAnimations = plant.ExtraAnims ?? new List<string>(),
-            HiddenAnimTracks = plant.CacheHiddenTracks ?? new List<string>(),
-            PacketBackgroundCel = packetCel,
-            ActorArtScaleX = liveCard?.ActorArtScaleX ?? plant.CardScaleX,
-            ActorArtScaleY = liveCard?.ActorArtScaleY ?? plant.CardScaleY,
-            ActorArtOffsetX = liveCard?.ActorArtOffsetX ?? plant.CardOffsetX,
-            ActorArtOffsetY = liveCard?.ActorArtOffsetY ?? plant.CardOffsetY,
-            ActorArtCacheOriginX = liveCard?.ActorArtCacheOriginX ?? plant.CacheOriginX,
-            ActorArtCacheOriginY = liveCard?.ActorArtCacheOriginY ?? plant.CacheOriginY,
-            ActorArtCacheScaleX = liveCard?.ActorArtCacheScaleX ?? plant.CacheScaleX,
-            ActorArtCacheScaleY = liveCard?.ActorArtCacheScaleY ?? plant.CacheScaleY,
-            ActorArtCacheWidth = liveCard?.ActorArtCacheWidth ?? SeedPacketLayout.CachedFrameSize,
-            ActorArtCacheHeight = liveCard?.ActorArtCacheHeight ?? SeedPacketLayout.CachedFrameSize,
-            ShowPrice = false,
-            Cost = null,
-            IsPlant = false,
-            Source = "r137-store/almanac",
-        };
-        _storeSeedCards[plantId] = card;
-        GD.Print($"SHOP seed card id={plantId} reanim={plant.Reanim} anim={card.Animation} extra=[{string.Join(",", card.ExtraAnimations)}] " +
-                 $"hidden=[{string.Join(",", card.HiddenAnimTracks)}] cel={packetCel} scale={card.ActorArtScaleX:0.###} offset=({card.ActorArtOffsetX:0.###},{card.ActorArtOffsetY:0.###}) " +
-                 $"cache={card.ActorArtCacheWidth}x{card.ActorArtCacheHeight} cacheOrigin=({card.ActorArtCacheOriginX:0.###},{card.ActorArtCacheOriginY:0.###})");
-        return card;
     }
 
     private void DrawIcon(string file, float x, float y)

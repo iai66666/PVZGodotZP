@@ -161,7 +161,6 @@ public partial class AlmanacOverlay : Control
     private readonly List<Control> _thumbClips = new();
     private readonly List<int> _visibleSeeds = new();
     private readonly List<int> _visibleZombies = new();
-    private readonly Dictionary<int, CardIdentity> _plantIdentities = new();
     private readonly List<string> _warnings = new();
     private readonly HashSet<string> _warnedTextures = new(StringComparer.Ordinal);
     private Vector2 _pointer = new(-1000f, -1000f);
@@ -222,7 +221,6 @@ public partial class AlmanacOverlay : Control
         LoadArt();
         LoadFonts();
         BuildLayers();
-        BuildPlantIdentities();
 
         SelectedSeedIndex = 0;
         SelectedZombieType = _catalog.IndexZombieType;
@@ -374,63 +372,6 @@ public partial class AlmanacOverlay : Control
         };
         _layerFront.AddChild(_layerZombieHoverFront);
     }
-
-    /// <summary>
-    /// Synthetic Reanim cards for the plant grid: original DrawSeedPacket -> cached plant frame
-    /// (body + extra head layers + cache transform/tint) inside the original 50x70 packet with
-    /// Pico129 price. Uses RuntimeSeedPacketRenderer unchanged for the packet composition.
-    /// </summary>
-    private void BuildPlantIdentities()
-    {
-        foreach (var plant in _catalog.Plants)
-        {
-            // v1.0.29 K01: almanac.json cardScale/offset/cacheOrigin are legacy pre-R152 values.
-            // cards.json actorCardArt is the canonical SeedPacketDrawSeed geometry and carries the
-            // R152 wide caches: Melon-pult/Winter Melon 160x120 origin(40,20) scale .7 delta(6,10),
-            // Cob Cannon 200x120 origin(20,20) scale .52 delta(1,13). Without these fields the
-            // Almanac rendered those three cards from a clipped 120x120 cache.
-            CardCatalog.Default.TryGet(plant.Id, out var liveCard);
-            var useCanonicalWideCache = liveCard != null &&
-                (liveCard.ActorArtCacheWidth > SeedPacketLayout.CachedFrameSize ||
-                 liveCard.ActorArtCacheHeight > SeedPacketLayout.CachedFrameSize);
-            _plantIdentities[plant.SeedIndex] = new CardIdentity
-            {
-                Id = "ALMANAC_" + plant.Id,
-                DisplayNameKey = plant.NameKey,
-                FallbackName = plant.Id,
-                IsPlant = true,
-                SeedIndex = plant.SeedIndex,
-                Cost = plant.Cost,
-                ShowPrice = true,
-                RechargeTicks = plant.RechargeTicks,
-                ArtKind = CardArtKind.Reanim,
-                Reanim = plant.Reanim,
-                Animation = plant.CacheAnim,
-                AnimTime = plant.CacheAnimTime,
-                ExtraAnimations = plant.ExtraAnims,
-                HiddenAnimTracks = plant.CacheHiddenTracks,
-                // Original SeedPacket.cpp:308-316 / Plant::IsUpgrade: the 8 upgrade packets use
-                // the purple cel 1 and Imitater cel 0; every other plant keeps the day cel 2.
-                PacketBackgroundCel = liveCard?.PacketBackgroundCel ?? SeedPacketLayout.NormalDayPacketCel,
-                ArtTint = CardTint.White,
-                ActorArtScaleX = useCanonicalWideCache ? liveCard!.ActorArtScaleX : plant.CardScaleX,
-                ActorArtScaleY = useCanonicalWideCache ? liveCard!.ActorArtScaleY : plant.CardScaleY,
-                ActorArtOffsetX = useCanonicalWideCache ? liveCard!.ActorArtOffsetX : plant.CardOffsetX,
-                ActorArtOffsetY = useCanonicalWideCache ? liveCard!.ActorArtOffsetY : plant.CardOffsetY,
-                ActorArtCacheOriginX = useCanonicalWideCache ? liveCard!.ActorArtCacheOriginX : plant.CacheOriginX,
-                ActorArtCacheOriginY = useCanonicalWideCache ? liveCard!.ActorArtCacheOriginY : plant.CacheOriginY,
-                ActorArtCacheScaleX = useCanonicalWideCache ? liveCard!.ActorArtCacheScaleX : plant.CacheScaleX,
-                ActorArtCacheScaleY = useCanonicalWideCache ? liveCard!.ActorArtCacheScaleY : plant.CacheScaleY,
-                ActorArtCacheWidth = useCanonicalWideCache ? liveCard!.ActorArtCacheWidth : SeedPacketLayout.CachedFrameSize,
-                ActorArtCacheHeight = useCanonicalWideCache ? liveCard!.ActorArtCacheHeight : SeedPacketLayout.CachedFrameSize,
-                Source = "r67-almanac",
-                Evidence = "almanac.json cached-frame rules",
-            };
-        }
-    }
-
-    public bool TryGetPacketIdentity(int seedIndex, out CardIdentity identity) =>
-        _plantIdentities.TryGetValue(seedIndex, out identity!);
 
     private ReanimDefinition? Definition(string name)
     {

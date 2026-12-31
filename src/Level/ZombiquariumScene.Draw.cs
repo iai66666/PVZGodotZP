@@ -4,6 +4,7 @@ using System.IO;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
@@ -57,7 +58,9 @@ public partial class ZombiquariumScene
     private int _seenAwardSerial;
 
     // ---- assets
-    private Texture2D? _aquariumTex, _wavesideTex, _wavecenterTex, _overlayTex, _seedBankTex, _seedsTex;
+    private Texture2D? _aquariumTex, _wavesideTex, _wavecenterTex, _overlayTex, _seedBankTex;
+    // v1.1.2: the two purchase packets use the same resolver/renderer as every card packet.
+    private RuntimeSeedPacketRenderer? _packetRenderer;
     private Texture2D? _brainTex, _shadowTex, _arrowTex, _trophyTex, _moneyBagTex, _sunflowerTex;
     private Texture2D? _awardBackTex, _seedButtonTex, _seedButtonGlowTex, _seedButton2Tex, _seedButton2GlowTex;
     private Texture2D? _coinGlowTex, _goldDollarTex, _awardGlowTex, _star40Tex, _raysStarTex;
@@ -154,7 +157,7 @@ public partial class ZombiquariumScene
         _wavecenterTex = Img("wavecenter.png");
         _overlayTex = Img("Background_greenhouse_overlay.jpg");
         _seedBankTex = TransparentEdgeBleed.Load(Img("SeedBank.png"), "SeedBank.png", this);
-        _seedsTex = Img("seeds.png");
+        _packetRenderer = new RuntimeSeedPacketRenderer(new LevelAssets(), GameDataLoader.LoadEmbedded());
         _brainTex = Img("Brain.png");
         _shadowTex = Img("plantshadow2.png");
         _arrowTex = Img("DownArrow.png");
@@ -563,9 +566,10 @@ public partial class ZombiquariumScene
         canvas.DrawSetTransform(left, 0f, Vector2.One);
         if (_seedBankTex != null)
             canvas.DrawTextureRect(_seedBankTex, new Rect2(0f, 0f, 446f, 87f), false, Colors.White);
-        // Board::InitLevel 1552-1556 / SeedPacket.cpp 292-293: packets are Seeds.png cels 7 and 8.
-        DrawPacket(canvas, SnorkelPacketX, PacketY, 7, ZombiquariumSimulation.SnorkelCost);
-        DrawPacket(canvas, TrophyPacketX, PacketY, 8, ZombiquariumSimulation.TrophyCost);
+        // Board::InitLevel 1552-1556 / SeedPacket.cpp 292-293: centralized special-card
+        // definitions (seeds.png cels 7/8) drawn by the shared packet resolver/renderer.
+        DrawPacket(canvas, SnorkelPacketX, PacketY, "ZOMBIQUARIUM_SNORKEL", ZombiquariumSimulation.SnorkelCost);
+        DrawPacket(canvas, TrophyPacketX, PacketY, "ZOMBIQUARIUM_TROPHY", ZombiquariumSimulation.TrophyCost);
         // SeedBank::Draw 964-972: money label at advance centre x=34, baseline 78, ContinuumBold14,
         // red while mOutOfMoneyCounter>0 && counter%20<10; shows max(mSunMoney,0).
         if (_fontSun != null)
@@ -577,19 +581,17 @@ public partial class ZombiquariumScene
         canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
-    private void DrawPacket(CanvasItem canvas, float x, float y, int cel, int cost)
+    private void DrawPacket(CanvasItem canvas, float x, float y, string specialCardId, int cost)
     {
-        if (_seedsTex == null) return;
+        if (_packetRenderer == null) return;
         var affordable = _sim.CanTakeSunMoney(cost);
-        var tint = affordable ? Colors.White : new Color(128f / 255f, 128f / 255f, 128f / 255f, 1f);
-        canvas.DrawTextureRectRegion(_seedsTex, new Rect2(x, y, 50f, 70f), new Rect2(cel * 50f, 0f, 50f, 70f), tint);
-        if (_fontPrice != null)
-        {
-            // SeedPacket.cpp 556-561: PICO129 black; x = x+32-StringWidth(cost), baseline = y+ascent(10)+54.
-            var text = cost.ToString();
-            var originX = x + 32f - _fontPrice.Measure(text, 1f);
-            DrawFontBaseline(canvas, _fontPrice, text, originX, y + 64f, 1f, Colors.Black);
-        }
+        var style = affordable
+            ? SeedPacketStyle.Normal
+            : new SeedPacketStyle(0f, SeedPacketLayout.UnaffordableGrayness, true);
+        // v1.1.2: resolver supplies cel 7/8 + no illustration + ShowPrice, renderer draws the
+        // base/price with the same geometry/price formula as SeedPacket::DrawSeedPacket.
+        _packetRenderer.Draw(canvas, specialCardId, new Vector2(x, y), 1f, style, _fontPrice,
+            displayCostOverride: cost);
     }
 
     // ---------------------------------------------------------------- draw: entities

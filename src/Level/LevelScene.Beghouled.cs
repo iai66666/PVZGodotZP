@@ -51,76 +51,6 @@ public sealed partial class LevelScene
         _runtime.BeghouledBoardMouseDown(position);
     }
 
-    /// <summary>The three upgrade cards reuse the real plant card face; only the Beghouled
-    /// price (1000/500/250 instead of the adventure prices) differs. Shuffle/Crater are the
-    /// two original button packets: seeds.png cels 4 and 3 with no plant illustration.
-    /// </summary>
-    private CardIdentity BeghouledCardIdentity(BattleCardState card)
-    {
-        if (_packetRenderer.CardCatalog.TryGet(card.SeedId, out var source))
-        {
-            return new CardIdentity
-            {
-                Id = source.Id,
-                DisplayNameKey = source.DisplayNameKey,
-                TooltipKey = source.TooltipKey,
-                FallbackName = source.FallbackName,
-                FallbackTooltip = source.FallbackTooltip,
-                Cost = card.Cost,
-                ShowPrice = source.ShowPrice,
-                PacketBackgroundCel = source.PacketBackgroundCel,
-                RechargeTicks = source.RechargeTicks,
-                IsPlant = source.IsPlant,
-                SeedIndex = source.SeedIndex,
-                ActorId = source.ActorId,
-                ArtKind = source.ArtKind,
-                Reanim = source.Reanim,
-                Animation = source.Animation,
-                AnimTime = source.AnimTime,
-                ExtraAnimations = source.ExtraAnimations,
-                HiddenAnimTracks = source.HiddenAnimTracks,
-                ArtTint = source.ArtTint,
-                ArtScaleX = source.ArtScaleX,
-                ArtScaleY = source.ArtScaleY,
-                ArtOffsetX = source.ArtOffsetX,
-                ArtOffsetY = source.ArtOffsetY,
-                ActorArtAnimation = source.ActorArtAnimation,
-                ActorArtAnimTime = source.ActorArtAnimTime,
-                ActorArtCacheScaleX = source.ActorArtCacheScaleX,
-                ActorArtCacheScaleY = source.ActorArtCacheScaleY,
-                ActorArtCacheWidth = source.ActorArtCacheWidth,
-                ActorArtCacheHeight = source.ActorArtCacheHeight,
-                ActorArtCacheOriginX = source.ActorArtCacheOriginX,
-                ActorArtCacheOriginY = source.ActorArtCacheOriginY,
-                ActorArtScaleX = source.ActorArtScaleX,
-                ActorArtScaleY = source.ActorArtScaleY,
-                ActorArtOffsetX = source.ActorArtOffsetX,
-                ActorArtOffsetY = source.ActorArtOffsetY,
-                SheetTexture = source.SheetTexture,
-                SheetColumn = source.SheetColumn,
-                SheetRow = source.SheetRow,
-                SheetMaxScale = source.SheetMaxScale,
-                ActorArtEvidence = source.ActorArtEvidence,
-                ImageFile = source.ImageFile,
-                ImageX = source.ImageX,
-                ImageY = source.ImageY,
-                ImageWidth = source.ImageWidth,
-                ImageHeight = source.ImageHeight,
-                Source = source.Source,
-                Evidence = source.Evidence,
-            };
-        }
-        return new CardIdentity
-        {
-            Id = card.SeedId,
-            Cost = card.Cost,
-            ShowPrice = true,
-            PacketBackgroundCel = card.SeedId == "BEGHOULED_SHUFFLE" ? 4 : 3,
-            ArtKind = CardArtKind.None,
-            Source = "beghouled",
-        };
-    }
-
     /// <summary>Beghouled seed bank: original bank frame + sun counter, plus the dynamic 0..5
     /// packets. Inactive packets (bought upgrades / Crater with no crater) use the original
     /// percentDark=1, grayness=64 appearance (SeedPacket.cpp 613-655).
@@ -140,10 +70,13 @@ public sealed partial class LevelScene
             // Beghouled's 1000/500/250 must win, so DrawCost is disabled here and the Pico129
             // digits are drawn below with the Beghouled cost (SeedPacket::Draw always draws it).
             var style = active
-                ? (SeedPacketLayout.ResolveStyle(true, _runtime.SpendableSun, card.Cost, false,
+                ? (SeedPacketPresentation.BattleStyle(true, _runtime.SpendableSun, card.Cost, false,
                     card.CooldownTicks, card.RechargeTicks, drawCost: true) with { DrawCost = false })
                 : new SeedPacketStyle(1f, 64, false);
-            _packetRenderer.Draw(canvas, BeghouledCardIdentity(card), origin, 1f, style, _fontPrice);
+            // v1.1.2: shared resolver/renderer. Known cards use their canonical CardCatalog
+            // identity; Shuffle/Crater are centralized special-card definitions. Only the
+            // Beghouled display cost is passed as costOverride; the price itself is drawn below.
+            _packetRenderer.Draw(canvas, card.SeedId, origin, 1f, style, _fontPrice, displayCostOverride: card.Cost);
             DrawBeghouledPrice(canvas, origin, card.Cost);
         }
         if (_fontSun != null)

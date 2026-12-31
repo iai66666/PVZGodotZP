@@ -80,7 +80,7 @@ public static class ConveyorHudLayout
     /// (instant Activate, no tween).
     /// </summary>
     public static SeedPacketStyle PacketStyle(bool selected) =>
-        SeedPacketLayout.ResolveStyle(inBattle: true, sun: 0, cost: 0, selected: selected,
+        SeedPacketPresentation.BattleStyle(inBattle: true, sun: 0, displayCost: 0, selected: selected,
             remainingCooldownTicks: 0, rechargeTicks: 0, drawCost: false);
 
     /// <summary>RemoveSeed: the packet copied from the next slot gets offsetX = next + 51.</summary>
