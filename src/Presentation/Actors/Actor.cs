@@ -948,6 +948,11 @@ public abstract partial class Actor : Node2D
     /// <summary>Advance exactly one simulation tick; render frames never call this.</summary>
     private void AdvanceWaveSpawnFadeTick()
     {
+        // v1.1.3 V113: the wave spawn fade belongs to the zombie's scene-gated
+        // presentation tail (1051 Zombie::Update 4198-4215 doUpdate). Bridge.Tick still
+        // runs in SCENE_LEVEL_INTRO phases, so a frozen actor must not keep fading there.
+        if (_animationsFrozen)
+            return;
         if (_waveSpawnFadeTicks < 0)
             return;
         if (_waveSpawnFadeTicks < WaveSpawnFadeRules.DurationTicks)
@@ -1080,10 +1085,26 @@ public abstract partial class Actor : Node2D
     /// </summary>
     public virtual void SetAnimationsFrozen(bool frozen)
     {
-        if (_animationsFrozen == frozen)
+        // v1.1.3 V113: outside SCENE_PLAYING the source does not run Plant::Update /
+        // Zombie::Update, and every reanimation owned by the actor (idle body, head,
+        // shoot head, blink, sleeping Zzz, glow, magnet/fuse clips, attached heads and
+        // companions) only advances through Plant::UpdateReanim / Zombie::UpdateReanim.
+        // Freeze the whole presentation clock, not just Body/Head: ActorSprite stops its
+        // own players; this level also holds the ReanimPlayers that are direct actor
+        // children (e.g. the sleeping Reanimation). Calling with true again re-syncs
+        // players lazily attached while the actor stays frozen; false is idempotent.
+        if (_animationsFrozen == frozen && !frozen)
             return;
         _animationsFrozen = frozen;
         Sprite?.SetAnimationsFrozen(frozen);
+        for (var i = 0; i < GetChildCount(); i++)
+        {
+            // OneShotReanimEffect / LimbParticleNode / AshCorpseNode are global
+            // EffectSystem effects, not actor reanimations: only a direct ReanimPlayer
+            // child belongs to the actor's gated update (PlantActor's SleepReanimation).
+            if (GetChild(i) is ReanimPlayer player && GodotObject.IsInstanceValid(player))
+                player.SetFrozen(frozen);
+        }
     }
 
     /// <summary>Choose the same original idle variant for a battle actor whose AI is disabled.</summary>

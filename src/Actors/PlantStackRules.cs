@@ -345,6 +345,11 @@ public static class PlantStackRules
     public static bool CanTargetPlant(ActorInstance zombie, ActorInstance plant,
         ZombiePlantAttackType attackType, IReadOnlyList<ActorInstance> plants, IActorHost host)
     {
+        // 1051 Zombie.cpp 6258-6259: in Wall-nut Bowling only ATTACKTYPE_VAULT may target a
+        // plant (the pole-vaulter vaults over the rolling nuts); every chew/ladder/drive-over
+        // query ignores them. host.IsWallnutBowlingLevel is data-driven (runtime.WallnutBowlingActive).
+        if (host.IsWallnutBowlingLevel && attackType != ZombiePlantAttackType.Vault)
+            return false;
         // 6355: NotOnGround() || SEED_TANGLEKELP always false.
         if (IsNotOnGround(plant) || plant.Definition.HasComponent("tangleKelp")) return false;
         // 6358-6359: mInPool false and the plant's square is a pool square.

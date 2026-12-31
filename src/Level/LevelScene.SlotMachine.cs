@@ -88,33 +88,66 @@ public sealed partial class LevelScene
 
     /// <summary>MessageWidget::Draw 438-496 MESSAGE_STYLE_SLOT_MACHINE: HouseofTerror16, yellow
     /// (250,250,0), 75-tick BOUNCE_SLOW_MIDDLE pulse 64..255, anchor x=340 y=93, no band.
-    /// aRect.y = 93-ascent and PvzpDrawStringWrapped DS_ALIGN_CENTER places the glyph block
-    /// around y≈45..77 (single line); the port centers the same ink block at 61.5.</summary>
+    /// v1.1.3 v113: aRect.y=(93-ascent) + TodDrawStringWrappedHelper aYOffset=ascent-ascentPadding
+    /// (TodStringFile.cpp 336/393/451) puts the first baseline at 93-ascentPadding. HouseofTerror16
+    /// ascentPadding=2 (CN_V2 data/HouseofTerror16.txt LayerSetAscentPadding) -> baseline 91; its
+    /// -24 yoffset puts the glyph-box top at 67. CN_V2 substitutes the face through gdi42: font3
+    /// (= cn36) at 1/2, cell_w = xadvance-1 (CNV2_slot_advice_zoom_yellow.png = 4x nearest crop
+    /// of 800x600: ink x244..442, y76..91). The gdi42 transform's effective baseline is 90
+    /// (bilinear pixel fit of cn36 x0.5 at advance anchor 344: IoU 0.874, predicted ink exactly
+    /// 244..442 / 76..91; baseline 91 predicts 77..92).</summary>
+    internal const float SlotMachineAdviceBaselineY = 91f;
+    internal const float SlotMachineAdviceCnBaselineY = 90f;
+    internal const float SlotMachineAdviceCnScale = 0.5f;
+
+    /// <summary>Board-local anchor x=340 (MessageWidget.cpp 373-377 aPosX), shifted with the
+    /// left HUD group (seed bank + slot panel) by -WsOffsetX in widescreen. CN_V2's gdi42
+    /// substitution advances from 344 (capture's visible ink x244..442 -> centre 343).</summary>
+    internal static float SlotMachineAdviceContentCenterX(float wsOffsetX, bool chinese) =>
+        340f - wsOffsetX + (chinese ? 4f : 0f);
+
+    /// <summary>Slot-machine progress label local anchor inside the +WsOffsetX right HUD group.
+    /// 1051 Board::DrawProgressMeter 6696/6711 uses aPosX=679; the CN_V2 gdi42 cn13 run lands
+    /// at visible ink x645..727 (centre 686) in the 6x bottom crop (origin 520,566).</summary>
+    internal static float SlotMachineProgressLocalCenterX(bool chinese) =>
+        679f + (chinese ? 7f : 0f);
+
     private void DrawSlotMachineAdvice(CanvasItem canvas, string text, Rect2 visibleSpan)
     {
-        var font = _loc.IsChinese ? _loc.HintFont ?? _fontAdvice : SlotAdviceFont();
+        _ = visibleSpan;
+        var chinese = _loc.IsChinese;
+        // CN_V2: FONT_HOUSEOFTERROR16 messages use gdi42 font3 (cn36) x 1/2 with cell_w advances
+        // (template match IoU 0.78 vs the 1x capture mask; the old BrianneTod32 hint face
+        // cn24b x 7/9 was 19 px tall and overflowed the 73..96 maroon band). EN keeps
+        // HouseofTerror16 (SlotAdviceFont's original fill page).
+        var font = chinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontAdvice
+            : SlotAdviceFont();
         if (font == null)
             return;
-        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), 800f)
+        var scale = chinese ? SlotMachineAdviceCnScale : 1f;
+        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), 800f / scale)
             .Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
         if (lines.Count == 0)
             return;
-        var scale = _loc.IsChinese ? CnV2FontText.AdviceScale : 1f;
-        var glyphHeight = DaveAdviceGlyphHeight(font) * scale;
         var lineSpacing = font.LineHeight * scale;
-        // PvzpDrawStringWrappedHelper starts at the baseline offset ascent-ascentPadding:
-        // aRect.y=(93-ascent), so the first baseline is 93-ascentPadding and HouseofTerror16's
-        // -24 yoffset puts its ink top at 67 (inside the overlay's dark-red bottom banner).
-        var firstTop = 67f;
+        var centreX = SlotMachineAdviceContentCenterX(WsOffsetX, chinese);
+        var baselineY = chinese ? SlotMachineAdviceCnBaselineY : SlotMachineAdviceBaselineY;
         var alpha = SlotMachineAdviceAlphaAt(_runtime.BattleTick) / 255f;
         var color = new Color(250f / 255f, 250f / 255f, 0f, alpha);
         for (var i = 0; i < lines.Count; i++)
         {
-            var bounds = font.InkBounds(lines[i], scale);
-            var inkWidth = bounds.Right - bounds.Left;
-            var inkLeft = 340f - inkWidth * 0.5f;
-            var inkTop = firstTop + i * lineSpacing + (bounds.Top - font.InkBounds(lines[0], scale).Top);
-            font.Draw(canvas, lines[i], new Vector2(inkLeft, inkTop), scale, color);
+            var line = lines[i];
+            var bounds = font.InkBounds(line, scale);
+            // TodWriteString (TodStringFile.cpp 251-260) DS_ALIGN_CENTER adds (rect - StringWidth)/2:
+            // centre by the advance width, not by the ink box. CN_V2 gdi42 advances cell_w.
+            var advance = chinese ? CnV2FontText.Measure(font, line, scale) : font.Measure(line, scale);
+            var originX = centreX - advance * 0.5f;
+            var topLeft = new Vector2(originX + bounds.Left, baselineY + i * lineSpacing + bounds.Top);
+            if (chinese)
+                CnV2FontText.Draw(canvas, font, line, topLeft, scale, color);
+            else
+                font.Draw(canvas, line, topLeft, scale, color);
         }
     }
 

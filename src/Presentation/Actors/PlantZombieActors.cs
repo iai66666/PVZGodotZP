@@ -1365,6 +1365,12 @@ public sealed partial class PlantActor : Actor
     /// </summary>
     protected override void OnSimulationTick()
     {
+        // v1.1.3 V113: 1051 Plant::Update 2880-2902 / UpdateReanim advances every plant
+        // reanimation (blink, fuse/magnet/cactus/squash clips, sleeping Zzz, glow, ...)
+        // only inside doUpdate. Non-Battle on-board plants are frozen by the scene sync;
+        // Actor.Tick(host) still reaches OnSimulationTick during SCENE_LEVEL_INTRO
+        // (LawnLay/ReadySetPlant), so the tick-driven plant clips must stop here too.
+        if (AnimationsFrozen) return;
         // v1.0.12 Plant::Squish -> RemoveEffects removes body/head/light/blink/sleep effects;
         // Plant::Animate 3441-3445 sets mFrame=0 and returns. No tick-driven plant/visual clock
         // may keep running once State.Squished is set (Gargantuar and Zomboni share this gate).
@@ -1826,6 +1832,16 @@ public sealed partial class PlantActor : Actor
 
     public override void OnShot()
     {
+        // v1.1.3 V113-03: COB_CANNON is state-driven. 1051 CobCannonFire (Plant.cpp 4509-4511)
+        // starts anim_shooting exactly once (PLAY_ONCE_AND_HOLD @12fps); the projectile launch
+        // at mShootingCounter==1 only calls Plant::Fire (3238-3281) and the post-clip
+        // transition (3434-3442) waits for loopCount. No Fire/Shot path restarts the body
+        // clip. CobCannonComponent still reports the Shot event at launch, so the generic
+        // OnShot->PlayShoot fallback (body _visual.Shoot=anim_shooting, force=true, 1.35x)
+        // restarted the clip mid-FIRING and made it play twice. Keep the event, skip PlayShoot.
+        var isCobCannon = State.GetComponent<CobCannonComponent>() is not null;
+        if (!CobCannonRules.MayPlayGenericShotAnimation(isCobCannon, State.Definition.Shoot is not null))
+            return;
         if (State.Definition.Shoot is null)
             Sprite?.PlayShoot();
     }
@@ -4041,7 +4057,11 @@ public sealed partial class ZombieActor : Actor
         // Zombie::ApplyBurn PHASE_ZOMBIE_BURNED only stops body/propeller/clip animation.
         // Independent limb particles and attached track particle systems belong to the global
         // mApp particle system and MUST keep stepping their age/position (R5-V2).
-        if (!State.IsBurnedPhase)
+        // v1.1.3 V113: block the scene-gated zombie reanim work (Pogo/Digger/Balloon/
+        // companion tick clips) while the actor is presentation-frozen (1051
+        // Zombie::Update 4198-4215). The limb/track particle loops below stay on the
+        // global EffectSystem clock exactly as before.
+        if (!AnimationsFrozen && !State.IsBurnedPhase)
         {
         // R163: while IsImmobilizied (butter/ice) source UpdateAnimSpeed sets the body reanim
         // rate to 0. The POGO/DIGGER/BALLOON clips below are tick-driven, so their manual

@@ -293,6 +293,10 @@ public partial class LevelScene : Control
     private ReanimPlayer? _hammerCursor;
     // 当前 Plant::mHighlighted 的活植物 handle（0=无）；铲子离开/取消时立即清除。
     private int _shovelHoverHandle;
+    // v1.1.3 V113-firstaid: Plant::mHighlighted for the held WALL_NUT/TALL_NUT/PUMPKIN card hover
+    // (1051 Board::UpdateCursor 3258-3279). Separate from the shovel hover handle; the two cursor
+    // types are mutually exclusive, and each preview clears its own handle on every non-hover frame.
+    private int _firstAidHoverHandle;
     private string _plantPoseActorId = string.Empty;
     private ActorCatalog? _actorCatalog;
     private readonly Dictionary<string, ReanimDefinition?> _plantPoseDefinitions = new(StringComparer.Ordinal);
@@ -1485,7 +1489,10 @@ public partial class LevelScene : Control
             survivalPageTrophiesBefore: survivalPageTrophiesBefore,
             vasebreakerPreviouslyBeaten: vasebreakerPreviouslyBeaten,
             survivalPlayerId: chooserProfile.Id,
-            izombiePreviouslyBeaten: izombiePreviouslyBeaten);
+            izombiePreviouslyBeaten: izombiePreviouslyBeaten,
+            // v1.1.3 V113-firstaid: StoreRules.ApplyPurchase writes StorePurchases["FIRSTAID"]=1
+            // (store.json kind "permanent", default branch); Board.cpp 2882 reads that purchase.
+            firstAidPurchased: FirstAidRules.IsPurchased(chooserProfile.StorePurchases));
         // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
         _sawYetiFromRestart = false;
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
@@ -2780,7 +2787,10 @@ public partial class LevelScene : Control
     private void UpdatePlantCursorPreview(Vector2? forcedMouse = null)
     {
         if (_plantCursorGhost == null || _plantGridPreview == null)
+        {
+            ApplyFirstAidHoverTarget(0);
             return;
+        }
         var selected = _runtime.SelectedCard;
         // r141 4-5: CURSOR_TYPE_PLANT_FROM_USABLE_COIN draws the same ghost + grid preview
         // (CursorObject::Draw case CURSOR_TYPE_PLANT_FROM_USABLE_COIN). The hidden seed bank
@@ -2794,6 +2804,7 @@ public partial class LevelScene : Control
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
+            ApplyFirstAidHoverTarget(0);
             return;
         }
 
@@ -2813,6 +2824,7 @@ public partial class LevelScene : Control
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
+            ApplyFirstAidHoverTarget(0);
             return;
         }
         // Standard plant cards (plants.json) and cached-pose reanim cards (EXPLODE_O_NUT)
@@ -2827,6 +2839,7 @@ public partial class LevelScene : Control
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
+            ApplyFirstAidHoverTarget(0);
             return;
         }
         EnsurePlantPose(identity, actorId);
@@ -2851,6 +2864,7 @@ public partial class LevelScene : Control
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
+            ApplyFirstAidHoverTarget(0);
             return;
         }
 
@@ -2863,6 +2877,7 @@ public partial class LevelScene : Control
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
+            ApplyFirstAidHoverTarget(0);
             return;
         }
 
@@ -2888,6 +2903,15 @@ public partial class LevelScene : Control
             gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(mouse.X));
             gridY = BoardGeometry.PixelToGridY((int)mouse.X, (int)MathF.Floor(mouse.Y), _plan.Terrain, _plan.Rows);
         }
+        // 1051 Board::UpdateCursor 3258-3279: while holding WALL_NUT/TALL_NUT (or the analogous
+        // PUMPKIN branch), highlight the replaceable same-type plant when CanPlantAt()==OK.
+        // The Imitater card resolves to its copied target type in FirstAidHoverHandle.
+        var firstAidHover = gridX >= 0 && gridY >= 0
+            ? (usableInHand
+                ? _runtime.FirstAidHoverHandle(_runtime.UsableSeedInHandActorId, gridX, gridY)
+                : _runtime.FirstAidHoverHandle(_runtime.BattleCards[selected], gridX, gridY))
+            : 0;
+        ApplyFirstAidHoverTarget(firstAidHover);
         if (gridX >= 0 && gridY >= 0 &&
             (usableInHand ? _runtime.CanPlantUsableSeedAt(gridX, gridY) : _runtime.CanPlantSelectedAt(gridX, gridY)))
         {
@@ -2965,7 +2989,11 @@ public partial class LevelScene : Control
     }
 
     /// <summary>R148 P48 CursorObject::Draw CURSOR_TYPE_COBCANNON_TARGET: IMAGE_COBCANNON_TARGET
-    /// at mouse+(-11,+7) when y>=80. The cursor is active while runtime holds the READY
+    /// when y>=80. CursorObject::Update (1051 CursorObject.cpp 61-62) sets the cursor origin to
+    /// (mouseX-25, mouseY-35), GameObject::BeginDraw (GameObject.cpp 17-24) translates by it, and
+    /// CursorObject::Draw 208 draws the cel at (-11,+7) -> cel top-left = mouse+(-36,-28)
+    /// (the old port only applied (-11,+7), shifting the reticle by (+25,+35)).
+    /// The cursor is active while runtime holds the READY
     /// cannon handle; left click is handled by the runtime's delayed target state.</summary>
     private void UpdateCobCannonCursorPreview(Vector2? forcedMouse = null)
     {
@@ -2978,7 +3006,9 @@ public partial class LevelScene : Control
             _cobCannonCursorSprite.Visible = false;
             return;
         }
-        _cobCannonCursorSprite.Position = mouse + new Vector2(-11f, 7f);
+        // 1051 CursorObject::Update (-25,-35) + DrawImageCel(-11,7) = (-36,-28) from the mouse.
+        _cobCannonCursorSprite.Position = mouse + new Vector2(
+            CobCannonRules.TargetTopLeftOffsetX, CobCannonRules.TargetTopLeftOffsetY);
         _cobCannonCursorSprite.Visible = true;
     }
 
@@ -3101,6 +3131,19 @@ public partial class LevelScene : Control
         if (_shovelHoverHandle != 0)
             _bridge.SetPlantHighlight(_shovelHoverHandle, false);
         _shovelHoverHandle = handle;
+        if (handle != 0)
+            _bridge.SetPlantHighlight(handle, true);
+    }
+
+    /// <summary>v1.1.3 V113-firstaid: exclusive Plant::mHighlighted target for the held seed card
+    /// (0 = none). Mirrors ApplyShovelHoverTarget so the previous plant is always cleared.</summary>
+    private void ApplyFirstAidHoverTarget(int handle)
+    {
+        if (handle == _firstAidHoverHandle)
+            return;
+        if (_firstAidHoverHandle != 0)
+            _bridge.SetPlantHighlight(_firstAidHoverHandle, false);
+        _firstAidHoverHandle = handle;
         if (handle != 0)
             _bridge.SetPlantHighlight(handle, true);
     }
@@ -3394,6 +3437,10 @@ public partial class LevelScene : Control
         SyncWidescreenStageBounds();
         SyncHealthOverlayViewLimits();
         AdvanceRuntime(delta);
+        // v1.1.3 V113: freeze on-board actor presentation whenever G01 freezes their 100 Hz
+        // simulation (1051 Plant::Update 2880-2902 / Zombie::Update 4198-4215 doUpdate gate).
+        // Runs before child Actor._Process in this same frame; Battle resumes every player.
+        SyncActorAnimationFreeze();
         SyncVasebreakerProgress();
         SyncIZombieProgress();
         TickIZombieAutoDave();
@@ -6925,6 +6972,13 @@ public partial class LevelScene : Control
         ClearCurrentLevelResume("restart-level");
         GetTree().Paused = false;
         _treePaused = false;
+        // v1.1.3 V113-cleanup: every restart path (game-over TRY AGAIN click/key, pause-menu
+        // restart confirm click/key, Continue/Resume-dialog restart click/key) funnels here.
+        // Source RESTART_LEVEL destroys the old Board (all its particles/reanim/audio) before
+        // PreNewGame; a scene reload alone would leave this board's transient particles and the
+        // autoload AudioDirector's SFX/persistent/foley loops (dancer music etc.) alive. One
+        // unified entry clears both before the old music stop; the new scene starts clean.
+        _runtime.ClearTransientEffectsAndAudio("restart");
         _audio.StopMusic(0.2f);
         // Reload constructs a fresh LevelScene: hand the canonical current-level id
         // (from the resolved catalog definition, never a level-specific literal) to its
@@ -7757,9 +7811,11 @@ public partial class LevelScene : Control
             if (_fontSun != null)
             {
                 // R145: Big Sun doubles only produced sun values, never the initial wallet/display.
-                // Before Battle the bank shows the raw level startingSun (e.g 50, not BigSun's 100).
-                // Battle runtime.Sun is seeded raw and grows only from EffectiveSunValue productions.
-                var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : _plan.StartingSun;
+                // v1.1.3 v113-suncarry: 1051 Board::mSunMoney survives InitSurvivalStage/StartLevel,
+                // so the survival repick pan-left/LawnLay/Ready bank must show the carried balance,
+                // not startingSun. Unified with the chooser preview bank + battle HUD via one helper
+                // (stage 0 / non-survival Intro/Chooser still shows the raw startingSun).
+                var sun = _runtime.SeedBankDisplaySun;
                 // Board::SeedBank::Draw shows std::max(mSunMoney,0); spending pending sun can
                 // briefly drive the bank negative while that collected sun is still in flight.
                 var sunText = Math.Max(sun, 0).ToString(CultureInfo.InvariantCulture);
@@ -8394,16 +8450,33 @@ public partial class LevelScene : Control
         {
             // v1.0.28 M03: 1051 Board::DrawProgressMeter 6708-6713 draws
             // StrFormat("%d / %d %s", ClampInt(mSunMoney,0,2000), 2000, [PROGRESS_METER_SUN_SLOT_MACHINE])
-            // in DwarvenTodcraft12 (CN cn12) gold (224,187,98) at (679,589); 6758-6764 returns
+            // in DwarvenTodcraft12 gold (224,187,98) at (679,589); 6758-6764 returns
             // before the zombie-head cel for Slot Machine. The old port drew the generic plaque,
             // flags and the zombie head, but no sun label at all.
-            var slotFont = _loc.IsChinese
-                ? _assets.Font("cn12") ?? _fontSmall ?? _fontHint ?? _fontSun
-                : _assets.Font("DwarvenTodcraft12") ?? _fontSmall ?? _fontHint ?? _fontSun;
             var slotSun = Math.Clamp(_runtime.Sun, 0, 2000);
             var sunWord = _loc.Text("SUN", _loc.IsChinese ? "阳光" : "SUN");
-            DrawFontBaselineCentered(canvas, slotFont, $"{slotSun} / 2000 {sunWord}", 679f, 589f, 1f,
-                new Color(224f / 255f, 187f / 255f, 98f / 255f));
+            var slotColor = new Color(224f / 255f, 187f / 255f, 98f / 255f);
+            if (_loc.IsChinese && _assets.Font("cn13") is { } cnSlotFont)
+            {
+                // v1.1.3 v113: CN_V2 capture (CNV2_slot_bottom_zoom.png = 6x nearest crop of 800x600,
+                // origin 520,566) shows `50/2000 太阳` (no spaces around '/') in gdi42 font4 = cn13 at
+                // 1.0, cell_w=xadvance-1, baseline 589 -> ink x645..727, y578..589. Anchor 686 = the
+                // captured ink centre (old cn12 `50 / 2000 太阳` at 679 was 120 px wide, ink 631..724).
+                var label = $"{slotSun}/2000 {sunWord}";
+                var measure = CnV2FontText.Measure(cnSlotFont, label, 1f);
+                var bounds = cnSlotFont.InkBounds(label, 1f);
+                var originX = SlotMachineProgressLocalCenterX(chinese: true) - measure * 0.5f;
+                CnV2FontText.Draw(canvas, cnSlotFont, label,
+                    new Vector2(originX + bounds.Left, 589f + bounds.Top), 1f, slotColor);
+            }
+            else
+            {
+                var slotFont = _loc.IsChinese
+                    ? _assets.Font("cn12") ?? _fontSmall ?? _fontHint ?? _fontSun
+                    : _assets.Font("DwarvenTodcraft12") ?? _fontSmall ?? _fontHint ?? _fontSun;
+                DrawFontBaselineCentered(canvas, slotFont, $"{slotSun} / 2000 {sunWord}",
+                    SlotMachineProgressLocalCenterX(_loc.IsChinese), 589f, 1f, slotColor);
+            }
         }
         if (_runtime.ProgressMeterHasFlags && parts != null)
         {

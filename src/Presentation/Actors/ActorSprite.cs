@@ -126,8 +126,6 @@ public abstract partial class ActorSprite : Node2D
     /// </summary>
     public void SetAnimationsFrozen(bool frozen)
     {
-        if (AnimationsFrozen == frozen)
-            return;
         AnimationsFrozen = frozen;
         SyncAnimationFreeze();
     }
@@ -144,7 +142,28 @@ public abstract partial class ActorSprite : Node2D
         Companion?.SetFrozen(frozen);
         foreach (var extraHead in _extraHeads)
             extraHead.SetFrozen(frozen);
+        // v1.1.3 V113: 1051 gates the whole Plant::Update / Zombie::Update (incl.
+        // UpdateReanim) outside SCENE_PLAYING; every ReanimPlayer owned by the sprite
+        // (shoot head, pumpkin back, blink layer, glow, bungee arms, tangle-kelp grab,
+        // the balloon propeller nested under Body, Zombotany head, ...) must hold its
+        // cursor too, not only the three main layers. One-shot/particle/global effect
+        // nodes are not ReanimPlayer children here and stay on the EffectSystem clock.
+        FreezeReanimDescendants(this, frozen);
         SetProcess(!frozen);
+    }
+
+    private static void FreezeReanimDescendants(Node node, bool frozen)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is null || !GodotObject.IsInstanceValid(child))
+                continue;
+            if (child is ReanimPlayer player)
+            {
+                player.SetFrozen(frozen);
+                FreezeReanimDescendants(player, frozen);
+            }
+        }
     }
 
     public void Configure(

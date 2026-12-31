@@ -31,6 +31,9 @@ namespace PVZGodotZP.Level;
     /// follows RenderOrder, not the live collider Row.</summary>
     public int RenderOrder;
     public int RenderRow;
+    /// <summary>v1.1.3 v113-bowlingplants: real Plant actor handle (P_04 WALL_NUT / P_50
+    /// EXPLODE_O_NUT / P_51 GIANT_WALLNUT). 0 only when the bridge cannot spawn actors.</summary>
+    public int ActorHandle;
 }
 
 /// <summary>
@@ -99,6 +102,11 @@ public sealed partial class LevelRuntime
 
     public IReadOnlyList<BowlingNutState> BowlingNuts =>
         _boardMode is WallnutBowlingMode bowling ? bowling.Nuts : Array.Empty<BowlingNutState>();
+
+    /// <summary>v1.1.3 v113-bowlingplants selftest hook (no gameplay use): append a WNB card
+    /// (WALL_NUT / EXPLODE_O_NUT / GIANT_WALLNUT) to the belt exactly as the conveyor does.</summary>
+    public bool WallnutBowlingGrantCardForTest(string cardId) =>
+        _boardMode is WallnutBowlingMode bowling && bowling.GrantCardForTest(cardId);
 
     /// <summary>
     /// r113: right edge of the actually visible stage in stage-world X, pushed by LevelScene from
@@ -390,6 +398,30 @@ public sealed partial class LevelRuntime
             return true;
         }
 
+        /// <summary>v1.1.3 selftest helper: append a WNB card with the same BattleCardState shape
+        /// as ConveyorBeltRuntime.AddCard (explode/giant cards are not in the 1-5 85/15 pool).</summary>
+        public bool GrantCardForTest(string cardId)
+        {
+            if (_host.Phase != LevelPhase.Battle || _host._battleCards.Count >= 10) return false;
+            if (!_host._cardCatalog.TryGet(cardId, out var identity)) return false;
+            var n = _host._battleCards.Count;
+            _host._battleCards.Add(new BattleCardState
+            {
+                Slot = n,
+                CardId = identity.Id,
+                SeedId = identity.Id,
+                SeedIndex = identity.SeedIndex,
+                ActorId = identity.ActorId,
+                Cost = 0,
+                RechargeTicks = 0,
+                CooldownTicks = 0,
+                ShowPrice = false,
+                FromConveyor = true,
+                OffsetX = 60f * n,
+            });
+            return true;
+        }
+
         public bool CanUseCard(int slot, int gridX, int gridY)
         {
             if (_host.Phase != LevelPhase.Battle || slot < 0 || slot >= _host._battleCards.Count)
@@ -435,6 +467,27 @@ public sealed partial class LevelRuntime
             };
             nut.RenderOrder = BowlingRules.CalcRenderOrder(nut.Row, (int)nut.X);
             nut.RenderRow = nut.Row;
+            // v1.1.3 v113-bowlingplants: every WNB nut is a real 1051 Plant entity. P_04 is the
+            // existing WALL_NUT actor; EXPLODE_O_NUT / GIANT_WALLNUT are the appended P_50/P_51
+            // (1051 gPlantDefs 74-75, seed order 49/50). The mode keeps its validated rolling
+            // visuals; the plant actor supplies the unified plant list / target / Vault rules.
+            var plantActorId = explosive ? "P_50" : giant ? "P_51" : "P_04";
+            var plantHandle = _host.Bridge.Spawn(new ActorSpawnRequest(plantActorId, nut.X, nut.Y,
+                gridY, true, false, string.Empty, Array.Empty<string>()));
+            nut.ActorHandle = plantHandle.Id;
+            if (nut.ActorHandle != 0 && _host.Bridge is ActorSceneBridge nutScene)
+            {
+                if (nutScene.TryGetActorState(nut.ActorHandle) is { } nutState)
+                {
+                    nutState.X = nut.X;
+                    nutState.Y = nut.Y;
+                    nutState.Row = gridY;
+                    nutState.HideGroundShadow = true;
+                }
+                // The scene keeps drawing the validated rolling ReanimPlayer (_bowlingNutNodes);
+                // hide the plant actor's own sprite/shadow so nothing is drawn twice.
+                nutScene.SetActorPresentationVisible(nut.ActorHandle, false);
+            }
             Nuts.Add(nut);
             _host._selectedCard = -1;
             _host.RemoveBattleCardAt(slot);
@@ -442,7 +495,8 @@ public sealed partial class LevelRuntime
             if (!_host.ResumeAudioSilent) _host.Audio.PlaySfx("bowling.ogg", -4f);
             _host.LogResumeAction("plant", a: slot, b: gridX, c: gridY);
             GD.Print($"LEVEL bowling launch card={card.CardId} grid=({gridX},{gridY}) " +
-                     $"x={nut.X:F1} y={nut.Y:F1} row={nut.Row} rate={nut.RateFps:F2}");
+                     $"x={nut.X:F1} y={nut.Y:F1} row={nut.Row} rate={nut.RateFps:F2} " +
+                     $"plantActor={plantActorId} handle={nut.ActorHandle}");
             return true;
         }
 
@@ -451,10 +505,19 @@ public sealed partial class LevelRuntime
             if (_host.Phase != LevelPhase.Battle || Nuts.Count == 0)
                 return;
             var combat = _host.Bridge as IActorCombatBridge;
+            var scene = _host.Bridge as ActorSceneBridge;
             var rows = _host.Plan.Rows;
             for (var i = Nuts.Count - 1; i >= 0; i--)
             {
                 var nut = Nuts[i];
+                // v1.1.3 v113-bowlingplants: the nut is a real Plant actor. If it was removed
+                // externally (shovel / Die), drop the mode nut + its rolling visual too.
+                if (nut.ActorHandle != 0 &&
+                    (scene == null || scene.TryGetActorState(nut.ActorHandle) is not { IsAlive: true }))
+                {
+                    Nuts.RemoveAt(i);
+                    continue;
+                }
                 // Plant::Update -> UpdateBowling: X root motion from _ground, then the
                 // UP/DOWN Y interpolation. Reanimation::Update advances the clock afterwards.
                 // 1051 Plant.cpp:2368-2372: GIANT_WALLNUT multiplies the _ground velocity by 2.
@@ -464,6 +527,8 @@ public sealed partial class LevelRuntime
                 // right edge + nut radius so the whole nut has left the screen before it is removed.
                 if (nut.X > _host.BowlingDespawnRight)
                 {
+                    // Plant::UpdateBowling 2392-2393: X>800 -> Die() removes the plant actor too.
+                    KillNutPlantActor(nut);
                     Nuts.RemoveAt(i);
                     continue;
                 }
@@ -476,6 +541,9 @@ public sealed partial class LevelRuntime
                 // outside [-2,2] there is no target query, no boundary flip and no row
                 // advance. The nut only interpolates Y toward its already chosen Row.
                 var rowY = BoardGeometry.GridToPixelY(0, nut.Row, _host.Plan.Terrain);
+                // Keep the real plant actor's X/Y/Row equal to the rolling nut state so the
+                // unified plant list (FindPlantTarget / CanTargetPlant) sees current geometry.
+                SyncNutPlantState(scene, nut);
                 if (!BowlingRules.IsRowAligned(rowY, nut.Y))
                     continue;
 
@@ -507,6 +575,8 @@ public sealed partial class LevelRuntime
                         _host.RequestScreenShake(3, -4, ScreenShakeRules.DefaultDurationTicks);
                         _host.Report(new ActorSceneEvent("bowling_explode", nut.Id, 90, string.Empty));
                         GD.Print($"LEVEL bowling explode x={cx:F1} y={cy:F1} row={nut.Row}");
+                        // Plant::Die() after the Powie particle: remove the plant actor as well.
+                        KillNutPlantActor(nut);
                         Nuts.RemoveAt(i);
                         continue;
                     }
@@ -582,7 +652,31 @@ public sealed partial class LevelRuntime
                     nut.RenderRow = nut.Row;
                     nut.Row++;
                 }
+                // Row may have changed (UP/DOWN): mirror the final X/Y/Row into the plant actor.
+                SyncNutPlantState(scene, nut);
             }
+        }
+
+        /// <summary>v1.1.3 v113-bowlingplants: mirror the rolling nut geometry into the real
+        /// Plant actor (the actor itself is hidden; the mode keeps the validated ReanimPlayer
+        /// rolling visual and shadow).</summary>
+        private static void SyncNutPlantState(ActorSceneBridge? scene, BowlingNutState nut)
+        {
+            if (scene == null || nut.ActorHandle == 0) return;
+            if (scene.TryGetActorState(nut.ActorHandle) is not { } state) return;
+            state.X = nut.X;
+            state.Y = nut.Y;
+            state.Row = nut.Row;
+            state.HideGroundShadow = true;
+        }
+
+        /// <summary>Plant::Die / UpdateBowling X>800 / explode: remove the real plant actor.
+        /// DamageKind.Shovel is the port's plant-removal route (same as TryUseShovelAt).</summary>
+        private void KillNutPlantActor(BowlingNutState nut)
+        {
+            if (nut.ActorHandle == 0) return;
+            if (_host.Bridge is IActorCombatBridge combat)
+                combat.ApplyDamageToActor(nut.ActorHandle, 1_000_000, DamageKind.Shovel);
         }
 
         /// <summary>

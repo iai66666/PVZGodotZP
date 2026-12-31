@@ -703,6 +703,8 @@ public sealed partial class LevelScene
     {
         TickIZombieDemo();
         TickVasebreakerAwardDemo();
+        TickPlantZombieTongueDemo();
+        TickWallnutBowlingDemo();
         if (!_izombieAutoDave || _runtime == null) return;
         var iz = _runtime.IZombieActive;
         if (_frames % 10 == 0 && _runtime.Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.Battle)

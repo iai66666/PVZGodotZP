@@ -2146,8 +2146,11 @@ public partial class LevelScene
         }
         if (_fontSun != null)
         {
-            // SeedBank::Draw: SunMoney centered at x=39 board-space, baseline 78.
-            _fontSun.DrawCentered(canvas, _plan.StartingSun.ToString(CultureInfo.InvariantCulture),
+            // SeedBank::Draw: SunMoney centered at x=39 board-space, baseline 78. v1.1.3
+            // v113-suncarry: this chooser-preview bank and the pan-left/LawnLay/Ready DrawHud bank
+            // are two different draw paths; both read the same runtime SeedBankDisplaySun so a
+            // survival repick preview shows the carried balance (stage 0 still shows startingSun).
+            _fontSun.DrawCentered(canvas, _runtime.SeedBankDisplaySun.ToString(CultureInfo.InvariantCulture),
                 new Vector2(bankX + 39f, 73.5f + bankOffsetY), 1f, Colors.Black);
         }
     }

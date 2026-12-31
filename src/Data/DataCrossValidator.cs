@@ -175,9 +175,19 @@ public static class DataCrossValidator
         $"CardCatalog has {cards.Count} card identities; the pinned baseline is {BaselineCardCount} (49 plant cards + EXPLODE_O_NUT + GIANT_WALLNUT + 15 SEED_ZOMBIE_* + SEED_LEFTPEATER).");
         }
 
-        if (plants.Count != actors.Plants.Count)
+        // v1.1.3 v113-bowlingplants: EXPLODE_O_NUT (P_50, legacyIndex 49) and GIANT_WALLNUT
+        // (P_51, 50) are real 1051 WNB Plant entities (gPlantDefs 74-75) kept out of
+        // plants.json/almanac (still 49) and off the seed-bank card table (cards still 67).
+        var plantSeedIndexes = new HashSet<int>();
+        foreach (var p in plants) plantSeedIndexes.Add(p.SeedIndex);
+        var extraPlantActors = actors.Plants.Where(a => !plantSeedIndexes.Contains(a.LegacyIndex)).ToList();
+        var wnbExtrasOk = extraPlantActors.Count == 2 &&
+            extraPlantActors.Any(a => a.LegacyId == "EXPLODE_O_NUT" && a.LegacyIndex == 49) &&
+            extraPlantActors.Any(a => a.LegacyId == "GIANT_WALLNUT" && a.LegacyIndex == 50);
+        if (actors.Plants.Count - extraPlantActors.Count != plants.Count || !wnbExtrasOk)
             Add(issues, CountsSource, "$.plants", "count.actors.plants",
-                $"plants.json has {plants.Count} plants but actors.json has {actors.Plants.Count} plant actors.");
+                $"plants.json has {plants.Count} plants and actors.json has {actors.Plants.Count} plant actors " +
+                "(allowed extras: EXPLODE_O_NUT P_50 legacyIndex 49, GIANT_WALLNUT P_51 legacyIndex 50).");
         if (zombies.Count != actors.Zombies.Count)
             Add(issues, CountsSource, "$.zombies", "count.actors.zombies",
                 $"zombies.json has {zombies.Count} zombies but actors.json has {actors.Zombies.Count} zombie actors.");
@@ -508,6 +518,12 @@ public static class DataCrossValidator
             var path = $"$.plants[{i}].legacyId";
             if (!plantById.TryGetValue(actor.LegacyId, out var plant))
             {
+                // v1.1.3 v113-bowlingplants: WNB-only Plant entities (1051 gPlantDefs 74-75) are
+                // carried as P_50/P_51 plant actors without a plants.json seed-bank row.
+                if (actor.LegacyId is "EXPLODE_O_NUT" or "GIANT_WALLNUT" &&
+                    ((actor.LegacyId == "EXPLODE_O_NUT" && actor.LegacyIndex == 49) ||
+                     (actor.LegacyId == "GIANT_WALLNUT" && actor.LegacyIndex == 50)))
+                    continue;
                 Add(issues, ActorsSource, path, "actor.implemented.unmapped",
                     $"{actor.Id} ({actor.LegacyId}) is implemented but no plants.json plant has id '{actor.LegacyId}'.");
                 continue;

@@ -230,6 +230,10 @@ public sealed partial class LevelRuntime
     private void AdvanceSurvivalStage()
     {
         if (!IsSurvivalMode) return;
+        // v1.1.3 V113-cleanup: next-round boundary (LawnApp::CheckForGameEnd 1501 ->
+        // Board::InitSurvivalStage 1277): drop every transient particle/trail/one-shot/loop
+        // sound of the finished round before the repick cutscene and its preview music.
+        ClearTransientEffectsAndAudio("survival-stage-advance");
         _survivalNextStageCounter = 0;
         _survivalFadeOutStarted = false;
         _survivalStage++;
@@ -307,6 +311,13 @@ public sealed partial class LevelRuntime
         RespawnSurvivalRepickPreviews();
         Phase = LevelPhase.Intro;
         LogPhase(Phase, "survival repick cutscene start (IsSurvivalRepick: board x=0; chooser at 4250)");
+        // v1.1.3 V113-01: 1051 CutScene::StartLevelIntro 915 DisplayAdvice(challengeName,
+        // MESSAGE_STYLE_HOUSE_NAME, ADVICE_NONE) replaces the single MessageWidget label — the
+        // previous round's BIG_MIDDLE ADVICE_MORE_ZOMBIES is gone at the exact moment the next
+        // round's preview music starts (930-940 MakeSureMusicIsPlaying(CHOOSE_YOUR_SEEDS), same
+        // branch; mCrazyDaveTime<=0 for survival). The port draws the challenge name permanently
+        // (DrawLevel) so clearing the board advice reproduces the visible result.
+        ClearBoardAdvice();
         StartPreviewMusic();
         GD.Print($"LEVEL survival repick cutscene stage={_survivalStage} introEnd={_introEndTick} lawnEnd={_lawnEndTick} " +
                  $"readyStart={_readyStartTick} battleStart={_battleStartTick} fogShift={_fogShiftTicks} " +
@@ -392,6 +403,10 @@ public sealed partial class LevelRuntime
 
     private void StartSurvivalStageBattleMusic()
     {
+        // v1.1.3 V113-cleanup: Board::StartLevel 1684-1706 boundary — nothing transient from the
+        // repick intro/preview may leak into the next battle (source runs on the same board; the
+        // port's transient lists/reanim nodes/loop foley are cleared here before battle music).
+        ClearTransientEffectsAndAudio("survival-stage-start-level");
         // Board::StartLevel 1686-1695 (1051) for the survival stage>0 repick transition:
         // mCoinBankFadeCount = 0, FreezeEffectsForCutscene(false) (each REANIM_SLEEPING
         // re-rolls RandRangeFloat(6,8) on the shared board RNG), then GamePause(false).

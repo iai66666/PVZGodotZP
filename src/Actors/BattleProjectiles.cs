@@ -685,7 +685,14 @@ public sealed class CobBigProjectile : BattleProjectile
     public override bool CanConvertAtTorchwood => false;
     public override bool IsTorchwoodPeaType => false;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.None;
-    public override float DrawRotationRadians => Rotation;
+    /// <summary>v1.1.3 V113-04: 1051 draws COBBIG with TodScaleRotateTransformMatrix
+    /// (Projectile.cpp 1058-1062; m10=-sin, m01=+sin in TodCommon.cpp 661-672), whose positive
+    /// angle is counter-clockwise in the y-down board; Godot DrawSetTransform positive rotation
+    /// is clockwise. Passing Rotation directly therefore showed the projectile 180 degrees
+    /// opposite at both ends (launch source +PI/2, teleport source -PI/2, Projectile.cpp
+    /// 103-108 / 499-507). Negating maps launch to Godot -PI/2 (tip up) and the landing to
+    /// Godot +PI/2 (tip down), exactly the source pose.</summary>
+    public override float DrawRotationRadians => CobCannonRules.DrawRotationFromSource(Rotation);
     public override float DrawScale => Definition.DrawScale;
     /// <summary>PROJECTILE_COBBIG is in CheckForHighGround's T=28 type list (Projectile.cpp
     /// 357-361). CobBig uses the dedicated UpdateLobMotion route which never calls

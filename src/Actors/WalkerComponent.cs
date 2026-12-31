@@ -676,7 +676,12 @@ public sealed class WalkerComponent : IActorComponent
                 actor.VaultAnimTime = 0f;
                 actor.VaultAnimLastTime = -1f;
                 actor.VaultTicks = vaultSpec.JumpDurationTicks;
-                var jumpDistance = MathF.Truncate(actor.X) - vaultPlant.X - vaultSpec.JumpDistanceOffsetX;
+                // Zombie.cpp 1675-1679: aJumpDistance = mX - aPlant->mX - 80; in Wall-nut Bowling
+                // the original overrides it to 0 → the pole-vaulter does an in-place IN_VAULT jump
+                // over the rolling nut (VaultSpeed 0), landing at the same X as POST_VAULT.
+                var jumpDistance = context.Host.IsWallnutBowlingLevel
+                    ? 0f
+                    : MathF.Truncate(actor.X) - vaultPlant.X - vaultSpec.JumpDistanceOffsetX;
                 var duration = vaultSpec.JumpFrameCount * 100f / MathF.Max(1f, vaultSpec.JumpRateFps);
                 actor.VaultSpeed = jumpDistance / MathF.Max(0.001f, duration);
                 actor.VaultPoleDropped = true;

@@ -918,6 +918,12 @@ public partial class LevelScene
             RunModeUnlockSelfTest();
             return;
         }
+        // v1.1.3 v113-bowlingplants: dedicated WNB suite (nuts are real P_xx plant actors).
+        if (_runtime != null && _runtime.WallnutBowlingActive)
+        {
+            RunWallnutBowlingPlantsV113SelfTest();
+            return;
+        }
         // v1.0.28 I,Zombie: dedicated suite in LevelScene.IZombie.SelfTests.cs.
         if (IZombieNameKey(_definition.Id).Length > 0)
         {
@@ -3022,6 +3028,12 @@ public partial class LevelScene
         RunImitaterV110SelfTests(); // v1.1.0 I01/I02/I04/I05
         RunImitaterLineV111SelfTests(); // v1.1.1 chooser alpha=0 RGB edge-bleed
         RunImitaterScrollV112SelfTests(); // v1.1.2 one packet presentation / Let's Rock HUD target
+        RunWinterCardV113SelfTests(); // v1.1.3 1051 SeedPacketDrawSeed 13 packet_plants cels at <=1 / cache at >1
+        RunCobV113SelfTests(); // v1.1.3 Cob clip single start / COBBIG rotation sign / reticle offset
+        RunAnimationFreezeV113SelfTests(); // v1.1.3 V113 chooser/repick presentation freeze (1051 Plant/Zombie Update gate)
+        RunPlantZombieTongueV113SelfTests(); // v1.1.3 plant-zombie tongue: 21 mVariant=false hits = 22 types
+        RunFirstAidV113SelfTests(); // v1.1.3 FIRSTAID replacement rules + headless real runtime fixture
+        RunSlotMachineV113SelfTests(); // v1.1.3 slot text: CN_V2 cn36 x0.5 (EN baseline 91/CN 90) + cn13, wide -O/+O anchors
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

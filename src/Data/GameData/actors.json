@@ -5853,7 +5853,271 @@
         "zIndex": 0,
         "layer": "actor",
         "evidence": "R149 P49 original Plant::DrawShadow default(-3,51) scale1 before morph; morphed target actor uses target definition shadow."
-      }
+    }
+    },
+    {
+      "actorId": "P_50",
+      "plantDrawHeightOffsetY": 0,
+      "kind": "plant",
+      "legacyId": "EXPLODE_O_NUT",
+      "legacyIndex": 49,
+      "displayNameKey": "EXPLODE_O_NUT",
+      "health": 4000,
+      "damage": 0,
+      "speed": 0,
+      "speedMin": 0,
+      "speedMax": 0,
+      "attackInterval": 0,
+      "projectile": "NONE",
+      "muzzle": null,
+      "shoot": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
+      },
+      "reanim": {
+        "body": "Wallnut",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
+      "attachment": null,
+      "appearance": null,
+      "healthStages": {
+        "stages": [
+          {
+            "id": "cracked2",
+            "healthBelowNumerator": 1,
+            "healthBelowDenominator": 3,
+            "track": "anim_face",
+            "imageSymbol": "IMAGE_REANIM_WALLNUT_CRACKED2",
+            "imageFile": "reanim/Wallnut_cracked2.png",
+            "particle": "wallnut_eat_large",
+            "particleOffsetX": 40,
+            "particleOffsetY": 10,
+            "particleZOffset": 4,
+            "evidence": "Plant::AnimateNuts EN 1.0.0.1051 0x464480 (ghidra_s1314_plant2.txt:374-379): mPlantHealth < mPlantMaxHealth/3 (4000/3 = 1333 integer division -> hp 1..1332) overrides track anim_face with IMAGE_REANIM_WALLNUT_CRACKED2 and AddPvzpParticle(mX+40, mY+10, mRenderOrder+4, PARTICLE_WALLNUT_EAT_LARGE id36)."
+          },
+          {
+            "id": "cracked1",
+            "healthBelowNumerator": 2,
+            "healthBelowDenominator": 3,
+            "track": "anim_face",
+            "imageSymbol": "IMAGE_REANIM_WALLNUT_CRACKED1",
+            "imageFile": "reanim/Wallnut_cracked1.png",
+            "particle": "wallnut_eat_large",
+            "particleOffsetX": 40,
+            "particleOffsetY": 10,
+            "particleZOffset": 4,
+            "evidence": "Plant::AnimateNuts: else if mPlantHealth < mPlantMaxHealth*2/3 (4000*2/3 = 2666 integer division -> hp 1333..2665) overrides anim_face with IMAGE_REANIM_WALLNUT_CRACKED1 and emits WALLNUT_EAT_LARGE on the change; hp 1333 is still CRACKED1. hp >= 2666 clears the override. Particle only fires on the override change, never periodically."
+          }
+        ],
+        "eatenAnimationRateFps": 0.1,
+        "resumeAnimationRateMin": 10,
+        "resumeAnimationRateMax": 15,
+        "evidence": "AnimateNuts 0x464480 (ghidra_s1314_plant2.txt:391-400): while mRecentlyEatenCountdown(+0x2d) > 0 body reanim rate = 0.1 fps; when it resumes and rate < 1.0 -> RandRangeFloat(10,15) fps. Wallnut.json anim_face track holds IMAGE_REANIM_WALLNUT_BODY; cracked PNGs by assets-13-14b (sha256 in r24-extraction-manifest.json)."
+      },
+      "chewFeedback": {
+        "soundCue": "chomp_soft",
+        "particle": "wallnut_eat_small",
+        "emitterOffsetX": 37,
+        "emitterOffsetY": 40,
+        "particleZIndex": 305000,
+        "evidence": "Zombie::AnimateChewSound (PvZ-Portable Zombie.cpp:4863-4866): target Wallnut/Tallnut/PumpkinShell -> FOLEY_CHOMP_SOFT (chompsoft.ogg, pitchRange 4). AnimateChewEffect (:4901-4934): target Wallnut/Tallnut -> AddPvzpParticle(mPosX+37, mPosY+40+mBodyY, makeRenderOrder(RENDER_LAYER_PROJECTILE,row,0), PARTICLE_WALLNUT_EAT_SMALL). Actor coordinates: actor.X=mPosX, actor.Y=mPosY (reanim origin, rowTop-40), bodyY=0 for the plain zombie -> emitter = eater actor origin + (37, 40). Timed events at eat reanim normalized .14/.68 (WalkerComponent)."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "initialOverrideMinTicks": 1000,
+        "initialOverrideJitterTicks": 1000,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "repeatDelayMinTicks": 1000,
+        "repeatDelayJitterTicks": 1000,
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clipRoll": 10,
+        "clips": [
+          {
+            "animation": "anim_blink_twitch",
+            "weight": 1,
+            "frames": 5
+          },
+          {
+            "animation": "anim_blink_twice",
+            "weight": 6,
+            "frames": 7
+          },
+          {
+            "animation": "anim_blink_thrice",
+            "weight": 3,
+            "frames": 11
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-866,1164-1165): body rate RandRangeFloat(10,15), then generic mBlinkCountdown=Rand(400)+400, then the nut-family switch override Rand(1000)+1000. UpdateBlink 0x464410/0x464230 (ghidra_r21_plantall.txt:4875-4916,4948-4973 / GOTY Plant.cpp:3015-3050,3067-3089): DoBlink first draws 400+Rand(400), then the nut-family override 1000+Rand(1000), then AttachBlinkAnim 0x463f30 selects a clip with Rand(10) weights twitch 1 / twice 6 / thrice 3 (twitch falls back to twice when absent). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD: anim_blink_twitch 17..21 (5f), anim_blink_twice 23..29 (7f), anim_blink_thrice 31..41 (11f); attached to body anim_face, hides anim_eye prefix. All draws use the shared board RNG at the simulation tick. r58: clipRoll=10 records the one Rand(10) selection draw (weights 1/6/3); plain species declare clipRoll 0 and consume no clip-selection draw."
+      },
+      "components": [
+        {
+          "type": "health"
+        }
+      ],
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-844 / GOTY Plant.cpp:162-168): every in-play plant with a body reanim draws RandRangeFloat(10,15) for the body mAnimRate first."
+      },
+      "status": "implemented",
+      "evidence": "v1.1.3 v113-bowlingplants: 1051 Plant.cpp 74 gPlantDefs SEED_EXPLODE_O_NUT (REANIM_WALLNUT, seed order 49) is a real Plant entity used only by Wall-nut Bowling (PlantInitialize 150-157 _ground layer + rate 12..18; UpdateBowling 2424-2437 explode). P_xx number follows the SeedType table (P_(seedIndex+1)); existing P_01..P_49 untouched. Same Wallnut reanim/shadow data as P_04; the WNB mode hides this actor's default presentation and owns the validated rolling visual; the actor supplies PlantInstances/target/Vault semantics.",
+      "ladderTarget": true
+    },
+    {
+      "actorId": "P_51",
+      "plantDrawHeightOffsetY": 0,
+      "kind": "plant",
+      "legacyId": "GIANT_WALLNUT",
+      "legacyIndex": 50,
+      "displayNameKey": "GIANT_WALLNUT",
+      "health": 4000,
+      "damage": 0,
+      "speed": 0,
+      "speedMin": 0,
+      "speedMax": 0,
+      "attackInterval": 0,
+      "projectile": "NONE",
+      "muzzle": null,
+      "shoot": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
+      },
+      "reanim": {
+        "body": "Wallnut",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
+      "attachment": null,
+      "appearance": null,
+      "healthStages": {
+        "stages": [
+          {
+            "id": "cracked2",
+            "healthBelowNumerator": 1,
+            "healthBelowDenominator": 3,
+            "track": "anim_face",
+            "imageSymbol": "IMAGE_REANIM_WALLNUT_CRACKED2",
+            "imageFile": "reanim/Wallnut_cracked2.png",
+            "particle": "wallnut_eat_large",
+            "particleOffsetX": 40,
+            "particleOffsetY": 10,
+            "particleZOffset": 4,
+            "evidence": "Plant::AnimateNuts EN 1.0.0.1051 0x464480 (ghidra_s1314_plant2.txt:374-379): mPlantHealth < mPlantMaxHealth/3 (4000/3 = 1333 integer division -> hp 1..1332) overrides track anim_face with IMAGE_REANIM_WALLNUT_CRACKED2 and AddPvzpParticle(mX+40, mY+10, mRenderOrder+4, PARTICLE_WALLNUT_EAT_LARGE id36)."
+          },
+          {
+            "id": "cracked1",
+            "healthBelowNumerator": 2,
+            "healthBelowDenominator": 3,
+            "track": "anim_face",
+            "imageSymbol": "IMAGE_REANIM_WALLNUT_CRACKED1",
+            "imageFile": "reanim/Wallnut_cracked1.png",
+            "particle": "wallnut_eat_large",
+            "particleOffsetX": 40,
+            "particleOffsetY": 10,
+            "particleZOffset": 4,
+            "evidence": "Plant::AnimateNuts: else if mPlantHealth < mPlantMaxHealth*2/3 (4000*2/3 = 2666 integer division -> hp 1333..2665) overrides anim_face with IMAGE_REANIM_WALLNUT_CRACKED1 and emits WALLNUT_EAT_LARGE on the change; hp 1333 is still CRACKED1. hp >= 2666 clears the override. Particle only fires on the override change, never periodically."
+          }
+        ],
+        "eatenAnimationRateFps": 0.1,
+        "resumeAnimationRateMin": 10,
+        "resumeAnimationRateMax": 15,
+        "evidence": "AnimateNuts 0x464480 (ghidra_s1314_plant2.txt:391-400): while mRecentlyEatenCountdown(+0x2d) > 0 body reanim rate = 0.1 fps; when it resumes and rate < 1.0 -> RandRangeFloat(10,15) fps. Wallnut.json anim_face track holds IMAGE_REANIM_WALLNUT_BODY; cracked PNGs by assets-13-14b (sha256 in r24-extraction-manifest.json)."
+      },
+      "chewFeedback": {
+        "soundCue": "chomp_soft",
+        "particle": "wallnut_eat_small",
+        "emitterOffsetX": 37,
+        "emitterOffsetY": 40,
+        "particleZIndex": 305000,
+        "evidence": "Zombie::AnimateChewSound (PvZ-Portable Zombie.cpp:4863-4866): target Wallnut/Tallnut/PumpkinShell -> FOLEY_CHOMP_SOFT (chompsoft.ogg, pitchRange 4). AnimateChewEffect (:4901-4934): target Wallnut/Tallnut -> AddPvzpParticle(mPosX+37, mPosY+40+mBodyY, makeRenderOrder(RENDER_LAYER_PROJECTILE,row,0), PARTICLE_WALLNUT_EAT_SMALL). Actor coordinates: actor.X=mPosX, actor.Y=mPosY (reanim origin, rowTop-40), bodyY=0 for the plain zombie -> emitter = eater actor origin + (37, 40). Timed events at eat reanim normalized .14/.68 (WalkerComponent)."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "initialOverrideMinTicks": 1000,
+        "initialOverrideJitterTicks": 1000,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "repeatDelayMinTicks": 1000,
+        "repeatDelayJitterTicks": 1000,
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clipRoll": 10,
+        "clips": [
+          {
+            "animation": "anim_blink_twitch",
+            "weight": 1,
+            "frames": 5
+          },
+          {
+            "animation": "anim_blink_twice",
+            "weight": 6,
+            "frames": 7
+          },
+          {
+            "animation": "anim_blink_thrice",
+            "weight": 3,
+            "frames": 11
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-866,1164-1165): body rate RandRangeFloat(10,15), then generic mBlinkCountdown=Rand(400)+400, then the nut-family switch override Rand(1000)+1000. UpdateBlink 0x464410/0x464230 (ghidra_r21_plantall.txt:4875-4916,4948-4973 / GOTY Plant.cpp:3015-3050,3067-3089): DoBlink first draws 400+Rand(400), then the nut-family override 1000+Rand(1000), then AttachBlinkAnim 0x463f30 selects a clip with Rand(10) weights twitch 1 / twice 6 / thrice 3 (twitch falls back to twice when absent). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD: anim_blink_twitch 17..21 (5f), anim_blink_twice 23..29 (7f), anim_blink_thrice 31..41 (11f); attached to body anim_face, hides anim_eye prefix. All draws use the shared board RNG at the simulation tick. r58: clipRoll=10 records the one Rand(10) selection draw (weights 1/6/3); plain species declare clipRoll 0 and consume no clip-selection draw."
+      },
+      "components": [
+        {
+          "type": "health"
+        }
+      ],
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-844 / GOTY Plant.cpp:162-168): every in-play plant with a body reanim draws RandRangeFloat(10,15) for the body mAnimRate first."
+      },
+      "status": "implemented",
+      "evidence": "v1.1.3 v113-bowlingplants: 1051 Plant.cpp 75 gPlantDefs SEED_GIANT_WALLNUT (REANIM_WALLNUT, seed order 50) is a real Plant entity used only by Wall-nut Bowling Extreme (PlantInitialize 150-157 rate 6..10; UpdateBowling 2386-2389 speed x2, 2442-2445 1800 no-bounce). P_xx number follows the SeedType table (P_(seedIndex+1)); existing P_01..P_49 untouched. Same Wallnut reanim/shadow data as P_04; WNB mode hides default presentation and owns the validated 2x/offset rolling visual.",
+      "ladderTarget": true
     }
   ],
   "zombies": [
@@ -8357,14 +8621,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 306-327 ZOMBIE_POLEVAULTER: ZombieInitialize mVariant=false (311); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "vault": {
         "jumpAnimation": "anim_jump",
@@ -8828,14 +9090,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 538-546 ZOMBIE_NEWSPAPER: ZombieInitialize mVariant=false (543); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "damageStates": {
         "armNumerator": 2,
@@ -9855,14 +10115,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 270-278 ZOMBIE_FOOTBALL: ZombieInitialize mVariant=false (276); ReanimShowPrefix HIDDEN anim_hair; Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "components": [
         {
@@ -10232,14 +10490,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 576-591 ZOMBIE_DANCER: ZombieInitialize mVariant=false (589); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "components": [
         {
@@ -10647,14 +10903,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 592-600 ZOMBIE_BACKUP_DANCER: ZombieInitialize mVariant=false (598); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "components": [
         {
@@ -11485,14 +11739,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 416-424 ZOMBIE_SNORKEL: ZombieInitialize mVariant=false (421); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "components": [
         {
@@ -11630,14 +11882,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 387-398 ZOMBIE_ZAMBONI: ZombieInitialize mVariant=false (396); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "burn": {
         "reanim": "Zombie_charred_zamboni",
@@ -11821,14 +12071,12 @@
         "evidence": "r122 Zombie::DrawShadow (PvZ-Portable Zombie.cpp:9427-9438,9383-9384): BOBSLED adds Y += 13, X += 20 forward / +13 backwards; imageOffsetY=-12 => world top-left Y=mPosY-12+13+92=mPosY+93 at altitude 0 (altitude contributes -alt via mBodyY). visualRootOffset(15,-20) => local (5,113), backwards -2. HasShadow false in PHASE_BOBSLED_BOARDING, true while SLIDING / CRASHING / ZOMBIE_BURNED."
       },
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 450-509 ZOMBIE_BOBSLED: ZombieInitialize mVariant=false (494); Bobsled followers are created with aVariant=false (Board.cpp 2689); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "death": {
         "animation": "anim_death",
@@ -12572,14 +12820,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 328-341 ZOMBIE_DOLPHIN_RIDER: ZombieInitialize mVariant=false (332); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "components": [
         {
@@ -13100,10 +13346,8 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
@@ -13527,14 +13771,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 279-305 ZOMBIE_DIGGER: ZombieInitialize mVariant=false (283); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "components": [
         {
@@ -14016,10 +14258,8 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
@@ -14781,10 +15021,8 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
@@ -15333,14 +15571,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 399-415 ZOMBIE_CATAPULT: ZombieInitialize mVariant=false (413); Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "melee": {
         "bodyLeft": 0,
@@ -15544,10 +15780,8 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
@@ -16273,14 +16507,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 633-657 ZOMBIE_PEA_HEAD: ZombieInitialize mVariant=false (655); ReanimShowPrefix HIDDEN anim_hair+anim_head2; anim_head1 IMAGE_BLANK + attached REANIM_PEASHOOTER head. Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw and forces Variant=false via variantChance 0."
       },
       "zomBotany": {
         "headReanim": "PeaShooterSingle",
@@ -16878,14 +17110,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 659-679 ZOMBIE_WALLNUT_HEAD: ZombieInitialize mVariant=false (677); ReanimShowPrefix HIDDEN anim_hair, anim_head, Zombie_tie; Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "zomBotany": {
         "headReanim": "Wallnut",
@@ -17479,14 +17709,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 704-725 ZOMBIE_JALAPENO_HEAD: ZombieInitialize mVariant=false (720); ReanimShowPrefix HIDDEN anim_hair, anim_head, Zombie_tie; Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "zomBotany": {
         "headReanim": "Jalapeno",
@@ -18092,14 +18320,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 727-751 ZOMBIE_GATLING_HEAD: ZombieInitialize mVariant=false (749); ReanimShowPrefix HIDDEN anim_hair, anim_head2; Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "zomBotany": {
         "headReanim": "GatlingPea",
@@ -18698,14 +18924,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 753-777 ZOMBIE_SQUASH_HEAD: ZombieInitialize mVariant=false (775); ReanimShowPrefix HIDDEN anim_hair, anim_head2; Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "zomBotany": {
         "headReanim": "Squash",
@@ -19299,14 +19523,12 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],
-        "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+        "evidence": "1051 Zombie.cpp 681-702 ZOMBIE_TALLNUT_HEAD: ZombieInitialize mVariant=false (699); ReanimShowPrefix HIDDEN anim_hair, anim_head, Zombie_tie; Board::AddZombieInRow 2682 still consumes !Rand(5); port keeps the draw (ActorSimulation.Spawn) and forces Variant=false via variantChance 0 (no anim_tongue, no BRAINS groan)."
       },
       "zomBotany": {
         "headReanim": "Tallnut",
@@ -19687,10 +19909,8 @@
       },
       "attachment": null,
       "appearance": {
-        "variantChance": 0.2,
-        "variantTracks": [
-          "anim_tongue"
-        ],
+        "variantChance": 0,
+        "variantTracks": [],
         "forcedHiddenTracks": [
           "Zombie_mustache"
         ],

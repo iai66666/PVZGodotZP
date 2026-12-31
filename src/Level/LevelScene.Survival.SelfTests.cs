@@ -275,5 +275,7 @@ public partial class LevelScene
             Check("v1.1.0 V110-81 mOutOfMoneyCounter: 70 set, per-Board-Update decrement, red iff >0 && %20<10 (70 black; 69..60 red; 59..50 black; ...; 0 black)",
                 seqOk && set70 && set69 && _runtime.OutOfMoneyCounter == 0 && !_runtime.OutOfMoneyFlashRed);
         }
+
+        RunSurvivalV113SelfTests();
     }
 }

@@ -2408,6 +2408,47 @@ public partial class AudioDirector : Node
         foreach (var pool in bank.Pools) StopFoleyPool(pool, long.MinValue);
     }
 
+    /// <summary>
+    /// v1.1.3 V113-cleanup: stop every transient gameplay sound owned by the finished round /
+    /// old board: all Foley voices of the board bank (dancer / jack-in-the-box / digger loops,
+    /// one-shot foley), DefaultBank foley loops (win music foley, menu foley), the autoload SFX
+    /// one-shots and the persistent sample slots (hugewave etc.). Music states and the UI click
+    /// pool are untouched — the caller's normal music switch (FadeOut(500)+preview / StopMusic
+    /// on restart) keeps ownership of BGM and new UI clicks keep working. Returns stopped voices.
+    /// </summary>
+    public int StopTransientGameplayAudio(FoleyBank? boardBank, string reason)
+    {
+        var stopped = 0;
+        var bankFoley = 0;
+        if (boardBank != null && _banks.Contains(boardBank))
+        {
+            foreach (var pool in boardBank.Pools) bankFoley += pool.Voices.Count;
+            StopAllFoleyVoices(boardBank);
+        }
+        var defaultFoley = 0;
+        foreach (var pool in DefaultBank.Pools) defaultFoley += pool.Voices.Count;
+        StopAllFoleyVoices(DefaultBank);
+        var sfx = 0;
+        foreach (var player in _sfx)
+        {
+            if (!GodotObject.IsInstanceValid(player)) continue;
+            if (player.Playing) stopped++;
+            player.Stop();
+            sfx++;
+        }
+        var persistent = 0;
+        foreach (var player in _persistent.Values)
+        {
+            if (!GodotObject.IsInstanceValid(player)) continue;
+            if (player.Playing) stopped++;
+            player.Stop();
+            persistent++;
+        }
+        GD.Print($"[AUDIO] transient cleanup reason={reason} boardBank={(boardBank != null)} " +
+                 $"bankFoleyVoices={bankFoley} defaultFoleyVoices={defaultFoley} sfxPlayers={sfx} persistentSlots={persistent} stoppedPlaying={stopped}");
+        return stopped;
+    }
+
     // ---------------------------------------------------------------- volumes/buses
 
     public static void EnsureBuses()

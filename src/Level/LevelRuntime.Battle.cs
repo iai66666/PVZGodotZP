@@ -54,7 +54,13 @@ public sealed partial class LevelRuntime
         _shakeSerial = 0;
         // Big Sun only doubles PRODUCED sun (r110 clarification); the starting bank and all
         // seed costs stay exactly as the level defines them.
-        _battleSun = Plan.StartingSun;
+        // v1.1.3 v113-suncarry: 1051 Board::Board 1386-1402 seeds mSunMoney ONCE for a board;
+        // InitSurvivalStage 1277-1304 and StartLevel 1684-1706 never reset it, so a survival
+        // stage>0 keeps the previous stage's remaining sun. The port initializes battle once
+        // (stage 0 / new level / failed restart); keep the guard so a future re-entry cannot
+        // wipe the carried bank on a repick. Every other mode/first battle still seeds startingSun.
+        if (!(IsSurvivalMode && _survivalStage > 0))
+            _battleSun = Plan.StartingSun;
         var index = 0;
         if (_chooserSelected.Count > 0)
         {
@@ -893,6 +899,15 @@ public sealed partial class LevelRuntime
         // actual mSeedType is IMITATER (even though its classification came from the target).
         if (underPlant is { } underImitater && IsImitaterTemplateSnapshot(underImitater)) return false;
         var normalDefinition = normalPlant is { } normal ? SnapshotDefinition(normal) : null;
+        // v1.1.3 V113-firstaid: 1051 Board::CanPlantAt 2882-2900/2952-2959. Purchased First Aid
+        // accepts a damaged same-type normal (WALL_NUT/TALL_NUT) or pumpkin (PUMPKINSHELL) in
+        // its own slot: mPlantHealth < mPlantMaxHealth * 2 / 3 and not GETTING_GRABBED_BY_BUNGEE.
+        // The old plant is Die()d before AddPlant (3906-3918); only the replaced slot is treated
+        // as free below, while terrain/water/roof flower-pot/other occupancy checks still run.
+        var aidReplace = false;
+        var aidReplacePumpkin = false;
+        if (FirstAidPurchased)
+            aidReplace = TryFirstAidReplaceTarget(plantX, gridY, actorDefinition.LegacyId, out _, out aidReplacePumpkin);
         // R148 P48 COB_CANNON: dual Kernel-pult combination on the clicked left cell and the
         // adjacent right column. Both must be KERNEL_PULT, same pot state, neither pumpkin.
         var partnerOffset = actorDefinition.Placement?.UpgradePartnerOffsetX ?? 0;
@@ -931,14 +946,17 @@ public sealed partial class LevelRuntime
         // For every pre-W5 terrain the existing PlantPlacementRules call below is untouched.
         if (Plan.Terrain == TerrainKind.Roof)
         {
+            // 1051 Board.cpp 2886: a normal Cob Cannon rejects a pumpkin shell (also on First Aid).
+            if (aidReplace && aidReplacePumpkin && normalDefinition?.Placement?.BlocksPumpkin == true)
+                return false;
             var underDefinition = underPlant is { } under ? SnapshotDefinition(under) : null;
             var state = new FlowerPotCellState
             {
                 IsRoof = true,
                 IsPool = false,
                 IsDirt = BoardGeometry.PlantRowFor(Plan.Terrain, gridY) == PlantRowType.Dirt,
-                HasNormalPlant = normalPlant is not null,
-                HasPumpkinPlant = pumpkinPlant is not null,
+                HasNormalPlant = normalPlant is not null && !(aidReplace && !aidReplacePumpkin),
+                HasPumpkinPlant = pumpkinPlant is not null && !(aidReplace && aidReplacePumpkin),
                 HasUnderPlant = underPlant is not null,
                 HasFlyingPlant = HasFlyingPlantAt(plantX, gridY),
                 UnderIsFlowerPot = underDefinition?.HasComponent("flowerPot") == true,
@@ -970,14 +988,57 @@ public sealed partial class LevelRuntime
             actorDefinition.Placement?.OnlyOnGround == true,
             actorDefinition.HasComponent("pumpkin"),
             underPlant != null,
-            pumpkinPlant != null,
-            normalPlant != null,
+            pumpkinPlant != null && !(aidReplace && aidReplacePumpkin),
+            normalPlant != null && !(aidReplace && !aidReplacePumpkin),
             normalDefinition?.Placement?.BlocksPumpkin == true,
             normalDefinition?.Placement?.HostsPumpkinWithoutLilypad == true,
             actorDefinition.Placement?.UpgradeFrom ?? string.Empty,
             normalDefinition?.LegacyId ?? string.Empty,
             actorDefinition.Placement?.UpgradesUnderPlant == true,
             underPlant is { } underForPlacement ? SnapshotDefinition(underForPlacement).LegacyId : string.Empty);
+    }
+
+    /// <summary>v1.1.3 V113-firstaid: 1051 Board::CanPlantAt 2896-2900 (pumpkin slot) and
+    /// 2952-2959 (normal slot): WALL_NUT/TALL_NUT/PUMPKINSHELL with STORE_ITEM_FIRSTAID
+    /// purchased replace an existing same-type mSeedType plant when health < 2/3 max and it is
+    /// not GETTING_GRABBED_BY_BUNGEE. After ImitaterMorph (Plant.cpp 4452) the planted target
+    /// actor has mSeedType == target type, so normal and imitated copies compare by target type.</summary>
+    private bool TryFirstAidReplaceTarget(float plantX, int gridY, string plantingLegacyId,
+        out ActorSnapshot target, out bool pumpkinSlot)
+    {
+        target = default;
+        pumpkinSlot = false;
+        if (!FirstAidPurchased || !FirstAidRules.IsAidReplacementTarget(plantingLegacyId))
+            return false;
+        pumpkinSlot = FirstAidRules.IsPumpkin(plantingLegacyId);
+        FindPlantsAtCell(plantX, gridY, out _, out var pumpkinPlant, out var normalPlant);
+        var candidate = pumpkinSlot ? pumpkinPlant : normalPlant;
+        if (candidate is not { } existing)
+            return false;
+        var existingLegacyId = SnapshotDefinition(existing)?.LegacyId;
+        var maxHealth = (Bridge as ActorSceneBridge)?.TryGetActorState(existing.Handle)?.MaxHealth ?? 0;
+        if (!FirstAidRules.CanReplace(FirstAidPurchased, plantingLegacyId, existingLegacyId,
+                existing.Health, maxHealth, existing.OnBungeeState == BungeeComponent.GettingGrabbed))
+            return false;
+        target = existing;
+        return true;
+    }
+
+    /// <summary>v1.1.3 V113-firstaid: 1051 Board::UpdateCursor 3258-3267 (WALLNUT/TALLNUT) and
+    /// the analogous 3269-3279 PUMPKINSHELL branch: holding the effective seed (Imitater -> the
+    /// copied target type) highlights the replaceable same-type plant when CanPlantAt()==OK.</summary>
+    public int FirstAidHoverHandle(BattleCardState card, int gridX, int gridY) =>
+        FirstAidHoverHandle(EffectivePlacementActorId(card), gridX, gridY);
+
+    public int FirstAidHoverHandle(string plantingActorId, int gridX, int gridY)
+    {
+        if (Phase != LevelPhase.Battle || string.IsNullOrEmpty(plantingActorId)) return 0;
+        if (!Bridge.TryGetActorDefinition(plantingActorId, out var actorDefinition)) return 0;
+        if (!IsPlantableTerrain(gridX, gridY)) return 0;
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        if (!TryFirstAidReplaceTarget(plantX, gridY, actorDefinition.LegacyId, out var target, out _))
+            return 0;
+        return CanPlantSeedAt(plantingActorId, gridX, gridY) ? target.Handle : 0;
     }
 
     public bool TryPlant(int slot, int gridX, int gridY)
@@ -1047,6 +1108,16 @@ public sealed partial class LevelRuntime
                 GD.Print($"LEVEL upgrade replace old={replacing.ActorId} handle={replacing.Handle} new={card.ActorId} from={upgradeFrom}" + (upgradePartner is { } pr ? $" partner={pr.ActorId} handle={pr.Handle}" : ""));
             }
         }
+        // v1.1.3 V113-firstaid: 1051 Board::Planting 3906-3918: WALL_NUT/TALL_NUT (normal slot)
+        // and PUMPKINSHELL (pumpkin slot) Die the damaged same-type old plant BEFORE AddPlant.
+        // The new plant spawns at full health; sun/card/cooldown are still spent exactly once below.
+        if (TryFirstAidReplaceTarget(plantX, gridY, plantedDefinition?.LegacyId ?? string.Empty,
+                out var aidReplaced, out _) && Bridge is IActorCombatBridge aidCombat)
+        {
+            aidCombat.ApplyDamageToActor(aidReplaced.Handle, 1_000_000, DamageKind.Shovel);
+            GD.Print($"LEVEL firstaid replace old={aidReplaced.ActorId} handle={aidReplaced.Handle} " +
+                     $"new={card.ActorId} target={card.ImitaterTargetId} grid=({gridX},{gridY})");
+        }
         // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
         // PlantDrawHeightOffset is presentation-only (ActorSprite), not part of State.Y.
         // Source PlantInitialize mPos = (GridToPixelX(theGridX), GridToPixelY(theGridX,theRow)).
@@ -1104,10 +1175,14 @@ public sealed partial class LevelRuntime
         // every other row of the same column that passes the same CanPlantAt predicate (one sun
         // cost, one card use); WALL_NUT/TALL_NUT and PUMPKIN replace their same-kind normal slot.
         ApplyColumnLikePlanting(card, gridX, gridY, placementActorId, imitaterTargetId);
-        // r118 Board::MouseDownWithPlant success branch: ClearAdvice for every water hint.
-        // Local 1051 0x40fd30 clears the water-plant advice BEFORE the tutorial branch; the
-        // tutorial DisplayAdvice uses the same MessageWidget and must survive this plant.
-        ClearBoardAdvice();
+        // v1.1.3 V113-02: 1051 Board::Plant 3857-3879 clears only the 23 planting-hint AdviceTypes
+        // (ClearAdvice 1999-2006 clears only when the requested type equals the displayed
+        // mHelpIndex; the survival stage-clear ADVICE_MORE_ZOMBIES message is AdviceType NONE and
+        // is NOT cleared by planting). Only clear when the current advice is such a hint; never
+        // wipe unrelated board advice (e.g. survival BIG_MIDDLE / tutorial messages are left to
+        // their own source rules).
+        if (IsPlantingHintAdviceKey(BoardAdviceKey))
+            ClearBoardAdvice();
         OnTutorialPlantPlaced(card.SeedId);
         // v1.0.21 Board::AddPlant -> Challenge::PlantAdded 2184-2196 (Seeing Stars only).
         OnSeeingStarsPlantPlaced(gridX, gridY, card.SeedId);

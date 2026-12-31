@@ -428,6 +428,20 @@ public sealed class LevelAudioBridge
             audio.StopFoleyCue(cue, _foleyBank, _boardUpdateCount?.Invoke() ?? 0);
     }
 
+    /// <summary>
+    /// v1.1.3 V113-cleanup: stop every transient gameplay sound of the finished round/old board
+    /// (board foley loops such as FOLEY_DANCER, DefaultBank foley, SFX one-shots, persistent
+    /// sample slots) through the autoload AudioDirector. Music states and UI clicks untouched.
+    /// Silent resume replay has no live audio to stop.
+    /// </summary>
+    public int ClearTransientGameplayAudio(string reason)
+    {
+        if (_silentOutput) return 0;
+        if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio))
+            return audio.StopTransientGameplayAudio(_foleyBank, reason);
+        return 0;
+    }
+
     public void PlaySfxPersistent(string id, float volumeDb)
     {
         if (_silentOutput) return; // non-Foley persistent sample: never audible during replay

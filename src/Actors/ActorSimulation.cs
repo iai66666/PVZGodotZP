@@ -72,9 +72,16 @@ public static partial class ActorSimulation
         // followers are created inside ZombieInitialize(theParentZombie), which passes
         // theVariant=false (Zombie.cpp 524-568); they must not consume another Rand(5).
         var isBobsledFollower = definition.HasComponent("bobsled") && relatedLeaderHandle != 0;
-        if (!isBobsledFollower && definition.Appearance is { VariantChance: > 0f } && actor.IsZombie)
+        if (!isBobsledFollower && actor.IsZombie)
         {
-            actor.Variant = host.Rng.NextBelow(5) == 0;
+            // v1.1.3 tongue/Variant: Board::AddZombieInRow 2682 ALWAYS rolls !Rand(5) before
+            // ZombieInitialize for every zombie (the three Bobsled followers are the only ones
+            // that pass aVariant=false, Board.cpp 2689). Types whose Initialize case forces
+            // mVariant=false (22 types; actors.json appearance.variantChance 0) still consume
+            // this draw — they just never show anim_tongue or use the BRAINS groan pool. So the
+            // roll stays first in the Initialize RNG order before x (Rand(40)) and groan.
+            var variantRoll = host.Rng.NextBelow(5) == 0;
+            actor.Variant = variantRoll && definition.Appearance is { VariantChance: > 0f };
         }
 
         // Local Zombie::Initialize 0x522597..0x522798: mPosX = 780 + Rand(40) (+40 on a flag

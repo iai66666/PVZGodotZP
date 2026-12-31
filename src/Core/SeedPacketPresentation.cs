@@ -13,6 +13,16 @@ public enum SeedPacketFilterKind
     LessWashedOut = 2,
 }
 
+/// <summary>v1.1.3: which art source SeedPacketDrawSeed selects for this packet at the
+/// effective graphics scale. 1051 SeedPacket.cpp:216-286 draws the pre-baked
+/// IMAGE_PACKET_PLANTS cel while g->mScaleX &lt;= 1 for the 13 sheet-backed seeds (and for an
+/// Imitater copying one of them); otherwise Plant::DrawSeedType uses the reanim cache.</summary>
+public enum SeedPacketArtSource
+{
+    ReanimCache = 0,
+    PacketPlantsCel = 1,
+}
+
 /// <summary>v1.1.2: the single pure result of resolving one displayed seed packet.
 /// Identity, Imitater target, filter, base cel, displayed cost and ShowPrice are decided only
 /// here; callers may only vary position/scale/clip/alpha/style (grayness/cooldown/selected/DrawCost).</summary>
@@ -86,6 +96,23 @@ public static class SeedPacketPresentation
 
     public static SeedPacketFilterKind FilterFor(string? targetId) =>
         IsLessWashedImitaterTarget(targetId) ? SeedPacketFilterKind.LessWashedOut : SeedPacketFilterKind.WashedOut;
+
+    /// <summary>v1.1.3 SeedPacketDrawSeed (1051 SeedPacket.cpp:214-286): the 13
+    /// cards.json actorCardArt packet_plants cels are drawn directly when the graphics scale
+    /// is &lt;= 1 (800x600); at &gt;1 (1280/1920 window in this port) the caller keeps the port
+    /// HD reanim-cache path. The test is on the Imitater target identity (aSeedType is
+    /// replaced before the source switch), so an Imitater copying e.g. MELON_PULT/POTATO_MINE
+    /// uses the target cel at 800 and its resolved wash filter still applies to that cel.
+    /// (The 1051 ImitaterDialog only offers target seeds 0..&lt;SEED_GATLINGPEA, so store
+    /// seeds such as WINTER_MELON are resolvable here but not selectable in that dialog.)</summary>
+    public static SeedPacketArtSource ResolveArtSource(SeedPacketFace face, float graphicsScale)
+    {
+        var art = face.ArtIdentity;
+        if (art != null && art.HasSheetArt && float.IsFinite(graphicsScale) && graphicsScale > 0f &&
+            graphicsScale <= art.SheetMaxScale + 1e-6f)
+            return SeedPacketArtSource.PacketPlantsCel;
+        return SeedPacketArtSource.ReanimCache;
+    }
 
     /// <summary>Resolve a card id against the canonical CardCatalog, then the special-card
     /// table. Returns null for unknown ids (the renderer keeps its historical graceful fallback).</summary>

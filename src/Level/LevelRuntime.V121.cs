@@ -44,7 +44,12 @@ public sealed partial class LevelRuntime
     {
         if (!ColumnLikeActive || Bridge is not IActorCombatBridge combat)
             return;
-        var isPumpkin = string.Equals(card.CardId, "PUMPKIN", StringComparison.OrdinalIgnoreCase);
+        // 1051 Board::Planting 3703 uses aPlantingSeedType = GetSeedTypeInCursor(): an Imitater
+        // card is its copied target type. The source column loop (3982-3988) kills the same-kind
+        // plant using that effective type, not the IMITATER packet id.
+        Bridge.TryGetActorDefinition(placementActorId, out var placedDefinition);
+        var placementSeedId = placedDefinition?.LegacyId ?? card.CardId;
+        var isPumpkin = FirstAidRules.IsPumpkin(placementSeedId);
         var rowX = BoardGeometry.GridToPixelX(gridX);
         for (var row = 0; row < Plan.Rows; row++)
         {
@@ -53,11 +58,11 @@ public sealed partial class LevelRuntime
             if (!CanPlantSeedAt(placementActorId, gridX, row))
                 continue;
             FindPlantsAtCell(rowX, row, out _, out var pumpkinPlant, out var normalPlant);
-            if (ColumnReplaceSameNormal.Contains(card.CardId) && normalPlant is { } normal &&
-                string.Equals(SnapshotDefinition(normal).LegacyId, card.CardId, StringComparison.OrdinalIgnoreCase))
+            if (ColumnReplaceSameNormal.Contains(placementSeedId) && normalPlant is { } normal &&
+                string.Equals(SnapshotDefinition(normal).LegacyId, placementSeedId, StringComparison.OrdinalIgnoreCase))
                 combat.ApplyDamageToActor(normal.Handle, 1_000_000, DamageKind.Shovel);
             if (isPumpkin && pumpkinPlant is { } pumpkin &&
-                string.Equals(SnapshotDefinition(pumpkin).LegacyId, card.CardId, StringComparison.OrdinalIgnoreCase))
+                string.Equals(SnapshotDefinition(pumpkin).LegacyId, placementSeedId, StringComparison.OrdinalIgnoreCase))
                 combat.ApplyDamageToActor(pumpkin.Handle, 1_000_000, DamageKind.Shovel);
             var rowY = BoardGeometry.GridToPixelY(gridX, row, Plan.Terrain);
             var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, rowX, rowY, row,

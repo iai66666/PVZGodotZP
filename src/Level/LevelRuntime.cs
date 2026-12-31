@@ -129,10 +129,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
         int survivalPageTrophiesBefore = 0,
         bool vasebreakerPreviouslyBeaten = false,
         int survivalPlayerId = 0,
-        bool izombiePreviouslyBeaten = false)
+        bool izombiePreviouslyBeaten = false,
+        bool firstAidPurchased = false)
     {
         PoolCleanerOwned = poolCleanerOwned;
         RoofCleanerOwned = roofCleanerOwned;
+        FirstAidPurchased = firstAidPurchased;
         SawYetiBeforePick = sawYeti;
         _deferResumeAudio = deferStartupAudio;
         Data = data;
@@ -455,6 +457,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>W5: GameConfig StoreItem STORE_ITEM_ROOF_CLEANER purchased; without it a roof board
     /// has no mowers at all (Board.cpp InitLawnMowers 1616-1637).</summary>
     public bool RoofCleanerOwned { get; }
+    /// <summary>v1.1.3 V113-firstaid: 1051 Board::CanPlantAt 2882 reads
+    /// mApp->mPlayerInfo->mPurchases[STORE_ITEM_FIRSTAID] > 0. LevelScene passes the persisted
+    /// UserProfile.StorePurchases value (FIRSTAID store item, 200 coins); never Unlocks.</summary>
+    public bool FirstAidPurchased { get; }
 
     public int Tick { get; private set; }
     /// <summary>R103: the one authoritative logical 100Hz counter (SimClock.Tick); continues
@@ -704,6 +710,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private float _lastZombieY = 240f;
 
     public int Sun => _battleSun;
+    /// <summary>
+    /// v1.1.3 v113-suncarry: 1051 Board::mSunMoney is created once in Board::Board 1386-1402 and
+    /// is neither reset by Board::InitSurvivalStage 1277-1304 nor Board::StartLevel 1684-1706.
+    /// SeedBank::Draw SeedPacket.cpp 962-972 draws max(mSunMoney,0) with the same value in the
+    /// chooser preview bank, the pan-left/LawnLay/Ready bank and the battle HUD. The port only
+    /// seeds _battleSun when InitializeBattle runs (battle start), so before the first battle
+    /// the displayed bank value is the level's startingSun; from a survival stage>0 onward it is
+    /// the carried _battleSun in every phase (Intro/Chooser/LawnLay/ReadySetPlant/Battle/Won).
+    /// </summary>
+    public static int ResolveSeedBankDisplaySun(LevelPhase phase, bool isSurvivalMode, int survivalStage,
+        int battleSun, int startingSun) =>
+        phase == LevelPhase.Battle || (isSurvivalMode && survivalStage > 0) ? battleSun : startingSun;
+    /// <summary>True displayed bank sun (SeedBank::Draw mSunMoney) for HUD/preview draws.</summary>
+    public int SeedBankDisplaySun => ResolveSeedBankDisplaySun(Phase, IsSurvivalMode, _survivalStage, _battleSun, Plan.StartingSun);
     /// <summary>Board::CountSunBeingCollected: sun already picked up and flying to the bank.</summary>
     public int SunBeingCollected
     {

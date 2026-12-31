@@ -1963,6 +1963,19 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return true;
     }
 
+    /// <summary>v1.1.3 v113-bowlingplants: Wall-nut Bowling nuts are real plant actors (P_04 /
+    /// P_50 / P_51) in the unified plant list, but the mode keeps its already-validated
+    /// ReanimPlayer rolling visuals (_bowlingNutNodes) and the manual shadow layer. Hide the
+    /// plant actor's own presentation so nothing is drawn twice. Presentation only; state,
+    /// components and plant queries are untouched.</summary>
+    public bool SetActorPresentationVisible(int handle, bool visible)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return false;
+        actor.Visible = visible;
+        return true;
+    }
+
     /// <summary>v1.0.21 Challenge::UpdatePortal zombie branch: mX/mPosX, SetRow, mY/mPosY,
     /// mLastPortalX then refresh the visual root (same as SetRow's render-order rewrite).</summary>
     public bool TeleportZombieForPortal(int handle, float x, int row, float y, int lastPortalX)

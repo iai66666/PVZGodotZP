@@ -39,9 +39,20 @@ public sealed class SeedPacketPlantArt
     /// Same cache geometry/content as NativeFrame at twice the density, drawn into the
     /// same original card rectangle so 1600x1200 windows and award growth sample real detail.</summary>
     public Texture2D? HighResolutionFrame { get; init; }
-    /// <summary>Raster cache size (normally 120x120); opaque bounds below are in these texels.</summary>
+    /// <summary>Raster cache size (canonical 120x120 etc. plus any v1.1.3 overflow guard pads);
+    /// opaque bounds below are in these (expanded) texels.</summary>
     public int NativeWidth { get; init; }
     public int NativeHeight { get; init; }
+    /// <summary>v1.1.3: transparent guard margins added around the canonical ReanimatorCache
+    /// rectangle so reanimated parts that extend past it (e.g. WINTER_MELON idle top -6.9px,
+    /// KERNEL_PULT idle left -2px) are not clipped. The Rasterize placement origin is shifted
+    /// by (left, top); ResolveActorArtLayout subtracts the same cache pixels from the frame
+    /// position so every previously visible pixel stays at its old card-local coordinate and
+    /// only the formerly clipped content is added. Cards that fit get zero pads.</summary>
+    public int CachePadLeft { get; init; }
+    public int CachePadTop { get; init; }
+    public int CachePadRight { get; init; }
+    public int CachePadBottom { get; init; }
     /// <summary>Opaque content bounds of the cached frame (alpha &gt;= 8/255), right/bottom exclusive.</summary>
     public int ContentLeft { get; init; }
     public int ContentTop { get; init; }
@@ -124,9 +135,10 @@ public sealed class RuntimeSeedPacketRenderer
     public int ArtCacheMisses { get; private set; }
     public string LastRebuildReason { get; private set; } = string.Empty;
     public IReadOnlyDictionary<string, SeedPacketPlantArt> CachedArt => _art;
-    /// <summary>r107/r115 diagnostic: illustration source chosen by the last DrawCore call: "reanim"
-    /// (cached HighResolutionFrame), "image", "sheet" (fallback pre-baked packet_plants.png cel
-    /// only when no cached reanim exists), or "none". Reanimated cards use "reanim" in both HD modes.</summary>
+    /// <summary>Illustration source chosen by the last DrawCore call: "reanim" (cached
+    /// HighResolutionFrame), "image", "sheet" (packet_plants.png cel: the 1051 primary art
+    /// source for the 13 sheet seeds at graphics scale &lt;= 1, and the fallback when no cached
+    /// reanim exists), or "none".</summary>
     public string LastIllustrationSource { get; private set; } = string.Empty;
     /// <summary>R142 diagnostic: background source used by the last DrawCore: "larger-mip",
     /// "larger", "seeds" fallback, or "solid".</summary>
@@ -139,6 +151,10 @@ public sealed class RuntimeSeedPacketRenderer
     public SeedPacketFilterKind LastImitaterFilter { get; private set; }
     /// <summary>v1.1.2 diagnostic: base/cel/art identities and cost resolved for the last face.</summary>
     public string LastFaceBaseId { get; private set; } = string.Empty;
+    /// <summary>v1.1.3 diagnostic: effective graphics scale (root viewport canvas_items stretch)
+    /// and the art source SeedPacketDrawSeed resolves for the last Actor/Reanim card.</summary>
+    public float LastGraphicsScale { get; private set; } = 1f;
+    public SeedPacketArtSource LastArtSource { get; private set; } = SeedPacketArtSource.ReanimCache;
 
     /// <summary>
     /// Nominal sun price of a card: plants.json plants use the live GameData.PlantDef.Cost
@@ -197,7 +213,13 @@ public sealed class RuntimeSeedPacketRenderer
     /// animation start/time, tint and every drawn part's texture object id, cel, alpha and
     /// transform, so retargeting a reanim texture or changing tint rebuilds on next Draw.
     /// </summary>
-    public bool TryGetPlantArt(string seedId, out SeedPacketPlantArt art)
+    public bool TryGetPlantArt(string seedId, out SeedPacketPlantArt art) => TryGetPlantArt(seedId, false, out art);
+
+    /// <summary>v1.1.3: overflowGuard=true builds/uses the &gt;1 variant whose ReanimatorCache
+    /// buffer is enlarged by transparent guard margins around every part quad that overflows
+    /// the canonical 1051 cache rectangle (WINTER_MELON/TALL_NUT/COFFEE_BEAN). The canonical
+    /// (false) variant is unchanged and is what the &lt;=1 path and all old callers use.</summary>
+    public bool TryGetPlantArt(string seedId, bool overflowGuard, out SeedPacketPlantArt art)
     {
         ArtRequests++;
         if (!TryResolveParts(seedId, out var resolved))
@@ -205,11 +227,13 @@ public sealed class RuntimeSeedPacketRenderer
             art = new SeedPacketPlantArt { SeedId = seedId };
             return false;
         }
-        return BuildOrReuseArt(seedId, resolved, out art);
+        return BuildOrReuseArt(seedId, resolved, overflowGuard, out art);
     }
 
     /// <summary>CardIdentity overload: drawable art for Actor / explicit Reanim cards.</summary>
-    public bool TryGetCardArt(CardIdentity identity, out SeedPacketPlantArt art)
+    public bool TryGetCardArt(CardIdentity identity, out SeedPacketPlantArt art) => TryGetCardArt(identity, false, out art);
+
+    public bool TryGetCardArt(CardIdentity identity, bool overflowGuard, out SeedPacketPlantArt art)
     {
         ArtRequests++;
         if (identity == null || string.IsNullOrWhiteSpace(identity.Id) || !TryResolveParts(identity, out var resolved))
@@ -217,14 +241,19 @@ public sealed class RuntimeSeedPacketRenderer
             art = new SeedPacketPlantArt { SeedId = identity?.Id ?? string.Empty };
             return false;
         }
-        return BuildOrReuseArt(identity.Id, resolved, out art);
+        return BuildOrReuseArt(identity.Id, resolved, overflowGuard, out art);
     }
 
-    public bool TryGetCardArt(string cardId, out SeedPacketPlantArt art) => TryGetPlantArt(cardId, out art);
+    public bool TryGetCardArt(string cardId, out SeedPacketPlantArt art) => TryGetPlantArt(cardId, false, out art);
 
-    private bool BuildOrReuseArt(string cardId, ResolvedParts resolved, out SeedPacketPlantArt art)
+    private bool BuildOrReuseArt(string cardId, ResolvedParts resolved, bool overflowGuard, out SeedPacketPlantArt art)
     {
-        if (_art.TryGetValue(cardId, out var cached) &&
+        // v1.1.3: canonical and overflow-guard variants are cached separately. The &lt;=1
+        // path/DrawCore and old callers use the canonical variant; only the &gt;1 HD cache
+        // branch asks for the guard variant, so every 800 rendering stays byte-identical
+        // to the pre-v1.1.3 canonical cache (and the 13 packet_plants cards use cels there).
+        var cacheKey = overflowGuard ? cardId + "|overflow-guard" : cardId;
+        if (_art.TryGetValue(cacheKey, out var cached) &&
             string.Equals(cached.SourceKey, resolved.Key, StringComparison.Ordinal))
         {
             ArtCacheHits++;
@@ -232,8 +261,8 @@ public sealed class RuntimeSeedPacketRenderer
             return cached.HasPlant;
         }
 
-        var hadPrevious = _art.TryGetValue(cardId, out var previous);
-        if (_failKeys.TryGetValue(cardId, out var failedKey) && failedKey == resolved.Key)
+        var hadPrevious = _art.TryGetValue(cacheKey, out var previous);
+        if (_failKeys.TryGetValue(cacheKey, out var failedKey) && failedKey == resolved.Key)
         {
             art = previous ?? new SeedPacketPlantArt { SeedId = cardId };
             return false;
@@ -244,8 +273,23 @@ public sealed class RuntimeSeedPacketRenderer
         {
             var cacheW = resolved.CacheWidth > 0 ? resolved.CacheWidth : NativeFrameSize;
             var cacheH = resolved.CacheHeight > 0 ? resolved.CacheHeight : NativeFrameSize;
-            var pixels = Rasterize(resolved.Parts, cacheW, cacheH, resolved.Tint,
-                resolved.CacheOriginX, resolved.CacheOriginY, resolved.CacheScaleX, resolved.CacheScaleY,
+            // v1.1.3: only the >1 overflow-guard variant includes transformed part quads that
+            // reach past the canonical ReanimatorCache rectangle (transparent margin), keeping
+            // the old cache pixel -> card mapping unchanged in ResolveActorArtLayout. The
+            // canonical/<=1 variant has no pads and is byte-identical to pre-v1.1.3.
+            var padLeft = 0; var padTop = 0; var padRight = 0; var padBottom = 0;
+            if (overflowGuard)
+            {
+                MeasureCacheOverflow(resolved.Parts, resolved.CacheOriginX, resolved.CacheOriginY,
+                    resolved.CacheScaleX, resolved.CacheScaleY, cacheW, cacheH,
+                    out padLeft, out padTop, out padRight, out padBottom);
+            }
+            var rasterW = cacheW + padLeft + padRight;
+            var rasterH = cacheH + padTop + padBottom;
+            var originX = resolved.CacheOriginX + padLeft;
+            var originY = resolved.CacheOriginY + padTop;
+            var pixels = Rasterize(resolved.Parts, rasterW, rasterH, resolved.Tint,
+                originX, originY, resolved.CacheScaleX, resolved.CacheScaleY,
                 out var width, out var height);
             FindOpaqueBounds(pixels, width, height, out var contentLeft, out var contentTop,
                 out var contentRight, out var contentBottom);
@@ -256,8 +300,8 @@ public sealed class RuntimeSeedPacketRenderer
             // the screen when the original reanim cache exists. Rasterize the exact same
             // parts/placement/tint at 2x cache density; DrawCore maps it to the unchanged
             // layout rectangle, so positions/offsets/fits keep their original 1x data.
-            var hdPixels = Rasterize(resolved.Parts, cacheW * HighResolutionFrameScale, cacheH * HighResolutionFrameScale, resolved.Tint,
-                resolved.CacheOriginX * HighResolutionFrameScale, resolved.CacheOriginY * HighResolutionFrameScale,
+            var hdPixels = Rasterize(resolved.Parts, rasterW * HighResolutionFrameScale, rasterH * HighResolutionFrameScale, resolved.Tint,
+                originX * HighResolutionFrameScale, originY * HighResolutionFrameScale,
                 resolved.CacheScaleX * HighResolutionFrameScale, resolved.CacheScaleY * HighResolutionFrameScale,
                 out var hdWidth, out var hdHeight);
             var highResolution = CreateTexture(hdPixels, hdWidth, hdHeight);
@@ -281,13 +325,17 @@ public sealed class RuntimeSeedPacketRenderer
                 HighResolutionFrame = highResolution,
                 NativeWidth = width,
                 NativeHeight = height,
+                CachePadLeft = padLeft,
+                CachePadTop = padTop,
+                CachePadRight = padRight,
+                CachePadBottom = padBottom,
                 ContentLeft = contentLeft,
                 ContentTop = contentTop,
                 ContentRight = contentRight,
                 ContentBottom = contentBottom,
             };
-            _art[cardId] = built;
-            _failKeys.Remove(cardId);
+            _art[cacheKey] = built;
+            _failKeys.Remove(cacheKey);
             RasterizedCount++;
             LastRebuildReason = hadPrevious ? "source-key-changed" : "first-build";
             GD.Print($"SEEDPACKET r26 frame card={cardId} kind={resolved.Kind} actor={resolved.Actor?.Id ?? "-"} " +
@@ -295,7 +343,8 @@ public sealed class RuntimeSeedPacketRenderer
                      $"(animTime={F(built.BodyAnimTime)}) " +
                      $"head={built.HeadDefinition}/{built.HeadAnimation}@{built.HeadStartFrame} " +
                      $"tint={resolved.Tint.R},{resolved.Tint.G},{resolved.Tint.B},{resolved.Tint.A} " +
-                     $"parts={built.PartCount} symbols={built.ImageSymbols.Count} hd={hdWidth}x{hdHeight} key={built.SourceDigest} " +
+                     $"parts={built.PartCount} symbols={built.ImageSymbols.Count} hd={hdWidth}x{hdHeight} " +
+                     $"pads=({padLeft},{padTop},{padRight},{padBottom}) guard={overflowGuard} key={built.SourceDigest} " +
                      $"rebuild={(hadPrevious ? "changed" : "first")} rasterized={RasterizedCount}");
             art = built;
             return true;
@@ -304,7 +353,7 @@ public sealed class RuntimeSeedPacketRenderer
         {
             WarnOnce($"build:{cardId}:{exception.Message}",
                 $"SEEDPACKET r26 frame build failed card={cardId}: {exception.Message}");
-            _failKeys[cardId] = resolved.Key;
+            _failKeys[cacheKey] = resolved.Key;
             art = previous ?? new SeedPacketPlantArt { SeedId = cardId };
             return false;
         }
@@ -425,16 +474,26 @@ public sealed class RuntimeSeedPacketRenderer
             // 120x120 plant anchor/padding. The rasterised cache size is the identity's
             // ActorArtCacheWidth/Height (200/210); the source scale values (e.g. normal .35,
             // Gargantuar .23) are the absolute graphics scale stored in ArtScaleX/Y.
-            var zLeft = identity.ArtOffsetX;
-            var zTop = identity.ArtOffsetY + 1f;
+            // v1.1.3 overflow guard: the buffer (and origin) grew by CachePad*, so shift the
+            // frame left/up by the same cache pixels to keep old content at its old position.
+            var zLeft = identity.ArtOffsetX - art.CachePadLeft * baseScaleX;
+            var zTop = identity.ArtOffsetY + 1f - art.CachePadTop * baseScaleY;
             var zW = Math.Max(1, art.NativeWidth) * baseScaleX;
             var zH = Math.Max(1, art.NativeHeight) * baseScaleY;
             return new SeedPacketArtLayout(zLeft, zTop, zW, zH, false, 1f, UseNativeFrame: true);
         }
+        // v1.1.3 overflow guard: art.NativeWidth/Height include CachePad* on overflowing
+        // sides, and the raster origin was shifted by the same pads. Each cache texel maps at
+        // PlantScale*baseScale; subtract pad*that from the frame position so a canonical cache
+        // pixel lands at exactly its old card-local coordinate (old visible pixels do not move;
+        // the widened frame only adds the formerly clipped content above/left). Cards without
+        // overflow have zero pads and keep the exact pre-v1.1.3 rectangle.
         var frameLeft = SeedPacketLayout.PlantOffsetX + baseOffsetX -
-                        SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleX;
+                        SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleX -
+                        art.CachePadLeft * SeedPacketLayout.PlantScale * baseScaleX;
         var frameTop = SeedPacketLayout.PlantOffsetY + baseOffsetY -
-                       SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleY;
+                       SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleY -
+                       art.CachePadTop * SeedPacketLayout.PlantScale * baseScaleY;
         // R152: baseScale is relative to120 (@.5 =>60px). Wide native buffers scale the
         // actual frame:160@.35=56, 200@.26=52; frameWidth=60*relative*(native/120).
         var nativeRatioX = Math.Max(1, art.NativeWidth) / (float)SeedPacketLayout.CachedFrameSize;
@@ -555,17 +614,49 @@ public sealed class RuntimeSeedPacketRenderer
         }
         else if (drawArt && artIdentity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
         {
-            // r115 user rule: packet art follows the Almanac/other packets, not r95's pre-baked
-            // packet_plants.png cel. All reanimated cards use the cached reanim frame
-            // (HighResolutionFrame: exact reanim first frame at 2x cache density, mapped to the
-            // original layout rectangle) at every packet scale and in both HD modes. The old
-            // <=1x sheet-first branch bypassed it for Chomper/Hypno/PotatoMine when HD was OFF,
-            // so those three 50x70 cels became blurry next to the other reanim-rendered cards.
-            // A sheet is now only the last-resort fallback for an Actor with no usable reanim
-            // cache (for example the original sheet-only cards). It never outranks a cached frame.
-            var allowOriginalSheet = artIdentity.ArtKind == CardArtKind.Actor && artIdentity.HasSheetArt &&
-                                     scale <= artIdentity.SheetMaxScale + 1e-6f;
-            if (TryGetCardArt(artIdentity, out var art) && art.HasPlant)
+            // v1.1.3 (1051 SeedPacketDrawSeed 0x487380, SeedPacket.cpp:214-286): when the
+            // effective graphics scale is <= 1 the 13 sheet-backed seeds draw their pre-baked
+            // IMAGE_PACKET_PLANTS cel (WINTER_MELON=11, MELON_PULT=10, COB_CANNON=7, ...);
+            // above 1 they use the port HD reanim cache. The port's packet draw scale is the
+            // 800x600 logical card scale, so the source g->mScaleX equivalent is the root
+            // viewport canvas_items stretch (800x600=1, 1280x720=1.2, 1920x1080=1.8).
+            // artIdentity is already the Imitater target, so the same split and the resolved
+            // wash filter apply to a copied seed (e.g. Imitater->MELON_PULT uses washed cel 10,
+            // Imitater->POTATO_MINE less-washed cel 0; non-Imitater cards have filter None).
+            var graphicsScale = EffectiveGraphicsScale(canvas);
+            var artSource = SeedPacketPresentation.ResolveArtSource(face, graphicsScale);
+            LastGraphicsScale = graphicsScale;
+            LastArtSource = artSource;
+            var usePacketPlantsCel = artSource == SeedPacketArtSource.PacketPlantsCel;
+            var overflowGuard = graphicsScale > 1f + 1e-6f;
+            var usedSheet = false;
+            if (usePacketPlantsCel && TryResolveSheetArt(artIdentity, out var sheetCel, out var sheetCelRect))
+            {
+                // SeedPacketDrawSeed:218-226 applies the Imitater wash to the packet_plants
+                // image itself; filter the whole 650x70 sheet once and draw the target cel.
+                var filtered = sheetCel;
+                if (face.Filter != SeedPacketFilterKind.None)
+                {
+                    var lessWashed = face.Filter == SeedPacketFilterKind.LessWashedOut;
+                    var washKey = $"sheet|{artIdentity.Id}|{artIdentity.SheetTexture}|{artIdentity.SheetColumn},{artIdentity.SheetRow}|" +
+                                  (lessWashed ? "less" : "washed");
+                    if (!_washedTargetArt.TryGetValue(washKey, out var washedSheet) ||
+                        !string.Equals(washedSheet.SourceKey, washKey, StringComparison.Ordinal))
+                    {
+                        washedSheet = (washKey, BakeWashedOutArt(sheetCel, lessWashed));
+                        _washedTargetArt[washKey] = washedSheet;
+                    }
+                    filtered = washedSheet.Texture;
+                }
+                artTexture = filtered;
+                sheetSource = sheetCelRect;
+                artIsSheet = true;
+                artRect = new Rect2(x, y, w, h);
+                LastIllustrationSource = "sheet";
+                usedSheet = true;
+                DrawTextureRegionClipped(canvas, artTexture, artRect, sheetSource, tint, clipRect);
+            }
+            if (!usedSheet && TryGetCardArt(artIdentity, overflowGuard, out var art) && art.HasPlant)
             {
                 // DrawCachedPlant: the 120x120 original cache has -20,-20 padding → at 1x
                 // default 60x60 at card-local (-5,-1), reanim origin (5,9). Actor card data
@@ -589,7 +680,9 @@ public sealed class RuntimeSeedPacketRenderer
                     // (sat*.3, lum*1.2). The filter choice comes from the shared resolver; this
                     // renderer only bakes/caches the texture.
                     var lessWashed = face.Filter == SeedPacketFilterKind.LessWashedOut;
-                    var washedKey = art.SourceKey + (lessWashed ? "|im-imitater-less" : "|im-imitater-washed");
+                    var washedKey = art.SourceKey +
+                                     $"|pads={art.CachePadLeft},{art.CachePadTop},{art.CachePadRight},{art.CachePadBottom}" +
+                                     (lessWashed ? "|im-imitater-less" : "|im-imitater-washed");
                     if (!_washedTargetArt.TryGetValue(artIdentity.Id, out var washed) ||
                         !string.Equals(washed.SourceKey, washedKey, StringComparison.Ordinal))
                     {
@@ -606,7 +699,8 @@ public sealed class RuntimeSeedPacketRenderer
                 else
                     DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
             }
-            else if (allowOriginalSheet &&
+            else if (!usedSheet && !usePacketPlantsCel && artIdentity.ArtKind == CardArtKind.Actor && artIdentity.HasSheetArt &&
+                     scale <= artIdentity.SheetMaxScale + 1e-6f &&
                      TryResolveSheetArt(artIdentity, out var sheetFallback, out var sheetFallbackRect))
             {
                 // Last-resort only: this Actor has no reanim cache at all (sheet-only cards, or
@@ -963,6 +1057,26 @@ public sealed class RuntimeSeedPacketRenderer
             return null;
         var normalized = imageFile.Replace('\\', '/').TrimStart('/');
         return _assets.Menu.Texture(normalized);
+    }
+
+    /// <summary>v1.1.3: the port draws packets at the fixed 800x600 logical scale, while the
+    /// original SeedPacketDrawSeed compares g->mScaleX with 1 to choose between the
+    /// packet_plants cel and the reanim cache. The equivalent here is the root viewport
+    /// final-transform scale (canvas_items stretch): 800x600=1, 1280x720=1.2, 1920x1080=1.8.
+    /// Falls back to physical/logical height for headless/edge cases.</summary>
+    private static float EffectiveGraphicsScale(CanvasItem canvas)
+    {
+        var viewport = canvas.GetViewport();
+        if (viewport == null)
+            return 1f;
+        var sy = MathF.Abs(viewport.GetFinalTransform().Scale.Y);
+        if (float.IsFinite(sy) && sy > 0.0001f)
+            return sy;
+        var visible = viewport.GetVisibleRect().Size.Y;
+        var window = viewport.GetWindow();
+        if (window != null && visible > 0.0001f && window.Size.Y > 0)
+            return window.Size.Y / visible;
+        return 1f;
     }
 
     /// <summary>
@@ -1450,6 +1564,67 @@ public sealed class RuntimeSeedPacketRenderer
                 Symbol = frame.Image,
             });
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.1.3 cache overflow guard (reanim parts may extend past the 1051 cache rect)
+    // ---------------------------------------------------------------------
+    private const int MaxCacheOverflowPad = 64;
+
+    /// <summary>ceil(overflow)+1 rounded up to even (keeps canonical even cache sizes even),
+    /// capped at 64px per side. Zero/negative/non-finite overflow means no pad.</summary>
+    private static int CachePadFor(float overflow)
+    {
+        if (!(overflow > 0.001f) || !float.IsFinite(overflow))
+            return 0;
+        var guard = (int)MathF.Ceiling(overflow) + 1;
+        if ((guard & 1) != 0) guard++;
+        return Math.Min(guard, MaxCacheOverflowPad);
+    }
+
+    /// <summary>Measure every visible part quad (same placement and cel bounds Rasterize uses)
+    /// against the canonical cache rectangle. Any side that overflows gets a transparent guard
+    /// margin (ceil(overflow)+1, even) so the rasterizer never clips a transformed part. The
+    /// 1051 ReanimatorCache rectangle/scale/placement stay the authoritative geometry; the guard
+    /// only stops our port's cache-everywhere rendering (r115, kept for &gt;1 HD) from losing the
+    /// pixels the original 1051 &lt;=1x packet_plants cel carries complete.</summary>
+    private static void MeasureCacheOverflow(List<Part> parts, float originX, float originY,
+        float scaleX, float scaleY, int width, int height,
+        out int padLeft, out int padTop, out int padRight, out int padBottom)
+    {
+        var placement = new Transform2D(new Vector2(scaleX, 0f), new Vector2(0f, scaleY),
+            new Vector2(originX, originY));
+        var minX = float.PositiveInfinity;
+        var minY = float.PositiveInfinity;
+        var maxX = float.NegativeInfinity;
+        var maxY = float.NegativeInfinity;
+        foreach (var part in parts)
+        {
+            var info = part.Info;
+            var celX = part.Cel * info.CelWidth;
+            var celW = Math.Min(info.CelWidth, info.Texture.GetWidth() - celX);
+            var celH = Math.Min(info.CelHeight, info.Texture.GetHeight());
+            if (celW <= 0 || celH <= 0)
+                continue;
+            var transform = placement * part.Transform;
+            for (var i = 0; i < 4; i++)
+            {
+                var point = transform * new Vector2((i == 1 || i == 3) ? celW : 0f, i >= 2 ? celH : 0f);
+                minX = MathF.Min(minX, point.X);
+                maxX = MathF.Max(maxX, point.X);
+                minY = MathF.Min(minY, point.Y);
+                maxY = MathF.Max(maxY, point.Y);
+            }
+        }
+        if (float.IsInfinity(minX))
+        {
+            padLeft = padTop = padRight = padBottom = 0;
+            return;
+        }
+        padLeft = CachePadFor(-minX);
+        padTop = CachePadFor(-minY);
+        padRight = CachePadFor(maxX - width);
+        padBottom = CachePadFor(maxY - height);
     }
 
     // ---------------------------------------------------------------------
