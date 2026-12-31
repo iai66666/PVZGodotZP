@@ -3020,6 +3020,7 @@ public partial class LevelScene
         RunInterpreterSelfTests();
         RunCombatV110SelfTests();
         RunImitaterV110SelfTests(); // v1.1.0 I01/I02/I04/I05
+        RunImitaterLineV111SelfTests(); // v1.1.1 chooser alpha=0 RGB edge-bleed
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

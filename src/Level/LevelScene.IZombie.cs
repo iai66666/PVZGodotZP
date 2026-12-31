@@ -170,7 +170,7 @@ public sealed partial class LevelScene
     private void DrawIZombieHud(CanvasItem canvas, float bankOffset)
     {
         var bankX = _runtime!.SeedBankOffsetX;
-        var bank = _assets.Texture("SeedBank.png");
+        var bank = TransparentEdgeBleed.Load(_assets.Texture("SeedBank.png"), "SeedBank.png", this);
         if (bank != null)
             canvas.DrawTexture(bank, new Vector2(bankX, bankOffset));
         var cards = _runtime.BattleCards;

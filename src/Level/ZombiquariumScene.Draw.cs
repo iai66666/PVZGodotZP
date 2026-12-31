@@ -153,7 +153,7 @@ public partial class ZombiquariumScene
         _wavesideTex = Img("waveside.png");
         _wavecenterTex = Img("wavecenter.png");
         _overlayTex = Img("Background_greenhouse_overlay.jpg");
-        _seedBankTex = Img("SeedBank.png");
+        _seedBankTex = TransparentEdgeBleed.Load(Img("SeedBank.png"), "SeedBank.png", this);
         _seedsTex = Img("seeds.png");
         _brainTex = Img("Brain.png");
         _shadowTex = Img("plantshadow2.png");

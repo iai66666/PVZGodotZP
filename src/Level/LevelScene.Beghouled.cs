@@ -128,7 +128,7 @@ public sealed partial class LevelScene
     private void DrawBeghouledHud(CanvasItem canvas, float bankOffset)
     {
         var bankX = _runtime.SeedBankOffsetX;
-        var bank = _assets.Texture("SeedBank.png");
+        var bank = TransparentEdgeBleed.Load(_assets.Texture("SeedBank.png"), "SeedBank.png", this);
         if (bank != null)
             canvas.DrawTexture(bank, new Vector2(bankX, bankOffset));
         for (var i = 0; i < _runtime.BattleCards.Count; i++)
@@ -186,7 +186,7 @@ public sealed partial class LevelScene
         if (t <= 4750) x = 0f;
         else if (t >= 6000) x = 10f;
         else x = Mathf.Lerp(0f, 10f, BeghouledEaseInOut((t - 4750) / 1250f));
-        var bank = _assets.Texture("SeedBank.png");
+        var bank = TransparentEdgeBleed.Load(_assets.Texture("SeedBank.png"), "SeedBank.png", this);
         if (bank != null) canvas.DrawTexture(bank, new Vector2(x, y));
         if (_fontSun != null)
             _fontSun.DrawCentered(canvas, "0", new Vector2(x + 39f, 73.5f + y), 1f, Colors.Black);

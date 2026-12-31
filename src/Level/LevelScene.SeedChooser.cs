@@ -1518,7 +1518,7 @@ public partial class LevelScene
         if (chooserOwnsBank)
             DrawChooserSeedBank(canvas, required, bankOffsetY);
 
-        var background = _assets.Texture("SeedChooser_Background.png");
+        var background = ChooserEdgeBledTexture("SeedChooser_Background.png");
         if (background != null)
         {
             canvas.DrawTexture(background, new Vector2(ChooserShiftX, SeedChooserLayout.PanelTop + offsetY));
@@ -1531,7 +1531,7 @@ public partial class LevelScene
 
         if (_chooserHasImitater)
         {
-            var addOn = _assets.Texture("SeedChooser_ImitaterAddOn.png");
+            var addOn = ChooserEdgeBledTexture("SeedChooser_ImitaterAddOn.png");
             if (addOn != null)
             {
                 var addOnRect = ChooserRectToScene(SeedChooserLayout.ImitaterAddOnRect, offsetY);
@@ -2082,6 +2082,12 @@ public partial class LevelScene
         return hd;
     }
 
+    /// <summary>v1.1.1: chooser textures with white RGB under alpha=0 are edge-bled
+    /// by the shared TransparentEdgeBleed helper (same root cause as the battle HUD
+    /// SeedBank corners). 800x600 returns the original texture untouched.</summary>
+    private Texture2D? ChooserEdgeBledTexture(string imageName) =>
+        TransparentEdgeBleed.Load(_assets.Texture(imageName), imageName, this);
+
     public bool ChooserImitaterDialogOpenForTest => _chooserImitaterDialogOpen;
     public Rect2 ChooserImitaterDialogRectForTest() => ChooserImitaterDialogRect();
     public Rect2 ChooserImitaterDialogBaseRectForTest() => ChooserImitaterDialogBaseRect();
@@ -2119,7 +2125,7 @@ public partial class LevelScene
         // over the CutScene 4750..6000 ms window, so no frame snaps the slots by 10 px.
         // r107/r108: 16:9 left-anchored chooser + bank, identical to battle DrawHud's DrawSetTransform(-O).
         var bankX = ChooserAnchorX(SeedChooserLayout.SeedBankOffsetX);
-        var bank = _assets.Texture("SeedBank.png");
+        var bank = ChooserEdgeBledTexture("SeedBank.png");
         if (bank != null)
         {
             canvas.DrawTexture(bank, new Vector2(bankX, bankOffsetY));
@@ -2172,8 +2178,8 @@ public partial class LevelScene
                     !_chooserReselectActive && !IsChooserStoreOpen && !_inLevelAlmanacOpen;
         var down = hover && _chooserPressedButton == ChooserButton.Start;
         var image = !enabled
-            ? _assets.Texture("SeedChooser_Button_Disabled.png") ?? _assets.Texture("SeedChooser_Button.png")
-            : _assets.Texture("SeedChooser_Button.png");
+            ? ChooserEdgeBledTexture("SeedChooser_Button_Disabled.png") ?? ChooserEdgeBledTexture("SeedChooser_Button.png")
+            : ChooserEdgeBledTexture("SeedChooser_Button.png");
         var shift = down ? 1f : 0f;
         var drawRect = new Rect2(rect.Position + new Vector2(shift, shift), rect.Size);
         if (image != null)
@@ -2199,7 +2205,7 @@ public partial class LevelScene
 
         if (hover)
         {
-            var glow = _assets.Texture("SeedChooser_Button_Glow.png");
+            var glow = ChooserEdgeBledTexture("SeedChooser_Button_Glow.png");
             if (glow != null)
                 canvas.DrawTextureRect(glow, rect, false, Colors.White);
         }
@@ -2264,8 +2270,8 @@ public partial class LevelScene
     /// the original Button2 has no dedicated disabled texture, so the gray state is explicit.</summary>
     private void DrawChooserSmallButton(CanvasItem canvas, Rect2 rect, string label, bool enabled, bool hover, bool down)
     {
-        var normal = _assets.Texture("SeedChooser_Button2.png");
-        var glow = _assets.Texture("SeedChooser_Button2_Glow.png");
+        var normal = ChooserEdgeBledTexture("SeedChooser_Button2.png");
+        var glow = ChooserEdgeBledTexture("SeedChooser_Button2_Glow.png");
         var image = hover && glow != null ? glow : normal ?? glow;
         var shade = enabled ? Colors.White : new Color(0.62f, 0.62f, 0.62f, 1f);
         if (image != null)

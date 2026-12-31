@@ -7665,7 +7665,8 @@ public partial class LevelScene : Control
         else if (bankVisible)
         {
             var bankX = _runtime.SeedBankOffsetX;
-            var bank = _assets.Texture("SeedBank.png");
+            // v1.1.1: shared alpha=0 RGB edge-bleed (800x600 returns the original texture).
+            var bank = TransparentEdgeBleed.Load(_assets.Texture("SeedBank.png"), "SeedBank.png", this);
             if (bank != null)
                 canvas.DrawTexture(bank, new Vector2(bankX, bankOffset));
 
