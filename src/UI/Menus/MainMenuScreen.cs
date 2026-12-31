@@ -168,7 +168,13 @@ public partial class MainMenuScreen : Control
         adventure.Pressed += OnAdventure;
 
         // R166: restore original per-profile mode locks (fresh profile: all three locked).
-        var profile = UserProfileStore.GetCurrentProfile() ?? UserProfileStore.LoadOrCreate();
+        // v1.1.7 first-run: legacy scene must not create a save; no profile = a fresh in-memory
+        // profile (all modes locked) until the real NewUserDialog naming path writes one.
+        var profile = UserProfileStore.GetCurrentProfile() ?? new UserProfile
+        {
+            Name = "Player",
+            Language = UserProfileStore.ResolveStartupLanguage(),
+        };
         var minigamesLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Minigames);
         var puzzleLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Puzzle);
         var survivalLocked = !ModeUnlockRules.IsModeUnlocked(profile, ModeUnlockKind.Survival);

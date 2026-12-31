@@ -122,23 +122,14 @@ public partial class TitleScreen : Control
 
         _readyMsec = Time.GetTicksMsec();
         ParseStartupArgs();
-        var forceNewProfile = false;
-        string? playerName = null;
-        foreach (var raw in OS.GetCmdlineUserArgs())
-        {
-            if (!raw.StartsWith("--", StringComparison.Ordinal))
-                continue;
-            var text = raw[2..];
-            var equals = text.IndexOf('=');
-            var key = equals < 0 ? text : text[..equals];
-            var value = equals < 0 ? string.Empty : text[(equals + 1)..];
-            if (key.Equals("startup-new-profile", StringComparison.OrdinalIgnoreCase))
-                forceNewProfile = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
-            else if (key.Equals("startup-player-name", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
-                playerName = value;
-        }
-        var profile = UserProfileStore.LoadOrCreate(forceNewProfile, playerName, StartupLanguage.GetCommandLineOverride());
-        _language = profile.Language;
+        // v1.1.7 first-run: the title never creates a save. With no local profile the title
+        // uses the CLI/OS language and the original naming NewUserDialog appears over the
+        // selector after Start (LawnApp.cpp 1245-1260 -> GameSelector.cpp 769-777). Explicit
+        // --startup-new-profile/--startup-player-name automation hooks are consumed by the
+        // selector (TitleScreen only needs a language for its own resources).
+        var titleLanguageOverride = StartupLanguage.GetCommandLineOverride();
+        var existingProfile = UserProfileStore.CurrentOrNull(titleLanguageOverride);
+        _language = existingProfile?.Language ?? UserProfileStore.ResolveStartupLanguage(titleLanguageOverride);
         _assets = new StartupAssets();
         if (!_assets.Validate())
         {

@@ -274,7 +274,11 @@ public sealed class LevelLocalization
         {
             try
             {
-                requested = UserProfileStore.LoadOrCreate().Language;
+                // v1.1.7 first-run: this ctor runs during TitleScene loading; it must never create
+                // or write a profile (LawnApp.cpp 1245-1260 leaves mPlayerInfo null). Pure read;
+                // with no local profile use the OS/session language.
+                requested = UserProfileStore.CurrentOrNull()?.Language ??
+                            UserProfileStore.ResolveStartupLanguage();
             }
             catch (Exception exception)
             {

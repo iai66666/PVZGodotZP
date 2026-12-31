@@ -40,6 +40,13 @@ public partial class ProfileDialogOverlay : Control
     private const int ButtonMinWidth = 71;
     private const int ListRowHeight = 24;
     private const int EditMaxChars = 12;
+    // v1.1.7 (same 1051 LawnDialog rule as v1.0.27 B31 pause dialog): the CN_V2 1051
+    // dialog header face advances 24px while our cn24b pipeline advances 26px, and the
+    // CN dialog body face corresponds to cn13 with the 1051 DwarvenTodcraft15 line spacing
+    // of 24px (not cn15 and not cn13's 19px line box).
+    private const float CnHeaderScale = 24f / 26f;
+    private const float CnHeaderShiftX = 10f;
+    private const float CnBodyLineHeight = 24f;
 
     private enum Mode { UserList, CreateUser, RenameUser, ConfirmDelete, Message }
     public enum DialogAction { None, Ok, Cancel, Yes, No, Rename, Delete }
@@ -143,9 +150,22 @@ public partial class ProfileDialogOverlay : Control
         TextureFilter = TextureFilterEnum.Linear;
         ZIndex = 3000;
         _chinese = Localization?.IsChinese == true;
+        _suppressBackgroundUserDialog = StartInCreateUser;
         LoadFontsAndTextures();
         MouseExited += OnMouseExited;
-        OpenUserList();
+        if (StartInCreateUser)
+        {
+            // v1.1.7: 1051 GameSelector::DoCreateUserDialog -> NewUserDialog (NEW_USER /
+            // PLEASE_ENTER_NAME / OK+CANCEL). With no profile the Cancel path shows the name
+            // error (FinishCreateUserDialog: mPlayerInfo == null), so the dialog cannot dismiss
+            // itself without a name.
+            ReloadProfiles();
+            OpenCreateUser();
+        }
+        else
+        {
+            OpenUserList();
+        }
     }
 
     public override void _ExitTree()
@@ -154,6 +174,14 @@ public partial class ProfileDialogOverlay : Control
         HideMobileKeyboard();
         s_liveDialogs.Remove(this);
     }
+
+    /// <summary>v1.1.7 first-run: the original GameSelector NEW_USER flow opens the NewUserDialog
+    /// directly (CreateUser mode) instead of the "Who are you?" roster. Must be set before AddChild.</summary>
+    public bool StartInCreateUser { get; set; }
+    // v1.1.7 first-run: the original NewUserDialog is opened directly by GameSelector with
+    // mPlayerInfo == null (LawnApp.cpp DoCreateUserDialog); no "Who are you?" UserDialog exists
+    // behind it. Only the Change User flow keeps the UserDialog alive underneath (cn_17/cn_18).
+    private bool _suppressBackgroundUserDialog;
 
     /// <summary>r113: true while the name edit box owns the keyboard (CreateUser/RenameUser).</summary>
     public bool IsEditingName => !_closed && (_mode is Mode.CreateUser or Mode.RenameUser);
@@ -175,7 +203,10 @@ public partial class ProfileDialogOverlay : Control
         if (_chinese)
         {
             _headerFont = Localization?.HintFont ?? Localization?.Font;
-            _linesFont = Localization?.OptionsFont ?? Localization?.Font;
+            // v1.1.7: 1051 CN dialogs draw their lines in the cn13 face (B31); cn15 made the
+            // error body 16px/char, wrapping one word-segment earlier than the original
+            // ("...档案用" / "于保存..." instead of "...档案用于保存" / "游戏积分和进度.").
+            _linesFont = Assets.Font("cn13") ?? Localization?.SmallFont ?? Localization?.OptionsFont ?? Localization?.Font;
             _cnButtonFont = Localization?.Font ?? Localization?.OptionsFont;
         }
         else
@@ -607,7 +638,7 @@ public partial class ProfileDialogOverlay : Control
         // LawnDialog: mContentInsets = Insets(36, 35, 46, 36) -> L36 T35 R46 B36.
         var width = 82 + extraX;
         if (headerFont != null && header.Length > 0)
-            width += Mathf.CeilToInt(headerFont.Measure(header, 1f));
+            width += Mathf.CeilToInt(headerFont.Measure(header, _chinese ? CnHeaderScale : 1f));
         const int imageWidth = TopLeftWidth + TopRightWidth + TopMidWidth; // 320
         if (width <= imageWidth)
         {
@@ -650,7 +681,7 @@ public partial class ProfileDialogOverlay : Control
     // generated cn24b BMFont has a 24px line box, so line slot metrics are kept separately.
     private float HeaderLineHeight(MenuFont font) => _chinese ? Math.Max(font.LineHeight, 36f) : font.LineHeight;
 
-    private float LinesLineHeight(MenuFont font) => font.LineHeight;
+    private float LinesLineHeight(MenuFont font) => _chinese ? CnBodyLineHeight : font.LineHeight;
 
     private void BuildButtons()
     {
@@ -964,7 +995,10 @@ public partial class ProfileDialogOverlay : Control
                           character >= 'a' && character <= 'z' ||
                           character >= '0' && character <= '9' ||
                           character == ' ';
-            if (allowed && _editText.Length < EditMaxChars)
+            // v1.1.7 reference: leading spaces are not accepted by the edit box ("  Ab   cd  "
+            // displays as "Ab   cd  "); spaces after the first character are kept as typed and
+            // only folded/trimmed when the name is confirmed (NewUserDialog::GetName).
+            if (allowed && _editText.Length < EditMaxChars && !(character == ' ' && _editText.Length == 0))
             {
                 _editText += character;
                 _caretForceUntil = Time.GetTicksMsec() + 600;
@@ -1123,7 +1157,7 @@ public partial class ProfileDialogOverlay : Control
     {
         if (_closed)
             return;
-        if (_mode != Mode.UserList)
+        if (_mode != Mode.UserList && !_suppressBackgroundUserDialog)
             DrawBackgroundUserDialog();
         DrawFrame(_dialogW, _dialogH, _origin, _tallBottom);
         DrawHeaderAndLines();
@@ -1209,11 +1243,15 @@ public partial class ProfileDialogOverlay : Control
     {
         if (_headerFont == null || text.Length == 0)
             return;
-        var width = _headerFont.Measure(text, 1f);
+        // v1.1.7: 1051 CN header face advances 24px (cn24b advance 26 * 24/26 = 0.923) and
+        // sits 10px left of the dialog centre (same rule as B31's pause dialog, title ink centre
+        // x388 for a 506 dialog; reference NewUser/error titles are also left of centre).
+        var scale = _chinese ? CnHeaderScale : 1f;
+        var width = _headerFont.Measure(text, scale);
         // Original baseline: contentTop 35 + DIALOG_HEADER_OFFSET 45 + header ascent.
         // CN titles in cn_16/cn_17 sit at the same +27 line baseline as DwarvenTodcraft24.
         var baseline = origin.Y + 35f + DialogHeaderOffset + (_chinese ? 27f : _headerFont.Base);
-        DrawBaseline(_headerFont, text, origin.X + (w - width) * 0.5f, baseline, DialogTextColor);
+        DrawBaseline(_headerFont, text, origin.X + (w - width) * 0.5f - (_chinese ? CnHeaderShiftX : 0f), baseline, DialogTextColor, scale);
     }
 
     private void DrawHeaderAndLines()
@@ -1329,12 +1367,12 @@ public partial class ProfileDialogOverlay : Control
             CnGreen, CnGreenHover);
     }
 
-    private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color)
+    private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color, float scale = 1f)
     {
         if (string.IsNullOrEmpty(text))
             return;
-        var bounds = font.InkBounds(text, 1f);
-        font.Draw(this, text, new Vector2(penX + bounds.Left, baselineY + bounds.Top), 1f, color);
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(this, text, new Vector2(penX + bounds.Left, baselineY + bounds.Top), scale, color);
     }
 
     // ------------------------------------------------------------------ probe / automation hooks (read-only)
@@ -1396,7 +1434,7 @@ public partial class ProfileDialogOverlay : Control
                           character >= 'a' && character <= 'z' ||
                           character >= '0' && character <= '9' ||
                           character == ' ';
-            if (allowed && _editText.Length < EditMaxChars)
+            if (allowed && _editText.Length < EditMaxChars && !(character == ' ' && _editText.Length == 0))
                 _editText += character;
         }
         _caretForceUntil = Time.GetTicksMsec() + 600;

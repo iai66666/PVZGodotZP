@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.Level;
 
@@ -215,4 +217,124 @@ public partial class LevelScene
         Check("v1.1.4 V114-save Zombiquarium replay rejects a tampered/wrong state digest instead of resuming a diverged board", digestRejected);
         if (!digestRejected) GD.Print("V114 Zombiquarium digest rejection=" + digestError);
     }
+
+    /// <summary>v1.1.7 first-run: UserProfileStore read-only startup queries never create or write
+    /// when no profile exists; naming confirmation (TryCreateProfile) and explicit/test
+    /// LoadOrCreate remain the only creation paths. Restores PVZ_PROFILE_PATH in finally.</summary>
+    private void RunFirstRunProfileV117SelfTests()
+    {
+        var previousPath = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"pvz-firstrun-selftest-{System.Environment.ProcessId}-{Guid.NewGuid():N}");
+        try
+        {
+            // A) Absent profile: pure-read queries report missing, create nothing; naming language
+            // is the session override or the OS-detected language only.
+            var pathA = Path.Combine(tempRoot, "a", "profile.json");
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", pathA);
+            var missingReported = !UserProfileStore.ProfileExists() &&
+                                  !UserProfileStore.TryLoadCurrent(out _) &&
+                                  UserProfileStore.CurrentOrNull() is null;
+            Check("v1.1.7 first-run ProfileExists/TryLoadCurrent/CurrentOrNull report no profile without creating file or directory",
+                missingReported && !File.Exists(pathA) && !Directory.Exists(Path.GetDirectoryName(pathA)));
+            var detected = StartupLanguage.Normalize(StartupLanguage.DetectOsLanguage());
+            var sessionOverride = detected == "en" ? "zh-Hans" : "en";
+            Check("v1.1.7 first-run title language = explicit session override else OS detected (no profile write)",
+                UserProfileStore.ResolveStartupLanguage(sessionOverride) == sessionOverride &&
+                UserProfileStore.ResolveStartupLanguage() == detected &&
+                !File.Exists(pathA));
+            var createdDefault = UserProfileStore.LoadOrCreate(newProfileName: "FirstRunProbe", languageOverride: sessionOverride);
+            var loadedWithOverride = UserProfileStore.TryLoadCurrent(out var loadedSession, sessionOverride);
+            var loadedPlain = UserProfileStore.TryLoadCurrent(out var loadedDetected);
+            var persisted = UserProfileStore.GetCurrentProfile();
+            Check("v1.1.7 TryLoadCurrent returns the persisted current profile, applies session locale to the copy only, and LoadOrCreate still creates for explicit/test entry",
+                createdDefault.Name == "FirstRunProbe" && createdDefault.Language == sessionOverride &&
+                UserProfileStore.ProfileExists() && loadedWithOverride && loadedSession.Name == "FirstRunProbe" &&
+                loadedSession.Language == sessionOverride && loadedPlain && loadedDetected.Language == detected &&
+                persisted is { Name: "FirstRunProbe" } && persisted.Language == detected && detected != sessionOverride);
+
+            // B) Legacy single-profile file: read-only queries see it and never rewrite/migrate the file.
+            var pathB = Path.Combine(tempRoot, "b", "profile.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(pathB)!);
+            var legacyJson = "{\n  \"Name\": \"LegacyOne\",\n  \"Language\": \"zh-Hans\",\n  \"Level\": 7,\n  \"Unlocks\": [\"SUNFLOWER\"],\n  \"AdventureFinished\": false\n}\n";
+            File.WriteAllText(pathB, legacyJson);
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", pathB);
+            var legacySeen = UserProfileStore.ProfileExists() &&
+                             UserProfileStore.TryLoadCurrent(out var legacyProfile) &&
+                             legacyProfile.Name == "LegacyOne" && legacyProfile.Level == 7 &&
+                             legacyProfile.Language == "zh-Hans";
+            Check("v1.1.7 legacy single-profile save is recognized by ProfileExists/TryLoadCurrent without writing or migrating the file",
+                legacySeen && File.ReadAllText(pathB) == legacyJson && !File.Exists(pathB + ".tmp"));
+            var migrated = UserProfileStore.LoadOrCreate();
+            Check("v1.1.7 legacy save still migrates to the roster through LoadOrCreate and remains the current profile",
+                migrated.Name == "LegacyOne" && File.ReadAllText(pathB).Contains("\"Profiles\"", StringComparison.Ordinal) &&
+                UserProfileStore.GetCurrentProfile()?.Name == "LegacyOne");
+
+            // C) Corrupt file: read-only startup queries treat it as no profile and leave the bytes
+            // untouched; naming confirmation writes the first profile and selects it.
+            var pathC = Path.Combine(tempRoot, "c", "profile.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(pathC)!);
+            var corruptJson = "{ this is not valid profile json";
+            File.WriteAllText(pathC, corruptJson);
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", pathC);
+            var corruptIgnored = !UserProfileStore.ProfileExists() && !UserProfileStore.TryLoadCurrent(out _) &&
+                                 File.ReadAllText(pathC) == corruptJson;
+            var status = UserProfileStore.TryCreateProfile("NamedOne", out var named);
+            var namedReloaded = UserProfileStore.TryLoadCurrent(out var namedRead);
+            Check("v1.1.7 corrupt profile is not auto-replaced by startup queries; TryCreateProfile writes/selects the named profile only on confirmation",
+                corruptIgnored && status == ProfileNameStatus.Ok && named is not null && named.Name == "NamedOne" &&
+                namedReloaded && namedRead.Name == "NamedOne" && UserProfileStore.ProfileExists() &&
+                UserProfileStore.GetCurrentProfile()?.Name == "NamedOne");
+
+            // D) First-run naming confirmation creates the very first profile file and selects it.
+            var pathD = Path.Combine(tempRoot, "d", "profile.json");
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", pathD);
+            var freshBefore = !UserProfileStore.ProfileExists() && !Directory.Exists(Path.GetDirectoryName(pathD));
+            var freshStatus = UserProfileStore.TryCreateProfile("FreshName", out var freshNamed);
+            Check("v1.1.7 first-run naming confirmation creates the very first profile file and selects it",
+                freshBefore && freshStatus == ProfileNameStatus.Ok && freshNamed is not null &&
+                freshNamed.Name == "FreshName" && File.Exists(pathD) &&
+                UserProfileStore.TryLoadCurrent(out var freshRead) && freshRead.Name == "FreshName");
+
+            // E) Multi-profile management remains intact: switch, rename (keeps current and
+            // the resume slot), duplicate rename rejected, delete current (first remaining
+            // becomes current), delete all (ProfileExists false, no file rewrite needed).
+            var pathE = Path.Combine(tempRoot, "e", "profile.json");
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", pathE);
+            var createdA = UserProfileStore.TryCreateProfile("Alpha", out var alpha) == ProfileNameStatus.Ok && alpha is not null;
+            var createdB = UserProfileStore.TryCreateProfile("Beta", out var beta) == ProfileNameStatus.Ok && beta is not null;
+            var switched = UserProfileStore.SwitchProfile("Alpha")?.Name == "Alpha" &&
+                           UserProfileStore.GetCurrentProfile()?.Name == "Alpha";
+            if (alpha is not null)
+                UserProfileStore.SaveMidlevelResume(alpha, "1-5", "{\"resume\":true}");
+            var renameStatus = ProfileNameStatus.NotFound;
+            var renamed = UserProfileStore.TryRenameProfile("Alpha", "Gamma", out renameStatus) &&
+                          renameStatus == ProfileNameStatus.Ok &&
+                          UserProfileStore.GetCurrentProfile()?.Name == "Gamma" &&
+                          UserProfileStore.LoadMidlevelResume(UserProfileStore.GetCurrentProfile()!)?.Payload == "{\"resume\":true}";
+            var dupStatus = ProfileNameStatus.Ok;
+            var duplicateRejected = !UserProfileStore.TryRenameProfile("Gamma", "Beta", out dupStatus) &&
+                                    dupStatus == ProfileNameStatus.NameConflict &&
+                                    UserProfileStore.GetCurrentProfile()?.Name == "Gamma";
+            var deletedCurrent = UserProfileStore.DeleteProfile("Gamma") &&
+                                 UserProfileStore.GetCurrentProfile()?.Name == "Beta";
+            var deletedAll = UserProfileStore.DeleteProfile("Beta") && !UserProfileStore.ProfileExists() &&
+                             UserProfileStore.GetCurrentProfile() is null &&
+                             UserProfileStore.GetProfiles().Count == 0;
+            Check("v1.1.7 multi-profile switch/rename/delete keep current, resume slot and uniqueness; deleting all leaves no profile (ProfileExists false)",
+                createdA && createdB && switched && renamed && duplicateRejected && deletedCurrent && deletedAll);
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", previousPath);
+            try
+            {
+                if (Directory.Exists(tempRoot))
+                    Directory.Delete(tempRoot, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
 }

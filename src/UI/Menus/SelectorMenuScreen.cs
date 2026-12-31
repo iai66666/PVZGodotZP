@@ -99,6 +99,9 @@ public partial class SelectorMenuScreen : Control
     private enum Phase
     {
         Opening,
+        /// <summary>v1.1.7: 1051 GameSelector SELECTOR_NEW_USER — anim_open finished, no local profile,
+        /// the original NewUserDialog is open; anim_sign waits until a profile has been named.</summary>
+        NewUser,
         Sign,
         Idle,
         Starting,
@@ -164,6 +167,10 @@ public partial class SelectorMenuScreen : Control
     private UserProfile? _userProfile;
     private bool _forceNewProfile;
     private string? _nameOverride;
+    // v1.1.7 first-run: no local profile on a real launch -> original SELECTOR_NEW_USER flow.
+    private bool _firstRunNaming;
+    private bool _firstRunProfileReady;
+    private bool _menuButtonsCreated;
     private bool _profileModeExplicit;
     private bool _levelExplicit;
     private bool _modesExplicit;
@@ -210,8 +217,31 @@ public partial class SelectorMenuScreen : Control
         _readyMsec = Time.GetTicksMsec();
         ParseStartupArgs();
         var languageOverride = StartupLanguage.GetCommandLineOverride();
-        _userProfile = UserProfileStore.LoadOrCreate(_forceNewProfile, _nameOverride,
-            string.IsNullOrWhiteSpace(languageOverride) ? null : languageOverride);
+        var sessionLanguage = string.IsNullOrWhiteSpace(languageOverride) ? null : languageOverride;
+        if (HasAutomationStartupHook())
+        {
+            // Explicit automation/selftest hooks keep the pre-v1.1.7 auto-create behaviour
+            // (--startup-new-profile / --startup-player-name / probes / selftests).
+            _userProfile = UserProfileStore.LoadOrCreate(_forceNewProfile, _nameOverride, sessionLanguage);
+        }
+        else if (UserProfileStore.TryLoadCurrent(out var loadedProfile, sessionLanguage))
+        {
+            _userProfile = loadedProfile;
+        }
+        else
+        {
+            // v1.1.7 first-run: no local profile and a real launch. Nothing is created or
+            // saved here: the selector is built against an unsaved in-memory placeholder and
+            // the original naming dialog runs first (LawnApp.cpp 1245-1260 / 831-890,
+            // GameSelector.cpp 769-777 / 801-806, NewUserDialog.cpp). TryCreateProfile is the
+            // only writer, after the player confirms a name.
+            _firstRunNaming = true;
+            _userProfile = new UserProfile
+            {
+                Name = "Player",
+                Language = UserProfileStore.ResolveStartupLanguage(sessionLanguage),
+            };
+        }
         _playerName = SafeDisplayName(_userProfile.Name);
         if (!_profileModeExplicit)
             _profileMode = ProfileUsesAdvancedLayout(_userProfile) ? "advanced" : "new";
@@ -665,7 +695,17 @@ public partial class SelectorMenuScreen : Control
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
-            BeginSignPhase();
+            if (_firstRunNaming && !_firstRunProfileReady)
+                EnterNewUserState();
+            else
+                BeginSignPhase();
+        }
+        else if (_phase == Phase.NewUser)
+        {
+            // 1051 GameSelector.cpp 801-806: SELECTOR_NEW_USER waits until DIALOG_CREATEUSER is
+            // gone, then plays anim_sign and enters SHOW_SIGN -> IDLE.
+            if (_firstRunProfileReady && !HasOpenDialog())
+                BeginSignPhase();
         }
         else if (_phase == Phase.Sign && _menu.IsFinished)
         {
@@ -705,7 +745,18 @@ public partial class SelectorMenuScreen : Control
         _background.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         if (_lockedPreview != null)
             _lockedPreview.Visible = false;
-        CreateMenuButtons();
+        if (!_menuButtonsCreated)
+        {
+            CreateMenuButtons();
+            _menuButtonsCreated = true;
+        }
+        else
+        {
+            // v1.1.7: SELECTOR_NEW_USER already created the stone buttons right after
+            // anim_open (1051 GameSelector.cpp 744-767); anim_sign only raises the sign.
+            EnsureLabelButtons();
+            SetLabelButtonsInteractive(true);
+        }
         if (_profileName != null)
         {
             _profileName.Visible = true;

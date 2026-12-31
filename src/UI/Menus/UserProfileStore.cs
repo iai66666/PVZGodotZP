@@ -364,8 +364,10 @@ public static class UserProfileStore
             GD.PushWarning($"PROFILE roster empty, creating new: {path}");
         }
 
-        // A fresh roster (first run, --startup-new-profile or an unreadable file):
-        // exactly one default profile, as the old single-profile store did.
+        // A fresh roster (explicit --startup-new-profile/--startup-player-name automation,
+        // tests, or an unreadable file): exactly one default profile. v1.1.7 first-run UI
+        // uses TryLoadCurrent/ProfileExists and the NewUserDialog naming path instead, so
+        // this branch is only reached on explicit/test entry or legacy callers.
         var freshName = SanitizeName(string.IsNullOrWhiteSpace(newProfileName) ? "Player" : newProfileName,
             "new profile");
         var profile = new UserProfile
@@ -411,6 +413,63 @@ public static class UserProfileStore
         copy.Language = sessionLanguage;
         return copy;
     }
+
+    // ------------------------------------------------------------------ read-only startup queries (v1.1.7 first-run)
+
+    /// <summary>
+    /// v1.1.7 first-run: true when a persisted, selectable current profile exists.
+    /// Pure read: never creates the file/directory and never writes normalization (legacy
+    /// single-profile files are migrated in memory only; a later real Save persists them).
+    /// A missing file, empty roster, corrupt JSON or a roster without a usable current
+    /// profile returns false, so Title/Selector open NewUserDialog instead of auto-creating
+    /// "Player".
+    /// </summary>
+    public static bool ProfileExists()
+    {
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        if (!File.Exists(path))
+            return false;
+        var database = ReadNormalizedDatabase(path, out _);
+        return database.Profiles.Count > 0 && FindByName(database, database.Current) != null;
+    }
+
+    /// <summary>
+    /// v1.1.7 first-run: non-creating startup read of the current profile. Never writes
+    /// (no directory/file creation, no legacy migration, no normalization write) and returns
+    /// false when no usable persisted current profile exists. An explicit --locale /
+    /// --startup-locale session override is applied to the returned copy only, exactly like
+    /// LoadOrCreate's WithSessionLanguage, and can never leak into profile.json.
+    /// </summary>
+    public static bool TryLoadCurrent(out UserProfile profile, string? languageOverride = null)
+    {
+        profile = null!;
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        if (!File.Exists(path))
+            return false;
+        var database = ReadNormalizedDatabase(path, out _);
+        var current = FindByName(database, database.Current);
+        if (current == null)
+            return false;
+        var sessionLanguage = string.IsNullOrWhiteSpace(languageOverride)
+            ? null
+            : StartupLanguage.Normalize(languageOverride);
+        profile = WithSessionLanguage(current, sessionLanguage, path);
+        return true;
+    }
+
+    /// <summary>v1.1.7 first-run convenience wrapper; null when no persisted current profile exists.</summary>
+    public static UserProfile? CurrentOrNull(string? languageOverride = null) =>
+        TryLoadCurrent(out var profile, languageOverride) ? profile : null;
+
+    /// <summary>
+    /// v1.1.7 first-run: language for the title/naming UI when no profile exists yet.
+    /// Explicit session override first, otherwise the OS-detected language. Pure computation;
+    /// nothing is written to the profile store.
+    /// </summary>
+    public static string ResolveStartupLanguage(string? languageOverride = null) =>
+        string.IsNullOrWhiteSpace(languageOverride)
+            ? StartupLanguage.Normalize(StartupLanguage.DetectOsLanguage())
+            : StartupLanguage.Normalize(languageOverride);
 
     /// <summary>Explicit user language choice; the only path that persists a language change.</summary>
     public static void SetLanguage(UserProfile profile, string language)
@@ -1168,7 +1227,7 @@ public static class UserProfileStore
         }
         catch (Exception exception)
         {
-            GD.PushWarning($"PROFILE invalid, creating new: {exception.Message}");
+            GD.PushWarning($"PROFILE invalid, treating roster as empty: {exception.Message}");
             return new ProfileDatabase();
         }
     }

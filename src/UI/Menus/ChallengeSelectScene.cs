@@ -43,7 +43,13 @@ public partial class ChallengeSelectScene : Control
         TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         ParseArgs();
 
-        var profile = UserProfileStore.LoadOrCreate();
+        // v1.1.7 first-run: read-only; never create a save from a menu scene (placeholder language
+        // comes from the CLI/OS locale when no local profile exists).
+        var profile = UserProfileStore.CurrentOrNull() ?? new UserProfile
+        {
+            Name = "Player",
+            Language = UserProfileStore.ResolveStartupLanguage(),
+        };
         _assets = new StartupAssets();
         if (!_assets.Validate())
         {
