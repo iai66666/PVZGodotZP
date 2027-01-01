@@ -138,7 +138,10 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
                     var throwVelocityX = 3f;
                     // R164: original #else (2198-2214, PVZP_DO_FIX_BUGS not defined): a charmed
                     // Gargantuar still throws a plain Imp at X-133 with velX=3 (never charmed).
-                    imp.X = actor.X - 133f; imp.Y = actor.Y; imp.Row = actor.Row;
+                    // v1.2.2: 1051 Zombie.cpp 2168 aZombieImp->mPosY = this->GetPosYBasedOnRow(mRow):
+                    // the Gargantuar's own mPosX+40 and RowYOffset (not the lagging actor.Y, and
+                    // not the Imp's offset).
+                    imp.X = actor.X - 133f; imp.Y = context.Host.GetZombieRowY(actor.X, actor.Row) + actor.RowYOffset; imp.Row = actor.Row;
                     imp.Altitude = 88f; imp.State = ImpComponent.StateThrown; imp.HasObject = false; imp.ComponentOwnsWalk = true;
                     imp.ChilledTicks = actor.ChilledTicks;
                     imp.ShadowAddsAltitude = true;

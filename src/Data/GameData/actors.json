@@ -13649,6 +13649,7 @@
         "evidence": "R164 re-derived after the balloon body root fix: Zombie::DrawShadow 9384 starts at mImageOffsetY (GetDrawPos 5984: +17) + mBodyY(-altitude); ZOMBIE_BALLOON adds +13 (9533-9536); IsFlying()/HEIGHT_FALLING adds mAltitude (9543-9551); +92 at 9559 => world param y = mPosY +17+13+92 = mPosY+122 with visualRootOffset 9 => actor-local shadow offsetY = 113. (Before: root -8 + 130 = 122 was numerically right for the shadow but the body missed the +17, so the shadow looked 17 px low/one row down.) x world +23 => local +8, backwards +11 => -4."
       },
       "balloon": {
+        "rowYOffset": -30,
         "altitude": 25,
         "flyingHealth": 20,
         "idleAnimation": "anim_idle",
@@ -13665,7 +13666,7 @@
         "offBoardRateMax": 10,
         "blowStepX": 10,
         "blowExitX": 850,
-        "evidence": "Zombie.cpp 622-649 BALLOON Initialize (mAltitude=25, PHASE_BALLOON_FLYING, PlayZombieReanim(anim_idle,LOOP,0,current mAnimRate), off-board RandRangeFloat(8,10), propeller reanim frames Propeller attached to hat, mFlyingHealth=20, rect (36,30,42,115)/(20,30,50,115), mVariant=false); 1647-1664 LandFlyer (SOUND_BALLOON_POP, PHASE_BALLOON_POPPING, anim_pop PLAY_ONCE_AND_HOLD blend20 24fps, pool -> DieWithLoot else HEIGHT_FALLING); 1677-1685 UpdateZombieFlyer loopCount>0 -> PHASE_BALLOON_WALKING + StartWalkAnim(0); 7810-7826 TakeFlyingDamage; 7977-8004 TakeDamage flying-first; 9582-9585 IsFlying; 8142-8155 POPPING off-ground flags; 8074 CanBeFrozen false; 8712-8730 ApplyBurn IsFlying -> PHASE_ZOMBIE_BURNED 300 ticks; 4302-4309 UpdateBurn DieWithLoot; 4267-4275 Blover +10/tick -> mX>850 DieWithLoot. Zombie_balloon.json fps 12: pop 31..58 28f -> ceil(28*100/24)=117 ticks; propeller 153..154 at default 12 fps; anim_idle 0..12 / anim_walk 84..124 (41f) / anim_eat 59..83 (25f) / anim_death 125..152 (28f)."
+        "evidence": "v1.2.2 rowYOffset=-30 authoritative source Zombie.cpp 7965-7969 GetPosYBasedOnRow ZOMBIE_BALLOON extra -30; applied once on-board OnSpawn and persistently in UpdateZombiePosition. Zombie.cpp 622-649 BALLOON Initialize (mAltitude=25, PHASE_BALLOON_FLYING, PlayZombieReanim(anim_idle,LOOP,0,current mAnimRate), off-board RandRangeFloat(8,10), propeller reanim frames Propeller attached to hat, mFlyingHealth=20, rect (36,30,42,115)/(20,30,50,115), mVariant=false); 1647-1664 LandFlyer (SOUND_BALLOON_POP, PHASE_BALLOON_POPPING, anim_pop PLAY_ONCE_AND_HOLD blend20 24fps, pool -> DieWithLoot else HEIGHT_FALLING); 1677-1685 UpdateZombieFlyer loopCount>0 -> PHASE_BALLOON_WALKING + StartWalkAnim(0); 7810-7826 TakeFlyingDamage; 7977-8004 TakeDamage flying-first; 9582-9585 IsFlying; 8142-8155 POPPING off-ground flags; 8074 CanBeFrozen false; 8712-8730 ApplyBurn IsFlying -> PHASE_ZOMBIE_BURNED 300 ticks; 4302-4309 UpdateBurn DieWithLoot; 4267-4275 Blover +10/tick -> mX>850 DieWithLoot. Zombie_balloon.json fps 12: pop 31..58 28f -> ceil(28*100/24)=117 ticks; propeller 153..154 at default 12 fps; anim_idle 0..12 / anim_walk 84..124 (41f) / anim_eat 59..83 (25f) / anim_death 125..152 (28f)."
       }
     },
     {

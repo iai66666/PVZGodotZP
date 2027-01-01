@@ -1019,21 +1019,32 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             return 0;
         try
         {
-            // r119: source SummonBackupDancer/sled follower writes mPosX before GetPosYBasedOnRow(mRow).
-            var y = GetZombieRowY(x, row);
+            // r119: normal/summoned Initialize samples mPosY from Board::GetPosYBasedOnRow(mPosX+40,row).
+            // v1.2.2: source SummonBackupDancer (Zombie.cpp 2787-2788) overwrites mPosY with
+            // THIS->GetPosYBasedOnRow(theRow): the leader X+40 and leader type offset (Dancer=0),
+            // not the backup slot X. Other summoners keep their own X-based Initialize Y here;
+            // type offsets (Pogo/Balloon) are re-applied to the override below.
+            var y = !string.IsNullOrEmpty(leader.Definition.Dancer?.SummonActorId) &&
+                    string.Equals(actorId, leader.Definition.Dancer.SummonActorId, StringComparison.OrdinalIgnoreCase)
+                ? GetZombieRowY(leader.X, row) + leader.RowYOffset
+                : GetZombieRowY(x, row);
             var actor = Actor.Spawn(id, _catalog, _assets.ReanimLibrary, x, y, row, column: 0,
                 aiEnabled: true, isPreview: false, host: this, handle: 0, idleAnimation: null,
                 hideTracks: null, parent: _entityLayer, rollInitializeSpawnX: true,
                 isFlagWave: false, previewPosition: null, relatedLeaderHandle: leader.Handle,
                 summonSlot: slot);
-            // SummonBackupDancer overwrites the rolled mPosX/mPosY with the slot values.
+            // The post-Initialize placement overrides mPosX, and mPosY only where the source
+            // caller does. Actor.Spawn already applied OnSpawn RowYOffset to its Initialize Y;
+            // re-apply the same persistent type offset after this explicit Y override so POGO
+            // (-16) and BALLOON (-30) cannot lose their source GetPosYBasedOnRow offset.
+            var finalY = y + actor.State.RowYOffset;
             actor.State.X = x;
-            actor.State.Y = y;
-            actor.Position = new Vector2(x, y);
+            actor.State.Y = finalY;
+            actor.Position = new Vector2(x, finalY);
             actor.SyncVisualFrame();
             _pendingSummons.Add(actor);
             InvalidateActorLists();
-            _requests.Add(new ActorSpawnRequest(actorId, x, y, row, true, false, string.Empty,
+            _requests.Add(new ActorSpawnRequest(actorId, x, finalY, row, true, false, string.Empty,
                 Array.Empty<string>(), false, false, null));
             GD.Print($"LEVEL actor summoned id={id} handle={actor.Handle} leader={leader.Handle} " +
                      $"slot={slot} row={row} x={x:F1}");

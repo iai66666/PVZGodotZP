@@ -408,6 +408,8 @@ public partial class LevelScene : Control
     // v1.1.8 v118-coin: dedicated fixed-seed coin-drop suite (`--selftest-coin`), dispatched
     // before the WNB/IZombie/survival special suites so every mode can be measured.
     private bool _selfTestCoin;
+    // v1.2.2 v1122-rowy: dedicated all-zombies x all-terrains row-Y suite (`--selftest-row-y`).
+    private bool _selfTestRowY;
     private bool _r166PresentDemo;
     private bool _r166PresentDemoRan;
     private bool _r167AdviceDemo;
@@ -635,7 +637,9 @@ public partial class LevelScene : Control
 
         if (_selfTest)
         {
-            if (_selfTestCoin)
+            if (_selfTestRowY)
+                RunZombieRowYV122SelfTest();
+            else if (_selfTestCoin)
                 RunCoinDropV118SelfTest();
             else
                 RunSelfTest();
@@ -9454,6 +9458,10 @@ public partial class LevelScene : Control
                 case "selftest-coin":
                     _selfTest = true;
                     _selfTestCoin = true;
+                    break;
+                case "selftest-row-y":
+                    _selfTest = true;
+                    _selfTestRowY = true;
                     break;
                 case "r166-present-demo":
                     _r166PresentDemo = true;

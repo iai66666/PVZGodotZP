@@ -246,8 +246,10 @@ public sealed class BobsledComponent : IActorComponent
             follower.BobsledState = (int)BobsledPhase.Crashing;
             follower.BobsledPhaseCounter = _crashTicks;
             follower.Altitude = 0f;
-            // Zombie.cpp:2631: follower mPosY = follower->GetPosYBasedOnRow(mRow), using its own X.
-            follower.Y = context.Host.GetZombieRowY(follower.X, follower.Row);
+            // 1051 Zombie.cpp 2590: aFollowerZombie->mPosY = GetPosYBasedOnRow(mRow) is a call on
+            // THIS (the leader): it samples the leader mPosX+40 / leader RowYOffset, not the
+            // follower X. On the roof the 50 px slot gap is a ~12.5 px slope difference.
+            follower.Y = context.Host.GetZombieRowY(leader.X, leader.Row) + leader.RowYOffset;
             follower.Phase = ActorPhase.SledCrashing;
             // StartWalkAnim(0): PickRandomSpeed then Rand(2) for every follower, then
             // mVelX = leader.mVelX (the drawn follower speed is overwritten),

@@ -1828,6 +1828,11 @@ public sealed class BloverDefinition
 /// </summary>
 public sealed class BalloonDefinition
 {
+    /// <summary>1051 Zombie.cpp 7965-7969 Zombie::GetPosYBasedOnRow: ZOMBIE_BALLOON subtracts
+    /// another 30 px from the ordinary Board row - 30 anchor. Stored as data like PogoDefinition.RowYOffset;</
+    /// on-board OnSpawn applies it after the generic Initialize mPosY, and UpdateZombiePosition
+    /// adds the same persistent offset on every 1 px/tick step.</summary>
+    public float RowYOffset { get; set; } = -30f;
     /// <summary>ZombieInitialize 629: mAltitude = 25.0f.</summary>
     public float Altitude { get; set; } = 25f;
     /// <summary>ZombieInitialize 646: mFlyingHealth = 20.</summary>

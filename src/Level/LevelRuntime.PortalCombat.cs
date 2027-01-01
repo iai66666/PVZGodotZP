@@ -215,7 +215,9 @@ public sealed partial class LevelRuntime
                 if (!PortalCombatRules.TryZombieTeleport(portal.Column, portal.Row, other.Column, other.Row,
                         zombie.X, zombie.Body.Left, zombie.Body.Width, walkingBackwards, out var newX, out var newRow))
                     continue;
-                var newY = GetRowYForRow(Plan, newRow, newX);
+                // Zombie.cpp 3200-3205: after writing the destination mPosX, SetRow and
+                // aZombie->GetPosYBasedOnRow(newRow) include THIS zombie's type offset.
+                var newY = GetRowYForRow(Plan, newRow, newX) + state.RowYOffset;
                 if (!sceneBridge.TeleportZombieForPortal(zombie.Handle, newX, newRow, newY, other.Column))
                     continue;
                 GD.Print($"LEVEL portal zombie handle={zombie.Handle} from=({portal.Column},{portal.Row}) " +

@@ -480,7 +480,10 @@ public sealed class BossComponent : IActorComponent, IPreTickActorComponent
             id=list[context.Rng.NextBelow(count)];
         }
         var h=context.Host.SpawnSummonedZombie(actor,id,TargetRow,600f,0);
-        var z=context.Host.FindActor(h); if(z is not null){z.X=600f; z.Y=context.Host.GetZombieRowY(600f,TargetRow);}
+        // v1.2.2: 1051 BossSpawnContact 9821-9846 keeps the summoned zombie's Initialize Y
+        // (GetPosYBasedOnRow with its type offset: gBossZombieList includes Pogo Z_19 = -16).
+        // Overwriting Y here must re-apply the summoned actor's RowYOffset.
+        var z=context.Host.FindActor(h); if(z is not null){z.X=600f; z.Y=context.Host.GetZombieRowY(600f,TargetRow)+z.RowYOffset;}
     }
     private void BungeeAttack(ActorInstance actor, ActorContext context)
     {

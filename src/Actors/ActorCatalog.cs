@@ -984,7 +984,7 @@ public sealed class ActorCatalog
         {
             if (actor.Kind != ActorKind.Zombie)
                 errors.Add($"{actor.Id} balloon data is zombie-only.");
-            if (balloon.FlyingHealth <= 0 || balloon.PopFrames <= 0 || balloon.PopRateFps <= 0f ||
+            if (!float.IsFinite(balloon.RowYOffset) || balloon.FlyingHealth <= 0 || balloon.PopFrames <= 0 || balloon.PopRateFps <= 0f ||
                 balloon.PopBlendTicks < 0 || balloon.PopTicks <= 0 || balloon.BurnTicks <= 0 ||
                 balloon.Altitude < 0f || balloon.PropellerRateFps <= 0f || balloon.OffBoardRateMin <= 0f ||
                 balloon.OffBoardRateMax < balloon.OffBoardRateMin || balloon.BlowStepX <= 0f || balloon.BlowExitX <= 0f)

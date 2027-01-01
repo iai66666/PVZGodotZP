@@ -352,7 +352,9 @@ public sealed partial class LevelRuntime
             // AddPvzpParticle(mPosX+60, mPosY+110, RENDER_LAYER_PARTICLE row, WHACK_A_ZOMBIE_RISE).
             // r87: mPosY is Zombie::GetPosYBasedOnRow = board row Y - 30 (state.Y is the battle
             // snapshot's rowTop-40 and is not the particle origin).
-            var particleY = BoardGeometry.GetZombieRiseParticleY(graveX, grave.Row, Plan.Terrain);
+            // v1.2.2: RiseFromGrave uses mPosY (includes POGO/BALLOON RowYOffset) for particle+root.
+            var riseOffset = (Bridge as ActorSceneBridge)?.TryGetActorState(handle.Id)?.RowYOffset ?? 0f;
+            var particleY = BoardGeometry.GetZombieRiseParticleY(graveX, grave.Row, Plan.Terrain) + riseOffset;
             SpawnGraveRiseParticles("whack_a_zombie_rise", graveX + 60f, particleY, grave.Row, handle.Id);
             var speed = maxSpeed <= 0.5f ? 0.5f : 0.5f + (float)_rng.NextFloatRange(maxSpeed - 0.5f);
             WhackBeginRise(handle.Id, graveX, graveY, grave.Row, speed);
@@ -390,7 +392,7 @@ public sealed partial class LevelRuntime
         if (Bridge is ActorSceneBridge scene && scene.TryGetActorState(handle) is { } state)
         {
             state.X = x;
-            state.Y = y;
+            state.Y = y + state.RowYOffset;
             state.Row = row;
             state.Speed = speed;
             state.BeginGraveRise(WhackRiseTicks);

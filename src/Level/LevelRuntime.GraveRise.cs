@@ -261,7 +261,8 @@ public sealed partial class LevelRuntime
         if (Bridge is ActorSceneBridge scene && scene.TryGetActorState(handle) is { } state)
         {
             state.X = graveX;
-            state.Y = graveY;
+            // v1.2.2: RiseFromGrave mPosY=this->GetPosYBasedOnRow(theRow), including type offset.
+            state.Y = graveY + state.RowYOffset;
             state.Row = graveRow;
             state.BeginGraveRise(GraveRiseRules.NormalPhaseTicks);
             scene.ResyncSpawnedActorAfterStateOverride(handle);
@@ -321,7 +322,10 @@ public sealed partial class LevelRuntime
                 break;
             Audio.PlayCue("gravestone_rumble");
             // r87: mPosY is Zombie::GetPosYBasedOnRow (board Y - 30), not Board::GetPosYBasedOnRow.
-            var particleY = BoardGeometry.GetZombieRiseParticleY(graveX, grave.Row, Plan.Terrain);
+            // v1.2.2: special zombie types (POGO -16 / BALLOON -30) add their RowYOffset to
+            // both the logical mPosY and RiseFromGrave's mPosY+110 particle origin.
+            var riseOffset = (Bridge as ActorSceneBridge)?.TryGetActorState(handle.Id)?.RowYOffset ?? 0f;
+            var particleY = BoardGeometry.GetZombieRiseParticleY(graveX, grave.Row, Plan.Terrain) + riseOffset;
             SpawnGraveRiseParticles("zombie_rise", graveX + 60f, particleY, grave.Row, handle.Id);
             BeginFinalWaveGraveRise(handle.Id, graveX, graveY, grave.Row);
             _finalWaveGraveSpawnedHandles.Add(handle.Id);

@@ -298,7 +298,10 @@ public sealed class WalkerComponent : IActorComponent
                 actor.X -= actor.VaultSpeed;
                 // Zombie.cpp:1796: during IN_VAULT the original re-samples GetPosYBasedOnRow
                 // directly (not the 1 px/tick normal-height UpdateZombiePosition stepper).
-                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row);
+                // v1.2.2: 1051 Zombie.cpp 1736 is this(Polevaulter)->GetPosYBasedOnRow(mRow),
+                // which carries the type offset (RowYOffset; 0 for Z_05 today) like every other
+                // row-Y resample. Never drop it here.
+                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row) + actor.RowYOffset;
                 actor.VaultElapsedTicks++;
                 actor.VaultTicks = Math.Max(0, actor.VaultDurationTicks - actor.VaultElapsedTicks);
                 if (actor.VaultElapsedTicks >= actor.VaultDurationTicks)
@@ -308,7 +311,7 @@ public sealed class WalkerComponent : IActorComponent
             {
                 // Legacy component-params fallback when no typed VaultDefinition is present.
                 actor.X += actor.VaultSpeed;
-                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row);
+                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row) + actor.RowYOffset;
                 actor.VaultTicks--;
                 if (actor.VaultTicks <= 0)
                 {

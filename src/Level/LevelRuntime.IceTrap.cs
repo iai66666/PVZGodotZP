@@ -120,10 +120,13 @@ public sealed partial class LevelRuntime
     /// PARTICLE_PLANTING_POOL at +60,+120 (r122: stand-in pool_splash particle removed).</summary>
     private void BeginPoolGraveRise(int handle, float worldX, float worldY, int row)
     {
+        var riseY = worldY;
         if (Bridge is ActorSceneBridge scene && scene.TryGetActorState(handle) is { } state)
         {
             state.X = worldX;
-            state.Y = worldY;
+            // v1.2.2: RiseFromGrave mPosY=this->GetPosYBasedOnRow(theRow) includes type offset.
+            riseY = worldY + state.RowYOffset;
+            state.Y = riseY;
             state.Row = row;
             state.BeginPoolGraveRise(GraveRiseRules.PoolRiseTicks);
             var speed = (float)(0.23 + _rng.NextFloatRange(0.37f - 0.23f));
@@ -134,8 +137,8 @@ public sealed partial class LevelRuntime
         _finalWaveRising[handle] = GraveRiseRules.PoolRiseTicks;
         // r118 residual-b B-01: Zombie::RiseFromGrave pool branch 8248 calls PoolSplash(false):
         // REANIM_SPLASH at (mX+23,mY+78) OverrideScale(.8,.8) + PLANTING_POOL at (mX+60,mY+120).
-        RequestSplash(worldX + 23f, worldY + 78f, RowBandZ.ZombieLimb(row), 0.8f, 0.8f);
+        RequestSplash(worldX + 23f, riseY + 78f, RowBandZ.ZombieLimb(row), 0.8f, 0.8f);
         // r122: the r118-b Splash reanimation replaces the old pool_splash particle stand-in.
-        SpawnGraveRiseParticles("planting_pool", worldX + 60f, worldY + 120f, row, handle);
+        SpawnGraveRiseParticles("planting_pool", worldX + 60f, riseY + 120f, row, handle);
     }
 }

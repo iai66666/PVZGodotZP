@@ -173,6 +173,11 @@ public sealed class BalloonComponent : IActorComponent, IPreTickActorComponent, 
         actor.ComponentOwnsWalk = true;
         actor.ShadowAddsAltitude = true;
         actor.BalloonFlyingRateFps = actor.WalkRateFps;
+        // Zombie::GetPosYBasedOnRow 7965-7969: ZOMBIE_BALLOON mPosY = ordinary row anchor - 30.
+        // POGO has the same two-part contract (persistent RowYOffset for UpdateZombiePosition,
+        // pre-applied once here after Initialize). Previews returned above and keep their slot Y.
+        actor.RowYOffset = _spec.RowYOffset;
+        actor.Y += _spec.RowYOffset;
     }
 
     /// <summary>ZombieInitialize 636: !IsOnBoard() --> aAnimRate = RandRangeFloat(8,10);

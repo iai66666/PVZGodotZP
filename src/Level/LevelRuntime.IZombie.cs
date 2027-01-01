@@ -394,12 +394,17 @@ public sealed partial class LevelRuntime
                 state.BungeeTargetCol = gridX;
                 state.Row = gridY;
                 state.X = BoardGeometry.GridToPixelX(gridX);
-                state.Y = GetRowYForRow(Plan, gridY);
+                // Zombie.cpp 1072-1074: Bungee picks the target cell AFTER mPosX is set, then
+                // mPosY=GetPosYBasedOnRow(mRow) includes this actor's persistent type offset.
+                state.Y = GetRowYForRow(Plan, gridY, state.X) + state.RowYOffset;
             }
             else
             {
                 state.X = x;
-                state.Y = y;
+                // Challenge.cpp 4388-4391 only overwrites mPosX for non-Bungee card placement.
+                // Keep the Initialize mPosY (sampled at the rolled X, including POGO/BALLOON
+                // RowYOffset). Writing the x=0 request placeholder here dropped both the type
+                // offset and Roof initialization placement.
             }
             scene.ResyncSpawnedActorAfterStateOverride(handle.Id);
         }
