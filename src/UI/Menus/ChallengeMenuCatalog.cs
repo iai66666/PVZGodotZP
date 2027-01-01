@@ -524,7 +524,24 @@ public static class ChallengeMenuCatalog
             return false;
         if (adventureFinished)
             return true;
-        return !string.Equals(levelId?.Trim(), "P-SP-3", StringComparison.OrdinalIgnoreCase);
+        // 1051 1408: both the third Scary Potter and the third I, Zombie stage are excluded
+        // before AdventureFinished; each flag helper keeps the full source condition.
+        var key = levelId?.Trim();
+        return !string.Equals(key, "P-SP-3", StringComparison.OrdinalIgnoreCase) &&
+               !string.Equals(key, "izombie-3", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>v1.2.1: 1051 LawnApp.cpp 1403-1422 I, Zombie branch. A first-time non-endless
+    /// clear (recordBefore == 0) sets mHasNewIZombie for the next Puzzle-page open, except
+    /// I_ZOMBIE_3 before AdventureFinished (its cell is already free). Replays never re-set it;
+    /// I, Zombie Endless never reaches this helper (the callers' non-endless branch).</summary>
+    public static bool MarksNewIZombie(string? levelId, bool adventureFinished, int recordBefore)
+    {
+        if (recordBefore > 0)
+            return false;
+        if (adventureFinished)
+            return true;
+        return !string.Equals(levelId?.Trim(), "izombie-3", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>DrawButton branch selection for one cell (Hidden / NeedsOneTrophy / Unlocked).</summary>
@@ -576,6 +593,27 @@ public static class ChallengeMenuCatalog
         for (var i = 0; i < entries.Count; i++)
         {
             if (AccomplishmentsNeeded(entries[i], adventureFinished, records) <= 0)
+                result = i;
+        }
+        return result;
+    }
+
+    /// <summary>v1.2.1: 1051 ChallengeScreen::SetUnlockChallengeIndex 214-233 for the Puzzle page.
+    /// The source only accepts Scary Potter modes when theIsIZombie=false and I, Zombie modes
+    /// when true, then keeps the last (highest) mode whose AccomplishmentsNeeded is already 0.
+    /// Returns the page index: Scary Potter 0..9, I, Zombie 10..19; -1 when no cell of the
+    /// requested subpage is unlocked (a flag is only persisted when a new trophy unlocked one).</summary>
+    public static int HighestUnlockedPuzzleIndex(bool isIZombie, bool adventureFinished,
+        IReadOnlyDictionary<string, int>? records)
+    {
+        var entries = PuzzleEntries;
+        var result = -1;
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var entry = entries[i];
+            if (IsIZombieEntry(entry) != isIZombie)
+                continue;
+            if (AccomplishmentsNeeded(entry, adventureFinished, records) <= 0)
                 result = i;
         }
         return result;

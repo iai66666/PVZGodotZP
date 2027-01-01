@@ -95,10 +95,14 @@ public sealed partial class UserProfile
     /// <summary>v1.0.21: 原版 PlayerInfo::mHasNewMiniGame / mHasNewScaryPotter / mHasNewSurvival.
     /// 首次得到新奖杯（MiniGame/Survival 还需 AdventureFinished；MiniGame 奖杯数 &lt;= 17；
     /// Survival 奖杯数 != 8,9）时由结算置位并写入存档；打开对应 ChallengeScreen 页签时
-    /// 1051 ctor 159-181 读取并清零，用 SetUnlockChallengeIndex 播新解锁动画。旧档缺省 false。</summary>
+    /// 1051 ctor 159-181 读取并清零，用 SetUnlockChallengeIndex 播新解锁动画。旧档缺省 false。
+    /// v1.2.1: 另有独立的 PlayerInfo::mHasNewIZombie（I, Zombie 1..9 首通且非 IZ-3 未通冒险时置位，
+    /// 1051 LawnApp.cpp 1403-1422；Puzzle 页先看 mHasNewScaryPotter、else if mHasNewIZombie，
+    /// ChallengeScreen.cpp 169-181）。旧档 JSON 无此键 → false。</summary>
     public bool HasNewMiniGame { get; set; }
     public bool HasNewScaryPotter { get; set; }
     public bool HasNewSurvival { get; set; }
+    public bool HasNewIZombie { get; set; }
 
     /// <summary>r141: 原版 PlayerInfo::mNeedsMagicTacoReward (+0x340). 4-4 的 COIN_TACO/AwardScreen
     /// 之后保留到下一关入口商店对话（CRAZY_DAVE_603）才清掉并换 1 枚 COIN_DIAMOND。旧档缺省 false。</summary>
@@ -229,6 +233,7 @@ public sealed partial class UserProfile
         HasNewMiniGame = HasNewMiniGame,
         HasNewScaryPotter = HasNewScaryPotter,
         HasNewSurvival = HasNewSurvival,
+        HasNewIZombie = HasNewIZombie,
         NeedsMagicTacoReward = NeedsMagicTacoReward,
         MagicTacoRewardLevel = MagicTacoRewardLevel,
         Purchases = Purchases,
@@ -652,6 +657,7 @@ public static class UserProfileStore
         profile.HasNewMiniGame = record.HasNewMiniGame;
         profile.HasNewScaryPotter = record.HasNewScaryPotter;
         profile.HasNewSurvival = record.HasNewSurvival;
+        profile.HasNewIZombie = record.HasNewIZombie;
         profile.NeedsMagicTacoReward = record.NeedsMagicTacoReward;
         profile.MagicTacoRewardLevel = record.MagicTacoRewardLevel;
         profile.Purchases = record.Purchases;

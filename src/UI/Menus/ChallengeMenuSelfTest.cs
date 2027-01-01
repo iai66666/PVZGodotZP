@@ -349,10 +349,12 @@ public static class ChallengeMenuSelfTest
             afterFinish.HasNewMiniGame = true;
             afterFinish.HasNewScaryPotter = true;
             afterFinish.HasNewSurvival = true;
+            afterFinish.HasNewIZombie = true; // v1.2.1: independent PlayerInfo::mHasNewIZombie
             UserProfileStore.Save(afterFinish);
             var flagsReloaded = UserProfileStore.LoadOrCreate();
-            Check(flagsReloaded.HasNewMiniGame && flagsReloaded.HasNewScaryPotter && flagsReloaded.HasNewSurvival,
-                "profile.hasNewUnlockFlags.roundtrip");
+            Check(flagsReloaded.HasNewMiniGame && flagsReloaded.HasNewScaryPotter && flagsReloaded.HasNewSurvival &&
+                  flagsReloaded.HasNewIZombie,
+                "profile.hasNewUnlockFlags.roundtrip (incl HasNewIZombie)");
             // 1051 UpdatePlayerProfileForFinishingLevel 1403-1418: !HasBeatenChallenge before plus
             // the Scary Potter 3 exception (no mHasNewScaryPotter before AdventureFinished).
             Check(ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-1", false, 0) &&
@@ -363,6 +365,68 @@ public static class ChallengeMenuSelfTest
                   ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-3", true, 0) &&
                   !ChallengeMenuCatalog.MarksNewScaryPotter("P-SP-1", true, 1),
                 "newflag.scaryPotter.sp3OnlyBlockedBeforeAdventureAndNotAfterReplay");
+
+            // ---------------- v1.2.1 I, Zombie unlock flag + Puzzle subpage filtering ----------------
+            // 1051 LawnApp.cpp 1403-1422: first-time non-endless IZ clear sets mHasNewIZombie;
+            // I_ZOMBIE_3 before AdventureFinished is excluded; replays (recordBefore>0) never set it.
+            Check(ChallengeMenuCatalog.MarksNewIZombie("izombie-1", false, 0) &&
+                  ChallengeMenuCatalog.MarksNewIZombie("izombie-2", false, 0) &&
+                  ChallengeMenuCatalog.MarksNewIZombie("izombie-4", false, 0) &&
+                  ChallengeMenuCatalog.MarksNewIZombie("izombie-3", true, 0),
+                "newflag.izombie.firstClear.iz3OnlyBlockedBeforeAdventure");
+            Check(!ChallengeMenuCatalog.MarksNewIZombie("izombie-3", false, 0) &&
+                  !ChallengeMenuCatalog.MarksNewIZombie("izombie-1", true, 1) &&
+                  !ChallengeMenuCatalog.MarksNewIZombie("izombie-2", false, 2),
+                "newflag.izombie.iz3PreAdventure.replay.neverSet");
+            Check(!ChallengeMenuCatalog.MarksNewScaryPotter("izombie-3", false, 0) &&
+                  ChallengeMenuCatalog.MarksNewScaryPotter("izombie-3", true, 0) &&
+                  !ChallengeMenuCatalog.MarksNewScaryPotter("izombie-3", true, 1),
+                "newflag.scaryPotter.alsoExcludesIz3BeforeAdventureOnly");
+            // 1051 ChallengeScreen::SetUnlockChallengeIndex 214-233 Puzzle subpage filter:
+            // Scary Potter -> page 0..9 only, I, Zombie -> page 10..19 only.
+            var iz3rec = RecsByIds("izombie-1", "izombie-2", "izombie-3");
+            Check(ChallengeMenuCatalog.HighestUnlockedPuzzleIndex(true, false, iz3rec) == 12 &&
+                  ChallengeMenuCatalog.HighestUnlockedPuzzleIndex(false, false, iz3rec) == 0,
+                "puzzleUnlock.highest.izPreAdventure: iz highest=12; sp subpage ignores iz rows");
+            var sp3rec = RecsByIds("P-SP-1", "P-SP-2", "P-SP-3");
+            Check(ChallengeMenuCatalog.HighestUnlockedPuzzleIndex(false, true, sp3rec) == 3 &&
+                  ChallengeMenuCatalog.HighestUnlockedPuzzleIndex(true, true, sp3rec) == 10 &&
+                  ChallengeMenuCatalog.HighestUnlockedPuzzleIndex(false, false, sp3rec) == 2,
+                "puzzleUnlock.highest.spOnly: sp highest=3(post)/2(pre); iz subpage never returns a sp cell");
+            // ChallengeMenuScreen._Ready -> BeginPendingUnlockAnimation's Puzzle decision.
+            flagsReloaded.ChallengeRecords["P-SP-1"] = 1;
+            flagsReloaded.ChallengeRecords["P-SP-2"] = 1;
+            flagsReloaded.ChallengeRecords["P-SP-3"] = 1;
+            flagsReloaded.ChallengeRecords["izombie-1"] = 1;
+            flagsReloaded.ChallengeRecords["izombie-2"] = 1;
+            flagsReloaded.HasNewScaryPotter = true;
+            flagsReloaded.HasNewIZombie = true;
+            var tookPuzzle = ChallengeMenuScreen.TryTakePendingPuzzleUnlock(flagsReloaded, true, out var unlockIdx, out var unlockIz);
+            Check(tookPuzzle && !unlockIz && unlockIdx == 3 && !flagsReloaded.HasNewScaryPotter && flagsReloaded.HasNewIZombie,
+                "puzzleUnlock.take.spFirst: index=3 (SP highest unlocked), SP consumed, IZ kept");
+            UserProfileStore.Save(flagsReloaded);
+            var afterPuzzleSave = UserProfileStore.LoadOrCreate();
+            Check(afterPuzzleSave.HasNewIZombie && !afterPuzzleSave.HasNewScaryPotter,
+                "puzzleUnlock.persist.afterSpTake: IZ flag survives save, SP consumed");
+            var tookIz = ChallengeMenuScreen.TryTakePendingPuzzleUnlock(afterPuzzleSave, true, out var izUnlockIdx, out var izUnlockFlag);
+            Check(tookIz && izUnlockFlag && izUnlockIdx == 12 && izUnlockIdx >= 10 && izUnlockIdx <= 19 &&
+                  !afterPuzzleSave.HasNewIZombie,
+                "puzzleUnlock.take.izNext: index=12 (IZ subpage highest, izombie-3 row2 col2), IZ consumed");
+            UserProfileStore.Save(afterPuzzleSave);
+            var afterIzSave = UserProfileStore.LoadOrCreate();
+            Check(!afterIzSave.HasNewIZombie && !afterIzSave.HasNewScaryPotter,
+                "puzzleUnlock.persist.afterIzTake: both flags false on reload");
+            var izOnlyProfile = new UserProfile { Name = "IzOnly", AdventureFinished = true };
+            izOnlyProfile.ChallengeRecords["izombie-1"] = 1;
+            izOnlyProfile.HasNewIZombie = true;
+            var tookIzOnly = ChallengeMenuScreen.TryTakePendingPuzzleUnlock(izOnlyProfile, true, out var izOnlyIdx, out var izOnlyFlag);
+            Check(tookIzOnly && izOnlyFlag && izOnlyIdx >= 10 &&
+                  izOnlyIdx == ChallengeMenuCatalog.HighestUnlockedPuzzleIndex(true, true, izOnlyProfile.ChallengeRecords),
+                $"puzzleUnlock.take.izOnlyHasNewIZombie.index={izOnlyIdx} (IZ row2/3, never SP 0..9)");
+            // MarksNewIZombie -> field -> Save -> Load (LevelScene.IZombie.PersistIZombieCompletion path).
+            afterIzSave.HasNewIZombie = ChallengeMenuCatalog.MarksNewIZombie("izombie-1", afterIzSave.AdventureFinished, 0);
+            UserProfileStore.Save(afterIzSave);
+            Check(UserProfileStore.LoadOrCreate().HasNewIZombie, "newflag.izombie.sets.profile.field.persisted");
             afterFinish.AdventureClears = 2;
             UserProfileStore.Save(afterFinish);
             Check(UserProfileStore.LoadOrCreate().AdventureClears == 2, "adventureClears.roundtrip2");
@@ -372,6 +436,8 @@ public static class ChallengeMenuSelfTest
             var legacy = UserProfileStore.LoadOrCreate();
             Check(legacy.Name == "Old" && legacy.Level == 11 && legacy.ChallengeRecords != null && legacy.ChallengeRecords.Count == 0, "record.legacy.normalizes.empty");
             Check(legacy.AdventureFinished && legacy.AdventureClears == 1, "adventureClears.legacyJsonFinished");
+            Check(!legacy.HasNewScaryPotter && !legacy.HasNewIZombie && !legacy.HasNewMiniGame && !legacy.HasNewSurvival,
+                "profile.legacyFlags.missingHasNewIZombieDefaultsFalse");
 
             // ---------------- R166 mode unlock flags / legacy Unlocks tokens ----------------
             var r166Fresh = new UserProfile();

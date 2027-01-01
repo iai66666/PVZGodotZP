@@ -93,6 +93,11 @@ public sealed partial class LevelScene
             Check("v1110 brain runtime: squished state (Alive=false, Squished=true, Counter=500) is hidden by the gate",
                 !ShouldShowIZombieBrainHealth(true, true, LevelPhase.Battle, ghost.Alive, ghost.Squished, ghost.Counter, true) &&
                 !ShouldShowIZombieBrainHealth(true, true, LevelPhase.Battle, true, true, 70, true));
+            // v1.2.1 v1111-brain-residual: the old bug left the last painted block on screen once no
+            // live normal brain called the row hook. The layer must keep its self-repaint connection
+            // even after every brain is dead, and the live draw list must be empty.
+            Check("v1.2.1 brain residual: all brains dead/Won -> layer still self-repaints and paints zero entries",
+                IZombieBrainHealthLayerSelfRepaintsForTest() && CollectIZombieBrainHealthLinesForTest().Length == 0);
             SetPlantHealthDisplayEnabled(false);
         }
         else
@@ -175,6 +180,78 @@ public sealed partial class LevelScene
             Check("v1110 brain runtime: production IZombieSquishBrain (Alive=false, Squished=true, Counter=500) hides the readout",
                 squishMethod != null && victim != null && !victim.Alive && victim.Squished && victim.Counter == 500 &&
                 !IsIZombieBrainHealthVisible(victim));
+
+            // ---- v1.2.1 v1111-brain-residual: the LAST live brain (eaten and squished) ------------
+            Check("v1.2.1 brain residual: the readout layer has its per-frame process_frame self-repaint connection installed",
+                IZombieBrainHealthLayerSelfRepaintsForTest());
+            var liveBrains = brains.Where(b => b.Alive && !b.Squished).ToList();
+            Check("v1.2.1 brain residual: other rows keep showing their readouts normally while several brains are live",
+                liveBrains.Count == 3 && CollectIZombieBrainHealthLinesForTest().Length == 3 &&
+                CollectIZombieBrainHealthLinesForTest().All(t => t == "70/70"));
+            var last = liveBrains.FirstOrDefault();
+            if (zombie != null && last != null)
+            {
+                // Eat every other live brain through the walker's production IZombieBrainBite hook (one
+                // real ActorInstance; its Row is moved to each remaining row); keep the last one alive.
+                foreach (var other in liveBrains)
+                {
+                    if (ReferenceEquals(other, last)) continue;
+                    zombie.Row = other.Row;
+                    zombie.X = 0f;
+                    for (var i = 0; i < IZombieRules.BrainHealth && other.Alive; i++) _runtime.IZombieBrainBite(zombie);
+                }
+                Check("v1.2.1 brain residual: eating the other rows leaves exactly one live brain with a single 70/70 readout",
+                    liveBrains.Where(b => !ReferenceEquals(b, last)).All(b => !b.Alive) &&
+                    CollectIZombieBrainHealthLinesForTest().Length == 1 &&
+                    CollectIZombieBrainHealthLinesForTest()[0] == "70/70");
+                zombie.Row = last.Row;
+                zombie.X = 0f;
+                for (var i = 1; i < IZombieRules.BrainHealth && last.Alive; i++) _runtime.IZombieBrainBite(zombie);
+                Check("v1.2.1 brain residual: THE LAST brain at 1 HP paints exactly one drawable entry 1/70",
+                    last.Alive && last.Counter == 1 &&
+                    CollectIZombieBrainHealthLinesForTest().Length == 1 &&
+                    CollectIZombieBrainHealthLinesForTest()[0] == "1/70");
+                _runtime.IZombieBrainBite(zombie); // final bite -> IZombieEatBrain; no Step in between
+                Check("v1.2.1 brain residual: final bite (same tick, no Step) leaves ZERO drawable entries; layer keeps self-repainting",
+                    !last.Alive && last.Counter == 0 &&
+                    CollectIZombieBrainHealthLinesForTest().Length == 0 &&
+                    IZombieBrainHealthLayerSelfRepaintsForTest());
+            }
+            else
+            {
+                Check("v1.2.1 brain residual: last-brain-eaten setup (real zombie + live brain available)", false);
+            }
+            // Endless: 5 brains scored -> fade -> next stage (stage 3) fresh Battle with five new brains.
+            KillIZombieZombiesOnly();
+            var fadeGuard = 0;
+            while (_runtime.IZombieStage == 2 && _runtime.Phase == LevelPhase.Battle && fadeGuard++ < 700)
+                _runtime.Step();
+            Check("v1.2.1 brain residual: next endless stage is fresh Battle with 5 brains (setup for the squish-last case)",
+                _runtime.IZombieStage == 3 && _runtime.Phase == LevelPhase.Battle && brains.Count == 5 &&
+                brains.All(b => b.Alive && !b.Squished && b.Counter == 70));
+            SetPlantHealthDisplayEnabled(false);
+            var offEntries = CollectIZombieBrainHealthLinesForTest().Length;
+            SetPlantHealthDisplayEnabled(true);
+            Check("v1.2.1 brain residual: switch OFF paints nothing with 5 live brains; ON restores all 5 entries",
+                offEntries == 0 && CollectIZombieBrainHealthLinesForTest().Length == 5);
+            var squish2 = typeof(LevelRuntime).GetMethod("IZombieSquishBrain", BindingFlags.Instance | BindingFlags.NonPublic);
+            var stage3Live = brains.Where(b => b.Alive && !b.Squished).ToList();
+            if (squish2 != null && stage3Live.Count == 5)
+            {
+                foreach (var b in stage3Live.Take(4)) squish2.Invoke(_runtime, new object[] { b });
+                Check("v1.2.1 brain residual: with four brains squished the last live brain still paints its 70/70 readout",
+                    CollectIZombieBrainHealthLinesForTest().Length == 1 &&
+                    CollectIZombieBrainHealthLinesForTest()[0] == "70/70" && stage3Live[4].Alive);
+                squish2.Invoke(_runtime, new object[] { stage3Live[4] });
+                Check("v1.2.1 brain residual: squishing THE LAST live brain leaves ZERO drawable entries (same tick, no Step)",
+                    !stage3Live[4].Alive && stage3Live[4].Squished && stage3Live[4].Counter == 500 &&
+                    CollectIZombieBrainHealthLinesForTest().Length == 0 &&
+                    IZombieBrainHealthLayerSelfRepaintsForTest());
+            }
+            else
+            {
+                Check("v1.2.1 brain residual: stage-3 squish-last setup (5 live brains available)", false);
+            }
         }
         GD.Print($"LEVEL IZOMBIE BRAIN HEALTH SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);

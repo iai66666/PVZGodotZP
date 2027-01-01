@@ -423,7 +423,12 @@ public partial class ChallengeMenuScreen : Control
 
     /// <summary>1051 ChallengeScreen ctor 158-181: on opening the page with a persisted
     /// mHasNew* flag, clear it (saving the profile) and start SetUnlockChallengeIndex 214-233
-    /// (mUnlockState=UNLOCK_SHAKING, counter=100, highest freshly-unlocked cell on the page).</summary>
+    /// (mUnlockState=UNLOCK_SHAKING, counter=100, highest freshly-unlocked cell on the page).
+    /// v1.2.1: the Puzzle page owns two independent flags — mHasNewScaryPotter is tested first
+    /// and mHasNewIZombie only in the else branch (ChallengeScreen.cpp 169-181). Only the flag
+    /// that starts the animation is consumed; the other stays persisted for a later open. The
+    /// animation cell is the highest unlocked one inside that subpage (SP 0..9, IZ 10..19;
+    /// source 214-233 filters the Puzzle page with IsScaryPotterLevel/IsIZombieLevel).</summary>
     private void BeginPendingUnlockAnimation()
     {
         _unlockIndex = -1;
@@ -435,10 +440,17 @@ public partial class ChallengeMenuScreen : Control
         var profile = Profile;
         if (profile == null)
             return;
+        if (Page == ChallengeMenuCatalog.PagePuzzle)
+        {
+            if (!TryTakePendingPuzzleUnlock(profile, _adventureFinished, out var puzzleIndex, out var isIZombie))
+                return;
+            SaveConsumedUnlockFlag(profile);
+            StartUnlockAnimation(puzzleIndex, $"subpage={(isIZombie ? "izombie" : "scary_potter")}");
+            return;
+        }
         var hasNew = Page switch
         {
             ChallengeMenuCatalog.PageMinigames => profile.HasNewMiniGame,
-            ChallengeMenuCatalog.PagePuzzle => profile.HasNewScaryPotter,
             ChallengeMenuCatalog.PageSurvival => profile.HasNewSurvival,
             _ => false,
         };
@@ -446,8 +458,15 @@ public partial class ChallengeMenuScreen : Control
             return;
         // Consume the persisted flag exactly once (source clears mHasNew* in the constructor).
         if (Page == ChallengeMenuCatalog.PageMinigames) profile.HasNewMiniGame = false;
-        else if (Page == ChallengeMenuCatalog.PagePuzzle) profile.HasNewScaryPotter = false;
         else if (Page == ChallengeMenuCatalog.PageSurvival) profile.HasNewSurvival = false;
+        SaveConsumedUnlockFlag(profile);
+        StartUnlockAnimation(
+            ChallengeMenuCatalog.HighestUnlockedEntryIndex(Page, _adventureFinished, profile.ChallengeRecords),
+            string.Empty);
+    }
+
+    private void SaveConsumedUnlockFlag(UserProfile profile)
+    {
         try
         {
             UserProfileStore.Save(profile);
@@ -456,14 +475,45 @@ public partial class ChallengeMenuScreen : Control
         {
             GD.PushWarning($"CHALLENGE unlock flag save failed page={Page}: {exception.Message}");
         }
-        var index = ChallengeMenuCatalog.HighestUnlockedEntryIndex(Page, _adventureFinished, profile.ChallengeRecords);
+    }
+
+    private void StartUnlockAnimation(int index, string subpage)
+    {
         if (index < 0 || index >= _entries.Count)
-            return;
+            return; // boundary only: 1051 leaves mUnlockChallengeIndex at its 0 initialiser; a persisted flag always unlocks a cell
         _unlockIndex = index;
         _unlockState = UnlockStateShaking;
         _unlockCounter = 100;
-        GD.Print($"CHALLENGE unlock start page={Page} index={index} level={_entries[index].LevelId} " +
+        var extra = subpage.Length > 0 ? " " + subpage : string.Empty;
+        GD.Print($"CHALLENGE unlock start page={Page} index={index} level={_entries[index].LevelId}{extra} " +
                  $"state=shaking counter=100 flagConsumedSaved=true");
+    }
+
+    /// <summary>v1.2.1: pure flag/cell decision of the Puzzle branch (1051 ChallengeScreen.cpp
+    /// 169-181 then SetUnlockChallengeIndex 214-233). HasNewScaryPotter is tested first; only
+    /// the flag that starts the animation is consumed, the other stays persisted for a later
+    /// page open. The cell is the highest unlocked cell inside that subpage (SP 0..9, IZ 10..19).
+    /// Returns false when neither flag is set (nothing consumed). Exposed for the headless test.</summary>
+    public static bool TryTakePendingPuzzleUnlock(UserProfile profile, bool adventureFinished,
+        out int index, out bool isIZombie)
+    {
+        index = -1;
+        isIZombie = false;
+        if (profile.HasNewScaryPotter)
+        {
+            profile.HasNewScaryPotter = false;
+        }
+        else if (profile.HasNewIZombie)
+        {
+            profile.HasNewIZombie = false;
+            isIZombie = true;
+        }
+        else
+        {
+            return false;
+        }
+        index = ChallengeMenuCatalog.HighestUnlockedPuzzleIndex(isIZombie, adventureFinished, profile.ChallengeRecords);
+        return true;
     }
 
     /// <summary>1051 ChallengeScreen::Update 544-574 advanced at the widget update rate (100 Hz).</summary>

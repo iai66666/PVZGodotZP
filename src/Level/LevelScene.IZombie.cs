@@ -273,6 +273,12 @@ public sealed partial class LevelScene
             else
             {
                 UserProfileStore.ApplyChallengeRecord(profile, key, 1, ChallengeRecordUpdate.Add);
+                // v1.2.1: 1051 UpdatePlayerProfileForFinishingLevel 1403-1422 — a first-time
+                // I, Zombie clear sets the separate mHasNewIZombie flag (I_ZOMBIE_3 before
+                // AdventureFinished is excluded; replays and ENDLESS never set it). The Puzzle
+                // page constructor consumes it and plays SetUnlockChallengeIndex(IZ).
+                if (ChallengeMenuCatalog.MarksNewIZombie(key, profile.AdventureFinished, before))
+                    profile.HasNewIZombie = true;
             }
             UserProfileStore.Save(profile);
             UserProfileStore.ClearMidlevelResume(profile);
