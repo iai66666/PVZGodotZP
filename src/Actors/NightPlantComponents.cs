@@ -309,9 +309,12 @@ public sealed class IceBlastComponent : IActorComponent
     private readonly float _chillSpeedFactor;
     private readonly string _chillCue;
     private readonly int _firstMinTicks;
-    private readonly int _firstMaxExclusive;
+    // v1.1.9 v119-poolice: CN_V2 Zombie::HitIceTrap 0x5323C0 / 1051 8390-8415 use
+    // Rand(101)+300 and Rand(201)+400 — the data freezeMaxTicks=600 / coldFreezeMaxTicks=400
+    // are the INCLUSIVE maximum. The exclusive property/call therefore adds 1.
+    private readonly int _firstMaxInclusive;
     private readonly int _coldMinTicks;
-    private readonly int _coldMaxExclusive;
+    private readonly int _coldMaxInclusive;
     private readonly int _damage;
     private readonly DamageFlags _damageFlags;
     private readonly string _freezeCue;
@@ -331,9 +334,9 @@ public sealed class IceBlastComponent : IActorComponent
         _chillSpeedFactor = Math.Clamp(definition.GetFloat("chillSpeedFactor", 0.4f), 0.05f, 1f);
         _chillCue = definition.GetString("chillCue", "frozen");
         _firstMinTicks = definition.GetInt("freezeMinTicks", 400);
-        _firstMaxExclusive = Math.Max(_firstMinTicks + 1, definition.GetInt("freezeMaxTicks", 600));
+        _firstMaxInclusive = Math.Max(_firstMinTicks, definition.GetInt("freezeMaxTicks", 600));
         _coldMinTicks = definition.GetInt("coldFreezeMinTicks", 300);
-        _coldMaxExclusive = Math.Max(_coldMinTicks + 1, definition.GetInt("coldFreezeMaxTicks", 400));
+        _coldMaxInclusive = Math.Max(_coldMinTicks, definition.GetInt("coldFreezeMaxTicks", 400));
         _damage = Math.Max(0, definition.GetInt("damage", 20));
         _damageFlags = (DamageFlags)definition.GetInt("damageFlagsRaw", (int)DamageFlags.BypassShield);
         _freezeCue = definition.GetString("freezeCue", "frozen");
@@ -348,9 +351,9 @@ public sealed class IceBlastComponent : IActorComponent
     public int DelayTicks => _delayTicks;
     public int ChillTicks => _chillTicks;
     public int FirstFreezeMin => _firstMinTicks;
-    public int FirstFreezeMaxExclusive => _firstMaxExclusive;
+    public int FirstFreezeMaxExclusive => _firstMaxInclusive + 1;
     public int ColdFreezeMin => _coldMinTicks;
-    public int ColdFreezeMaxExclusive => _coldMaxExclusive;
+    public int ColdFreezeMaxExclusive => _coldMaxInclusive + 1;
     public bool Detonated => _done;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
@@ -431,16 +434,16 @@ public sealed class IceBlastComponent : IActorComponent
             host.PlayCue(_chillCue);
         if (!IceTrapRules.CanBeFrozen(zombie))
             return;
-        // Zombie::HitIceTrap 8404-8415: an in-pool zombie (mInPool: Snorkel/Dolphin own flag,
-        // ordinary zombies the CheckForPool water-square predicate) always gets 300 ticks and
-        // consumes no RandRangeInt draw. Otherwise cold (chilled or already trapped) 300..399,
-        // fresh 400..599.
+        // Zombie::HitIceTrap 8404-8415 (CN_V2 0x5323C0): an in-pool zombie (mInPool: Snorkel/
+        // Dolphin own flag, ordinary zombies the CheckForPool water-square predicate) always
+        // gets 300 ticks and consumes no RandRangeInt draw. Otherwise cold (chilled or already
+        // trapped) Rand(101)+300 = 300..400 INCLUSIVE, fresh Rand(201)+400 = 400..600 INCLUSIVE.
         if (IceTrapRules.IsInPool(zombie, host))
             zombie.IceTrapTicks = IceTrapRules.PoolFreezeTicks;
         else if (cold)
-            zombie.IceTrapTicks = host.Rng.NextRange(_coldMinTicks, _coldMaxExclusive);
+            zombie.IceTrapTicks = host.Rng.NextRange(_coldMinTicks, _coldMaxInclusive + 1);
         else
-            zombie.IceTrapTicks = host.Rng.NextRange(_firstMinTicks, _firstMaxExclusive);
+            zombie.IceTrapTicks = host.Rng.NextRange(_firstMinTicks, _firstMaxInclusive + 1);
         if (_damage > 0)
             ActorSimulation.ApplyDamage(zombie, _damage, DamageKind.Normal, host, _damageFlags);
     }

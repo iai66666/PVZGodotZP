@@ -953,6 +953,12 @@ public partial class LevelScene
             RunSelfTest12();
             return;
         }
+        // v1.1.9 v119-poolice: real 4-1 night fog/pool runtime suite (frozen lake water at the water edge).
+        if (string.Equals(_definition.Id, "4-1", StringComparison.Ordinal))
+        {
+            RunPoolIceV119SelfTest();
+            return;
+        }
         if (!string.Equals(_definition.Id, "1-1", StringComparison.Ordinal))
         {
             GD.Print($"LEVEL SELFTEST SKIP: no bespoke selftest suite for {_definition.Id}; use real gameplay acceptance");

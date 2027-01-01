@@ -1223,7 +1223,10 @@ public sealed class WalkerComponent : IActorComponent
     /// StartWalkAnim(0), then PoolSplash(false); mInPool clears only when OUT_OF_POOL reaches 0.</summary>
     private void CheckForPool(ActorInstance actor, ActorContext context)
     {
-        if (!actor.Definition.CanGoInPool || actor.PoolHeight != PoolHeight.Normal)
+        // v1.1.9 v119-poolice: source CheckForPool 6849-6860 returns for IsFlying()
+        // (PHASE_BALLOON_FLYING 73 / POPPING 74) before the height gate. Z_12/Z_15 are
+        // excluded by their CanGoInPool data because they own their pool phase machines.
+        if (!actor.Definition.CanGoInPool || actor.Flying || actor.PoolHeight != PoolHeight.Normal)
             return;
         var onPoolSquare = TangleKelpTargetRules.IsPoolSquareForCheck(actor, context.Host);
         if (!actor.InPool && onPoolSquare)
