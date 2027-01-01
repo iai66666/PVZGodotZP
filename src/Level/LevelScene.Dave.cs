@@ -750,25 +750,22 @@ public partial class LevelScene
         var dialog = DaveUpsellDialogRect;
         // r108: the modal is drawn at its fixed rect again (no drag offset).
         DrawNativeDialogFrame(canvas, dialog);
-        var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var bodyFont = _loc.IsChinese
-            ? _assets.Font("cn15") ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var titleFont = DialogTitleFont();
+        var bodyFont = DialogBodyFont();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var title = DaveRules.Money(_runtime.DaveOfferCost);
         var body = _loc.Text("UPGRADE_DIALOG_BODY", "Upgrade to {SLOTS} seed slots?")
             .Replace("{SLOTS}", _runtime.DaveOfferSlots.ToString(), StringComparison.Ordinal).Trim();
+        DrawLawnDialogTitle(canvas, titleFont, title, centerX, dialog.Position.Y + 107f, ink);
         if (_loc.IsChinese)
         {
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, dialog.Position.Y + 107f, 1f, ink, Colors.Black, 1);
-            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, body, centerX, dialog.Position.Y + 147f, 1f, ink, Colors.Black, 1);
+            // CN body cn13; the localized text is one line, keep the 1051 confirm-dialog baseline.
+            // The LawnDialog lines area (w-86 from insetLeft+2) centres at dialogCentre-5.
+            DrawFontBaselineCentered(canvas, bodyFont, body, centerX - 5f, dialog.Position.Y + 147f, 1f, ink);
         }
         else
         {
-            DrawFontBaselineCentered(canvas, titleFont, title, centerX, dialog.Position.Y + 107f, 1f, ink);
             var lines = WrapDaveLines(bodyFont ?? _fontSmall!, body, dialog.Size.X - 60f);
             for (var i = 0; i < lines.Count; i++)
                 DrawFontBaselineCentered(canvas, bodyFont, lines[i], centerX, dialog.Position.Y + 141f + i * 24f, 1f, ink);

@@ -855,9 +855,12 @@ public sealed class ZombiquariumSimulation
     private void SpawnLevelAward()
     {
         if (HasLevelAwardDropped) return;
-        // Challenge::SpawnLevelAward: non-adventure, HasBeatenChallenge -> money bag, else trophy.
-        // (The 48th gold-sunflower coin selector lives in Zombie::TrySpawnLevelAward, not here.)
-        AwardKind = ChallengePreviouslyBeaten ? ZombiquariumAwardKind.MoneyBag : ZombiquariumAwardKind.Trophy;
+        // Challenge::SpawnLevelAward 2259-2261 + CN_V2 0x424B13..0x424B42: non-adventure replay
+        // (HasBeatenChallenge) -> money bag; otherwise TrophiesNeedForGoldSunflower()==1
+        // (exactly 47 trophies before this clear) -> gold sunflower; else trophy.
+        AwardKind = ChallengePreviouslyBeaten ? ZombiquariumAwardKind.MoneyBag
+            : TotalTrophiesBefore == 47 ? ZombiquariumAwardKind.GoldSunflower
+            : ZombiquariumAwardKind.Trophy;
         var gridX = AwardGridX * BoardGeometry.ColumnWidth + BoardGeometry.LawnXMin;
         var gridY = AwardGridY * BoardGeometry.RowHeightNormal + BoardGeometry.LawnYMin;
         var posX = gridX + 40f;
@@ -866,6 +869,7 @@ public sealed class ZombiquariumSimulation
         _sounds.Add("spawn_sun"); // FOLEY_SPAWN_SUN (throw.ogg)
         int width, height;
         if (AwardKind == ZombiquariumAwardKind.MoneyBag) { width = AwardWidthMoneyBag; height = AwardHeightMoneyBag; }
+        else if (AwardKind == ZombiquariumAwardKind.GoldSunflower) { width = AwardWidthGoldFlower; height = AwardHeightGoldFlower; }
         else { width = AwardWidthTrophy; height = AwardHeightTrophy; }
         // Consume CoinInitialize COIN_MOTION_COIN rolls for RNG-stream parity (values unused since
         // SpawnLevelAward immediately calls Collect()).
@@ -884,6 +888,11 @@ public sealed class ZombiquariumSimulation
         {
             _sounds.Add("coin_collect"); // FOLEY_COIN
             FanOutCoins(CoinKind.Gold, 5, posX, posY);
+        }
+        else if (AwardKind == ZombiquariumAwardKind.GoldSunflower)
+        {
+            _sounds.Add("diamond"); // SOUND_DIAMOND
+            FanOutCoins(CoinKind.Diamond, 5, posX, posY);
         }
         else
         {

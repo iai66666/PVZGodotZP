@@ -23,7 +23,8 @@
   "coinDropEnabled": true,
   "coinDropRule": {
     "firstCoinGuaranteeAfterWave": 5,
-    "firstCoinForcedHit": 1000
+    "firstCoinForcedHit": 1000,
+    "firstCoinUpgradeCostCap": true
   },
   "skySunEnabled": false,
   "seedBank": {

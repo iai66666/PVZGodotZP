@@ -34,6 +34,11 @@ namespace PVZGodotZP.Level;
     /// <summary>v1.1.3 v113-bowlingplants: real Plant actor handle (P_04 WALL_NUT / P_50
     /// EXPLODE_O_NUT / P_51 GIANT_WALLNUT). 0 only when the bridge cannot spawn actors.</summary>
     public int ActorHandle;
+    /// <summary>1051 Plant::mLaunchCounter (+0x?) as used by Plant::UpdateBowling 2472-2498:
+    /// incremented once per zombie collision of a plain SEED_WALLNUT; the collision count
+    /// selects the coin payout (2=1 silver, 3=2 silver, 4=3 silver, 5+=1 gold). Stored per
+    /// nut and validated in the WNB resume replay like every other rolling-nut field.</summary>
+    public int LaunchCounter;
 }
 
 /// <summary>
@@ -623,6 +628,46 @@ public sealed partial class LevelRuntime
                     {
                         combat!.ApplyDamageToActor(snapshot.Handle, BowlingRules.FullDamage, DamageKind.Normal);
                         GD.Print($"LEVEL bowling hit handle={snapshot.Handle} damage={BowlingRules.FullDamage} kind=Normal");
+                    }
+                    // 1051 Plant::UpdateBowling 2472-2498 (SN_PLANT_UPDATE_BOWLING 0x462CE0): after the
+                    // armor/body damage resolution and BEFORE the hit-direction/bounce Rand(2), only a
+                    // plain SEED_WALLNUT (not EXPLODE_O_NUT / GIANT_WALLNUT) increments mLaunchCounter
+                    // once per collision. Allowed when the run is not first-time Adventure or the
+                    // player's saved level is > 10: WNB/WNB2 minigames and an AdventureFinished 1-5
+                    // replay qualify; a first-time Adventure 1-5 (saved level 5) does not. The coin
+                    // centre is the source int aPosX=mX+mWidth/2, aPosY=mY+mHeight/2 (80x80 plant).
+                    if (!nut.Explosive && !nut.Giant &&
+                        string.Equals(nut.CardId, "WALL_NUT", StringComparison.OrdinalIgnoreCase) &&
+                        (!_host.IsFirstTimeAdventureMode || _host.Definition.Index > 10))
+                    {
+                        nut.LaunchCounter++;
+                        var posX = (int)nut.X + 40;
+                        var posY = (int)nut.Y + 40;
+                        if (nut.LaunchCounter == 2)
+                        {
+                            _host.Audio.PlayCue("spawn_sun");
+                            _host.AddCoin(CoinKind.Silver, posX, posY, CoinSpawnMotion.Coin);
+                        }
+                        else if (nut.LaunchCounter == 3)
+                        {
+                            _host.Audio.PlayCue("spawn_sun");
+                            _host.AddCoin(CoinKind.Silver, posX - 5, posY, CoinSpawnMotion.Coin);
+                            _host.AddCoin(CoinKind.Silver, posX + 5, posY, CoinSpawnMotion.Coin);
+                        }
+                        else if (nut.LaunchCounter == 4)
+                        {
+                            _host.Audio.PlayCue("spawn_sun");
+                            _host.AddCoin(CoinKind.Silver, posX - 10, posY, CoinSpawnMotion.Coin);
+                            _host.AddCoin(CoinKind.Silver, posX, posY, CoinSpawnMotion.Coin);
+                            _host.AddCoin(CoinKind.Silver, posX + 10, posY, CoinSpawnMotion.Coin);
+                        }
+                        else if (nut.LaunchCounter >= 5)
+                        {
+                            _host.Audio.PlayCue("spawn_sun");
+                            _host.AddCoin(CoinKind.Gold, posX, posY, CoinSpawnMotion.Coin);
+                        }
+                        GD.Print($"LEVEL bowling coin nut={nut.Id} counter={nut.LaunchCounter} " +
+                                 $"center=({posX},{posY}) row={nut.Row} handle={snapshot.Handle}");
                     }
 
                     // Hit reversal reads the PRE-HIT state and row. Rand(2) is consumed only

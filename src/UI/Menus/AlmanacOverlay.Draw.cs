@@ -195,7 +195,7 @@ public partial class AlmanacOverlay
             else
                 c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.93f, 0.78f, 0.55f));
         }
-        DrawBaselineCentered(c, _fontZombieTitle, CurrentTitle, 400f, 54f, TitleGreen);
+        DrawBaselineCentered(c, _fontZombieTitle, CurrentTitle, 400f, 54f, TitleGreen, _zombieTitleScale);
 
         foreach (var zombie in _catalog.Zombies)
         {

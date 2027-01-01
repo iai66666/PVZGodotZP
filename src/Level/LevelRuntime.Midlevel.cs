@@ -961,6 +961,7 @@ public sealed partial class LevelRuntime
                 RateFps = nut.RateFps, AnimTime = nut.AnimTime,
                 RenderOrder = nut.RenderOrder, RenderRow = nut.RenderRow,
                 ActorHandle = nut.ActorHandle,
+                LaunchCounter = nut.LaunchCounter,
             });
         }
         foreach (var card in _battleCards)
@@ -1006,6 +1007,7 @@ public sealed partial class LevelRuntime
                     !string.Equals(a.CardId, e.CardId, StringComparison.OrdinalIgnoreCase) ||
                     a.Row != e.Row || a.Direction != e.Direction ||
                     a.RenderOrder != e.RenderOrder || a.RenderRow != e.RenderRow ||
+                    a.LaunchCounter != e.LaunchCounter ||
                     // ActorHandle is a per-bridge allocation, not persistent identity: a fresh
                     // process or a rebuilt bridge may hand out different numbers. The handle is
                     // still checked below for liveness/geometry against the live replay actor.
@@ -1015,6 +1017,7 @@ public sealed partial class LevelRuntime
                 {
                     parts.Add($"nut[{i}] id={a.Id}/{e.Id} card={a.CardId}/{e.CardId} x={a.X:F3}/{e.X:F3} " +
                               $"y={a.Y:F3}/{e.Y:F3} row={a.Row}/{e.Row} dir={a.Direction}/{e.Direction} " +
+                              $"launches={a.LaunchCounter}/{e.LaunchCounter} " +
                               $"rate={a.RateFps:F3}/{e.RateFps:F3} anim={a.AnimTime:F4}/{e.AnimTime:F4} " +
                               $"handle={a.ActorHandle}/{e.ActorHandle}");
                     break;

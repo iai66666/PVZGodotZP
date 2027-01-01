@@ -315,6 +315,12 @@ public sealed partial class LevelRuntime
         if (LittleTroubleActive && Plan.LittleTrouble is { LootSkipDenominator: > 0 } lt &&
             _rng.NextBelow(lt.LootSkipDenominator) != 0)
             return;
+        // Zombie::DropLoot 7306-7317 (CN_V2 0x530228 Zombiquarium, 0x530237 IsIZombieLevel):
+        // both modes return without any loot/DropLootPiece call. Zombiquarium is a separate
+        // ZombiquariumScene in this port and never enters LevelRuntime zombie deaths; I,Zombie
+        // runs here, so it must return before the Yeti / DropLootPiece path.
+        if (IZombieActive)
+            return;
         // Zombie::DropLoot 7310-7320: the Yeti pays four COIN_DIAMOND coins with
         // PlayFoley(SPAWN_SUN) instead of DropLootPiece: no Rand(30000) drop roll. The int
         // centers use GetZombieRect() (integer mX + the IsWalkingBackwards-mirrored body,
@@ -378,7 +384,11 @@ public sealed partial class LevelRuntime
         if (TrySpawnModeUnlockPresent(posX, posY))
             return;
         var rule = Definition.CoinDropRule;
-        var guaranteeActive = rule?.FirstCoinGuaranteeAfterWave is { } guaranteeWave &&
+        // 1051 Board::DropLootPiece 9471: the forced 1000 hit applies only in a first-time
+        // Adventure run (gameMode==0 && finishedAdventure<=0). After the adventure is cleared
+        // a 2-1 replay uses the plain Rand(30000) hit.
+        var guaranteeActive = IsFirstTimeAdventureMode &&
+                              rule?.FirstCoinGuaranteeAfterWave is { } guaranteeWave &&
                               !_droppedFirstCoin && _waveIndex > guaranteeWave;
         var guaranteedHit = rule?.FirstCoinForcedHit ?? CoinRules.FirstCoinForcedHitDefault;
         var upgradeCost = CoinRules.GetPacketUpgradeCost(_packetUpgrades);
@@ -430,14 +440,17 @@ public sealed partial class LevelRuntime
             PacketUpgrades: _packetUpgrades,
             SunMoney: _battleSun,
             WhackAZombie: WhackAZombieActive,
-            // 1051 Board::DropLootPiece 9494: mTotalSpawnedWaves is incremented only at the end
-            // of Board::SpawnZombieWave; Whack-a-Zombie never calls it (Challenge::UpdateZombieSpawning
-            // routes to WhackAZombieSpawning), so its value stays 0 for the whole mode.
-            TotalSpawnedWaves: WhackAZombieActive ? 0 : _waveIndex,
+            // 1051 Board::DropLootPiece 9494: mTotalSpawnedWaves (+0x5580) is incremented only at
+            // the end of Board::SpawnZombieWave; Whack-a-Zombie never calls it, so its value stays 0
+            // for the whole mode. Unlike mCurrentWave it is NOT reset by continuous-challenge
+            // recycles or survival stage reseeds, so it has its own never-reset counter.
+            TotalSpawnedWaves: WhackAZombieActive ? 0 : _totalSpawnedWaves,
             PottedPlantChance: zenWindows.PresentChance,
             ChocolateChance: zenWindows.ChocolateChance,
             WallnutBowling: WallnutBowlingActive,
-            ApplyUpgradeCostCap: rule?.FirstCoinUpgradeCostCap == true,
+            // 1051 Board::DropLootPiece 9556-9562: the 2-1 slot-cost cap is also first-time
+            // Adventure only (mLevel==11 inside the first-time adventure guard).
+            ApplyUpgradeCostCap: IsFirstTimeAdventureMode && rule?.FirstCoinUpgradeCostCap == true,
             WalletCoins: _walletCoins,
             CoinsBeingCollected: CountCoinsBeingCollected(),
             UnusedMowers: CountUnusedMowersForCoinRule(),
@@ -556,7 +569,8 @@ public sealed partial class LevelRuntime
         // R167 Board.cpp 9122/9128: PlayFoley(FOLEY_ART_CHALLENGE) immediately before AddCoin.
         // CoinInitialize will then PlayLaunchSound → FOLEY_CHIME (Coin.cpp 1310-1321/405-413).
         Audio.PlayCue("art_challenge");
-        var id = AddCoin(presentKind, (int)posX, (int)posY, CoinSpawnMotion.Coin);
+        // CN_V2 0x41CE1D / 0x41CE91: AddCoin(thePosX-40, thePosY, ...) for both presents.
+        var id = AddCoin(presentKind, (int)MathF.Round(posX - 40f), (int)MathF.Round(posY), CoinSpawnMotion.Coin);
         GD.Print($"LEVEL MODE PRESENT spawn kind={presentKind} mode={mode} index={Definition.Index} " +
                  $"wave={_waveIndex} pos=({posX:F1},{posY:F1}) coinId={id} rand30000=NONE");
         return true;
@@ -989,6 +1003,22 @@ public sealed partial class LevelRuntime
     /// <summary>R166 selftest only: set the current wave counter (mCurrentWave) without playing
     /// to wave 6. Production gameplay still advances _waveIndex only through UpdateWaves.</summary>
     public void SetWaveIndexForTest(int waveIndex) => _waveIndex = waveIndex;
+
+    /// <summary>v118 selftest only: reseed the shared board RNG to replay drop rolls with a
+    /// fixed seed. Production starts from the CLI seed and never calls this.</summary>
+    public void SetRngSeedForTest(uint seed) => _rng.Seed(seed);
+
+    /// <summary>v118 selftest only: set Board::mTotalSpawnedWaves (+0x5580) without playing
+    /// 71 real waves.</summary>
+    public void SetTotalSpawnedWavesForTest(int totalSpawnedWaves) => _totalSpawnedWaves = Math.Max(0, totalSpawnedWaves);
+
+    /// <summary>v118 selftest only: set mDroppedFirstCoin to test the first-time 2-1 guarantee
+    /// and cost cap in a fixed order.</summary>
+    public void SetDroppedFirstCoinForTest(bool dropped) => _droppedFirstCoin = dropped;
+
+    /// <summary>v118 selftest only: drop any coins left on the board by earlier probe calls
+    /// so the next award/fan-out wallet delta can be asserted exactly.</summary>
+    public void ClearCoinsForTest() => _coins.Clear();
 
     /// <summary>Coin::FanOutCoins helper (used by money-bag reward support and probes).</summary>
     public int FanOutCoinsForTest(CoinKind kind, int count, float originX, float originY)

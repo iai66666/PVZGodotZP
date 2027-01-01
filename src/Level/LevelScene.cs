@@ -405,6 +405,9 @@ public partial class LevelScene : Control
     private bool _selfTest;
     private bool _selfTestChooser;
     private bool _selfTestModeUnlock;
+    // v1.1.8 v118-coin: dedicated fixed-seed coin-drop suite (`--selftest-coin`), dispatched
+    // before the WNB/IZombie/survival special suites so every mode can be measured.
+    private bool _selfTestCoin;
     private bool _r166PresentDemo;
     private bool _r166PresentDemoRan;
     private bool _r167AdviceDemo;
@@ -571,7 +574,12 @@ public partial class LevelScene : Control
             : _assets.AdviceFont ?? _assets.HintFont;
         _fontSmall = _loc.IsChinese ? _loc.SmallFont ?? _assets.SmallFont : _assets.SmallFont;
         _fontHouse = _loc.IsChinese ? _loc.HintFont ?? _assets.HouseFont : _assets.HouseFont;
-        _fontPrice = _assets.Font("Pico129") ?? _assets.SmallFont;
+        // v1.1.8 v118-fonts (r95-seedpacket verified against CN_V2): packet cost digits are
+        // Pico129 in EN but cn12 with cell_w advances / ascent 12 in CN_V2 (the shared
+        // RuntimeSeedPacket renderer switches to CnV2FontText when the price font is cn12).
+        _fontPrice = _loc.IsChinese
+            ? _assets.Font("cn12") ?? _assets.SmallFont
+            : _assets.Font("Pico129") ?? _assets.SmallFont;
         _audio = new LevelAudioBridge(this);
         _bridge = new ActorSceneBridge(_assets);
         // r139: same fonts/colours/outline as the FPS/TPS readout for the active locale; every
@@ -626,7 +634,10 @@ public partial class LevelScene : Control
 
         if (_selfTest)
         {
-            RunSelfTest();
+            if (_selfTestCoin)
+                RunCoinDropV118SelfTest();
+            else
+                RunSelfTest();
             return;
         }
 
@@ -1411,7 +1422,10 @@ public partial class LevelScene : Control
                 _definition.Lawn.MowerEntryTicks = 0;
             GD.Print("LEVEL vasebreaker SP1 replay: first-clear Dave intro skipped (HasBeatenChallenge)");
         }
-        var miniGameTrophiesBefore = IsMiniGameDefinition ? MiniGameTrophyCount(chooserProfile) : 0;
+        // v118-coin: Challenge::SpawnLevelAward 2259-2261 uses the three-page trophy total for
+        // the 48th gold-sunflower coin, including the standalone ScaryPotter / I-Zombie pages.
+        // Supply the real pre-win total for every definition (previously mini-games only).
+        var miniGameTrophiesBefore = MiniGameTrophyCount(chooserProfile);
         // v1.0.28 V128-39: AwardScreen.cpp:253 uses GetNumTrophies(CHALLENGE_PAGE_CHALLENGE) after
         // this win for the GOT_TROPHY description (>17 -> GET_MORE_TROPHIES).
         var miniGamePageTrophiesBefore = IsMiniGameDefinition
@@ -2413,11 +2427,10 @@ public partial class LevelScene : Control
         var centerX = dialogRect.Position.X + dialogRect.Size.X * 0.5f;
         // contentInsets.top 35+15 (empty message) + 45 + ascent 27 = local baseline 122.
         var baseline = special ? dialogRect.Position.Y + 76f : GameOverDialogRect.Position.Y + 122f;
-        // v1.0.27 C10: the port has no exact 1051 CN 24px GDI face; cn24b (26x24 bold cell) is
-        // the documented CN LawnDialog header face (r165 LawnConfirmDialog / CreditScreen
-        // dialogs). At 0.90 its ink is ~92x22 px vs the 1051 reference 93x20 (audit f12943),
-        // and shrinks toward the same ink bottom, so the center lands at y~287.7 (orig 287.5).
-        var titleScale = _loc.IsChinese ? 0.9f : 1f;
+        // v1.0.27 C10 + v1.1.8 v118-fonts: cn24b is the documented CN LawnDialog header
+        // face and now uses the B31/v1.1.7 header rule (24/26 scale, 10px left of centre).
+        // Long survival challenge names still shrink to fit the 320px dialog.
+        var titleScale = _loc.IsChinese ? CnDialogTitleScale : 1f;
         if (special && titleFont != null)
         {
             var measured = titleFont.Measure(title, 1f);
@@ -2429,7 +2442,8 @@ public partial class LevelScene : Control
         // v1.0.27 C10: 1051 CN headers are plain gold glyphs (no black outline): the original
         // reference f12943_gameover.png shows regular ~24px CN ink, 93x20 px. Draw both locales
         // with the native font fill only (the old CN-only 1px black outline thickened cn36).
-        DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, titleScale, ink);
+        DrawFontBaselineCentered(canvas, titleFont, title,
+            centerX - (_loc.IsChinese ? CnDialogTitleShiftX : 0f), baseline, titleScale, ink);
         if (special)
         {
             // CutScene::UpdateZombiesWon LostTimeEnd: GameOverDialog(SURVIVAL_DEATH_MESSAGE, true)
@@ -6097,6 +6111,39 @@ public partial class LevelScene : Control
             baseline, 1f, Colors.White);
     }
 
+    // v1.1.8 v118-fonts: 1051 CN LawnDialog rule (v1.0.27 B31, v1.1.7 ProfileDialogOverlay,
+    // v1.1.8 LawnConfirmDialog/ModeLockedDialog): CN dialog headers use the 24px header face
+    // cn24b scaled 24/26 (1051 CN advances 24px, our cn24b advances 26px) and sit 10px left
+    // of the dialog centre; CN dialog bodies use cn13 with the 1051 DwarvenTodcraft15 line
+    // spacing of 24px (not cn15 and not cn13's own 19px line box). The 1051 CN dialog text is
+    // a plain gold fill (no CN-only black outline; same as the v1.1.7/v1.1.8 menu dialogs and
+    // the v1.0.27 C10 GameOver header). The dialog rects and vertical-centre baselines stay
+    // exactly as calibrated before; only the face, header scale/shift and body line spacing change.
+    private const float CnDialogTitleScale = 24f / 26f;
+    private const float CnDialogTitleShiftX = 10f;
+    private const float CnDialogBodyLineHeight = 24f;
+
+    private MenuFont? DialogTitleFont() => _loc.IsChinese
+        ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
+        : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+
+    private MenuFont? DialogBodyFont() => _loc.IsChinese
+        ? _assets.Font("cn13") ?? _loc.SmallFont ?? _fontSmall
+        : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+
+    /// <summary>LawnDialog header: CN cn24b at 24/26 shifted 10px left; EN DwarvenTodcraft24 centred.</summary>
+    private void DrawLawnDialogTitle(CanvasItem canvas, MenuFont? font, string text, float centerX,
+        float baselineY, Color ink)
+    {
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        if (_loc.IsChinese)
+            DrawFontBaselineCentered(canvas, font, text, centerX - CnDialogTitleShiftX, baselineY,
+                CnDialogTitleScale, ink);
+        else
+            DrawFontBaselineCentered(canvas, font, text, centerX, baselineY, 1f, ink);
+    }
+
     /// <summary>Title, body and the footer stone button — drawn above the dialog zombie.</summary>
     private void DrawPauseFront(CanvasItem canvas)
     {
@@ -6125,16 +6172,8 @@ public partial class LevelScene : Control
             return; // Options widget painting lives in DrawOptionsMenu (back layer).
 
         canvas.DrawSetTransform(_pauseGamePausedDrag.Offset);
-        var titleFont = _loc.IsChinese
-            // v1.0.28 M08: 1051 LawnDialog header FONT_DWARVENTODCRAFT24 localizes to the CN
-            // 24px header face (cn24b; V127-09 established the same mapping for GameOver).
-            // The old cn36 drew the in-level GAME PAUSED title 1.5x too large (CN_V2 reference
-            // fail_p4.png: 游戏暂停 ink is ~22 px tall, not 36).
-            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-            var bodyFont = _loc.IsChinese
-            ? _assets.Font("cn15") ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var titleFont = DialogTitleFont();
+        var bodyFont = DialogBodyFont();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var title = (_loc.Text("GAME_PAUSED", _loc.IsChinese ? "游戏暂停" : "GAME PAUSED") ?? "").Trim();
         var body = (_loc.Text("CLICK_TO_RESUME", _loc.IsChinese ? "点击返回游戏" : "Click to resume game") ?? "").Trim();
@@ -6143,10 +6182,17 @@ public partial class LevelScene : Control
         // Body: aFontY=271 + vertical center offset -> local baseline 274/275 (assets-r6).
         if (_loc.IsChinese)
         {
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, PauseDialogRect.Position.Y + 107f,
-                1f, ink, Colors.Black, 1);
-            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, body, centerX, PauseDialogRect.Position.Y + 275f,
-                1f, ink, Colors.Black, 1);
+            // v1.1.8 v118-fonts: CN_V2 pause dialog reference (41_space_pause_dialog.png): the
+            // original hardcoded CN strings carry gdi42 side padding (' 游戏暂停  ' /
+            // '    点击返回游戏    '), so the visible gold text sits left of the generic
+            // -10 header / -5 lines-area rule. Measured CN_V2 800x600 bboxes: title
+            // x330..422,y181..202; body x336..425,y372..384. Draw the trimmed strings at
+            // the same visible centres (title centreX-23.5 baseline +107; body centreX-19
+            // baseline +293) with cn24b x 24/26 and cn13/24px. (EN keeps assets-r6 +275.)
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX - 23.5f,
+                PauseDialogRect.Position.Y + 107f, CnDialogTitleScale, ink);
+            DrawFontBaselineCentered(canvas, bodyFont, body, centerX - 19f,
+                PauseDialogRect.Position.Y + 293f, 1f, ink);
         }
         else
         {
@@ -6167,12 +6213,8 @@ public partial class LevelScene : Control
     private void DrawRestartConfirmFront(CanvasItem canvas)
     {
         var dialog = RestartConfirmDialogRect;
-        var titleFont = _loc.IsChinese
-            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var bodyFont = _loc.IsChinese
-            ? _assets.Font("cn15") ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var titleFont = DialogTitleFont();
+        var bodyFont = DialogBodyFont();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         // v1.0.28 NewOptionsDialog.cpp 333-358: Survival uses its own restart dialog text
         // (RESTART_SURVIVAL_HEADER / RESTART_SURVIVAL_BODY). CN from cn_shared LawnStrings:
@@ -6195,16 +6237,15 @@ public partial class LevelScene : Control
         }
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var titleBaseline = dialog.Position.Y + 107f;
+        DrawLawnDialogTitle(canvas, titleFont, title, centerX, titleBaseline, ink);
         if (_loc.IsChinese)
         {
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline, 1f, ink, Colors.Black, 1);
-            // CN body is one line: vertically re-center it in the same area as the EN 2 lines.
-            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, body, centerX, dialog.Position.Y + 147f,
-                1f, ink, Colors.Black, 1);
+            // CN body (cn13) is one line: vertically re-center it in the same area as the EN lines.
+            // LawnDialog lines area is insetLeft+2 .. w-insetRight-2 => its centre is dialogCentre-5.
+            DrawFontBaselineCentered(canvas, bodyFont, body, centerX - 5f, dialog.Position.Y + 147f, 1f, ink);
         }
         else
         {
-            DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
             var bodyLines = body.Replace("\r", string.Empty).Split('\n');
             // EN: two baselines, local 135 and 159 (line spacing 24).
             for (var i = 0; i < bodyLines.Length; i++)
@@ -6227,12 +6268,8 @@ public partial class LevelScene : Control
     private void DrawResumePromptFront(CanvasItem canvas)
     {
         var dialog = ResumePromptDialogRect;
-        var titleFont = _loc.IsChinese
-            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var bodyFont = _loc.IsChinese
-            ? _assets.Font("cn15") ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var titleFont = DialogTitleFont();
+        var bodyFont = DialogBodyFont();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var titleBaseline = dialog.Position.Y + 107f;
@@ -6243,6 +6280,7 @@ public partial class LevelScene : Control
         var survivalText = _runtime?.IsSurvivalMode == true || (_runtime?.SurvivalNextStageCounter ?? 0) > 0;
         var bodyOrRestart = adventureMode || survivalText;
         var title = _loc.IsChinese ? "继续游戏？" : _loc.Text("CONTINUE_GAME_HEADER", "CONTINUE GAME?");
+        DrawLawnDialogTitle(canvas, titleFont, title, centerX, titleBaseline, ink);
         if (_loc.IsChinese)
         {
             // The 1.0.0.1051 CN executable hard-codes these dialog strings in code;
@@ -6250,14 +6288,10 @@ public partial class LevelScene : Control
             var cnBody = bodyOrRestart
                 ? "你想继续当前游戏还是重玩此关卡？"
                 : "你想继续当前游戏还是开始新游戏？";
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline,
-                1f, ink, Colors.Black, 1);
-            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, cnBody, centerX,
-                dialog.Position.Y + 162f, 1f, ink, Colors.Black, 1);
+            DrawFontBaselineCentered(canvas, bodyFont, cnBody, centerX - 5f, dialog.Position.Y + 162f, 1f, ink);
         }
         else
         {
-            DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
             // Reference 800x600 (en_22): two lines, local baselines 150 and 174.
             var body = bodyOrRestart
                 ? _loc.Text("CONTINUE_GAME_OR_RESTART", "Do you want to continue your current game or restart the level?")
@@ -6283,12 +6317,8 @@ public partial class LevelScene : Control
     private void DrawResumeRestartConfirmFront(CanvasItem canvas)
     {
         var dialog = ResumeRestartConfirmRect;
-        var titleFont = _loc.IsChinese
-            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var bodyFont = _loc.IsChinese
-            ? _assets.Font("cn15") ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var titleFont = DialogTitleFont();
+        var bodyFont = DialogBodyFont();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var titleBaseline = dialog.Position.Y + 107f;
@@ -6302,16 +6332,15 @@ public partial class LevelScene : Control
         var body = adventureMode
             ? (_loc.IsChinese ? "你真的要重玩此关？" : "Are you sure that you want to restart the level?")
             : (_loc.IsChinese ? "你确定要开始新游戏吗？" : _loc.Text("NEW_GAME", "Are you sure that you want to start a new game?"));
+        DrawLawnDialogTitle(canvas, titleFont, title, centerX, titleBaseline, ink);
         if (_loc.IsChinese)
         {
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline,
-                1f, ink, Colors.Black, 1);
-            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, body, centerX,
-                dialog.Position.Y + 147f, 1f, ink, Colors.Black, 1);
+            // CN body (cn13) is one line; keep the same re-centred baseline as the EN confirm;
+            // LawnDialog's lines area (w-86 starting at insetLeft+2) centres at dialogCentre-5.
+            DrawFontBaselineCentered(canvas, bodyFont, body, centerX - 5f, dialog.Position.Y + 147f, 1f, ink);
         }
         else
         {
-            DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
             var bodyLines = WrapDialogLines(bodyFont, body, dialog.Size.X - 86f);
             DrawDialogLinesCentered(canvas, bodyFont, bodyLines, centerX, dialog.Position.Y + 147f, ink, false);
         }
@@ -6330,24 +6359,12 @@ public partial class LevelScene : Control
     private void DrawLeaveGameConfirmFront(CanvasItem canvas)
     {
         var dialog = LeaveGameDialogRect;
-        var titleFont = _loc.IsChinese
-            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var bodyFont = _loc.IsChinese
-            ? _assets.Font("cn15") ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var titleFont = DialogTitleFont();
+        var bodyFont = DialogBodyFont();
         var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var title = _loc.IsChinese ? "离开游戏？" : "Leave Game?";
-        if (_loc.IsChinese)
-        {
-            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, dialog.Position.Y + 107f,
-                1f, ink, Colors.Black, 1);
-        }
-        else
-        {
-            DrawFontBaselineCentered(canvas, titleFont, title, centerX, dialog.Position.Y + 107f, 1f, ink);
-        }
+        DrawLawnDialogTitle(canvas, titleFont, title, centerX, dialog.Position.Y + 107f, ink);
         var body = _loc.IsChinese
             ? "你想返回主菜单吗？\n\n你的游戏进度将被保存。"
             : "Do you want to return\nto the main menu?\n\nYour game will be saved.";
@@ -6355,7 +6372,8 @@ public partial class LevelScene : Control
         // LawnDialog centers the body block between the header and the button row. The
         // block centre shifts by half the height difference from the 413x310 confirm dialogs.
         var centerBaseline = dialog.Position.Y + 147f + (dialog.Size.Y - 310f) * 0.5f;
-        DrawDialogLinesCentered(canvas, bodyFont, lines, centerX, centerBaseline, ink, _loc.IsChinese);
+        var bodyCenterX = _loc.IsChinese ? centerX - 5f : centerX;
+        DrawDialogLinesCentered(canvas, bodyFont, lines, bodyCenterX, centerBaseline, ink, false);
 
         var mouse = GetLocalMousePosition();
         var yesLabel = _loc.Text("LEAVE_BUTTON", _loc.IsChinese ? "离开" : "LEAVE").Trim();
@@ -8066,27 +8084,41 @@ public partial class LevelScene : Control
             levelLabel = _loc.Text(VasebreakerNameKey(_plan.Id), _plan.DisplayName);
         else
             levelLabel = _loc.LevelLabel(_plan.Id);
-        if (_loc.IsChinese && _fontSmall != null)
+        var rightAlignedLabel = _runtime.IsMiniGameMode || _runtime.IsSurvivalMode || _runtime.IsLastStandMode;
+        var labelGold = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        if (_loc.IsChinese)
         {
-            var labelFont = _loc.HintFont ?? _fontSmall;
-            // v1.0.21: Board::DrawLevel 6745-6755 right-aligns the level/challenge name at x=780,
-            // or x=593 while the progress meter is drawn. The old centred anchor let long names
-            // (the untranslated English fallback) overrun the meter. MiniGames keep the original
-            // right alignment and the localized gChallengeDefs.mChallengeName.
-            // v1.0.28 S08: Board::DrawLevel 6800-6852 right-aligns every challenge/survival
-            // name (FONT_HOUSEOFTERROR16, (224,187,98)) at x=780 (593 with the meter),
-            // y=595. CN_V2 reference sv_day_level1.png: gold "生存模式：白天" ink x=657..785,
-            // y=572..597, no centering. Survival and Last Stand now use the same right-aligned
-            // path as MiniGames (which itself was already right-aligned since v1.0.21).
-            var rightAlignedLabel = _runtime.IsMiniGameMode || _runtime.IsSurvivalMode || _runtime.IsLastStandMode;
-            if (rightAlignedLabel)
-                labelFont.DrawRightTopWithOutline(canvas, levelLabel,
-                    new Vector2(meter ? 593f : 780f, 580f), 0.55f,
-                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
-            else
-                labelFont.DrawCenteredWithOutline(canvas, levelLabel,
-                    meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
-                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            // v1.1.8 v118-fonts: Board::DrawLevel uses FONT_HOUSEOFTERROR16 (source aPosX=780,
+            // or 593 with the meter; aPosY=595; right-aligned; RGB 224,187,98). In CN_V2 that
+            // face is gdi42 font3 (cn36) at 1/2 with cell_w advances (FONT_MAPPING.md §3,
+            // already proven for the Slot Machine MessageWidget16 advice). The old cn24b×0.55
+            // was the hint face (13px tall) and contradicted the CN_V2 capture bbox.
+            if (_assets.Font("cn36") is { } cnLabelFont)
+            {
+                const float cnScale = 0.5f;
+                const float cnBaseline = 590f; // 2px outline gives the capture bbox y572..597
+                var advance = CnV2FontText.Measure(cnLabelFont, levelLabel, cnScale);
+                var bounds = cnLabelFont.InkBounds(levelLabel, cnScale);
+                if (rightAlignedLabel)
+                {
+                    // Right-aligned by the gdi42 cell advance; the CN_V2 800x600 capture of
+                    // '生存模式：白天' has gold ink x657..785 (pen + 3px overhang).
+                    var rightX = meter ? 593f : 780f;
+                    var inkTopLeft = new Vector2(rightX - advance + 3f + bounds.Left, cnBaseline + bounds.Top);
+                    CnV2FontText.DrawWithOutline(canvas, cnLabelFont, levelLabel, inkTopLeft, cnScale,
+                        labelGold, Colors.Black, 2);
+                }
+                else
+                {
+                    // Adventure HUD label art is centred at (559,586)/(750,586); keep that
+                    // centre for the CN text fallback (same label box 572..600).
+                    var center = meter ? new Vector2(559f, 586f) : new Vector2(750f, 586f);
+                    var topLeft = center - new Vector2((bounds.Right - bounds.Left) * 0.5f,
+                        (bounds.Bottom - bounds.Top) * 0.5f);
+                    CnV2FontText.DrawWithOutline(canvas, cnLabelFont, levelLabel, topLeft, cnScale,
+                        labelGold, Colors.Black, 2);
+                }
+            }
         }
         else if (label != null && !_runtime.IsMiniGameMode && !_runtime.IsSurvivalMode && !_runtime.IsLastStandMode)
         {
@@ -8094,17 +8126,27 @@ public partial class LevelScene : Control
         }
         else
         {
-            // Levels without extracted HUD label art (1-3/1-4 have no pak bitmap) still
-            // show the localized data label; same anchor/scale as the Chinese text path.
-            var fallbackLabelFont = _loc.HintFont ?? _fontSmall ?? _fontHint;
-            if (_runtime.IsMiniGameMode || _runtime.IsSurvivalMode || _runtime.IsLastStandMode)
-                fallbackLabelFont?.DrawRightTopWithOutline(canvas, levelLabel,
-                    new Vector2(meter ? 593f : 780f, 580f), 0.55f,
-                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
-            else
-                fallbackLabelFont?.DrawCenteredWithOutline(canvas, levelLabel,
-                    meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
-                    new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            // v1.1.8: Board::DrawLevel FONT_HOUSEOFTERROR16. The old HintFont (BrianneTod32)
+            // fallback was the wrong face; use the visible HouseofTerror16 fill page (same as
+            // the Slot Machine advice). EN right-aligned text uses baseline 595 at x=593/780.
+            var fallbackLabelFont = HouseOfTerror16FillFont() ?? _fontSmall ?? _fontHint;
+            if (fallbackLabelFont != null)
+            {
+                if (rightAlignedLabel)
+                {
+                    var width = fallbackLabelFont.Measure(levelLabel, 1f);
+                    DrawFontBaseline(canvas, fallbackLabelFont, levelLabel,
+                        (meter ? 593f : 780f) - width, 595f, 1f, labelGold);
+                }
+                else
+                {
+                    var bounds = fallbackLabelFont.InkBounds(levelLabel, 1f);
+                    var center = meter ? new Vector2(559f, 586f) : new Vector2(750f, 586f);
+                    fallbackLabelFont.Draw(canvas, levelLabel,
+                        new Vector2(center.X - (bounds.Right - bounds.Left) * 0.5f,
+                            center.Y - (bounds.Bottom - bounds.Top) * 0.5f), 1f, labelGold);
+                }
+            }
         }
 
         canvas.DrawSetTransform(Vector2.Zero);
@@ -8833,10 +8875,13 @@ public partial class LevelScene : Control
         var panel = new Rect2(150f, 190f, 500f, 180f);
         canvas.DrawRect(panel, new Color(0.10f, 0.15f, 0.10f));
         canvas.DrawRect(panel, new Color(0.67f, 0.53f, 0.28f), false, 4f);
+        // v1.1.8 v118-fonts: AwardScreen title is FONT_DWARVENTODCRAFT24 in 1051; the CN face
+        // is cn24b x 24/26 (FONT_MAPPING.md §3). The old cn36 was 1.5x too large.
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontHint
             : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
-        DrawFontBaselineCentered(canvas, titleFont, _loc.IsChinese ? "关卡完成！" : "LEVEL COMPLETE!", 400f, 300f, 1.35f, AwardGold);
+        DrawFontBaselineCentered(canvas, titleFont, _loc.IsChinese ? "关卡完成！" : "LEVEL COMPLETE!", 400f, 300f,
+            _loc.IsChinese ? 1.35f * (24f / 26f) : 1.35f, AwardGold);
         DrawAwardPrimaryButton(canvas, null);
         DrawAwardMenuButton(canvas);
     }
@@ -8880,11 +8925,13 @@ public partial class LevelScene : Control
 
         var kind = reward?.EffectiveKind ?? "seed";
         var seedId = AwardSeedId;
-        // Title: DwarvenTodcraft24 @ baseline (400,58), gold 213,159,43; CN cn36.
+        // Title: DwarvenTodcraft24 @ baseline (400,58), gold 213,159,43. v1.1.8 v118-fonts:
+        // 1051 AwardScreen.cpp uses FONT_DWARVENTODCRAFT24 -> CN cn24b x 24/26 (not cn36).
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontHint
             : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
-        DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 58f, 1f, AwardGold);
+        DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 58f,
+            _loc.IsChinese ? 24f / 26f : 1f, AwardGold);
 
         // Tooltip: BrianneTod16 / cn15, deep blue 40,50,90, wrapped in (285,360,230,90).
         var descFont = _loc.IsChinese
@@ -8984,14 +9031,14 @@ public partial class LevelScene : Control
             return;
         }
         // Primary GameButton: normal SeedChooser_Button.png at (324,500,156,42) (+20 y for paper note);
-        // label DwarvenTodcraft15 / cn15 in gold; text offset y=-1 => baseline y+27.
+        // label DwarvenTodcraft15 -> CN cn13 (FONT_MAPPING.md §3) in gold; baseline y+27.
         var button = _assets.Texture("SeedChooser_Button.png");
         if (button != null)
             canvas.DrawTextureRect(button, rect, false, Colors.White);
         else
             canvas.DrawRect(rect, new Color(0.45f, 0.32f, 0.13f));
         var labelFont = _loc.IsChinese
-            ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
+            ? _assets.Font("cn13") ?? _assets.Font("cn19") ?? _fontSmall
             : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
         DrawFontBaselineCentered(canvas, labelFont, AwardPrimaryLabelForDisplay(reward),
             rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 27f, 1f, AwardGold);
@@ -9063,11 +9110,13 @@ public partial class LevelScene : Control
 
         // Local AwardScreen::Draw note branches: PvzpDrawString("[FOUND_NOTE]", 400, 70,
         // FONT_DWARVENTODCRAFT24, Color(255,200,0)); no DrawBottom name/description lines.
+        // v1.1.8 v118-fonts: FOUND_NOTE title uses FONT_DWARVENTODCRAFT24 -> CN cn24b x 24/26.
         var titleFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontHint
             : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
         if (!string.Equals(reward.NoteId, "credits", StringComparison.OrdinalIgnoreCase))
-            DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 70f, 1f, AwardNoteTitleGold);
+            DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 70f,
+                _loc.IsChinese ? 24f / 26f : 1f, AwardNoteTitleGold);
         DrawAwardPrimaryButton(canvas, reward);
         DrawAwardMenuButton(canvas);
     }
@@ -9400,6 +9449,10 @@ public partial class LevelScene : Control
                 case "selftest-mode-unlock":
                     _selfTest = true;
                     _selfTestModeUnlock = true;
+                    break;
+                case "selftest-coin":
+                    _selfTest = true;
+                    _selfTestCoin = true;
                     break;
                 case "r166-present-demo":
                     _r166PresentDemo = true;

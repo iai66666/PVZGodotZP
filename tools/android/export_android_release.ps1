@@ -9,8 +9,10 @@
     2. regenerates the launcher PNGs from assets_local/generated/app_icon.ico (same ICO as the Windows EXE).
     3. regenerates android_payload/ from the three generated raw asset layers (startup_slice, widescreen_16x9, hd_texture_pack).
     4. copies a clean snapshot to an ASCII staging directory (Gradle dislikes the CJK project path).
-    5. runs windowed Godot 4.8 mono: --export-release Android (never --headless: the C# editor headless import crashes).
-    6. verifies the APK (aapt2 badging + tools/android/verify_apk.py) and copies it unchanged to
+    5. patches the installed Godot Android source template with tools/android/GodotApp.java
+       (requests the highest refresh-rate Display.Mode; one-time pristine backup, idempotent).
+    6. runs windowed Godot 4.8 mono: --export-release Android (never --headless: the C# editor headless import crashes).
+    7. verifies the APK (aapt2 badging + tools/android/verify_apk.py) and copies it unchanged to
        <OutDir>\PVZGodotZP-v<version>.apk (default OutDir: D:\all\PVZ_ZP).
 
   Prerequisites: Python with Pillow, Godot 4.8 mono console + 4.8.stable.mono export templates,
@@ -58,13 +60,13 @@ $StageLogs = Join-Path $StageRoot 'logs'
 New-Item -ItemType Directory -Force -Path $StageLogs, $StageOut | Out-Null
 $Log = Join-Path $StageLogs 'export-release.log'
 
-Write-Host "[1/6] Regenerate launcher icons + android payload ($Version)..."
+Write-Host "[1/7] Regenerate launcher icons + android payload ($Version)..."
 & python (Join-Path $Project 'tools\android\make_launcher_icons.py')
 if ($LASTEXITCODE -ne 0) { throw 'make_launcher_icons.py failed' }
 & python (Join-Path $Project 'tools\android\make_android_payload.py') --project-root $Project
 if ($LASTEXITCODE -ne 0) { throw 'make_android_payload.py failed' }
 
-Write-Host '[2/6] Snapshot project to ASCII staging...'
+Write-Host '[2/7] Snapshot project to ASCII staging...'
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 $excludeDirs = @('.git', 'work', 'docs', 'assets_local', '.godot', 'bin', 'obj', 'build', 'release', 'android_payload', 'android', 'exports', 'src\Dev') | ForEach-Object { Join-Path $Project $_ }
 # src/Dev holds local-only editor probe scenes (untracked); never ship them in the release APK.
@@ -77,7 +79,11 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'assets_local\genera
 Copy-Item (Join-Path $Project 'assets_local\generated\android_icons\*') (Join-Path $Stage 'assets_local\generated\android_icons') -Force
 Copy-Item (Join-Path $Project 'android_payload') (Join-Path $Stage 'android_payload') -Recurse -Force
 
-Write-Host '[3/6] Run windowed Godot --export-release Android...'
+Write-Host '[3/7] Patch installed Godot Android template (GodotApp.java display refresh-rate override)...'
+& python (Join-Path $Project 'tools\android\apply_android_display_mode.py') --godot-app (Join-Path $Project 'tools\android\GodotApp.java')
+if ($LASTEXITCODE -ne 0) { throw 'Android display-mode template patch failed' }
+
+Write-Host '[4/7] Run windowed Godot --export-release Android...'
 $env:JAVA_HOME = $JdkHome
 $env:ANDROID_HOME = $AndroidSdk
 $env:ANDROID_SDK_ROOT = $AndroidSdk
@@ -92,7 +98,7 @@ if ($exportCode -ne 0 -or -not (Test-Path $OutFile)) {
     throw "Android export failed (exit $exportCode); see $Log"
 }
 
-Write-Host '[4/6] aapt2 badging checks...'
+Write-Host '[5/7] aapt2 badging checks...'
 $aapt2 = Join-Path $AndroidSdk ('build-tools\' + $BuildTools + '\aapt2.exe')
 $badging = (& $aapt2 dump badging $OutFile 2>&1 | Out-String)
 $badging | Set-Content (Join-Path $StageLogs 'aapt2-badging.txt') -Encoding UTF8
@@ -103,12 +109,12 @@ if ($badging -notmatch "native-code: 'arm64-v8a'") { throw 'APK has no arm64-v8a
 Write-Host ("  package={0} versionName={1} versionCode={2} arm64-v8a" -f $packageName, $Version, $VersionCode)
 
 if (-not $SkipVerify) {
-    Write-Host '[5/6] verify_apk.py (payload sha256, sparse PCK, ELF, managed DLL)...'
+    Write-Host '[6/7] verify_apk.py (payload sha256, sparse PCK, ELF, managed DLL)...'
     & python (Join-Path $Project 'tools\android\verify_apk.py') $OutFile --source-generated (Join-Path $Project 'assets_local\generated') *> (Join-Path $StageLogs 'verify-apk.txt')
     if ($LASTEXITCODE -ne 0) { Write-Host (Get-Content (Join-Path $StageLogs 'verify-apk.txt') -Tail 20 | Out-String); throw 'APK static verification failed' }
 }
 
-Write-Host '[6/6] Copy the verified APK unchanged to the release folder...'
+Write-Host '[7/7] Copy the verified APK unchanged to the release folder...'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Final = Join-Path $OutDir ("PVZGodotZP-v$Version.apk")
 Copy-Item $OutFile $Final -Force

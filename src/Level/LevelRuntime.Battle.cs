@@ -104,6 +104,9 @@ public sealed partial class LevelRuntime
         // every other level keeps StartIndex=0.
         var startWaveIndex = Math.Clamp(Definition.Waves?.StartIndex ?? 0, 0, Math.Max(0, WaveCount - 1));
         _waveIndex = startWaveIndex;
+        // Board::InitLevel 1226-1227: mCurrentWave = 0 / mTotalSpawnedWaves = 0 at battle init.
+        // A new board starts counting here; survival stage reseeds/continuous recycles do not.
+        _totalSpawnedWaves = 0;
         // r109: new runs use the data-driven same-wave stagger; an old mid-level snapshot replay
         // sets _legacyWaveSpawnTiming from its missing WaveSpawnStaggerTicks (0) before any Step.
         _waveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0

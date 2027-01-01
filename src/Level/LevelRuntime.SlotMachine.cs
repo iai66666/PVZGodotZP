@@ -459,8 +459,7 @@ var reward = BuildMiniGameAwardReward(kind);
     /// still an ordinary trophy coin here; the AwardScreen alone converts the total to gold.</summary>
     internal static string SlotAwardKind(bool previouslyBeaten, int totalTrophiesBefore)
     {
-        _ = totalTrophiesBefore;
-        return MiniGameChallengeRules.SelectChallengeSpawnAwardKind(previouslyBeaten);
+        return MiniGameChallengeRules.SelectChallengeSpawnAwardKind(previouslyBeaten, totalTrophiesBefore);
     }
 
     /// <summary>SLOT_MACHINE board mode (minigameMode=slot_machine). The three reels are not

@@ -93,13 +93,18 @@ public sealed partial class LevelScene
     private void DrawBeghouledPrice(CanvasItem canvas, Vector2 origin, int cost)
     {
         if (_fontPrice == null || cost < 0) return;
+        // v1.1.8 v118-fonts (r95-seedpacket verified): CN_V2 cost digits use cn12 with
+        // gdi42 cell_w advances and ascent 12; EN keeps Pico129 advance/ascent.
+        var cnV2 = string.Equals(_fontPrice.Name, CnV2FontText.PriceFontName, StringComparison.Ordinal);
         var text = SeedPacketLayout.CostText(cost);
-        var advance = _fontPrice.Measure(text, 1f);
+        var advance = cnV2 ? CnV2FontText.Measure(_fontPrice, text, 1f) : _fontPrice.Measure(text, 1f);
         var originX = SeedPacketLayout.CostOriginX(origin.X, advance, 1f);
-        var baselineY = SeedPacketLayout.CostBaselineY(origin.Y, SeedPacketLayout.CostAscent, 1f);
+        var baselineY = SeedPacketLayout.CostBaselineY(origin.Y,
+            cnV2 ? SeedPacketLayout.CnCostAscent : SeedPacketLayout.CostAscent, 1f);
         var bounds = _fontPrice.InkBounds(text, 1f);
-        _fontPrice.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top),
-            1f, Colors.Black);
+        var topLeft = new Vector2(originX + bounds.Left, baselineY + bounds.Top);
+        if (cnV2) CnV2FontText.Draw(canvas, _fontPrice, text, topLeft, 1f, Colors.Black);
+        else _fontPrice.Draw(canvas, text, topLeft, 1f, Colors.Black);
     }
 
     /// <summary>CutScene::AnimateBoard 1153-1174 for the standard day intro (no chooser/sod/

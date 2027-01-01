@@ -782,12 +782,22 @@ public sealed class RuntimeSeedPacketRenderer
         if (face.DisplayCost is not { } value)
             return;
         var text = SeedPacketLayout.CostText(value);
-        var advanceWidth = priceFont.Measure(text, 1f);
+        // v1.1.8 v118-fonts: CN_V2 draws the packet price with the cn12 face (gdi42 font1)
+        // using cell_w (= xadvance - 1) advances and the CN_V2 PICO129 ascent 12. Local
+        // CN_V2 references: Almanac "100" ink x=41..56, y=150..157 for card (26,92) and
+        // Last Stand bank "200" ink x=103..119, y=66..73 for card (88,8). EN 1051 keeps
+        // PICO129 (ascent 10) unchanged.
+        var cnV2Cost = string.Equals(priceFont.Name, CnV2FontText.PriceFontName, StringComparison.Ordinal);
+        var advanceWidth = cnV2Cost ? CnV2FontText.Measure(priceFont, text, 1f) : priceFont.Measure(text, 1f);
         var originX = SeedPacketLayout.CostOriginX(x, advanceWidth, scale);
-        var baselineY = SeedPacketLayout.CostBaselineY(y, SeedPacketLayout.CostAscent, scale);
+        var baselineY = SeedPacketLayout.CostBaselineY(y,
+            cnV2Cost ? SeedPacketLayout.CnCostAscent : SeedPacketLayout.CostAscent, scale);
         var bounds = priceFont.InkBounds(text, scale);
-        priceFont.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top),
-            scale, Colors.Black);
+        var costTopLeft = new Vector2(originX + bounds.Left, baselineY + bounds.Top);
+        if (cnV2Cost)
+            CnV2FontText.Draw(canvas, priceFont, text, costTopLeft, scale, Colors.Black);
+        else
+            priceFont.Draw(canvas, text, costTopLeft, scale, Colors.Black);
     }
 
     /// <summary>R142/R144: choose a pre-downsampled HD level of the packet background.

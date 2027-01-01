@@ -67,7 +67,9 @@ public partial class ZombiquariumScene
     // v1.1.4 V114-save: tall-bottom slices for the 506x344 ContinueDialog frame.
     private Texture2D? _dialogBigBl, _dialogBigBm, _dialogBigBr;
     private ReanimDefinition? _zombieDef, _sunDef, _coinGoldDef, _coinDiamondDef;
-    private MenuFont? _fontSun, _fontPrice, _fontProgress, _fontLevelLabel, _fontAdvice, _fontTitle, _fontDialogTitle, _fontAwardName, _fontBody, _fontButton, _fontSmallButton, _fontGameOverBody;
+    private MenuFont? _fontSun, _fontPrice, _fontProgress, _fontLevelLabel, _fontAdvice, _fontTitle, _fontDialogTitle, _fontDialogBody, _fontAwardName, _fontBody, _fontButton, _fontSmallButton, _fontGameOverBody;
+    private MenuFont? _house16FillFont;
+    private bool _house16FillFontAttempted;
 
     private static readonly Color SunMoneyBlack = Colors.Black;
     private static readonly Color ProgressTextColor = new(224f / 255f, 187f / 255f, 98f / 255f, 1f);
@@ -190,21 +192,32 @@ public partial class ZombiquariumScene
         _raysStarTex = Img("AwardRays_star.png");
         var chinese = _loc?.IsChinese == true;
         _fontSun = _assets.Font("ContinuumBold14") ?? _loc?.SmallFont;
-        _fontPrice = _assets.Font("Pico129") ?? _loc?.SmallFont;
+        // v1.1.8 v118-fonts (r95-seedpacket): CN_V2 packet cost digits are cn12 (cell_w, ascent 12).
+        _fontPrice = _loc?.IsChinese == true
+            ? _assets.Font("cn12") ?? _loc?.SmallFont
+            : _assets.Font("Pico129") ?? _loc?.SmallFont;
         _fontProgress = _assets.Font("DwarvenTodcraft12") ?? _loc?.SmallFont;
-        _fontLevelLabel = _assets.Font("HouseofTerror16") ?? _loc?.SmallFont;
+        // v1.1.8 v118-fonts: Board::DrawLevel FONT_HOUSEOFTERROR16. The slice's default page is
+        // the outline mask only; load the visible fill page (same as the LevelScene HUD label
+        // and Slot Machine advice). CN uses cn36 x 1/2 (cell_w) at draw time.
+        _fontLevelLabel = HouseOfTerror16FillFont() ?? _loc?.SmallFont;
         _fontAdvice = chinese
             ? _assets.Font("cn36") ?? _loc?.HintFont ?? _assets.Font("HouseofTerror28")
             : _assets.Font("HouseofTerror28") ?? _loc?.HintFont;
+        // v1.1.8 v118-fonts: AwardScreen title is FONT_DWARVENTODCRAFT24 in 1051; its CN face
+        // is cn24b x 24/26 (drawn at 24/26 scale in DrawAwardScreen), not cn36.
         _fontTitle = chinese
-            // AwardScreen title (AwardScreen.cpp:176-179) stays FONT_DWARVENTODCRAFT24 -> CN cn36.
-            ? _assets.Font("cn36") ?? _loc?.HintFont ?? _assets.Font("DwarvenTodcraft24")
+            ? _assets.Font("cn24b") ?? _loc?.HintFont ?? _assets.Font("DwarvenTodcraft24")
             : _assets.Font("DwarvenTodcraft24") ?? _loc?.HintFont;
-        // v1.0.28 M07: LawnDialog headers (dialog frame/title) use the 24px CN face cn24b, not cn36
-        // (V127-09 mapping in LevelScene GameOver; CN_V2 f12943/fail_p4 ~22px ink).
+        // v1.0.28 M07 + v1.1.8 v118-fonts: LawnDialog headers use the 24px CN face cn24b
+        // (drawn 24/26 and shifted 10px left by DrawZqDialogTitle); CN dialog bodies are cn13
+        // with the 1051 DwarvenTodcraft15 24px line spacing. EN keeps Dw24/Dw15.
         _fontDialogTitle = chinese
             ? _assets.Font("cn24b") ?? _loc?.HintFont ?? _assets.Font("DwarvenTodcraft24")
             : _assets.Font("DwarvenTodcraft24") ?? _loc?.HintFont;
+        _fontDialogBody = chinese
+            ? _assets.Font("cn13") ?? _loc?.SmallFont
+            : _assets.Font("DwarvenTodcraft15") ?? _loc?.SmallFont;
         // v1.0.28 M19 / V128-46: AwardScreen DrawBottom name line Font_DWARVENTODCRAFT18YELLOW
         // (NOT DwarvenTodcraft15, which is only the start-button face). CN uses cn19 like the
         // LevelScene award name line.
@@ -214,14 +227,16 @@ public partial class ZombiquariumScene
         _fontBody = chinese
             ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _loc?.SmallFont
             : _assets.Font("BrianneTod16") ?? _loc?.SmallFont;
+        // v1.1.8 v118-fonts: AwardScreen primary button label uses FONT_DWARVENTODCRAFT15 ->
+        // CN cn13 (FONT_MAPPING.md §3), not the port OptionsFont cn15.
         _fontButton = chinese
-            ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _loc?.SmallFont
+            ? _assets.Font("cn13") ?? _assets.Font("cn19") ?? _loc?.SmallFont
             : _assets.Font("DwarvenTodcraft15") ?? _loc?.SmallFont;
         _fontSmallButton = chinese
             ? _assets.Font("cn12") ?? _loc?.SmallFont
             : _assets.Font("BrianneTod12") ?? _loc?.SmallFont;
         _fontGameOverBody = chinese
-            ? _assets.Font("cn19") ?? _assets.Font("cn15") ?? _loc?.SmallFont
+            ? _assets.Font("cn13") ?? _loc?.SmallFont
             : _assets.Font("DwarvenTodcraft15") ?? _loc?.SmallFont;
         if (_zombieDef?.FindAnimation("anim_aquarium_swim") == null ||
             _zombieDef?.FindAnimation("anim_aquarium_bite") == null ||
@@ -734,7 +749,23 @@ public partial class ZombiquariumScene
         // baseline y=595; FONT_HOUSEOFTERROR16; colour (224,187,98); DS_ALIGN_RIGHT.
         var text = LocalizedChallengeName();
         var rightX = hasMeter ? 593f : 780f;
-        var font = _loc?.IsChinese == true ? _assets.Font("cn15") ?? _fontLevelLabel : _fontLevelLabel;
+        if (_loc?.IsChinese == true)
+        {
+            // v1.1.8 v118-fonts: FONT_HOUSEOFTERROR16 in CN_V2 is gdi42 font3 (cn36) at 1/2 with
+            // cell_w advances (same mapping already validated for the Slot Machine advice).
+            // The old cn15 was the options face, not HouseofTerror16.
+            if (_assets.Font("cn36") is not { } cnLabelFont) return;
+            const float cnScale = 0.5f;
+            const float cnBaseline = 590f; // 2px outline reproduces the CN_V2 capture bbox y572..597
+            var advance = CnV2FontText.Measure(cnLabelFont, text, cnScale);
+            var bounds = cnLabelFont.InkBounds(text, cnScale);
+            // Right-aligned by the gdi42 cell advance (+3px overhang measured in CN_V2).
+            CnV2FontText.DrawWithOutline(canvas, cnLabelFont, text,
+                new Vector2(rightX - advance + 3f + bounds.Left, cnBaseline + bounds.Top), cnScale,
+                ProgressTextColor, Colors.Black, 2);
+            return;
+        }
+        var font = _fontLevelLabel;
         if (font == null) return;
         DrawFontBaseline(canvas, font, text, rightX - font.Measure(text, 1f), 595f, 1f, ProgressTextColor);
     }
@@ -925,6 +956,54 @@ public partial class ZombiquariumScene
             name => _assets.Texture("images/" + name), name => _assets.Font(name), CnGreen, CnGreenHover);
     }
 
+    // v1.1.8 v118-fonts: 1051 CN LawnDialog rule (v1.0.27 B31 / v1.1.7 ProfileDialogOverlay /
+    // v1.1.8 LawnConfirmDialog): CN header cn24b at 24/26 shifted 10px left, baseline
+    // 35+45+27 (header slot 36); CN body cn13 with the 1015 Dw15 line spacing of 24px.
+    private const float ZqCnDialogTitleScale = 24f / 26f;
+    private const float ZqCnDialogTitleShiftX = 10f;
+    private const float ZqCnDialogBodyLineHeight = 24f;
+
+    private void DrawZqDialogTitle(CanvasItem canvas, string text, float centerX, float baselineY, Color ink)
+    {
+        if (_loc?.IsChinese == true)
+            DrawFontBaselineCentered(canvas, _fontDialogTitle, text, centerX - ZqCnDialogTitleShiftX, baselineY,
+                ZqCnDialogTitleScale, ink);
+        else
+            DrawFontBaselineCentered(canvas, _fontDialogTitle, text, centerX, baselineY, 1f, ink);
+    }
+
+    private float ZqDialogHeaderBaseline(Rect2 dialog) => dialog.Position.Y + 35f + 45f +
+        (_loc?.IsChinese == true ? 27f : _fontDialogTitle?.Base ?? 27f);
+
+    private float ZqDialogBodyLineHeight(MenuFont? font) =>
+        _loc?.IsChinese == true ? ZqCnDialogBodyLineHeight : font?.LineHeight ?? 20f;
+
+    /// <summary>v1.1.8 v118-fonts: visible HouseofTerror16 fill face (default page is outline-only).</summary>
+    private MenuFont? HouseOfTerror16FillFont()
+    {
+        if (_house16FillFontAttempted)
+            return _house16FillFont;
+        _house16FillFontAttempted = true;
+        try
+        {
+            var root = _assets.RootPath;
+            var fnt = Path.Combine(root, "fonts", "HouseofTerror16.fnt");
+            var fill = Path.Combine(root, "fonts", "HouseofTerror16_fill_page.png");
+            if (File.Exists(fnt) && File.Exists(fill))
+            {
+                var menu = new MenuAssets(root);
+                _house16FillFont = MenuFont.Load(fnt, menu,
+                    c => new Color(1f, 1f, 1f, Math.Max(c.R, Math.Max(c.G, c.B))), fill);
+            }
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning("ZOMBIQUARIUM HouseofTerror16 fill load failed: " + exception.Message);
+        }
+        _house16FillFont ??= _assets.Font("HouseofTerror16") ?? _loc?.SmallFont;
+        return _house16FillFont;
+    }
+
     private Rect2 ComputeGameOverRect()
     {
         // LawnDialog::CalcSize 83-139 with the GameOverDialog ctor: header = [GAME_OVER],
@@ -933,9 +1012,9 @@ public partial class ZombiquariumScene
         // in DrawGameOverDialog); width must be measured from the same header text.
         var header = LocText("GAME_OVER", _loc?.IsChinese == true ? "游戏结束" : "GAME OVER");
         var body = LocText("ZOMBIQUARIUM_DEATH_MESSAGE", "All your pet zombies have perished!");
-        // v1.0.28 M07: LevelScene's V127-09 CN header mapping uses cn24b at 0.9 (ink ~92x22 vs
-        // 1051 93x20); measure/draw at the same scale so the dialog is not 10% too tall.
-        var titleScale = _loc?.IsChinese == true ? 0.9f : 1f;
+        // v1.1.8: measure at the CN 24/26 rule so the auto-sized dialog stays consistent
+        // with the drawn header (1051 CN advances 24px vs cn24b 26px).
+        var titleScale = _loc?.IsChinese == true ? ZqCnDialogTitleScale : 1f;
         var headerWidth = _fontDialogTitle?.Measure(header, titleScale) ?? 0f;
         var width = 36f + 46f + headerWidth; // contentInsets left/right + header width
         const float imageWidth = 107f + 120f + 93f; // topleft + topright + topmiddle
@@ -946,7 +1025,11 @@ public partial class ZombiquariumScene
             if (extra != 0) width += 93 - extra;
         }
         if (body.Length > 0) width += 93f;
-        var headerBlock = ((_fontDialogTitle?.LineHeight ?? 30f) * titleScale) + 10f;
+        // 1051 CN header slot keeps the Dw24 36px line (ProfileDialogOverlay HeaderLineHeight);
+        // EN keeps the source font line height. The CN body block uses 24px lines (Dw15 spacing).
+        var headerBlock = (_loc?.IsChinese == true
+            ? MathF.Max(_fontDialogTitle?.LineHeight ?? 30f, 36f)
+            : (_fontDialogTitle?.LineHeight ?? 30f) * titleScale) + 10f;
         var bodyLines = 0;
         if (body.Length > 0)
         {
@@ -954,7 +1037,7 @@ public partial class ZombiquariumScene
             if (bodyLines == 0) bodyLines = 1;
         }
         var contentTop = 35f + (body.Length == 0 ? 15f : 0f);
-        var bodyBlock = body.Length > 0 ? bodyLines * (_fontGameOverBody?.LineHeight ?? 20f) + 30f : 0f;
+        var bodyBlock = body.Length > 0 ? bodyLines * ZqDialogBodyLineHeight(_fontGameOverBody) + 30f : 0f;
         var height = contentTop + 36f + 45f + headerBlock + bodyBlock + 46f;
         const float imageHeight = 45f + 97f + 112f;
         if (height < imageHeight) height = imageHeight;
@@ -976,19 +1059,38 @@ public partial class ZombiquariumScene
         var header = LocText("GAME_OVER", _loc?.IsChinese == true ? "游戏结束" : "GAME OVER");
         var body = LocText("ZOMBIQUARIUM_DEATH_MESSAGE", "All your pet zombies have perished!");
         var centerX = rect.Position.X + rect.Size.X * 0.5f;
-        var titleScale = _loc?.IsChinese == true ? 0.9f : 1f;
-        var headerBaseline = rect.Position.Y + 35f + 45f + (_fontDialogTitle?.Base ?? 27f) * titleScale;
-        DrawFontBaselineCentered(canvas, _fontDialogTitle, header, centerX, headerBaseline, titleScale, ProgressTextColor);
+        var headerBaseline = ZqDialogHeaderBaseline(rect);
+        DrawZqDialogTitle(canvas, header, centerX, headerBaseline, ProgressTextColor);
         if (_fontGameOverBody != null && body.Length > 0)
         {
             var lines = WrapLines(_fontGameOverBody, body, rect.Size.X - 36f - 46f - 4f);
-            var lineHeight = Math.Max(1, _fontGameOverBody.LineHeight);
-            var bodyTop = rect.Position.Y + 35f + 45f + (_fontDialogTitle?.LineHeight ?? 30f) * titleScale + 6f;
-            for (var i = 0; i < lines.Count; i++)
+            var bodyInk = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+            if (_loc?.IsChinese == true)
             {
-                if (lines[i].Length == 0) continue;
-                _fontGameOverBody.DrawCentered(canvas, lines[i], new Vector2(centerX, bodyTop + (i + 0.5f) * lineHeight), 1f,
-                    new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f));
+                // v1.1.8: 1051 CN LawnDialog body block centred between header and buttons
+                // (same formula as ProfileDialogOverlay's Message mode): n*24, cn13 Base.
+                var lineHeight = ZqCnDialogBodyLineHeight;
+                var top = rect.Position.Y + 35f + 45f + 36f + 10f;
+                var blockHeight = lines.Count * lineHeight;
+                var areaHeight = rect.Size.Y - 36f - 24f - (top - rect.Position.Y) - 55f;
+                top += (areaHeight - blockHeight) * 0.5f;
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    if (lines[i].Length == 0) continue;
+                    DrawFontBaselineCentered(canvas, _fontGameOverBody, lines[i], centerX - 5f,
+                        top + i * lineHeight + _fontGameOverBody.Base, 1f, bodyInk);
+                }
+            }
+            else
+            {
+                var lineHeight = Math.Max(1, _fontGameOverBody.LineHeight);
+                var bodyTop = rect.Position.Y + 35f + 45f + (_fontDialogTitle?.LineHeight ?? 30f) + 6f;
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    if (lines[i].Length == 0) continue;
+                    _fontGameOverBody.DrawCentered(canvas, lines[i], new Vector2(centerX, bodyTop + (i + 0.5f) * lineHeight), 1f,
+                        bodyInk);
+                }
             }
         }
         var tryLabel = LocText("TRY_AGAIN", _loc?.IsChinese == true ? "再次尝试" : "Try Again");
@@ -1014,10 +1116,11 @@ public partial class ZombiquariumScene
             var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
             var title = chinese ? "开始新游戏？" : LocText("NEW_GAME_HEADER", "New Game?");
             var body = chinese ? "你确定要开始新游戏吗？" : LocText("NEW_GAME", "Are you sure that you want to start a new game?");
-            DrawFontBaselineCentered(canvas, _fontDialogTitle, title, centerX, dialog.Position.Y + 107f, 1f, ink);
+            DrawZqDialogTitle(canvas, title, centerX, dialog.Position.Y + 107f, ink);
             if (chinese)
             {
-                DrawFontBaselineCentered(canvas, _fontBody, body, centerX, dialog.Position.Y + 147f, 1f, ink);
+                // LawnDialog lines area (w-86 from insetLeft+2) centres at dialogCentre-5.
+                DrawFontBaselineCentered(canvas, _fontDialogBody, body, centerX - 5f, dialog.Position.Y + 147f, 1f, ink);
             }
             else
             {
@@ -1037,10 +1140,10 @@ public partial class ZombiquariumScene
         var header = chinese ? "继续游戏？" : LocText("CONTINUE_GAME_HEADER", "CONTINUE GAME?");
         var promptBody = chinese ? "你想继续当前游戏还是开始新游戏？"
             : LocText("CONTINUE_GAME", "Do you want to continue your current game or start a new game?");
-        DrawFontBaselineCentered(canvas, _fontDialogTitle, header, promptCenterX, prompt.Position.Y + 107f, 1f, ink);
+        DrawZqDialogTitle(canvas, header, promptCenterX, prompt.Position.Y + 107f, ink);
         if (chinese)
         {
-            DrawFontBaselineCentered(canvas, _fontBody, promptBody, promptCenterX, prompt.Position.Y + 162f, 1f, ink);
+            DrawFontBaselineCentered(canvas, _fontDialogBody, promptBody, promptCenterX - 5f, prompt.Position.Y + 162f, 1f, ink);
         }
         else
         {
@@ -1062,9 +1165,16 @@ public partial class ZombiquariumScene
         // Frame is drawn on _dialogUnderLayer below the Zombie_paper (M09).
         var header = LocText("GAME_PAUSED", _loc?.IsChinese == true ? "游戏暂停" : "GAME PAUSED");
         var centerX = PauseDialogRect.Position.X + PauseDialogRect.Size.X * 0.5f;
-        var titleScale = _loc?.IsChinese == true ? 0.9f : 1f;
-        var headerBaseline = PauseDialogRect.Position.Y + 35f + 15f + 45f + (_fontDialogTitle?.Base ?? 27f) * titleScale;
-        DrawFontBaselineCentered(canvas, _fontDialogTitle, header, centerX, headerBaseline, titleScale, ProgressTextColor);
+        // v1.1.8: same 1051 LawnDialog header baseline as the LevelScene GAME PAUSED dialog
+        // (top + 35 + 45 + 27 CN / header ascent EN); the old +15 and 0.9 scale are removed.
+        // CN_V2 pause reference center = dialogCentre-23.5 (the hardcoded ' 游戏暂停  ' has
+        // gdi42 side padding); other CN dialogs keep the generic -10 header shift.
+        if (_loc?.IsChinese == true)
+            DrawFontBaselineCentered(canvas, _fontDialogTitle, header, centerX - 23.5f,
+                ZqDialogHeaderBaseline(PauseDialogRect), ZqCnDialogTitleScale, ProgressTextColor);
+        else
+            DrawFontBaselineCentered(canvas, _fontDialogTitle, header, centerX,
+                ZqDialogHeaderBaseline(PauseDialogRect), 1f, ProgressTextColor);
         var resumeLabel = LocText("BACK_TO_GAME", _loc?.IsChinese == true ? "返回游戏" : "Back To Game");
         DrawStoneButton(canvas, PauseResumeRect, resumeLabel, false, PauseResumeRect.HasPoint(_pointer));
         var mainLabel = LocText("MAIN_MENU_BUTTON", _loc?.IsChinese == true ? "主菜单" : "Main Menu");
@@ -1107,7 +1217,8 @@ public partial class ZombiquariumScene
                 canvas.DrawTextureRect(_trophyTex, new Rect2(400f - _trophyTex.GetWidth() / 2f, 137f, _trophyTex.GetWidth(), _trophyTex.GetHeight()), false, Colors.White);
         }
         // AwardScreen::DrawBottom 179-185.
-        DrawFontBaselineCentered(canvas, _fontTitle, title, 400f, 58f, 1f, AwardTitleGold);
+        DrawFontBaselineCentered(canvas, _fontTitle, title, 400f, 58f,
+            _loc?.IsChinese == true ? 24f / 26f : 1f, AwardTitleGold);
         // v1.0.28 M19 / V128-46: name line uses DwarvenTodcraft18Yellow / cn19 (not the button face).
         DrawFontBaselineCentered(canvas, _fontAwardName ?? _fontButton, name, 400f, 326f, 1f, Colors.White);
         if (_fontBody != null && desc.Length > 0)

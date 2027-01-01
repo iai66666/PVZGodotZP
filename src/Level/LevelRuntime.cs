@@ -573,6 +573,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     // Board::mNumSunsFallen: only sky suns (not sunflower suns / collected coins).
     private int _skySunsFallen;
     private int _waveIndex;
+    // 1051 Board::mTotalSpawnedWaves (+0x5580): incremented alongside mCurrentWave at the end of
+    // Board::SpawnZombieWave but NEVER reset by the continuous-challenge recycle or survival stage
+    // reseed. DropLootPiece's >70 wave cutoff reads this counter, not mCurrentWave.
+    private int _totalSpawnedWaves;
     private int _waveCountdown;
     private int _waveCountdownStart;
     private int _hugeWaveCountdown;
@@ -766,6 +770,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int PlantsShoveled => _plantsShoveled;
     public int PlantsPlaced => _plantsPlaced;
     public int WaveIndex => _waveIndex;
+    /// <summary>Board::mTotalSpawnedWaves: total waves spawned on this board (never reset by
+    /// continuous-challenge saturation or survival stage transitions).</summary>
+    public int TotalSpawnedWaves => _totalSpawnedWaves;
     public int WaveCount => _waveSchedule.WaveCount;
     /// <summary>Effective wave schedule for this run (Plan.Waves, or the 30-wave Stormy replay).</summary>
     public LevelWaveSchedule WaveSchedule => _waveSchedule;

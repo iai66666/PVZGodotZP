@@ -33,7 +33,7 @@ public sealed partial class LevelScene
         var sb = new System.Text.StringBuilder();
         sb.Append($"belt counter={w.ConveyorCounter} clock={w.ConveyorBeltCounter} last={w.LastCardId} stripe={w.StripeVisible} nextId={w.NextNutId}");
         foreach (var n in w.Nuts)
-            sb.Append($"|nut id={n.Id} card={n.CardId} exp={n.Explosive} giant={n.Giant} x={n.X:R} y={n.Y:R} row={n.Row} dir={n.Direction} rate={n.RateFps:R} anim={n.AnimTime:R} ro={n.RenderOrder} rr={n.RenderRow}");
+            sb.Append($"|nut id={n.Id} card={n.CardId} exp={n.Explosive} giant={n.Giant} x={n.X:R} y={n.Y:R} row={n.Row} dir={n.Direction} launch={n.LaunchCounter} rate={n.RateFps:R} anim={n.AnimTime:R} ro={n.RenderOrder} rr={n.RenderRow}");
         foreach (var c in w.Cards)
             sb.Append($"|card slot={c.Slot} id={c.CardId} seed={c.SeedId} actor={c.ActorId} idx={c.SeedIndex} belt={c.FromConveyor} off={c.OffsetX:R} cd={c.CooldownTicks} cost={c.Cost} rech={c.RechargeTicks}");
         sb.Append("|" + WnbV116Counters(rt));

@@ -1267,13 +1267,14 @@ public partial class LevelScene
         return false;
     }
 
-    /// <summary>R121 user feedback: localized fonts for native LawnDialog warning. EN uses the
-    /// source DwarvenTodcraft24 header / DwarvenTodcraft15 gold body; CN uses the other native
-    /// LawnDialog dialogs' cn36 title / cn15 body black-outline path.</summary>
+    /// <summary>v1.1.8 v118-fonts: 1051 LawnDialog fonts. EN DwarvenTodcraft24 header /
+    /// DwarvenTodcraft15 body; CN cn24b header (drawn at 24/26, 10px left of centre) / cn13
+    /// body with the 1051 24px line spacing — same B31/v1.1.7 rule as the pause/quit dialogs
+    /// and the v1.1.7/v1.1.8 menu dialogs (the old cn36/cn15 black-outline path was wrong).</summary>
     private (MenuFont? Title, MenuFont? Body) ChooserWarningFonts()
     {
         if (_loc.IsChinese)
-            return (_assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall, _assets.Font("cn15") ?? _fontSmall);
+            return (_assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall, _assets.Font("cn13") ?? _fontSmall);
         return (_assets.Font("DwarvenTodcraft24") ?? _fontSmall, _assets.Font("DwarvenTodcraft15") ?? _fontSmall);
     }
 
@@ -1295,7 +1296,7 @@ public partial class LevelScene
         const int tileWidth = 93, centerRowHeight = 54, minImageWidth = 107 + 120 + 93, minImageHeight = 97 + 112 + 45;
         var width = insetLeft + insetRight;
         if (title.Length > 0 && titleFont is not null)
-            width += (int)MathF.Ceiling(titleFont.Measure(title, 1f));
+            width += (int)MathF.Ceiling(titleFont.Measure(title, _loc.IsChinese ? CnDialogTitleScale : 1f));
         if (width <= minImageWidth) width = minImageWidth;
         else
         {
@@ -1314,7 +1315,8 @@ public partial class LevelScene
             // R122 source Graphics::GetWordWrappedHeight = (n-1)*lineSpacing + mHeight - ascentPadding.
             // DwarvenTodcraft15 has height24, ascent18, ascentPadding0 => block = n*24 (two lines 48,
             // three 72), NOT (n-1)*LH + descent=30/54. ProfileDialogOverlay uses the same n*LH form.
-            var wrappedHeight = _chooserWarningLines.Count * bodyFont.LineHeight;
+            var wrappedHeight = _chooserWarningLines.Count *
+                (_loc.IsChinese ? CnDialogBodyLineHeight : bodyFont.LineHeight);
             _chooserLastWarningBodyBlockHeight = wrappedHeight;
             height += (int)MathF.Ceiling(wrappedHeight) + 30;
         }
@@ -1366,16 +1368,13 @@ public partial class LevelScene
         var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
         var titleBaseline = dialog.Position.Y + 107f; // 35 inset + 45 header offset + Dwarven24 ascent
         if (titleFont is not null && title.Length > 0)
-        {
-            if (_loc.IsChinese) DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline, 1f, ink, Colors.Black, 1);
-            else DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
-        }
+            DrawLawnDialogTitle(canvas, titleFont, title, centerX, titleBaseline, ink);
         if (bodyFont is not null && _chooserWarningLines.Count > 0)
         {
             var headerLineHeight = _loc.IsChinese ? Math.Max(titleFont?.LineHeight ?? 0f, 36f) : titleFont?.LineHeight ?? 0f;
             var fontY = 35f + 45f;
             if (title.Length > 0 && titleFont is not null) fontY = 80f + (int)MathF.Ceiling(headerLineHeight) + 10f;
-            var spacing = bodyFont.LineHeight;
+            var spacing = _loc.IsChinese ? CnDialogBodyLineHeight : bodyFont.LineHeight;
             // R122: source block height = n*lineSpacing (height-ascentPadding; EN15 24/tick→2行48/3行72),
             // and body rect centre is dialog centre−5 (aLinesAreaWidth=w-86 starting at insetLeft+2).
             var linesHeight = _chooserWarningLines.Count * spacing;
@@ -1385,8 +1384,7 @@ public partial class LevelScene
             for (var i = 0; i < _chooserWarningLines.Count; i++)
             {
                 var baseline = dialog.Position.Y + areaY + bodyFont.Base + i * spacing;
-                if (_loc.IsChinese) DrawFontBaselineCenteredWithOutline(canvas, bodyFont, _chooserWarningLines[i], bodyCenterX, baseline, 1f, ink, Colors.Black, 1);
-                else DrawFontBaselineCentered(canvas, bodyFont, _chooserWarningLines[i], bodyCenterX, baseline, 1f, ink);
+                DrawFontBaselineCentered(canvas, bodyFont, _chooserWarningLines[i], bodyCenterX, baseline, 1f, ink);
             }
         }
         var yesRect = ChooserWarningYesRect(); var noRect = ChooserWarningNoRect();
@@ -1729,7 +1727,7 @@ public partial class LevelScene
         var headerHeight = 0f;
         if (title.Length > 0 && font is not null)
         {
-            headerWidth = (int)MathF.Ceiling(font.Measure(title, 1f));
+            headerWidth = (int)MathF.Ceiling(font.Measure(title, _loc.IsChinese ? CnDialogTitleScale : 1f));
             headerHeight = _loc.IsChinese ? Math.Max(font.LineHeight, 36f) : font.LineHeight;
         }
         int CalcWidth(int extraX) => ChooserDialogRoundWidth(insetLeft + insetRight + extraX + headerWidth);
@@ -1825,10 +1823,7 @@ public partial class LevelScene
             var centerX = rect.Position.X + rect.Size.X * 0.5f;
             // LawnDialog::Draw 352-359: aOffsetY = 35 + 0 + 45 - ascentPadding(0) + ascent(27).
             var baseline = rect.Position.Y + 35f + 45f + 27f;
-            if (_loc.IsChinese)
-                DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, baseline, 1f, ink, Colors.Black, 1);
-            else
-                DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, 1f, ink);
+            DrawLawnDialogTitle(canvas, titleFont, title, centerX, baseline, ink);
         }
         // 1051 ImitaterDialog.cpp 83-92: seed types 0..<SEED_GATLINGPEA in type order.
         for (var index = 0; index < 40; index++)

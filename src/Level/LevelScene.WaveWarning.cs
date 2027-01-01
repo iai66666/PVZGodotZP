@@ -72,8 +72,11 @@ public partial class LevelScene
 
         if (_loc.IsChinese)
         {
+            // v1.1.8 v118-fonts: FONT_HOUSEOFTERROR28 in CN_V2 is gdi42 font3 (cn36) at 7/9
+            // (the same MessageWidget substitution proven for the Dave advice), with the
+            // established 2px black outline. The old full-size cn36 was 36px vs the 28px face.
             var cnFont = _assets.Font("cn36") ?? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontHint;
-            DrawFontHugeWaveWarning(canvas, cnFont, text, elapsedTicks, outlinePixels: 2);
+            DrawFontHugeWaveWarning(canvas, cnFont, text, elapsedTicks, outlinePixels: 2, scale: 7f / 9f);
             return;
         }
 
@@ -84,7 +87,7 @@ public partial class LevelScene
     }
 
     private void DrawFontHugeWaveWarning(CanvasItem canvas, MenuFont? font, string text, int elapsedTicks,
-        int outlinePixels)
+        int outlinePixels, float scale = 1f)
     {
         if (font == null || string.IsNullOrEmpty(text))
             return;
@@ -102,10 +105,10 @@ public partial class LevelScene
                 if (dx == 0 && dy == 0)
                     continue;
                 DrawWaveWarningUnits(canvas, units, elapsedTicks, labelByteLength, Colors.Black,
-                    new Vector2(dx, dy));
+                    new Vector2(dx, dy), scale);
             }
         }
-        DrawWaveWarningUnits(canvas, units, elapsedTicks, labelByteLength, HugeWaveWarningRed, Vector2.Zero);
+        DrawWaveWarningUnits(canvas, units, elapsedTicks, labelByteLength, HugeWaveWarningRed, Vector2.Zero, scale);
     }
 
     /// <summary>
@@ -158,7 +161,7 @@ public partial class LevelScene
     }
 
     private static void DrawWaveWarningUnits(CanvasItem canvas, List<WaveWarningTextUnit> units, int elapsedTicks,
-        int labelByteLength, Color rgb, Vector2 outlineOffset)
+        int labelByteLength, Color rgb, Vector2 outlineOffset, float scale)
     {
         for (var i = 0; i < units.Count; i++)
         {
@@ -172,11 +175,13 @@ public partial class LevelScene
 
             // DrawReanimatedText: locator x/y + overlay pen + slide stretch on enter only;
             // the glyph quad is scaled around the locator anchor (tx, baseline).
-            var tx = WaveWarningAnimation.LocatorX + unit.Pen + state.SlideStretch * unit.Pen;
-            var ty = WaveWarningAnimation.BaselineY + unit.LineOffsetY;
-            var left = tx + unit.XOffset * state.ScaleX + outlineOffset.X;
-            var top = ty + unit.YOffset * state.ScaleY + outlineOffset.Y;
-            var destination = new Rect2(left, top, unit.Source.Size.X * state.ScaleX, unit.Source.Size.Y * state.ScaleY);
+            // v1.1.8: optional font-size scale (FONT_HOUSEOFTERROR28 CN = cn36 x 7/9).
+            var tx = WaveWarningAnimation.LocatorX + (unit.Pen + state.SlideStretch * unit.Pen) * scale;
+            var ty = WaveWarningAnimation.BaselineY + unit.LineOffsetY * scale;
+            var left = tx + unit.XOffset * state.ScaleX * scale + outlineOffset.X;
+            var top = ty + unit.YOffset * state.ScaleY * scale + outlineOffset.Y;
+            var destination = new Rect2(left, top,
+                unit.Source.Size.X * state.ScaleX * scale, unit.Source.Size.Y * state.ScaleY * scale);
             var color = new Color(rgb.R, rgb.G, rgb.B, alphaByte / 255f);
             canvas.DrawTextureRectRegion(unit.Texture, destination, unit.Source, color);
         }

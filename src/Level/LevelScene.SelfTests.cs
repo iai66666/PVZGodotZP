@@ -2101,15 +2101,22 @@ public partial class LevelScene
             GameOverTryAgainRect == new Rect2(289, 347, 209, 46) &&
             GameOverMenuRect == new Rect2(635, -10, 163, 46));
         var gameOverTitle = (_loc.Text("GAME_OVER", _loc.IsChinese ? "游戏结束" : "GAME OVER") ?? "").Trim();
+        // v1.1.8 v118-fonts: GameOverDialog is a 1051 LawnDialog; its header follows the same
+        // B31/v1.1.7 rule as the pause/quit dialogs (CN cn24b at 24/26, 10px left of centre;
+        // EN DwarvenTodcraft24 centred). Assert the real drawn header recipe, not a stale
+        // cn36-at-1.0 centred assumption.
         var gameOverFont = _loc.IsChinese
-            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            ? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
-        var gameOverInk = gameOverFont?.InkBounds(gameOverTitle, 1f) ?? default;
-        var gameOverInkCenterX = GameOverDialogRect.GetCenter().X -
-            (gameOverFont?.Measure(gameOverTitle, 1f) ?? 0f) * 0.5f +
+        var gameOverScale = _loc.IsChinese ? 24f / 26f : 1f;
+        var gameOverShiftX = _loc.IsChinese ? 10f : 0f;
+        var gameOverInk = gameOverFont?.InkBounds(gameOverTitle, gameOverScale) ?? default;
+        var gameOverInkCenterX = GameOverDialogRect.GetCenter().X - gameOverShiftX -
+            (gameOverFont?.Measure(gameOverTitle, gameOverScale) ?? 0f) * 0.5f +
             (gameOverInk.Left + gameOverInk.Right) * 0.5f;
-        Check("GameOver title ink is centred in the dialog (<=1px)",
-            gameOverFont != null && MathF.Abs(gameOverInkCenterX - GameOverDialogRect.GetCenter().X) <= 1f);
+        Check("GameOver title ink follows the 1051 LawnDialog header rule (CN cn24b 24/26 shifted 10px left; EN centred; <=1px)",
+            gameOverFont != null &&
+            MathF.Abs(gameOverInkCenterX - (GameOverDialogRect.GetCenter().X - gameOverShiftX)) <= 1f);
 
         // ---- r8 Zombie::CheckForBoardEdge (0x52b280): mHasHead gate ----
         // A headless zombie does not call Board::ZombiesWon; at mX <= edge+70 (-30 for
@@ -3053,6 +3060,8 @@ public partial class LevelScene
         RunFirstRunProfileV117SelfTests(); // v1.1.7 first-run read-only profile queries + naming-confirm creation
         RunRainV115SelfTests(); // v1.1.5 V115 shared DrawRain/UpdateRain: boardOffset, tiles, near -0.5, wide extras, reanim Z, gate/counter
         RunRainV116SelfTests(); // v1.1.6 V116 rain motion: far Y = curve(0,20,EC%20,-100,0); far/near left+down; 200ms alias
+        RunSeedPacketFontV118SelfTests(); // v1.1.8 v118-fonts CN cn12 packet cost metrics + store cn13 anchors
+        RunAdventureReplayAwardV118SelfTests(); // v1.1.8 finished-adventure replay money bag for areas 1-4 + catalog reward rules
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

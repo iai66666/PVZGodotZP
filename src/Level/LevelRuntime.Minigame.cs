@@ -69,9 +69,10 @@ public sealed partial class LevelRuntime
     private void ResolveMiniGameAwardCollection()
     {
         // R165: also reached by the finished-adventure replay COIN_AWARD_MONEY_BAG drop (not a
-        // minigame): Coin.cpp Collect() coin fan-out is the same for both.
-        if (!IsMiniGameMode && _levelAwardReward?.EffectiveKind != "money_bag") return;
+        // minigame), and by the standalone ScaryPotter / I,Zombie COIN_TROPHY and 48th
+        // COIN_AWARD_GOLD_SUNFLOWER drops: Coin.cpp Collect() coin fan-out is the same.
         var kind = _levelAwardReward?.EffectiveKind ?? string.Empty;
+        if (!IsMiniGameMode && kind is not ("money_bag" or "trophy" or "gold_sunflower")) return;
         CoinKind coinKind;
         int count;
         switch (kind)
@@ -93,5 +94,27 @@ public sealed partial class LevelRuntime
         FanOutCoinsForTest(coinKind, count, _levelAwardX, _levelAwardY);
         GD.Print($"LEVEL minigame award FANOUT kind={kind} count={count} coinKind={coinKind} " +
                  $"origin=({_levelAwardX:F1},{_levelAwardY:F1}) coinsBefore={first} coinsAfter={_coins.Count}");
+    }
+
+    /// <summary>v118-coin selftest read: pre-win three-page trophy total (MiniGames + Survival +
+    /// Puzzle), now supplied for every definition so puzzle modes can evaluate the 48th award.</summary>
+    public int MiniGameTotalTrophiesBeforeAtStart => _miniGameTotalTrophiesBefore;
+
+    /// <summary>v118-coin selftest only: whether the active standalone challenge mode has a
+    /// Challenge::SpawnLevelAward path callable through SpawnChallengeAwardForTest.</summary>
+    public bool CanSpawnChallengeAwardForTest =>
+        !IsAdventureMode && (BeghouledActive || SeeingStarsActive || SlotMachineActive || IsVasebreakerPuzzleMode);
+
+    /// <summary>v118-coin selftest only: invoke the real Challenge::SpawnLevelAward implementation
+    /// of the active standalone challenge mode. I,Zombie is brain-driven and ZQ is a separate
+    /// scene, so neither is dispatched here.</summary>
+    public bool SpawnChallengeAwardForTest(int gridX = 0, int gridY = 0)
+    {
+        if (IsAdventureMode) return false;
+        if (BeghouledActive) { BeghouledSpawnLevelAward(gridX, gridY); return true; }
+        if (SeeingStarsActive) { SpawnSeeingStarsAward(gridX, gridY); return true; }
+        if (SlotMachineActive) { SpawnSlotMachineLevelAward(); return true; }
+        if (IsVasebreakerPuzzleMode) { ScaryPotterSpawnLevelAward(gridX, gridY); return true; }
+        return false;
     }
 }

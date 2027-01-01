@@ -185,6 +185,9 @@ public partial class AlmanacOverlay : Control
     private MenuFont? _fontDescription, _fontChrome, _fontButtonSmall, _fontPlantButton, _fontZombieButton, _fontZombieButtonHot;
     private MenuFont? _fontPrice;
     private float _plantTitleScale = 1f;
+    // v1.1.8: FONT_DWARVENTODCRAFT24 (1051 zombie-page title) -> CN cn24b at 24/26, same face
+    // metric as the dialog headers (1051 CN DwarvenTodcraft24 advances 24px, our cn24b 26px).
+    private float _zombieTitleScale = 1f;
     // r86: descriptions that exceed the original card height are uniformly shrunk (full text kept,
     // no placeholders/truncation) by at most 5%. r91: zh-Hans also limits the widest line to the
     // 260 px CN column; EN keeps its r86 258 px wrap / font line height and 0.95 floor.
@@ -311,6 +314,7 @@ public partial class AlmanacOverlay : Control
             _plantTitleScale = 20f / 28f;
         }
         _fontZombieTitle = Font("DwarvenTodcraft24", "cn24b") ?? Localization?.Font;
+        _zombieTitleScale = IsChinese ? 24f / 26f : 1f;
         _fontPlantName = Font("DwarvenTodcraft18Yellow", "cn19") ?? Localization?.Font;
         _fontZombieName = Font("DwarvenTodcraft18GreenInset", "cn19") ?? Localization?.Font;
         // r91: zh-Hans descriptions are the CN V2 Chinese text and use the CN almanac body face
@@ -320,10 +324,15 @@ public partial class AlmanacOverlay : Control
         _fontDescription = Font("BrianneTod12", "cn12") ?? Localization?.SmallFont;
         _fontChrome = Font("BrianneTod12", "cn12") ?? Localization?.SmallFont;
         _fontButtonSmall = Font("BrianneTod12", "cn12b") ?? Localization?.SmallFont;
-        _fontPlantButton = Font("DwarvenTodcraft18Yellow", "cn15") ?? Localization?.OptionsFont;
+        // v1.1.8: the 1051 FONT_DWARVENTODCRAFT18* role maps to gdi42 font6 = cn19 (verified native
+        // OptionsOverlay capture; Almanac plant/zombie names already use cn19). cn15 here was a
+        // leftover R-era mistake (OptionsFont role) inconsistent with the same 1051 font ID above.
+        _fontPlantButton = Font("DwarvenTodcraft18Yellow", "cn19") ?? Localization?.Font;
         _fontZombieButton = Font("DwarvenTodcraft18GreenInset", "cn15") ?? Localization?.OptionsFont;
         _fontZombieButtonHot = Font("DwarvenTodcraft18BrightGreenInset", "cn15") ?? _fontZombieButton;
-        _fontPrice = Assets.Font("Pico129");
+        // v1.1.8 (r95): CN_V2 seed-packet cost digits are the cn12 face (+ascent12/cell_w in
+        // RuntimeSeedPacket.DrawCore), not Pico129; EN keeps the 1051 Pico129 face.
+        _fontPrice = IsChinese ? (Assets.Font("cn12") ?? Assets.Font("Pico129")) : Assets.Font("Pico129");
     }
 
     private void BuildLayers()

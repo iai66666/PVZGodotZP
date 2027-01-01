@@ -26,6 +26,8 @@ public sealed partial class LevelScene
     private string _slotHandleAnimationName = string.Empty;
     private MenuFont? _slotAdviceFont;
     private bool _slotAdviceFontLoaded;
+    private MenuFont? _house16FillFont;
+    private bool _house16FillFontAttempted;
     private ParticleStateLayer? _slotScreenFlashLayer;
 
     /// <summary>Original SeedBank::Draw slot branch: SunBank.png at (bankX, bankY), three 50x70
@@ -171,6 +173,18 @@ public sealed partial class LevelScene
         _slotAdviceFontLoaded = true;
         if (_loc.IsChinese)
             return _slotAdviceFont = _loc.HintFont ?? _assets.Font("cn24b") ?? _fontAdvice;
+        return _slotAdviceFont = HouseOfTerror16FillFont();
+    }
+
+    /// <summary>v1.1.8 v118-fonts: shared visible HouseofTerror16 face. The slice's default
+    /// HouseofTerror16 page is the outline mask only, so load the original fill page through
+    /// the same white-mask path as StoreScreen/ZenGarden. Used by the Slot Machine message and
+    /// the Board::DrawLevel HUD label (FONT_HOUSEOFTERROR16 in 1051).</summary>
+    private MenuFont? HouseOfTerror16FillFont()
+    {
+        if (_house16FillFontAttempted)
+            return _house16FillFont;
+        _house16FillFontAttempted = true;
         try
         {
             var root = _assets.AssetRoot;
@@ -179,16 +193,16 @@ public sealed partial class LevelScene
             if (File.Exists(fnt) && File.Exists(fill))
             {
                 var menu = new MenuAssets(root);
-                _slotAdviceFont = MenuFont.Load(fnt, menu,
+                _house16FillFont = MenuFont.Load(fnt, menu,
                     c => new Color(1f, 1f, 1f, Math.Max(c.R, Math.Max(c.G, c.B))), fill);
             }
         }
         catch (Exception exception)
         {
-            GD.PushWarning("LEVEL slot advice HouseofTerror16 load failed: " + exception.Message);
+            GD.PushWarning("LEVEL HouseofTerror16 fill load failed: " + exception.Message);
         }
-        _slotAdviceFont ??= _assets.Font("HouseofTerror16") ?? _fontAdvice;
-        return _slotAdviceFont;
+        _house16FillFont ??= _assets.Font("HouseofTerror16") ?? _fontAdvice;
+        return _house16FillFont;
     }
 
     /// <summary>Original handle reanim: AddReanimation(handleRect.x-377, handleRect.y-20);

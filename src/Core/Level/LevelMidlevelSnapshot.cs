@@ -291,6 +291,9 @@ public sealed class LevelWallnutBowlingNut
     public int RenderOrder { get; set; }
     public int RenderRow { get; set; }
     public int ActorHandle { get; set; }
+    /// <summary>1051 Plant::mLaunchCounter (Plant::UpdateBowling 2472-2498) used for the
+    /// collision-count coin reward; part of the deterministic resume comparison.</summary>
+    public int LaunchCounter { get; set; }
 }
 
 /// <summary>One conveyor belt packet currently in the bank (BattleCardState subset that

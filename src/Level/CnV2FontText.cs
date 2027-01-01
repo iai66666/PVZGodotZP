@@ -18,6 +18,9 @@ internal static class CnV2FontText
     public const string AdviceFontName = "cn36";
     public const string DialogFontName = "cn36";
     public const string PromptFontName = "cn12";
+    /// <summary>v1.1.8 v118-fonts: CN_V2 packet cost face (gdi42 font1 = cn12 glyphs; the
+    /// CN_V2 data/Pico129.txt ascent is 12). See SeedPacketLayout.CnCostAscent.</summary>
+    public const string PriceFontName = "cn12";
     public const float AdviceScale = 7f / 9f;       // gdi42 style 18
     public const float DialogScale = 0.5f;          // gdi42 style 2 (font3 half size)
     public const float PromptScale = 1f;            // gdi42 style 19

@@ -12,7 +12,6 @@ public sealed partial class LevelRuntime
     private bool _levelAwardFromBoss;
     public bool LevelAwardFromBoss => _levelAwardFromBoss;
     public float LevelAwardGroundY => _levelAwardGroundY;
-
     // v1.0.27 C01: CutScene::UpdateZombiesWon SetShakeOverride('ZombiesWon',1.0) at
     // t==7000, 0.0 at t==8000. Reanimation::Update samples two RandRangeFloat(-1,1)
     // draws for every track whose mShakeOverride != 0, once per 100 Hz update. The
@@ -158,9 +157,7 @@ public sealed partial class LevelRuntime
         // R165 finished-adventure replay: Zombie::TrySpawnLevelAward 7202-7206 -> COIN_AWARD_MONEY_BAG
         // (5-1..5-8 drop money bag instead of the first-clear seed packet / watering can 5-4).
         // 5-9 note and the 5-10 boss keep their own reward paths.
-        var reward = AdventureReplaySkipsAwardScreen
-            ? MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.MoneyBag)
-            : Definition.Reward;
+        var reward = SelectedAdventureWinReward();
         if (reward is null || !reward.HasDrop)
         {
             // r119: original 3-4 still has a level-award coin and runs Board::FadeOutLevel
@@ -175,6 +172,14 @@ public sealed partial class LevelRuntime
         // CoinMotion::COIN_MOTION_COIN throws it up, it then falls with gravity.
         BeginLevelAward(reward, _lastZombieX + 40f, _lastZombieY + 20f);
     }
+
+    /// <summary>v1.1.8: the single reward-selection point WinLevel uses. Finished-adventure
+    /// replays of non-note/non-boss adventure levels (now areas 1-4 too) drop the money bag
+    /// instead of re-granting the first-clear seed/ability; everything else keeps Definition.Reward.</summary>
+    internal LevelRewardDefinition? SelectedAdventureWinReward() =>
+        AdventureReplaySkipsAwardScreen
+            ? MiniGameChallengeRules.BuildAwardReward(MiniGameChallengeRules.MoneyBag)
+            : Definition.Reward;
 
     /// <summary>
     /// r119: Board::FadeOutLevel for a level whose data has no reward packet (3-4).
@@ -389,14 +394,14 @@ public sealed partial class LevelRuntime
         var collectingKind = _levelAwardReward?.EffectiveKind ?? "seed";
         if (IsMiniGameMode)
         {
-            // Coin.cpp 1207-1216: MiniGame trophy/money bag fan out real collectible coins at
+            // Coin.cpp 1207-1216: MiniGame trophy/money bag/gold sunflower fan out real collectible coins at
             // Collect() time; their age-80 auto-collect credits the wallet through ScoreCoin.
             ResolveMiniGameAwardCollection();
         }
-        else if (collectingKind == "money_bag")
+        else if (collectingKind is "money_bag" or "trophy" or "gold_sunflower")
         {
-            // R165 replay COIN_AWARD_MONEY_BAG: Coin.cpp Collect fan-out FOLEY_COIN + 5 gold,
-            // never the seed-lift/tap2 sounds of a seed packet.
+            // R165 replay COIN_AWARD_MONEY_BAG and the standalone puzzle-page trophy / 48th
+            // gold sunflower: Coin.cpp Collect fan-out, never seed-lift/tap2.
             ResolveMiniGameAwardCollection();
         }
         else

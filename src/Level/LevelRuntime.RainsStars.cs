@@ -261,7 +261,8 @@ public sealed partial class LevelRuntime
             return;
         var x = BoardGeometry.GridToPixelX(gridX) + 40f;
         var y = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40f;
-        var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(_miniGamePreviouslyBeatenAtStart);
+        var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(
+            _miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
 var reward = BuildMiniGameAwardReward(kind);
         SeeingStarsCompleted = true;
         SeeingStarsAwardSpawnCount++;

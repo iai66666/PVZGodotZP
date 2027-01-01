@@ -456,6 +456,9 @@ public sealed partial class LevelRuntime
         }
         _waveZombieHandles[waveIndex] = spawned;
         _waveIndex++;
+        // Board::SpawnZombieWave 5079-5080 increments mTotalSpawnedWaves with mCurrentWave.
+        // Whack-a-Zombie never reaches this method (its own mode increments _waveIndex only).
+        _totalSpawnedWaves++;
         // Continuous Seeing Stars: mCurrentWave resets to mNumWaves-1 for the recycle, then
         // increments back to mNumWaves; it never runs past the 40-wave table.
         if ((SeeingStarsActive || SlotMachineActive || BeghouledActive) && _waveIndex > WaveCount)

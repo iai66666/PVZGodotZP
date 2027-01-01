@@ -29,6 +29,16 @@ public partial class LawnConfirmDialog : Control
     private const int ButtonHeight = 46;
     private const int ButtonMidWidth = 46;
     private const int ButtonMinWidth = 71;
+    // v1.1.8 (1051 LawnDialog rule, same as v1.1.7 ProfileDialogOverlay / v1.0.27 B31):
+    // CN dialog header = cn24b * 24/26 (the 1051 CN header face advances 24px, ours 26px),
+    // shifted 10px left of the dialog centre; CN dialog body = cn13 with the 1051
+    // DwarvenTodcraft15 line spacing of 24px (not cn15, not cn13's 19px line box).
+    private const float CnHeaderScale = 24f / 26f;
+    // Calibrated on docs/evidence/v1.1.8/fonts/reference/10_quit_mainmenu_dialog.png: the CN
+    // header string comes from LawnStrings as "退出 " (trailing padding space is part of the
+    // measured width), so only a further 5px left shift is needed (ink centre 387 vs dialog 399.5).
+    private const float CnHeaderShiftX = 5f;
+    private const float CnBodyLineHeight = 24f;
     private static readonly Color DialogTextColor = new(224f / 255f, 187f / 255f, 98f / 255f, 1f);
     private static readonly Color CnGreen = new(0f, 214f / 255f, 0f, 1f);
     private static readonly Color CnGreenHover = new(0f, 1f, 0f, 1f);
@@ -120,7 +130,9 @@ public partial class LawnConfirmDialog : Control
         if (_chinese)
         {
             _headerFont = Localization?.HintFont ?? Localization?.Font;
-            _linesFont = Localization?.OptionsFont ?? Localization?.Font;
+            // v1.1.8: 1051 CN dialog lines use the cn13 face; cn15 made the body 16px/char and
+            // wrapped one segment earlier than the original captures.
+            _linesFont = Assets.Font("cn13") ?? Localization?.SmallFont ?? Localization?.OptionsFont ?? Localization?.Font;
             _cnButtonFont = Localization?.Font ?? Localization?.OptionsFont;
         }
         else
@@ -169,13 +181,13 @@ public partial class LawnConfirmDialog : Control
     }
 
     private float HeaderLineHeight(MenuFont font) => _chinese ? Math.Max(font.LineHeight, 36f) : font.LineHeight;
-    private float LinesLineHeight(MenuFont font) => font.LineHeight;
+    private float LinesLineHeight(MenuFont font) => _chinese ? CnBodyLineHeight : font.LineHeight;
 
     private void ComputeLayout()
     {
         var w = 82;
         if (_headerFont != null && _header.Length > 0)
-            w += Mathf.CeilToInt(_headerFont.Measure(_header, 1f));
+            w += Mathf.CeilToInt(_headerFont.Measure(_header, _chinese ? CnHeaderScale : 1f));
         const int imageWidth = TopLeftWidth + TopRightWidth + TopMidWidth; // 320
         if (w <= imageWidth) w = imageWidth;
         else
@@ -392,16 +404,19 @@ public partial class LawnConfirmDialog : Control
     private void DrawHeaderAndLines()
     {
         if (_headerFont == null) return;
-        var headerWidth = _headerFont.Measure(_header, 1f);
+        var headerScale = _chinese ? CnHeaderScale : 1f;
+        var headerWidth = _headerFont.Measure(_header, headerScale);
         var baseline = _origin.Y + 35f + DialogHeaderOffset + (_chinese ? 27f : _headerFont.Base);
-        DrawBaseline(_headerFont, _header, _origin.X + (_dialogW - headerWidth) * 0.5f, baseline, DialogTextColor);
+        DrawBaseline(_headerFont, _header, _origin.X + (_dialogW - headerWidth) * 0.5f - (_chinese ? CnHeaderShiftX : 0f), baseline, DialogTextColor, headerScale);
         if (_wrappedLines.Count == 0 || _linesFont == null) return;
         var linesFont = _linesFont;
         var headerHeight = HeaderLineHeight(_headerFont);
         var top = _origin.Y + 35f + DialogHeaderOffset + headerHeight + 10f;
         var blockHeight = _wrappedLines.Count * LinesLineHeight(linesFont);
         var areaHeight = _dialogH - 36 - 24 - (top - _origin.Y) - 55;
-        top += (areaHeight - blockHeight) / 2f - 4f;
+        // -4 was measured for the EN Dw15 face; the CN cn13 face needs no extra offset against
+        // the 1051 quit reference (body ink y296..308).
+        top += (areaHeight - blockHeight) / 2f - (_chinese ? 0f : 4f);
         const float left = 38f;
         var areaWidth = _dialogW - 86f;
         for (var i = 0; i < _wrappedLines.Count; i++)
@@ -440,10 +455,10 @@ public partial class LawnConfirmDialog : Control
         return name == "DwarvenTodcraft18BrightGreenInset" ? _buttonFontHover : _buttonFont;
     }
 
-    private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color)
+    private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color, float scale = 1f)
     {
         if (string.IsNullOrEmpty(text)) return;
-        var bounds = font.InkBounds(text, 1f);
-        font.Draw(this, text, new Vector2(penX + bounds.Left, baselineY + bounds.Top), 1f, color);
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(this, text, new Vector2(penX + bounds.Left, baselineY + bounds.Top), scale, color);
     }
 }

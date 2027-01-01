@@ -32,6 +32,11 @@ public partial class ModeLockedDialog : Control
     private const int ButtonHeight = 46;
     private const int ButtonMidWidth = 46;
     private const int ButtonMinWidth = 71;
+    // v1.1.8: 1051 LawnDialog CN typography (same rule as ProfileDialogOverlay v1.1.7 / B31):
+    // header cn24b * 24/26 shifted 10px left; body cn13 with DwarvenTodcraft15's 24px line spacing.
+    private const float CnHeaderScale = 24f / 26f;
+    private const float CnHeaderShiftX = 10f;
+    private const float CnBodyLineHeight = 24f;
 
     public StartupAssets Assets = null!;
     public StartupLocalization? Localization;
@@ -103,7 +108,7 @@ public partial class ModeLockedDialog : Control
         if (_chinese)
         {
             _headerFont = Localization?.HintFont ?? Localization?.Font;
-            _linesFont = Localization?.OptionsFont ?? Localization?.Font;
+            _linesFont = Assets.Font("cn13") ?? Localization?.SmallFont ?? Localization?.OptionsFont ?? Localization?.Font;
             _cnButtonFont = Localization?.Font ?? Localization?.OptionsFont;
         }
         else
@@ -149,13 +154,13 @@ public partial class ModeLockedDialog : Control
     }
 
     private float HeaderLineHeight(MenuFont font) => _chinese ? Math.Max(font.LineHeight, 36f) : font.LineHeight;
-    private float LinesLineHeight(MenuFont font) => font.LineHeight;
+    private float LinesLineHeight(MenuFont font) => _chinese ? CnBodyLineHeight : font.LineHeight;
 
     private void ComputeLayout()
     {
         var w = 82;
         if (_headerFont != null && _header.Length > 0)
-            w += Mathf.CeilToInt(_headerFont.Measure(_header, 1f));
+            w += Mathf.CeilToInt(_headerFont.Measure(_header, _chinese ? CnHeaderScale : 1f));
         const int imageWidth = TopLeftWidth + TopRightWidth + TopMidWidth; // 320
         if (w <= imageWidth) w = imageWidth;
         else
@@ -335,9 +340,10 @@ public partial class ModeLockedDialog : Control
     private void DrawHeaderAndLines()
     {
         if (_headerFont == null) return;
-        var headerWidth = _headerFont.Measure(_header, 1f);
+        var headerScale = _chinese ? CnHeaderScale : 1f;
+        var headerWidth = _headerFont.Measure(_header, headerScale);
         var baseline = _origin.Y + 35f + DialogHeaderOffset + (_chinese ? 27f : _headerFont.Base);
-        DrawBaseline(_headerFont, _header, _origin.X + (_dialogW - headerWidth) * 0.5f, baseline, DialogTextColor);
+        DrawBaseline(_headerFont, _header, _origin.X + (_dialogW - headerWidth) * 0.5f - (_chinese ? CnHeaderShiftX : 0f), baseline, DialogTextColor, headerScale);
         if (_wrappedLines.Count == 0 || _linesFont == null) return;
         var linesFont = _linesFont;
         var headerHeight = HeaderLineHeight(_headerFont);
@@ -348,7 +354,9 @@ public partial class ModeLockedDialog : Control
         // the BMFont LineHeight here is 24 with base 18. The reference en_08_minigame_locked
         // capture has the two-line body 4px higher than the raw LineHeight block estimate
         // (header/frame/button are pixel-identical), so use the measured baseline offset.
-        top += (areaHeight - blockHeight) / 2f - 4f;
+        // -4 was measured for the EN Dw15 face; CN cn13 uses the same CN LawnDialog formula as
+        // LawnConfirmDialog (no extra offset; reference exit-dialog body ink y296..308).
+        top += (areaHeight - blockHeight) / 2f - (_chinese ? 0f : 4f);
         const float left = 38f;
         var areaWidth = _dialogW - 86f;
         for (var i = 0; i < _wrappedLines.Count; i++)
@@ -384,10 +392,10 @@ public partial class ModeLockedDialog : Control
             CnGreen, CnGreenHover);
     }
 
-    private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color)
+    private void DrawBaseline(MenuFont font, string text, float penX, float baselineY, Color color, float scale = 1f)
     {
         if (string.IsNullOrEmpty(text)) return;
-        var bounds = font.InkBounds(text, 1f);
-        font.Draw(this, text, new Vector2(penX + bounds.Left, baselineY + bounds.Top), 1f, color);
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(this, text, new Vector2(penX + bounds.Left, baselineY + bounds.Top), scale, color);
     }
 }

@@ -91,6 +91,12 @@ public partial class StoreScreenOverlay : Control
         ? ItemRow1Origin + new Vector2(ItemSize * spotIndex, 0f)
         : ItemRow2Origin + new Vector2(ItemSize * (spotIndex - 4), 0f);
 
+    /// <summary>v1.1.8 v118-fonts: CN_V2 store price left edge (cell origin). Measured on the
+    /// CN_V2 store page 2 reference: baseline pos.Y+85, cells stepped by cell_w (cn13 digits
+    /// 8 px, comma 3 px), cell origin = floor(pos.X + 25 - width/2).</summary>
+    public static float CnPriceOriginX(float posX, float cellWidth) =>
+        MathF.Floor(posX + 25f - cellWidth * 0.5f);
+
     public static Rect2 GetItemClickRect(int spotIndex) => new(GetStorePosition(spotIndex), new Vector2(50f, 87f));
 
     public StoreItemDefinition? GetItemAtSlot(int slot) => _catalog.ItemAt(_page, slot);
@@ -272,24 +278,41 @@ public partial class StoreScreenOverlay : Control
 
     private void LoadFonts()
     {
-        _fontPrice = Font("BrianneTod12");
+        // v1.1.8 v118-fonts: 1051 StoreScreen.cpp 420 draws the price with FONT_BRIANNETOD12
+        // (EN keeps it). The CN_V2 store reference (store page 2) renders the price with the
+        // gdi42 font4 face = cn13: 6x10 digit ink, 8 px cell_w pitch, 3 px comma. cn12/cn13
+        // here are the CN_V2 localized replacement for this one text (Almanac description
+        // stays cn12). Store packet art itself never draws a cost (DrawCost=false).
+        _fontPrice = _chinese ? Font("cn13") ?? Font("BrianneTod12") : Font("BrianneTod12");
         _fontBalance = Font("ContinuumBold14");
         // HouseofTerror20/16/28 render as solid black boxes with the current .fnt pages
         // (see LevelAssets comment); use the validated Dwarven/Brianne faces instead.
-        _fontOverlay = Font(_chinese ? "cn15" : "DwarvenTodcraft15");
-        _fontX5 = Font(_chinese ? "cn15" : "DwarvenTodcraft15");
-        _fontButton = _chinese ? Font("cn19") : Font("BrianneTod32");
+        // v1.1.8: 1051 StoreScreen.cpp 303/356/365/411/416 draw the slot text, "x5" and the red
+        // COMING SOON / SOLD OUT status with FONT_HOUSEOFTERROR16. CN_V2's gdi42 renders that face
+        // as font3 (cn36) at 1/2 scale with cell_w advances (verified in LevelScene messages and
+        // StoreScreenOverlay.Dave style 2). EN keeps the existing Dw15 fallback (HouseofTerror16
+        // is an outline-only page here).
+        _fontOverlay = Font(_chinese ? "cn36" : "DwarvenTodcraft15");
+        _fontX5 = Font(_chinese ? "cn36" : "DwarvenTodcraft15");
+        // v1.1.8: 1051 StoreScreen.cpp:80 mBackButton->SetFont(FONT_HOUSEOFTERROR20); EN has only a
+        // black-ink HouseofTerror20 page here (AlmanacOverlay.cs:299-302), so draw the same face
+        // from HouseofTerror28 at 20/28 (the almanac plant-title precedent). CN keeps cn19
+        // (1051 HouseofTerror20 role = cn19, same as the almanac plant title).
+        _fontButton = _chinese ? Font("cn19") : (Font("HouseofTerror28") ?? Font("HouseofTerror20") ?? Font("BrianneTod32"));
         _fontPage = Font(_chinese ? "cn12" : "BrianneTod12");
         // r142 original LawnDialog fonts: DwarvenTodcraft24 header, DwarvenTodcraft15 body
         // (both Color E0BB62); LawnStoneButton->DrawStoneButton uses DwarvenTodcraft18GreenInset /
         // BrightGreenInset with a white label. CN keeps the established localized cn faces.
-        _fontDialogTitle = _chinese ? Font("cn19") : Font("DwarvenTodcraft24");
-        _fontDialogBody = _chinese ? Font("cn15") : Font("DwarvenTodcraft15");
+        // v1.1.8: 1051 LawnDialog CN typography (B31 / v1.1.7 ProfileDialogOverlay): header cn24b
+        // * 24/26 (+10px left shift, baseline rel 107), body cn13 with the 1051 Dw15 24px line spacing.
+        _fontDialogTitle = _chinese ? Font("cn24b") : Font("DwarvenTodcraft24");
+        _fontDialogBody = _chinese ? Font("cn13") : Font("DwarvenTodcraft15");
         _fontDialogButton = _chinese ? Font("cn19") : Font("DwarvenTodcraft18GreenInset");
         _fontDialogButtonHover = _chinese ? _fontDialogButton : Font("DwarvenTodcraft18BrightGreenInset");
         if (_chinese)
         {
-            _fontStatus = _fontDialogTitle ?? _fontDialogBody ?? _fontOverlay;
+            // v1.1.8: 1051 FONT_HOUSEOFTERROR16 CN = gdi42 font3 (cn36) at 1/2, cell_w advances.
+            _fontStatus = Font("cn36") ?? _fontDialogTitle ?? _fontDialogBody ?? _fontOverlay;
         }
         else
         {
@@ -302,6 +325,10 @@ public partial class StoreScreenOverlay : Control
             {
                 _fontStatus = fillFont;
                 _fontStatusOutline = LoadWhiteMaskFont("HouseofTerror16");
+                // v1.1.8: 1051 StoreScreen.cpp:303/356/365 draw the packet-upgrade slot text and
+                // "x5" with FONT_HOUSEOFTERROR16 as well -> share the EN fill page here.
+                _fontOverlay = fillFont;
+                _fontX5 = fillFont;
             }
             else
             {
@@ -311,7 +338,8 @@ public partial class StoreScreenOverlay : Control
                 _fontStatusOutline = null;
             }
         }
-        _labelScale = _chinese ? 1f : 0.62f;
+        // EN back label is now the HouseofTerror20 face (via HouseofTerror28 @20/28), not BrianneTod32 @0.62.
+        _labelScale = _chinese ? 1f : 20f / 28f;
     }
 
     private void LoadStrings()
@@ -1231,7 +1259,25 @@ public partial class StoreScreenOverlay : Control
         if (_texPriceTag != null)
             DrawTexture(_texPriceTag, new Vector2(pos.X - 3f, pos.Y + 70f), Colors.White);
         var costLabel = CoinRules.GetMoneyString(GetCost(item));
-        _fontPrice?.DrawCentered(this, costLabel, new Vector2(pos.X + 23f, pos.Y + 80f), 1f, Colors.Black);
+        // EN 1051 StoreScreen.cpp 420: aPosX+23, aPosY+85 baseline, FONT_BRIANNETOD12, black,
+        // DS_ALIGN_CENTER. MenuFont.DrawCentered centres the measured glyph box, and
+        // BrianneTod12 digit ink is centred 5.5 px above the baseline => (pos+23, pos+80) is
+        // the same glyph placement (0.5 px rounding).
+        // CN_V2 (store page 2 reference): cn13 at cell_w 8 (comma 3), baseline pos+85, cell
+        // origin floor(pos+25 - width/2). "$7500" => 427 for pos 422; "$10,000" => 569 for
+        // pos 570; row-2 "$30,000"/"$2000" => 371/451 for 372/446 (all measured).
+        if (string.Equals(_fontPrice?.Name, "cn13", StringComparison.Ordinal))
+        {
+            var cnWidth = CnV2FontText.Measure(_fontPrice!, costLabel, 1f);
+            var cnOriginX = CnPriceOriginX(pos.X, cnWidth);
+            var cnBounds = _fontPrice!.InkBounds(costLabel, 1f);
+            CnV2FontText.Draw(this, _fontPrice, costLabel,
+                new Vector2(cnOriginX + cnBounds.Left, pos.Y + 85f + cnBounds.Top), 1f, Colors.Black);
+        }
+        else
+        {
+            _fontPrice?.DrawCentered(this, costLabel, new Vector2(pos.X + 23f, pos.Y + 80f), 1f, Colors.Black);
+        }
 
         if (status == StoreItemStatus.ComingSoon)
         {
@@ -1274,7 +1320,11 @@ public partial class StoreScreenOverlay : Control
                 DrawRect(new Rect2(x - 7f, y + 7f, 65f, 65f), new Color(0.5f, 0.5f, 0.55f, 0.25f));
             var label = T("STORE_UPGRADE_SLOTS", "{SLOTS}\nslots")
                 .Replace("{SLOTS}", StoreRules.GetPacketUpgradeSlotLabel(_state).ToString(CultureInfo.InvariantCulture));
-            DrawWrapped(_fontOverlay, label, new Rect2(x, y + 6f, 55f, 70f), Colors.White);
+            var slotRect = new Rect2(x, y + 6f, 55f, 70f); // 1051 StoreScreen.cpp:302
+            if (_chinese)
+                DrawCnGdi42Wrapped(_fontOverlay, label, slotRect, Colors.White);
+            else
+                DrawWrapped(_fontOverlay, label, slotRect, Colors.White);
             return;
         }
         if (icon.StartsWith("seed:", StringComparison.OrdinalIgnoreCase))
@@ -1304,12 +1354,12 @@ public partial class StoreScreenOverlay : Control
             case "goldWateringCan": DrawIcon("WateringCanGold.png", x - 14f, y - 4f); break;
             case "fertilizer":
                 DrawIcon("Fertilizer.png", x - 11f, y - 2f);
-                _fontX5?.DrawRightTop(this, "x5", new Vector2(x + 56f, y + 48f), 1f, Colors.White);
+                DrawX5Label(x, y);
                 break;
             case "phonograph": DrawIcon("Phonograph.png", x - 12f, y + 3f); break;
             case "bugSpray":
                 DrawIcon("bug_spray.png", x - 12f, y + 3f);
-                _fontX5?.DrawRightTop(this, "x5", new Vector2(x + 56f, y + 48f), 1f, Colors.White);
+                DrawX5Label(x, y);
                 break;
             case "gardenGlove": DrawIcon("Zen_GardenGlove.png", x - 12f, y + 3f); break;
             case "wheelBarrow": DrawIcon("Zen_WheelBarrow.png", x - 12f, y + 3f); break;
@@ -1352,7 +1402,7 @@ public partial class StoreScreenOverlay : Control
         var bodyFont = _fontDialogBody;
         var w = insetLeft + insetRight;
         if (!string.IsNullOrEmpty(dialog.Title) && titleFont != null)
-            w += (int)MathF.Round(titleFont.Measure(dialog.Title, 1f));
+            w += (int)MathF.Round(titleFont.Measure(dialog.Title, _chinese ? 24f / 26f : 1f));
         if (w <= minImageWidth) w = minImageWidth;
         else
         {
@@ -1361,14 +1411,18 @@ public partial class StoreScreenOverlay : Control
         }
         var h = insetTop + insetBottom + headerOffset; // 116
         if (!string.IsNullOrEmpty(dialog.Title) && titleFont != null)
-            h += titleFont.LineHeight + 10; // -ascentPadding(0) + GetHeight() + mSpaceAfterHeader(10)
+            // CN header keeps the 1051 Dw24 36px font-height slot (ink is 22px at cn24b*24/26; the 2-line
+            // CN error box measured 308px high in v1.1.7, which requires this 36px slot).
+            h += (_chinese ? 36 : (int)titleFont.LineHeight) + 10; // -ascentPadding(0) + GetHeight() + mSpaceAfterHeader(10)
         var lines = new List<string>();
         if (!string.IsNullOrEmpty(dialog.Body) && bodyFont != null)
         {
             w += tileW;
             var basicWidth = w - insetLeft - insetRight - 4;
             lines = WrapLines(bodyFont, dialog.Body, basicWidth);
-            var wrappedHeight = (lines.Count - 1) * bodyFont.LineHeight + (bodyFont.LineHeight - bodyFont.Base);
+            var wrappedHeight = _chinese
+                ? lines.Count * 24
+                : (lines.Count - 1) * bodyFont.LineHeight + (bodyFont.LineHeight - bodyFont.Base);
             if (wrappedHeight < 0) wrappedHeight = 0;
             h += wrappedHeight + 30;
         }
@@ -1422,16 +1476,28 @@ public partial class StoreScreenOverlay : Control
         if (!string.IsNullOrEmpty(dialog.Title) && _fontDialogTitle != null)
         {
             var titleFont = _fontDialogTitle;
-            var offsetY = fontY - 0 + titleFont.Base; // ascentPadding = 0
-            DrawStoreFontBaselineCentered(this, titleFont, dialog.Title, x + w * 0.5f, y + offsetY, 1f, StoreDialogTextColor);
-            fontY = offsetY - titleFont.Base + titleFont.LineHeight + 10;
+            if (_chinese)
+            {
+                // 1051 LawnDialog CN header: cn24b * 24/26, baseline rel 107, 10px left of the centre.
+                DrawStoreFontBaselineCentered(this, titleFont, dialog.Title, x + w * 0.5f - 10f,
+                    y + 35 + 45 + 27, 24f / 26f, StoreDialogTextColor);
+                fontY = 35 + 45 + 36 + 10; // Dw24 36px header slot -> same body top as EN
+            }
+            else
+            {
+                var offsetY = fontY - 0 + titleFont.Base; // ascentPadding = 0
+                DrawStoreFontBaselineCentered(this, titleFont, dialog.Title, x + w * 0.5f, y + offsetY, 1f, StoreDialogTextColor);
+                fontY = offsetY - titleFont.Base + titleFont.LineHeight + 10;
+            }
         }
         if (dialog.Lines.Count > 0 && _fontDialogBody != null)
         {
             var bodyFont = _fontDialogBody;
-            var spacing = bodyFont.LineHeight;
+            var spacing = _chinese ? 24f : bodyFont.LineHeight; // CN: 1051 Dw15 line spacing 24, not cn13's 19px box
             var linesWidth = w - 36 - 46 - 4;
-            var linesHeight = (dialog.Lines.Count - 1) * spacing + (bodyFont.LineHeight - bodyFont.Base);
+            var linesHeight = _chinese
+                ? dialog.Lines.Count * 24f
+                : (dialog.Lines.Count - 1) * spacing + (bodyFont.LineHeight - bodyFont.Base);
             var linesAreaHeight = h - 36 - 24 - fontY - 55;
             var areaY = fontY + (linesAreaHeight - linesHeight) / 2;
             for (var i = 0; i < dialog.Lines.Count; i++)
@@ -1588,6 +1654,52 @@ public partial class StoreScreenOverlay : Control
         return lines;
     }
 
+    /// <summary>v1.1.8: 1051 StoreScreen.cpp:356/365 "x5" (FONT_HOUSEOFTERROR16, White, right
+    /// aligned at aPosX+56 on baseline aPosY+62). CN_V2 gdi42 = cn36 at 1/2 with cell_w advance.</summary>
+    private void DrawX5Label(float x, float y)
+    {
+        if (_chinese)
+        {
+            DrawCnGdi42RightBaseline(_fontX5, "x5", new Vector2(x + 56f, y + 62f), Colors.White);
+            return;
+        }
+        // 1051 StoreScreen.cpp:356/365 right-aligned on baseline aPosY+62.
+        var f = _fontX5;
+        if (f == null) return;
+        var bounds = f.InkBounds("x5", 1f);
+        f.DrawRightTop(this, "x5", new Vector2(x + 56f, y + 62f + bounds.Top), 1f, Colors.White);
+    }
+
+    /// <summary>CN_V2 gdi42 wrapped text (FONT_HOUSEOFTERROR16 -> cn36 x 1/2, cell_w advances):
+    /// horizontally centred, vertically middle in the given 1051 rect.</summary>
+    private void DrawCnGdi42Wrapped(MenuFont? font, string text, Rect2 rect, Color color)
+    {
+        if (font == null || string.IsNullOrEmpty(text)) return;
+        const float scale = CnV2FontText.DialogScale;
+        var lines = WrapStoreDaveLines(font, text, rect.Size.X / scale);
+        var lineHeight = Math.Max(1f, font.LineHeight * scale);
+        var total = lines.Count * lineHeight;
+        var top = rect.Position.Y + Math.Max(0f, (rect.Size.Y - total) * 0.5f);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            if (line.Length == 0) continue;
+            var width = CnV2FontText.Measure(font, line, scale);
+            var x = rect.Position.X + (rect.Size.X - width) * 0.5f;
+            CnV2FontText.Draw(this, font, line, new Vector2(x, top + i * lineHeight), scale, color);
+        }
+    }
+
+    /// <summary>CN_V2 gdi42 right-aligned, baseline-anchored text (cell_w advance).</summary>
+    private void DrawCnGdi42RightBaseline(MenuFont? font, string text, Vector2 rightBaseline, Color color)
+    {
+        if (font == null || string.IsNullOrEmpty(text)) return;
+        const float scale = CnV2FontText.DialogScale;
+        var width = CnV2FontText.Measure(font, text, scale);
+        var bounds = font.InkBounds(text, scale);
+        CnV2FontText.Draw(this, font, text, new Vector2(rightBaseline.X - width + bounds.Left, rightBaseline.Y + bounds.Top), scale, color);
+    }
+
     /// <summary>R143 StoreScreen.cpp 430/436: red FONT_HOUSEOFTERROR16 wrapped centered over
     /// the sold-out / coming-soon item. Chinese keeps cn19 with a dark outline instead of the
     /// English glyph mask (and never shows English fallback); same red fill and wrap rects.</summary>
@@ -1596,7 +1708,9 @@ public partial class StoreScreenOverlay : Control
         var red = new Color(1f, 0f, 0f);
         if (_chinese)
         {
-            DrawWrapped(_fontStatus ?? _fontOverlay, text, rect, red, new Color(0.07f, 0.03f, 0.02f), 1);
+            // v1.1.8: CN_V2 gdi42 (font3=cn36 at 1/2, cell_w) draws these FONT_HOUSEOFTERROR16
+            // status labels directly in red; the EN fill/outline page pair is an EN-only device.
+            DrawCnGdi42Wrapped(_fontStatus ?? _fontOverlay, text, rect, red);
             return;
         }
         // EN original HouseofTerror16: silhouette/outline page underneath + original fill page

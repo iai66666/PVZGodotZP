@@ -48,6 +48,13 @@ public static class SeedPacketLayout
     public const float CostAscent = 10f;
     public const float CostRight = 32f;
     public const float CostBaselineOffset = 54f;
+    // v1.1.8 v118-fonts: CN_V2 (汉化第二版) replaces the 1051 PICO129 packet price with the
+    // gdi42 font1 face (cn12 glyphs, cell_w = xadvance-1 advance steps) and the CN_V2
+    // data/Pico129.txt LayerSetAscent 12 baseline. Local CN_V2 references: Almanac grid
+    // "100" ink y=150..157 for card y=92 => baseline 158 = y + (12 + 54); bank "200" ink
+    // y=66..73 for card y=8 => 74; right anchor stays 32 with cell_w widths (origin 40 for
+    // card x=26, 14 for card x=88). EN keeps PICO129 ascent 10 (CostAscent above).
+    public const float CnCostAscent = 12f;
 
     // Darkening pass: FloatRoundToInt(68 * percentDark) + 2, clipped to the packet.
     public const float DarkScanlineSlope = 68f;

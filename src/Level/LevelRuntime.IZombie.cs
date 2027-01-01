@@ -733,6 +733,10 @@ public sealed partial class LevelRuntime
             return;
         }
         var reward = Definition.Reward;
+        // CN_V2 Challenge::SpawnLevelAward 0x424B13..0x424B42: standalone I,Zombie first clear
+        // with exactly the 48th trophy pending (47 before) uses COIN_AWARD_GOLD_SUNFLOWER.
+        if (!IsAdventureMode && _miniGameTotalTrophiesBefore == 47)
+            reward = BuildMiniGameAwardReward(MiniGameChallengeRules.GoldSunflower);
         if (reward is null || !reward.HasDrop)
         {
             BeginNoRewardFadeOut();

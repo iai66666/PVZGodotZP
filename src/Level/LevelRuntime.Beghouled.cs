@@ -703,7 +703,8 @@ public sealed partial class LevelRuntime
     private void BeghouledSpawnLevelAward(int gridX, int gridY)
     {
         if (_levelAwardActive || _levelAwardCollecting) return;
-        var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(_miniGamePreviouslyBeatenAtStart);
+        var kind = MiniGameChallengeRules.SelectChallengeSpawnAwardKind(
+            _miniGamePreviouslyBeatenAtStart, _miniGameTotalTrophiesBefore);
 var reward = BuildMiniGameAwardReward(kind);
         var x = BoardGeometry.GridToPixelX(gridX) + 40f;
         var y = BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 40f;

@@ -504,6 +504,11 @@ public sealed partial class LevelRuntime
             return;
         }
         var reward = Definition.Reward;
+        // CN_V2 Challenge::SpawnLevelAward 0x424B13..0x424B42: a non-adventure first clear
+        // when exactly the 48th trophy is pending (47 before) drops COIN_AWARD_GOLD_SUNFLOWER
+        // (22), whose Collect fans out 5 diamonds (Coin.cpp 1186-1189).
+        if (!IsAdventureMode && !IsVasebreakerEndless && _miniGameTotalTrophiesBefore == 47)
+            reward = BuildMiniGameAwardReward(MiniGameChallengeRules.GoldSunflower);
         if (reward is null || !reward.HasDrop)
         {
             BeginNoRewardFadeOut();

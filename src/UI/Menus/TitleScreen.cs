@@ -555,8 +555,13 @@ public partial class TitleScreen : Control
                 : new Color(218f / 255f, 184f / 255f, 33f / 255f);
             if (_loadingComplete && !MenuCapture.Requested)
                 color.A = 0.75f + 0.25f * (0.5f + 0.5f * Mathf.Sin(_breathTime * Mathf.Pi));
-            _fontTitle.DrawCenteredWithOutline(this, label, new Vector2(BarX + BarWidth * 0.5f, buttonY + 27f),
-                1f, color, Colors.Black, 1);
+            // v1.1.8: 1051 TitleScreen.cpp:277 uses FONT_BRIANNETOD16. CN_V2's gdi42 face advances
+            // CJK 18px with 16px ink height; cn19 advances 21px -> scale 18/21. Reference 00_title:
+            // "点击开始" gold ink x359..428 (70px), y552..567 (16px), centre y 559.5; the port's
+            // buttonY+27 is 561, so the CN label centre sits 1px higher (560).
+            var titleScale = _localization?.IsChinese == true ? 18f / 21f : 1f;
+            _fontTitle.DrawCenteredWithOutline(this, label, new Vector2(BarX + BarWidth * 0.5f, buttonY + (titleScale < 1f ? 26f : 27f)),
+                titleScale, color, Colors.Black, 1);
         }
     }
 

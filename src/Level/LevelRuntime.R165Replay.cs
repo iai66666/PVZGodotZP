@@ -7,14 +7,23 @@ public sealed partial class LevelRuntime
 {
     private LevelRewardDefinition? _awardScreenRewardOverride;
 
-    /// <summary>R165 finished-adventure replay (W5 5-1..5-8):
-    /// Zombie::TrySpawnLevelAward 7203-7206 drops COIN_AWARD_MONEY_BAG instead of the first-clear
-    /// seed packet / watering can; LawnApp::CheckForGameEnd 1453-1466 shows no AwardScreen and
-    /// calls PreNewGame -> next level directly. 5-9 (note) and 5-10 (boss) keep their screens.
-    /// </summary>
-    public bool AdventureReplaySkipsAwardScreen =>
-        _daveAdventureFinished && IsAdventureMode && Definition.Area == 5 && !IsBossLevelActive &&
-        Definition.Reward is not { EffectiveKind: "note" };
+    /// <summary>v1.1.8 (1051 Zombie::TrySpawnLevelAward 7070-7208 / CN_V2 0x52FE50..0x53016F):
+    /// adventure non-note, non-boss levels drop COIN_AWARD_MONEY_BAG (18) on a finished-adventure
+    /// replay instead of the first-clear seed/ability. Originally the port only implemented the
+    /// area-5 case (5-1..5-8); the source rule applies to every adventure level: 9/19/29/39/49
+    /// keep NOTE(15), level 50 (5-10 boss) keeps its own reward path (MONEY_BAG after finished /
+    /// SILVER_SUNFLOWER first clear), all other finished replays drop the money bag.</summary>
+    public static bool AdventureReplayDropsMoneyBag(bool adventureFinished, bool isAdventureMode, bool isBossLevel,
+        bool isBossDefinition, string? rewardKind) =>
+        adventureFinished && isAdventureMode && !isBossLevel && !isBossDefinition &&
+        !string.Equals(rewardKind, "note", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Finished-adventure replay without an AwardScreen: 5-1..5-8 AND areas 1-4
+    /// (incl. 1-5/2-5/3-5/4-5 special boards) now drop the money bag and PreNewGame -> next
+    /// level directly. Note levels (1-9..5-9) and 5-10 (boss) keep their own screens.</summary>
+    public bool AdventureReplaySkipsAwardScreen => AdventureReplayDropsMoneyBag(
+        _daveAdventureFinished, IsAdventureMode, IsBossLevelActive, Definition.Boss is { Enabled: true },
+        Definition.Reward?.EffectiveKind);
 
     /// <summary>R165: the reward record that drives the AwardScreen presentation. Normally the
     /// dropped reward; for the 5-10 replay it is the credits note (AWARD_CREDITS_ZOMBIENOTE) while

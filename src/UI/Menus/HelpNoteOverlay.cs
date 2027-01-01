@@ -72,8 +72,10 @@ public partial class HelpNoteOverlay : Control
         _button = Assets.Texture("SeedChooser_Button.png");
         _buttonGlow = Assets.Texture("SeedChooser_Button_Glow.png");
         var chinese = Localization?.IsChinese == true;
+        // v1.1.8: 1051 FONT_DWARVENTODCRAFT15 label -> CN cn13 (1051 CN Dw15 face; cn15 was the
+        // R-era OptionsFont role, not this font ID).
         _labelFont = chinese
-            ? Assets.Font("cn15") ?? Localization?.OptionsFont ?? Localization?.Font
+            ? Assets.Font("cn13") ?? Localization?.SmallFont ?? Localization?.OptionsFont ?? Localization?.Font
             : Assets.Font("DwarvenTodcraft15") ?? Localization?.SmallFont;
         _buttonLabel = Localization?.Get("MAIN_MENU_BUTTON", "Main Menu") ?? "Main Menu";
         if (_ink == null)

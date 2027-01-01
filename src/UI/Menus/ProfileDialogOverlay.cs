@@ -47,6 +47,10 @@ public partial class ProfileDialogOverlay : Control
     private const float CnHeaderScale = 24f / 26f;
     private const float CnHeaderShiftX = 10f;
     private const float CnBodyLineHeight = 24f;
+    private const float CnListChineseScale = 18f / 21f;
+    // v1.1.8: 1051 UserDialog.cpp:22 ListWidget uses FONT_BRIANNETOD16; CN_V2's gdi42 face for
+    // that font advances CJK by 18px (v1.1.7 reference 14b: CN create-row glyph pitch 18.2,
+    // ink height 16). cn19 advances 21px -> render the Chinese roster row at 18/21.
 
     private enum Mode { UserList, CreateUser, RenameUser, ConfirmDelete, Message }
     public enum DialogAction { None, Ok, Cancel, Yes, No, Rename, Delete }
@@ -215,7 +219,9 @@ public partial class ProfileDialogOverlay : Control
             _linesFont = Assets.Font("DwarvenTodcraft15");
         }
         _listFont = Assets.Font("BrianneTod16");
-        _listChineseFont = _chinese ? Localization?.OptionsFont ?? Localization?.Font : null;
+        // v1.1.8: CN roster rows (the create-row is the only non-ASCII user name) use the
+        // FONT_BRIANNETOD16 CN face = cn19 at 18/21 (measured on the v1.1.7 reference 14b).
+        _listChineseFont = _chinese ? (Assets.Font("cn19") ?? Localization?.Font ?? Localization?.OptionsFont) : null;
         _buttonFont = Assets.Font("DwarvenTodcraft18GreenInset");
         _buttonFontHover = Assets.Font("DwarvenTodcraft18BrightGreenInset") ?? _buttonFont;
 
@@ -1296,10 +1302,11 @@ public partial class ProfileDialogOverlay : Control
             if (font == null)
                 continue;
             var color = i == hoverRow ? ListHilite : ListText;
-            var width = font.Measure(text, 1f);
+            var scale = _chinese && !ascii ? CnListChineseScale : 1f;
+            var width = font.Measure(text, scale);
             var penX = listRect.Position.X + (listRect.Size.X - width) * 0.5f;
-            var baseline = rowRect.Position.Y + font.Base + (ListRowHeight - font.LineHeight) / 2f;
-            DrawBaseline(font, text, penX, baseline, color);
+            var baseline = rowRect.Position.Y + (ListRowHeight - font.LineHeight * scale) / 2f + font.Base * scale;
+            DrawBaseline(font, text, penX, baseline, color, scale);
         }
         DrawRect(listRect, Colors.Black, false, 1f);
     }
