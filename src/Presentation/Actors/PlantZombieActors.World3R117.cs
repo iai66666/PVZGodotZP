@@ -27,7 +27,9 @@ public sealed partial class PlantActor
         if (State.SpikeweedIdleRateFps > 0f)
         {
             var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
-            Sprite.PlayIdle(State.SpikeweedIdleRateFps / baseFps);
+            // v1.1.10 I,Zombie: the 12..15 roll still happens and is stored, but idle is
+            // PlayIdleAnim in IZ → anim_idle holds at rate 0 (Plant.cpp 5265-5272).
+            Sprite.PlayIdle(State.IZombieFrozenAnimation ? 0f : State.SpikeweedIdleRateFps / baseFps);
             return true;
         }
         return false;

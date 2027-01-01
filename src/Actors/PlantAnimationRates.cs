@@ -181,6 +181,16 @@ public static class PlantAnimationRates
     {
         if (!actor.IsPlant || actor.Definition.HealthStages is not { EatenAnimationRateFps: > 0f } stages)
             return;
+        // v1.1.10 I,Zombie: 1051 Plant::AnimateNuts 3168-3189 wraps this whole block in
+        // `if (IsInPlay() && !mApp->IsIZombieLevel())`. In IZ the body mAnimRate stays 0 even
+        // while RecentlyEatenCountdown>0 (no 0.1 fps pin) and no RandRangeFloat(10,15) resume
+        // draw is made (the shared board RNG sequence must not shift). Presentation's
+        // PlayPlantIdle already forces IZ idle speed 0; keep the stored value at 0 as well.
+        if (actor.IZombieFrozenAnimation)
+        {
+            actor.PlantIdleRateFps = 0f;
+            return;
+        }
         if (actor.RecentlyEatenCountdown > 0)
         {
             actor.PlantIdleRateFps = stages.EatenAnimationRateFps;

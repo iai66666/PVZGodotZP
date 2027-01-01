@@ -524,7 +524,7 @@
       "rechargeTicks": 0,
       "isPlant": false,
       "actorId": "Z_09",
-      "actorAnimation": "anim_idle",
+      "actorAnimation": "anim_moonwalk",
       "scaleX": 0.35,
       "scaleY": 0.35,
       "offsetX": -3,
@@ -534,7 +534,7 @@
       "cacheHeight": 210,
       "cacheOriginX": 40,
       "cacheOriginY": 40,
-      "evidence": "1051 SeedType SEED_DANCING_ZOMBIE; SeedPacket.cpp 433-491 aScale/aOffset; ReanimatorCache::MakeCachedZombieFrame (PvZ-Portable ReanimationLawn.cpp: 200x210 cache, reanim at (40,40), Gargantuar y=60, polevaulter anim_walk, pogo anim_pogo; zombie actor Z_09); Plant::GetCost 350."
+      "evidence": "1051 SeedType SEED_DANCING_ZOMBIE; SeedPacket.cpp 433-491 aScale/aOffset; ReanimatorCache::MakeCachedZombieFrame (PvZ-Portable ReanimationLawn.cpp: 200x210 cache, reanim at (40,40), Gargantuar y=60, polevaulter anim_walk, pogo anim_pogo; zombie actor Z_09); Plant::GetCost 350. v1.1.10: MakeCachedZombieFrame else-branch asks for layer anim_idle, but Zombie_Jackson has no anim_idle track/anim => DrawReanimatorFrame skips SetFramesForLayer and draws timeline frame 0 (= anim_moonwalk[0]); actorAnimation pinned to anim_moonwalk (was anim_idle -> runtime fell back to actor bodyIdle anim_armraise@67, wrong pose)."
     },
     {
       "id": "ZOMBONI",
@@ -547,7 +547,7 @@
       "rechargeTicks": 0,
       "isPlant": false,
       "actorId": "Z_13",
-      "actorAnimation": "anim_idle",
+      "actorAnimation": "anim_drive",
       "scaleX": 0.23,
       "scaleY": 0.23,
       "offsetX": 12,
@@ -557,7 +557,7 @@
       "cacheHeight": 210,
       "cacheOriginX": 40,
       "cacheOriginY": 40,
-      "evidence": "1051 SeedType SEED_ZOMBONI; SeedPacket.cpp 433-491 aScale/aOffset; ReanimatorCache::MakeCachedZombieFrame (PvZ-Portable ReanimationLawn.cpp: 200x210 cache, reanim at (40,40), Gargantuar y=60, polevaulter anim_walk, pogo anim_pogo; zombie actor Z_13); Plant::GetCost 175."
+      "evidence": "1051 SeedType SEED_ZOMBONI; SeedPacket.cpp 433-491 aScale/aOffset; ReanimatorCache::MakeCachedZombieFrame (PvZ-Portable ReanimationLawn.cpp: 200x210 cache, reanim at (40,40), Gargantuar y=60, polevaulter anim_walk, pogo anim_pogo; zombie actor Z_13); Plant::GetCost 175. v1.1.10: Zombie_zamboni has no anim_idle track => 1051 DrawReanimatorFrame keeps frame 0 (= anim_drive[0]); actorAnimation pinned to anim_drive."
     },
     {
       "id": "BALLOON_ZOMBIE",
@@ -708,7 +708,7 @@
       "rechargeTicks": 0,
       "isPlant": false,
       "actorId": "Z_25",
-      "actorAnimation": "anim_idle",
+      "actorAnimation": "anim_walk",
       "scaleX": 0.4,
       "scaleY": 0.4,
       "offsetX": -12,
@@ -718,7 +718,7 @@
       "cacheHeight": 210,
       "cacheOriginX": 40,
       "cacheOriginY": 40,
-      "evidence": "1051 SeedType SEED_IMP; SeedPacket.cpp 433-491 aScale/aOffset; ReanimatorCache::MakeCachedZombieFrame (PvZ-Portable ReanimationLawn.cpp: 200x210 cache, reanim at (40,40), Gargantuar y=60, polevaulter anim_walk, pogo anim_pogo; zombie actor Z_25); Plant::GetCost 50."
+      "evidence": "1051 SeedType SEED_IMP; SeedPacket.cpp 433-491 aScale/aOffset; ReanimatorCache::MakeCachedZombieFrame (PvZ-Portable ReanimationLawn.cpp: 200x210 cache, reanim at (40,40), Gargantuar y=60, polevaulter anim_walk, pogo anim_pogo; zombie actor Z_25); Plant::GetCost 50. v1.1.10: Zombie_imp has no anim_idle track => 1051 DrawReanimatorFrame keeps frame 0 (= anim_walk[0]); actorAnimation pinned to anim_walk."
     },
     {
       "id": "LEFTPEATER",

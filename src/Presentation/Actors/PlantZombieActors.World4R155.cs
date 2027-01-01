@@ -69,7 +69,10 @@ public sealed partial class PlantActor
         }
         if (state == MagnetShroomComponent.StateCharging)
         {
-            var speed = spec.ChargeRateFps / baseFps;
+            // v1.1.10 I,Zombie: PlayBodyReanim(anim_nonactive_idle2, LOOP, 20, 2f) then
+            // explicit mAnimRate=0 in IZ (Plant.cpp 2059-2066); the clip switch still shows
+            // the nonactive idle pose at its first frame.
+            var speed = State.IZombieFrozenAnimation ? 0f : spec.ChargeRateFps / baseFps;
             if (_magnetVisualState != state ||
                 !string.Equals(body.CurrentAnimation?.Name, spec.ChargeAnimation, StringComparison.OrdinalIgnoreCase))
             {
@@ -89,7 +92,8 @@ public sealed partial class PlantActor
             // simulation (shared board RNG) and stored on ActorInstance.BodyAnimationRateFps.
             body.StartBlend(spec.IdleBlendTicks);
             var fps = State.BodyAnimationRateFps > 0f ? State.BodyAnimationRateFps : baseFps;
-            Sprite.PlayBody(spec.IdleAnimation, true, fps / baseFps, force: true);
+            // v1.1.10 I,Zombie: READY idle via PlayIdleAnim → rate 0 (the rolled rate is kept).
+            Sprite.PlayBody(spec.IdleAnimation, true, State.IZombieFrozenAnimation ? 0f : fps / baseFps, force: true);
             body.SeekFramePosition(0f);
             _magnetVisualState = state;
             return false;
@@ -142,9 +146,9 @@ public sealed partial class PlantActor
         }
         if (_goldMagnetVisualState == GoldMagnetComponent.StateSucking)
         {
-            // SUCKING ended (CHARGING or READY): PlayIdleAnim(14.0f).
+            // SUCKING ended (CHARGING or READY): PlayIdleAnim(14.0f) → IZ rate 0.
             body.StartBlend(20);
-            Sprite.PlayBody("anim_idle", true, comp.IdleRateFps / baseFps, force: true);
+            Sprite.PlayBody("anim_idle", true, State.IZombieFrozenAnimation ? 0f : comp.IdleRateFps / baseFps, force: true);
             body.SeekFramePosition(0f);
             body.AutoAdvance = true;
         }

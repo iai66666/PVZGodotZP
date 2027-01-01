@@ -673,7 +673,11 @@ public abstract partial class ActorSprite : Node2D
             // to anim_head_idle. The layer is auto-advancing here, so Advance(delta)
             // decrements the blend counter at the source's 100 Hz rate.
             (_shootPlayer ?? Head ?? Body)?.StartBlend(20);
-            PlayIdle();
+            // Plant::UpdateShooting tail: returning the shooting head to anim_head_idle sets
+            // mAnimRate = body mAnimRate (0 in I,Zombie). Reuse the last idle speed requested
+            // by the actor (Plant PlayPlantIdle passes the rolled rate / IZ 0) instead of
+            // resetting to 1.0, so an IZ shooter's head stays frozen after the clip ends.
+            PlayIdle(_idleSpeed);
         }
 
         UpdateMuzzle();

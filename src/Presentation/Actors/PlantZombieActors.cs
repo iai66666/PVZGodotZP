@@ -21,6 +21,8 @@ public sealed partial class PlantActor : Actor
     // r39 generic proximity mine presentation (buried idle → rise@18fps → armed@12..15fps + glow).
     private int _mineVisualState = -1;
     private ReanimPlayer? _glowPlayer;
+    // v1.1.10 I,Zombie: whole-plant ghost pass layer (drawn before Body; normal players on top).
+    private IZombiePlantOutlineLayer? _izOutlineLayer;
     private int _glowBaseFrame;
     private float _mineArmedRate;
     // r116 3-2 Squash: one-shot body clips (look left/right, jumpup, jumpdown) are tick-driven
@@ -245,20 +247,29 @@ public sealed partial class PlantActor : Actor
         // Plant::AnimateNuts health-stage image override (track anim_face -> CRACKED1/2).
         // Data comes from Definition.HealthStages; the stage particle fires once per change.
         ApplyHealthStage();
-        // v1.0.28 I,Zombie: source IZombieSetupPlant sets all reanim rates to 0 and Potato Mine
-        // immediately plays anim_armed. Logic components keep running; only the pose freezes.
+        // v1.1.10 I,Zombie: 1051 IZombieSetupPlant 4440-4459 only zeroes the body/head1-3
+        // mAnimRate ONCE at setup. Idle points (PlayIdleAnim, Cactus idlehigh, Chomper chew,
+        // Magnet idle/nonactive idle2, Potato armed) hold at rate 0 and the UpdateReanim
+        // 3173-3185 auto-resume is skipped in IZ; attack/work PlayBodyReanim clips still run
+        // at their own positive rates. So do NOT freeze the players here and do NOT return:
+        // fall through to the ordinary state-driven visual dispatch below, where the idle
+        // paths apply the IZ rate-0 rule. (Old per-frame AutoAdvance=false removed.)
         if (State.IZombieFrozenAnimation)
         {
-            if (State.Definition.FindComponent("proximityMine") is { } izMine)
-                ApplyProximityMineVisual(izMine);
-            // Plant::Draw 4076-4079 -> IZombieDrawPlant 4850-4884: FILTER_EFFECT_WHITE +
-            // three silhouette passes (+4,+4 RGB 122,86,58; +2,+2 RGB 171,135,107; -2,-2
-            // RGB 171,135,107), then FILTER_EFFECT_NONE + main tint (255,201,160). The passes
-            // are implemented in ReanimPlayer.DrawTrackOn (white-filtered texture draw).
+            // Plant::Draw 4076-4079 -> IZombieDrawPlant 4850-4884: FILTER_EFFECT_WHITE on body +
+            // head1/2/3, three white passes then the normal pass with tint (255,201,160).
             EnableIZombieGhostPasses();
-            Sprite?.SetColorOverride(new Color(1f, 201f / 255f, 160f / 255f, 1f), Colors.Black);
-            FreezeIZombieAnimations();
-            return;
+            var izTint = new Color(1f, 201f / 255f, 160f / 255f, 1f);
+            Sprite?.SetColorOverride(izTint, Colors.Black);
+            // v1.1.10 follow-up: source IZombieDrawPlant uses g->SetColorizeImages(true)+SetColor,
+            // so every attachment of the body render group (including a non-head light reanim,
+            // whose own filter stays NONE) is multiplied by the pass colour during the three
+            // ghost passes and by (255,201,160) in the normal pass. The port's inline glow is
+            // drawn by Body's inline path, which reads the glow player's own colour override;
+            // apply the same tint when it exists (IZ Setup itself creates no light: 1051 only
+            // adds it on POTATO_RISING completion, while IZ enters STATE_POTATO_ARMED directly).
+            if (_glowPlayer is { } izGlowTint && GodotObject.IsInstanceValid(izGlowTint))
+                izGlowTint.SetColorOverride(izTint, Colors.Black);
         }
         // r153 P_31 PUMPKIN: inner plant draws the shell back group; the shell hides its own back
         // while a normal-position plant is present (Plant::Draw 3967-4023).
@@ -494,7 +505,10 @@ public sealed partial class PlantActor : Actor
                 ? spec.HighIdleAnimation
                 : spec.LowIdleAnimation;
             body.StartBlend(spec.BlendTicks);
-            if (!Sprite.PlayBody(idleClip, true, speed, force: true))
+            // v1.1.10 I,Zombie: HIGH idlehigh and LOW idle carry IZ rate 0 (source 1729-1733 /
+            // 3411-3416 / PlayIdleAnim); the clip switch still happens so the pose is the idle one.
+            var idleSpeed = State.IZombieFrozenAnimation ? 0f : speed;
+            if (!Sprite.PlayBody(idleClip, true, idleSpeed, force: true))
                 return false;
             body.SeekFramePosition(0f);
             body.AutoAdvance = false;
@@ -516,12 +530,13 @@ public sealed partial class PlantActor : Actor
         switch (state)
         {
             case CactusComponent.StateHigh:
+                var highSpeed = State.IZombieFrozenAnimation ? 0f : speed;
                 if (_cactusVisualState != CactusComponent.StateHigh)
                 {
                     if (!snapshotApplied)
                     {
                         body.StartBlend(spec.BlendTicks);
-                        if (Sprite.PlayBody(spec.HighIdleAnimation, true, speed, force: true))
+                        if (Sprite.PlayBody(spec.HighIdleAnimation, true, highSpeed, force: true))
                         {
                             body.SeekFramePosition(0f);
                             _cactusJustSwitched = true;
@@ -531,11 +546,11 @@ public sealed partial class PlantActor : Actor
                 else if (body.CurrentAnimation?.Name != spec.HighIdleAnimation)
                 {
                     // Defensive only: some other path re-selected the body clip; restore HIGH idle.
-                    if (Sprite.PlayBody(spec.HighIdleAnimation, true, speed, force: true))
+                    if (Sprite.PlayBody(spec.HighIdleAnimation, true, highSpeed, force: true))
                         body.SeekFramePosition(0f);
                 }
                 body.AutoAdvance = false;
-                if (MathF.Abs(body.Speed - speed) > 0.0001f) body.Speed = speed;
+                if (MathF.Abs(body.Speed - highSpeed) > 0.0001f) body.Speed = highSpeed;
                 _cactusVisualState = CactusComponent.StateHigh;
                 return true;
             case CactusComponent.StateRising:
@@ -851,6 +866,15 @@ public sealed partial class PlantActor : Actor
                 : (match.RateMinFps + match.RateMaxFps) * 0.5f;
             fixedSpeed = fps / baseFps;
         }
+        // v1.1.10 I,Zombie: 1051 Chomper Digesting plays anim_chew(LOOP, 15fps) then sets
+        // mAnimRate=0 (1826-1831); Sun-shroom/Scaly-shroom... state-0 idle entries are
+        // PlayIdleAnim(IZ→0). NOT every loop clip is frozen: Sun-shroom BIG anim_bigidle
+        // (12..15), Scaredy anim_scaredidle@10 and GraveBuster Eating anim_idle@12 are
+        // PlayBodyReanim with a positive rate and keep advancing in IZ. So freeze only the
+        // chomper chew loop and state-0 loop entries.
+        if (State.IZombieFrozenAnimation && match.Loop &&
+            (match.State == 0 || (match.State == 2 && State.Definition.HasComponent("meleeConsume"))))
+            fixedSpeed = 0f;
         var sameClip = string.Equals(body.CurrentAnimation?.Name, match.Animation, StringComparison.OrdinalIgnoreCase);
         // BITING → MISSED (and the 0xB GOT_ONE hold, which keeps public state 1) reuse the same
         // anim_bite PLAY_ONCE_AND_HOLD clip. The original only continues updating it; it never
@@ -987,14 +1011,45 @@ public sealed partial class PlantActor : Actor
     ///    hidden to only that track (original ShowOnlyTrack("anim_glow")), rate armed-2, attached
     ///    through the body's anim_light track (GetAttachOverlayTransform, base = anim_armed start).
     /// </summary>
+    /// <summary>v1.1.10 I,Zombie: IZombieDrawPlant runs THREE whole-composite white passes
+    /// (body DrawRenderGroup includes attached heads inline) and then ONE normal pass. The old
+    /// implementation set per-player IZombieGhostPassesEnabled, which painted ghost+normal per
+    /// track of each sibling player → internal outlines between parts. Now a single overlay
+    /// CanvasItem placed before Body paints all participants for pass 1, pass 2, pass 3; the
+    /// normal players draw their normal pass afterwards. Only body/head/extra heads are white
+    /// filtered (IZombieSetPlantFilterEffect sets body+head1/2/3); a data-declared Companion
+    /// belongs to the same render group but keeps its own texture tinted by the pass colour.
+    /// </summary>
     private void EnableIZombieGhostPasses()
     {
-        if (Sprite?.Body is { } body) body.IZombieGhostPassesEnabled = true;
-        if (Sprite?.Head is { } head) head.IZombieGhostPassesEnabled = true;
-        if (Sprite?.Companion is { } companion) companion.IZombieGhostPassesEnabled = true;
-        if (Sprite?.ExtraHeads is { Count: > 0 } extras)
-            for (var i = 0; i < extras.Count; i++)
-                if (extras[i] is { } extra) extra.IZombieGhostPassesEnabled = true;
+        if (Sprite is null) return;
+        if (Sprite.Body is { } body) body.IZombieGhostPassesEnabled = false;
+        if (Sprite.Head is { } head) head.IZombieGhostPassesEnabled = false;
+        if (Sprite.Companion is { } companion) companion.IZombieGhostPassesEnabled = false;
+        if (Sprite.ExtraHeads is { Count: > 0 } existingExtras)
+            for (var i = 0; i < existingExtras.Count; i++)
+                if (existingExtras[i] is { } extra) extra.IZombieGhostPassesEnabled = false;
+        if (_izOutlineLayer is null || !GodotObject.IsInstanceValid(_izOutlineLayer) || _izOutlineLayer.GetParent() != Sprite)
+        {
+            _izOutlineLayer = new IZombiePlantOutlineLayer { Name = "IZPlantOutline", ZIndex = 0 };
+            Sprite.AddChild(_izOutlineLayer);
+            Sprite.MoveChild(_izOutlineLayer, 0);
+            _izOutlineLayer.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+        }
+        var parts = new List<(ReanimPlayer? Player, bool White)>();
+        parts.Add((Sprite.Body, true));
+        if (Sprite.Head is { } h) parts.Add((h, true));
+        if (Sprite.ExtraHeads is { Count: > 0 } extras)
+            for (var i = 0; i < extras.Count; i++) parts.Add((extras[i], true));
+        if (Sprite.Companion is { } c) parts.Add((c, false));
+        // Any Sprite child ReanimPlayer that is NOT inline-attached (the light/glow player is
+        // normally attached inline through body.AttachInline(anim_light), in which case Body's
+        // DrawInlineIZPassOn already paints it in every ghost pass with the pass colour). A
+        // standalone child would be missing from the body render group traversal, so add it
+        // here as a non-white (filter NONE) participant.
+        if (_glowPlayer is { } glowStandalone && GodotObject.IsInstanceValid(glowStandalone) && !glowStandalone.InlineAttached)
+            parts.Add((glowStandalone, false));
+        _izOutlineLayer.SetParticipants(parts);
     }
 
     private void FreezeIZombieAnimations()
@@ -1065,8 +1120,15 @@ public sealed partial class PlantActor : Actor
                     var min = mine.GetFloat("armedRateMinFps", 12f);
                     _mineArmedRate = State.MineArmedRateFps > 0f ? State.MineArmedRateFps : min;
                     var armedAnimation = mine.GetString("armedAnimation", "anim_armed");
-                    if (!sprite.PlayBody(armedAnimation, true, _mineArmedRate / baseFps, force: true))
+                    // v1.1.10 I,Zombie: IZombieSetupPlant plays anim_armed with theAnimRate=0
+                    // (PlayBodyReanim only assigns a positive rate) and state ARMED; the armed
+                    // pose stays on frame 0 while the component logic keeps ticking. No light
+                    // reanim is created by the setup path.
+                    var armedSpeed = State.IZombieFrozenAnimation ? 0f : _mineArmedRate / baseFps;
+                    if (!sprite.PlayBody(armedAnimation, true, armedSpeed, force: true))
                         sprite.PlayIdle();
+                    if (State.IZombieFrozenAnimation)
+                        return;
                     StartMineGlow(mine);
                 }
                 if (_glowPlayer is not null && sprite.Body is not null &&
@@ -1166,6 +1228,11 @@ public sealed partial class PlantActor : Actor
                 ? stages.EatenAnimationRateFps
                 : (State.PlantIdleRateFps >= 0f ? State.PlantIdleRateFps : fps);
         }
+        // v1.1.10 I,Zombie: source PlayIdleAnim 5265-5272 explicitly sets mAnimRate=0 in IZ
+        // after PlayBodyReanim(anim_idle, LOOP, 20, theRate); the rolled idle rate is kept
+        // in State but the idle loop/blink pose is held (no auto-resume in UpdateReanim).
+        if (State.IZombieFrozenAnimation)
+            fps = 0f;
         _idleSpeed = fps / baseFps;
         Sprite.PlayIdle(_idleSpeed);
         // SetSleeping(false) preserves the body mAnimTime across the anim_sleep -> anim_idle

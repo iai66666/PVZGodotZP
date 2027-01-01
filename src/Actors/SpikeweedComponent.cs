@@ -129,8 +129,12 @@ public sealed class SpikeweedComponent : IActorComponent
                 {
                     actor.SpikeweedAttackClipDone = true;
                     var span = _idleRateMaxFps - _idleRateMinFps;
-                    actor.SpikeweedIdleRateFps = _idleRateMinFps +
+                    var idleRate = _idleRateMinFps +
                         (span > 0f ? (float)context.Rng.NextFloatRange(span) : 0f);
+                    // UpdateSpikeweed 1300-1303: PlayIdleAnim(RandRangeFloat(12,15)) consumes the
+                    // roll first; in IZ PlayIdleAnim then sets mAnimRate=0 (Plant.cpp 5270-5273).
+                    actor.SpikeweedIdleRateFps = actor.IZombieFrozenAnimation ? 0f : idleRate;
+                    if (actor.IZombieFrozenAnimation) actor.BodyAnimationRateFps = 0f;
                 }
             }
             return; // the source 'else if (FindTargetZombie...)': no attack restart on the 0 tick

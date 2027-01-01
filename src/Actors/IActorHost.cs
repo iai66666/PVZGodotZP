@@ -419,6 +419,12 @@ public interface IActorHost
     /// Called by WalkerComponent only when IZombieBrainInReach is true.</summary>
     void IZombieBrainBite(ActorInstance actor) { }
 
+    /// <summary>v1.1.10 I,Zombie: Zombie::AnimateChewEffect 4786-4792 — at the eat-reanim
+    /// timed events (0.14/0.68) a zombie chewing a brain refreshes that brain's
+    /// mTransparentCounter = max(cur, 25) and returns (never a plant flash). Returns true when
+    /// a live brain target was found and armed.</summary>
+    bool IZombieBrainChewEffect(ActorInstance actor) => false;
+
     /// <summary>v1.1.0 V110-42: Zombie::EatPlant 7020-7028 I,Zombie sunflower stage drop. Called
     /// from the damage pipeline BEFORE the bite health decrement so the AddCoin RNG draws happen
     /// at the same eat-call point as 1051. amount is the bite damage about to be applied.</summary>

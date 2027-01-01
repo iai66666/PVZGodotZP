@@ -390,6 +390,14 @@ public sealed class WalkerComponent : IActorComponent
                     var brainPeriod = EatIntervalTicks(actor);
                     if (actor.AgeTicks > 0 && actor.AgeTicks % brainPeriod == 0)
                     {
+                        if (!actor.EatingActive)
+                        {
+                            // Only the first StartEating restarts anim_eat at mAnimTime=0/mLastFrameTime=-1
+                            // (1051 StartEating 6722-6752); later beats keep the eat clip cursor running
+                            // so the .14/.68 timed events keep firing.
+                            actor.EatAnimTime = 0f;
+                            actor.EatAnimLastTime = -1f;
+                        }
                         actor.EatingActive = true;
                         actor.EatRestartPending = false;
                         actor.ClearWalkBlendPending = false;
@@ -397,6 +405,10 @@ public sealed class WalkerComponent : IActorComponent
                         actor.AttackCooldown = brainPeriod;
                         context.Host.IZombieBrainBite(actor);
                     }
+                    // v1.1.10: 1051 Zombie::Animate 4897-4900 evaluates the eat-reanim .14/.68 timed
+                    // events (AnimateChewSound + AnimateChewEffect) while eating a brain too; port
+                    // brain branches previously advanced the reanim without emitting them.
+                    CheckEatTimedEvents(actor, context);
                     AdvanceEatReanim(actor, context);
                     return;
                 }
@@ -708,20 +720,26 @@ public sealed class WalkerComponent : IActorComponent
                 if (actor.AgeTicks > 0 && actor.AgeTicks % brainPeriod == 0)
                 {
                     actor.Phase = ActorPhase.Attacking;
+                    if (!actor.EatingActive)
+                    {
+                        actor.EatAnimTime = 0f;
+                        actor.EatAnimLastTime = -1f;
+                        actor.WalkFrame = 0;
+                        actor.WalkFrameCursor = 0f;
+                    }
                     actor.EatingActive = true;
                     actor.ClearWalkBlendPending = false;
                     actor.EatRestartPending = false;
-                    actor.EatAnimTime = 0f;
-                    actor.EatAnimLastTime = -1f;
-                    actor.WalkFrame = 0;
-                    actor.WalkFrameCursor = 0f;
                     actor.WalkDeltaX = 0f;
                     actor.AttackCooldown = brainPeriod;
                     context.Host.IZombieBrainBite(actor);
+                    CheckEatTimedEvents(actor, context);
                     AdvanceEatReanim(actor, context);
                 }
-                else
+                else if (!actor.EatingActive)
                 {
+                    // 1051 CheckIfPreyCaught 6789-6792 only acts on the global eat beat;
+                    // non-beat ticks do not drop an already-started meal back to Walking.
                     actor.Phase = ActorPhase.Walking;
                 }
                 return;
@@ -894,11 +912,15 @@ public sealed class WalkerComponent : IActorComponent
             if (plantState is not null && ActorSimulation.Charm(plantState, actor, context.Host))
                 return;
         }
-        // AnimateChewSound: FOLEY_CHOMP normally; a Wall-nut/Tall-nut/Pumpkin target selects
-        // FOLEY_CHOMP_SOFT. The target's own ChewFeedback data names the cue (no actor id check).
-        // FindPlantTarget is evaluated for the cue; on a lethal-chew tick there is no target and
-        // the default chomp still plays. AnimateChewEffect refreshes the plant flash to max(old,25).
+        // AnimateChewSound 4725-4779: FindPlantTarget selects the plant cue (the target's
+        // ChewFeedback data, else FOLEY_CHOMP/FOLEY_CHOMP_SOFT); with no plant target the
+        // default chomp still plays. This is independent of the IZ brain target below.
         var hasFood = context.Host.TryGetPlantTarget(actor, out var food);
+        // AnimateChewEffect 4782-4795: I,Zombie + IZombieGetBrainTarget FIRST -> arm that
+        // brain's mTransparentCounter = max(cur,25) and return, BEFORE any plant flash or
+        // particle. A zombie chewing a col-0 plant while the brain is also in reach keeps the
+        // PLANT sound from AnimateChewSound but the FLASH belongs to the brain (1051 order).
+        var brainEffect = !actor.MindControlled && context.Host.IZombieBrainInReach(actor);
         var feedback = hasFood ? food.Definition?.ChewFeedback : null;
         if (hasFood && food.Definition?.HasComponent("garlic") == true)
         {
@@ -912,6 +934,11 @@ public sealed class WalkerComponent : IActorComponent
                 actor.YuckyFaceCounter = 0;
                 context.Cue("chomp");
             }
+            if (brainEffect)
+            {
+                context.Host.IZombieBrainChewEffect(actor);
+                return;
+            }
             // AnimateChewEffect (plant eaten flash) still runs this same timed event.
             context.Host.ReportActorEvent(new ActorEvent(
                 ActorEventType.ChewEffect, food.Handle, food.ActorId, actor.Handle, 25, 0, 0, food.X, food.Y));
@@ -921,6 +948,13 @@ public sealed class WalkerComponent : IActorComponent
         // FOLEY_CHOMP_SOFT (GOTY AnimateChewSound 4873-4882); normals keep FOLEY_CHOMP.
         var cue = feedback?.SoundCue is { Length: > 0 } chewCue ? chewCue : (actor.MindControlled ? "chomp_soft" : "chomp");
         context.Cue(cue);
+        // v1.1.10 AnimateChewEffect priority: the brain flash is armed at the same 0.14/0.68
+        // eat-reanim timed events and suppresses the plant flash/particle even when hasFood.
+        if (brainEffect)
+        {
+            context.Host.IZombieBrainChewEffect(actor);
+            return;
+        }
         // AnimateChewEffect needs a live chew target (FindPlantTarget); on a lethal-chew
         // tick the plant is already gone, so the sound still plays but no ChewEffect is sent.
         if (!hasFood)

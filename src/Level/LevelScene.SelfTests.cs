@@ -934,6 +934,7 @@ public partial class LevelScene
         if (IZombieNameKey(_definition.Id).Length > 0)
         {
             RunIZombieSelfTest();
+            RunIZombieBrainHealthV1110RuntimeChecks(); // v1.1.10 v1110-brain: IZ brain health readout real-runtime checks
             return;
         }
         // v1.1.6 V116-save: survival end-to-end resume replay suite (counter==1 checkpoint,
@@ -3067,7 +3068,10 @@ public partial class LevelScene
         RunRainV115SelfTests(); // v1.1.5 V115 shared DrawRain/UpdateRain: boardOffset, tiles, near -0.5, wide extras, reanim Z, gate/counter
         RunRainV116SelfTests(); // v1.1.6 V116 rain motion: far Y = curve(0,20,EC%20,-100,0); far/near left+down; 200ms alias
         RunSeedPacketFontV118SelfTests(); // v1.1.8 v118-fonts CN cn12 packet cost metrics + store cn13 anchors
+        RunSeedPacketZombieV1110SelfTests(); // v1.1.10 v1110-cards zombie packet canonical 200x210 (no overflow guard at HD)
         RunAdventureReplayAwardV118SelfTests(); // v1.1.8 finished-adventure replay money bag for areas 1-4 + catalog reward rules
+        RunIZombieBrainHealthV1110SelfTests(); // v1.1.10 v1110-brain: IZ brain health readout gate/text/style/anchor
+        RunIzPlantsV1110SelfTests(); // v1.1.10 v1110-plants: IZ logic + rate-0 hold + brain chew timed events (real iz1/5/7 fixtures)
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

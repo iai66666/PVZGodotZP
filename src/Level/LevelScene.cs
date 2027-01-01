@@ -626,6 +626,7 @@ public partial class LevelScene : Control
         EnsureLayers();
         EnsureScaryPotterLayers();
         EnsureIZombieLayers();
+        EnsureIZombieBrainHealthLayer(); // v1.1.10 v1110-brain: dedicated top-band IZ brain health readout layer
         EnsureBeghouledScreenFlashLayer();
         PrepareResumeAtStartup();
         RebuildActorsAndRuntime();

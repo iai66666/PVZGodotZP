@@ -57,6 +57,11 @@ public sealed partial class LevelScene
         _izombieSquishedBrainLayers = new LevelDrawLayer[BoardGeometry.MaxRows];
         _izombieBrainAdditiveLayers = new LevelDrawLayer[BoardGeometry.MaxRows];
         var brain = _assets.Texture("Brain.png");
+        // v1.1.10 (corrected): source additive flash = ORIGINAL Brain.png texture ×
+        // Color(255,255,255,clamp(counter*3)) with BlendMode Add. Graphics::DrawImageF passes
+        // mColorizeImages ? mColor : White and MemoryImage::AdditiveBlt only multiplies colour
+        // (it does not whiten the image; only Reanimation FILTER_EFFECT_WHITE replaces pixels).
+        GD.Print($"IZ brain texture native={(brain?.GetWidth() ?? -1)}x{(brain?.GetHeight() ?? -1)} additive=originalRGB+alpha filter=Nearest");
         for (var row = 0; row < BoardGeometry.MaxRows; row++)
         {
             var rowCopy = row;
@@ -125,9 +130,13 @@ public sealed partial class LevelScene
                 var gray = WhackTutorialRules.FlashGray(_runtime.BattleTick, 75) / 255f;
                 modulate = new Color(gray, gray, gray, 1f);
             }
+            // Source DrawImageF(Brain, mPosX, mPosY): top-left anchored native 32x31, no scaling.
             canvas.DrawTexture(texture, new Vector2(brain.X, brain.Y), modulate);
+            // v1.1.10 v116-awards: I,Zombie brain health display when the plant-health overlay is on.
+            DrawIZombieBrainHealth(canvas, brain);
         }
     }
+
 
     /// <summary>GridItem::DrawIZombieBrain 126-134: when mTransparentCounter>0 the brain is drawn
     /// a second time with DRAWMODE_ADDITIVE and Color(255,255,255,ClampInt(counter*3,0,255)).
@@ -141,6 +150,11 @@ public sealed partial class LevelScene
             var brain = brains[i];
             if (brain.Row != row || !brain.Alive || brain.Squished || brain.TransparentCounter <= 0) continue;
             var alpha = Mathf.Clamp(brain.TransparentCounter * 3, 0, 255) / 255f;
+            // Source GridItem::DrawIZombieBrain 126-134: DRAWMODE_ADDITIVE + SetColorizeImages(true)
+            // + Color(255,255,255,clamp(counter*3,0,255)) then DrawImageF(IMAGE_BRAIN) — the
+            // ORIGINAL texture multiplied by alpha only (colorizeImages is a colour multiply, not
+            // a white replacement). Layer material is BlendMode Add. The old bug was the constant
+            // TransparentCounter (stuck ~24 → always-on additive), not the colour formula.
             canvas.DrawTexture(texture, new Vector2(brain.X, brain.Y), new Color(1f, 1f, 1f, alpha));
         }
     }

@@ -349,7 +349,9 @@ public sealed class MagnetShroomComponent : IActorComponent
                 actor.State = _spec.ReadyState;
                 var span = MathF.Max(0f, _spec.IdleRateMaxFps - _spec.IdleRateMinFps);
                 var rate = _spec.IdleRateMinFps + (span > 0f ? (float)context.Rng.NextFloatRange(span) : 0f);
-                actor.BodyAnimationRateFps = rate;
+                // 1051 2026-2039 rolls 10..15 and calls PlayBodyReanim(anim_idle, LOOP, 30, rate),
+                // then IZ sets mAnimRate=0 (2045-2049). The roll is kept in both modes.
+                actor.BodyAnimationRateFps = actor.IZombieFrozenAnimation ? 0f : rate;
                 _items[0].ItemType = MagnetItemType.None;
             }
         }

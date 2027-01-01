@@ -25,6 +25,7 @@ public sealed partial class LevelScene
         var expectedSeeds = IZombieRules.BankSeedIds(id);
         GD.Print($"LEVEL IZOMBIE SELFTEST begin id={id} phase={_runtime.Phase} " +
                  $"plants={_runtime.IZombiePlantsSpawned} brains={_runtime.IZombieBrainsLeft}");
+        RunIZombieV1110PresentationChecks();
         Check("izombie: 5 brains at col0, counter 70, positions GridToPixelX(0)-40 / GridToPixelY(0,row)+40",
             _runtime.IZombieBrains.Count == 5 && _runtime.IZombieBrains.All(b =>
                 b.Alive && b.Counter == 70 && Math.Abs(b.X - (BoardGeometry.GridToPixelX(0) - 40f)) < 0.01f &&
@@ -216,9 +217,11 @@ public sealed partial class LevelScene
             Check($"izombie: row {row} normal zombie reaches and eats the brain (score {_runtime.IZombieScore})",
                 _runtime.IZombieScore == eaten + 1);
             if (row == 0)
-                Check("izombie: brain chew is one bite per 4 ticks (not per tick), counter-- and transparent flash armed",
+            {
+                Check("izombie: brain chew is one bite per 4 ticks, counter--, and the chew-effect flash pulses (0.14/0.68 reanim events arm TransparentCounter=max(25); decays per tick)",
                     row0Gaps.Count >= 8 && row0Gaps.All(gap => gap == 4) && row0SawTransparent &&
                     brain0 is { Squished: false });
+            }
             eaten = _runtime.IZombieScore;
             lastRow = row;
             // Remove the eater and any remaining zombie so the next row is isolated.

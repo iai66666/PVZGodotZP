@@ -573,9 +573,9 @@ public sealed partial class LevelRuntime
                 zombie.GetComponent<WalkerComponent>()?.StartWalkAnim(zombie, actorHost, 0);
         }
         if (!IZombieCanEatBrain(zombie)) return false;
-        if (!IZombieGetBrainTarget(zombie, out var brain)) return false;
-        if (zombie.EatingActive && brain is not null)
-            brain.TransparentCounter = Math.Max(brain.TransparentCounter, 25);
+        if (!IZombieGetBrainTarget(zombie, out _)) return false;
+        // v1.1.10: the chew flash is armed ONLY by the eat-reanim timed events (0.14/0.68)
+        // through IZombieBrainChewEffect (source AnimateChewEffect 4786-4792), never per tick.
         return true;
     }
 
@@ -586,9 +586,19 @@ public sealed partial class LevelRuntime
     {
         if (!IZombieActive || Phase != LevelPhase.Battle) return;
         if (!IZombieGetBrainTarget(zombie, out var brain) || brain is null) return;
-        brain.TransparentCounter = Math.Max(brain.TransparentCounter, 25);
         brain.Counter--;
         if (brain.Counter <= 0) IZombieEatBrain(brain);
+    }
+
+    /// <summary>v1.1.10 Zombie::AnimateChewEffect 4786-4792 at an eat-reanim timed event
+    /// (WalkerComponent.EmitChewFeedback): I,Zombie brain target → mTransparentCounter =
+    /// max(cur, 25) and return; true when armed.</summary>
+    public bool IZombieBrainChewEffect(ActorInstance zombie)
+    {
+        if (!IZombieActive || Phase != LevelPhase.Battle) return false;
+        if (!IZombieGetBrainTarget(zombie, out var brain) || brain is null) return false;
+        brain.TransparentCounter = Math.Max(brain.TransparentCounter, 25);
+        return true;
     }
 
     /// <summary>Per-100Hz-tick I,Zombie zombie interactions owned outside the walker meal:

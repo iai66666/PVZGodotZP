@@ -153,7 +153,9 @@ public sealed class CactusComponent : IActorComponent
             actor.ActiveShoot = null;
             actor.ActiveShotRangeFlags = null;
             actor.CactusIdleSnapshotPending = true;
-            actor.BodyAnimationRateFps = _spec.TransitionRateFps;
+            // v1.1.10 IZ: the source sets mAnimRate=0 after PlayIdleAnim (low) / the HIGH
+            // anim_idlehigh restore (3374-3417); normal keeps definition fps (12).
+            actor.BodyAnimationRateFps = actor.IZombieFrozenAnimation ? 0f : _spec.TransitionRateFps;
             // ClearShotReleasePending is not repeated: the pending release was delivered at
             // FireTick or here (headless hosts), exactly once via ShotGeneration/_releasedShotGeneration.
         }
@@ -181,7 +183,9 @@ public sealed class CactusComponent : IActorComponent
                     // that 1 on this same tick (first high shot starts immediately if target lives).
                     actor.AttackCooldown = 1;
                     actor.CactusIdleSnapshotPending = true;
-                    actor.BodyAnimationRateFps = _spec.TransitionRateFps;
+                    // 1726-1733: PlayBodyReanim(anim_idlehigh, LOOP, 20, 0) leaves the previous
+                    // rate (definition fps=12), then IZ explicitly sets mAnimRate=0.
+                    actor.BodyAnimationRateFps = actor.IZombieFrozenAnimation ? 0f : _spec.TransitionRateFps;
                 }
                 break;
             case StateHigh:
@@ -201,6 +205,9 @@ public sealed class CactusComponent : IActorComponent
                     actor.StateTimer = 0;
                     // 1738-1742: PlayIdleAnim(0.0f) -> PlayBodyReanim anim_idle LOOP blend20, rate unchanged.
                     actor.CactusIdleSnapshotPending = true;
+                    // 1051 PlayIdleAnim(0.0f) in IZ still sets mAnimRate=0 (5270-5273); normal keeps
+                    // the previous definition-fps rate from anim_lower.
+                    actor.BodyAnimationRateFps = actor.IZombieFrozenAnimation ? 0f : _spec.TransitionRateFps;
                 }
                 break;
             default:

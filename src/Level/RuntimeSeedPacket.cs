@@ -218,10 +218,15 @@ public sealed class RuntimeSeedPacketRenderer
     /// <summary>v1.1.3: overflowGuard=true builds/uses the &gt;1 variant whose ReanimatorCache
     /// buffer is enlarged by transparent guard margins around every part quad that overflows
     /// the canonical 1051 cache rectangle (WINTER_MELON/TALL_NUT/COFFEE_BEAN). The canonical
-    /// (false) variant is unchanged and is what the &lt;=1 path and all old callers use.</summary>
+    /// (false) variant is unchanged and is what the &lt;=1 path and all old callers use.
+    /// v1.1.10: zombie seed cards (ZombieCacheLayout) never get the guard: 1051
+    /// ReanimatorCache::MakeCachedZombieFrame is a fixed 200x210 clipped image and
+    /// DrawCachedZombie draws exactly that rectangle (overflow clipped by Graphics).</summary>
     public bool TryGetPlantArt(string seedId, bool overflowGuard, out SeedPacketPlantArt art)
     {
         ArtRequests++;
+        if (overflowGuard && _cards.TryGet(seedId, out var guardIdentity) && guardIdentity.ZombieCacheLayout)
+            overflowGuard = false;
         if (!TryResolveParts(seedId, out var resolved))
         {
             art = new SeedPacketPlantArt { SeedId = seedId };
@@ -236,6 +241,10 @@ public sealed class RuntimeSeedPacketRenderer
     public bool TryGetCardArt(CardIdentity identity, bool overflowGuard, out SeedPacketPlantArt art)
     {
         ArtRequests++;
+        // v1.1.10: 1051 MakeCachedZombieFrame always clips to the fixed 200x210 cache rect; the
+        // v1.1.3 overflow guard is for plant caches only and must never reach a zombie card.
+        if (identity != null && identity.ZombieCacheLayout)
+            overflowGuard = false;
         if (identity == null || string.IsNullOrWhiteSpace(identity.Id) || !TryResolveParts(identity, out var resolved))
         {
             art = new SeedPacketPlantArt { SeedId = identity?.Id ?? string.Empty };
@@ -474,13 +483,18 @@ public sealed class RuntimeSeedPacketRenderer
             // 120x120 plant anchor/padding. The rasterised cache size is the identity's
             // ActorArtCacheWidth/Height (200/210); the source scale values (e.g. normal .35,
             // Gargantuar .23) are the absolute graphics scale stored in ArtScaleX/Y.
-            // v1.1.3 overflow guard: the buffer (and origin) grew by CachePad*, so shift the
-            // frame left/up by the same cache pixels to keep old content at its old position.
-            var zLeft = identity.ArtOffsetX - art.CachePadLeft * baseScaleX;
-            var zTop = identity.ArtOffsetY + 1f - art.CachePadTop * baseScaleY;
-            var zW = Math.Max(1, art.NativeWidth) * baseScaleX;
-            var zH = Math.Max(1, art.NativeHeight) * baseScaleY;
-            return new SeedPacketArtLayout(zLeft, zTop, zW, zH, false, 1f, UseNativeFrame: true);
+            // v1.1.10: the 1051 cache is a FIXED 200x210 image; MakeCachedZombieFrame parts that
+            // fall outside are clipped by the Graphics, and DrawCachedZombie draws the whole
+            // rectangle at (posX, posY) scaled by g->mScale. The v1.1.3 overflow guard therefore
+            // must never enlarge or shift a zombie card frame (it did at graphicsScale > 1:
+            // ZOMBONI pads (44,0,0,0) -> left 1.9 / width 56.1 instead of 12 / 46; GARGANTUAR
+            // (6,2,0,12) -> (2.6,3.5,47.4,51.5) instead of (4,4,46,48.3), and a padded texture
+            // squeezed into a 200-wide frame). Always use the canonical rect and ignore pads;
+            // HD still uses the 2x rasterised frame mapped onto this same logical box.
+            var zNativeW = identity.ActorArtCacheWidth > 0 ? identity.ActorArtCacheWidth : 200;
+            var zNativeH = identity.ActorArtCacheHeight > 0 ? identity.ActorArtCacheHeight : 210;
+            return new SeedPacketArtLayout(identity.ArtOffsetX, identity.ArtOffsetY + 1f,
+                zNativeW * baseScaleX, zNativeH * baseScaleY, false, 1f, UseNativeFrame: true);
         }
         // v1.1.3 overflow guard: art.NativeWidth/Height include CachePad* on overflowing
         // sides, and the raster origin was shifted by the same pads. Each cache texel maps at
@@ -628,7 +642,9 @@ public sealed class RuntimeSeedPacketRenderer
             LastGraphicsScale = graphicsScale;
             LastArtSource = artSource;
             var usePacketPlantsCel = artSource == SeedPacketArtSource.PacketPlantsCel;
-            var overflowGuard = graphicsScale > 1f + 1e-6f;
+            // v1.1.10: zombie seed cards use the fixed 200x210 1051 ReanimatorCache rect at every
+            // scale; the v1.1.3 >1 overflow guard is for plant caches only.
+            var overflowGuard = graphicsScale > 1f + 1e-6f && !artIdentity.ZombieCacheLayout;
             var usedSheet = false;
             if (usePacketPlantsCel && TryResolveSheetArt(artIdentity, out var sheetCel, out var sheetCelRect))
             {

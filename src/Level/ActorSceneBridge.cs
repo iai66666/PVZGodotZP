@@ -1488,6 +1488,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         (_host as LevelRuntime)?.IZombieBrainInReach(actor) == true;
     public void IZombieBrainBite(ActorInstance actor) =>
         (_host as LevelRuntime)?.IZombieBrainBite(actor);
+    public bool IZombieBrainChewEffect(ActorInstance actor) =>
+        (_host as LevelRuntime)?.IZombieBrainChewEffect(actor) == true;
     public void IZombiePlantEatSunDrop(ActorInstance plant, int amount) =>
         (_host as LevelRuntime)?.IZombiePlantEatSunDrop(plant, amount);
     public void IZombiePlantDropRemainingSun(ActorInstance plant) =>

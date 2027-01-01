@@ -2107,6 +2107,67 @@ void fragment() {
         LastDrawnPartCount = drawn;
     }
 
+    /// <summary>v1.1.10 I,Zombie: one whole-composite silhouette pass of this player into the
+    /// shared PlantActor overlay canvas (body + its inline attachments + this player's own
+    /// tracks). whiteSilhouette=true for body/head1..3 (FILTER_EFFECT_WHITE); inline
+    /// attachments keep their normal texture and are only multiplied by the pass color
+    /// (source IZombieSetPlantFilterEffect only touches body+head1/2/3). The pass offset is
+    /// the original g->mTransX/Y shift (+4,+4 / +2,+2 / -2,-2).</summary>
+    internal int DrawIZombieCompositePass(CanvasItem canvas, Vector2 offset, Color color, bool whiteSilhouette, Transform2D? parentOverlay = null)
+    {
+        if (_definition == null || _animation == null || !Visible || InlineAttached || !IsVisibleInTree())
+            return 0;
+        var drawn = 0;
+        var hostOverlay = parentOverlay ?? Transform2D.Identity;
+        for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
+        {
+            for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+            {
+                if (RenderGroupOf(_definition.Tracks[trackIndex]) != group)
+                    continue;
+                if (DrawTrackOn(canvas, trackIndex, additive: false, hostOverlay, false, offset, color, whiteSilhouette))
+                    drawn++;
+                drawn += DrawInlineIZPassOn(canvas, trackIndex, offset, color, hostOverlay);
+            }
+        }
+        return drawn;
+    }
+
+    private int DrawInlineIZPassOn(CanvasItem canvas, int hostTrackIndex, Vector2 offset, Color color, Transform2D hostOverlay)
+    {
+        var drawn = 0;
+        var parentOverlay = hostOverlay * _overlayTransform;
+        for (var i = 0; i < _inlineAttachments.Count; i++)
+        {
+            var attachment = _inlineAttachments[i];
+            if (attachment.HostTrackIndex != hostTrackIndex)
+                continue;
+            drawn += attachment.Player.DrawInlineIZPassInto(canvas, offset, color, parentOverlay);
+        }
+        return drawn;
+    }
+
+    /// <summary>Inline-attached reanim inside an IZ silhouette pass: its own filter is NONE
+    /// (not white), only the pass color multiplies its normal textures.</summary>
+    private int DrawInlineIZPassInto(CanvasItem canvas, Vector2 offset, Color color, Transform2D hostOverlay)
+    {
+        if (_definition == null || _animation == null || !Visible)
+            return 0;
+        var drawn = 0;
+        for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
+        {
+            for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+            {
+                if (RenderGroupOf(_definition.Tracks[trackIndex]) != group)
+                    continue;
+                if (DrawTrackOn(canvas, trackIndex, additive: false, hostOverlay, false, offset, color, izWhiteSilhouette: false))
+                    drawn++;
+                drawn += DrawInlineIZPassOn(canvas, trackIndex, offset, color, hostOverlay);
+            }
+        }
+        return drawn;
+    }
+
     /// <summary>Single-pass host draw: paint inline attachments attached at this track index.</summary>
     private int DrawInlineAttachmentsOn(CanvasItem canvas, int hostTrackIndex, Transform2D? accumulatedHostOverlay = null)
     {
@@ -2171,7 +2232,8 @@ void fragment() {
     /// the same transform/alpha but the flat grey Reanimation::mExtraAdditiveColor on a
     /// CanvasItemMaterial(Add), mirroring DrawTrack's immediate second quad.
     /// </summary>
-    private bool DrawTrackOn(CanvasItem canvas, int trackIndex, bool additive, Transform2D? parentOverlay = null, bool combined = false)
+    private bool DrawTrackOn(CanvasItem canvas, int trackIndex, bool additive, Transform2D? parentOverlay = null, bool combined = false,
+        Vector2? izPassOffset = null, Color? izSilhouetteColor = null, bool izWhiteSilhouette = false)
     {
         if (_definition == null || _animation == null)
             return false;
@@ -2293,20 +2355,22 @@ void fragment() {
         }
         else
         {
-            if (!additive && IZombieGhostPassesEnabled)
+            // v1.1.10 I,Zombie: the three white silhouette passes are no longer interleaved per
+            // track/player here (that produced internal outlines between body/head/companion
+            // parts). IZombiePlantOutlineLayer is drawn before all normal players and renders
+            // the whole composite three times (body + inline attachments + attached heads),
+            // exactly like CN_V2 0x42B690 IZombieDrawPlant → body Reanimation::DrawRenderGroup
+            // (Reanimation::DrawRenderGroup 859-879 paints attached reanims inline).
+            if (!additive && izSilhouetteColor is { } silhouetteColor)
             {
-                var ghostWhite = GetWhiteOverlayTexture(drawTexture);
-                if (ghostWhite != null)
-                {
-                    var baseMatrix = (parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad;
-                    foreach (var pass in IZombieGhostPasses)
-                    {
-                        canvas.DrawSetTransformMatrix(new Transform2D(0f, pass.Offset) * baseMatrix);
-                        canvas.DrawTextureRectRegion(ghostWhite, destination, source,
-                            new Color(pass.Color.R, pass.Color.G, pass.Color.B, alpha));
-                    }
-                    canvas.DrawSetTransformMatrix(baseMatrix);
-                }
+                var silTex = izWhiteSilhouette ? (GetWhiteOverlayTexture(drawTexture) ?? drawTexture) : drawTexture;
+                var baseMatrix = (parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad;
+                canvas.DrawSetTransformMatrix(new Transform2D(0f, izPassOffset ?? Vector2.Zero) * baseMatrix);
+                var silColor = izWhiteSilhouette
+                    ? new Color(silhouetteColor.R, silhouetteColor.G, silhouetteColor.B, alpha)
+                    : new Color(silhouetteColor.R * tint.R, silhouetteColor.G * tint.G, silhouetteColor.B * tint.B, alpha * tint.A);
+                canvas.DrawTextureRectRegion(silTex, destination, source, silColor);
+                return true;
             }
             var color = additive
                 ? new Color(extraAdditive.R, extraAdditive.G, extraAdditive.B,
