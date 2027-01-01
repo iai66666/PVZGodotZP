@@ -503,7 +503,13 @@ public sealed partial class LevelRuntime
             GD.Print($"LEVEL scary potter REPLAY award spawn kind=AwardMoneyBag grid=({column},{row}) pos=({replayX},{replayY}) coinId={_vasebreakerReplayAwardCoinId}");
             return;
         }
-        var reward = Definition.Reward;
+        // v1.1.8 v103 finding: 4-5 is adventure + scary_potter (not IsVasebreakerPuzzleMode), so
+        // it skipped the puzzle-replay branch above and fell through to Definition.Reward
+        // (SPLIT_PEA) even after AdventureFinished. 1051 Zombie::TrySpawnLevelAward 7129-7131 /
+        // Challenge::SpawnLevelAward 2259-2261 use the same HasFinishedAdventure -> money bag
+        // rule for this path; share the WinLevel selector so finished replay of 4-5 drops
+        // COIN_AWARD_MONEY_BAG while the first clear keeps SPLIT_PEA and 4-9 keeps its note.
+        var reward = SelectedAdventureWinReward();
         // CN_V2 Challenge::SpawnLevelAward 0x424B13..0x424B42: a non-adventure first clear
         // when exactly the 48th trophy is pending (47 before) drops COIN_AWARD_GOLD_SUNFLOWER
         // (22), whose Collect fans out 5 diamonds (Coin.cpp 1186-1189).

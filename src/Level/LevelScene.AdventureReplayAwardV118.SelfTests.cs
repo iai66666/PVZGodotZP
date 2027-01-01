@@ -42,6 +42,11 @@ public partial class LevelScene
             oneFive != null && string.Equals(firstSeed, "POTATO_MINE", StringComparison.OrdinalIgnoreCase) &&
             oneFive.Reward?.GetUnlockIds().Contains("POTATO_MINE") == true &&
             money.HasDrop && string.IsNullOrEmpty(money.EffectiveSeedId) && !Rule("1-5", false) && Rule("1-5", true));
+        var fourFive = D("4-5");
+        Check("v1.1.8 4-5 (adventure Scary Potter) first clear keeps SPLIT_PEA; finished replay selects the money bag and its ScaryPotter award path now shares SelectedAdventureWinReward()",
+            fourFive != null && string.Equals(fourFive.Reward?.EffectiveSeedId, "SPLIT_PEA", StringComparison.OrdinalIgnoreCase) &&
+            !Rule("4-5", false) && Rule("4-5", true) &&
+            string.Equals(D("4-5")?.Reward?.EffectiveKind, "seed", StringComparison.OrdinalIgnoreCase));
         // Rule boundary: non-adventure modes and explicit boss levels never take this bag path.
         Check("v1.1.8 adventure replay rule is adventure-only and excluded for boss/non-adventure contexts",
             !LevelRuntime.AdventureReplayDropsMoneyBag(true, false, false, false, "seed") &&
