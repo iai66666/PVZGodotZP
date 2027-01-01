@@ -101,6 +101,8 @@ public sealed partial class LevelScene
         // so an IZ Potato Mine has no light/glow player at all (the old port created one).
         Check("v1110 plants: an IZ Potato Mine has no light reanim (source creates it only on rising completion; IZ starts directly ARMED)",
             glowCount == 0);
+        // v1.2.3 v1123-plant-flash: IZ eaten/highlight additive flash checks (new file).
+        RunV1123PlantFlashChecks();
     }
 
     /// <summary>v1.1.10 I,Zombie AnimateNuts: 1051 wraps the whole RecentlyEatenCountdown 0.1f pit

@@ -1501,6 +1501,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         (_host as LevelRuntime)?.IZombieBrainBite(actor);
     public bool IZombieBrainChewEffect(ActorInstance actor) =>
         (_host as LevelRuntime)?.IZombieBrainChewEffect(actor) == true;
+    // v1.2.3 Gargantuar IZ brain smash (doSmash entry + .64 squish) — GargantuarComponent -> host.
+    public bool IZombieGargantuarBrainInReach(ActorInstance actor) =>
+        (_host as LevelRuntime)?.IZombieGargantuarBrainInReach(actor) == true;
+    public bool IZombieGargantuarSquishBrainTimedEvent(ActorInstance actor) =>
+        (_host as LevelRuntime)?.IZombieGargantuarSquishBrainTimedEvent(actor) == true;
     public void IZombiePlantEatSunDrop(ActorInstance plant, int amount) =>
         (_host as LevelRuntime)?.IZombiePlantEatSunDrop(plant, amount);
     public void IZombiePlantDropRemainingSun(ActorInstance plant) =>

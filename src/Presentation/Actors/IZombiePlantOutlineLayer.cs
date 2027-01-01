@@ -17,7 +17,7 @@ namespace PVZGodotZP.Presentation.Actors;
 /// by the pass colour (IZombieSetPlantFilterEffect only touches body+head1/2/3).</summary>
 public sealed partial class IZombiePlantOutlineLayer : Node2D
 {
-    private static readonly (Vector2 Offset, Color Color)[] Passes =
+    internal static readonly (Vector2 Offset, Color Color)[] Passes =
     {
         (new Vector2(4f, 4f), new Color(122f / 255f, 86f / 255f, 58f / 255f, 1f)),
         (new Vector2(2f, 2f), new Color(171f / 255f, 135f / 255f, 107f / 255f, 1f)),

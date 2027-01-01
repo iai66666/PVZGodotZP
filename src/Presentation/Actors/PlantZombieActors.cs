@@ -23,6 +23,7 @@ public sealed partial class PlantActor : Actor
     private ReanimPlayer? _glowPlayer;
     // v1.1.10 I,Zombie: whole-plant ghost pass layer (drawn before Body; normal players on top).
     private IZombiePlantOutlineLayer? _izOutlineLayer;
+    private IZombiePlantOutlineAdditiveLayer? _izOutlineAdditiveLayer;
     private int _glowBaseFrame;
     private float _mineArmedRate;
     // r116 3-2 Squash: one-shot body clips (look left/right, jumpup, jumpdown) are tick-driven
@@ -260,7 +261,13 @@ public sealed partial class PlantActor : Actor
             // head1/2/3, three white passes then the normal pass with tint (255,201,160).
             EnableIZombieGhostPasses();
             var izTint = new Color(1f, 201f / 255f, 160f / 255f, 1f);
-            Sprite?.SetColorOverride(izTint, Colors.Black);
+            // v1.2.3: IZombieDrawPlant only sets FILTER_EFFECT_WHITE / colorizeImages / SetColor for the
+            // three silhouette passes and does NOT clear mEnableExtraAdditiveDraw. Pass the already
+            // computed additiveColor (highlight > eaten-flash, imitater clamped; 1051
+            // Plant::UpdateReanimColor 2707-2742) into SetColorOverride — its second argument
+            // overwrites ReanimPlayer._extraAdditiveColor, so the old Colors.Black here killed the
+            // IZ eaten flash on body/head/extra heads/companion (non-IZ never calls this).
+            Sprite?.SetColorOverride(izTint, additiveColor);
             // v1.1.10 follow-up: source IZombieDrawPlant uses g->SetColorizeImages(true)+SetColor,
             // so every attachment of the body render group (including a non-head light reanim,
             // whose own filter stays NONE) is multiplied by the pass colour during the three
@@ -269,7 +276,11 @@ public sealed partial class PlantActor : Actor
             // apply the same tint when it exists (IZ Setup itself creates no light: 1051 only
             // adds it on POTATO_RISING completion, while IZ enters STATE_POTATO_ARMED directly).
             if (_glowPlayer is { } izGlowTint && GodotObject.IsInstanceValid(izGlowTint))
-                izGlowTint.SetColorOverride(izTint, Colors.Black);
+                izGlowTint.SetColorOverride(izTint, additiveColor);
+            // The additive ghost layer only paints while at least one participant carries an
+            // additive colour (1051 mEnableExtraAdditiveDraw); flash=0 hides it completely.
+            if (_izOutlineAdditiveLayer is { } izAdd && GodotObject.IsInstanceValid(izAdd))
+                izAdd.Visible = izAdd.ActiveParticipantCount > 0;
         }
         // r153 P_31 PUMPKIN: inner plant draws the shell back group; the shell hides its own back
         // while a normal-position plant is present (Plant::Draw 3967-4023).
@@ -1049,7 +1060,27 @@ public sealed partial class PlantActor : Actor
         // here as a non-white (filter NONE) participant.
         if (_glowPlayer is { } glowStandalone && GodotObject.IsInstanceValid(glowStandalone) && !glowStandalone.InlineAttached)
             parts.Add((glowStandalone, false));
+        // v1.2.3: the additive ghost copies use exactly the same participants/order as the
+        // silhouette passes. It is the second Sprite child (after IZPlantOutline, before Body);
+        // CanvasItemMaterial.Add; hidden until a participant has a non-black additive colour.
+        if (_izOutlineAdditiveLayer is null || !GodotObject.IsInstanceValid(_izOutlineAdditiveLayer) || _izOutlineAdditiveLayer.GetParent() != Sprite)
+        {
+            _izOutlineAdditiveLayer = new IZombiePlantOutlineAdditiveLayer
+            {
+                Name = "IZPlantOutlineAdditive",
+                ZIndex = 0,
+                Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+                Visible = false,
+            };
+            Sprite.AddChild(_izOutlineAdditiveLayer);
+            _izOutlineAdditiveLayer.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+        }
         _izOutlineLayer.SetParticipants(parts);
+        _izOutlineAdditiveLayer.SetParticipants(parts);
+        if (_izOutlineLayer.GetIndex() != 0)
+            Sprite.MoveChild(_izOutlineLayer, 0);
+        if (_izOutlineAdditiveLayer.GetIndex() != 1)
+            Sprite.MoveChild(_izOutlineAdditiveLayer, 1);
     }
 
     private void FreezeIZombieAnimations()

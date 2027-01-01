@@ -2133,6 +2133,65 @@ void fragment() {
         return drawn;
     }
 
+    /// <summary>v1.2.3: additive copy of one whole-composite ghost pass (IZ eaten flash / highlight).
+    /// Drawn on the IZPlantOutlineAdditive CanvasItem (CanvasItemMaterial.Add). Body/head1-3 use the
+    /// white-filtered silhouette texture (FILTER_EFFECT_WHITE); companion/inline attachments keep
+    /// their normal texture. Colour = the player's mExtraAdditiveColor, alpha = imageAlpha * a.
+    /// Residual boundary: the port paints the three additive sets after the three silhouette sets
+    /// instead of interleaving normal+additive per track inside each pass (see README).</summary>
+    internal int DrawIZombieCompositeAdditivePass(CanvasItem canvas, Vector2 offset, bool whiteSilhouette, Transform2D? parentOverlay = null)
+    {
+        if (_definition == null || _animation == null || !Visible || InlineAttached || !IsVisibleInTree())
+            return 0;
+        var drawn = 0;
+        var hostOverlay = parentOverlay ?? Transform2D.Identity;
+        for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
+        {
+            for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+            {
+                if (RenderGroupOf(_definition.Tracks[trackIndex]) != group)
+                    continue;
+                if (DrawTrackOn(canvas, trackIndex, additive: true, hostOverlay, false, offset, Colors.White, whiteSilhouette))
+                    drawn++;
+                drawn += DrawInlineIZAdditivePassOn(canvas, trackIndex, offset, hostOverlay);
+            }
+        }
+        return drawn;
+    }
+
+    private int DrawInlineIZAdditivePassOn(CanvasItem canvas, int hostTrackIndex, Vector2 offset, Transform2D hostOverlay)
+    {
+        var drawn = 0;
+        var parentOverlay = hostOverlay * _overlayTransform;
+        for (var i = 0; i < _inlineAttachments.Count; i++)
+        {
+            var attachment = _inlineAttachments[i];
+            if (attachment.HostTrackIndex != hostTrackIndex)
+                continue;
+            drawn += attachment.Player.DrawInlineIZAdditivePassInto(canvas, offset, parentOverlay);
+        }
+        return drawn;
+    }
+
+    private int DrawInlineIZAdditivePassInto(CanvasItem canvas, Vector2 offset, Transform2D hostOverlay)
+    {
+        if (_definition == null || _animation == null || !Visible)
+            return 0;
+        var drawn = 0;
+        for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
+        {
+            for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+            {
+                if (RenderGroupOf(_definition.Tracks[trackIndex]) != group)
+                    continue;
+                if (DrawTrackOn(canvas, trackIndex, additive: true, hostOverlay, false, offset, Colors.White, izWhiteSilhouette: false))
+                    drawn++;
+                drawn += DrawInlineIZAdditivePassOn(canvas, trackIndex, offset, hostOverlay);
+            }
+        }
+        return drawn;
+    }
+
     private int DrawInlineIZPassOn(CanvasItem canvas, int hostTrackIndex, Vector2 offset, Color color, Transform2D hostOverlay)
     {
         var drawn = 0;
@@ -2361,6 +2420,22 @@ void fragment() {
             // the whole composite three times (body + inline attachments + attached heads),
             // exactly like CN_V2 0x42B690 IZombieDrawPlant → body Reanimation::DrawRenderGroup
             // (Reanimation::DrawRenderGroup 859-879 paints attached reanims inline).
+            // v1.2.3 I,Zombie eaten/highlight flash: 1051 Reanimation::DrawTrack emits, in EVERY
+            // pass of IZombieDrawPlant (including the three FILTER_EFFECT_WHITE ghost passes),
+            // the normal quad followed immediately by an additive quad using aImage (already
+            // white-filtered) and aExtraAdditiveColor = mExtraAdditiveColor * imageAlpha. The
+            // g->SetColor tint is NOT multiplied into the additive colour. The caller paints
+            // these on the Add-material IZPlantOutlineAdditive child layer.
+            if (additive && izSilhouetteColor is not null)
+            {
+                var addTex = izWhiteSilhouette ? (GetWhiteOverlayTexture(drawTexture) ?? drawTexture) : drawTexture;
+                var addBase = (parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad;
+                canvas.DrawSetTransformMatrix(new Transform2D(0f, izPassOffset ?? Vector2.Zero) * addBase);
+                canvas.DrawTextureRectRegion(addTex, destination, source,
+                    new Color(extraAdditive.R, extraAdditive.G, extraAdditive.B, alpha * extraAdditive.A));
+                canvas.DrawSetTransformMatrix(Transform2D.Identity);
+                return true;
+            }
             if (!additive && izSilhouetteColor is { } silhouetteColor)
             {
                 var silTex = izWhiteSilhouette ? (GetWhiteOverlayTexture(drawTexture) ?? drawTexture) : drawTexture;

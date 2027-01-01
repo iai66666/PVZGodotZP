@@ -35,7 +35,6 @@ public sealed partial class LevelRuntime
     private readonly List<IZombieBrainRuntime> _izombieBrains = new();
     private readonly List<ActorSceneHandle> _izombiePlants = new();
     private readonly HashSet<(int Column, int Row)> _izombieOccupied = new();
-    private readonly HashSet<long> _izGargSmashFired = new(); // gargantuar handles whose smash .64 event fired
     private bool _izombiePreviouslyBeatenAtStart;
     private bool _izombieCanSpawnYetis;
     private int _izombieScore;
@@ -116,7 +115,6 @@ public sealed partial class LevelRuntime
 
     private void IZombieSetupStage()
     {
-        _izGargSmashFired.Clear();
         _izombieBrains.Clear();
         for (var row = 0; row < IZombieRules.BrainCount; row++)
         {
@@ -606,11 +604,32 @@ public sealed partial class LevelRuntime
         return true;
     }
 
+    /// <summary>v1.2.3 Zombie.cpp 2234-2240: Gargantuar doSmash checks IZombieGetBrainTarget(this)
+    /// directly (no IZombieCanEatBrain exclusion — that list is for eaters only).</summary>
+    public bool IZombieGargantuarBrainInReach(ActorInstance zombie)
+    {
+        if (!IZombieActive || Phase != LevelPhase.Battle) return false;
+        return IZombieGetBrainTarget(zombie, out _);
+    }
+
+    /// <summary>v1.2.3 Zombie.cpp 2114-2121: Gargantuar smash .64 timed event —
+    /// IZombieGetBrainTarget(this) → IZombieSquishBrain (squish cue + score). Called from
+    /// GargantuarComponent BEFORE FOLEY_THUMP + ShakeBoard (1051 order 2124-2125).</summary>
+    public bool IZombieGargantuarSquishBrainTimedEvent(ActorInstance zombie)
+    {
+        if (!IZombieActive || Phase != LevelPhase.Battle) return false;
+        if (!IZombieGetBrainTarget(zombie, out var brain) || brain is null) return false;
+        IZombieSquishBrain(brain);
+        return true;
+    }
+
     /// <summary>Per-100Hz-tick I,Zombie zombie interactions owned outside the walker meal:
-    /// CheckForBoardEdge (IZ DieNoLoot with per-type edges), Balloon LandFlyer, Gargantuar
-    /// SMASHING entry + .64s IZombieSquishBrain (Zombie.cpp 2218-2248 / 2034-2083), and
+    /// CheckForBoardEdge (IZ DieNoLoot with per-type edges), Balloon LandFlyer, and
     /// Zamboni CheckSquish(DRIVE_OVER) 4138/6472-6497. Brain eating itself is in WalkerComponent
-    /// via the IZombieBrainInReach/Bite host hooks.</summary>
+    /// via the IZombieBrainInReach/Bite host hooks. v1.2.3: the Gargantuar doSmash entry
+    /// (2234-2240) and the .64 IZombieSquishBrain (2114-2121) live in GargantuarComponent via
+    /// the IZombieGargantuarBrainInReach / IZombieGargantuarSquishBrainTimedEvent hooks so the
+    /// component owns _fired and the 1051 squish→thump→shake order.</summary>
     private void TickIZombieBrains()
     {
         if (Bridge is not IActorCombatBridge combat || Bridge is not IActorHost host) return;
@@ -643,29 +662,6 @@ public sealed partial class LevelRuntime
                 state.State == BalloonComponent.StateFlying && IZombieGetBrainTarget(state, out _))
             {
                 ActorSimulation.LandBalloonFlyer(state, 0, host);
-                continue;
-            }
-            // --- Gargantuar 2218-2248 doSmash (plant or IZ brain) -> anim_smash; 2034 .64 ->
-            // IZombieSquishBrain target. The component still plays/finishes the smash and plant
-            // squish; this runtime adds the brain branch at the same timed event.
-            if (legacy is "GARGANTUAR" or "REDEYE_GARGANTUAR")
-            {
-                if (state.State == GargantuarComponent.StateNormal && !state.Immobilized &&
-                    IZombieGetBrainTarget(state, out _))
-                {
-                    state.State = GargantuarComponent.StateSmashing;
-                    state.GargantuarAnimationTime = 0f;
-                    state.ComponentOwnsWalk = true;
-                    _izGargSmashFired.Remove(state.Handle);
-                    Audio.PlayCue("zombie_low_groan"); // Zombie.cpp 2246 FOLEY_LOW_GROAN
-                }
-                if (state.State == GargantuarComponent.StateSmashing &&
-                    state.GargantuarAnimationTime >= 0.64f && _izGargSmashFired.Add(state.Handle) &&
-                    IZombieGetBrainTarget(state, out var smashed) && smashed is not null)
-                {
-                    IZombieSquishBrain(smashed);
-                }
-                if (state.State != GargantuarComponent.StateSmashing) _izGargSmashFired.Remove(state.Handle);
                 continue;
             }
             // --- Zamboni UpdateZombieZamboni 4138 CheckSquish(DRIVE_OVER); CheckSquish
@@ -812,7 +808,6 @@ public sealed partial class LevelRuntime
         _izombieNextStageCounter = 0;
         _izombieAwardSpawned = false;
         _izombieSelectedSlot = -1;
-        _izGargSmashFired.Clear();
         _izombiePlants.Clear();
         _izombieOccupied.Clear();
         _izombieBrains.Clear();

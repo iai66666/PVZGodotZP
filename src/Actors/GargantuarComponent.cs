@@ -11,10 +11,16 @@ namespace PVZGodotZP.Actors;
 /// anim_throw @24fps once; at .74 hide Imp/whiterope (presentation, HasObject=false) and
 /// spawn Imp at X-133, Altitude 88, state 71, velX 3, velZ=.5*(distance/velX)*gravity;
 /// roof distance -=180 min -140; non-roof min 40; &gt;140 subtract RandFloat(0..100).
-/// Smashing: plant target only (original non-FIX UpdateZombieGargantuar 2237-2283: doSmash =
-/// FindPlantTarget(CHEW), never FindZombieTarget) -> State70 anim_smash @16fps once; at .64
-/// SquishAllInSquare(CHEW) (bridge owns Spikerock 20 self damage / 50 rock damage); blend
-/// 20 back to the walking gait. R164: PVZP_DO_FIX_BUGS is NOT defined for this port, so a
+/// Smashing (1051 non-FIX UpdateZombieGargantuar 2218-2248): doSmash = FindPlantTarget(CHEW)
+/// first, else I,Zombie IZombieGetBrainTarget(this) -> State70 anim_smash @16fps once; at .64
+/// SquishAllInSquare(CHEW) (bridge owns Spikerock 20 self damage / 50 rock damage), then
+/// I,Zombie IZombieSquishBrain at the same timed event (2114-2121), then FOLEY_THUMP +
+/// ShakeBoard(0,3) unconditionally (2124-2125); blend 20 back to the walking gait. The .64
+/// block is guarded by _fired, which every smash entry (plant OR IZ brain) resets to false.
+/// v1.2.3: the IZ runtime used to set PHASE_SMASHING directly, leaving _fired=true from an
+/// earlier plant smash/throw so the brain smash lost its thump+shake; the brain paths now go
+/// through the same component entry/timed event via IActorHost IZombieGargantuar* hooks.
+/// R164: PVZP_DO_FIX_BUGS is NOT defined for this port, so a
 /// normal Gargantuar never attacks charmed zombies and a charmed one still smashes plants,
 /// throwing a plain forward Imp at X-133 (never a charmed Imp at X+180).
 /// Immobilized (ice/butter) returns before any phase logic; Chilled halves clip rate.</summary>
@@ -76,10 +82,12 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
             // R164: original #else path — there is no mind-controlled zombie branch. A
             // Gargantuar only ever tests FindPlantTarget(CHEW) here, so it never attacks
             // charmed zombies (normal or charmed Gargantuar both smash plants only).
-            if (context.Host.TryGetPlantTarget(actor, out _))
+            if (context.Host.TryGetPlantTarget(actor, out _) ||
+                context.Host.IZombieGargantuarBrainInReach(actor))
             {
                 actor.State = StateSmashing; actor.GargantuarAnimationTime = 0f; actor.ComponentOwnsWalk = true; _fired = false;
-                // v1.0.12 1051 Zombie.cpp 2246: entering the smash clip plays FOLEY_LOW_GROAN.
+                // v1.0.12 1051 Zombie.cpp 2246: entering the smash clip plays FOLEY_LOW_GROAN
+                // (plant or IZ brain doSmash, exactly once per smash entry).
                 context.Host.PlayCue("zombie_low_groan");
                 return;
             }
@@ -107,6 +115,11 @@ public sealed class GargantuarComponent : IActorComponent, IPreTickActorComponen
                     // itself is never Squished by SquishAllInSquare 6496).
                     context.Host.SquishPlantsInCellRequest(actor, col, actor.Row, (int)food.Handle);
                 }
+                // v1.2.3 1051 Zombie.cpp 2114-2121: I,Zombie IZombieGetBrainTarget(this) ->
+                // IZombieSquishBrain(brain), at the same .64 timed event as the plant squish and
+                // BEFORE FOLEY_THUMP/ShakeBoard (2124-2125). No brain target -> no squish cue,
+                // but thump+shake still run unconditionally below.
+                context.Host.IZombieGargantuarSquishBrainTimedEvent(actor);
                 context.Host.PlayCue("thump");
                 context.ScreenShake(0, 3, 12);
             }

@@ -425,6 +425,17 @@ public interface IActorHost
     /// a live brain target was found and armed.</summary>
     bool IZombieBrainChewEffect(ActorInstance actor) => false;
 
+    /// <summary>v1.2.3 I,Zombie: Zombie::UpdateZombieGargantuar doSmash 2234-2240 —
+    /// IZombieGetBrainTarget(this) != null. Kept separate from IZombieBrainInReach because the
+    /// eater exclusion list (IZombieCanEatBrain) explicitly excludes GARGANTUAR/REDEYE.
+    /// Default false keeps every non-IZ host unchanged.</summary>
+    bool IZombieGargantuarBrainInReach(ActorInstance actor) => false;
+
+    /// <summary>v1.2.3 I,Zombie: Gargantuar smash .64 timed event (1051 Zombie.cpp 2114-2121):
+    /// IZombieGetBrainTarget(this) → IZombieSquishBrain(brain) (squish cue + score). Called by
+    /// GargantuarComponent BEFORE FOLEY_THUMP/ShakeBoard (1051 order 2124-2125). Default false.</summary>
+    bool IZombieGargantuarSquishBrainTimedEvent(ActorInstance actor) => false;
+
     /// <summary>v1.1.0 V110-42: Zombie::EatPlant 7020-7028 I,Zombie sunflower stage drop. Called
     /// from the damage pipeline BEFORE the bite health decrement so the AddCoin RNG draws happen
     /// at the same eat-call point as 1051. amount is the bite damage about to be applied.</summary>

@@ -3072,6 +3072,7 @@ public partial class LevelScene
         RunAdventureReplayAwardV118SelfTests(); // v1.1.8 finished-adventure replay money bag for areas 1-4 + catalog reward rules
         RunIZombieBrainHealthV1110SelfTests(); // v1.1.10 v1110-brain: IZ brain health readout gate/text/style/anchor
         RunIzPlantsV1110SelfTests(); // v1.1.10 v1110-plants: IZ logic + rate-0 hold + brain chew timed events (real iz1/5/7 fixtures)
+        RunGargSmashV1123SelfTests(); // v1.2.3 v1123-garg-smash-sfx: IZ Gargantuar brain smash low_groan/squish/thump/shake (real iz1 + non-IZ control fixtures)
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);
