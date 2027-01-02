@@ -171,8 +171,13 @@ public sealed partial class LevelRuntime
         var directResistant = hit is { FireResistant: true };
         if (!directResistant)
         {
-            if (definition.ImpactCue.Length > 0)
-                Audio.PlayCue(definition.ImpactCue);
+            // v1.3.0 Projectile::PlayImpactSound 779-784: a splash FIREBALL emits FOLEY_IGNITE
+            // only (helmet + splat suppressed); definition.ImpactCue is "ignite". The shared
+            // ArmorFoley truth table is the single rule used by the selftest.
+            var splashCues = new List<string>(2);
+            ArmorFoley.AppendProjectileImpactCues(splashCues, hit?.HelmetType ?? 0, projectile.ProjectileId, fireResistant: false);
+            foreach (var splashCue in splashCues)
+                Audio.PlayCue(splashCue);
             if (hit is { } direct && definition.ClearColdOnHit)
                 combat.RemoveColdEffectsFromActor(direct.Handle);
 
@@ -225,9 +230,11 @@ public sealed partial class LevelRuntime
         }
         else if (hit is { } directTarget)
         {
-            // PlayImpactSound 794-823: ignite is skipped; the ordinary helmet/splat cue runs.
+            // PlayImpactSound 791-807: a fire-resistant target makes IsSplashDamage false, so
+            // ignite is skipped; the ordinary helmet/splat cue rows run (PAIL shield_hit only,
+            // CONE/DIGGER/FOOTBALL plastic+splat, otherwise splat).
             var impactCues = new List<string>(2);
-            ArmorFoley.AppendProjectileImpactCues(impactCues, directTarget.HelmetType);
+            ArmorFoley.AppendProjectileImpactCues(impactCues, directTarget.HelmetType, projectile.ProjectileId, fireResistant: true);
             foreach (var impactCue in impactCues)
                 Audio.PlayCue(impactCue);
             combat.ApplyDamageToActor(directTarget.Handle, projectile.Damage, DamageKind.Normal,

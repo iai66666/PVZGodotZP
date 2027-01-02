@@ -612,11 +612,12 @@ public sealed partial class LevelRuntime
                     }
                     else if (route == BowlingImpactRoute.HelmetOnly)
                     {
-                        // Local Plant::DoSpecial bowling helmet branch: after FOLEY_BOWLINGIMPACT,
-                        // cone/football/digger play FOLEY_PLASTIC_HIT and pail plays FOLEY_SHIELD_HIT
-                        // BEFORE TakeHelmDamage(900,0). Classify by original mHelmType, never by
-                        // HelmetMaxHealth (1100 bucket vs 1100 wallnut were not distinguishable).
-                        var helmetCue = ArmorFoley.HelmetImpactCue(snapshot.HelmetType);
+                        // v1.3.0 1051 Plant::UpdateBowling 2454-2466 helmet branch: after FOLEY_BOWLINGIMPACT
+                        // only PAIL plays FOLEY_SHIELD_HIT and only TRAFFIC_CONE plays FOLEY_PLASTIC_HIT
+                        // (Football, Digger and other helmets are silent here) BEFORE TakeHelmDamage(900,0).
+                        // This subset is NOT Projectile::PlayImpactSound's helmet table. Classify by
+                        // original mHelmType, never by HelmetMaxHealth.
+                        var helmetCue = ArmorFoley.BowlingHelmetImpactCue(snapshot.HelmetType);
                         // FOLEY_PLASTIC_HIT / FOLEY_SHIELD_HIT after the impact cue, also on replay.
                         if (helmetCue is not null)
                             _host.Audio.PlayCue(helmetCue);

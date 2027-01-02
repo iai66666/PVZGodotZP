@@ -33,7 +33,8 @@ public readonly record struct SeedPacketFace(
     SeedPacketFilterKind Filter,
     int PacketBackgroundCel,
     int? DisplayCost,
-    bool ShowPrice)
+    bool ShowPrice,
+    bool CostPlusSuffix = false)
 {
     public bool IsImitaterCopy => ImitationTarget != null;
 }
@@ -117,14 +118,15 @@ public static class SeedPacketPresentation
     /// <summary>Resolve a card id against the canonical CardCatalog, then the special-card
     /// table. Returns null for unknown ids (the renderer keeps its historical graceful fallback).</summary>
     public static SeedPacketFace? Resolve(CardCatalog? catalog, string cardId, string? imitaterTargetId = null,
-        int? displayCostOverride = null, bool? showPriceOverride = null, Func<CardIdentity, int?>? liveCost = null)
+        int? displayCostOverride = null, bool? showPriceOverride = null, Func<CardIdentity, int?>? liveCost = null,
+        bool acceleratedPricePlus = false)
     {
         if (string.IsNullOrWhiteSpace(cardId))
             return null;
         if (catalog != null && catalog.TryGet(cardId, out var identity))
-            return ResolveIdentity(identity, imitaterTargetId, catalog, displayCostOverride, showPriceOverride, liveCost);
+            return ResolveIdentity(identity, imitaterTargetId, catalog, displayCostOverride, showPriceOverride, liveCost, acceleratedPricePlus);
         if (TryGetSpecialCard(cardId, out var special))
-            return ResolveIdentity(special, string.Empty, catalog, displayCostOverride, showPriceOverride, liveCost);
+            return ResolveIdentity(special, string.Empty, catalog, displayCostOverride, showPriceOverride, liveCost, acceleratedPricePlus);
         return null;
     }
 
@@ -134,7 +136,7 @@ public static class SeedPacketPresentation
     /// displayed cost becomes the target cost.</summary>
     public static SeedPacketFace ResolveIdentity(CardIdentity baseIdentity, string? imitaterTargetId = null,
         CardCatalog? catalog = null, int? displayCostOverride = null, bool? showPriceOverride = null,
-        Func<CardIdentity, int?>? liveCost = null)
+        Func<CardIdentity, int?>? liveCost = null, bool acceleratedPricePlus = false)
     {
         ArgumentNullException.ThrowIfNull(baseIdentity);
         CardIdentity? target = null;
@@ -148,7 +150,11 @@ public static class SeedPacketPresentation
         var cel = Math.Clamp(baseIdentity.PacketBackgroundCel, 0, SeedPacketLayout.SeedsCelCount - 1);
         var cost = displayCostOverride ?? liveCost?.Invoke(artIdentity) ?? artIdentity.Cost;
         var show = showPriceOverride ?? artIdentity.ShowPrice;
-        return new SeedPacketFace(baseIdentity, artIdentity, target, filter, cel, cost, show);
+        // v1.3.0: the caller supplies the 1051 Board::PlantUsesAcceleratedPricing(aSeedType)
+        // result (aSeedType = the copied target for an Imitater packet); only the suffix flag is
+        // decided here, the numeric value is always the supplied/current display cost.
+        var plusSuffix = acceleratedPricePlus && show && cost != null;
+        return new SeedPacketFace(baseIdentity, artIdentity, target, filter, cel, cost, show, plusSuffix);
     }
 
     /// <summary>Historical unknown-id fallback identity (kept in one place instead of the renderer).</summary>

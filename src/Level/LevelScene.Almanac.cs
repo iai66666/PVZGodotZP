@@ -108,6 +108,11 @@ public partial class LevelScene
         };
         _afterInLevelAlmanacClosed = onClosed;
         _inLevelAlmanacSource = source;
+        // v1.3.0 v130-price-display: 1051 SeedPacket.cpp 540 (DrawSeedPacket, theUseCurrentCost=false)
+        // only adds the "+" when a board exists; in-level AlmanacDialog (board present) therefore
+        // shows "base+" for upgrade seeds in Survival Endless, while the main-menu Almanac (no
+        // board / no provider) keeps the plain base price.
+        _almanacLauncher.AcceleratedPricePlus = id => _runtime.PacketUsesAcceleratedPricing(id);
         if (!_almanacLauncher.Open(profile, profile.Language, OnInLevelAlmanacClosed))
         {
             _afterInLevelAlmanacClosed = null;

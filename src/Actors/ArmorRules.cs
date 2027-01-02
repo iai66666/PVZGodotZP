@@ -59,6 +59,36 @@ public static class ArmorFoley
     public const string ButterCue = "butter";
     /// <summary>R167 FOLEY_MELONIMPACT (row62): MELON/WINTERMELON base cue; helmet may follow, never generic splat.</summary>
     public const string MelonImpactCue = "melonimpact";
+    /// <summary>v1.3.0 FOLEY_IGNITE (0x26): PROJECTILE_FIREBALL impact on a splash (non fire-resistant) target.</summary>
+    public const string IgniteCue = "ignite";
+
+    /// <summary>True for the two data names of 1051 PROJECTILE_FIREBALL: FIRE_PEA (actors.json id)
+    /// and FIREBALL (the original enum name used in docs/tests).</summary>
+    public static bool IsFireballProjectile(string? projectileId) =>
+        string.Equals(projectileId, "FIRE_PEA", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(projectileId, "FIREBALL", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>1051 Projectile::IsSplashDamage 374-384: MELON/WINTERMELON always; FIREBALL
+    /// everywhere except on a fire-resistant target; KERNEL/BUTTER/CABBAGE and every other
+    /// projectile type are never splash (their lobbed motion only sets BYPASSES_SHIELD).</summary>
+    public static bool IsSplashDamageProjectile(string? projectileId, bool fireResistant)
+    {
+        if (string.Equals(projectileId, "MELON", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(projectileId, "WINTER_MELON", StringComparison.OrdinalIgnoreCase)) return true;
+        return IsFireballProjectile(projectileId) && !fireResistant;
+    }
+
+    /// <summary>v1.3.0 1051 Plant::UpdateBowling 2454-2466 helmet branch. This is NOT
+    /// Projectile::PlayImpactSound: only PAIL plays FOLEY_SHIELD_HIT and only TRAFFIC_CONE plays
+    /// FOLEY_PLASTIC_HIT. Football, Digger and every other helmet play no armor cue here (the
+    /// preceding FOLEY_BOWLINGIMPACT is the only hit sound); TakeHelmDamage is silent. The same
+    /// subset is used by Challenge::MouseDownWhackAZombie 1206-1218.</summary>
+    public static string? BowlingHelmetImpactCue(int helmetType) => helmetType switch
+    {
+        HelmetPail => ShieldHitCue,
+        HelmetTrafficCone => PlasticHitCue,
+        _ => null,
+    };
 
     /// <summary>Helmet-only impact cue chosen before damage (0x46deda..0x46df98).</summary>
     public static string? HelmetImpactCue(int helmetType) => helmetType switch
@@ -89,7 +119,15 @@ public static class ArmorFoley
     /// is null for a targetless ground impact (activeHelmetType=0). KERNEL emits only its splat
     /// row; BUTTER emits its row first, then the ordinary helmet cue, never generic splat.
     /// All other projectile ids keep the generic armor behavior.</summary>
-    public static void AppendProjectileImpactCues(List<string> cues, int activeHelmetType, string? projectileId)
+    public static void AppendProjectileImpactCues(List<string> cues, int activeHelmetType, string? projectileId) =>
+        AppendProjectileImpactCues(cues, activeHelmetType, projectileId, fireResistant: false);
+
+    /// <summary>v1.3.0 complete Projectile::PlayImpactSound 764-808 truth table. fireResistant
+    /// is the target's IsFireResistant() (Zamboni/Catapult/Door/Ladder); it only changes the
+    /// FIREBALL override: a splash fireball emits FOLEY_IGNITE alone, a fire-resistant target
+    /// falls through to the ordinary helmet + splat rows. KERNEL/BUTTER/MELON/WINTER_MELON/
+    /// generic rows are independent of fire resistance.</summary>
+    public static void AppendProjectileImpactCues(List<string> cues, int activeHelmetType, string? projectileId, bool fireResistant)
     {
         ArgumentNullException.ThrowIfNull(cues);
         if (string.Equals(projectileId, "KERNEL", StringComparison.OrdinalIgnoreCase))
@@ -102,6 +140,13 @@ public static class ArmorFoley
             cues.Add(ButterCue);
             var helmetCue = HelmetImpactCue(activeHelmetType);
             if (helmetCue is not null) cues.Add(helmetCue);
+            return;
+        }
+        // v1.3.0 1051 Projectile::PlayImpactSound 779-784: FIREBALL + IsSplashDamage(theZombie)
+        // (IsFireballNonResistant) emits FOLEY_IGNITE only (aPlayHelmSound=aPlaySplatSound=false).
+        if (IsFireballProjectile(projectileId) && !fireResistant)
+        {
+            cues.Add(IgniteCue);
             return;
         }
         // R167 Projectile::PlayImpactSound 785-789 / 791-807: MELON and WINTERMELON play
@@ -127,10 +172,10 @@ public static class ArmorFoley
     }
 
     /// <summary>R108 projectile-specific array form (use null helmet for targetless ground).</summary>
-    public static string[] ProjectileImpactCuesFor(string projectileId, int activeHelmetType = 0)
+    public static string[] ProjectileImpactCuesFor(string projectileId, int activeHelmetType = 0, bool fireResistant = false)
     {
         var cues = new List<string>(3);
-        AppendProjectileImpactCues(cues, activeHelmetType, projectileId);
+        AppendProjectileImpactCues(cues, activeHelmetType, projectileId, fireResistant);
         return cues.ToArray();
     }
 

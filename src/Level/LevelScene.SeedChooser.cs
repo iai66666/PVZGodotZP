@@ -1835,7 +1835,8 @@ public partial class LevelScene
             // (Last Stand's five sun producers); they stay drawn but cannot be copied.
             var gray = (ChooserSeedNotAllowedNow(seed.SeedId) || ChooserImitaterDialogRecflags(seed) != 0) ? 115 : 255;
             _packetRenderer.Draw(canvas, "IMITATER", pos, 1f, new SeedPacketStyle(0f, gray, true),
-                _fontPrice, imitaterTargetId: seed.SeedId);
+                _fontPrice, imitaterTargetId: seed.SeedId,
+                acceleratedPricePlus: _runtime.PacketUsesAcceleratedPricing("IMITATER", seed.SeedId));
         }
         DrawChooserImitaterDialogTooltip(canvas, rect);
     }
@@ -2109,8 +2110,14 @@ public partial class LevelScene
             : grayness > 0
                 ? new SeedPacketStyle(0f, grayness, true)
             : SeedPacketStyle.Normal;
+        // v1.3.0 v130-price-display: 1051 SeedChooserScreen::Draw 363/402/413 all call
+        // DrawSeedPacket(..., true /*drawCost*/, false /*useCurrentCost*/) -> the base price
+        // (Plant::GetCost(aSeedType, theImitaterType); Imitater -> copied target cost) plus the
+        // literal "+" when Board::PlantUsesAcceleratedPricing(aSeedType) holds (upgrade plant in
+        // Survival Endless; aSeedType is the copied target for an Imitater packet).
         _packetRenderer.Draw(canvas, seedId, topLeft, 1f, style, _fontPrice,
-            imitaterTargetId: imitaterTargetId);
+            imitaterTargetId: imitaterTargetId,
+            acceleratedPricePlus: _runtime.PacketUsesAcceleratedPricing(seedId, imitaterTargetId));
     }
 
     private void DrawChooserSeedBank(CanvasItem canvas, int required, float bankOffsetY)

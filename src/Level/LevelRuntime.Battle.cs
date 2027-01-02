@@ -254,8 +254,86 @@ public sealed partial class LevelRuntime
             return 0;
         var isUpgrade = SeedChooserAdvisor.IsUpgradeSeed(card.SeedId);
         var accelerated = isUpgrade && SurvivalIsEndless;
-        return SurvivalEndlessPricing.GetCurrentPlantCost(card.Cost, isUpgrade, SurvivalIsEndless,
+        return SurvivalEndlessPricing.GetCurrentPlantCost(PacketBaseCost(card), isUpgrade, SurvivalIsEndless,
             accelerated ? CountLivePlantsBySeed(card.SeedId) : 0);
+    }
+
+    /// <summary>v1.3.0 v130-price-display: 1051 Board::PlantUsesAcceleratedPricing(aSeedType)
+    /// (Board.cpp 9785-9788) = Plant::IsUpgrade(aSeedType) &amp;&amp; IsSurvivalEndless(mode).
+    /// SeedPacket.cpp 268-272 resolves an Imitater packet to its copied target seed before the
+    /// check (aSeedType = theImitaterType), so an Imitater copying an upgrade plant in Survival
+    /// Endless uses the theUseCurrentCost=false "%d+" form. Drives only the "+" suffix of those
+    /// non-battle callers; the current numeric price always comes from GetCurrentPlantCost.
+    /// The battle seed bank (theUseCurrentCost=true) shows the current cost with no suffix.</summary>
+    public bool PacketUsesAcceleratedPricing(string seedId, string imitaterTargetId = "")
+    {
+        if (string.IsNullOrWhiteSpace(seedId))
+            return false;
+        var resolvedSeedId = seedId;
+        if (string.Equals(seedId, "IMITATER", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(imitaterTargetId))
+            resolvedSeedId = imitaterTargetId;
+        return SurvivalEndlessPricing.UsesAcceleratedPricing(
+            SeedChooserAdvisor.IsUpgradeSeed(resolvedSeedId), SurvivalIsEndless);
+    }
+
+    /// <summary>v1.3.0 v130-price-display: 1051 Board::GetCurrentPlantCost(theSeedType,
+    /// theImitaterType) (Board.cpp 9791-9799) for a packet address where no BattleCardState
+    /// exists yet (CurrentCardHudStates chooser/pre-battle bank preview, and tests):
+    /// Plant::GetCost reads the live PlantDef.Cost table (Imitater -> the copied target cost);
+    /// when PlantUsesAcceleratedPricing(theSeedType) (upgrade seed and Survival Endless; an
+    /// Imitater packet seed is never an upgrade) add 50 * CountPlantByType(theSeedType).</summary>
+    public int GetCurrentPlantCost(string seedId, string imitaterTargetId = "")
+    {
+        if (string.IsNullOrWhiteSpace(seedId))
+            return 0;
+        var costSeedId = seedId;
+        if (string.Equals(seedId, "IMITATER", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(imitaterTargetId))
+            costSeedId = imitaterTargetId;
+        var baseCost = DataPlantCost(costSeedId, 0);
+        var isUpgrade = SeedChooserAdvisor.IsUpgradeSeed(seedId);
+        var accelerated = isUpgrade && SurvivalIsEndless;
+        return SurvivalEndlessPricing.GetCurrentPlantCost(baseCost, isUpgrade, SurvivalIsEndless,
+            accelerated ? CountLivePlantsBySeed(seedId) : 0);
+    }
+
+    /// <summary>v1.3.0: the base Plant::GetCost(theSeedType, theImitaterType) of one battle packet.
+    /// Normal seed packets resolve the live GameData.PlantDef.Cost (editing plants.json /
+    /// PlantDef.Cost updates display, grayness and the charge on the next frame together, like
+    /// 1051 Plant::GetCost reading gPlantDefs on every call); an Imitater packet uses its copied
+    /// target live cost. Modes whose packet prices are not the plant table keep the stored
+    /// BattleCardState.Cost: Beghouled 1000/500/250 upgrades and 100/200 buttons (1051
+    /// Plant::GetCost 5026-5047), I,Zombie zombie packets (IZombieRules/cards.json table) and
+    /// conveyor/special packets (FromConveyor / !ShowPrice, cost 0). GetCurrentPlantCost and
+    /// GetPlantingCost share this single base computation.</summary>
+    private int PacketBaseCost(BattleCardState card)
+    {
+        if (card is null)
+            return 0;
+        if (card.FromConveyor || !card.ShowPrice || BeghouledActive || IZombieActive)
+            return card.Cost;
+        var seedId = card.SeedId;
+        if (string.Equals(seedId, "IMITATER", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(card.ImitaterTargetId))
+            seedId = card.ImitaterTargetId;
+        return DataPlantCost(seedId, card.Cost);
+    }
+
+    /// <summary>The live plants.json row cost for a seed id, or <paramref name="fallback"/> when
+    /// the id is not a plant row (zombie/special card).</summary>
+    private int DataPlantCost(string? seedId, int fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(seedId))
+        {
+            for (var i = 0; i < Data.Plants.Count; i++)
+            {
+                var plant = Data.Plants[i];
+                if (string.Equals(plant.Id, seedId, StringComparison.OrdinalIgnoreCase))
+                    return plant.Cost;
+            }
+        }
+        return fallback;
     }
 
     /// <summary>
@@ -277,7 +355,9 @@ public sealed partial class LevelRuntime
             plantingSeedId = card.ImitaterTargetId;
         var isUpgrade = SeedChooserAdvisor.IsUpgradeSeed(plantingSeedId);
         var accelerated = isUpgrade && SurvivalIsEndless;
-        return SurvivalEndlessPricing.GetCurrentPlantCost(card.Cost, isUpgrade, SurvivalIsEndless,
+        // v1.3.0: shared live base (PacketBaseCost): Imitater -> the copied target live cost;
+        // normal packets -> live PlantDef.Cost; custom-priced modes -> stored Cost.
+        return SurvivalEndlessPricing.GetCurrentPlantCost(PacketBaseCost(card), isUpgrade, SurvivalIsEndless,
             accelerated ? CountLivePlantsBySeed(plantingSeedId) : 0);
     }
 

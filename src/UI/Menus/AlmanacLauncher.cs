@@ -26,6 +26,10 @@ public sealed class AlmanacLauncher
     /// <summary>UI cues forwarded to AlmanacOverlay.PlayCue ("tap" / "grave").</summary>
     public Action<string>? PlayCue { get; set; }
 
+    /// <summary>v1.3.0 v130-price-display: forwarded to AlmanacOverlay.AcceleratedPricePlus.
+    /// Set only by in-level hosts (LevelScene.OpenInLevelAlmanac); null for the main menu.</summary>
+    public Func<string, bool>? AcceleratedPricePlus { get; set; }
+
     public AlmanacOverlay? Overlay => IsOpen ? _overlay : null;
     public bool IsOpen => _overlay != null && GodotObject.IsInstanceValid(_overlay);
     public StartupAssets? Assets => _assets;
@@ -90,6 +94,7 @@ public sealed class AlmanacLauncher
                 Assets = assets,
                 Localization = localization,
                 Profile = profile!,
+                AcceleratedPricePlus = AcceleratedPricePlus,
             };
             overlay.PlayCue = cue => PlayCue?.Invoke(cue);
             overlay.Closed = () =>

@@ -204,14 +204,19 @@ public sealed partial class LevelScene
             var card = cards[slot];
             var art = IZombieCardRect(slot, bankOffset);
             var selected = _runtime.IZombieSelectedSlot == slot;
-            var liveCost = _packetRenderer.FindCost(card.SeedId) ?? card.Cost;
+            // v1.3.0 v130-price-display: 1051 SeedPacket::Draw 618 GetCurrentPlantCost(zombie
+            // seed) = Plant::GetCost table (no accelerated pricing in I,Zombie) = the same
+            // card.Cost the IZ click handler charges. Use the runtime cost function for both the
+            // grayness check and the printed price (displayCostOverride) so data and charge agree.
+            var liveCost = _runtime.GetCurrentPlantCost(card);
             var style = _runtime.Phase == LevelPhase.Battle
                 ? SeedPacketPresentation.BattleStyle(true, _runtime.SpendableSun, liveCost, selected,
                     card.CooldownTicks, card.RechargeTicks, drawCost: true)
                 : SeedPacketPresentation.CutsceneStyle(_runtime.SeedBankCutsceneDarken, true);
             if (_packetRenderer.CardCatalog.Contains(card.SeedId))
             {
-                _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice);
+                _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice,
+                    displayCostOverride: liveCost);
             }
             else
             {

@@ -70,6 +70,13 @@ public partial class AlmanacOverlay : Control
     public UserProfile Profile = null!;
     public Action<string>? PlayCue;
     public Action? Closed;
+    /// <summary>v1.3.0 v130-price-display: 1051 AlmanacDialog.cpp 292 draws its seed packets with
+    /// DrawSeedPacket(..., drawCost=true, useCurrentCost=false); DrawSeedPacket 540 appends the
+    /// "+" only when a board exists and Board::PlantUsesAcceleratedPricing(aSeedType) holds
+    /// (upgrade seed in Survival Endless). In-level Almanac hosts (chooser / award screen) set
+    /// this provider to the runtime PacketUsesAcceleratedPricing; the main-menu Almanac leaves
+    /// it null (no board) so packets show the plain base price.</summary>
+    public Func<string, bool>? AcceleratedPricePlus;
 
     // ---- public state (also read by R67AlmanacProbe) ----
     public AlmanacPage Page { get; private set; } = AlmanacPage.Index;
@@ -1306,6 +1313,35 @@ public partial class AlmanacOverlay : Control
     private string RechargeValue(int rechargeTicks) =>
         _strings.Get(AlmanacRules.RechargeKey(rechargeTicks), "fast");
 
+    /// <summary>v1.3.0 v130-numeric-display: the Almanac Cost/Recharge row reads the live runtime
+    /// PlantDef row (plants.json / GameData.Plants), the same data that drives packet price and
+    /// recharge. The almanac.json copy is used only as a fallback when the runtime row is absent,
+    /// so a mod/balance edit of plants.json updates the Almanac with no second source to sync.</summary>
+    internal static (int Cost, int RechargeTicks) RuntimePlantStats(AlmanacPlantDef plant,
+        IReadOnlyList<PlantDef> runtimePlants)
+    {
+        ArgumentNullException.ThrowIfNull(plant);
+        if (runtimePlants != null)
+        {
+            if (!string.IsNullOrEmpty(plant.Id))
+            {
+                for (var i = 0; i < runtimePlants.Count; i++)
+                {
+                    var runtimePlant = runtimePlants[i];
+                    if (string.Equals(runtimePlant.Id, plant.Id, StringComparison.OrdinalIgnoreCase))
+                        return (runtimePlant.Cost, runtimePlant.RechargeTicks);
+                }
+            }
+            for (var i = 0; i < runtimePlants.Count; i++)
+            {
+                var runtimePlant = runtimePlants[i];
+                if (runtimePlant.SeedIndex == plant.SeedIndex)
+                    return (runtimePlant.Cost, runtimePlant.RechargeTicks);
+            }
+        }
+        return (plant.Cost, plant.RechargeTicks);
+    }
+
     private void RefreshTextState()
     {
         CurrentDescriptionIsNotEncountered = false;
@@ -1331,8 +1367,9 @@ public partial class AlmanacOverlay : Control
                 CurrentDescriptionText = CurrentDescriptionRaw;
                 if (plant != null && !plant.HideStats)
                 {
-                    CurrentCostText = _strings.CostMarkup(plant.Cost);
-                    CurrentRechargeText = _strings.RechargeMarkup(plant.RechargeTicks);
+                    var stats = RuntimePlantStats(plant, _data.Plants);
+                    CurrentCostText = _strings.CostMarkup(stats.Cost);
+                    CurrentRechargeText = _strings.RechargeMarkup(stats.RechargeTicks);
                 }
                 break;
             }

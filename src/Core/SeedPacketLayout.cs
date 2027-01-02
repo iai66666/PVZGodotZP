@@ -69,6 +69,14 @@ public static class SeedPacketLayout
 
     public static string CostText(int cost) => cost.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>v1.3.0 v130-price-display: 1051 SeedPacket.cpp 537-554 DrawSeedPacket cost text.
+    /// withPlusSuffix=true appends the literal "+" of the accelerated-pricing non-current-cost
+    /// form ("250+"): used by theUseCurrentCost=false callers (chooser/imitater dialog/award/
+    /// almanac with a board) when PlantUsesAcceleratedPricing(aSeedType) holds. The battle seed
+    /// bank (theUseCurrentCost=true) always shows the current numeric cost without a suffix.</summary>
+    public static string CostText(int cost, bool withPlusSuffix) =>
+        withPlusSuffix ? cost.ToString(CultureInfo.InvariantCulture) + "+" : cost.ToString(CultureInfo.InvariantCulture);
+
     /// <summary>Pico129 draw origin x = x + 32 - StringWidth(cost) at the given graphics scale.</summary>
     public static float CostOriginX(float packetX, float stringWidth, float scale = 1f) =>
         packetX + (CostRight - stringWidth) * scale;

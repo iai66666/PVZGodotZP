@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using Godot;
 using PVZGodotZP.Actors;
@@ -735,13 +736,27 @@ public partial class ZombiquariumScene
         }
         var plaque = Img("FlagMeterLevelProgress.png");
         if (plaque != null) canvas.DrawTextureRect(plaque, new Rect2(638f, 589f, 86f, 11f), false, Colors.White);
-        // Text "%d / 1000 %s" at x = 600 + celWidth/2 = 679, baseline 589, DwarvenTodcraft12, (224,187,98).
-        var pct = Math.Clamp(_sim.SunMoney, 0, 1000);
+        // Text "%d / %d %s" at x = 600 + celWidth/2 = 679, baseline 589, DwarvenTodcraft12, (224,187,98).
+        // v1.3.0 v130-numeric-display: denominator is ZombiquariumSimulation.WinningScore,
+        // the same constant the win/tutorial state machine compares SunMoney against.
         var sunWord = LocText("SUN", _loc?.IsChinese == true ? "太阳" : "sun");
-        var text = $"{pct} / 1000 {sunWord}";
+        var text = ProgressMeterText(_sim.SunMoney, sunWord);
         var font = _loc?.IsChinese == true ? _assets.Font("cn12") ?? _fontProgress : _fontProgress;
         DrawFontBaselineCentered(canvas, font, text, 679f, 589f, 1f, ProgressTextColor);
     }
+
+    /// <summary>v1.3.0 v130-numeric-display: progress label shared by draw + selftest. The
+    /// denominator is the single runtime winning threshold (ZombiquariumSimulation.WinningScore),
+    /// never a display-side copy.</summary>
+    internal static string ProgressMeterText(int sunMoney, string sunWord)
+    {
+        var pct = Math.Clamp(sunMoney, 0, ZombiquariumSimulation.WinningScore);
+        return $"{pct} / {ZombiquariumSimulation.WinningScore} {sunWord}";
+    }
+
+    /// <summary>v1.3.0 v130-numeric-display: {SCORE} advice token = WinningScore.</summary>
+    internal static string ResolveAdviceScore(string template) =>
+        template.Replace("{SCORE}", ZombiquariumSimulation.WinningScore.ToString(CultureInfo.InvariantCulture));
 
     private void DrawLevelLabel(CanvasItem canvas, bool hasMeter)
     {
@@ -785,7 +800,7 @@ public partial class ZombiquariumScene
             "ADVICE_ZOMBIQUARIUM_CLICK_TROPHY" => "Click on the trophy to complete the level!",
             _ => key,
         };
-        var text = Loc(key, fallback).Replace("{SCORE}", "1000");
+        var text = ResolveAdviceScore(Loc(key, fallback));
         if (string.IsNullOrEmpty(text)) return;
         var span = WsSpan();
         var centreX = span.GetCenter().X;

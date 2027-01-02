@@ -114,6 +114,17 @@ public sealed partial class LevelScene
     internal static float SlotMachineProgressLocalCenterX(bool chinese) =>
         679f + (chinese ? 7f : 0f);
 
+    /// <summary>v1.3.0 v130-numeric-display: slot progress text "clamped sun / winning score word".
+    /// The denominator is LevelRuntime.SlotMachineWinningScore (the runtime win/progress-width
+    /// constant); compact=true keeps the CN_V2 "50/2000 太阳" form, false the EN "50 / 2000 SUN".</summary>
+    internal static string SlotMachineProgressText(int sun, string sunWord, bool compactSlash)
+    {
+        var clamped = Math.Clamp(sun, 0, LevelRuntime.SlotMachineWinningScore);
+        return compactSlash
+            ? $"{clamped}/{LevelRuntime.SlotMachineWinningScore} {sunWord}"
+            : $"{clamped} / {LevelRuntime.SlotMachineWinningScore} {sunWord}";
+    }
+
     private void DrawSlotMachineAdvice(CanvasItem canvas, string text, Rect2 visibleSpan)
     {
         _ = visibleSpan;

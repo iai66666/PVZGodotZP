@@ -24,7 +24,10 @@ public sealed class SlotReelState
 /// </summary>
 public sealed partial class LevelRuntime
 {
-    private const int SlotMachineWinningScore = 2000;
+    /// <summary>v1.3.0 v130-numeric-display: single source for the Slot Machine winning
+    /// threshold — runtime win/almost-there/progress width AND the HUD progress label all read
+    /// this constant (no display-side copy).</summary>
+    public const int SlotMachineWinningScore = 2000;
     private const int SlotMachinePullCost = 25;
     private const int SlotMachineRollTicks = 300;
 

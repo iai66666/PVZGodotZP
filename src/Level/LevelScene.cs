@@ -7646,7 +7646,8 @@ public partial class LevelScene : Control
         // r21: runtime SeedPacket at the coin's graphics scale (switch to SeedPacket_Larger
         // above 1x, exactly like DrawSeedPacket g->mScaleX > 1).
         _packetRenderer.Draw(canvas, _runtime.LevelAwardSeedId, rect.Position, scale,
-            SeedPacketStyle.Normal, _fontPrice);
+            SeedPacketStyle.Normal, _fontPrice,
+            acceleratedPricePlus: _runtime.PacketUsesAcceleratedPricing(_runtime.LevelAwardSeedId));
     }
 
     private void HandleDemoHooks()
@@ -7895,8 +7896,13 @@ public partial class LevelScene : Control
                     p.SeedIndex >= 0 && p.SeedIndex < 40);
                 if (targetPlant != null) targetId = targetPlant.Id;
             }
-            // Imitater displays/affords the copied target's cost; non-Imitater keeps its own.
-            var cost = targetPlant?.Cost ?? plant?.Cost ?? 0;
+            // v1.3.0 v130-price-display: 1051 SeedPacket::Draw 618 always calls
+            // mBoard->GetCurrentPlantCost(mPacketType, mImitaterType) - also before BattleCards
+            // exists (chooser/LawnLay/ReadySetPlant bank preview). Use the runtime's 1051-shaped
+            // string overload so the pre-battle card shows the same live current cost as the
+            // charge (base live PlantDef.Cost, Imitater = copied target cost, +50 per living
+            // upgrade plant in Survival Endless; Imitater packets never accelerate).
+            var cost = _runtime.GetCurrentPlantCost(card.SeedId, targetId);
             // A real slot index (not the old -1 sentinel) keeps the cutscene packet style from
             // colliding with TutorialFlashCardSlot == -1 and losing SeedBankCutsceneDarken.
             result.Add(new CardHudState(card.SeedId, cost, 0, 0, result.Count, targetId));
@@ -8012,6 +8018,12 @@ public partial class LevelScene : Control
                 // already stored on BattleCardState (source GetCost/mImitaterType).
                 // v1.0.28 SeedPacket::Draw 618 GetCurrentPlantCost: Survival Endless upgrade
                 // plants display the live base+50*CountPlantByType price (Imitater never).
+                // v1.3.0 v130-price-display: CardHudState.Cost is _runtime.GetCurrentPlantCost(card)
+                // (1051 SeedPacket::Draw 618 GetCurrentPlantCost: base live PlantDef.Cost + 50 per
+                // living upgrade plant in Survival Endless; Imitater = target base, never
+                // accelerated). Grayness/affordability below already uses this live value; now the
+                // printed price comes from the same value via displayCostOverride (the renderer
+                // used to fall back to the static PlantDef.Cost through FindCost).
                 var liveCost = card.Cost;
                 var selected = card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex;
                 // Source SeedPacket::Draw: while gameScene != PLAYING the packet grayness is
@@ -8031,7 +8043,7 @@ public partial class LevelScene : Control
                 if (card.SelectIndex == _runtime.TutorialFlashCardSlot)
                     style = style with { Grayness = _runtime.TutorialFlashGrayness };
                 _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice,
-                    imitaterTargetId: card.ImitaterTargetId);
+                    imitaterTargetId: card.ImitaterTargetId, displayCostOverride: liveCost);
             }
 
             if (_fontSun != null)
@@ -8702,7 +8714,9 @@ public partial class LevelScene : Control
                 ? _assets.Font("cn12") ?? _fontSmall ?? _fontHint ?? _fontSun
                 : _assets.Font("DwarvenTodcraft12") ?? _fontSmall ?? _fontHint ?? _fontSun;
             var izWord = _loc.Text("PROGRESS_METER_BRAINS", _loc.IsChinese ? "脑子" : "brains");
-            DrawFontBaselineCentered(canvas, izFont, $"{_runtime.IZombieScore} / 5 {izWord}", 679f, 589f, 1f,
+            // v1.3.0 v130-numeric-display: denominator = IZombieRules.BrainCount (the same
+            // value that gates IZombieScoreBrain's award/unlock and progress width), not a literal.
+            DrawFontBaselineCentered(canvas, izFont, IZombieProgressText(_runtime.IZombieScore, izWord), 679f, 589f, 1f,
                 new Color(224f / 255f, 187f / 255f, 98f / 255f));
             return;
         }
@@ -8713,7 +8727,9 @@ public partial class LevelScene : Control
             // in DwarvenTodcraft12 gold (224,187,98) at (679,589); 6758-6764 returns
             // before the zombie-head cel for Slot Machine. The old port drew the generic plaque,
             // flags and the zombie head, but no sun label at all.
-            var slotSun = Math.Clamp(_runtime.Sun, 0, 2000);
+            // v1.3.0 v130-numeric-display: clamp + denominator both read the runtime
+            // LevelRuntime.SlotMachineWinningScore via SlotMachineProgressText (shared with
+            // the win/almost-there/progress-width checks); no display-side 2000 literal.
             var sunWord = _loc.Text("SUN", _loc.IsChinese ? "阳光" : "SUN");
             var slotColor = new Color(224f / 255f, 187f / 255f, 98f / 255f);
             if (_loc.IsChinese && _assets.Font("cn13") is { } cnSlotFont)
@@ -8722,7 +8738,7 @@ public partial class LevelScene : Control
                 // origin 520,566) shows `50/2000 太阳` (no spaces around '/') in gdi42 font4 = cn13 at
                 // 1.0, cell_w=xadvance-1, baseline 589 -> ink x645..727, y578..589. Anchor 686 = the
                 // captured ink centre (old cn12 `50 / 2000 太阳` at 679 was 120 px wide, ink 631..724).
-                var label = $"{slotSun}/2000 {sunWord}";
+                var label = SlotMachineProgressText(_runtime.Sun, sunWord, compactSlash: true);
                 var measure = CnV2FontText.Measure(cnSlotFont, label, 1f);
                 var bounds = cnSlotFont.InkBounds(label, 1f);
                 var originX = SlotMachineProgressLocalCenterX(chinese: true) - measure * 0.5f;
@@ -8734,7 +8750,7 @@ public partial class LevelScene : Control
                 var slotFont = _loc.IsChinese
                     ? _assets.Font("cn12") ?? _fontSmall ?? _fontHint ?? _fontSun
                     : _assets.Font("DwarvenTodcraft12") ?? _fontSmall ?? _fontHint ?? _fontSun;
-                DrawFontBaselineCentered(canvas, slotFont, $"{slotSun} / 2000 {sunWord}",
+                DrawFontBaselineCentered(canvas, slotFont, SlotMachineProgressText(_runtime.Sun, sunWord, compactSlash: false),
                     SlotMachineProgressLocalCenterX(_loc.IsChinese), 589f, 1f, slotColor);
             }
         }
@@ -8795,6 +8811,12 @@ public partial class LevelScene : Control
     // (158-headProgress+580, 572) = (738-headProgress, 572).
     internal static Rect2 FlagMeterHeadSourceRect => new(0, 0, 25, 25);
     internal static Rect2 FlagMeterHeadDstRect(int headAdvance) => new(738 - headAdvance, 572, 25, 25);
+
+    /// <summary>v1.3.0 v130-numeric-display: I,Zombie progress label "score / BrainCount word".
+    /// BrainCount is the same constant used by IZombieScoreBrain (progress width, award/unlock
+    /// gate) — no display-side literal 5.</summary>
+    internal static string IZombieProgressText(int score, string brainsWord) =>
+        $"{score} / {IZombieRules.BrainCount} {brainsWord}";
 
     private bool IsFlagMeterVisible() => _runtime.ProgressMeterVisible;
 
@@ -9042,7 +9064,8 @@ public partial class LevelScene : Control
                 // (drawArt=false); the live animated plant pose stays the separate child layer.
                 // Geometry/price origin are unchanged (SeedPacketLayout.CostOriginX/BaselineY).
                 _packetRenderer.Draw(canvas, seedId, AwardPacketRect.Position, 2f,
-                    SeedPacketStyle.Normal, _fontPrice, drawArt: false);
+                    SeedPacketStyle.Normal, _fontPrice,
+                    acceleratedPricePlus: _runtime.PacketUsesAcceleratedPricing(seedId), drawArt: false);
             }
             else
             {
@@ -9302,7 +9325,8 @@ public partial class LevelScene : Control
     /// (r21: SeedPacket_Larger + cached first frame ×1.0 + Pico129 cost ×2; no baked CN packet).</summary>
     private void DrawAwardPacketFallback(CanvasItem canvas, string seedId)
     {
-        _packetRenderer.Draw(canvas, seedId, AwardPacketRect.Position, 2f, SeedPacketStyle.Normal, _fontPrice);
+        _packetRenderer.Draw(canvas, seedId, AwardPacketRect.Position, 2f, SeedPacketStyle.Normal, _fontPrice,
+            acceleratedPricePlus: _runtime.PacketUsesAcceleratedPricing(seedId));
     }
 
     /// <summary>GameButton hover overlay: normal image stays, additive Glow layered above.</summary>

@@ -127,8 +127,15 @@ public sealed partial class LevelScene
         var bank = TransparentEdgeBleed.Load(_assets.Texture("SeedBank.png"), "SeedBank.png", this);
         if (bank != null) canvas.DrawTexture(bank, new Vector2(x, y));
         if (_fontSun != null)
-            _fontSun.DrawCentered(canvas, "0", new Vector2(x + 39f, 73.5f + y), 1f, Colors.Black);
+            _fontSun.DrawCentered(canvas, BeghouledStartingSunText(_plan.StartingSun),
+                new Vector2(x + 39f, 73.5f + y), 1f, Colors.Black);
     }
+
+    /// <summary>v1.3.0 v130-numeric-display: Beghouled intro bank shows the level's actual
+    /// StartingSun (1051 Board::InitLevel 1365-1369 / MiniGameCatalog.BEGHOULED sets 0), not a
+    /// display-side literal.</summary>
+    internal static string BeghouledStartingSunText(int startingSun) =>
+        startingSun.ToString(CultureInfo.InvariantCulture);
 
     private static float BeghouledEaseInOut(float t)
     {
@@ -178,10 +185,16 @@ public sealed partial class LevelScene
         // the port's cn_shared MATCHES string is 『达成』 (a different CN localisation), so use
         // the CN_V2 wording for the in-level label. EN keeps [MATCHES] = Matches.
         var matchesWord = _loc.IsChinese ? "比赛" : _loc.Text("MATCHES", "Matches");
-        var text = $"{_runtime.BeghouledScore} / 75 {matchesWord}";
+        var text = BeghouledProgressText(_runtime.BeghouledScore, matchesWord);
         DrawFontBaselineCentered(canvas, font, text, 679f, 589f, 1f,
             new Color(224f / 255f, 187f / 255f, 98f / 255f));
     }
+
+    /// <summary>v1.3.0 v130-numeric-display: "score / BeghouledWinningScore word". The
+    /// denominator is the same LevelRuntime.BeghouledWinningScore used by BeghouledScoreMatch
+    /// (cap at the threshold), BeghouledAlmostThere and the progress meter width.</summary>
+    internal static string BeghouledProgressText(int score, string matchesWord) =>
+        $"{score} / {LevelRuntime.BeghouledWinningScore} {matchesWord}";
 
     /// <summary>Challenge::DrawBeghouled 2087-2120: IMAGE_CRATER cel 1 at (gridX-8, gridY+40)
     /// for every eaten cell, then the original rotating 2x2 Twist overlay (alpha 128).

@@ -154,6 +154,11 @@ public sealed class RuntimeSeedPacketRenderer
     public SeedPacketFilterKind LastImitaterFilter { get; private set; }
     /// <summary>v1.1.2 diagnostic: base/cel/art identities and cost resolved for the last face.</summary>
     public string LastFaceBaseId { get; private set; } = string.Empty;
+    /// <summary>v1.3.0 v130-price-display diagnostic: exact price text of the last DrawCore
+    /// (e.g. "300" for the battle seed bank current cost, "250+" for the chooser/award/almanac
+    /// accelerated form), or empty when no price was drawn. Tests assert this against the
+    /// runtime GetCurrentPlantCost source.</summary>
+    public string LastCostText { get; private set; } = string.Empty;
     /// <summary>v1.1.3 diagnostic: effective graphics scale (root viewport canvas_items stretch)
     /// and the art source SeedPacketDrawSeed resolves for the last Actor/Reanim card.</summary>
     public float LastGraphicsScale { get; private set; } = 1f;
@@ -626,6 +631,24 @@ public sealed class RuntimeSeedPacketRenderer
             tint, clipRect);
     }
 
+    /// <summary>v1.3.0 v130-price-display: the exact price string Draw would print for these
+    /// inputs (empty when the card has no price / ShowPrice=false). Pure resolver text, no
+    /// drawing: displayCostOverride is the caller's live current cost (battle seed bank /
+    /// I,Zombie), acceleratedPricePlus the 1051 DrawSeedPacket 540 "base+" flag for
+    /// theUseCurrentCost=false callers. Self-tests assert this equals the runtime pricing source.</summary>
+    public string ResolveDisplayCostText(string cardId, string imitaterTargetId = "",
+        int? displayCostOverride = null, bool acceleratedPricePlus = false)
+    {
+        var resolved = SeedPacketPresentation.Resolve(_cards, cardId, imitaterTargetId,
+            displayCostOverride, null, FindCost, acceleratedPricePlus);
+        if (resolved is null)
+            return string.Empty;
+        var face = resolved.Value;
+        return face.ShowPrice && face.DisplayCost is { } value
+            ? SeedPacketLayout.CostText(value, face.CostPlusSuffix)
+            : string.Empty;
+    }
+
     /// <summary>
     /// Draw one packet by card id. Plant seed ids ("PEASHOOTER", "WALL_NUT", ...) and
     /// non-Actor card ids ("EXPLODE_O_NUT") both resolve through CardCatalog.
@@ -633,20 +656,24 @@ public sealed class RuntimeSeedPacketRenderer
     public void Draw(CanvasItem canvas, string cardId, Vector2 origin, float scale,
         SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null, float alpha = 1f,
         string imitaterTargetId = "", int? displayCostOverride = null, bool? showPriceOverride = null,
-        bool drawArt = true)
+        bool drawArt = true, bool acceleratedPricePlus = false)
     {
         if (canvas == null || string.IsNullOrWhiteSpace(cardId) || scale <= 0f || alpha <= 0f)
             return;
         // v1.1.2: every packet (catalog or centralized special card) goes through the single
         // SeedPacketPresentation resolver; this renderer no longer decides identity/target/
         // filter/cel/cost itself. Unknown ids keep the historical graceful fallback below.
+        // v1.3.0 v130-price-display: displayCostOverride is the caller's current price from the
+        // same runtime function that charges the card (1051 SeedPacket::Draw 618
+        // GetCurrentPlantCost); acceleratedPricePlus is the 1051 DrawSeedPacket 540 result for
+        // theUseCurrentCost=false callers (append "+" to the base price, e.g. "250+").
         var resolved = SeedPacketPresentation.Resolve(_cards, cardId, imitaterTargetId,
-            displayCostOverride, showPriceOverride, FindCost);
+            displayCostOverride, showPriceOverride, FindCost, acceleratedPricePlus);
         if (resolved is null)
         {
             var fallback = SeedPacketPresentation.FallbackIdentity(cardId, ResolveCost(null, cardId));
             resolved = SeedPacketPresentation.ResolveIdentity(fallback, string.Empty, _cards,
-                displayCostOverride, showPriceOverride, FindCost);
+                displayCostOverride, showPriceOverride, FindCost, acceleratedPricePlus);
         }
         DrawFace(canvas, resolved.Value, origin, scale, style, priceFont, clipRect, alpha, drawArt);
     }
@@ -784,6 +811,7 @@ public sealed class RuntimeSeedPacketRenderer
         SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect, float alpha = 1f,
         bool drawArt = true)
     {
+        LastCostText = string.Empty;
         var identity = face.BaseIdentity;
         var artIdentity = face.ArtIdentity;
         var imitationTarget = face.ImitationTarget;
@@ -1040,13 +1068,46 @@ public sealed class RuntimeSeedPacketRenderer
         // cost, callers may pass a position-specific override such as Beghouled).
         if (face.DisplayCost is not { } value)
             return;
-        var text = SeedPacketLayout.CostText(value);
+        // v1.3.0 v130-price-display: 1051 SeedPacket.cpp 537-554 DrawSeedPacket. The numeric
+        // value is the resolved display cost (battle bank: the runtime GetCurrentPlantCost
+        // override; non-battle: the live base PlantDef.Cost / Imitater target cost). The "+" is
+        // appended only for theUseCurrentCost=false callers whose resolved seed
+        // (Imitater -> copied target) passes Board::PlantUsesAcceleratedPricing.
+        var text = SeedPacketLayout.CostText(value, face.CostPlusSuffix);
+        LastCostText = text;
         // v1.1.8 v118-fonts: CN_V2 draws the packet price with the cn12 face (gdi42 font1)
         // using cell_w (= xadvance - 1) advances and the CN_V2 PICO129 ascent 12. Local
         // CN_V2 references: Almanac "100" ink x=41..56, y=150..157 for card (26,92) and
         // Last Stand bank "200" ink x=103..119, y=66..73 for card (88,8). EN 1051 keeps
         // PICO129 (ascent 10) unchanged.
         var cnV2Cost = string.Equals(priceFont.Name, CnV2FontText.PriceFontName, StringComparison.Ordinal);
+        if (cnV2Cost && face.CostPlusSuffix && !priceFont.Covers("+"))
+        {
+            // v1.3.0: the CN_V2 cn12 price face has no U+002B glyph (1543 chars, id 43 absent;
+            // cn12b/cn13/... are the same). 1051 PICO129 does have it (5x12 cell, xadvance 7 ->
+            // gdi42 cell_w 6, the same advance as a CN price digit). Draw the numeric part with
+            // the CN face and append the 1051 PICO129 "+" bitmap on the same baseline at the
+            // pen after the digits; total advance = digits cell_w sum + 6, still right-anchored
+            // at x + 32*scale. EN draws the whole "250+" string from PICO129 natively.
+            var plusFont = _assets.Font("Pico129");
+            if (plusFont != null && plusFont.TryGetGlyph('+', out var plusGlyph))
+            {
+                var digits = SeedPacketLayout.CostText(value);
+                var digitsAdvance = CnV2FontText.Measure(priceFont, digits, 1f);
+                var plusAdvance = Math.Max(1, plusGlyph.XAdvance - 1);
+                var mixedOriginX = SeedPacketLayout.CostOriginX(x, digitsAdvance + plusAdvance, scale);
+                var mixedBaselineY = SeedPacketLayout.CostBaselineY(y, SeedPacketLayout.CnCostAscent, scale);
+                var digitsBounds = priceFont.InkBounds(digits, scale);
+                CnV2FontText.Draw(canvas, priceFont, digits,
+                    new Vector2(mixedOriginX + digitsBounds.Left, mixedBaselineY + digitsBounds.Top), scale, Colors.Black);
+                var plusPenX = mixedOriginX + digitsAdvance * scale;
+                canvas.DrawTextureRectRegion(plusFont.Page,
+                    new Rect2(plusPenX + plusGlyph.XOffset * scale, mixedBaselineY + plusGlyph.YOffset * scale,
+                        plusGlyph.Width * scale, plusGlyph.Height * scale),
+                    new Rect2(plusGlyph.X, plusGlyph.Y, plusGlyph.Width, plusGlyph.Height), Colors.Black);
+                return;
+            }
+        }
         var advanceWidth = cnV2Cost ? CnV2FontText.Measure(priceFont, text, 1f) : priceFont.Measure(text, 1f);
         var originX = SeedPacketLayout.CostOriginX(x, advanceWidth, scale);
         var baselineY = SeedPacketLayout.CostBaselineY(y,
