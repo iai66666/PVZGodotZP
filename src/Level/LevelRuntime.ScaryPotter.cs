@@ -605,24 +605,14 @@ public sealed partial class LevelRuntime
     /// false, PARTICLE_SCREEN_FLASH at board centre.</summary>
     private void ScaryPotterPuzzleNextStageClear()
     {
-        if (!ResumeAudioSilent) Audio.PlaySfx("hugewave.ogg", -8f); // PlaySample(SOUND_HUGE_WAVE)
         _scaryPotterNextStageCounter = 0;
         _progressMeterWidth = 0;
-        if (Bridge is IActorHost host && Bridge is IActorCombatBridge combat)
-        {
-            foreach (var zombie in host.ZombieInstances)
-            {
-                if (zombie is null || !zombie.IsZombie || !zombie.IsAlive || zombie.IsPreview) continue;
-                zombie.DieWithLoot(); // DieNoLoot() without the DropLoot half (source RemoveAll-like sweep)
-            }
-            var plants = host.PlantInstances;
-            for (var i = 0; i < plants.Count; i++)
-            {
-                var plant = plants[i];
-                if (plant is null || !plant.IsPlant || !plant.IsAlive) continue;
-                combat.ApplyDamageToActor((int)plant.Handle, 1_000_000, DamageKind.Normal);
-            }
-        }
+        // v1.2.6: every on-board zombie (including dying/corpse/burned) DieNoLoot - no death
+        // clip, no loot, no shared RNG; every plant Die (RequestRemove); remove all actor nodes
+        // and transient FX/audio immediately (source PuzzleNextStageClear 4297-4350 sweep).
+        var removedActors = ClearPuzzleTransitionActorsAndEffects("scary-potter-puzzle-next-stage");
+        // PlaySample(SOUND_HUGE_WAVE) once; after the transient-audio sweep so it cannot be stopped by it.
+        if (!ResumeAudioSilent) Audio.PlaySfx("hugewave.ogg", -8f);
         CancelUsableSeedSelection(playDrop: false);
         _selectedCard = -1;
         _shovelSelected = false;
@@ -644,7 +634,8 @@ public sealed partial class LevelRuntime
         ClearBoardAdvice();
         SpawnScaryPotterScreenFlash();
         GD.Print($"LEVEL scary potter PuzzleNextStageClear -> stage={_scaryPotterStage} tick={BattleTick} " +
-                 $"usableSeeds={_usableSeedPackets.Count} pots={ScaryPotterPotCount} counter={_scaryPotterNextStageCounter}");
+                 $"usableSeeds={_usableSeedPackets.Count} pots={ScaryPotterPotCount} counter={_scaryPotterNextStageCounter} " +
+                 $"removedActors={removedActors} flashes={_puzzleScreenFlashes.Count}");
     }
 
     /// <summary>ScaryPotterIsCompleted after a kill or open triggers the same branch as source
@@ -679,6 +670,7 @@ public sealed partial class LevelRuntime
         // open is therefore not updated in the same 100 Hz tick.
         UpdateUsableSeedPackets();
         AdvanceScaryPotterShatterParticles();
+        AdvancePuzzleScreenFlashes();
         TickScaryPotterMallet();
         UpdateScaryPotterPlanternReveal();
         if (_scaryPotterEndlessAwardPending && !_coins.Any(coin => coin.Id == _scaryPotterEndlessAwardCoinId))
@@ -1255,10 +1247,16 @@ public sealed partial class LevelRuntime
         }
     }
 
+    /// <summary>Challenge::SpawnLevelAward/PuzzleNextStageClear AddTodParticle(400,300,
+    /// RENDER_LAYER_TOP, PARTICLE_SCREEN_FLASH): dedicated top-level flash list (drawn by the
+    /// scene PuzzleScreenFlashParticles layer above every actor, below HUD), NOT the
+    /// RENDER_LAYER_GROUND VaseShatter shard list. Advanced once per Battle tick by
+    /// AdvancePuzzleScreenFlashes().</summary>
     private void SpawnScaryPotterScreenFlash()
     {
         if (!ParticleCatalog.TryGet("screen_flash", out var definition)) return;
-        _scaryPotterShatterParticles.Add(new ParticleEffectState(definition, 400f, 300f,
+        _puzzleScreenFlashes.Add(new ParticleEffectState(definition, 400f, 300f,
             unchecked((uint)BattleTick * 2654435761u ^ 0x53435246u)));
+        PuzzleScreenFlashSpawnCount++;
     }
 }

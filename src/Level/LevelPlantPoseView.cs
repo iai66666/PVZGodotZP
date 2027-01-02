@@ -38,6 +38,10 @@ namespace PVZGodotZP.Level;
 public partial class LevelPlantPoseView : Node2D
 {
     private Vector2 _visualOffset;
+    // Cache origin X of the configured pose (120x120 ReanimatorCache frame coordinate of the
+    // reanim origin; default CachedFramePadding = 20). v1.2.6: ApplyMirrorXInPlace derives the
+    // 1051 mirror translation from it instead of assuming the default origin.
+    private float _cacheOriginX = SeedPacketLayout.CachedFramePadding;
     // ReanimationLawn.cpp:102: DrawReanimatorFrame always hides the waterline track in a
     // cached frame (live plants do not). It is a cache-only rule, not a per-seed switch.
     private static readonly string[] CacheOnlyHiddenTracks = { "anim_waterline" };
@@ -86,6 +90,7 @@ public partial class LevelPlantPoseView : Node2D
         foreach (var extraHead in _extraHeads) extraHead.QueueFree();
         _extraHeads.Clear();
         _visualOffset = Vector2.Zero;
+        _cacheOriginX = SeedPacketLayout.CachedFramePadding;
         Visible = false;
     }
 
@@ -265,7 +270,8 @@ public partial class LevelPlantPoseView : Node2D
         // therefore places the cached pose at +12,+12 with scale .8 — the same visual origin
         // the planted ActorSprite gets from its Reanim definition; defaults are 0,0 and 1.
         const float padding = SeedPacketLayout.CachedFramePadding;
-        _visualOffset = new Vector2((cacheOriginX ?? padding) - padding,
+        _cacheOriginX = cacheOriginX ?? padding;
+        _visualOffset = new Vector2(_cacheOriginX - padding,
             (cacheOriginY ?? padding) - padding);
         var scaleX = cacheScaleX ?? 1f;
         var scaleY = cacheScaleY ?? 1f;
@@ -274,17 +280,23 @@ public partial class LevelPlantPoseView : Node2D
         Visible = false;
     }
 
-    /// <summary>v1.1.0 SEED_LEFTPEATER draw transform (Plant.cpp 2793-2797: aOffsetX += 80*mScaleX;
-    /// mScaleX *= -1) for the cached-frame ghost/preview: mirror the 120x120 cached reanim in
-    /// place about its centre. The cache origin is CachedFramePadding (20) at scale 1, so the
-    /// transform (negate X scale, shift +80*scaleX) maps the cache rect onto itself flipped.
-    /// The caller invokes this only for CardIdentity.MirrorX after (re)configuring the pose.</summary>
+    /// <summary>v1.1.0/v1.2.6 SEED_LEFTPEATER draw transform (1051 Plant::DrawSeedType 4181-4185:
+    /// aOffsetX += mScaleX*80; aSeedG.mScaleX *= -1, then DrawCachedPlant/TodDrawImageScaledF with
+    /// graphics scale 1 for the ghost/preview). With the cached frame pixel p = cacheOrigin +
+    /// cacheScale*r, the mirrored screen x is thePos + 80 - (aOffsetX + p) = thePos + 100 -
+    /// cacheOrigin - cacheScale*r (DrawCachedPlant aOffsetX = -20), while this view before mirroring
+    /// draws thePos + (cacheOrigin - 20) + cacheScale*r. The mirror therefore negates Scale.X (r
+    /// coefficient) and shifts the visual offset by 120 - 2*cacheOrigin: exactly +80 (thepos + 80 - r)
+    /// for LEFTPEATER's default origin 20 / scale 1, where the frame maps onto itself flipped.
+    /// v1.1.0 used 80*Scale.X, which only matches the source for origin 20 / scale 1 (the only
+    /// MirrorX card currently) and is wrong for any other cache origin. The caller invokes this only
+    /// for CardIdentity.MirrorX after (re)configuring the pose.</summary>
     public void ApplyMirrorXInPlace()
     {
         if (!IsConfigured) return;
         var scaleX = Scale.X;
         Scale = new Vector2(-scaleX, Scale.Y);
-        _visualOffset += new Vector2(80f * scaleX, 0f);
+        _visualOffset += new Vector2(120f - 2f * _cacheOriginX, 0f);
     }
 
     /// <summary>Place the pose at its logical board origin (actor OriginX/Y before visual offsets).</summary>

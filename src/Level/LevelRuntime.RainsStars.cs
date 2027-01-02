@@ -380,6 +380,7 @@ var reward = BuildMiniGameAwardReward(kind);
         if (!SeeingStarsActive)
             return;
         AdvanceScaryPotterShatterParticles();
+        AdvancePuzzleScreenFlashes();
     }
 
     /// <summary>Seeing Stars: Board::IsContinuousChallenge keeps the final (40th) wave

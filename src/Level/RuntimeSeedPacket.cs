@@ -775,14 +775,26 @@ public sealed class RuntimeSeedPacketRenderer
                 {
                     var sx = artTexture.GetWidth() / artRect.Size.X;
                     var sy = artTexture.GetHeight() / artRect.Size.Y;
-                    var srcRect = new Rect2((ix0 - artRect.Position.X) * sx, (iy0 - artRect.Position.Y) * sy,
-                        (ix1 - ix0) * sx, (iy1 - iy0) * sy);
+                    var srcTop = (iy0 - artRect.Position.Y) * sy;
+                    var srcW = (ix1 - ix0) * sx;
+                    var srcH = (iy1 - iy0) * sy;
                     if (artIdentity.MirrorX)
+                    {
+                        // v1.2.6: the illustration pass mirrors the frame inside artRect
+                        // (1051 Plant::DrawSeedType 4181-4185), so canvas [ix0, ix1] shows the
+                        // source range starting at texW - (ix1 - artRect.X) * sx. The v1.1.0 code
+                        // passed the un-mirrored range here; together with the broken flipped
+                        // helper the dark pass either drew nothing (Godot 4.8 drops negative-width
+                        // rects) or darkened the opposite-facing silhouette.
+                        var mirroredSrcX = artTexture.GetWidth() - (ix1 - artRect.Position.X) * sx;
                         DrawTextureRegionFlippedClipped(canvas, artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
-                            srcRect, darkTint, clipRect);
+                            new Rect2(mirroredSrcX, srcTop, srcW, srcH), darkTint, clipRect);
+                    }
                     else
+                    {
                         DrawTextureRegionClipped(canvas, artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
-                            srcRect, darkTint, clipRect);
+                            new Rect2((ix0 - artRect.Position.X) * sx, srcTop, srcW, srcH), darkTint, clipRect);
+                    }
                 }
             }
         }
@@ -1013,29 +1025,50 @@ public sealed class RuntimeSeedPacketRenderer
         canvas.DrawTextureRectRegion(texture, visibleDest, visibleSrc, tint);
     }
 
-    /// <summary>v1.1.0 hidden-plant mirror (SEED_LEFTPEATER): draw texture region horizontally
-    /// flipped inside dest, honouring the same optional clip rectangle as the normal path.</summary>
+    /// <summary>v1.1.0/v1.2.6 hidden-plant mirror (SEED_LEFTPEATER, 1051 Plant::DrawSeedType
+    /// 4181-4185 + ReanimatorCache::DrawCachedPlant/TodDrawImageScaledF): draw <paramref name="src"/>
+    /// horizontally mirrored inside <paramref name="dest"/> (source left edge lands on the dest right
+    /// edge), honouring the same optional clip rectangle (g-&gt;SetClipRect) as the normal path.
+    /// v1.2.6: Godot 4.8 drops DrawTextureRect/DrawTextureRectRegion calls whose destination width is
+    /// negative (pixel probe: both halves stay background), which made every LEFTPEATER illustration
+    /// (usable vase packet, Plantern reveal) invisible. The mirror is now submitted through the
+    /// CanvasItem-local transform matrix: world x = dest.Right - local x, then reset to identity. The
+    /// clipped slice is mapped through TryClipFlippedRegion so the surviving source range is the one
+    /// the full mirror shows in that destination slice (v1.1.0 mixed visibleDest/visibleSrc).</summary>
     private static void DrawTextureRegionFlippedClipped(CanvasItem canvas, Texture2D texture, Rect2 dest,
         Rect2 src, Color tint, Rect2? clipRect)
     {
-        if (clipRect is { } clip)
-        {
-            if (!TryClipRegion(dest, src, clip, out var visibleDest, out var visibleSrc)) return;
-            var dx = visibleDest.Position.X - dest.Position.X;
-            var dy = visibleDest.Position.Y - dest.Position.Y;
-            var flippedDest = new Rect2(dest.Position.X + dest.Size.X - dx - visibleDest.Size.X,
-                visibleDest.Position.Y, visibleDest.Size.X, visibleDest.Size.Y);
-            var sx = src.Size.X / dest.Size.X;
-            var sy = src.Size.Y / dest.Size.Y;
-            var srcDx = visibleSrc.Position.X - src.Position.X;
-            var flippedSrc = new Rect2(src.Position.X + src.Size.X - srcDx - visibleSrc.Size.X,
-                visibleSrc.Position.Y, visibleSrc.Size.X, visibleSrc.Size.Y);
-            _ = dy; _ = sx; _ = sy;
-            canvas.DrawTextureRectRegion(texture, flippedDest, flippedSrc, tint);
+        if (!TryClipFlippedRegion(dest, src, clipRect, out var drawDest, out var drawSrc))
             return;
-        }
-        canvas.DrawTextureRectRegion(texture,
-            new Rect2(dest.Position.X + dest.Size.X, dest.Position.Y, -dest.Size.X, dest.Size.Y), src, tint);
+        // local (0,0) maps to (drawDest.Right, drawDest.Top); local +x maps to world -x.
+        canvas.DrawSetTransformMatrix(new Transform2D(new Vector2(-1f, 0f), new Vector2(0f, 1f),
+            new Vector2(drawDest.Position.X + drawDest.Size.X, drawDest.Position.Y)));
+        canvas.DrawTextureRectRegion(texture, new Rect2(0f, 0f, drawDest.Size.X, drawDest.Size.Y), drawSrc, tint);
+        canvas.DrawSetTransformMatrix(Transform2D.Identity);
+    }
+
+    /// <summary>v1.2.6 pure geometry for the mirrored path: intersect dest with the optional clip,
+    /// then express the surviving destination slice as the source slice that the mirrored image
+    /// shows there (source x = src.Right - (visible.Right - dest.X) * src.W / dest.W). The darkening
+    /// pass and the self-tests use the same function, so the numeric mapping is tested directly.</summary>
+    internal static bool TryClipFlippedRegion(Rect2 dest, Rect2 src, Rect2? clipRect,
+        out Rect2 drawDest, out Rect2 drawSrc)
+    {
+        drawDest = default;
+        drawSrc = default;
+        if (dest.Size.X <= 0f || dest.Size.Y <= 0f || src.Size.X <= 0f || src.Size.Y <= 0f)
+            return false;
+        var visible = dest;
+        if (clipRect is { } clip && !TryClipRegion(dest, src, clip, out visible, out _))
+            return false;
+        var sx = src.Size.X / dest.Size.X;
+        var sy = src.Size.Y / dest.Size.Y;
+        drawDest = visible;
+        drawSrc = new Rect2(
+            src.Position.X + src.Size.X - (visible.End.X - dest.Position.X) * sx,
+            src.Position.Y + (visible.Position.Y - dest.Position.Y) * sy,
+            visible.Size.X * sx, visible.Size.Y * sy);
+        return true;
     }
 
     private static void DrawSolidRectClipped(CanvasItem canvas, Rect2 rect, Color color, Rect2? clipRect)

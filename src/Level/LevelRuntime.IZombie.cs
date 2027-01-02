@@ -413,6 +413,8 @@ public sealed partial class LevelRuntime
     private void TickIZombie()
     {
         if (!IZombieActive) return;
+        // EffectSystem::Update: the one-shot RENDER_LAYER_TOP screen_flash advances every tick.
+        AdvancePuzzleScreenFlashes();
         if (_izombieOutOfMoneyCounter > 0) _izombieOutOfMoneyCounter--;
         if (Phase == LevelPhase.Battle && _izombieSeedBankY < 0f)
             _izombieSeedBankY = Math.Min(0f, _izombieSeedBankY + 87f / 250f);
@@ -791,32 +793,39 @@ public sealed partial class LevelRuntime
     /// IZombieInitLevel for the new stage (last: new brains + Endless layout RNG).</summary>
     private void IZombiePuzzleNextStageClear()
     {
-        if (Bridge is IActorCombatBridge combat)
-        {
-            foreach (var snapshot in combat.SnapshotActors())
-            {
-                if (!snapshot.IsAlive) continue;
-                if (snapshot.IsZombie)
-                    combat.ApplyDamageToActor(snapshot.Handle, 1_000_000, DamageKind.Normal);
-                else if (snapshot.IsPlant)
-                    combat.ApplyDamageToActor(snapshot.Handle, 1_000_000, DamageKind.Shovel);
-            }
-        }
+        _izombieNextStageCounter = 0;
+        _progressMeterWidth = 0;
+        // v1.2.6 Challenge::PuzzleNextStageClear 4297-4350 sweep: every on-board zombie
+        // (including dying/corpse/burned) DieNoLoot (no death clip, no loot, no RNG), every
+        // plant Die (RequestRemove), every actor node removed immediately and every transient
+        // FX sibling node / particle system / transient gameplay sound cleared. Then
+        // PlaySample(SOUND_HUGE_WAVE) once (source order: at the top of the sweep; the port
+        // clears transient audio first so the huge-wave cue is not stopped by its own sweep).
+        var removedActors = ClearPuzzleTransitionActorsAndEffects("izombie-puzzle-next-stage");
+        if (!ResumeAudioSilent) Audio.PlaySfx("hugewave.ogg", -8f); // SOUND_HUGE_WAVE, exactly once
+        // Coin sweep: COIN_USABLE_SEED_PACKET Die(); all other coins TryAutoCollectAfterLevelAward().
+        // I,Zombie has no usable seed packets (Scary Potter only); the whitelist also leaves the
+        // level-award money/diamond bags alone so no money due to the player is swallowed.
+        AutoCollectMoneyAfterLevelAward();
         _izombieStage++;
         _izombieScore = 0;
-        _progressMeterWidth = 0;
-        _izombieNextStageCounter = 0;
         _izombieAwardSpawned = false;
+        _izombieEndlessAwardPending = false;
+        _izombieEndlessAwardCoinId = -1;
         _izombieSelectedSlot = -1;
         _izombiePlants.Clear();
         _izombieOccupied.Clear();
+        // GridItemDie: every brain GridItem is removed; IZombieInitLevel below repopulates.
         _izombieBrains.Clear();
         ClearBoardAdvice();
         _izombieSeedBankY = 0f;
-        IZombieSetupStage();
+        // Source order: AddTodParticle(400,300,RENDER_LAYER_TOP,PARTICLE_SCREEN_FLASH) inside
+        // PuzzleNextStageClear, then the caller runs IZombieInitLevel/ScaryPotterPopulate.
         SpawnScaryPotterScreenFlash();
+        IZombieSetupStage();
         GD.Print($"LEVEL izombie next stage={_izombieStage} streak={_izombieClearedStages} " +
-                 $"plants={_izombiePlants.Count} brains={IZombieBrainsLeft} tick={BattleTick}");
+                 $"plants={_izombiePlants.Count} brains={IZombieBrainsLeft} tick={BattleTick} " +
+                 $"removedActors={removedActors} flashes={_puzzleScreenFlashes.Count}");
     }
 
     /// <summary>v1.1.0 V110-42: Zombie::EatPlant 7020-7028. Called from ActorSimulation.ApplyDamage

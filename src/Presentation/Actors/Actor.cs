@@ -206,14 +206,17 @@ public abstract partial class Actor : Node2D
         _healthOverlayLabel = null;
     }
 
-    /// <summary>R165 original SEED_LEFTPEATER draw transform (Plant.cpp 2793-2797):
-    /// aOffsetX += 80*mScaleX; mScaleX *= -1. Mirrors the REPEATER reanim around actor.X+80.</summary>
+    /// <summary>R165 original SEED_LEFTPEATER draw transform (Plant.cpp 2793-2797 / UpdateReanim
+    /// 2816-2820): aOffsetX += 80*mScaleX; mScaleX *= -1. Mirrors the REPEATER reanim around
+    /// actor.X+80. v1.2.6 v1126-leftpeater-actor: the mirror is persistent ActorSprite state
+    /// now; the old one-shot Sprite.Position += 80 was lost on the next ApplyDrawPosition
+    /// (SetAltitude(0) runs from every PlantActor.ApplyVisualState), leaving Scale.X=-1 around
+    /// x=0 and shifting the whole visual one 80px cell to the left. Idempotent (a second call
+    /// is a no-op).</summary>
     public void ApplyLeftFacingShooterVisual()
     {
         if (Sprite is null || !State.LeftFacingShooter) return;
-        var scaleX = Sprite.Scale.X;
-        Sprite.Scale = new Vector2(-scaleX, Sprite.Scale.Y);
-        Sprite.Position += new Vector2(80f * scaleX, 0f);
+        Sprite.EnableLeftPeaterMirror();
     }
 
     protected abstract ActorSprite CreateSprite();

@@ -23,6 +23,7 @@ public sealed partial class LevelScene
     private Node2D? _scaryPotterMalletLayer;
     private ReanimPlayer? _scaryPotterMalletPlayer;
     private ParticleStateLayer? _scaryPotterShatterLayer;
+    private ParticleStateLayer? _puzzleScreenFlashLayer;
     private bool _scaryPotterMalletWasVisible;
     private string _scaryPotterMalletAnimation = string.Empty;
     private int _scaryPotterRakeChargesApplied;
@@ -122,8 +123,29 @@ public sealed partial class LevelScene
         _scaryPotZombieViewports[zombieId] = viewport;
         return viewport;
     }
+    /// <summary>v1.2.6 v1126-puzzle-transitions: PARTICLE_SCREEN_FLASH at RENDER_LAYER_TOP
+    /// (1051 PuzzleNextStageClear / SpawnLevelAward AddTodParticle(400,300,RENDER_LAYER_TOP,
+    /// PARTICLE_SCREEN_FLASH)). Kept as a dedicated top-level ParticleStateLayer above every
+    /// actor and below the HUD (same slot as the Beghouled screen flash) with
+    /// IncludeFullscreenParticles=true because screen_flash has particleFlags 512
+    /// (PARTICLE_FULLSCREEN). Source list: LevelRuntime.PuzzleScreenFlashes.
+    private void EnsurePuzzleScreenFlashLayer()
+    {
+        if (_puzzleScreenFlashLayer is not null && GodotObject.IsInstanceValid(_puzzleScreenFlashLayer)) return;
+        _puzzleScreenFlashLayer = new ParticleStateLayer
+        {
+            Name = "PuzzleScreenFlashParticles",
+            ZIndex = LevelLayerZ.TopParticle,
+            IncludeFullscreenParticles = true,
+            TextureResolver = _assets.Texture,
+            Source = () => _runtime != null ? _runtime.PuzzleScreenFlashes : Array.Empty<ParticleEffectState>(),
+        };
+        AddChild(_puzzleScreenFlashLayer);
+    }
+
     private void EnsureScaryPotterLayers()
     {
+        EnsurePuzzleScreenFlashLayer();
         EnsureRakeLayers();
         if (_plan.ScaryPotter is null)
         {
@@ -484,8 +506,20 @@ public sealed partial class LevelScene
             // v1.1.0: SEED_LEFTPEATER packet art is the REPEATER illustration mirrored in place
             // (CardCatalog identity LEFTPEATER, mirrorX; Plant::DrawSeedType 4181-4184).
             var packetArtId = packet.SeedId;
+            // v1.2.6 fix-usable-packet-scale: 1051 Coin::Draw 965-985 COIN_USABLE_SEED_PACKET calls
+            // DrawSeedPacket(g,(int)mPosX,(int)mPosY,mUsableSeedType,SEED_NONE,0.0f,aGrayness,false,false)
+            // WITHOUT reading mScale/SetScale (mScale only drives the FROM_PLANT fall simulation;
+            // only COIN_FINAL_SEED_PACKET explicitly SetScale). packet.Scale therefore stays a pure
+            // runtime simulation/FullState field and must NOT scale the drawn packet: it is always
+            // the full 50x70 card (1.0f) from the first visible frame.
             _packetRenderer.Draw(canvas, packetArtId, new Vector2(packet.X, packet.Y),
-                packet.Scale, style, _fontPrice, null, alpha);
+                UsableSeedPacketRenderScale(packet.Scale), style, _fontPrice, null, alpha);
         }
     }
+
+    /// <summary>1051 Coin::Draw 965-985: COIN_USABLE_SEED_PACKET draws the full 1x packet
+    /// regardless of the COIN_MOTION_FROM_PLANT mScale (0.4 -> 1.0) simulation field. Kept as a
+    /// named helper so the selftest can pin the constant without a renderer.
+    internal const float UsableSeedPacketDrawScale = 1f;
+    internal static float UsableSeedPacketRenderScale(float simulationScale) => UsableSeedPacketDrawScale;
 }

@@ -578,6 +578,11 @@ public sealed partial class ActorSceneBridge
         if (e.ActorFields != null) ActorStateCodecV1125.DecodeFields(actor, e.ActorFields, null);
         if (actor.Sprite is { } spriteAgain && e.SpriteFields != null)
             ActorStateCodecV1125.DecodeFields(spriteAgain, e.SpriteFields, null);
+        // v1.2.6: SyncVisualFrame is state-driven and writes derived ActorInstance fields
+        // (VisualMuzzleX/Y from the current visual pose in particular). The saved state fields
+        // are authoritative for the paused picture and the next tick, so write them back once
+        // more after the refresh pass (mirrored LEFTPEATER muzzle differed without this).
+        ActorStateCodecV1125.DecodeFields(state, e.StateFields, refs);
 
         // 6) Dynamic player creation happened above; match saved players by relative node path.
         var restoredPaths = new HashSet<string>(StringComparer.Ordinal);

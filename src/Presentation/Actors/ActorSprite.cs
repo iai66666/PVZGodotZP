@@ -84,6 +84,17 @@ public abstract partial class ActorSprite : Node2D
     private float _headSpeed = 1f;
     private Vector2 _basePosition;
     private float _drawHeightOffsetY;
+    // v1.2.6 v1126-leftpeater-actor: persistent SEED_LEFTPEATER mirror (Plant::UpdateReanim
+    // 2816-2820: aOffsetX += 80*aScaleX; aScaleX *= -1). The +80 offset is stored here instead
+    // of mutating Position once, so every later ApplyDrawPosition (SetAltitude(0) runs from
+    // PlantActor.ApplyVisualState every frame, plus draw-height/floating/squish updates) keeps
+    // the source transform. _leftPeaterOffsetX uses the pre-mirror X scale exactly like source.
+    private bool _leftPeaterMirror;
+    private float _leftPeaterOffsetX;
+    /// <summary>True when the SEED_LEFTPEATER reanim mirror is active on this sprite.</summary>
+    public bool LeftPeaterMirror => _leftPeaterMirror;
+    /// <summary>Mirror base X offset (80 * pre-mirror X scale); 0 for ordinary actors.</summary>
+    public float LeftPeaterOffsetX => _leftPeaterOffsetX;
     // R50: dynamic PlantFlowerPotHeightOffset delta applied after Configure (FlowerPot covered/uncovered).
     private float _dynamicDrawHeightOffsetY;
     private Vector2 _dynamicShadowOffset;
@@ -199,6 +210,8 @@ public abstract partial class ActorSprite : Node2D
         _drawHeightOffsetY = drawHeightOffsetY;
         _dynamicDrawHeightOffsetY = 0f;
         _floatingOffsetY = 0f;
+        _leftPeaterMirror = false;
+        _leftPeaterOffsetX = 0f;
         RuntimeZombieScale = float.IsFinite(runtimeZombieScale) && runtimeZombieScale > 0f ? runtimeZombieScale : 1f;
         var totalScaleX = visual.ScaleX * RuntimeZombieScale;
         var totalScaleY = visual.ScaleY * RuntimeZombieScale;
@@ -1463,7 +1476,9 @@ public abstract partial class ActorSprite : Node2D
             _squishedPose = true;
             _squishedDropY = dropY;
             // Exact source SetScale(1.0f, 0.25f, 0.0f, 0.0f): absolute X=1, Y=.25.
-            Scale = new Vector2(1f, 0.25f);
+            // v1.2.6: the squished Plant::Draw uses DrawSeedType, which mirrors SEED_LEFTPEATER
+            // with the same aOffsetX += 80*aScaleX; aScaleX *= -1: keep the negative X sign.
+            Scale = new Vector2(_leftPeaterMirror ? -1f : 1f, 0.25f);
         }
         else
         {
@@ -1490,7 +1505,29 @@ public abstract partial class ActorSprite : Node2D
 
     private void ApplyDrawPosition()
     {
-        Position = _basePosition + new Vector2(_drawOffsetX, -_altitude + _drawOffsetY + _floatingOffsetY + (_squishedPose ? _squishedDropY : 0f));
+        Position = _basePosition + new Vector2(_drawOffsetX + _leftPeaterOffsetX,
+            -_altitude + _drawOffsetY + _floatingOffsetY + (_squishedPose ? _squishedDropY : 0f));
+    }
+
+    /// <summary>
+    /// v1.2.6 v1126-leftpeater-actor: 1051 Plant::UpdateReanim 2816-2820 for SEED_LEFTPEATER:
+    ///   aOffsetX += 80.0f * aScaleX; aScaleX *= -1.0f;
+    /// then SetPosition(aOffsetX, aOffsetY) + OverrideScale(aScaleX, aScaleY). This is the only
+    /// place that flips the sprite: the +80*pre-mirror-scale offset becomes persistent sprite
+    /// state consumed by ApplyDrawPosition, and X scale is negated once. Idempotent.
+    /// </summary>
+    public void EnableLeftPeaterMirror()
+    {
+        if (_leftPeaterMirror) return;
+        var baseScaleX = Scale.X;
+        _leftPeaterOffsetX = 80f * baseScaleX;
+        _leftPeaterMirror = true;
+        Scale = new Vector2(-baseScaleX, Scale.Y);
+        ApplyDrawPosition();
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        UpdateShadowTransform(parentScaleX, parentScaleY);
+        Body?.RefreshClipWorldAnchor();
     }
 
     /// <summary>
@@ -1715,6 +1752,15 @@ public abstract partial class ActorSprite : Node2D
         var headSpace = Head is null ? null : new PlayerTrackSpace(this, Head);
         var bodySpace = Body is null ? null : new PlayerTrackSpace(this, Body);
         MuzzleSolver.TryResolve(_muzzle, headSpace, bodySpace, out var point);
+        // v1.2.6 v1126-leftpeater-actor: OffsetInPixels board-pixel offsets are added AFTER the
+        // space transform (GetTrackOriginLocal), so for the mirrored SEED_LEFTPEATER the raw
+        // +24 muzzle offset would point to the unmirrored side. 1051 Plant::Fire 4641-4647 uses
+        // mX - GetPeaHeadOffset().X + 27; the mirrored mouth local is 80-(stem+24) = 56-stem,
+        // and the existing ReleaseShot formula mX + muzzleX - 29 then lands on 27-stem. Mirror
+        // the pixel offset's X contribution once here (only when the mirror is active and the
+        // offset is resolved in board pixels; track-space offsets are already mirrored by Scale.X).
+        if (_leftPeaterMirror && _muzzle is { OffsetInPixels: true } mirroredMuzzle)
+            point = new ActorPoint(point.X - 2f * mirroredMuzzle.OffsetX, point.Y);
         _lastMuzzle = new Vector2(point.X, point.Y);
         _hasMuzzle = true;
     }

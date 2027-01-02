@@ -3077,6 +3077,9 @@ public partial class LevelScene
         RunV1125SceneResumeSelfTests(); // v1.2.5 v1125-scene-resume (r165)
         RunResumeStoreV125SelfTests(); // v1.2.5 v1125-runtime-state: independent level_resume.json + legacy migration
         RunFullStateV125SelfTests(); // v1.2.5 v1125-runtime-state: LevelRuntime full-state capture/restore + codec V1/V2
+        RunPuzzleTransitionV126SelfTests(); // v1.2.6 v1126-puzzle-transitions (r165): IZ/SP endless stage clear sfx/corpses/top screen flash
+        RunLeftPeaterActorV126SelfTests(); // v1.2.6 v1126-leftpeater-actor (r163): LEFTPEATER persistent mirror/bbox/muzzle + puzzle stage-clear bridge sweep
+        RunLeftPeaterV126SelfTests(); // v1.2.6 v1126-leftpeater-packet (r95): LEFTPEATER packet mirror/clip/dark + preview transform
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

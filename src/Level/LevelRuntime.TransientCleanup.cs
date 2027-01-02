@@ -1,6 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Reanim;
 
@@ -85,6 +89,7 @@ public sealed partial class LevelRuntime
         _scaryPotterShatterParticles.Clear();
         _whackPows.Clear();
         _beghouledScreenFlashes.Clear();
+        _puzzleScreenFlashes.Clear();
         _pendingDancerRiseFx.Clear();
         _screenFlashes.Clear();
         ResetScreenEffects();
@@ -94,6 +99,74 @@ public sealed partial class LevelRuntime
         LastTransientCleanupSummary = $"reason={reason} projectiles={projectiles} trails={trails} rain={rain} " +
             $"presentationNodes={nodes} audioVoicesStopped={audioStopped}";
         GD.Print($"LEVEL transient cleanup {LastTransientCleanupSummary}");
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // v1.2.6 v1126-puzzle-transitions: PARTICLE_SCREEN_FLASH at RENDER_LAYER_TOP.
+    // 1051 PuzzleNextStageClear / SpawnLevelAward both call
+    // AddTodParticle(BOARD_WIDTH/2, BOARD_HEIGHT/2, RENDER_LAYER_TOP, PARTICLE_SCREEN_FLASH).
+    // The old shared _scaryPotterShatterParticles list is the RENDER_LAYER_GROUND VaseShatter
+    // layer (ZIndex -5, below actors) and is not even drawn/advanced by IZ; screen flashes now
+    // live in this dedicated list drawn by the top-level scene ParticleStateLayer with
+    // IncludeFullscreenParticles=true (particleFlags 512) and advanced once per Battle tick by
+    // the IZ / SP / SeeingStars / SlotMachine mode ticks.
+    // ---------------------------------------------------------------------------------------
+    private readonly List<ParticleEffectState> _puzzleScreenFlashes = new();
+    public IReadOnlyList<ParticleEffectState> PuzzleScreenFlashes => _puzzleScreenFlashes;
+    public int PuzzleScreenFlashSpawnCount { get; private set; }
+
+    private void AdvancePuzzleScreenFlashes()
+    {
+        for (var i = _puzzleScreenFlashes.Count - 1; i >= 0; i--)
+        {
+            var state = _puzzleScreenFlashes[i];
+            if (!state.HasPresentedFirstFrame) continue;
+            state.Step();
+            if (state.Finished) _puzzleScreenFlashes.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Challenge::PuzzleNextStageClear sweep (Challenge.cpp 4297-4350): every on-board
+    /// zombie including dying/burned/corpse phases DieNoLoot() (no death animation, no loot, no
+    /// RNG), every on-board plant Die() (port RequestRemove), then the presentation is removed
+    /// immediately: every actor node (active + dying/corpse + staged/pending children still
+    /// parented under the entity layer) is detached/QueueFree'd, bridge dying counters / pending
+    /// spawn requests / staged actors / health labels are cleared, and every transient FX list +
+    /// global sibling FX node (LimbParticle/AshCorpse/OneShotReanim/ParticleEffectNode) +
+    /// transient gameplay sound is cleared through ClearTransientEffectsAndAudio. Never touches
+    /// living next-stage state (coins, pots, brains, cards) and never consumes the shared RNG
+    /// (ActorSimulation.DieNoLoot / RequestRemove only).</summary>
+    private int ClearPuzzleTransitionActorsAndEffects(string reason)
+    {
+        var removed = 0;
+        if (Bridge is IActorHost host && Bridge is IActorCombatBridge)
+        {
+            // Materialise the lists first: DieNoLoot reports Died events but never mutates the
+            // bridge lists synchronously; defensive ToList keeps this stable.
+            foreach (var zombie in host.ZombieInstances.ToList())
+            {
+                if (zombie is null || !zombie.IsZombie || zombie.RemoveRequested) continue;
+                if (!(zombie.IsAlive || zombie.IsBobsledBurned || zombie.IsBurnedPhase || zombie.Phase == ActorPhase.Dying)) continue;
+                ActorSimulation.DieNoLoot(zombie, host);
+            }
+            foreach (var plant in host.PlantInstances.ToList())
+            {
+                if (plant is null || !plant.IsPlant || plant.RemoveRequested) continue;
+                plant.RequestRemove();
+            }
+        }
+        if (Bridge is ActorSceneBridge scene)
+        {
+            // r163 v1.2.6 ActorSceneBridge.RemoveAllActorsForPuzzleStageClear: removes every
+            // active/staged/pending/leftover actor node immediately (incl. dying/corpse/burned),
+            // clears _dyingTicks/_requests/_pendingSummons/_stagedActors, actor caches, ground
+            // shadow items and health overlay labels; no RNG/audio/event.
+            removed = scene.RemoveAllActorsForPuzzleStageClear();
+        }
+        // Clears projectiles/trails/persistent particle systems, the ground VaseShatter list,
+        // every global transient FX sibling node and transient gameplay audio (music untouched).
+        ClearTransientEffectsAndAudio(reason);
+        return removed;
     }
 
     private int ClearTransientPresentationNodes()

@@ -115,6 +115,7 @@ public sealed partial class LevelRuntime
             _slotMachineOutOfMoneyCounter--;
         // EffectSystem::Update for the one-shot SpawnLevelAward PARTICLE_SCREEN_FLASH.
         AdvanceScaryPotterShatterParticles();
+        AdvancePuzzleScreenFlashes();
         // COIN_USABLE_SEED_PACKET falls/moves in Coin::Update, before wave ticking.
         UpdateUsableSeedPackets();
         for (var i = 0; i < _slotReels.Length; i++)
