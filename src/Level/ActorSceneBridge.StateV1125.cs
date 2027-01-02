@@ -149,7 +149,18 @@ public sealed partial class ActorSceneBridge
                 if (field.FieldType == typeof(ActorSprite)) continue;
                 var value = field.GetValue(actor);
                 if (value != null)
-                    nodeRefs[field.Name] = new JsonObject { ["type"] = value.GetType().Name };
+                {
+                    var nr = new JsonObject { ["type"] = value.GetType().Name };
+                    // v1.2.5 fix-tunnel-particles: attached ParticleEffectNodes own their complete
+                    // ParticleEffectState (particles/emitters/RNG/counters). It is not reachable
+                    // from LevelRuntime, so it must travel with the actor snapshot.
+                    if (value is ParticleEffectNode particleNode)
+                    {
+                        var fx = ActorParticleFxV1125.CaptureNodeFx(particleNode, warnings);
+                        if (fx != null) nr["fx"] = fx;
+                    }
+                    nodeRefs[field.Name] = nr;
+                }
             }
             entry["nodeRefs"] = nodeRefs;
             var oneShots = typeof(Actor).GetField("_attachedOneShots", V1125Flags)?.GetValue(actor) as System.Collections.ICollection;
@@ -631,6 +642,9 @@ public sealed partial class ActorSceneBridge
         if (e.ActorFields != null) ActorStateCodecV1125.DecodeFields(actor, e.ActorFields, null);
         if (actor.Sprite is { } spriteFinal && e.SpriteFields != null)
             ActorStateCodecV1125.DecodeFields(spriteFinal, e.SpriteFields, null);
+        // v1.2.5 fix-tunnel-particles: write the complete attached ParticleEffectState back
+        // into the (re)created ParticleEffectNode(s) and point their _host at the real bridge.
+        RestoreAttachedEffectsV1125(actor, e, warnings);
 
         // The saved node properties are authoritative for staged/pending visibility.
         if (e.ActorNode?["visible"] is JsonValue vis && vis.TryGetValue<bool>(out var visible)) actor.Visible = visible;
@@ -704,20 +718,81 @@ public sealed partial class ActorSceneBridge
                     if (field.GetValue(actor) is Node created && GodotObject.IsInstanceValid(created))
                         _lastRestoredActorFx.Add((e.Handle, fieldName, created.Name.ToString()));
                 }
-                else if (fieldName == "_zamboniSmokeNode")
-                {
-                    warnings.Add($"actor {e.Handle}: zamboni spike smoke attachment '{fieldName}' left to the scene snapshot (next tick recreates it)");
-                }
-                else
-                {
-                    warnings.Add($"actor {e.Handle}: attached ParticleEffectNode field '{fieldName}' left to the scene snapshot");
-                }
+                // Any other attached ParticleEffectNode field (e.g. _zamboniSmokeNode) is
+                // created and restored generically by RestoreAttachedEffectsV1125 right after
+                // the actor fields are written back.
             }
             catch (Exception ex)
             {
                 warnings.Add($"actor {e.Handle}: recreate {fieldName} failed: {ex.GetType().Name}: {ex.Message}");
             }
         }
+    }
+
+    /// <summary>v1.2.5 fix-tunnel-particles: restore the full internal simulation state of every
+    /// attached ParticleEffectNode recorded in nodeRefs (fx object). A node that the actor's own
+    /// update path did not recreate (e.g. _zamboniSmokeNode) is created generically from the saved
+    /// ParticleCatalog definition + saved transform, parented beside the actor exactly like
+    /// Actor.SpawnActorParticle, and assigned back to the actor field so subsequent ticks and the
+    /// bridge's SyncTickDrivenLimbParticles continue from the saved state (not from scratch).</summary>
+    private void RestoreAttachedEffectsV1125(Actor actor, ActorRestoreEntryV1125 e, List<string> warnings)
+    {
+        if (e.NodeRefs == null || e.NodeRefs.Count == 0) return;
+        foreach (var pair in e.NodeRefs)
+        {
+            if (pair.Value is not JsonObject nr) continue;
+            if ((nr["type"]?.GetValue<string>() ?? string.Empty) != nameof(ParticleEffectNode)) continue;
+            if (nr["fx"] is not JsonObject fx) continue;
+            var field = ActorStateCodecV1125.FindField(actor.GetType(), pair.Key);
+            if (field == null) { warnings.Add($"actor {e.Handle}: fx field '{pair.Key}' missing on {actor.GetType().Name}"); continue; }
+            var node = field.GetValue(actor) as ParticleEffectNode;
+            if (node == null || !GodotObject.IsInstanceValid(node))
+            {
+                node = CreateRestoredParticleNodeV1125(actor, pair.Key, fx, warnings);
+                if (node == null) continue;
+                field.SetValue(actor, node);
+            }
+            if (ActorParticleFxV1125.RestoreNodeFx(node, fx, this, warnings))
+            {
+                if (!_lastRestoredActorFx.Any(f => f.Handle == e.Handle && f.Field == pair.Key))
+                    _lastRestoredActorFx.Add((e.Handle, pair.Key, node.Name.ToString()));
+            }
+            else
+            {
+                warnings.Add($"actor {e.Handle}: attached particle fx '{pair.Key}' state restore failed");
+            }
+        }
+    }
+
+    private ParticleEffectNode? CreateRestoredParticleNodeV1125(Actor actor, string fieldName, JsonObject fx, List<string> warnings)
+    {
+        if (fx["state"] is not JsonObject stateJson) return null;
+        var defName = stateJson["definition"]?.GetValue<string>() ?? string.Empty;
+        if (!ParticleCatalog.TryGet(defName, out var def))
+        {
+            warnings.Add($"actor {actor.State.Handle}: attached particle definition '{defName}' not found ({fieldName})");
+            return null;
+        }
+        var cx = ActorParticleFxV1125.ReadFloatValue(stateJson["centerX"]);
+        var cy = ActorParticleFxV1125.ReadFloatValue(stateJson["centerY"]);
+        var state = new ParticleEffectState(def, cx, cy, 1u);
+        var nf = fx["nodeFields"] as JsonObject;
+        var spawnTick = nf?["_spawnHostTick"]?.GetValue<int>() ?? 0;
+        var tickDriven = nf?["_tickDriven"]?.GetValue<bool>() ?? true;
+        var node = new ParticleEffectNode { Name = fieldName.TrimStart('_') };
+        node.Configure(state, _assets.ReanimLibrary, this, spawnTick, tickDriven);
+        var parent = actor.GetParent();
+        if (parent != null && actor.IsInsideTree())
+        {
+            parent.AddChild(node);
+            node.Position = Vector2.Zero; // state coordinates are in the actor/parent world space
+        }
+        else
+        {
+            actor.AddChild(node);
+            node.Position = new Vector2(-actor.State.X, -actor.State.Y);
+        }
+        return node;
     }
 
     private static T ReadStateValueV1125<T>(JsonObject fields, Type stateType, string propertyOrFieldName, T fallback)

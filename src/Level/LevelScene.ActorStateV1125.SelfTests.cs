@@ -352,37 +352,126 @@ public partial class LevelScene
             $"maxSaved={maxSavedHandle} savedNext={savedNextHandle} new={newActor?.Handle}");
     }
 
-    // ---- 2) digger tunneling / rising ----
+    // ---- 2) digger tunneling / rising (tunnel particle simulation state) ----
+    private static JsonNode? ActorV1125TunnelFx(string actorJson, long handle, string field)
+    {
+        var root = JsonNode.Parse(actorJson) as JsonObject;
+        if (root?["actors"] is not JsonArray actors) return null;
+        foreach (var a in actors)
+        {
+            if (a is not JsonObject ao) continue;
+            if ((ao["handle"]?.GetValue<long>() ?? -1) != handle) continue;
+            var nr = ao["nodeRefs"] as JsonObject;
+            var entry = nr?[field] as JsonObject;
+            return entry?["fx"]?.DeepClone();
+        }
+        return null;
+    }
+
+    private static string ActorV1125CanonicalFx(JsonNode? fx)
+    {
+        var sb = new StringBuilder();
+        ActorV1125CanonicalWrite(sb, fx, "fx");
+        return sb.ToString();
+    }
+
+    private static string ActorV1125FxBrief(JsonNode? fx)
+    {
+        if (fx is not JsonObject f) return "<null>";
+        var st = f["state"] as JsonObject; var nf = f["nodeFields"] as JsonObject;
+        var emitters = st?["emitters"] as JsonArray;
+        var live = 0; var total = 0; var emitterCount = emitters?.Count ?? 0;
+        if (emitters != null)
+            foreach (var en in emitters)
+            {
+                if (en is not JsonObject eo) continue;
+                total += eo["particlesSpawned"]?.GetValue<int>() ?? 0;
+                if (eo["particles"] is JsonArray pa)
+                    foreach (var pn in pa)
+                        if (pn is JsonObject po && po["deleted"]?.GetValue<bool>() != true) live++;
+            }
+        var rng = st?["rng"] as JsonObject;
+        var mt = rng?["$mt"] as JsonArray;
+        var rngHash = mt != null ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(mt.ToJsonString())))[..8] : "-";
+        var node = f["node"] as JsonObject;
+        return $"updates={st?["updates"]} finished={st?["finished"]} emitters={emitterCount} live={live} total={total} " +
+               $"rngDraws={rng?["d"]} rngIdx={rng?["i"]} rngHash={rngHash} spawnHostTick={nf?["_spawnHostTick"]} " +
+               $"tickDriven={nf?["_tickDriven"]} manual={nf?["manualStep"]} visible={node?["visible"]} pos={node?["position"]?.ToJsonString()} z={node?["zIndex"]}";
+    }
+
     private void RunActorV1125DiggerFixture()
     {
         GargV1123LoadLevel("1-1");
         var rt = _runtime!; var bridge = (ActorSceneBridge)_bridge;
-        var digger = ActorV1125SpawnZombie(bridge, rt, "Z_18", 70f, 2);
+        var digger = ActorV1125SpawnZombie(bridge, rt, "Z_18", 420f, 2);
         CheckV1125("v1125 digger fixture: Z_18 spawned", digger != null);
         if (digger == null) return;
-        rt.Step();
-        var d = ActorV1125TryGetState(bridge, digger.Handle);
-        CheckV1125("v1125 digger fixture: starts TUNNELING underground with pickaxe and tunnel attachment node",
-            d is { State: DiggerComponent.StateTunneling } && d.DiggerPhase == DiggerComponent.StateTunneling &&
-            d.Underground && d.HasPickaxe && ((ZombieActor)digger).DiggerTunnelParticleNode != null,
-            $"state={d?.State} phase={d?.DiggerPhase} underground={d?.Underground} pickaxe={d?.HasPickaxe} tunnel={((ZombieActor)digger).DiggerTunnelParticleNode != null}");
+        var diggerHandle = digger.Handle;
+
+        // Let the attached tunnel particle system run long enough to have live particles,
+        // emitted total and a non-zero Updates counter (not just one fresh tick).
+        ParticleEffectNode? tunnelNode = null; ParticleEffectState? tunnelState = null;
+        var stepsToTunnel = 0; var sawTunneling = false;
+        for (; stepsToTunnel < 560; stepsToTunnel++)
+        {
+            rt.Step();
+            var nowState = ActorV1125TryGetState(bridge, diggerHandle);
+            if (nowState == null || !nowState.IsAlive) break;
+            if (nowState.State == DiggerComponent.StateTunneling) sawTunneling = true;
+            else break;
+            var cand = (ActorV1125Find(bridge, diggerHandle) as ZombieActor)?.DiggerTunnelParticleNode;
+            var st = cand?.State;
+            if (cand != null && st != null && st.Updates >= 120 && st.LiveParticleCount >= 1 && st.TotalSpawned >= 1)
+            { tunnelNode = cand; tunnelState = st; break; }
+        }
+        var d = ActorV1125TryGetState(bridge, diggerHandle);
+        var startFx = ActorParticleFxV1125.CaptureNodeFx(tunnelNode!, new List<string>());
+        GD.Print($"V1125 digger tunnel fixture: steps={stepsToTunnel} tick={rt.Tick} x={d?.X:F2} state={d?.State} tunnelFx=[{ActorV1125FxBrief(startFx)}]");
+        CheckV1125("v1125 digger fixture: TUNNELING underground with pickaxe and tunnel attachment whose particle simulation has live particles, Updates>=120, TotalSpawned>=1",
+            sawTunneling && d is { State: DiggerComponent.StateTunneling } && d.DiggerPhase == DiggerComponent.StateTunneling &&
+            d.Underground && d.HasPickaxe && tunnelNode != null && tunnelState != null &&
+            tunnelState.Updates >= 120 && tunnelState.LiveParticleCount >= 1 && tunnelState.TotalSpawned >= 1 &&
+            ((ZombieActor)ActorV1125Find(bridge, diggerHandle)!).DiggerTunnelParticleNode == tunnelNode,
+            $"tunnel={(tunnelNode != null)} fx=[{ActorV1125FxBrief(startFx)}] state={d?.State} phase={d?.DiggerPhase} underground={d?.Underground} pickaxe={d?.HasPickaxe}");
+        if (tunnelNode == null || tunnelState == null) return;
+        var tunnelUpdatesBefore = tunnelState.Updates;
+        var tunnelTotalBefore = tunnelState.TotalSpawned;
+        var tunnelLiveBefore = tunnelState.LiveParticleCount;
         var tunnelPlayer = ((ZombieActor)digger).Sprite?.Body;
         var tunnelLine = tunnelPlayer != null ? ActorV1125PlayerLine(digger, "Sprite/Body") : "no body";
 
         var jsonTunnel = bridge.CaptureActorStateJson();
+        var fxSaved = ActorV1125TunnelFx(jsonTunnel, diggerHandle, "_diggerTunnelNode");
+        var canonicalFxSaved = ActorV1125CanonicalFx(fxSaved);
         var digestTunnel = ActorV1125Digest(jsonTunnel);
         var okT = bridge.RestoreActorStateJson(jsonTunnel, out var errT);
-        var digestTunnel2 = ActorV1125Digest(bridge.CaptureActorStateJson());
-        var dAfter = ActorV1125TryGetState(bridge, digger.Handle);
-        var diggerActorAfter = ActorV1125Find(bridge, digger.Handle);
+        var jsonTunnel2 = bridge.CaptureActorStateJson();
+        var digestTunnel2 = ActorV1125Digest(jsonTunnel2);
+        var fxAfter = ActorV1125TunnelFx(jsonTunnel2, diggerHandle, "_diggerTunnelNode");
+        var canonicalFxAfter = ActorV1125CanonicalFx(fxAfter);
+        var dAfter = ActorV1125TryGetState(bridge, diggerHandle);
+        var diggerActorAfter = ActorV1125Find(bridge, diggerHandle);
         var tunnelNodeAfter = (diggerActorAfter as ZombieActor)?.DiggerTunnelParticleNode;
+        var tunnelStateAfter = tunnelNodeAfter?.State;
+        var spawnHostTickBefore = fxSaved?["nodeFields"]?["_spawnHostTick"]?.GetValue<int>() ?? -999;
+        var spawnHostTickAfter = fxAfter?["nodeFields"]?["_spawnHostTick"]?.GetValue<int>() ?? -998;
+        var nodePropsEqual = fxSaved?["node"] != null && fxAfter?["node"] != null && JsonNode.DeepEquals(fxSaved["node"], fxAfter["node"]);
+        var nodeHostRef = tunnelNodeAfter != null ? typeof(ParticleEffectNode).GetField("_host", ActorV1125Flags)?.GetValue(tunnelNodeAfter) : null;
         GD.Print($"V1125 digger tunnel restore ok={okT} err={errT} summary={bridge.LastActorRestoreSummary} digestMatch={digestTunnel2 == digestTunnel} " +
                  $"x={dAfter?.X:F3} y={dAfter?.Y:F3} state={dAfter?.State} timer={dAfter?.StateTimer} tunnelNode={tunnelNodeAfter != null} fx={bridge.LastRestoredActorFx.Count} " +
+                 $"fxBefore=[{ActorV1125FxBrief(fxSaved)}] fxAfter=[{ActorV1125FxBrief(fxAfter)}] " +
                  $"playerBefore=[{tunnelLine}] playerAfter=[{ActorV1125PlayerLine(diggerActorAfter!, "Sprite/Body")}]");
-        CheckV1125("v1125 digger TUNNELING capture→restore: digest identical, X/Y/State/Underground/HasPickaxe preserved and tunnel attachment recreated before any tick",
+        CheckV1125("v1125 digger TUNNELING capture→restore: whole-actor canonical digest identical, X/Y/State/Underground/HasPickaxe preserved and tunnel attachment recreated before any tick",
             okT && digestTunnel2 == digestTunnel && dAfter is { State: DiggerComponent.StateTunneling } && dAfter.DiggerPhase == DiggerComponent.StateTunneling &&
-            dAfter.Underground && dAfter.HasPickaxe && tunnelNodeAfter != null && bridge.LastRestoredActorFx.Any(f => f.Handle == digger.Handle && f.Field == "_diggerTunnelNode"),
-            $"err={errT} {bridge.LastActorRestoreSummary} " + (ActorV1125CanonicalActors(bridge.CaptureActorStateJson()) == ActorV1125CanonicalActors(jsonTunnel) ? "" : ActorV1125FirstDiff(ActorV1125CanonicalActors(jsonTunnel), ActorV1125CanonicalActors(bridge.CaptureActorStateJson()))));
+            dAfter.Underground && dAfter.HasPickaxe && tunnelNodeAfter != null && bridge.LastRestoredActorFx.Any(f => f.Handle == diggerHandle && f.Field == "_diggerTunnelNode"),
+            $"err={errT} {bridge.LastActorRestoreSummary} " + (digestTunnel2 == digestTunnel ? "" : ActorV1125FirstDiff(ActorV1125CanonicalActors(jsonTunnel), ActorV1125CanonicalActors(jsonTunnel2))));
+        CheckV1125("v1125 digger tunnel particle fx: full ParticleEffectState (RNG/seed state, Updates, TotalSpawned, LiveParticleCount, emitters, all live particle fields) canonical-equal after restore, node props/_spawnHostTick equal and _host is the real bridge",
+            okT && fxSaved != null && fxAfter != null && canonicalFxSaved == canonicalFxAfter &&
+            tunnelStateAfter != null && tunnelStateAfter.Updates == tunnelUpdatesBefore && tunnelStateAfter.TotalSpawned == tunnelTotalBefore &&
+            tunnelStateAfter.LiveParticleCount == tunnelLiveBefore && tunnelStateAfter.LiveParticleCount >= 1 &&
+            spawnHostTickAfter == spawnHostTickBefore && nodePropsEqual && ReferenceEquals(nodeHostRef, bridge),
+            $"fxDiff={(canonicalFxSaved == canonicalFxAfter ? "" : ActorV1125FirstDiff(canonicalFxSaved, canonicalFxAfter))} " +
+            $"before=[{ActorV1125FxBrief(fxSaved)}] after=[{ActorV1125FxBrief(fxAfter)}] spawnHostTick={spawnHostTickBefore}->{spawnHostTickAfter} props={nodePropsEqual} hostIsBridge={ReferenceEquals(nodeHostRef, bridge)}");
         var diggerActor2 = diggerActorAfter as ZombieActor;
         var tunnelPlayerAfter = diggerActor2?.Sprite?.Body;
         CheckV1125("v1125 digger TUNNELING: body clip is the digger dig clip with the saved cursor/speed restored",
@@ -392,31 +481,84 @@ public partial class LevelScene
             !string.IsNullOrEmpty(tunnelPlayerAfter.CurrentAnimation?.Name),
             $"before=[{tunnelLine}] after=[{ActorV1125PlayerLine(diggerActorAfter!, "Sprite/Body")}]");
 
-        // Advance until RISING (drill/landing clip) and capture mid-rise.
+        // Future evolution with the tunnel particle: original runtime vs fresh runtime restored
+        // through the production V2 path (v116 full state + this actor state), both +30 ticks.
+        // Host.Tick advances for both; the restored node must continue from saved Updates/_spawnHostTick.
+        const int evoSteps = 30;
+        var actorJsonT = bridge.CaptureActorStateJson();
+        var fxT = ActorV1125CanonicalFx(ActorV1125TunnelFx(actorJsonT, diggerHandle, "_diggerTunnelNode"));
+        var full = rt.CaptureFullStateSnapshot(actorJsonT, null);
+        var runtimeT = rt.ComputeResumeStateDigest();
+        var updatesAtT = ((ZombieActor)ActorV1125Find(bridge, diggerHandle)!).DiggerTunnelParticleNode!.State!.Updates;
+        for (var i = 0; i < evoSteps; i++) rt.Step();
+        var actorJsonEndA = bridge.CaptureActorStateJson();
+        var fxEndA = ActorV1125CanonicalFx(ActorV1125TunnelFx(actorJsonEndA, diggerHandle, "_diggerTunnelNode"));
+        var actorDigestEndA = ActorV1125Digest(actorJsonEndA);
+        var runtimeEndA = rt.ComputeResumeStateDigest();
+        var endANode = ((ZombieActor)ActorV1125Find(bridge, diggerHandle)!).DiggerTunnelParticleNode;
+
+        ActorV1125LoadLevel("1-1");
+        rt = _runtime!; bridge = (ActorSceneBridge)_bridge;
+        var runtimeRestored = rt.RestoreFullStateSnapshot(full, out var actorJson2, out var sceneJson2, out var fullErr);
+        var actorErr = string.Empty;
+        var actorRestored = runtimeRestored && bridge.RestoreActorStateJson(actorJson2 ?? actorJsonT, out actorErr);
+        var restoredNode = runtimeRestored ? ((ZombieActor)ActorV1125Find(bridge, diggerHandle)!).DiggerTunnelParticleNode : null;
+        var fxAtRestore = ActorV1125CanonicalFx(ActorV1125TunnelFx(bridge.CaptureActorStateJson(), diggerHandle, "_diggerTunnelNode"));
+        var runtimeAfterT = rt.ComputeResumeStateDigest();
+        for (var i = 0; i < evoSteps; i++) rt.Step();
+        var actorJsonEndB = bridge.CaptureActorStateJson();
+        var fxEndB = ActorV1125CanonicalFx(ActorV1125TunnelFx(actorJsonEndB, diggerHandle, "_diggerTunnelNode"));
+        var actorDigestEndB = ActorV1125Digest(actorJsonEndB);
+        var runtimeEndB = rt.ComputeResumeStateDigest();
+        var endBNode = ((ZombieActor)ActorV1125Find(bridge, diggerHandle)!).DiggerTunnelParticleNode;
+        var endRuntimeOk = rt.VerifyFullStateDigest(runtimeEndA, out var endRuntimeErr);
+        GD.Print($"V1125 digger tunnel evolution: steps={evoSteps} updatesAtT={updatesAtT} endA={endANode?.State?.Updates} endB={endBNode?.State?.Updates} " +
+                 $"liveEndA={endANode?.State?.LiveParticleCount} liveEndB={endBNode?.State?.LiveParticleCount} runtimeRestored={runtimeRestored} actorRestored={actorRestored} " +
+                 $"fxEndA=[{ActorV1125FxBrief(ActorV1125TunnelFx(actorJsonEndA, diggerHandle, "_diggerTunnelNode"))}] fxEndB=[{ActorV1125FxBrief(ActorV1125TunnelFx(actorJsonEndB, diggerHandle, "_diggerTunnelNode"))}] " +
+                 $"runtimeEndEq={endRuntimeOk} {(endRuntimeOk ? "" : endRuntimeErr)}");
+        CheckV1125("v1125 digger tunnel particle evolution: V2 full-state + actor restore at T reproduces the saved tunnel fx canonical state (Updates/RNG/live particles), runtime digest and _host wiring",
+            actorRestored && fxAtRestore == fxT && runtimeAfterT == runtimeT && restoredNode != null && ReferenceEquals(typeof(ParticleEffectNode).GetField("_host", ActorV1125Flags)?.GetValue(restoredNode), bridge),
+            $"fullErr={fullErr} actorErr={actorErr} {bridge.LastActorRestoreSummary} " +
+            (fxAtRestore == fxT ? "" : ActorV1125FirstDiff(fxT, fxAtRestore)));
+        CheckV1125("v1125 digger tunnel particle evolution: after +30 host ticks both original and restored runtimes have identical tunnel ParticleEffectState, actor capture digest and runtime digest; Updates advanced by exactly 30",
+            endANode != null && endBNode != null && fxEndA == fxEndB && actorDigestEndA == actorDigestEndB && runtimeEndA == runtimeEndB &&
+            endBNode.State != null && endANode.State != null &&
+            endBNode.State.Updates == updatesAtT + evoSteps && endANode.State.Updates == updatesAtT + evoSteps &&
+            endANode.State.LiveParticleCount >= 1 && endBNode.State.LiveParticleCount >= 1,
+            $"updatesAtT={updatesAtT} endA={endANode?.State?.Updates} endB={endBNode?.State?.Updates} " +
+            $"fxEndA=[{ActorV1125FxBrief(ActorV1125TunnelFx(actorJsonEndA, diggerHandle, "_diggerTunnelNode"))}] " +
+            $"fxEndB=[{ActorV1125FxBrief(ActorV1125TunnelFx(actorJsonEndB, diggerHandle, "_diggerTunnelNode"))}] " +
+            $"actorDigestEndEq={actorDigestEndA == actorDigestEndB} runtimeEndEq={runtimeEndA == runtimeEndB} {(endRuntimeOk ? "" : endRuntimeErr)}" +
+            (fxEndA == fxEndB ? "" : " | " + ActorV1125FirstDiff(fxEndA, fxEndB)));
+
+        // Advance until RISING (drill/landing clip) and capture mid-rise; tunnel detaches.
+        rt = _runtime!; bridge = (ActorSceneBridge)_bridge;
+        digger = ActorV1125Find(bridge, diggerHandle)!;
         var rising = false;
         for (var i = 0; i < 2500; i++)
         {
             rt.Step();
-            var s = ActorV1125TryGetState(bridge, digger.Handle);
+            var s = ActorV1125TryGetState(bridge, diggerHandle);
             if (s != null && s.State == DiggerComponent.StateRising && s.StateTimer > 0) { rising = true; break; }
             if (s == null || !s.IsAlive) break;
         }
-        var dRise = ActorV1125TryGetState(bridge, digger.Handle);
-        GD.Print($"V1125 digger rising={rising} state={dRise?.State} timer={dRise?.StateTimer} x={dRise?.X:F2} y={dRise?.Y:F2} player=[{ActorV1125PlayerLine(ActorV1125Find(bridge, digger.Handle)!, "Sprite/Body")}]");
+        var dRise = ActorV1125TryGetState(bridge, diggerHandle);
+        var diggerRiseActor = ActorV1125Find(bridge, diggerHandle);
+        GD.Print($"V1125 digger rising={rising} state={dRise?.State} timer={dRise?.StateTimer} x={dRise?.X:F2} y={dRise?.Y:F2} player=[{ActorV1125PlayerLine(diggerRiseActor!, "Sprite/Body")}] tunnel={((ZombieActor)diggerRiseActor!).DiggerTunnelParticleNode != null}");
         if (rising)
         {
             var jsonRise = bridge.CaptureActorStateJson();
             var digestRise = ActorV1125Digest(jsonRise);
             var okR = bridge.RestoreActorStateJson(jsonRise, out var errR);
             var digestRise2 = ActorV1125Digest(bridge.CaptureActorStateJson());
-            var dR2 = ActorV1125TryGetState(bridge, digger.Handle);
-            var actorR2 = ActorV1125Find(bridge, digger.Handle);
+            var dR2 = ActorV1125TryGetState(bridge, diggerHandle);
+            var actorR2 = ActorV1125Find(bridge, diggerHandle);
             CheckV1125("v1125 digger RISING capture→restore: digest identical, State/StateTimer/X/Y/OffGroundOnly/HideGroundShadow/clip cursor preserved and tunnel detached",
                 okR && digestRise2 == digestRise && dR2 != null && dRise != null &&
                 dR2.State == dRise.State && dR2.StateTimer == dRise.StateTimer && MathF.Abs(dR2.X - dRise.X) < 1e-4f && MathF.Abs(dR2.Y - dRise.Y) < 1e-4f &&
                 dR2.OffGroundOnly == dRise.OffGroundOnly && dR2.HideGroundShadow == dRise.HideGroundShadow &&
                 (actorR2 as ZombieActor)?.DiggerTunnelParticleNode == null,
-                $"err={errR} {bridge.LastActorRestoreSummary} risingStateSaved={dRise?.State} now={dR2?.State} " + (ActorV1125CanonicalActors(bridge.CaptureActorStateJson()) == ActorV1125CanonicalActors(jsonRise) ? "" : ActorV1125FirstDiff(ActorV1125CanonicalActors(jsonRise), ActorV1125CanonicalActors(bridge.CaptureActorStateJson()))));
+                $"err={errR} {bridge.LastActorRestoreSummary} risingStateSaved={dRise?.State} now={dR2?.State} " + (digestRise2 == digestRise ? "" : ActorV1125FirstDiff(ActorV1125CanonicalActors(jsonRise), ActorV1125CanonicalActors(bridge.CaptureActorStateJson()))));
         }
         else
         {

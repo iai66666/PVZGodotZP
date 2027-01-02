@@ -759,3 +759,428 @@ internal static class ActorStateCodecV1125Encode
         new Vector2(o["yx"]?.GetValue<float>() ?? 0f, o["yy"]?.GetValue<float>() ?? 1f),
         new Vector2(o["ox"]?.GetValue<float>() ?? 0f, o["oy"]?.GetValue<float>() ?? 0f));
 }
+
+/// <summary>
+/// v1.2.5 fix-tunnel-particles: complete runtime state of an attached ParticleEffectNode.
+/// Captures/restores ParticleEffectState (definition identity, emitters incl. on-demand
+/// cross-fade target emitters, all live particles with their arrays and cross-fade/owner
+/// references, RNG state, next particle uid, counters, center/scale, Updates/Finished/
+/// HasPresentedFirstFrame) plus the node's spawn tick, accumulator, tick-driven flag,
+/// manual-step flag and node properties. Restore is in place on the node's freshly created
+/// state (same ParticleCatalog definition) and never steps or re-simulates particles.
+/// </summary>
+internal static class ActorParticleFxV1125
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    private static readonly Type RuntimeType = typeof(ParticleEffectState).GetNestedType("ParticleRuntime", BindingFlags.NonPublic)!;
+    private static readonly Type EmitterType = typeof(ParticleEffectState).GetNestedType("EmitterState", BindingFlags.NonPublic)!;
+
+    private static JsonNode FloatNode(float f)
+    {
+        if (float.IsFinite(f)) return JsonValue.Create(f)!;
+        return JsonValue.Create(float.IsNaN(f) ? "NaN" : (f > 0f ? "Infinity" : "-Infinity"))!;
+    }
+
+    internal static float ReadFloatValue(JsonNode? node) => ReadFloat(node);
+
+    private static float ReadFloat(JsonNode? node)
+    {
+        if (node is JsonValue v)
+        {
+            if (v.TryGetValue<float>(out var f)) return f;
+            if (v.TryGetValue<double>(out var d)) return (float)d;
+            if (v.TryGetValue<string>(out var s))
+                return s == "NaN" ? float.NaN : s.StartsWith("-") ? float.NegativeInfinity : float.PositiveInfinity;
+        }
+        return 0f;
+    }
+
+    private static double ReadDouble(JsonNode? node)
+    {
+        if (node is JsonValue v)
+        {
+            if (v.TryGetValue<double>(out var d)) return d;
+            if (v.TryGetValue<long>(out var l)) return l;
+        }
+        return 0d;
+    }
+
+    private static JsonArray FloatArray(float[]? arr)
+    {
+        var a = new JsonArray();
+        if (arr != null) foreach (var f in arr) a.Add(FloatNode(f));
+        return a;
+    }
+
+    private static JsonArray IntArray(float[]? arr)
+    {
+        var a = new JsonArray();
+        if (arr != null) foreach (var f in arr) a.Add(FloatNode(f));
+        return a;
+    }
+
+    private static void ReadFloatArrayInto(JsonNode? node, float[]? target)
+    {
+        if (target == null || node is not JsonArray a) return;
+        for (var i = 0; i < target.Length && i < a.Count; i++) target[i] = ReadFloat(a[i]);
+    }
+
+    private static object GetField(object target, string name) =>
+        target.GetType().GetField(name, Flags)!.GetValue(target)!;
+
+    private static void SetField(object target, string name, object? value) =>
+        target.GetType().GetField(name, Flags)!.SetValue(target, value);
+
+    private static object GetAuto(object target, string propertyName) =>
+        target.GetType().GetField("<" + propertyName + ">k__BackingField", Flags)!.GetValue(target)!;
+
+    private static void SetAuto(object target, string propertyName, object? value) =>
+        target.GetType().GetField("<" + propertyName + ">k__BackingField", Flags)!.SetValue(target, value);
+
+    // ------------------------------------------------------------ ParticleEffectState
+
+    public static JsonObject CaptureState(ParticleEffectState? state, List<string> warnings)
+    {
+        var root = new JsonObject();
+        if (state == null) { root["missing"] = true; return root; }
+        var definition = state.Definition;
+        root["definition"] = definition.Name;
+        root["centerX"] = FloatNode((float)GetAuto(state, "CenterX"));
+        root["centerY"] = FloatNode((float)GetAuto(state, "CenterY"));
+        root["scaleOverride"] = FloatNode((float)GetAuto(state, "ScaleOverride"));
+        root["updates"] = (int)GetAuto(state, "Updates");
+        root["finished"] = (bool)GetAuto(state, "Finished");
+        root["hasPresentedFirstFrame"] = (bool)GetAuto(state, "HasPresentedFirstFrame");
+        root["nextParticleUid"] = (int)GetField(state, "_nextParticleUid");
+        var rng = GetField(state, "_rng");
+        if (ActorStateCodecV1125.TryEncodeValue(rng, typeof(Mt19937), null, null, 0, out var rngNode) && rngNode != null)
+            root["rng"] = rngNode;
+        else warnings.Add("particle state: Mt19937 encode failed");
+
+        var emitters = (IList)GetField(state, "_emitters");
+        var emitterList = new List<object>();
+        foreach (var e in emitters) emitterList.Add(e);
+        var particleLoc = new Dictionary<object, (int Emitter, int Particle)>(ReferenceEqualityComparer.Instance);
+        var particleLists = new List<IList>();
+        for (var ei = 0; ei < emitterList.Count; ei++)
+        {
+            var list = (IList)GetField(emitterList[ei], "Particles");
+            particleLists.Add(list);
+            for (var pi = 0; pi < list.Count; pi++) particleLoc[list[pi]!] = (ei, pi);
+        }
+
+        JsonObject CaptureParticle(object p)
+        {
+            var po = new JsonObject
+            {
+                ["x"] = FloatNode((float)GetField(p, "X")),
+                ["y"] = FloatNode((float)GetField(p, "Y")),
+                ["vx"] = FloatNode((float)GetField(p, "VX")),
+                ["vy"] = FloatNode((float)GetField(p, "VY")),
+                ["spin"] = FloatNode((float)GetField(p, "Spin")),
+                ["spinVelocity"] = FloatNode((float)GetField(p, "SpinVelocity")),
+                ["duration"] = (int)GetField(p, "Duration"),
+                ["age"] = (int)GetField(p, "Age"),
+                ["timeValue"] = FloatNode((float)GetField(p, "TimeValue")),
+                ["lastTimeValue"] = FloatNode((float)GetField(p, "LastTimeValue")),
+                ["animationTime"] = FloatNode((float)GetField(p, "AnimationTime")),
+                ["imageFrame"] = (int)GetField(p, "ImageFrame"),
+                ["shakeId"] = (long)(uint)GetField(p, "ShakeId"),
+                ["crossFadeDuration"] = (int)GetField(p, "CrossFadeDuration"),
+                ["deleted"] = (bool)GetField(p, "Deleted"),
+                ["interp"] = FloatArray((float[])GetField(p, "Interp")),
+                ["fieldInterpX"] = FloatArray((float[])GetField(p, "FieldInterpX")),
+                ["fieldInterpY"] = FloatArray((float[])GetField(p, "FieldInterpY")),
+            };
+            if (GetField(p, "Owner") is { } owner && particleLoc.TryGetValue(owner, out var own))
+                po["owner"] = new JsonArray(own.Emitter, own.Particle);
+            else po["owner"] = null;
+            if (GetField(p, "CrossFadeSource") is { } source)
+            {
+                if (particleLoc.TryGetValue(source, out var src))
+                    po["crossFadeSource"] = new JsonArray(src.Emitter, src.Particle);
+                else
+                {
+                    // The source was compacted out of its list; keep the detached runtime object
+                    // (owner emitter index included) so rendering can still interpolate it.
+                    warnings.Add("particle state: cross-fade source is not in any live emitter list; captured inline");
+                    po["crossFadeSourceInline"] = CaptureParticle(source);
+                    if (GetField(source, "Owner") is { } srcOwner && emitterList.IndexOf(srcOwner) is var soi && soi >= 0)
+                        po["crossFadeSourceOwnerEmitter"] = soi;
+                }
+            }
+            else po["crossFadeSource"] = null;
+            return po;
+        }
+
+        var emittersArray = new JsonArray();
+        for (var ei = 0; ei < emitterList.Count; ei++)
+        {
+            var e = emitterList[ei];
+            var def = (ParticleEmitterDefinition)GetField(e, "Def");
+            var defIndex = -1;
+            for (var di = 0; di < definition.Emitters.Count; di++)
+                if (ReferenceEquals(definition.Emitters[di], def)) { defIndex = di; break; }
+            var eo = new JsonObject
+            {
+                ["defName"] = def.Name ?? string.Empty,
+                ["defIndex"] = defIndex,
+                ["centerX"] = FloatNode((float)GetField(e, "CenterX")),
+                ["centerY"] = FloatNode((float)GetField(e, "CenterY")),
+                ["age"] = (int)GetField(e, "Age"),
+                ["duration"] = (int)GetField(e, "Duration"),
+                ["timeValue"] = FloatNode((float)GetField(e, "TimeValue")),
+                ["lastTimeValue"] = FloatNode((float)GetField(e, "LastTimeValue")),
+                ["spawnAccum"] = FloatNode((float)GetField(e, "SpawnAccum")),
+                ["particlesSpawned"] = (int)GetField(e, "ParticlesSpawned"),
+                ["dead"] = (bool)GetField(e, "Dead"),
+                ["crossFadeCountDown"] = (int)GetField(e, "CrossFadeCountDown"),
+                ["trackInterp"] = FloatArray((float[])GetField(e, "TrackInterp")),
+                ["systemFieldInterpX"] = FloatArray((float[])GetField(e, "SystemFieldInterpX")),
+                ["systemFieldInterpY"] = FloatArray((float[])GetField(e, "SystemFieldInterpY")),
+            };
+            if (GetField(e, "CrossFadeTarget") is { } target && emitterList.IndexOf(target) is var ti && ti >= 0)
+                eo["crossFadeTarget"] = ti;
+            else eo["crossFadeTarget"] = -1;
+            var pa = new JsonArray();
+            var particles = particleLists[ei];
+            foreach (var p in particles) pa.Add(CaptureParticle(p!));
+            eo["particles"] = pa;
+            emittersArray.Add(eo);
+        }
+        root["emitters"] = emittersArray;
+        return root;
+    }
+
+    public static bool RestoreState(ParticleEffectState state, JsonObject saved, List<string> warnings)
+    {
+        try
+        {
+            if (saved["missing"]?.GetValue<bool>() == true) return true;
+            var definition = state.Definition;
+            var savedDef = saved["definition"]?.GetValue<string>() ?? string.Empty;
+            if (!string.Equals(definition.Name, savedDef, StringComparison.Ordinal))
+            {
+                warnings.Add($"particle state definition mismatch: saved '{savedDef}' current '{definition.Name}'");
+                return false;
+            }
+
+            // RNG (restore in place: the fresh state's Mt19937 object is kept).
+            if (saved["rng"] is JsonNode rngNode)
+            {
+                var rng = (Mt19937)GetField(state, "_rng");
+                var decoded = ActorStateCodecV1125.DecodeValue(rngNode, typeof(Mt19937), null, rng);
+                if (!decoded.Success) { warnings.Add("particle rng restore failed: " + decoded.Error); return false; }
+            }
+            SetField(state, "_nextParticleUid", saved["nextParticleUid"]?.GetValue<int>() ?? 0);
+            SetAuto(state, "CenterX", ReadFloat(saved["centerX"]));
+            SetAuto(state, "CenterY", ReadFloat(saved["centerY"]));
+            SetAuto(state, "ScaleOverride", ReadFloat(saved["scaleOverride"]));
+            SetAuto(state, "Updates", saved["updates"]?.GetValue<int>() ?? 0);
+            SetAuto(state, "Finished", saved["finished"]?.GetValue<bool>() ?? false);
+            SetAuto(state, "HasPresentedFirstFrame", saved["hasPresentedFirstFrame"]?.GetValue<bool>() ?? false);
+
+            var emitters = (IList)GetField(state, "_emitters");
+            emitters.Clear();
+            var savedEmitters = saved["emitters"] as JsonArray ?? new JsonArray();
+            var createdEmitters = new List<object>();
+            var createdParticles = new List<List<object>>();
+            var targetIndices = new List<int>();
+            foreach (var en in savedEmitters)
+            {
+                if (en is not JsonObject eo) return false;
+                var defName = eo["defName"]?.GetValue<string>() ?? string.Empty;
+                var defIndex = eo["defIndex"]?.GetValue<int>() ?? -1;
+                ParticleEmitterDefinition? edef = null;
+                if (defIndex >= 0 && defIndex < definition.Emitters.Count &&
+                    string.Equals(definition.Emitters[defIndex].Name ?? string.Empty, defName, StringComparison.Ordinal))
+                    edef = definition.Emitters[defIndex];
+                if (edef == null)
+                    foreach (var candidate in definition.Emitters)
+                        if (string.Equals(candidate.Name ?? string.Empty, defName, StringComparison.Ordinal)) { edef = candidate; break; }
+                if (edef == null)
+                {
+                    warnings.Add($"particle emitter definition '{defName}' (index {defIndex}) not found in '{definition.Name}'");
+                    return false;
+                }
+                var em = Activator.CreateInstance(EmitterType, true)!;
+                SetField(em, "Def", edef);
+                SetField(em, "CenterX", ReadFloat(eo["centerX"]));
+                SetField(em, "CenterY", ReadFloat(eo["centerY"]));
+                SetField(em, "Age", eo["age"]?.GetValue<int>() ?? -1);
+                SetField(em, "Duration", eo["duration"]?.GetValue<int>() ?? 0);
+                SetField(em, "TimeValue", ReadFloat(eo["timeValue"]));
+                SetField(em, "LastTimeValue", ReadFloat(eo["lastTimeValue"]));
+                SetField(em, "SpawnAccum", ReadFloat(eo["spawnAccum"]));
+                SetField(em, "ParticlesSpawned", eo["particlesSpawned"]?.GetValue<int>() ?? 0);
+                SetField(em, "Dead", eo["dead"]?.GetValue<bool>() ?? false);
+                SetField(em, "CrossFadeCountDown", eo["crossFadeCountDown"]?.GetValue<int>() ?? 0);
+                ReadFloatArrayInto(eo["trackInterp"], (float[])GetField(em, "TrackInterp"));
+                ReadFloatArrayInto(eo["systemFieldInterpX"], (float[])GetField(em, "SystemFieldInterpX"));
+                ReadFloatArrayInto(eo["systemFieldInterpY"], (float[])GetField(em, "SystemFieldInterpY"));
+                targetIndices.Add(eo["crossFadeTarget"]?.GetValue<int>() ?? -1);
+                var plist = (IList)GetField(em, "Particles");
+                var created = new List<object>();
+                if (eo["particles"] is JsonArray pa)
+                {
+                    foreach (var pn in pa)
+                    {
+                        if (pn is not JsonObject po) continue;
+                        var p = Activator.CreateInstance(RuntimeType, true)!;
+                        SetField(p, "X", ReadFloat(po["x"]));
+                        SetField(p, "Y", ReadFloat(po["y"]));
+                        SetField(p, "VX", ReadFloat(po["vx"]));
+                        SetField(p, "VY", ReadFloat(po["vy"]));
+                        SetField(p, "Spin", ReadFloat(po["spin"]));
+                        SetField(p, "SpinVelocity", ReadFloat(po["spinVelocity"]));
+                        SetField(p, "Duration", po["duration"]?.GetValue<int>() ?? 0);
+                        SetField(p, "Age", po["age"]?.GetValue<int>() ?? 0);
+                        SetField(p, "TimeValue", ReadFloat(po["timeValue"]));
+                        SetField(p, "LastTimeValue", ReadFloat(po["lastTimeValue"]));
+                        SetField(p, "AnimationTime", ReadFloat(po["animationTime"]));
+                        SetField(p, "ImageFrame", po["imageFrame"]?.GetValue<int>() ?? 0);
+                        SetField(p, "ShakeId", unchecked((uint)(po["shakeId"]?.GetValue<long>() ?? 0)));
+                        SetField(p, "CrossFadeDuration", po["crossFadeDuration"]?.GetValue<int>() ?? 0);
+                        SetField(p, "Deleted", po["deleted"]?.GetValue<bool>() ?? false);
+                        ReadFloatArrayInto(po["interp"], (float[])GetField(p, "Interp"));
+                        ReadFloatArrayInto(po["fieldInterpX"], (float[])GetField(p, "FieldInterpX"));
+                        ReadFloatArrayInto(po["fieldInterpY"], (float[])GetField(p, "FieldInterpY"));
+                        plist.Add(p);
+                        created.Add(p);
+                    }
+                }
+                emitters.Add(em);
+                createdEmitters.Add(em);
+                createdParticles.Add(created);
+            }
+
+            // Second pass: cross references (owner, cross-fade source/target).
+            for (var ei = 0; ei < createdEmitters.Count; ei++)
+            {
+                var e = createdEmitters[ei];
+                var ti = targetIndices[ei];
+                SetField(e, "CrossFadeTarget", ti >= 0 && ti < createdEmitters.Count ? createdEmitters[ti] : null);
+                if (savedEmitters[ei] is not JsonObject eo || eo["particles"] is not JsonArray pa) continue;
+                for (var pi = 0; pi < createdParticles[ei].Count && pi < pa.Count; pi++)
+                {
+                    if (pa[pi] is not JsonObject po) continue;
+                    var p = createdParticles[ei][pi];
+                    if (po["owner"] is JsonArray own && own.Count == 2)
+                    {
+                        var oi = own[0]!.GetValue<int>();
+                        SetField(p, "Owner", oi >= 0 && oi < createdEmitters.Count ? createdEmitters[oi] : null);
+                    }
+                    if (po["crossFadeSource"] is JsonArray src && src.Count == 2)
+                    {
+                        var si = src[0]!.GetValue<int>();
+                        var spi = src[1]!.GetValue<int>();
+                        SetField(p, "CrossFadeSource",
+                            si >= 0 && si < createdParticles.Count && spi >= 0 && spi < createdParticles[si].Count
+                                ? createdParticles[si][spi] : null);
+                    }
+                    else if (po["crossFadeSourceInline"] is JsonObject inline)
+                    {
+                        var detached = Activator.CreateInstance(RuntimeType, true)!;
+                        SetField(detached, "X", ReadFloat(inline["x"]));
+                        SetField(detached, "Y", ReadFloat(inline["y"]));
+                        SetField(detached, "VX", ReadFloat(inline["vx"]));
+                        SetField(detached, "VY", ReadFloat(inline["vy"]));
+                        SetField(detached, "Spin", ReadFloat(inline["spin"]));
+                        SetField(detached, "SpinVelocity", ReadFloat(inline["spinVelocity"]));
+                        SetField(detached, "Duration", inline["duration"]?.GetValue<int>() ?? 0);
+                        SetField(detached, "Age", inline["age"]?.GetValue<int>() ?? 0);
+                        SetField(detached, "TimeValue", ReadFloat(inline["timeValue"]));
+                        SetField(detached, "LastTimeValue", ReadFloat(inline["lastTimeValue"]));
+                        SetField(detached, "AnimationTime", ReadFloat(inline["animationTime"]));
+                        SetField(detached, "ImageFrame", inline["imageFrame"]?.GetValue<int>() ?? 0);
+                        SetField(detached, "ShakeId", unchecked((uint)(inline["shakeId"]?.GetValue<long>() ?? 0)));
+                        SetField(detached, "CrossFadeDuration", inline["crossFadeDuration"]?.GetValue<int>() ?? 0);
+                        SetField(detached, "Deleted", inline["deleted"]?.GetValue<bool>() ?? false);
+                        ReadFloatArrayInto(inline["interp"], (float[])GetField(detached, "Interp"));
+                        ReadFloatArrayInto(inline["fieldInterpX"], (float[])GetField(detached, "FieldInterpX"));
+                        ReadFloatArrayInto(inline["fieldInterpY"], (float[])GetField(detached, "FieldInterpY"));
+                        var soi = po["crossFadeSourceOwnerEmitter"]?.GetValue<int>() ?? -1;
+                        SetField(detached, "Owner", soi >= 0 && soi < createdEmitters.Count ? createdEmitters[soi] : null);
+                        SetField(p, "CrossFadeSource", detached);
+                    }
+                    else SetField(p, "CrossFadeSource", null);
+                }
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            warnings.Add("particle state restore failed: " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------ ParticleEffectNode
+
+    public static JsonNode? CaptureNodeFx(ParticleEffectNode node, List<string> warnings)
+    {
+        try
+        {
+            var fx = new JsonObject
+            {
+                ["kind"] = "particle",
+                ["node"] = ActorStateCodecV1125Encode.NodeProps(node),
+                ["nodeFields"] = new JsonObject
+                {
+                    ["_spawnHostTick"] = (int)GetField(node, "_spawnHostTick"),
+                    ["_accumulator"] = (double)GetField(node, "_accumulator"),
+                    ["_tickDriven"] = (bool)GetField(node, "_tickDriven"),
+                    ["manualStep"] = node.ManualStep,
+                },
+                ["state"] = CaptureState(node.State, warnings),
+            };
+            // names carry ephemeral ordinals (ParticleEffect_digger_tunnel_0/1): not saved/compared
+            if (fx["node"] is JsonObject np) np.Remove("name");
+            return fx;
+        }
+        catch (Exception ex)
+        {
+            warnings.Add("capture ParticleEffectNode failed: " + ex.GetType().Name + ": " + ex.Message);
+            return null;
+        }
+    }
+
+    public static bool RestoreNodeFx(ParticleEffectNode node, JsonObject fx, IActorHost realHost, List<string> warnings)
+    {
+        try
+        {
+            if (fx["state"] is not JsonObject stateJson) { warnings.Add("particle node fx has no state"); return false; }
+            var state = node.State;
+            var savedDef = stateJson["definition"]?.GetValue<string>() ?? string.Empty;
+            if (state == null || !string.Equals(state.Definition.Name, savedDef, StringComparison.Ordinal))
+            {
+                if (!ParticleCatalog.TryGet(savedDef, out var def))
+                {
+                    warnings.Add($"particle definition '{savedDef}' not found for attached node restore");
+                    return false;
+                }
+                state = new ParticleEffectState(def, ReadFloat(stateJson["centerX"]), ReadFloat(stateJson["centerY"]), 1u);
+                typeof(ParticleEffectNode).GetField("_state", Flags)?.SetValue(node, state);
+            }
+            if (!RestoreState(state, stateJson, warnings)) return false;
+            if (fx["nodeFields"] is JsonObject nf)
+            {
+                typeof(ParticleEffectNode).GetField("_spawnHostTick", Flags)?.SetValue(node, nf["_spawnHostTick"]?.GetValue<int>() ?? 0);
+                typeof(ParticleEffectNode).GetField("_accumulator", Flags)?.SetValue(node, ReadDouble(nf["_accumulator"]));
+                typeof(ParticleEffectNode).GetField("_tickDriven", Flags)?.SetValue(node, nf["_tickDriven"]?.GetValue<bool>() ?? true);
+                node.ManualStep = nf["manualStep"]?.GetValue<bool>() ?? false;
+            }
+            typeof(ParticleEffectNode).GetField("_host", Flags)?.SetValue(node, realHost);
+            if (fx["node"] is JsonObject np) ActorStateCodecV1125Encode.ApplyNodeProps(node, np);
+            typeof(ParticleEffectNode).GetMethod("QueueAllRedraw", Flags)?.Invoke(node, null);
+            node.QueueRedraw();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            warnings.Add("restore ParticleEffectNode failed: " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+    }
+}
