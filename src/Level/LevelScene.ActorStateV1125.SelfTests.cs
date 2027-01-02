@@ -44,6 +44,13 @@ public partial class LevelScene
 
     private static bool ActorV1125SkipKey(string parentKey, string key)
     {
+        // v1.3.1 v131-resume-generic: the actor canonical digest covers the GENERIC actor
+        // domain only (ActorInstance stateFields, component fields, stateRefs, spawn/wave data,
+        // attached particle fx state, dying timers). Derived presentation snapshots
+        // (actorFields/spriteFields caches, actorNode/spriteNode/nodes node props, ReanimPlayer
+        // clips/cursors -> players[]) are no longer restore authority and are allowed to be
+        // re-derived differently; presentation invariants live in ResumePresentationV131SelfTests.
+        if (parentKey.Length == 0 && key is "actorFields" or "spriteFields" or "actorNode" or "spriteNode" or "nodes" or "players") return true;
         if (parentKey == "actorFields")
             return key.StartsWith("_healthOverlay", StringComparison.Ordinal) || key == "_inRenderProcess";
         if (parentKey == "actorNode" && key == "position") return true; // node shows State.X/Y after restore by design
@@ -299,7 +306,7 @@ public partial class LevelScene
         var handlesAfter = bridge.SnapshotActors().Select(s => s.Handle).OrderBy(h => h).ToArray();
         GD.Print($"V1125 combat restore#1 ok={ok1} err={err1} summary={bridge.LastActorRestoreSummary} digest={digest2[..16]} " +
                  $"rng {rngBefore}->{rngAfter} cues {cueBefore}->{cueAfter} playersChecked={checkedPlayers} mismatch={playerMismatch}");
-        CheckV1125("v1125 actors restore in place: returns true, actor capture JSON is byte-identical (all fields/components/players/nodes)",
+        CheckV1125("v1125 actors restore in place: returns true, generic actor-state canonical capture is identical (state/components/refs/fx; derived presentation snapshots re-derived per v1.3.1)",
             ok1 && digest2 == digestAtCapture && canonicalAtCapture == ActorV1125CanonicalActors(json2), $"err={err1} {bridge.LastActorRestoreSummary} " + (canonicalAtCapture == ActorV1125CanonicalActors(json2) ? "" : ActorV1125FirstDiff(canonicalAtCapture, ActorV1125CanonicalActors(json2))));
         CheckV1125("v1125 actors restore: zero board RNG draws, zero cue log entries, zero missing ReanimPlayers",
             rngAfter == rngBefore && cueAfter == cueBefore && bridge.LastActorRestoreWarnings.All(w => !w.Contains("was not created")) &&
@@ -325,7 +332,7 @@ public partial class LevelScene
         // Consecutive save-restore.
         var ok2 = bridge.RestoreActorStateJson(json2, out var err2);
         var digest3 = ActorV1125Digest(bridge.CaptureActorStateJson());
-        CheckV1125("v1125 actors consecutive restore #2: byte-identical actor capture", ok2 && digest3 == digestAtCapture, $"err={err2} {bridge.LastActorRestoreSummary}");
+        CheckV1125("v1125 actors consecutive restore #2: generic actor-state canonical capture identical", ok2 && digest3 == digestAtCapture, $"err={err2} {bridge.LastActorRestoreSummary}");
 
         // Rebuild runtime+bridge from scratch (tick 0) then restore the captured actor state.
         RebuildActorsAndRuntime();
@@ -455,7 +462,8 @@ public partial class LevelScene
         var tunnelStateAfter = tunnelNodeAfter?.State;
         var spawnHostTickBefore = fxSaved?["nodeFields"]?["_spawnHostTick"]?.GetValue<int>() ?? -999;
         var spawnHostTickAfter = fxAfter?["nodeFields"]?["_spawnHostTick"]?.GetValue<int>() ?? -998;
-        var nodePropsEqual = fxSaved?["node"] != null && fxAfter?["node"] != null && JsonNode.DeepEquals(fxSaved["node"], fxAfter["node"]);
+        // v1.3.1: the fx node snapshot is derived presentation and no longer captured or applied.
+        var nodePropsEqual = fxSaved?["node"] == null && fxAfter?["node"] == null;
         var nodeHostRef = tunnelNodeAfter != null ? typeof(ParticleEffectNode).GetField("_host", ActorV1125Flags)?.GetValue(tunnelNodeAfter) : null;
         GD.Print($"V1125 digger tunnel restore ok={okT} err={errT} summary={bridge.LastActorRestoreSummary} digestMatch={digestTunnel2 == digestTunnel} " +
                  $"x={dAfter?.X:F3} y={dAfter?.Y:F3} state={dAfter?.State} timer={dAfter?.StateTimer} tunnelNode={tunnelNodeAfter != null} fx={bridge.LastRestoredActorFx.Count} " +
@@ -465,7 +473,7 @@ public partial class LevelScene
             okT && digestTunnel2 == digestTunnel && dAfter is { State: DiggerComponent.StateTunneling } && dAfter.DiggerPhase == DiggerComponent.StateTunneling &&
             dAfter.Underground && dAfter.HasPickaxe && tunnelNodeAfter != null && bridge.LastRestoredActorFx.Any(f => f.Handle == diggerHandle && f.Field == "_diggerTunnelNode"),
             $"err={errT} {bridge.LastActorRestoreSummary} " + (digestTunnel2 == digestTunnel ? "" : ActorV1125FirstDiff(ActorV1125CanonicalActors(jsonTunnel), ActorV1125CanonicalActors(jsonTunnel2))));
-        CheckV1125("v1125 digger tunnel particle fx: full ParticleEffectState (RNG/seed state, Updates, TotalSpawned, LiveParticleCount, emitters, all live particle fields) canonical-equal after restore, node props/_spawnHostTick equal and _host is the real bridge",
+        CheckV1125("v1125 digger tunnel particle fx: full ParticleEffectState (RNG/seed state, Updates, TotalSpawned, LiveParticleCount, emitters, all live particle fields) canonical-equal after restore, node snapshot omitted from capture (state-derived), _spawnHostTick equal and _host is the real bridge",
             okT && fxSaved != null && fxAfter != null && canonicalFxSaved == canonicalFxAfter &&
             tunnelStateAfter != null && tunnelStateAfter.Updates == tunnelUpdatesBefore && tunnelStateAfter.TotalSpawned == tunnelTotalBefore &&
             tunnelStateAfter.LiveParticleCount == tunnelLiveBefore && tunnelStateAfter.LiveParticleCount >= 1 &&

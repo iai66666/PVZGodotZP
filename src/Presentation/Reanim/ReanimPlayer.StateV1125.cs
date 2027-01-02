@@ -22,7 +22,8 @@ public partial class ReanimPlayer
     {
         var o = new JsonObject
         {
-            ["node"] = ActorStateCodecV1125Encode.NodeProps(this),
+            // v1.3.1: node props (zIndex/visible/position/rotation/scale/modulate...) are derived
+            // presentation and are no longer captured. Only the generic animation fields below.
             ["def"] = _definition?.Name ?? string.Empty,
             ["isPlaying"] = IsPlaying,
             ["isFinished"] = IsFinished,
@@ -101,7 +102,7 @@ public partial class ReanimPlayer
         return o;
     }
 
-    internal bool RestoreStateV1125(JsonObject o, out string error)
+    internal bool RestoreStateV1125(JsonObject o, out string error, bool applyNodeProps = true)
     {
         error = string.Empty;
         try
@@ -210,7 +211,10 @@ public partial class ReanimPlayer
                 ApplyImitaterWashedOutFilter(lum < 1.5f);
             }
 
-            if (o["node"] is JsonObject np) ActorStateCodecV1125Encode.ApplyNodeProps(this, np);
+            // v1.3.1 v131-resume-generic: the saved node snapshot (zIndex/visible/position/rotation/scale/
+        // modulate/topLevel...) is DERIVED presentation and is never written back over a freshly
+        // spawned, state-driven node. Only the generic animation fields above are restored.
+        if (applyNodeProps && o["node"] is JsonObject np) ActorStateCodecV1125Encode.ApplyNodeProps(this, np);
             SyncAdditivePass();
             QueueRedraw();
             return true;

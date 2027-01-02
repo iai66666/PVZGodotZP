@@ -307,7 +307,12 @@ public sealed partial class PlantActor : Actor
             ApplySleepingVisual();
             return;
         }
-        if (_sleeping)
+        // v1.3.1 v131-resume-generic: the Zzz reanim player is derived from State.Sleeping.
+        // A restored actor may carry a SleepReanimation node created by Bind (definition/level
+        // default) while the restored generic state is already awake (_sleeping false), so the
+        // awake path must also retire any existing SleepReanimation player, not only the
+        // _sleeping flag. This is the single generic rule for every plant definition.
+        if (_sleeping || _sleepPlayer is not null)
             LeaveSleepingVisual();
         // r39: state-driven plant mechanics are data-only. No LegacyId / actor-id switches:
         //   - proximityMine: buried idle → anim_rise@18fps (one-shot) → anim_armed@12..15fps + glow

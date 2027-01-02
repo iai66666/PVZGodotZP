@@ -38,9 +38,33 @@ public sealed partial class ActorSceneBridge
     private bool _restoringActorStateV1125;
     private readonly List<string> _lastActorRestoreWarnings = new();
     private readonly List<(long Handle, string Field, string NodeName)> _lastRestoredActorFx = new();
+    private readonly List<(long Handle, string Path, JsonObject State)> _lastRestoredPlayerAnimations = new();
     public string LastActorRestoreSummary { get; private set; } = string.Empty;
     public IReadOnlyList<string> LastActorRestoreWarnings => _lastActorRestoreWarnings;
     public IReadOnlyList<(long Handle, string Field, string NodeName)> LastRestoredActorFx => _lastRestoredActorFx;
+
+    /// <summary>v1.3.1 v131-resume-generic: re-apply the saved GENERIC animation fields
+    /// (anim/cursor/speed/loop/frozen/colors) to the players that exist after the state-driven
+    /// SyncVisualFrame pass (Boss composite players are re-derived by SyncVisualFrame; this
+    /// restores the saved same-state cursor so the resumed frozen frame equals the save frame).
+    /// Node properties are never applied (applyNodeProps:false).</summary>
+    public int ApplyRestoredPlayerAnimations()
+    {
+        var applied = 0;
+        foreach (var (handle, path, state) in _lastRestoredPlayerAnimations)
+        {
+            Actor? actor = null;
+            if (_actors.TryGetValue(handle, out var a) && GodotObject.IsInstanceValid(a)) actor = a;
+            else
+            {
+                foreach (var pair in _stagedActors) if (pair.Key == handle) actor = pair.Value.Actor;
+                if (actor == null) foreach (var p in _pendingSummons) if (p?.State?.Handle == handle) actor = p;
+            }
+            if (actor == null) continue;
+            if (actor.GetNodeOrNull(path) is ReanimPlayer player && player.RestoreStateV1125(state, out _, applyNodeProps: false)) applied++;
+        }
+        return applied;
+    }
 
     // ------------------------------------------------------------------ capture
 
@@ -57,11 +81,15 @@ public sealed partial class ActorSceneBridge
             ["tick"] = _host?.Tick ?? 0,
         };
         var actors = new JsonArray();
-        foreach (var pair in _actors)
+        // v1.3.1 v131-resume-generic: actor tree order is the monotonic creation order (handle
+        // ascending). The _actors dictionary's enumeration order changes after deletes/reinserts
+        // and must never leak into the save: same-Z siblings (e.g. a Lily Pad under a Sunflower)
+        // are drawn in tree order, so restoring in dictionary order flipped their front/back.
+        foreach (var pair in _actors.OrderBy(p => p.Key))
             actors.Add(CaptureActorV1125(pair.Value, "active", warnings));
-        foreach (var actor in _pendingSummons)
+        foreach (var actor in _pendingSummons.OrderBy(a => a?.State?.Handle ?? 0L))
             actors.Add(CaptureActorV1125(actor, "pending", warnings));
-        foreach (var pair in _stagedActors)
+        foreach (var pair in _stagedActors.OrderBy(p => p.Key))
         {
             var staged = pair.Value;
             var entry = CaptureActorV1125(staged.Actor, "staged", warnings);
@@ -131,16 +159,10 @@ public sealed partial class ActorSceneBridge
             }
             entry["components"] = components;
 
-            // Runtime actor subclass fields (Actor + ZombieActor/PlantActor partials).
-            var actorFields = ActorStateCodecV1125.EncodeFields(actor, null, (f, v) =>
-                !typeof(GodotObject).IsAssignableFrom(f.FieldType) &&
-                !typeof(IActorHost).IsAssignableFrom(f.FieldType) &&
-                !typeof(Delegate).IsAssignableFrom(f.FieldType) &&
-                f.FieldType != typeof(ActorInstance) && f.FieldType != typeof(ActorSprite) &&
-                f.FieldType != typeof(ActorCatalog) && f.FieldType != typeof(ReanimAssetLibrary) &&
-                (v == null || !ActorStateCodecV1125.IsConfigRefType(v.GetType())) &&
-                f.Name != "_attachedOneShots");
-            entry["actorFields"] = actorFields;
+            // v1.3.1 v131-resume-generic: actorFields (Actor/ActorSprite derived presentation caches:
+            // _sleeping, health text caches, _last*Seek*, _shootPlaying, _wasShotActive, ...) are
+            // DERIVED and are no longer saved. Only the generic spawn hints _stageIsNight and
+            // _lockedHidden survive under a minimal spriteFields object (old saves are still read).
 
             var nodeRefs = new JsonObject();
             foreach (var field in ActorStateCodecV1125.OrderedFields(actor.GetType()))
@@ -163,20 +185,13 @@ public sealed partial class ActorSceneBridge
                 }
             }
             entry["nodeRefs"] = nodeRefs;
-            var oneShots = typeof(Actor).GetField("_attachedOneShots", V1125Flags)?.GetValue(actor) as System.Collections.ICollection;
-            entry["attachedOneShotCount"] = oneShots?.Count ?? 0;
-
             if (actor.Sprite is { } sprite)
             {
-                entry["spriteFields"] = ActorStateCodecV1125.EncodeFields(sprite, null, (f, v) =>
-                    !typeof(GodotObject).IsAssignableFrom(f.FieldType) &&
-                    !typeof(Delegate).IsAssignableFrom(f.FieldType) &&
-                    !typeof(ReanimPlayer).IsAssignableFrom(f.FieldType) &&
-                    (v == null || (!ActorStateCodecV1125.IsConfigRefType(v.GetType()) && v is not ReanimPlayer)) &&
-                    f.Name is not ("_extraHeads" or "_shadowSpec" or "_visual" or "_muzzle" or "_appearance" or "_armorAppearance"));
-                entry["spriteNode"] = ActorStateCodecV1125Encode.NodeProps(sprite);
+                var hints = ActorStateCodecV1125.EncodeFields(sprite, null, (f, v) =>
+                    f.Name is "_stageIsNight" or "_lockedHidden" &&
+                    !typeof(GodotObject).IsAssignableFrom(f.FieldType) && !typeof(Delegate).IsAssignableFrom(f.FieldType));
+                if (hints.Count > 0) entry["spriteFields"] = hints;
             }
-            entry["actorNode"] = ActorStateCodecV1125Encode.NodeProps(actor);
 
             var players = new JsonArray();
             var nodes = new JsonArray();
@@ -298,6 +313,7 @@ public sealed partial class ActorSceneBridge
         LastActorRestoreSummary = string.Empty;
         _lastActorRestoreWarnings.Clear();
         _lastRestoredActorFx.Clear();
+        _lastRestoredPlayerAnimations.Clear();
         if (string.IsNullOrWhiteSpace(json)) { error = "actor state json is empty"; return false; }
         JsonObject? root;
         try { root = JsonNode.Parse(json) as JsonObject; }
@@ -344,6 +360,11 @@ public sealed partial class ActorSceneBridge
             entries.Add(e);
         }
 
+        // v1.3.1 v131-resume-generic: restore in handle (creation/tree) order regardless of the
+        // saved array order (new saves are already canonical; old saves from the dictionary-order
+        // capture are re-sorted here). Tree sibling order is presentation state derived from
+        // creation order; it is never stored as a node snapshot.
+        entries.Sort((a, b) => a.Handle.CompareTo(b.Handle));
         _restoringActorStateV1125 = true;
         var warnings = _lastActorRestoreWarnings;
         var failed = 0;
@@ -396,6 +417,10 @@ public sealed partial class ActorSceneBridge
             _activeCount = root["activeCount"]?.GetValue<int>() ?? _actors.Count;
             _anyMindControlledZombie = root["anyMindControlled"]?.GetValue<bool>() ?? false;
             AdvanceActorNextHandleV1125(root["nextHandle"]?.GetValue<long>() ?? 0L);
+            // v1.3.1 v131-resume-generic: plant sibling order inside a same-Z row slot is the
+            // shared source rule Plant::CalcRenderOrder (lily 0 / normal 1 / pumpkin 2 / flyer 3,
+            // ties by X). Re-run the exact same generic sort gameplay runs after every plant spawn.
+            SortPlantActorsBySourceRenderOrder();
 
             _snapshotCache = null;
             _tickSnapshotCache = null;
@@ -527,6 +552,10 @@ public sealed partial class ActorSceneBridge
 
         // 1) ActorInstance fields (all auto-property backing fields + private fields).
         ActorStateCodecV1125.DecodeFields(state, e.StateFields, refs);
+        // v1.3.1: generic state-derived presentation flags are re-applied from state, never
+        // from saved node/sprite fields. LeftFacingShooter mirror (state flag, any actor) is the
+        // one non-clip-derived transform established at Spawn by ActorSpawnRequest.
+        if (state.LeftFacingShooter) actor.ApplyLeftFacingShooterVisual();
 
         // 2) Components: match by runtime type (same definition order) and restore fields.
         if (e.Components != null)
@@ -549,39 +578,15 @@ public sealed partial class ActorSceneBridge
         }
         typeof(ActorInstance).GetProperty("SimulationHost", V1125Flags)?.SetValue(state, this);
 
-        // 3) Actor/actor-subclass fields, then ActorSprite fields.
-        if (e.ActorFields != null) ActorStateCodecV1125.DecodeFields(actor, e.ActorFields, null);
-        if (actor.Sprite is { } sprite && e.SpriteFields != null)
-            ActorStateCodecV1125.DecodeFields(sprite, e.SpriteFields, null);
-
-        // 4) Health overlay label (Bind ran with the silent NullActorHost, so none was created).
-        if (_healthOverlayStyle != null && !state.IsPreview && actor.HealthOverlay == null)
-        {
-            var label = CreateHealthOverlayLabel(actor);
-            if (label != null)
-                typeof(Actor).GetField("_healthOverlayLabel", V1125Flags)?.SetValue(actor, label);
-        }
-
-        // 5) Refresh the presentation once from the restored state (still with the silent host so
-        //    no audio/events/requests can leak), then restore the saved player/node state on top.
-        var frozen = ReadSavedBoolV1125(actor, "_animationsFrozen");
-        if (!frozen)
-        {
-            try { actor.SyncVisualFrame(); }
-            catch (Exception ex) { warnings.Add($"actor {e.Handle}: SyncVisualFrame failed: {ex.GetType().Name}: {ex.Message}"); }
-        }
-
-        // 5b) SyncVisualFrame is state-driven and may touch cached presentation fields
-        //     (_last*Seek*, _shootPlaying, _lastMuzzle, _wasShotActive, anchor caches...). The
-        //     saved fields are authoritative for the paused picture and for the next tick's
-        //     dedupe, so write them back once more after the refresh pass.
-        if (e.ActorFields != null) ActorStateCodecV1125.DecodeFields(actor, e.ActorFields, null);
-        if (actor.Sprite is { } spriteAgain && e.SpriteFields != null)
-            ActorStateCodecV1125.DecodeFields(spriteAgain, e.SpriteFields, null);
-        // v1.2.6: SyncVisualFrame is state-driven and writes derived ActorInstance fields
-        // (VisualMuzzleX/Y from the current visual pose in particular). The saved state fields
-        // are authoritative for the paused picture and the next tick, so write them back once
-        // more after the refresh pass (mirrored LEFTPEATER muzzle differed without this).
+        // 3-5) v1.3.1 v131-resume-generic: Actor / ActorSprite derived presentation caches
+        // (actorFields / spriteFields: _sleeping, health text caches, _last*Seek*, _shootPlaying,
+        // anchors, ...) are NOT restored. Only generic simulation state (ActorInstance fields,
+        // components) and generic animation fields (ReanimPlayer clip/cursor/speed/loop/frozen)
+        // are data; every visual is re-derived by the same SyncVisualFrame the live game runs.
+        try { actor.SyncVisualFrame(); }
+        catch (Exception ex) { warnings.Add($"actor {e.Handle}: SyncVisualFrame failed: {ex.GetType().Name}: {ex.Message}"); }
+        // SyncVisualFrame may write derived ActorInstance fields (VisualMuzzleX/Y); generic saved
+        // state is authoritative for the paused picture and the next tick, so write it back once.
         ActorStateCodecV1125.DecodeFields(state, e.StateFields, refs);
 
         // 6) Dynamic player creation happened above; match saved players by relative node path.
@@ -601,9 +606,9 @@ public sealed partial class ActorSceneBridge
                     continue;
                 }
                 restoredPaths.Add(path);
-                if (!player.RestoreStateV1125(ps, out var perr))
+                if (!player.RestoreStateV1125(ps, out var perr, applyNodeProps: false))
                     warnings.Add($"actor {e.Handle} player '{path}': {perr}");
-                else restoredPlayers++;
+                else { restoredPlayers++; _lastRestoredPlayerAnimations.Add((e.Handle, path, ps)); }
             }
         }
         var currentPlayers = new List<string>();
@@ -613,26 +618,11 @@ public sealed partial class ActorSceneBridge
             if (!restoredPaths.Contains(cp))
                 warnings.Add($"actor {e.Handle}: player '{cp}' exists now but was not in the snapshot");
 
-        // 7) Non-player node transforms/visibility (Sprite, butter overlay, digger tunnel wrapper...).
-        if (e.Nodes != null)
-        {
-            foreach (var nn in e.Nodes)
-            {
-                if (nn is not JsonObject no) continue;
-                var path = no["path"]?.GetValue<string>() ?? string.Empty;
-                if (no["props"] is not JsonObject props) continue;
-                var node = string.IsNullOrEmpty(path) ? null : actor.GetNodeOrNull(path) as Node2D;
-                if (node != null) ActorStateCodecV1125Encode.ApplyNodeProps(node, props);
-                else warnings.Add($"actor {e.Handle}: saved node '{path}' missing after restore");
-            }
-        }
-
-        // 8) Root node props last. Position is owned by the simulation state: save can happen
-        //    between ticks before a render frame moved the node, and the resume prompt expects
-        //    the node to already show State.X/Y (the same value _Process would write). All
-        //    other node properties (ZIndex/Visible/Modulate/Scale/Rotation) come from the saved
-        //    node snapshot.
-        if (e.ActorNode != null) ActorStateCodecV1125Encode.ApplyNodeProps(actor, e.ActorNode);
+        // 7-8) v1.3.1: saved node snapshots (Nodes/SpriteNode/ActorNode: zIndex, zAsRelative,
+        // visibility, position, rotation, scale, skew, modulate, selfModulate, topLevel...) are
+        // DERIVED presentation and are NOT applied to the new nodes. The scene-level resume
+        // refresh runs SyncVisualFrame (ZIndex = ActorRenderOrderRules.BattleZIndex(State),
+        // visibility/transform/tint from ApplyVisualState) and queues a full-tree redraw.
         actor.Position = new Vector2(state.X, state.Y);
 
         // 9) Bind the real bridge as the host for every subsequent tick/audio/event.
@@ -642,17 +632,9 @@ public sealed partial class ActorSceneBridge
         //     the board shows the attachment before the first tick; their internal particle
         //     simulation is restored by the scene-level snapshot through LastRestoredActorFx.
         RecreateAttachedEffectsV1125(actor, e, warnings);
-        // The attachment creation consumed a particle ordinal; write the saved actor fields back
-        // once more so _particleOrdinal and the attachment caches equal the save moment.
-        if (e.ActorFields != null) ActorStateCodecV1125.DecodeFields(actor, e.ActorFields, null);
-        if (actor.Sprite is { } spriteFinal && e.SpriteFields != null)
-            ActorStateCodecV1125.DecodeFields(spriteFinal, e.SpriteFields, null);
         // v1.2.5 fix-tunnel-particles: write the complete attached ParticleEffectState back
         // into the (re)created ParticleEffectNode(s) and point their _host at the real bridge.
         RestoreAttachedEffectsV1125(actor, e, warnings);
-
-        // The saved node properties are authoritative for staged/pending visibility.
-        if (e.ActorNode?["visible"] is JsonValue vis && vis.TryGetValue<bool>(out var visible)) actor.Visible = visible;
         return actor;
     }
 

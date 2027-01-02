@@ -3084,6 +3084,7 @@ public partial class LevelScene
         RunZombieCacheFrameV129SelfTests(); // v1.2.9 v1129-zombie-frame-api (r95): cached zombie frame API (200x210, incl. JACK_IN_THE_BOX)
         RunPlanternRevealV129SelfTests(); // v1.2.9 v1129-plantern-reveal (r165): 1051 cached-zombie-frame reveal geometry + sun REANIM_SUN
         RunArmorFoleyV130SelfTests(); // v1.3.0 v130-armor-sfx (r165): 1051 armor impact cue truth table (projectiles x helm/shield) + bowling helmet cue fix
+        RunResumePresentationV131SelfTests(); // v1.3.1 v131-resume-generic (r165): resume presentation derived from generic state (no raw node props); tamper-save + all-definition invariants
         RunPriceDisplayV130SelfTests(); // v1.3.0 v130-price-display (r95): live current plant cost on packet faces, imitater, chooser + suffix, real-time data
         RunNumericDisplayV130SelfTests(); // v1.3.0 v130-numeric-display: progress labels + Almanac Cost/Recharge read the runtime constant/data (no display copies)
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");

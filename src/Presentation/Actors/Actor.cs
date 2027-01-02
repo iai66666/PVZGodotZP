@@ -444,8 +444,18 @@ public abstract partial class Actor : Node2D
     /// <summary>r139/r141: called by the bridge when the level-scoped switches/style change (also while paused/frozen).</summary>
     public void RefreshHealthOverlay()
     {
-        if (_healthOverlayLabel is null)
-            return;
+        // v1.3.1 v131-resume-generic: the label text is derived, never restored. A resumed actor
+        // may have been rebuilt before the overlay style existed (no label) or inherit a saved
+        // text cache from Actor fields (label created empty but the cache says "already set",
+        // so no number was ever drawn). Create the label on demand and force one recompute.
+        if (_healthOverlayLabel is null || !GodotObject.IsInstanceValid(_healthOverlayLabel))
+        {
+            if (Host is IActorHealthOverlayHost overlayHost && State is { IsPreview: false } && !State.IsPreview)
+                _healthOverlayLabel = overlayHost.CreateHealthOverlayLabel(this);
+            if (_healthOverlayLabel is null)
+                return;
+        }
+        _healthOverlayHasText = false;
         SyncHealthOverlay();
     }
 

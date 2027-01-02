@@ -93,30 +93,72 @@ public sealed partial class LevelScene
     /// before Continue: State.X had advanced to 239 but the node stayed at its spawn X=300).
     /// Calling SyncVisualFrame here is the same presentation work _Process does every frame;
     /// it never mutates the simulation clock.</summary>
+    // v1.3.1 v131-resume-generic: diagnostic counters of the generic resume presentation rederive pass.
+    private int _resumePresentationRedrawCount;
+    private int _resumePresentationSyncedActors;
+    public int ResumePresentationRedrawCount => _resumePresentationRedrawCount;
+    public int ResumePresentationSyncedActors => _resumePresentationSyncedActors;
+
+    /// <summary>v1.3.1: queue a redraw on every CanvasItem descendant. Resume restores generic
+    /// state only; every state-driven layer (actors, projectiles, planting/trail/pool/grave/whack
+    /// particles, screen flashes, punctuation, health overlays, HUD) must be repainted from that
+    /// state while the tree is still paused. Walking the whole tree avoids a hand-maintained
+    /// layer list that misses newly added effects (the old refresh only queued 3 layers).</summary>
+    private int QueueResumeRedraws(Node node)
+    {
+        var count = 0;
+        foreach (var child in node.GetChildren())
+        {
+            if (child is CanvasItem ci) { ci.QueueRedraw(); count++; }
+            count += QueueResumeRedraws(child);
+        }
+        return count;
+    }
+
+    /// <summary>v1.3.1 v131-resume-generic: presentation is derived, never restored. After the
+    /// generic state (ActorInstance fields + components + spawn requests + particle states) is
+    /// restored, run the SAME per-frame state->visual pipeline every actor uses, refresh the
+    /// health overlay text/placement from state, and repaint every state-driven CanvasItem.
+    /// Nothing here branches on plant/zombie ids: the rules live in Actor.SyncVisualFrame /
+    /// ApplyVisualState / SyncHealthOverlay and ActorRenderOrderRules.</summary>
     private void RefreshPresentationAfterResumeRestore(string reason)
     {
         var synced = 0;
         if (_bridge is ActorSceneBridge bridge &&
             typeof(ActorSceneBridge).GetField("_actors", FullResumeFlags)?.GetValue(bridge) is IDictionary actors)
         {
+            // Pass 1: state -> visuals (ZIndex from ActorRenderOrderRules, sleep/Zzz existence,
+            // body clip, armor appearance, shadow, health text cache).
+            var list = new List<Actor>();
             foreach (DictionaryEntry entry in actors)
+                if (entry.Value is Actor actor && GodotObject.IsInstanceValid(actor)) list.Add(actor);
+            foreach (var actor in list)
             {
-                if (entry.Value is Actor actor && GodotObject.IsInstanceValid(actor))
-                {
-                    actor.SyncVisualFrame();
-                    synced++;
-                }
+                actor.SyncVisualFrame();
+                synced++;
             }
+            // The health overlay label text/placement is derived from the same state; force a
+            // full recompute (restored text caches must never suppress the first draw).
+            bridge.RefreshHealthOverlays();
+            // Pass 2: let the freshly derived poses place the health labels and re-assert the
+            // state-derived ZIndex / sleep visuals a second time (idempotent state pipeline).
+            foreach (var actor in list)
+                actor.SyncVisualFrame();
+            // v1.3.1: the state-driven SyncVisualFrame selects each player's clip (including the
+            // Boss multi-part players). Re-apply the saved GENERIC animation fields (anim range,
+            // cursor, speed, loop, frozen, tint) by node path without any node arguments, then
+            // place the health labels on the final pose.
+            var animApplied = bridge.ApplyRestoredPlayerAnimations();
+            bridge.RefreshHealthOverlays();
+            GD.Print($"LEVEL resume player animations reapplied count={animApplied}");
         }
-        // Runtime-driven layers (projectiles, suns, coins, particles) draw from the restored
-        // runtime collections in their own _Draw; queue a redraw so the paused prompt shows them.
-        _entityLayer?.QueueRedraw();
-        _projectileLayer?.QueueRedraw();
-        _sodParticles?.QueueRedraw();
+        // Every runtime-driven layer draws from the restored runtime collections in its own
+        // _Draw; the paused prompt cannot wait for _Process, so repaint the whole scene tree.
+        var redrawn = QueueResumeRedraws(this);
+        _resumePresentationRedrawCount = redrawn;
+        _resumePresentationSyncedActors = synced;
         UpdatePlantCursorPreview();
-        _pauseLayer?.QueueRedraw();
-        _pauseTextLayer?.QueueRedraw();
-        GD.Print($"LEVEL resume presentation refreshed reason={reason} actors={synced} tick={_runtime?.Tick} battle={_runtime?.BattleTick}");
+        GD.Print($"LEVEL resume presentation refreshed reason={reason} actors={synced} redrawn={redrawn} tick={_runtime?.Tick} battle={_runtime?.BattleTick}");
     }
 
     /// <summary>V2 direct restore (v1125-scene-resume): restore runtime full state, the tiny

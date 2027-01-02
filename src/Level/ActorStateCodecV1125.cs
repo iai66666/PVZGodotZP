@@ -1125,7 +1125,7 @@ internal static class ActorParticleFxV1125
             var fx = new JsonObject
             {
                 ["kind"] = "particle",
-                ["node"] = ActorStateCodecV1125Encode.NodeProps(node),
+                // v1.3.1: the node snapshot is derived presentation and no longer captured.
                 ["nodeFields"] = new JsonObject
                 {
                     ["_spawnHostTick"] = (int)GetField(node, "_spawnHostTick"),
@@ -1172,7 +1172,10 @@ internal static class ActorParticleFxV1125
                 node.ManualStep = nf["manualStep"]?.GetValue<bool>() ?? false;
             }
             typeof(ParticleEffectNode).GetField("_host", Flags)?.SetValue(node, realHost);
-            if (fx["node"] is JsonObject np) ActorStateCodecV1125Encode.ApplyNodeProps(node, np);
+            // v1.3.1 v131-resume-generic: attached ParticleEffectNode { position, zIndex, visible,
+            // rotation, scale, modulate, selfModulate, zAsRelative } is DERIVED from the generic
+            // particle state (and the state-driven node creation). The saved fx["node"] snapshot
+            // is never applied; a polluted visible=false/zIndex stays without effect.
             typeof(ParticleEffectNode).GetMethod("QueueAllRedraw", Flags)?.Invoke(node, null);
             node.QueueRedraw();
             return true;
