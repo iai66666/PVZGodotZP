@@ -3073,6 +3073,10 @@ public partial class LevelScene
         RunIZombieBrainHealthV1110SelfTests(); // v1.1.10 v1110-brain: IZ brain health readout gate/text/style/anchor
         RunIzPlantsV1110SelfTests(); // v1.1.10 v1110-plants: IZ logic + rate-0 hold + brain chew timed events (real iz1/5/7 fixtures)
         RunGargSmashV1123SelfTests(); // v1.2.3 v1123-garg-smash-sfx: IZ Gargantuar brain smash low_groan/squish/thump/shake (real iz1 + non-IZ control fixtures)
+        RunActorStateV1125SelfTests(); // v1.2.5 v1125-actor-state: actor/components/ReanimPlayer direct snapshot+restore + evolution
+        RunV1125SceneResumeSelfTests(); // v1.2.5 v1125-scene-resume (r165)
+        RunResumeStoreV125SelfTests(); // v1.2.5 v1125-runtime-state: independent level_resume.json + legacy migration
+        RunFullStateV125SelfTests(); // v1.2.5 v1125-runtime-state: LevelRuntime full-state capture/restore + codec V1/V2
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

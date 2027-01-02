@@ -353,6 +353,10 @@ public static class UserProfileStore
         {
             var database = ReadDatabase(path, out var dirty, out var migrated);
             NormalizeDatabase(database, detectedLanguage, ref dirty);
+            // v1.2.5: one-time migration of legacy roster resume fields into the independent
+            // level_resume.json; the roster is then rewritten without MidlevelResume/ModeResumes.
+            if (MigrateLegacyResumesFromRoster(database))
+                dirty = true;
             if (dirty && database.Profiles.Count > 0)
                 WriteDatabase(path, database);
             if (database.Profiles.Count > 0)
@@ -361,7 +365,7 @@ public static class UserProfileStore
                     candidate.Name.Equals(database.Current, StringComparison.OrdinalIgnoreCase));
                 GD.Print($"PROFILE loaded name={loaded.Name} language={loaded.Language} level={loaded.Level} " +
                          $"unlocks={loaded.Unlocks.Count} path={path} id={loaded.Id} profiles={database.Profiles.Count} " +
-                         $"resume={(loaded.MidlevelResume != null ? loaded.MidlevelResume.LevelId : "-")}");
+                         $"resume={LevelResumeStore.LoadAdventure(loaded)?.LevelId ?? "-"} resumeFile=level_resume");
                 if (migrated)
                     GD.Print($"PROFILE migrated legacy single profile name={loaded.Name} profiles=1 path={path}");
                 return WithSessionLanguage(loaded, sessionLanguage, path);
@@ -593,22 +597,19 @@ public static class UserProfileStore
 
         var incoming = profile.Clone();
         var index = FindRecordIndex(database, profile);
-        MidlevelResume? preservedResume;
-        Dictionary<string, MidlevelResume>? preservedModeResumes;
         List<string>? preservedLastSeedChoice;
         string? preservedImitaterTarget;
         if (index >= 0)
         {
             var existing = database.Profiles[index];
             var oldName = existing.Name;
-            preservedResume = existing.MidlevelResume;
-            preservedModeResumes = CloneModeResumeMap(existing.ModeResumes);
             preservedLastSeedChoice = existing.LastSeedChoice == null ? null : new List<string>(existing.LastSeedChoice);
             preservedImitaterTarget = existing.LastImitaterTargetId;
             incoming.Id = existing.Id;
             incoming.UseSeq = existing.UseSeq;
-            incoming.MidlevelResume = preservedResume;
-            incoming.ModeResumes = preservedModeResumes;
+            // v1.2.5: resume slots live in LevelResumeStore; the roster clone never carries them.
+            incoming.MidlevelResume = null;
+            incoming.ModeResumes = null;
             incoming.LastSeedChoice = preservedLastSeedChoice;
             incoming.LastImitaterTargetId = preservedImitaterTarget;
             // Save() is not the rename API: never let a duplicate name replace another profile.
@@ -624,8 +625,6 @@ public static class UserProfileStore
         }
         else
         {
-            preservedResume = null;
-            preservedModeResumes = null;
             preservedLastSeedChoice = null;
             preservedImitaterTarget = null;
             incoming.Id = database.NextProfileId++;
@@ -641,6 +640,8 @@ public static class UserProfileStore
         }
 
         NormalizeDatabase(database, detectedLanguage, ref dirty);
+        // Migrate any legacy resume fields still present on disk before the roster is rewritten.
+        MigrateLegacyResumesFromRoster(database);
         var record = database.Profiles.First(candidate => candidate.Id == incoming.Id);
         WriteDatabase(path, database);
 
@@ -674,8 +675,9 @@ public static class UserProfileStore
         profile.AlmanacPopupPending = record.AlmanacPopupPending;
         profile.Id = record.Id;
         profile.UseSeq = record.UseSeq;
-        profile.MidlevelResume = record.MidlevelResume?.Clone();
-        profile.ModeResumes = CloneModeResumeMap(record.ModeResumes);
+        // v1.2.5: resume slots are not part of the roster; Save() never touches level_resume.json.
+        profile.MidlevelResume = null;
+        profile.ModeResumes = null;
         profile.LastSeedChoice = record.LastSeedChoice == null ? null : new List<string>(record.LastSeedChoice);
         profile.LastImitaterTargetId = record.LastImitaterTargetId;
         GD.Print($"PROFILE saved name={profile.Name} language={profile.Language} level={profile.Level} " +
@@ -846,6 +848,8 @@ public static class UserProfileStore
             database.Current = normalized;
         database.Profiles.Sort(CompareProfiles);
         WriteDatabase(path, database);
+        // v1.2.5: keep the independent resume slot bound to the same profile id, refresh its name.
+        LevelResumeStore.RenameProfile(existing.Id, previousName, normalized);
         GD.Print($"PROFILE renamed old={previousName} new={normalized} path={path}");
         return true;
     }
@@ -876,6 +880,8 @@ public static class UserProfileStore
             database.Current = database.Profiles.Count == 0 ? string.Empty : database.Profiles[0].Name;
         }
         WriteDatabase(path, database);
+        // v1.2.5: the profile's resume slots live in the independent resume file; remove them too.
+        LevelResumeStore.RemoveProfile(removed.Id, removed.Name);
         GD.Print($"PROFILE deleted name={removed.Name} id={removed.Id} wasCurrent={wasCurrent} " +
                  $"remaining={database.Profiles.Count} current={(string.IsNullOrEmpty(database.Current) ? "-" : database.Current)} " +
                  $"path={path}");
@@ -883,26 +889,24 @@ public static class UserProfileStore
     }
 
     // ------------------------------------------------------------------ mid-level resume API (level-r14)
+    // v1.2.5 v1125-runtime-state: resume slots moved out of the profile roster into the
+    // independent LevelResumeStore (level_resume.json). Public signatures and semantics of
+    // these wrappers are unchanged for every caller; legacy roster fields are migrated once
+    // (EnsureLegacyResumesMigrated) and users.dat is rewritten without MidlevelResume/ModeResumes.
 
     /// <summary>Current mid-level resume of this profile, or null when there is none.</summary>
     public static MidlevelResume? LoadMidlevelResume(UserProfile profile)
     {
         if (profile == null)
             throw new ArgumentNullException(nameof(profile));
-        var path = ProjectSettings.GlobalizePath(ProfilePath);
-        var database = ReadNormalizedDatabase(path, out var dirty);
-        if (dirty && database.Profiles.Count > 0)
-            WriteDatabase(path, database);
-        var record = FindRecord(database, profile);
-        var resume = record?.MidlevelResume;
-        if (resume == null || !resume.IsValid)
-            return null;
-        return resume.Clone();
+        EnsureLegacyResumesMigrated();
+        // Read-only: legacy in-memory fields are only populated by Save/Clear or legacy migration.
+        return LevelResumeStore.LoadAdventure(profile);
     }
 
     /// <summary>
-    /// Writes / replaces this profile's single resume slot and persists it immediately.
-    /// Returns the stored slot (also assigned to profile.MidlevelResume).
+    /// Writes / replaces this profile's single adventure resume slot in the independent resume
+    /// file and returns the stored slot (also assigned to profile.MidlevelResume).
     /// </summary>
     public static MidlevelResume SaveMidlevelResume(UserProfile profile, string levelId, string payload)
     {
@@ -912,41 +916,20 @@ public static class UserProfileStore
             throw new ArgumentException("resume levelId must not be empty", nameof(levelId));
         if (string.IsNullOrEmpty(payload))
             throw new ArgumentException("resume payload must not be empty", nameof(payload));
-        var path = ProjectSettings.GlobalizePath(ProfilePath);
-        var database = ReadNormalizedDatabase(path, out var dirty);
-        var record = FindRecord(database, profile);
-        if (record == null)
-            throw new InvalidOperationException($"PROFILE resume save: profile '{profile.Name}' is not in the roster");
-        var resume = new MidlevelResume
-        {
-            LevelId = levelId.Trim(),
-            Payload = payload,
-            SavedAtUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
-        };
-        record.MidlevelResume = resume;
-        WriteDatabase(path, database);
-        var stored = resume.Clone();
-        profile.MidlevelResume = stored;
-        GD.Print($"PROFILE resume saved name={record.Name} levelId={resume.LevelId} bytes={payload.Length} path={path}");
+        EnsureLegacyResumesMigrated();
+        var stored = LevelResumeStore.SaveAdventure(profile, levelId, payload);
+        profile.MidlevelResume = stored.Clone();
         return stored;
     }
 
-    /// <summary>Clears this profile's resume slot and persists immediately.</summary>
+    /// <summary>Clears this profile's adventure resume slot (independent resume file only).</summary>
     public static void ClearMidlevelResume(UserProfile profile)
     {
         if (profile == null)
             throw new ArgumentNullException(nameof(profile));
-        var path = ProjectSettings.GlobalizePath(ProfilePath);
-        var database = ReadNormalizedDatabase(path, out var dirty);
-        var record = FindRecord(database, profile);
+        EnsureLegacyResumesMigrated();
+        LevelResumeStore.ClearAdventure(profile);
         profile.MidlevelResume = null;
-        if (record == null)
-            return;
-        if (record.MidlevelResume == null)
-            return;
-        record.MidlevelResume = null;
-        WriteDatabase(path, database);
-        GD.Print($"PROFILE resume cleared name={record.Name} path={path}");
     }
 
     // ------------------------------------------------------------------ v1.1.4 V114-save per-mode resume API
@@ -964,10 +947,10 @@ public static class UserProfileStore
         return copy.Count == 0 ? null : copy;
     }
 
-    /// <summary>v1.1.4 V114-save: the mid-level resume slot of one specific mode/level
-    /// (1051 GetSavedGameName per GameMode). A legacy single MidlevelResume saved for the
-    /// same level before this version is returned as this mode's slot and is migrated on
-    /// the next SaveModeResume/ClearModeResume.</summary>
+    /// <summary>v1.1.4 V114-save: the mid-level resume slot of one specific mode/level slot in
+    /// the independent resume file. A single adventure slot saved for the same level id is
+    /// still returned as this mode's slot (legacy view) and is migrated on the next
+    /// SaveModeResume/ClearModeResume.</summary>
     public static MidlevelResume? LoadModeResume(UserProfile profile, string modeKey)
     {
         if (profile == null)
@@ -975,25 +958,14 @@ public static class UserProfileStore
         var key = (modeKey ?? string.Empty).Trim();
         if (key.Length == 0)
             return null;
-        var path = ProjectSettings.GlobalizePath(ProfilePath);
-        var database = ReadNormalizedDatabase(path, out var dirty);
-        if (dirty && database.Profiles.Count > 0)
-            WriteDatabase(path, database);
-        var record = FindRecord(database, profile);
-        MidlevelResume? resume = null;
-        if (record?.ModeResumes != null && record.ModeResumes.TryGetValue(key, out var slot))
-            resume = slot;
-        if (resume == null && record?.MidlevelResume != null &&
-            string.Equals(record.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase))
-            resume = record.MidlevelResume;
-        if (resume == null || !resume.IsValid)
-            return null;
-        return resume.Clone();
+        EnsureLegacyResumesMigrated();
+        // Read-only: the independent store is the source of truth; do not populate legacy fields.
+        return LevelResumeStore.LoadMode(profile, key);
     }
 
-    /// <summary>v1.1.4 V114-save: writes/replaces the resume slot of one mode key (the
-    /// stable level id) without touching any other mode's slot or the adventure legacy slot.
-    /// A legacy single slot for the same level is migrated (removed) in the same write.</summary>
+    /// <summary>v1.1.4 V114-save: writes/replaces the resume slot of one mode key in the
+    /// independent resume file without touching any other mode's slot. A single adventure slot
+    /// for the same level id is migrated (removed) in the same write.</summary>
     public static MidlevelResume SaveModeResume(UserProfile profile, string modeKey, string payload)
     {
         if (profile == null)
@@ -1003,35 +975,18 @@ public static class UserProfileStore
             throw new ArgumentException("resume modeKey must not be empty", nameof(modeKey));
         if (string.IsNullOrEmpty(payload))
             throw new ArgumentException("resume payload must not be empty", nameof(payload));
-        var path = ProjectSettings.GlobalizePath(ProfilePath);
-        var database = ReadNormalizedDatabase(path, out var dirty);
-        var record = FindRecord(database, profile);
-        if (record == null)
-            throw new InvalidOperationException($"PROFILE mode resume save: profile '{profile.Name}' is not in the roster");
-        record.ModeResumes ??= new Dictionary<string, MidlevelResume>(StringComparer.OrdinalIgnoreCase);
-        var resume = new MidlevelResume
-        {
-            LevelId = key,
-            Payload = payload,
-            SavedAtUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
-        };
-        var migratedLegacy = record.MidlevelResume != null &&
-            string.Equals(record.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase);
-        if (migratedLegacy)
-            record.MidlevelResume = null;
-        record.ModeResumes[key] = resume;
-        WriteDatabase(path, database);
-        var stored = resume.Clone();
+        EnsureLegacyResumesMigrated();
+        var stored = LevelResumeStore.SaveMode(profile, key, payload);
         profile.ModeResumes ??= new Dictionary<string, MidlevelResume>(StringComparer.OrdinalIgnoreCase);
-        profile.ModeResumes[key] = stored;
-        if (migratedLegacy)
+        profile.ModeResumes[key] = stored.Clone();
+        if (profile.MidlevelResume != null &&
+            string.Equals(profile.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase))
             profile.MidlevelResume = null;
-        GD.Print($"PROFILE mode resume saved name={record.Name} key={key} bytes={payload.Length} path={path}");
         return stored;
     }
 
-    /// <summary>v1.1.4 V114-save: clears only the given mode key's resume slot (and any
-    /// legacy single slot that belongs to the same level); other modes are untouched.</summary>
+    /// <summary>v1.1.4 V114-save: clears only the given mode key's resume slot (and any single
+    /// adventure slot that belongs to the same level); other modes are untouched.</summary>
     public static void ClearModeResume(UserProfile profile, string modeKey)
     {
         if (profile == null)
@@ -1039,32 +994,12 @@ public static class UserProfileStore
         var key = (modeKey ?? string.Empty).Trim();
         if (key.Length == 0)
             return;
-        var path = ProjectSettings.GlobalizePath(ProfilePath);
-        var database = ReadNormalizedDatabase(path, out var dirty);
-        var record = FindRecord(database, profile);
+        EnsureLegacyResumesMigrated();
+        LevelResumeStore.ClearMode(profile, key);
         profile.ModeResumes?.Remove(key);
-        var legacySame = record?.MidlevelResume != null &&
-            string.Equals(record.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase);
-        if (legacySame)
+        if (profile.MidlevelResume != null &&
+            string.Equals(profile.MidlevelResume.LevelId, key, StringComparison.OrdinalIgnoreCase))
             profile.MidlevelResume = null;
-        if (record == null)
-            return;
-        var removed = false;
-        if (record.ModeResumes != null && record.ModeResumes.Remove(key))
-        {
-            removed = true;
-            if (record.ModeResumes.Count == 0)
-                record.ModeResumes = null;
-        }
-        if (legacySame)
-        {
-            record.MidlevelResume = null;
-            removed = true;
-        }
-        if (!removed)
-            return;
-        WriteDatabase(path, database);
-        GD.Print($"PROFILE mode resume cleared name={record.Name} key={key} path={path}");
     }
 
     // ------------------------------------------------------------------ r123 last seed choice API
@@ -1165,7 +1100,70 @@ public static class UserProfileStore
 
     // ------------------------------------------------------------------ persistence helpers
 
-    private static string Serialize(ProfileDatabase database) => JsonSerializer.Serialize(database, Options);
+    /// <summary>v1.2.5 v1125-runtime-state: mid-level resume slots are persisted only by
+    /// LevelResumeStore (level_resume.json). The roster never writes MidlevelResume/ModeResumes
+    /// keys again; the legacy in-memory properties are kept only so an old roster can be read
+    /// and migrated once (MigrateLegacyResumesFromRoster).</summary>
+    private static string Serialize(ProfileDatabase database)
+    {
+        var sanitized = new ProfileDatabase
+        {
+            Version = database.Version,
+            Current = database.Current,
+            NextProfileId = database.NextProfileId,
+            NextUseSeq = database.NextUseSeq,
+            Profiles = database.Profiles.Select(record =>
+            {
+                var copy = record.Clone();
+                copy.MidlevelResume = null;
+                copy.ModeResumes = null;
+                return copy;
+            }).ToList(),
+        };
+        return JsonSerializer.Serialize(sanitized, Options);
+    }
+
+    /// <summary>v1.2.5 v1125-runtime-state: copies any legacy MidlevelResume/ModeResumes fields
+    /// found in a roster read from disk into LevelResumeStore, then clears them from every
+    /// in-memory record. Returns true when the roster must be rewritten without those keys.
+    /// Existing slots in the new resume file are newer and are never overwritten.</summary>
+    private static bool MigrateLegacyResumesFromRoster(ProfileDatabase database)
+    {
+        var found = false;
+        foreach (var record in database.Profiles)
+        {
+            if (record == null) continue;
+            var adventure = record.MidlevelResume;
+            var modes = CloneModeResumeMap(record.ModeResumes);
+            if (adventure == null && (modes == null || modes.Count == 0)) continue;
+            found = true;
+            LevelResumeStore.MigrateLegacy(record.Id, record.Name, adventure, modes);
+            record.MidlevelResume = null;
+            record.ModeResumes = null;
+        }
+        return found;
+    }
+
+    /// <summary>Resume APIs migrate any legacy roster fields once before touching the store.</summary>
+    private static void EnsureLegacyResumesMigrated()
+    {
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        if (!File.Exists(path)) return;
+        try
+        {
+            var text = File.ReadAllText(path);
+            if (text.IndexOf("\"MidlevelResume\"", StringComparison.OrdinalIgnoreCase) < 0 &&
+                text.IndexOf("\"ModeResumes\"", StringComparison.OrdinalIgnoreCase) < 0)
+                return;
+        }
+        catch
+        {
+            return;
+        }
+        var database = ReadNormalizedDatabase(path, out _);
+        if (MigrateLegacyResumesFromRoster(database))
+            WriteDatabase(path, database);
+    }
 
     private static void WriteDatabase(string path, ProfileDatabase database)
     {

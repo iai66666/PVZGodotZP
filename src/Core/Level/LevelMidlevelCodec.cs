@@ -53,6 +53,14 @@ public static class LevelMidlevelCodec
                 action.Items ??= new List<string>();
             }
             parsed.StateDigest = string.IsNullOrWhiteSpace(parsed.StateDigest) ? null : parsed.StateDigest.Trim();
+            if (parsed.FullState is { } full)
+            {
+                full.Digest = (full.Digest ?? string.Empty).Trim();
+                full.RuntimeStateJson ??= string.Empty;
+                if (string.IsNullOrWhiteSpace(full.ActorStateJson)) full.ActorStateJson = null;
+                if (string.IsNullOrWhiteSpace(full.SceneStateJson)) full.SceneStateJson = null;
+                if (string.IsNullOrWhiteSpace(full.Encoding)) full.Encoding = null;
+            }
             parsed.FoleyReleases ??= new List<FoleyReleaseEvent>();
             parsed.FoleyPending ??= new List<FoleyPendingRelease>();
             parsed.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
@@ -78,6 +86,18 @@ public static class LevelMidlevelCodec
     public static string Serialize(LevelMidlevelSnapshot snapshot) =>
         JsonSerializer.Serialize(snapshot, ResumeJsonOptions);
 
+    /// <summary>v1.2.5 v1125-runtime-state: attach a complete-state payload and mark the snapshot
+    /// V2 (FullState.Digest is the save-time digest; StateDigest is kept in sync). Returns snapshot.</summary>
+    public static LevelMidlevelSnapshot AttachFullState(LevelMidlevelSnapshot snapshot, LevelFullStateSnapshot full)
+    {
+        if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+        if (full == null) throw new ArgumentNullException(nameof(full));
+        snapshot.Version = LevelMidlevelSnapshot.FullStateVersion;
+        snapshot.FullState = full;
+        snapshot.StateDigest = full.Digest;
+        return snapshot;
+    }
+
     /// <summary>r141 review6 F-08 follow-up: the global Tick at which the captured Battle began.
     /// Live runs since F-08 enter Battle inside Step and immediately run the first full Battle
     /// update on that same tick (BattleTick=1), so BattleTick counts that tick:
@@ -91,10 +111,51 @@ public static class LevelMidlevelCodec
     public static bool Validate(LevelMidlevelSnapshot snapshot, out string error)
     {
         error = string.Empty;
-        if (snapshot.Version != LevelMidlevelSnapshot.CurrentVersion)
+        if (snapshot.Version != LevelMidlevelSnapshot.CurrentVersion &&
+            snapshot.Version != LevelMidlevelSnapshot.FullStateVersion)
         {
             error = $"unsupported resume version {snapshot.Version}";
             return false;
+        }
+        if (snapshot.Version >= LevelMidlevelSnapshot.FullStateVersion)
+        {
+            // v1.2.5 v1125-runtime-state: V2 carries the complete-state payload. V1 (no FullState)
+            // keeps the legacy replay path unchanged.
+            var full = snapshot.FullState;
+            if (full == null)
+            {
+                error = "resume v2 has no full state payload";
+                return false;
+            }
+            if (full.Schema != LevelFullStateSnapshot.CurrentSchema)
+            {
+                error = $"unsupported full state schema {full.Schema}";
+                return false;
+            }
+            var fullDigest = (full.Digest ?? string.Empty).Trim();
+            if (fullDigest.Length != 16 ||
+                !ulong.TryParse(fullDigest, System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out _))
+            {
+                error = $"full state digest '{fullDigest}' is not a 16-digit hex FNV hash";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(full.RuntimeStateJson))
+            {
+                error = "full state has no runtime state JSON";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(full.Encoding) &&
+                !string.Equals(full.Encoding, "gzip+base64", StringComparison.Ordinal))
+            {
+                error = $"unsupported full state encoding '{full.Encoding}'";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(full.Encoding) && full.RuntimeStateJson.Length == 0)
+            {
+                error = "compressed full state has no runtime state";
+                return false;
+            }
         }
         if (string.IsNullOrWhiteSpace(snapshot.LevelId))
         {

@@ -6943,26 +6943,50 @@ public partial class LevelScene : Control
         if (snapshot == null)
             return false;
         _pendingResume = null;
+        // v1.2.5 V2: a snapshot carrying the full runtime+actor+scene state is restored DIRECTLY
+        // (no replay, no simulation step, no RNG draw). Only Battle is enabled for direct restore
+        // in v1.2.5; a V2 Chooser snapshot keeps the legacy replay path (V2 still saved it).
+        if (snapshot.Version >= 2 && snapshot.FullState is not null)
+        {
+            if (string.Equals(snapshot.Phase, nameof(LevelPhase.Battle), StringComparison.Ordinal))
+            {
+                var directSw = System.Diagnostics.Stopwatch.StartNew();
+                if (TryRestoreFullStateDirect(snapshot, out var directError))
+                {
+                    directSw.Stop();
+                    GD.Print($"LEVEL resume RESTORE_MODE=direct-v2 elapsedMs={directSw.Elapsed.TotalMilliseconds:F2} tick={_runtime.Tick} battle={_runtime.BattleTick} actorsMode=direct");
+                    RefreshPresentationAfterResumeRestore("v2-direct");
+                    OpenResumePrompt(treePaused: true);
+                    GD.Print($"LEVEL resume prompt OPEN level={_definition.Id} tick={_runtime.Tick} " +
+                             $"sun={_runtime.Sun} plants={_runtime.PlantsPlaced} treePaused={GetTree().Paused} mode=direct-v2 replaying={_runtime.IsReplayingResume}");
+                    return true;
+                }
+                GD.PushWarning($"LEVEL resume V2 direct restore failed: {directError}; rebuilding a fresh runtime and falling back to legacy replay");
+                RebuildActorsAndRuntime();
+            }
+            else
+            {
+                GD.Print($"LEVEL resume V2 snapshot phase={snapshot.Phase}: direct restore is only enabled for Battle in v1.2.5; using legacy replay");
+            }
+        }
         var autoDemoBeforeReplay = _runtime.AutoDemo;
         _runtime.AutoDemo = false;
+        var replaySw = System.Diagnostics.Stopwatch.StartNew();
         var replayed = _runtime.ReplayMidlevelSnapshot(snapshot, out var error);
+        replaySw.Stop();
         _runtime.AutoDemo = autoDemoBeforeReplay;
+        GD.Print($"LEVEL resume RESTORE_MODE=replay-v1 elapsedMs={replaySw.Elapsed.TotalMilliseconds:F2} targetTick={snapshot.TargetTick} actions={snapshot.Actions.Count} replaying={_runtime.IsReplayingResume}");
         // Replay re-executes the captured PlaceRake charge spend; it is the same purchase
         // already persisted by the original run, so do not subtract the profile again.
         _scaryPotterRakeChargesApplied = _runtime.ScaryPotterRakeChargesUsed;
         if (replayed)
         {
-            _resumePrompt = true;
-            _confirmResumeRestart = false;
-            _confirmLeaveGame = false;
-            _paused = false;
-            _pauseDialog = false;
-            _pauseLeftHeld = false;
-            _treePaused = true;
-            GetTree().Paused = true;
-            _pauseLayer.QueueRedraw();
-            _pauseTextLayer.QueueRedraw();
-            UpdatePlantCursorPreview();
+            // v1.2.5: present the replayed simulation state before pausing the tree. Actor node
+            // positions/clips are otherwise only synced by the render-frame Actor._Process, which
+            // never runs once the Continue prompt pauses the tree inside _Ready (wrong Digger
+            // position before Continue). Presentation-only: no Step/RNG/clock change.
+            RefreshPresentationAfterResumeRestore("v1-replay");
+            OpenResumePrompt(treePaused: true);
             GD.Print($"LEVEL resume prompt OPEN level={_definition.Id} tick={snapshot.TargetTick} " +
                      $"sun={_runtime.Sun} plants={_runtime.PlantsPlaced} treePaused={GetTree().Paused}");
             return true;
@@ -7029,6 +7053,32 @@ public partial class LevelScene : Control
                 GD.PushWarning($"LEVEL resume capture failed reason={reason}: {error}");
                 return false;
             }
+            // v1.2.5 V2: attach the full runtime + actor + scene state captured at the same tick.
+            // If the V2 capture fails (e.g. an unsupported runtime field) fall back to a V1
+            // snapshot (replayable Actions) instead of failing the save entirely.
+            var fullCaptured = false;
+            if (_bridge is ActorSceneBridge fullActorBridge)
+            {
+                try
+                {
+                    var full = _runtime.CaptureFullStateSnapshot(fullActorBridge.CaptureActorStateJson(), CaptureSceneResumeStateJson());
+                    snapshot.Version = 2;
+                    snapshot.FullState = full;
+                    snapshot.StateDigest = full.Digest;
+                    fullCaptured = true;
+                }
+                catch (Exception fullException)
+                {
+                    snapshot.Version = 1;
+                    snapshot.FullState = null;
+                    GD.PushWarning($"LEVEL resume V2 capture failed reason={reason}: {fullException.Message}; saving V1 snapshot instead");
+                }
+            }
+            else
+            {
+                snapshot.Version = 1;
+                snapshot.FullState = null;
+            }
         var payload = LevelRuntime.SerializeMidlevelSnapshot(snapshot);
         var profile = UserProfileStore.LoadOrCreate();
         var adventureMode = IsAdventureResumeSlot;
@@ -7044,6 +7094,8 @@ public partial class LevelScene : Control
         GD.Print($"LEVEL resume SAVED reason={reason} slot={(adventureMode ? "adventure" : "mode:" + _definition.Id)} level={_definition.Id} tick={snapshot.TargetTick} " +
                 $"battle={snapshot.BattleTick} sun={snapshot.Sun} plants={snapshot.PlantsPlaced} " +
                 $"actions={snapshot.Actions.Count} chooser=[{string.Join(",", snapshot.ChooserSelection)}] " +
+                $"v2={fullCaptured} fullStateBytes={(fullCaptured ? snapshot.FullState!.RuntimeStateJson.Length : 0)} " +
+                $"actorBytes={(fullCaptured ? snapshot.FullState!.ActorStateJson?.Length ?? 0 : 0)} sceneBytes={(fullCaptured ? snapshot.FullState!.SceneStateJson?.Length ?? 0 : 0)} " +
                 $"bytes={payload.Length}");
             return true;
         }

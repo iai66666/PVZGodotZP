@@ -91,7 +91,12 @@ public sealed class LevelDaveResumeBinding
 /// </summary>
 public sealed class LevelMidlevelSnapshot
 {
+    /// <summary>Legacy replay-snapshot version (seed + actions; written by TryCaptureMidlevelSnapshot
+    /// and still accepted/validated/replayed unchanged).</summary>
     public const int CurrentVersion = 1;
+    /// <summary>v1.2.5 v1125-runtime-state: complete-state snapshot version (FullState attached by
+    /// LevelScene with runtime + actor + scene JSON and the save-time digest).</summary>
+    public const int FullStateVersion = 2;
     public int Version { get; set; } = CurrentVersion;
     public string LevelId { get; set; } = string.Empty;
     public uint Seed { get; set; }
@@ -241,6 +246,38 @@ public sealed class LevelMidlevelSnapshot
     /// mode-specific post-replay comparison.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LevelWallnutBowlingResume? WallnutBowling { get; set; }
+    /// <summary>v1.2.5 v1125-runtime-state: V2 direct-resume payload. Null on V1 snapshots (those
+    /// keep the legacy seed+actions replay path). RuntimeStateJson/ActorStateJson/SceneStateJson
+    /// are opaque strings for the codec; the runtime owns the runtime JSON and digest, r163 owns
+    /// ActorStateJson, r165 owns SceneStateJson. Omitted from JSON on V1 snapshots so every legacy
+    /// payload stays byte-identical.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LevelFullStateSnapshot? FullState { get; set; }
+    [JsonIgnore]
+    public bool IsFullStateSnapshot => Version >= FullStateVersion && FullState is not null;
+}
+
+/// <summary>v1.2.5 v1125-runtime-state: complete-state payload assembled by LevelScene.
+/// Field order is part of the persisted format (Schema, Digest, Encoding, RuntimeStateJson,
+/// ActorStateJson, SceneStateJson). Digest = LevelRuntime.ComputeResumeStateDigest() at save
+/// time (includes the actor-snapshot section); RuntimeStateJson = CaptureFullStateJson();
+/// ActorStateJson = ActorSceneBridge.CaptureActorStateJson() (r163, verbatim);
+/// SceneStateJson = LevelScene.CaptureSceneResumeStateJson() (r165, verbatim).
+/// Encoding = "gzip+base64" when the three state strings were transparently compressed by the
+/// runtime's CaptureFullStateSnapshot; RestoreFullStateSnapshot returns decompressed actor/scene
+/// JSON and restores the runtime from the decompressed runtime JSON.</summary>
+public sealed class LevelFullStateSnapshot
+{
+    public const int CurrentSchema = 1;
+    public int Schema { get; set; } = CurrentSchema;
+    public string Digest { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Encoding { get; set; }
+    public string RuntimeStateJson { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActorStateJson { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SceneStateJson { get; set; }
 }
 
 /// <summary>v1.1.6 V116-save: I,Zombie gameplay state re-derived by deterministic replay.</summary>
