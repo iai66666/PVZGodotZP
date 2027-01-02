@@ -194,10 +194,12 @@ public sealed partial class ActorSceneBridge
             }
 
             var players = new JsonArray();
-            var nodes = new JsonArray();
-            CollectNodeTreeV1125(actor, string.Empty, players, nodes);
+            // v1.3.1: only generic ReanimPlayer animation fields (anim/cursor/speed/frozen/loop)
+            // travel in the actor snapshot. Non-player Node2D snapshots (Sprite, Sprite/Shadow,
+            // ... with raw position/zIndex/visibility/modulate/scale) are derived presentation
+            // and are no longer written (the restore side has never applied them since v1.3.1).
+            CollectNodeTreeV1125(actor, string.Empty, players);
             entry["players"] = players;
-            entry["nodes"] = nodes;
             entry["idleAnimationOverride"] = actor.IdleAnimationOverride ?? string.Empty;
         }
         catch (Exception ex)
@@ -207,7 +209,7 @@ public sealed partial class ActorSceneBridge
         return entry;
     }
 
-    private static void CollectNodeTreeV1125(Node parent, string parentPath, JsonArray players, JsonArray nodes)
+    private static void CollectNodeTreeV1125(Node parent, string parentPath, JsonArray players)
     {
         foreach (var child in parent.GetChildren())
         {
@@ -218,12 +220,10 @@ public sealed partial class ActorSceneBridge
             if (child is ReanimPlayer player)
             {
                 players.Add(new JsonObject { ["path"] = path, ["state"] = player.CaptureStateV1125() });
-                CollectNodeTreeV1125(player, path, players, nodes);
+                CollectNodeTreeV1125(player, path, players);
                 continue;
             }
-            if (child is Node2D n2)
-                nodes.Add(new JsonObject { ["path"] = path, ["type"] = child.GetType().FullName, ["props"] = ActorStateCodecV1125Encode.NodeProps(n2) });
-            if (child is Node) CollectNodeTreeV1125(child, path, players, nodes);
+            if (child is Node) CollectNodeTreeV1125(child, path, players);
         }
     }
 
