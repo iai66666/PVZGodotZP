@@ -757,4 +757,17 @@ public sealed partial class LevelScene
             GD.PrintErr($"LEVEL izombie ENDLESS streak save failed: {exception.Message}");
         }
     }
+
+    /// <summary>v1.2.7 v1127-mobile-save: I,Zombie ENDLESS completed a round and the new round is
+    /// fully established (stage N+1, counter=0, new layout). Save the resume slot so a mobile
+    /// kill/background loss still resumes at the start of the new round. No-op in selftest and
+    /// while a resume prompt/pending restore is active.</summary>
+    private void OnIZombieEndlessRoundStarted()
+    {
+        _roundAutoSaveCount++;
+        if (_selfTest || _resumePrompt || _pendingResume != null) return;
+        var saved = SaveCurrentLevelResume("izombie-round-save");
+        GD.Print($"LEVEL izombie ENDLESS round auto-save saved={saved} stage={_runtime?.IZombieStage} " +
+                 $"cleared={_runtime?.IZombieClearedStages} counter={_runtime?.IZombieNextStageCounter} tick={_runtime?.Tick} battle={_runtime?.BattleTick}");
+    }
 }

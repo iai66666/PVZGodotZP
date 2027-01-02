@@ -74,6 +74,10 @@ public sealed class UsableSeedPacketState
 /// </summary>
 public sealed partial class LevelRuntime
 {
+    /// <summary>v1.2.7 v1127-mobile-save: raised after a Scary Potter ENDLESS round transition has
+    /// fully built the next round (PuzzleNextStageClear + ScaryPotterPopulate done, stage++,
+    /// counter=0, new pots laid out). LevelScene saves the resume slot (no RNG/gameplay change).</summary>
+    public event Action? ScaryPotterEndlessRoundStarted;
     public const int ScaryPotterStageClearTicks = 500;      // FadeOutLevel non-final counter
     public const int ScaryPotterDaveTalkAtCounter = 300;     // UpdateLevelEndSequence
     public const int ScaryPotterAfterDaveCounter = 100;      // set right after PuzzleNextStageClear
@@ -545,6 +549,8 @@ public sealed partial class LevelRuntime
             {
                 ScaryPotterPuzzleNextStageClear();
                 ScaryPotterPopulate();
+                // v1.2.7: new round fully established (incl. award-stage fade path) -> auto-save.
+                ScaryPotterEndlessRoundStarted?.Invoke();
             }
             return;
         }

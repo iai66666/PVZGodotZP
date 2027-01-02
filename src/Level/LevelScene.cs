@@ -1515,6 +1515,10 @@ public partial class LevelScene : Control
         // v1.1.4 V114-save: synchronous 1051 Board::TryToSaveGame at
         // mNextSurvivalStageCounter==1 (while still in the Battle phase at that exact tick).
         _runtime.SurvivalCheckpointRequested += OnSurvivalCheckpointRequested;
+        // v1.2.7 v1127-mobile-save: every completed endless round auto-saves the new round once the
+        // new layout is fully built (mobile robustness; 1051 PC has no IZ/SP round autosave).
+        _runtime.IZombieEndlessRoundStarted += OnIZombieEndlessRoundStarted;
+        _runtime.ScaryPotterEndlessRoundStarted += OnScaryPotterEndlessRoundStarted;
         // Consumed by the ctor above exactly like Board.cpp 1227's post-PickZombieWaves reset.
         _sawYetiFromRestart = false;
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
@@ -7311,13 +7315,27 @@ public partial class LevelScene : Control
     /// </summary>
     public override void _Notification(int what)
     {
-        if (what == (int)NotificationWMCloseRequest && !_selfTest && !_notMigrated &&
+        // v1.2.7 v1127-mobile-save: mobile has no WM_CLOSE_REQUEST. Godot 4 delivers
+        // NOTIFICATION_APPLICATION_PAUSED before the app is suspended/backgrounded (the only
+        // reliable pre-suspend callback) and NOTIFICATION_WM_GO_BACK_REQUEST when the Android
+        // back button quits the app (quit_on_go_back default true). Both now save the resume
+        // slot with the same Battle/Chooser/!resumePrompt guard as the desktop app-close path.
+        // ApplicationPaused may arrive together with FocusOut: a repeated save of the same state
+        // is harmless and each reason is logged (no gameplay state/RNG is touched by a save).
+        var closeReason = what == (int)NotificationWMCloseRequest ? "app-close"
+            : what == (int)NotificationApplicationPaused ? "app-pause"
+            : what == (int)NotificationWMGoBackRequest ? "back-request"
+            : null;
+        if (closeReason != null && !_selfTest && !_notMigrated &&
             _runtime != null && (_runtime.Phase == LevelPhase.Battle || _runtime.Phase == LevelPhase.Chooser) &&
             !_resumePrompt)
         {
-            // r89: chooser-phase snapshots are saveable (r85); WM_CLOSE must use the
-            // same phase set as pause -> Leave Game, otherwise closing at chooser loses it.
-            SaveCurrentLevelResume("app-close");
+            // r89: chooser-phase snapshots are saveable (r85); WM_CLOSE/mobile pause/back must use
+            // the same phase set as pause -> Leave Game, otherwise closing at chooser loses it.
+            // Saves also work while the tree is paused (pause menu open): no Step/render is needed.
+            var saved = SaveCurrentLevelResume(closeReason);
+            if (what != (int)NotificationWMCloseRequest)
+                GD.Print($"LEVEL {closeReason} TryToSaveGame saved={saved} level={_definition.Id} tick={_runtime?.Tick} battle={_runtime?.BattleTick} treePaused={GetTree().Paused}");
         }
         if (what == (int)NotificationApplicationFocusOut && !_selfTest && !_notMigrated &&
             _runtime != null && _runtime.Phase == LevelPhase.Battle && !_resumePrompt)

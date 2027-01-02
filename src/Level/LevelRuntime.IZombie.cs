@@ -32,6 +32,10 @@ public sealed class IZombieBrainRuntime
 /// </summary>
 public sealed partial class LevelRuntime
 {
+    /// <summary>v1.2.7 v1127-mobile-save: raised after an I,Zombie ENDLESS round transition has
+    /// fully built the next round (stage++, IZombieSetupStage done, counter=0, top screen flash
+    /// spawned). LevelScene saves the resume slot (no RNG/gameplay change; mobile robustness).</summary>
+    public event Action? IZombieEndlessRoundStarted;
     private readonly List<IZombieBrainRuntime> _izombieBrains = new();
     private readonly List<ActorSceneHandle> _izombiePlants = new();
     private readonly HashSet<(int Column, int Row)> _izombieOccupied = new();
@@ -826,6 +830,8 @@ public sealed partial class LevelRuntime
         GD.Print($"LEVEL izombie next stage={_izombieStage} streak={_izombieClearedStages} " +
                  $"plants={_izombiePlants.Count} brains={IZombieBrainsLeft} tick={BattleTick} " +
                  $"removedActors={removedActors} flashes={_puzzleScreenFlashes.Count}");
+        // v1.2.7: new round fully established -> scene auto-saves it (handler guards _selfTest).
+        IZombieEndlessRoundStarted?.Invoke();
     }
 
     /// <summary>v1.1.0 V110-42: Zombie::EatPlant 7020-7028. Called from ActorSimulation.ApplyDamage

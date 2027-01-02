@@ -21,6 +21,8 @@ namespace PVZGodotZP.Level;
 /// the existing Continue prompt; V1 snapshots keep the legacy replay path unchanged.</summary>
 public sealed partial class LevelScene
 {
+    // v1.2.7 diagnostics: number of endless round auto-save events handled by this scene.
+    private int _roundAutoSaveCount;
     private const BindingFlags FullResumeFlags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
 
     /// <summary>Minimal scene-only resume state. All gameplay (tick, RNG, waves, cards,

@@ -3080,6 +3080,7 @@ public partial class LevelScene
         RunPuzzleTransitionV126SelfTests(); // v1.2.6 v1126-puzzle-transitions (r165): IZ/SP endless stage clear sfx/corpses/top screen flash
         RunLeftPeaterActorV126SelfTests(); // v1.2.6 v1126-leftpeater-actor (r163): LEFTPEATER persistent mirror/bbox/muzzle + puzzle stage-clear bridge sweep
         RunLeftPeaterV126SelfTests(); // v1.2.6 v1126-leftpeater-packet (r95): LEFTPEATER packet mirror/clip/dark + preview transform
+        RunMobileResumeV127SelfTests(); // v1.2.7 v1127-mobile-save (r165): paused/back notifications save; IZ/SP endless round-start autosave
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

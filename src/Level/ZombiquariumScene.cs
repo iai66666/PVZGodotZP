@@ -743,10 +743,16 @@ public partial class ZombiquariumScene : Control
 
     public override void _Notification(int what)
     {
-        if ((what == (int)NotificationWMCloseRequest || what == (int)NotificationApplicationFocusOut) &&
-            _started && !_resumePrompt && !_exitRequested && !_probeSuppressExit)
+        // v1.2.7 v1127-mobile-save: mobile suspend (APPLICATION_PAUSED, the only reliable
+        // pre-suspend callback) and Android back-to-quit (WM_GO_BACK_REQUEST) now save the
+        // Zombiquarium resume like the desktop close/focus-out paths. Guards are identical.
+        var reason = what == (int)NotificationWMCloseRequest ? "app-close"
+            : what == (int)NotificationApplicationFocusOut ? "focus-out"
+            : what == (int)NotificationApplicationPaused ? "app-pause"
+            : what == (int)NotificationWMGoBackRequest ? "back-request"
+            : null;
+        if (reason != null && _started && !_resumePrompt && !_exitRequested && !_probeSuppressExit)
         {
-            var reason = what == (int)NotificationWMCloseRequest ? "app-close" : "focus-out";
             var saved = SaveZombiquariumResume(reason);
             GD.Print($"ZOMBIQUARIUM {reason} TryToSaveGame saved={saved} tick={_sim.Tick}");
         }

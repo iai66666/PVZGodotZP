@@ -127,4 +127,16 @@ public sealed partial class LevelScene
             GD.PrintErr($"LEVEL vasebreaker ENDLESS streak save failed: {exception.Message}");
         }
     }
+
+    /// <summary>v1.2.7 v1127-mobile-save: Scary Potter ENDLESS completed a round and the new pots
+    /// are fully populated (incl. the award-stage fade path). Save the new-round resume slot.
+    /// No-op in selftest and while a resume prompt/pending restore is active.</summary>
+    private void OnScaryPotterEndlessRoundStarted()
+    {
+        _roundAutoSaveCount++;
+        if (_selfTest || _resumePrompt || _pendingResume != null) return;
+        var saved = SaveCurrentLevelResume("vasebreaker-round-save");
+        GD.Print($"LEVEL vasebreaker ENDLESS round auto-save saved={saved} stage={_runtime?.ScaryPotterStage} " +
+                 $"cleared={_runtime?.ScaryPotterClearedStages} pots={_runtime?.ScaryPotterPotCount} tick={_runtime?.Tick} battle={_runtime?.BattleTick}");
+    }
 }
