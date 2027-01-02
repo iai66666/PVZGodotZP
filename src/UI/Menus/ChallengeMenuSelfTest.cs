@@ -4,6 +4,7 @@ using System.IO;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Level;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
@@ -644,6 +645,10 @@ public static class ChallengeMenuSelfTest
               ChallengeMenuCatalog.NameLines("abcd efghijklmn", true) == ("abcd", "efghijklmn"),
             "nameLines.survival.halfPos7.laterOrFallbackFirst");
         Check(ChallengeMenuCatalog.NameLines("", true) == (string.Empty, string.Empty), "nameLines.empty");
+
+        // ---------------- v1.2.4 v1124-title-overlap: 51 challenge titles vs the progress meter ----------------
+        LevelTitleLayoutSelfTest.Run(Check);
+
         GD.Print($"R165_MENU_SELFTEST pass={s_pass} fail={s_fail}");
         return s_fail == 0 ? 0 : 1;
     }

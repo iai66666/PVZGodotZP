@@ -8036,28 +8036,23 @@ public partial class LevelScene : Control
         {
             // Board::DrawLevel 6813-6832: survival/challenge draws the local challenge name,
             // appended with " - N completed flags" once at least one flag is completed.
-            levelLabel = _loc.Text(_runtime.SurvivalDefinition?.NameKey ?? string.Empty, _runtime.Definition.DisplayName);
-            var flagsDone = _runtime.SurvivalFlagsCompleted;
-            if (flagsDone > 0)
-            {
-                var flagsText = flagsDone == 1
-                    ? _loc.Text("ONE_FLAG", "1 flag")
-                    : _loc.Text("COUNT_FLAGS", "{COUNT} flags").Replace("{COUNT}", flagsDone.ToString());
-                levelLabel = $"{levelLabel} - " + _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed").Replace("{FLAGS}", flagsText);
-            }
+            // v1.2.4: the flags>0 suffix rule is the shared pure LevelTitleLayout.FlagsTitle.
+            levelLabel = LevelTitleLayout.FlagsTitle(
+                _loc.Text(_runtime.SurvivalDefinition?.NameKey ?? string.Empty, _runtime.Definition.DisplayName),
+                _runtime.SurvivalFlagsCompleted,
+                _loc.Text("ONE_FLAG", "1 flag"),
+                _loc.Text("COUNT_FLAGS", "{COUNT} flags"),
+                _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed"));
         }
         else if (_runtime.IsLastStandMode)
         {
             // Board::DrawLevel 6813-6832 also appends the completed-flags text for LAST_STAND.
-            levelLabel = _loc.Text("LAST_STAND", _runtime.Definition.DisplayName);
-            var lastStandFlagsDone = _runtime.LastStandFlagsCompleted;
-            if (lastStandFlagsDone > 0)
-            {
-                var lastStandFlagsText = lastStandFlagsDone == 1
-                    ? _loc.Text("ONE_FLAG", "1 flag")
-                    : _loc.Text("COUNT_FLAGS", "{COUNT} flags").Replace("{COUNT}", lastStandFlagsDone.ToString());
-                levelLabel = $"{levelLabel} - " + _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed").Replace("{FLAGS}", lastStandFlagsText);
-            }
+            levelLabel = LevelTitleLayout.FlagsTitle(
+                _loc.Text("LAST_STAND", _runtime.Definition.DisplayName),
+                _runtime.LastStandFlagsCompleted,
+                _loc.Text("ONE_FLAG", "1 flag"),
+                _loc.Text("COUNT_FLAGS", "{COUNT} flags"),
+                _loc.Text("FLAGS_COMPLETED", "{FLAGS} completed"));
         }
         else if (_runtime.IZombieActive)
         {
@@ -8065,13 +8060,13 @@ public partial class LevelScene : Control
             // additionally shows the ENDLESS_STREAK template with mSurvivalStage (+1 while the
             // streak fade is on screen).
             var izName = _loc.Text(IZombieNameKey(_plan.Id), _runtime.Definition.DisplayName);
-            if (_runtime.IsIZombieEndless)
-            {
-                var streak = _runtime.IZombieStage + (_runtime.IZombieNextStageCounter > 0 ? 1 : 0);
-                var streakText = _loc.Text("ENDLESS_STREAK", "{STREAK} streak").Replace("{STREAK}", streak.ToString());
-                levelLabel = izName + " - " + streakText;
-            }
-            else levelLabel = izName;
+            // v1.2.4 (1051 Board.cpp 6823-6835): the ENDLESS_STREAK suffix is appended only while
+            // aStreak = mSurvivalStage + (mNextSurvivalStageCounter>0 ? 1 : 0) is > 0 (the old
+            // code always appended it, showing " - 0 streak" before the first win).
+            levelLabel = _runtime.IsIZombieEndless
+                ? LevelTitleLayout.EndlessTitle(izName, _runtime.IZombieStage, _runtime.IZombieNextStageCounter,
+                    _loc.Text("ENDLESS_STREAK", "{STREAK} streak"))
+                : izName;
         }
         else if (_runtime.IsMiniGameMode)
         {
@@ -8084,12 +8079,25 @@ public partial class LevelScene : Control
                 _loc.Text(miniNameKey, _runtime.Definition.DisplayName));
         }
         else if (_runtime.IsVasebreakerPuzzleMode)
+        {
             // Original ChallengeScreen CHALLENGE_PAGE_PUZZLE names SCARY_POTTER_1..9/ENDLESS;
             // Board::DrawLevel draws the localised challenge name, never the internal level id.
-            levelLabel = _loc.Text(VasebreakerNameKey(_plan.Id), _plan.DisplayName);
+            var vasebreakerName = _loc.Text(VasebreakerNameKey(_plan.Id), _plan.DisplayName);
+            // v1.2.4 (1051 Board.cpp 6823-6835): Endless Scary Potter appends the same
+            // ENDLESS_STREAK suffix as Endless I, Zombie, only while aStreak > 0.
+            levelLabel = _runtime.IsVasebreakerEndless
+                ? LevelTitleLayout.EndlessTitle(vasebreakerName, _runtime.ScaryPotterStage,
+                    _runtime.ScaryPotterNextStageCounter, _loc.Text("ENDLESS_STREAK", "{STREAK} streak"))
+                : vasebreakerName;
+        }
         else
             levelLabel = _loc.LevelLabel(_plan.Id);
-        var rightAlignedLabel = _runtime.IsMiniGameMode || _runtime.IsSurvivalMode || _runtime.IsLastStandMode;
+        // v1.2.4 (1051 Board.cpp 6841-6851): EVERY non-adventure title is DS_ALIGN_RIGHT at
+        // aPosX=780, or 593 while the progress meter is visible. The old predicate only listed
+        // MiniGame/Survival/LastStand, so I, Zombie and Scary Potter (Puzzle) titles were centred
+        // (CN at 559/750, EN InkBounds) and long titles such as "... - 12 streak" ran under
+        // the progress meter (FlagMeter at x>=600) or off-screen.
+        var rightAlignedLabel = LevelTitleLayout.RightAligned(_runtime.IsAdventureMode);
         var labelGold = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
         if (_loc.IsChinese)
         {
@@ -8101,15 +8109,13 @@ public partial class LevelScene : Control
             if (_assets.Font("cn36") is { } cnLabelFont)
             {
                 const float cnScale = 0.5f;
-                const float cnBaseline = 590f; // 2px outline gives the capture bbox y572..597
-                var advance = CnV2FontText.Measure(cnLabelFont, levelLabel, cnScale);
                 var bounds = cnLabelFont.InkBounds(levelLabel, cnScale);
                 if (rightAlignedLabel)
                 {
-                    // Right-aligned by the gdi42 cell advance; the CN_V2 800x600 capture of
-                    // '生存模式：白天' has gold ink x657..785 (pen + 3px overhang).
-                    var rightX = meter ? 593f : 780f;
-                    var inkTopLeft = new Vector2(rightX - advance + 3f + bounds.Left, cnBaseline + bounds.Top);
+                    // v1.2.4: shared LevelTitleLayout — right aligned at aPosX 593/780 by the gdi42
+                    // cell advance + 3px overhang, CN baseline 590. With the meter the 2px outline
+                    // ink ends at 596.5..598, strictly left of the FlagMeter frame at x=600.
+                    var inkTopLeft = LevelTitleLayout.ChineseInkTopLeft(cnLabelFont, levelLabel, meter);
                     CnV2FontText.DrawWithOutline(canvas, cnLabelFont, levelLabel, inkTopLeft, cnScale,
                         labelGold, Colors.Black, 2);
                 }
@@ -8125,8 +8131,11 @@ public partial class LevelScene : Control
                 }
             }
         }
-        else if (label != null && !_runtime.IsMiniGameMode && !_runtime.IsSurvivalMode && !_runtime.IsLastStandMode)
+        else if (label != null && !rightAlignedLabel)
         {
+            // v1.2.4: the baked adventure label art is Adventure-only; every challenge mode
+            // (incl. I, Zombie / Scary Potter, now right-aligned) draws the 1051
+            // FONT_HOUSEOFTERROR16 text below, never the adventure label texture.
             canvas.DrawTextureRect(label, meter ? new Rect2(518, 572, 82, 28) : new Rect2(705, 572, 95, 28), false);
         }
         else
@@ -8139,9 +8148,10 @@ public partial class LevelScene : Control
             {
                 if (rightAlignedLabel)
                 {
-                    var width = fallbackLabelFont.Measure(levelLabel, 1f);
-                    DrawFontBaseline(canvas, fallbackLabelFont, levelLabel,
-                        (meter ? 593f : 780f) - width, 595f, 1f, labelGold);
+                    // v1.2.4: shared LevelTitleLayout — DS_ALIGN_RIGHT by advance at aPosX 593/780,
+                    // baseline 595 (1051 Board.cpp:6841-6851).
+                    var penX = LevelTitleLayout.RightX(meter) - fallbackLabelFont.Measure(levelLabel, 1f);
+                    DrawFontBaseline(canvas, fallbackLabelFont, levelLabel, penX, LevelTitleLayout.BaselineY, 1f, labelGold);
                 }
                 else
                 {
