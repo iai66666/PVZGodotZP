@@ -108,6 +108,7 @@ public partial class LevelScene
         try
         {
             RunLeftPeaterVisualV126();
+            RunLeftPeaterShadowV128();
             RunPuzzleClearV126();
         }
         finally
@@ -384,4 +385,110 @@ public partial class LevelScene
             bridge.ConfigureHealthOverlay(prevStyle, prevPlantHp, prevZombieHp);
         }
     }
+
+    // ---- v1.2.8 v1128-leftpeater-shadow: ActorShadow negative-parent compensation ----
+    private static ActorShadow? LeftV128Shadow(Actor actor) =>
+        typeof(ActorSprite).GetField("_shadow", LeftV126Flags)?.GetValue(actor.Sprite) as ActorShadow;
+
+    private static Rect2 LeftV128MapRect(Transform2D t, Rect2 r)
+    {
+        var p0 = t * r.Position; var p1 = t * r.End;
+        return new Rect2(new Vector2(MathF.Min(p0.X, p1.X), MathF.Min(p0.Y, p1.Y)),
+            new Vector2(MathF.Abs(p1.X - p0.X), MathF.Abs(p1.Y - p0.Y)));
+    }
+
+    private static string LeftV128ShadowInfo(Actor actor)
+    {
+        var sh = LeftV128Shadow(actor);
+        if (sh == null) return "no shadow";
+        var root = actor.GetGlobalTransform().Origin;
+        var world = LeftV128MapRect(sh.GetGlobalTransform(), sh.LocalDrawRect);
+        return $"root=({root.X:F2},{root.Y:F2}) parentScale={actor.Sprite!.Scale} scale=({sh.ShadowScale.X:F2},{sh.ShadowScale.Y:F2}) " +
+               $"localRect={sh.LocalDrawRect} positiveRect={sh.LocalDrawRectPositive} flip={sh.UsesLocalFlipPath} visible={sh.Visible} pos={sh.Position} world={world}";
+    }
+
+    private void RunLeftPeaterShadowV128()
+    {
+        GargV1123LoadLevel("1-1");
+        var rt = _runtime!; var bridge = (ActorSceneBridge)_bridge;
+        var terrain = rt.Plan.Terrain;
+        const int leftCol = 3, normalCol = 1, row = 2;
+        var leftX = BoardGeometry.GridToPixelX(leftCol);
+        var leftY = BoardGeometry.GridToPixelY(leftCol, row, terrain);
+        var normalX = BoardGeometry.GridToPixelX(normalCol);
+        var normalY = BoardGeometry.GridToPixelY(normalCol, row, terrain);
+        var leftH = bridge.Spawn(new ActorSpawnRequest("P_08", leftX, leftY, row, true, false, string.Empty, Array.Empty<string>(), LeftFacingShooter: true));
+        var normalH = bridge.Spawn(new ActorSpawnRequest("P_08", normalX, normalY, row, true, false, string.Empty, Array.Empty<string>()));
+        rt.Step();
+        var left = ActorV1125Find(bridge, leftH.Id);
+        var normal = ActorV1125Find(bridge, normalH.Id);
+        CheckV1125("v1128 shadow fixture: LEFTPEATER + REPEATER planted with shadow nodes", left != null && normal != null && LeftV128Shadow(left) != null && LeftV128Shadow(normal) != null,
+            $"left={leftH.Id} normal={normalH.Id}");
+        if (left == null || normal == null) return;
+        var ls = LeftV128Shadow(left)!; var ns = LeftV128Shadow(normal)!;
+        left.SyncVisualFrame(); normal.SyncVisualFrame();
+        var lRoot = left.GetGlobalTransform().Origin; var nRoot = normal.GetGlobalTransform().Origin;
+        var lWorld = LeftV128MapRect(ls.GetGlobalTransform(), ls.LocalDrawRect);
+        var nWorld = LeftV128MapRect(ns.GetGlobalTransform(), ns.LocalDrawRect);
+        GD.Print($"V1128 shadow: LEFT[{LeftV128ShadowInfo(left)}] NORMAL[{LeftV128ShadowInfo(normal)}]");
+        static bool Near(float a, float b, float tol = 0.05f) => MathF.Abs(a - b) <= tol;
+
+        CheckV1125("v1128 LEFTPEATER shadow: parentScale.X=-1, ShadowScale.X=-1 inverse compensation, normalized positive rect 86x36 (local flip path) — no negative-width destination rect is drawn",
+            Near(left.Sprite!.Scale.X, -1f) && Near(ls.ShadowScale.X, -1f) && Near(ls.ShadowScale.Y, 1f) &&
+            ls.UsesLocalFlipPath && ls.LocalDrawRectPositive.Size.X == 86f && ls.LocalDrawRectPositive.Size.Y == 36f &&
+            Near(ls.LocalDrawRect.Size.X, -86f) && ls.Visible,
+            LeftV128ShadowInfo(left));
+        CheckV1125("v1128 LEFTPEATER shadow world geometry equals 1051 DrawShadow position actor+(-3,51)-(83,87) (same as REPEATER; no body-mirror 80px shift) and equals REPEATER shadow rect translated by actor delta",
+            Near(lWorld.Position.X, lRoot.X - 3f) && Near(lWorld.Position.Y, lRoot.Y + 51f) &&
+            Near(lWorld.End.X, lRoot.X + 83f) && Near(lWorld.End.Y, lRoot.Y + 87f) &&
+            Near(nWorld.Position.X, nRoot.X - 3f) && Near(nWorld.Position.Y, nRoot.Y + 51f) &&
+            Near(nWorld.End.X, nRoot.X + 83f) && Near(nWorld.End.Y, nRoot.Y + 87f) &&
+            Near(lWorld.Position.X, nWorld.Position.X + (lRoot.X - nRoot.X)) &&
+            Near(lWorld.End.X, nWorld.End.X + (lRoot.X - nRoot.X)) &&
+            Near(lWorld.Position.Y, nWorld.Position.Y) && Near(lWorld.End.Y, nWorld.End.Y),
+            $"leftWorld={lWorld} normalWorld={nWorld} left={LeftV128ShadowInfo(left)} normal={LeftV128ShadowInfo(normal)}");
+        CheckV1125("v1128 REPEATER shadow unchanged: parentScale=+1, ShadowScale=(1,1), positive rect path, visible, world actor+(-3,51)-(83,87)",
+            Near(normal.Sprite!.Scale.X, 1f) && Near(ns.ShadowScale.X, 1f) && Near(ns.ShadowScale.Y, 1f) && !ns.UsesLocalFlipPath &&
+            ns.LocalDrawRectPositive.Size.X == 86f && ns.LocalDrawRectPositive.Size.Y == 36f && ns.Visible,
+            LeftV128ShadowInfo(normal));
+
+        // Stability across SyncVisualFrame / ticks (ApplyShadowStage calls ApplyShadowScale every frame
+        // and must keep the normalized draw path).
+        for (var i = 0; i < 4; i++) { left.SyncVisualFrame(); normal.SyncVisualFrame(); }
+        for (var i = 0; i < 3; i++) rt.Step();
+        var lWorld2 = LeftV128MapRect(ls.GetGlobalTransform(), ls.LocalDrawRect);
+        CheckV1125("v1128 LEFTPEATER shadow geometry/flip path survives SyncVisualFrame x4 + 3 ticks (no drift to actor-3..-87)",
+            Near(lWorld2.Position.X, lWorld.Position.X) && Near(lWorld2.End.X, lWorld.End.X) && Near(lWorld2.Position.Y, lWorld.Position.Y) &&
+            ls.UsesLocalFlipPath && Near(ls.ShadowScale.X, -1f) && ls.Visible, LeftV128ShadowInfo(left));
+
+        // Squished: Plant::Draw only calls DrawShadow in the non-squished else branch. Toggle without
+        // stepping so the scripted state is purely a presentation check.
+        left.State.Squished = true; left.SyncVisualFrame();
+        var squishedHidden = !ls.Visible;
+        left.State.Squished = false; left.SyncVisualFrame();
+        var lWorld3 = LeftV128MapRect(ls.GetGlobalTransform(), ls.LocalDrawRect);
+        CheckV1125("v1128 squished LEFTPEATER hides its shadow; un-squish restores Visible + LEFTPEATER shadow world rect/flip path",
+            squishedHidden && ls.Visible && ls.UsesLocalFlipPath && Near(ls.ShadowScale.X, -1f) &&
+            Near(lWorld3.Position.X, lWorld.Position.X) && Near(lWorld3.End.X, lWorld.End.X) && Near(lWorld3.Position.Y, lWorld.Position.Y),
+            $"squishedHidden={squishedHidden} {LeftV128ShadowInfo(left)}");
+
+        // V2 direct actor restore (in place): shadow node is part of the actor subtree snapshot
+        // (Sprite/Shadow node props) and ApplyShadowScale recomputes ShadowScale on the next sync.
+        var json = bridge.CaptureActorStateJson();
+        var digest = ActorV1125Digest(json);
+        var ok = bridge.RestoreActorStateJson(json, out var err);
+        left = ActorV1125Find(bridge, leftH.Id); normal = ActorV1125Find(bridge, normalH.Id);
+        if (left != null) left.SyncVisualFrame();
+        if (normal != null) normal.SyncVisualFrame();
+        var lsr = left != null ? LeftV128Shadow(left) : null;
+        var lWorldR = lsr != null ? LeftV128MapRect(lsr.GetGlobalTransform(), lsr.LocalDrawRect) : default;
+        var digestAfter = ActorV1125Digest(bridge.CaptureActorStateJson());
+        CheckV1125("v1128 V2 actor restore keeps LEFTPEATER/REPEATER shadows: canonical actor digest equal, left shadow world rect/positive rect/flip path/-1 compensation retained",
+            ok && digestAfter == digest && left != null && normal != null && lsr != null && lsr.Visible && lsr.UsesLocalFlipPath &&
+            Near(lsr.ShadowScale.X, -1f) && lsr.LocalDrawRectPositive.Size.X == 86f &&
+            Near(lWorldR.Position.X, lRoot.X - 3f) && Near(lWorldR.End.X, lRoot.X + 83f) && Near(lWorldR.Position.Y, lRoot.Y + 51f) &&
+            LeftV128Shadow(normal) is { Visible: true } nsr && !nsr.UsesLocalFlipPath && Near(nsr.ShadowScale.X, 1f),
+            $"err={err} digestEq={digestAfter == digest} left={LeftV128ShadowInfo(left!)} normal={LeftV128ShadowInfo(normal!)}");
+    }
+
 }

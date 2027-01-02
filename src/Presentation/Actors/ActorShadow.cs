@@ -38,8 +38,30 @@ public partial class ActorShadow : Node2D
     /// Draw rect in this node's local space. The node origin is the source draw parameter
     /// arranged by ActorSprite; the centre-scaled top-left translation has already been
     /// applied there in actor-root pixels, so this rect starts at (0,0).
+    /// May have a negative width/height when the parent sprite is scaled negatively (zombie
+    /// mind-control / runtime scale flips) or mirrored (v1.2.6 LEFTPEATER): ShadowScale is the
+    /// inverse-parent compensation, so the intended local coverage is [min(0,size), max(0,size)].
+    /// Kept for diagnostics/compatibility; _Draw uses the normalized positive rect below.
     /// </summary>
     public Rect2 LocalDrawRect => new Rect2(Vector2.Zero, LocalDrawSize);
+
+    /// <summary>v1.2.8 v1128-leftpeater-shadow: non-negative local coverage rect actually drawn.
+    /// Godot 4.8's DrawTextureRect drops/misplaces a negative-width destination rect (observed:
+    /// only a 17px strip ~68px left of the correct LEFTPEATER shadow centre). _Draw draws this
+    /// positive rect with a local flip (DrawSetTransform) for each negative axis so the
+    /// parent's negative scale is cancelled in world space and the source shadow keeps its
+    /// 86x36 world size and orientation.</summary>
+    public Rect2 LocalDrawRectPositive
+    {
+        get
+        {
+            var s = LocalDrawSize;
+            return new Rect2(MathF.Min(0f, s.X), MathF.Min(0f, s.Y), MathF.Abs(s.X), MathF.Abs(s.Y));
+        }
+    }
+
+    /// <summary>True when _Draw must use the local flip path (negative ShadowScale component).</summary>
+    public bool UsesLocalFlipPath => LocalDrawSize.X < 0f || LocalDrawSize.Y < 0f;
 
     /// <summary>
     /// PvzpDrawImageCelCenterScaledF (PvzpCommon.cpp:710-739): the unscaled cel centre stays
@@ -59,7 +81,25 @@ public partial class ActorShadow : Node2D
         // plantshadow.png already bakes the ellipse inside the 86x36 cell
         // (alpha bbox x=12..75, y=4..31). ActorSprite has already applied the source
         // centre-scaled top-left translation; draw the scaled cel from local (0,0).
-        DrawTextureRect(Texture, LocalDrawRect, false);
+        var size = LocalDrawSize;
+        if (size.X >= 0f && size.Y >= 0f)
+        {
+            DrawTextureRect(Texture, new Rect2(0f, 0f, size.X, size.Y), false);
+            return;
+        }
+        // v1.2.8 v1128-leftpeater-shadow: negative ShadowScale components are the inverse-parent
+        // compensation for a negatively scaled parent Sprite (LEFTPEATER mirror parent Scale.X=-1,
+        // or zombie runtime/mind-control negative visual scales). Passing a negative-size rect to
+        // DrawTextureRect made Godot 4.8 draw only a misplaced sliver of the shadow. Draw the
+        // normalized positive coverage rect [min(0,size), max(0,size)] instead and apply a local
+        // flip per negative axis via DrawSetTransform, so the world-space shadow is the full
+        // source 86x36 cel at the ActorSprite-computed top-left with the source orientation.
+        var w = MathF.Abs(size.X);
+        var h = MathF.Abs(size.Y);
+        var center = new Vector2(size.X * 0.5f, size.Y * 0.5f);
+        DrawSetTransform(center, 0f, new Vector2(size.X < 0f ? -1f : 1f, size.Y < 0f ? -1f : 1f));
+        DrawTextureRect(Texture, new Rect2(-w * 0.5f, -h * 0.5f, w, h), false);
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     /// <summary>
