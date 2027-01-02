@@ -3081,6 +3081,8 @@ public partial class LevelScene
         RunLeftPeaterActorV126SelfTests(); // v1.2.6 v1126-leftpeater-actor (r163): LEFTPEATER persistent mirror/bbox/muzzle + puzzle stage-clear bridge sweep
         RunLeftPeaterV126SelfTests(); // v1.2.6 v1126-leftpeater-packet (r95): LEFTPEATER packet mirror/clip/dark + preview transform
         RunMobileResumeV127SelfTests(); // v1.2.7 v1127-mobile-save (r165): paused/back notifications save; IZ/SP endless round-start autosave
+        RunZombieCacheFrameV129SelfTests(); // v1.2.9 v1129-zombie-frame-api (r95): cached zombie frame API (200x210, incl. JACK_IN_THE_BOX)
+        RunPlanternRevealV129SelfTests(); // v1.2.9 v1129-plantern-reveal (r165): 1051 cached-zombie-frame reveal geometry + sun REANIM_SUN
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

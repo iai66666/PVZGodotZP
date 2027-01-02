@@ -89,6 +89,9 @@ public sealed class RuntimeSeedPacketRenderer
     public const int HalfFrameSize = SeedPacketLayout.CachedFrameSize / 2;
     public const int HighResolutionFrameScale = 2;
     public const int HighResolutionFrameSize = NativeFrameSize * HighResolutionFrameScale;
+    /// <summary>v1.2.9: ReanimatorCache::MakeCachedZombieFrame fixed 200x210 cache (1051 ReanimationLawn.cpp 248).</summary>
+    public const int ZombieCacheFrameWidth = 200;
+    public const int ZombieCacheFrameHeight = 210;
 
     private readonly LevelAssets _assets;
     private readonly GameData _data;
@@ -254,6 +257,234 @@ public sealed class RuntimeSeedPacketRenderer
     }
 
     public bool TryGetCardArt(string cardId, out SeedPacketPlantArt art) => TryGetPlantArt(cardId, false, out art);
+
+    // =====================================================================
+    // v1.2.9 v1129-zombie-frame-api: public cached-zombie-frame API.
+    // 1051 ReanimatorCache::MakeCachedZombieFrame (ReanimationLawn.cpp 246-318) rasterises a
+    // FIXED 200x210 image: reanim origin (40,40) (GARGANTUAR aPosY=60), track "anim_idle"
+    // (POGO -> "anim_pogo", POLE_VAULTER -> "anim_walk"; a missing track leaves the timeline
+    // at frame 0), and ReanimatorCache::DrawCachedZombie (407-414) draws that whole image at
+    // (thePosX, thePosY) scaled by the graphics scale - no packet frame, price, tint or clip.
+    // Plantern reveals a ScaryPot zombie exactly this way (GridItem::DrawScaryPot 298-380).
+    //
+    // Key convention (case-insensitive, trimmed): IZ zombie card id ("ZOMBIE", "FOOTBALL_ZOMBIE",
+    // "GARGANTUAR", ...), zombies.json content id ("JACK_IN_THE_BOX_ZOMBIE", ...), actor id
+    // ("Z_01".."Z_33", e.g. JACK = Z_16) or the actor legacy id. The 15 IZ zombie seed cards
+    // resolve through the exact same _art[cardId] entry/texture objects their card thumbnail
+    // draws with TryGetCardArt, so the frame is pixel-identical. Zombie types without a card
+    // identity (JACK_IN_THE_BOX_ZOMBIE / Z_16) are rasterised on demand from the actor idle
+    // reanim into the same fixed 200x210 layout and cached under "zombie-cache:<actorId>".
+    // Plant cards/actors, empty and unknown keys return false and never throw.
+    // =====================================================================
+
+    /// <summary>(A) Cached zombie frame art for a pot zombie. art.NativeWidth/Height are always
+    /// the fixed 200x210 MakeCachedZombieFrame cache (never the v1.1.3 plant overflow guard);
+    /// art.NativeFrame is 200x210 and art.HighResolutionFrame (if present) is the 400x420 2x
+    /// raster of the same logical 200x210 frame. error is empty on success, a reason otherwise.</summary>
+    public bool TryGetZombieCacheFrame(string key, out SeedPacketPlantArt art, out string error) =>
+        ResolveZombieCacheArt(key, out art, out error);
+
+    /// <summary>(A2) Convenience: 1x native frame texture (200x210) plus the logical frame size.</summary>
+    public bool TryGetZombieCacheFrame(string key, out Texture2D? frame, out int nativeWidth, out int nativeHeight) =>
+        TryGetZombieCacheFrame(key, false, out frame, out nativeWidth, out nativeHeight);
+
+    /// <summary>v1.2.9: highResolution=true returns the 400x420 2x raster for the same logical
+    /// 200x210 frame (nativeWidth/Height stay 200/210); false returns the native 200x210 texture.</summary>
+    public bool TryGetZombieCacheFrame(string key, bool highResolution, out Texture2D? frame,
+        out int nativeWidth, out int nativeHeight)
+    {
+        frame = null;
+        nativeWidth = 0;
+        nativeHeight = 0;
+        if (!ResolveZombieCacheArt(key, out var art, out _))
+            return false;
+        nativeWidth = art.NativeWidth;
+        nativeHeight = art.NativeHeight;
+        frame = highResolution ? art.HighResolutionFrame ?? art.NativeFrame : art.NativeFrame;
+        return frame != null;
+    }
+
+    /// <summary>(B) 1051 ReanimatorCache::DrawCachedZombie equivalent: draw the 200x210 cached
+    /// zombie frame with its top-left at <paramref name="topLeft"/> and graphics scale
+    /// <paramref name="scale"/> (destination = 200*scale x 210*scale). Only the frame is drawn:
+    /// no packet background/card frame, no price, no grayness/dark pass, no tint, no clipping and
+    /// no SubViewport/ReanimPlayer. Uses the 400x420 2x raster mapped onto the same logical box
+    /// when available (same HD convention as the packet renderer), else the native 200x210.
+    /// Returns false with error (never throws) for null canvas, non-positive/non-finite scale,
+    /// unknown/plant keys or a failed rasterisation.</summary>
+    public bool TryDrawZombieCacheFrame(CanvasItem canvas, string key, Vector2 topLeft, float scale, out string error)
+    {
+        if (canvas == null)
+        {
+            error = "zombie cache frame canvas is null";
+            return false;
+        }
+        if (!(scale > 0f) || !float.IsFinite(scale))
+        {
+            error = "invalid zombie cache frame scale " + scale.ToString("0.####", CultureInfo.InvariantCulture);
+            return false;
+        }
+        if (!ResolveZombieCacheArt(key, out var art, out error))
+            return false;
+        var texture = art.HighResolutionFrame ?? art.NativeFrame;
+        if (texture == null)
+        {
+            error = "zombie cache frame has no texture for key '" + key + "'";
+            return false;
+        }
+        canvas.DrawTextureRectRegion(texture,
+            new Rect2(topLeft, new Vector2(ZombieCacheFrameWidth * scale, ZombieCacheFrameHeight * scale)),
+            new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), Colors.White);
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>v1.2.9 alias of TryDrawZombieCacheFrame (lead-facing name).</summary>
+    public bool DrawZombieCacheFrame(CanvasItem canvas, string key, Vector2 topLeft, float scale, out string error) =>
+        TryDrawZombieCacheFrame(canvas, key, topLeft, scale, out error);
+
+    private bool ResolveZombieCacheArt(string? key, out SeedPacketPlantArt art, out string error)
+    {
+        art = new SeedPacketPlantArt();
+        error = string.Empty;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                error = "zombie cache frame key is empty";
+                return false;
+            }
+            var raw = key.Trim();
+            // 1) IZ zombie seed-card identity (the 15 cards.json rows with zombieCacheLayout=true).
+            //    Same _art[identity.Id] entry and texture objects as the IZ card thumbnails.
+            if (_cards.TryGet(raw, out var cardIdentity) && cardIdentity.ZombieCacheLayout)
+            {
+                if (TryGetCardArt(cardIdentity, false, out art) && art.HasPlant &&
+                    art.NativeWidth == ZombieCacheFrameWidth && art.NativeHeight == ZombieCacheFrameHeight)
+                {
+                    error = string.Empty;
+                    return true;
+                }
+                error = "zombie card '" + cardIdentity.Id + "' has no canonical 200x210 cached frame";
+                return false;
+            }
+            // 2) zombies.json content id / actor id ("Z_xx").
+            ZombieDef? zombie = null;
+            for (var i = 0; i < _data.Zombies.Count; i++)
+            {
+                var candidate = _data.Zombies[i];
+                if (string.Equals(candidate.Id, raw, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(candidate.ActorId, raw, StringComparison.OrdinalIgnoreCase))
+                {
+                    zombie = candidate;
+                    break;
+                }
+            }
+            if (zombie == null)
+            {
+                error = "unknown zombie cache frame key '" + raw + "'";
+                return false;
+            }
+            // 3) The same zombie registered as an IZ zombie card (all 15 are keyed by the
+            //    content id: ZOMBIE, CONEHEAD_ZOMBIE, ..., GARGANTUAR, IMP). Reuse it so the
+            //    frame texture is the exact object the card thumbnail uses.
+            if (!string.IsNullOrWhiteSpace(zombie.Id) && _cards.TryGet(zombie.Id, out var zombieCard) &&
+                zombieCard.ZombieCacheLayout)
+            {
+                if (TryGetCardArt(zombieCard, false, out art) && art.HasPlant &&
+                    art.NativeWidth == ZombieCacheFrameWidth && art.NativeHeight == ZombieCacheFrameHeight)
+                {
+                    error = string.Empty;
+                    return true;
+                }
+                error = "zombie card '" + zombieCard.Id + "' has no canonical 200x210 cached frame";
+                return false;
+            }
+            // 4) No card identity (JACK_IN_THE_BOX_ZOMBIE -> Z_16, ...): rasterise the actor's
+            //    cached zombie frame with 1051 MakeCachedZombieFrame semantics. Fixed 200x210,
+            //    origin (40,40) (GARGANTUAR y=60), clip rule anim_idle / POGO anim_pogo /
+            //    POLE_VAULTER anim_walk at animTime 0; a missing clip means timeline frame 0,
+            //    which the port's zombie card data models with the clip whose StartFrame is 0.
+            if (!TryLoadActorCatalog(out var catalog) || string.IsNullOrWhiteSpace(zombie.ActorId) ||
+                !ActorId.TryParse(zombie.ActorId, out var actorKey) || !catalog.TryGet(actorKey, out var actor) ||
+                actor.Kind != ActorKind.Zombie || actor.Reanim == null || string.IsNullOrWhiteSpace(actor.Reanim.Body))
+            {
+                error = "zombie '" + raw + "' has no zombie reanim actor '" + zombie.ActorId + "'";
+                return false;
+            }
+            if (_assets.ReanimLibrary == null)
+            {
+                error = "reanim library unavailable";
+                return false;
+            }
+            ReanimDefinition bodyDef;
+            try
+            {
+                bodyDef = _assets.ReanimLibrary.LoadDefinition(actor.Reanim.Body);
+            }
+            catch (Exception exception)
+            {
+                error = "zombie reanim '" + actor.Reanim.Body + "' failed: " + exception.Message;
+                return false;
+            }
+            var contentId = string.IsNullOrWhiteSpace(zombie.Id) ? actor.LegacyId : zombie.Id;
+            var ruleTrack = contentId == "POGO_ZOMBIE" ? "anim_pogo" :
+                contentId == "POLE_VAULTING_ZOMBIE" ? "anim_walk" : "anim_idle";
+            var bodyAnim = bodyDef.FindAnimation(ruleTrack);
+            if (bodyAnim == null)
+            {
+                foreach (var candidate in bodyDef.Animations)
+                {
+                    if (candidate.StartFrame == 0)
+                    {
+                        bodyAnim = candidate;
+                        break;
+                    }
+                }
+                bodyAnim ??= bodyDef.FirstAnimation;
+            }
+            if (bodyAnim == null)
+            {
+                error = "zombie reanim '" + actor.Reanim.Body + "' has no animation for '" + raw + "'";
+                return false;
+            }
+            var pseudo = new CardIdentity
+            {
+                Id = "zombie-cache:" + actor.Id,
+                ArtKind = CardArtKind.Actor,
+                IsPlant = false,
+                ActorId = actor.Id,
+                ZombieCacheLayout = true,
+                ActorArtAnimation = bodyAnim.Name,
+                ActorArtAnimTime = 0f,
+                ActorArtCacheWidth = ZombieCacheFrameWidth,
+                ActorArtCacheHeight = ZombieCacheFrameHeight,
+                ActorArtCacheOriginX = 40f,
+                ActorArtCacheOriginY = contentId == "GARGANTUAR" ? 60f : 40f,
+                ActorArtCacheScaleX = 1f,
+                ActorArtCacheScaleY = 1f,
+            };
+            if (!TryResolveParts(pseudo, out var resolved))
+            {
+                error = "zombie cache frame parts unavailable for '" + raw + "'";
+                return false;
+            }
+            if (BuildOrReuseArt(pseudo.Id, resolved, false, out art) && art.HasPlant &&
+                art.NativeWidth == ZombieCacheFrameWidth && art.NativeHeight == ZombieCacheFrameHeight)
+            {
+                error = string.Empty;
+                return true;
+            }
+            error = "zombie cache frame rasterisation failed for '" + raw + "'";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            art = new SeedPacketPlantArt();
+            error = "zombie cache frame build failed for '" + key + "': " + exception.Message;
+            return false;
+        }
+    }
 
     private bool BuildOrReuseArt(string cardId, ResolvedParts resolved, bool overflowGuard, out SeedPacketPlantArt art)
     {
